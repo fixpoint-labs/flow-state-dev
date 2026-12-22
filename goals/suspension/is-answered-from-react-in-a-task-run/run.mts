@@ -23,7 +23,7 @@
  * Every leg reads what the engine recorded (the stop's `suspension_resume`
  * item and the request's status), never the path a hook posted to.
  *
- * Control (runs this file again with a patch applied as it loads):
+ * Control (the goal DSL runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=resume-only  React answers every stop through `resume`, as
  *   `main` did before this change: a, b, c, d-task and d-webhook must FAIL on
  *   `stop-resolved`; e must pass.
@@ -52,37 +52,22 @@ import {
   type UseApprovalResult,
   type UseSuspensionFormResult
 } from "@flow-state-dev/react";
-import { RUN_STAMP, runPatchedGoal, goalTmpDir, runGoal, silentLogger, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, silentLogger, type ModulePatch } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("suspension-answered-from-react");
+const SCRATCH = goalTmpDir("suspension-answered-from-react");
 const USER = "u-approver";
 const BASE = "http://in-process.invalid";
 const WAIT_MS = 10_000;
 
-const PATCHES: Record<string, ModulePatch[]> = {
-  // `main` before this change: every React caller resumed, whatever the stop.
-  "resume-only": [
-    {
-      module: "packages/react/src/internal/answerStop.ts",
-      from: String.raw`const userStop = reason === undefined \|\| isUserSuspension\(\{ reason \}\);`,
-      to: "const userStop = false; void isUserSuspension;"
-    }
-  ]
-};
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
+/** `main` before this change: every React caller resumed, whatever the stop. */
+const RESUME_ONLY: ModulePatch[] = [
+  {
+    module: "packages/react/src/internal/answerStop.ts",
+    from: String.raw`const userStop = reason === undefined \|\| isUserSuspension\(\{ reason \}\);`,
+    to: "const userStop = false; void isUserSuspension;"
+  }
+];
 
 // A DOM for react-dom; fetch stays the in-process one.
 const happy = new Window();
@@ -305,50 +290,62 @@ async function submitForm(stop: SuspensionItem, value: string): Promise<string |
 
 // ── the run ──────────────────────────────────────────────────────────────────
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const grade = async (leg: string, { stop, sessionId }: Parked, error: string | null, want: string) => {
-    const seen = await outcome(stop, sessionId);
-    if (seen.resolution !== want) failures.push(`${leg}:stop-resolved: the stop reads ${seen.resolution ?? "unresolved"}, not ${want}${error === null ? "" : ` (the hook said: ${error})`}`);
-    if (seen.status !== "completed") failures.push(`${leg}:run-completes: the request is ${seen.status}, not completed`);
-    evidence.push(`${leg} ${seen.resolution ?? "unresolved"}/${seen.status}`);
-  };
+/** Grade one leg's stop from what the engine recorded: how it was resolved, and the request's status. */
+async function grade({ check, over, evidence }: Pick<LegContext, "check" | "over" | "evidence">, { stop, sessionId }: Parked, error: string | null, want: string): Promise<void> {
+  const seen = await outcome(stop, sessionId);
+  over("graded", [`${seen.resolution ?? "unresolved"}/${seen.status}`]);
+  check("stop-resolved", seen.resolution === want, `the stop reads ${seen.resolution ?? "unresolved"}, not ${want}${error === null ? "" : ` (the hook said: ${error})`}`);
+  check("run-completes", seen.status === "completed", `the request is ${seen.status}, not completed`);
+  evidence(`${seen.resolution ?? "unresolved"}/${seen.status}`);
+}
 
-  const tasks = await parkTasks();
-  const parked = (goal: string): Parked => {
-    const found = tasks.get(goal);
-    if (found === undefined) throw new Error(`no task run parked on "${goal}" (parked: ${[...tasks.keys()].join(", ")})`);
-    return found;
-  };
+/** Every leg the control's resume reaches no route for: a task's or a webhook's run. */
+const ROUTED_BY_RESUME = ["a", "b", "c", "d-task", "d-webhook"];
 
-  // a — a task's run, useApproval alone.
-  const a = parked("Ship refund a?");
-  await grade("a", a, await approveAlone(a.stop), "approved");
-
-  // b — a task's run, useApproval under the session's provider.
-  const b = parked("Ship refund b?");
-  const underSession = await approveUnderSession(b.stop, b.sessionId);
-  await grade("b", b, underSession.error, "approved");
-  const continuation = tell.over(
-    "b · the session's items after the stop",
-    underSession.items.filter((i) => i.type === "suspension_resume" && (i as { suspensionId?: string }).suspensionId === b.stop.suspensionId)
-  );
-  if (continuation.length !== 1) failures.push(`b:items-show-continuation: ${continuation.length} resume items for the stop in the session's view`);
-
-  // c — a task's run, an input submitted through useSuspensionForm.
-  const c = parked("Which region?");
-  await grade("c", c, await submitForm(c.stop, "eu-west"), "submitted");
-
-  // d — a raw user_approval stop: in a task's run, and in a webhook's run.
-  const dTask = parked("Raw approve on a task?");
-  await grade("d-task", dTask, await approveAlone(dTask.stop), "approved");
-  const dHook = await park("raw.approve", "webhook", "s-d", { webhook: { provider: "ops", eventType: "raw.approve" } });
-  await grade("d-webhook", dHook, await approveAlone(dHook.stop), "approved");
-
-  // e — the user's own run, a developer's custom-reason stop, approved from the card.
-  const e = await park("own", "http", "s-e");
-  await grade("e", e, await approveAlone(e.stop), "approved");
-
-  tell.over("legs graded", evidence);
-  return { failures, evidence: evidence.join(" · ") };
-});
+await goal("suspension › it is answered from React in a task run", { model: "n/a", issue: "FIX-2450" })
+  .control("resume-only", {
+    patches: RESUME_ONLY,
+    mustFail: ROUTED_BY_RESUME.map((leg) => `${leg}:stop-resolved`),
+    // With b's stop never resumed, its session shows no continuation either.
+    alsoRed: [...ROUTED_BY_RESUME.map((leg) => `${leg}:run-completes`), "b:items-show-continuation"],
+  })
+  .setup(async () => {
+    const tasks = await parkTasks();
+    const parked = (goal: string): Parked => {
+      const found = tasks.get(goal);
+      if (found === undefined) throw new Error(`no task run parked on "${goal}" (parked: ${[...tasks.keys()].join(", ")})`);
+      return found;
+    };
+    return { parked };
+  })
+  .leg("a", "a task's run, approved through useApproval alone", async ({ parked, ...ctx }) => {
+    const a = parked("Ship refund a?");
+    await grade(ctx, a, await approveAlone(a.stop), "approved");
+  })
+  .leg("b", "a task's run, approved through useApproval under the session's provider; the continuation shows in the session's items", async ({ parked, ...ctx }) => {
+    const b = parked("Ship refund b?");
+    const underSession = await approveUnderSession(b.stop, b.sessionId);
+    await grade(ctx, b, underSession.error, "approved");
+    const continuation = ctx.over(
+      "the session's items after the stop",
+      underSession.items.filter((i) => i.type === "suspension_resume" && (i as { suspensionId?: string }).suspensionId === b.stop.suspensionId)
+    );
+    ctx.check("items-show-continuation", continuation.length === 1, `${continuation.length} resume items for the stop in the session's view`);
+  })
+  .leg("c", "a task's run, an input submitted through useSuspensionForm", async ({ parked, ...ctx }) => {
+    const c = parked("Which region?");
+    await grade(ctx, c, await submitForm(c.stop, "eu-west"), "submitted");
+  })
+  .leg("d-task", "a raw user_approval stop in a task's run, approved through useApproval alone", async ({ parked, ...ctx }) => {
+    const dTask = parked("Raw approve on a task?");
+    await grade(ctx, dTask, await approveAlone(dTask.stop), "approved");
+  })
+  .leg("d-webhook", "a raw user_approval stop in a webhook's run, approved through useApproval alone", async (ctx) => {
+    const dHook = await park("raw.approve", "webhook", "s-d", { webhook: { provider: "ops", eventType: "raw.approve" } });
+    await grade(ctx, dHook, await approveAlone(dHook.stop), "approved");
+  })
+  .leg("e", "the user's own run, a developer's custom-reason stop, approved from the card", async (ctx) => {
+    const e = await park("own", "http", "s-e");
+    await grade(ctx, e, await approveAlone(e.stop), "approved");
+  })
+  .run();

@@ -56,10 +56,8 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import {
   RUN_STAMP,
-  runPatchedGoal,
   goalTmpDir,
   actingAs,
-  runGoal,
   silentLogger,
   untilIdle,
   type ModulePatch,
@@ -67,13 +65,13 @@ import {
   workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { goal } from "../../lib/goal.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 const ALICE = "u_tools_alice";
 const BOB = "u_tools_bob";
 const ORG = "org_tools";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("five-tools-one-rule-per-field");
+const SCRATCH = goalTmpDir("five-tools-one-rule-per-field");
 
 const PATCHES: Record<string, ModulePatch[]> = {
   // A task session's delegates are the whole roster again, as before FIX-2081.
@@ -107,21 +105,11 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ]
 };
 
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A patched control runs this same file again with the patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
-
 const show = (value: unknown) => JSON.stringify(value);
+
+/** Leg b's tag for each `updateTask` field, by the tool and by the action, in each named state's column. */
+const columnTags = (states: string[]) =>
+  states.flatMap((name) => FIELDS.flatMap((field) => (["tool", "action"] as const).map((path) => `b:${name}:${field} by ${path}`)));
 
 // ---- the scripted model -----------------------------------------------------------
 
@@ -286,7 +274,26 @@ function buildHost(filename: string) {
 
 // ---- the legs ----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("task-tools › five task tools, one rule per field, and no reach past the delegates", { model: "n/a", issue: "FIX-2081" })
+  .control("roster-reach", { patches: PATCHES["roster-reach"]!, mustFail: ["c:a piece for a non-delegate is refused"] })
+  // Every field, by both paths, in the running and finished columns; the retried row's column, the
+  // holds and releases there, and the running task's reassign (whose first result no longer lands) go red with them.
+  .control("edit-any-state", {
+    patches: PATCHES["edit-any-state"]!,
+    mustFail: columnTags(["running", "finished"]),
+    alsoRed: [
+      ...columnTags(["pending after a retry"]),
+      ...["running", "finished", "pending after a retry"].flatMap((name) => [
+        `b:${name}:status waiting by tool`,
+        `b:${name}:status waiting by action`,
+        `b:${name}:release with a reassign`,
+      ]),
+      "b:a running task's reassign is refused by tool",
+      "b:a running task's reassign is refused by action",
+      "b:its first worker's result lands",
+    ],
+  })
+  .it("a worker or a screen changes a task through five task tools, every updateTask field follows one rule, and a task reaches only a delegate", async ({ fail, evidence }) => {
   rmSync(join(SCRATCH, "main.sqlite"), { force: true });
   const { state } = buildHost(join(SCRATCH, "main.sqlite"));
   const notes: string[] = [];
@@ -294,7 +301,7 @@ await runGoal(async (failures) => {
     try {
       await body();
     } catch (error) {
-      failures.push(`${name}:threw — ${errorText(error)}`);
+      fail(`${name}:threw`, `${errorText(error)}`);
     }
   };
   try {
@@ -355,14 +362,14 @@ await runGoal(async (failures) => {
       const check = (tag: string, has: string[], hasNot: string[], what: string) => {
         const turns = toolsAt(tag);
         if (turns.length === 0) {
-          failures.push(`a:${what} — no model request carried #${tag}#`);
+          fail(`a:${what}`, `no model request carried #${tag}#`);
           return;
         }
         for (const turn of turns) {
           const missing = has.filter((name) => !turn.tools.includes(name));
           const extra = hasNot.filter((name) => turn.tools.includes(name));
           if (missing.length > 0 || extra.length > 0) {
-            failures.push(`a:${what} — ${turn.block} at #${tag}# was offered ${show(turn.tools)}; missing ${show(missing)}, should not have ${show(extra)}`);
+            fail(`a:${what}`, `${turn.block} at #${tag}# was offered ${show(turn.tools)}; missing ${show(missing)}, should not have ${show(extra)}`);
           }
         }
       };
@@ -383,11 +390,11 @@ await runGoal(async (failures) => {
           ? undefined
           : ((await alice.act("agent", filerSession, "getTask_tasks", { id: listed.id })) as { task?: Record<string, any> }).task;
       if (step?.output !== checkpoint || step?.checkpoint !== true || step?.statusNote !== "Halfway") {
-        failures.push(`a:the step checkpoints its own row — wanted the step's row to read output ${show(checkpoint)}, checkpoint, note "Halfway"; read ${show(step)}; step turn's calls ${show(results("a-step"))}`);
+        fail(`a:the step checkpoints its own row`, `wanted the step's row to read output ${show(checkpoint)}, checkpoint, note "Halfway"; read ${show(step)}; step turn's calls ${show(results("a-step"))}`);
       }
       const top = await get(filed.taskId);
       if (top?.status !== "done" || !String(show(top?.output)).includes("FINAL") || top?.checkpoint === true) {
-        failures.push(`a:the task's result is the answering turn's — wanted eng.a's task completed with the answering turn's FINAL answer, no checkpoint; read ${show(top)}`);
+        fail(`a:the task's result is the answering turn's`, `wanted eng.a's task completed with the answering turn's FINAL answer, no checkpoint; read ${show(top)}`);
       }
       notes.push(`a: step ${step?.id} read ${show({ output: step?.output, note: step?.statusNote })}; task ${show({ status: top?.status, output: top?.output })}`);
     });
@@ -497,16 +504,16 @@ await runGoal(async (failures) => {
             const after = await get(id);
             if (allowed) {
               if (out?.ok !== true || !reads(after, field, v)) {
-                failures.push(`b:${name}:${field} by ${path} — wanted the write to land and read back; answered ${show(out)}, read ${show(after?.[field])}`);
+                fail(`b:${name}:${field} by ${path}`, `wanted the write to land and read back; answered ${show(out)}, read ${show(after?.[field])}`);
               }
               continue;
             }
             const error = String(out?.error ?? "");
             if (out?.ok !== false || !error.includes(field) || !STATE_WORD[name]!.test(error) || !error.includes(`task "${id}"`)) {
-              failures.push(`b:${name}:${field} by ${path} — wanted a refusal naming ${field} and the ${name} state; answered ${show(out)}`);
+              fail(`b:${name}:${field} by ${path}`, `wanted a refusal naming ${field} and the ${name} state; answered ${show(out)}`);
             }
             if (stable(after) !== stable(before)) {
-              failures.push(`b:${name}:${field} by ${path} — the refused write changed the row: ${stable(before)} → ${stable(after)}`);
+              fail(`b:${name}:${field} by ${path}`, `the refused write changed the row: ${stable(before)} → ${stable(after)}`);
             }
           }
           // A hold, and a release, by the same path.
@@ -523,11 +530,11 @@ await runGoal(async (failures) => {
           const after = await get(id);
           if (allowed) {
             // Put a released row back, so the next path finds it held.
-            if (out?.ok !== true || after?.status !== status) failures.push(`b:${name}:status ${status} by ${path} — wanted it to land; answered ${show(out)}, status ${after?.status}`);
+            if (out?.ok !== true || after?.status !== status) fail(`b:${name}:status ${status} by ${path}`, `wanted it to land; answered ${show(out)}, status ${after?.status}`);
             if (name === "held" && after?.status === "queued" && path === "tool") await deskAct("updateTask_tasks", { id, status: "waiting" });
             if (name === "pending" && after?.status === "waiting") await deskAct("updateTask_tasks", { id, status: "queued" });
           } else if (out?.ok !== false || stable(after) !== stable(before)) {
-            failures.push(`b:${name}:status ${status} by ${path} — wanted a refusal that writes nothing; answered ${show(out)}`);
+            fail(`b:${name}:status ${status} by ${path}`, `wanted a refusal that writes nothing; answered ${show(out)}`);
           }
         }
         // A release with a reassign, in one write: only a held row, before it starts.
@@ -536,7 +543,7 @@ await runGoal(async (failures) => {
           const out = await deskAct("updateTask_tasks", { id, assignee: "eng.a", status: "queued" });
           const after = await get(id);
           if (out?.ok !== false || stable(after) !== stable(before)) {
-            failures.push(`b:${name}:release with a reassign — wanted a refusal that writes nothing; answered ${show(out)}, ${stable(before)} → ${stable(after)}`);
+            fail(`b:${name}:release with a reassign`, `wanted a refusal that writes nothing; answered ${show(out)}, ${stable(before)} → ${stable(after)}`);
           }
         }
       }
@@ -546,7 +553,7 @@ await runGoal(async (failures) => {
       await until(async () => (await get(heldForDispatch))?.status === "done", 20_000);
       const afterDispatch = await get(heldForDispatch);
       if (dispatched?.ok !== true || afterDispatch?.assignee !== "eng.a") {
-        failures.push(`b:held:release with a reassign — wanted a held row released to eng.a; answered ${show(dispatched)}, read ${show(afterDispatch)}`);
+        fail(`b:held:release with a reassign`, `wanted a held row released to eng.a; answered ${show(dispatched)}, read ${show(afterDispatch)}`);
       }
 
       // A cancel with an edit is refused, by tool and by action, and writes nothing.
@@ -560,7 +567,7 @@ await runGoal(async (failures) => {
           out = await deskAct("updateTask_tasks", { id: pending, status: "cancelled", priority: 99 });
         }
         if (out?.ok !== false || !String(out?.error).startsWith("cancel_takes_no_edits") || stable(await get(pending)) !== stable(before)) {
-          failures.push(`b:a cancel with an edit is refused by ${path} — answered ${show(out)}`);
+          fail(`b:a cancel with an edit is refused by ${path}`, `answered ${show(out)}`);
         }
       }
 
@@ -574,20 +581,20 @@ await runGoal(async (failures) => {
       const swapped = await get(swap);
       for (const [path, out] of [["tool", byTool], ["action", byAction]] as const) {
         if (out?.ok !== false || !/one accountable worker/.test(String(out?.error))) {
-          failures.push(`b:a running task's reassign is refused by ${path} — answered ${show(out)}`);
+          fail(`b:a running task's reassign is refused by ${path}`, `answered ${show(out)}`);
         }
       }
       const swapSession = swapped?.run?.sessionId as string | undefined;
       const swapWorker = swapSession === undefined ? undefined : (await runtime.stores.session.get(swapSession))?.state?.workerId;
       if (swapped?.status !== "done" || swapped?.assignee !== "eng.b" || swapWorker !== "eng.b" || !String(show(swapped?.output)).includes("b-swap")) {
-        failures.push(`b:its first worker's result lands — wanted the row completed by eng.b with its answer; read ${show({ status: swapped?.status, assignee: swapped?.assignee, worker: swapWorker, output: swapped?.output })}`);
+        fail(`b:its first worker's result lands`, `wanted the row completed by eng.b with its answer; read ${show({ status: swapped?.status, assignee: swapped?.assignee, worker: swapWorker, output: swapped?.output })}`);
       }
 
       // A cancel lands until a task finishes, and records that a public action made it.
       const cancelled = await deskAct("updateTask_tasks", { id: running, status: "cancelled" });
       const afterCancel = await get(running);
       if (cancelled?.ok !== true || afterCancel?.status !== "cancelled") {
-        failures.push(`b:a cancel lands on a running task — answered ${show(cancelled)}, read ${afterCancel?.status}`);
+        fail(`b:a cancel lands on a running task`, `answered ${show(cancelled)}, read ${afterCancel?.status}`);
       }
       notes.push(`b: ${states.length} states × ${FIELDS.length} fields × 2 paths graded; the swap ran on ${swapWorker}`);
     });
@@ -611,10 +618,10 @@ await runGoal(async (failures) => {
       const taskSession = await sessionOf(filed.taskId);
       const pieces = taskSession === undefined ? [] : ((await alice.act("agent", taskSession, "listTasks_tasks", {}))?.tasks ?? []);
       if (toC.length !== 2 || toC.some((t) => (t.result as any)?.ok !== false || !/^unknown_assignee: "eng\.c"/.test(String((t.result as any)?.error))) || pieces.some((p: { assignee?: string }) => p.assignee === "eng.c")) {
-        failures.push(`c:a piece for a non-delegate is refused — eng.a's calls for eng.c answered ${show(toC.map((t) => t.result))}; pieces on its board ${show(pieces.map((p: any) => [p.assignee, p.status]))}`);
+        fail(`c:a piece for a non-delegate is refused`, `eng.a's calls for eng.c answered ${show(toC.map((t) => t.result))}; pieces on its board ${show(pieces.map((p: any) => [p.assignee, p.status]))}`);
       }
       if ((toB?.result as any)?.ok !== true || !pieces.some((p: { assignee?: string }) => p.assignee === "eng.b")) {
-        failures.push(`c:a piece for a delegate is filed — answered ${show(toB?.result)}; pieces ${show(pieces.map((p: any) => [p.assignee, p.status]))}`);
+        fail(`c:a piece for a delegate is filed`, `answered ${show(toB?.result)}; pieces ${show(pieces.map((p: any) => [p.assignee, p.status]))}`);
       }
 
       // Under delegates: all, a worker hired mid-session is reachable at once.
@@ -638,7 +645,7 @@ await runGoal(async (failures) => {
       await idle();
       const hiredRow = after?.taskId === undefined ? undefined : (await alice.act("agent", fan, "getTask_tasks", { id: after.taskId }))?.task;
       if (before?.ok !== false || after?.ok !== true || hiredRow?.assignee !== hireId) {
-        failures.push(`c:under all, a worker hired mid-session is reachable — before the hire ${show(before)}, after ${show(after)}, row ${show(hiredRow)}`);
+        fail(`c:under all, a worker hired mid-session is reachable`, `before the hire ${show(before)}, after ${show(after)}, row ${show(hiredRow)}`);
       }
 
       // Bob's call to Alice's action is refused, and writes nothing.
@@ -651,7 +658,7 @@ await runGoal(async (failures) => {
         bobs = `refused: ${error instanceof Error ? error.message.slice(0, 160) : String(error)}`;
       }
       if (!bobs.startsWith("refused") || show(await get(target.taskId)) !== beforeBob) {
-        failures.push(`c:Bob's call to Alice's action is refused — ${bobs}`);
+        fail(`c:Bob's call to Alice's action is refused`, `${bobs}`);
       }
       notes.push(`c: eng.c ${show(toC.map((t) => (t.result as any)?.error?.slice(0, 40)))}; ${hireId} ${show({ before: before?.error?.slice(0, 40), after: after?.ok })}; Bob ${bobs.slice(0, 60)}`);
     });
@@ -659,10 +666,10 @@ await runGoal(async (failures) => {
     // Removed tools are no action either.
     const actions = Object.keys((instances as Record<string, any>).coordinator?.actions ?? {});
     const stale = actions.filter((name) => /^(addTask|assignTask|completeTask|failTask|cancelTask|readTask|blockTask)_/.test(name));
-    if (stale.length > 0) failures.push(`a:no removed tool's action — the coordinator flow still has ${show(stale)}`);
+    if (stale.length > 0) fail(`a:no removed tool's action`, `the coordinator flow still has ${show(stale)}`);
 
-    return { failures, evidence: notes.join(" | ") };
+    evidence(notes.join(" | "));
   } finally {
     await state.dispose();
   }
-});
+}).run();
