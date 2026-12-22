@@ -249,6 +249,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/check-retired-terms.mjs --control
 
+      # The glossary stays the one lever (FIX-2602 D1): a word no check knows,
+      # retired by one new glossary entry, must be refused by the sweep, the
+      # guard and the side-chain check in source, docs, contributor docs and
+      # skills, and cleared when the entry goes. Each check's own --control
+      # plants a word it already knows, so only this catches a check that stops
+      # reading the glossary or reads less of the tree. Here for the install the
+      # guard needs; the lever leg reads only HEAD, so the shallow checkout does.
+      # The goal's parity leg replays fixed commits and is run by hand.
+      - name: A word retired in the glossary is refused everywhere
+        if: ${{ !cancelled() }}
+        env:
+          GOAL_LEGS: lever
+        run: pnpm tsx goals/vocabulary/one-glossary/retire-a-word-in-one-place/run.mts
+
   # The package tests, split across runners by scripts/test-shards.mjs. Each
   # shard runs its packages one at a time, as `pnpm test` does: two at once on
   # one runner oversubscribe it and tests start timing out.
@@ -535,6 +549,15 @@ jobs:
       # the check above could pass because it stopped reading the shape.
       - name: The length-guard check refuses its plants
         run: node goals/scripts/check-tell-suppress.mjs --control
+
+      # Goals are written on the goal DSL (goals/lib/goal.mts). Runners from
+      # before it are listed in goals/scripts/legacy-runners.txt, which only
+      # shrinks (FIX-3132); the script header owns the rules.
+      - name: Every new goal is on the goal DSL
+        run: node goals/scripts/check-goal-dsl.mjs --base HEAD^1
+
+      - name: The goal DSL check refuses its plants
+        run: node goals/scripts/check-goal-dsl.mjs --control
 
   fallow:
     name: Fallow (broken imports & new dead code)

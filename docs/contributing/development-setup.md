@@ -66,6 +66,9 @@ docs/
 | `pnpm test:watch` | All packages | Watch mode tests |
 | `pnpm --filter @flow-state-dev/core test` | Single package | Test one package |
 | `pnpm --filter @flow-state-dev/engine typecheck` | Single package | Typecheck one package |
+| `pnpm dev` | App | Run Flow State (Teammates) from source, with the DevTool beside it. Refuses a Node older than 24 first |
+| `pnpm flow-state [command]` | App | The `flow-state` command from source: bare, it opens the app; `init`, `doctor` and the rest as `teammates` takes them |
+| `pnpm super-app:dev` | Apps | Every hosted app behind one sign-in ([super app](../../apps/super-app/README.md)); `pnpm serve` serves the built ones |
 | `pnpm --filter @flow-state-dev/kitchen-sink dev` | App | Run kitchen-sink dev server |
 
 
