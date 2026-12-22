@@ -117,7 +117,9 @@ type Found = { failures: string[]; evidence: string };
 /** Run a child goal check and read its verdict line. */
 function rerun(label: string, script: string, env: Record<string, string> = {}): { status: number | null; verdict: string } {
   say(`${label}: pnpm tsx ${script}`);
-  const run = spawnSync("pnpm", ["tsx", script], { cwd: REPO_ROOT, env: { ...process.env, ...env }, encoding: "utf8", timeout: 900_000 });
+  // This run's leg and control selection names its own legs and controls: the child runs its full check.
+  const { GOAL_LEGS: _legs, GOAL_CONTROL: _control, ...inherited } = process.env;
+  const run = spawnSync("pnpm", ["tsx", script], { cwd: REPO_ROOT, env: { ...inherited, ...env }, encoding: "utf8", timeout: 900_000 });
   const out = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
   const lines = out.split("\n");
   const at = lines.findIndex((line) => /^(PASS|FAIL|CAN'T TELL) —/.test(line));
