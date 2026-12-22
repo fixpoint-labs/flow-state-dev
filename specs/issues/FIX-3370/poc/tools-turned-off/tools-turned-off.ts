@@ -114,3 +114,19 @@ it("a session opened with tools turned off never offers them, refuses a call to 
   expect(await host.tasksIn(side.id)).toEqual([]);
   expect(await host.tasksIn(main.id)).toEqual(["from the model"]);
 });
+
+it("a session with createTask off asks its worker's main session, with tell, and the task is filed there", async () => {
+  const host = await open([
+    { when: "SIDE-LINE", tool: "tell", args: { to: { session: `main:${LEAD}` }, text: `${WORK}: the user asked for this task. Create it.` } },
+    { when: WORK, tool: "createTask", args: { title: "from the thread", goal: "Find it.", assignee: RESEARCHER } }
+  ]);
+  const main = await host.workforce.ensureWorkerSession({ worker: LEAD });
+  const side = await host.fsd.flow(main.flowKind).createSession({ state: { workerId: LEAD }, tags: ["off:createTask"] });
+  await host.act(side as never, "respond", { message: "SIDE-LINE" });
+  await settle(async () => (await host.tasksIn(main.id)).length > 0);
+  const thread = host.seen.find((turn) => turn.prompt.includes("SIDE-LINE"))!;
+  expect(thread.tools).toContain("tell");
+  expect(thread.tools).not.toContain("createTask");
+  expect(await host.tasksIn(main.id)).toEqual(["from the thread"]);
+  expect(await host.tasksIn(side.id)).toEqual([]);
+});

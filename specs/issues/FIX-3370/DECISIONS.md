@@ -25,9 +25,10 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 It comes down to who can open a session: a browser can, and it must not be able to give an agent more.
 
-A session that needs a different prompt already has a way: the app adds context to it. Threads does that.
+The first use needs no added tool. A Threads side conversation should still get tasks made, by asking its main
+conversation. `tell` already messages another session of the same worker, so it only has to stay on.
 
-**What would change my mind:** a second real need to change a session's instructions or model.
+**What would change my mind:** a session that needs a tool or a prompt its agent can't already be given by the app.
 
 <a name="d2"></a>
 ## D2 · You name the tools to turn off
@@ -65,6 +66,7 @@ off, so it needs a list to keep.
 | `restrictions: { tools: … }`, with room for more | Nothing else to put in it yet |
 | A filter in Workforce | Leaves out every other agent, and can't see tools from core's own mixins as simply |
 | A new gate on each tool call ([FIX-2686](https://linear.app/fixpoint-labs/issue/FIX-2686)) | It is for turns woken by untrusted text, decided per turn by the server. It could use the same filter |
+| Adding tools to one session | The first use doesn't need it, and a browser could then give an agent more |
 | No framework change: a prompt line only | Works for Threads today, and limits nothing |
 
 <a name="settled"></a>
@@ -72,9 +74,11 @@ off, so it needs a list to keep.
 
 **CONFIRMED** at `6eb075262`, in the real Teammates host with a scripted model ([POC](poc/tools-turned-off/README.md)):
 one filter in core, with no Workforce change, takes six of Chief of Staff's 20 tools off one session. A call to one is
-refused and files nothing. The main conversation keeps all 20.
+refused and files nothing. The main conversation keeps all 20. A session with `createTask` off gets a task filed on
+its main conversation through `tell`.
 
-Not shown: a real model, a plain flow, or a coding harness. The goal check covers the first two.
+Not shown: a real model, a plain flow, or a coding harness. The goal check covers the first two. Whether a real model
+acts on the `tell` is FIX-3371's to check: main reads it as a message from another worker, not the user.
 
 ## Analysis
 
@@ -92,6 +96,8 @@ Not shown: a real model, a plain flow, or a coding harness. The goal check cover
 
 - 2026-12-22: drafted as talk-only side conversations. Rejected as too specific to one plugin.
 - 2026-12-22: redrafted around the general gap, after a prototype showed one filter covers it.
+- 2026-12-22: the owner asked whether a session also needs tools added, so a thread can hand tasks to its main
+  conversation. `tell` already does that.
 
 ## Notes for the implementer
 

@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **builds an app or plugin on an agent** | Every session of that agent has every tool it was built with | Opens a session and names the tools it goes without |
-| **talks a reply through in a Threads side conversation** | Chief of Staff can still file a task from it | It can't, once the plugin turns `createTask` off. The main conversation still can |
+| **talks a reply through in a Threads side conversation** | Chief of Staff can file a task there, on that conversation's own list | The plugin turns `createTask` off. Chief of Staff asks its main conversation to file the task, with the `tell` tool it already has |
 | **wants a look-but-don't-touch session** with an agent that can write | Builds a second agent with fewer tools | Turns the writing tools off for that session |
 | **turns nothing off** | Today's behaviour | The same |
 
@@ -76,10 +76,10 @@ Every tool a turn can use already passes through one function in core. It drops 
 
 ## What stays as it is
 
-- **What an agent can do.** This only takes tools away. It can't add one.
+- **What an agent can do.** This only takes tools away. It can't add one ([D1](DECISIONS.md#d1)).
 - **What a person can do.** It limits the model. The app's own buttons and actions still work in that session.
-- **Threads.** Which tools it turns off, its "just talk" prompt and its screen are FIX-3371's. It works without
-  this; this makes its limit real.
+- **Threads.** Which tools it turns off, the prompt that hands tasks to the main conversation, and its screen are
+  FIX-3371's. It works without this; this makes its limit real.
 - **Other sessions**, including ones the restricted session starts.
 
 ## What's already here, and the debt

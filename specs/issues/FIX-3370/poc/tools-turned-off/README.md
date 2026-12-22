@@ -10,6 +10,9 @@ teammate's tools out of one session.
 - `createTask` was one of the six. A worker's own `tools:` line can't remove that one today.
 - The scripted model called `createTask` anyway. The call was refused, and no task was filed.
 - The main conversation still had all 20, and filed its task.
+- With only `createTask` off, a side session used `tell` to ask its worker's main session for a task. Main
+  filed it, and nothing landed on the side session. The model was told what to call, so this doesn't show
+  that a real one would create the task when it reads the message.
 - With the filter not taking effect, the same call filed a task and the test failed.
 
 `core.patch` is the whole change. It reads the names from the session's `tags`, a stand-in: tags already reach
