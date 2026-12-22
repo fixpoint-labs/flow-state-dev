@@ -208,7 +208,7 @@ export interface TaskInputSource {
   /** The declaration flow `flow`'s `onTaskReceived` entry carries. */
   declarationOf(flow: string): TaskInputSchema | undefined;
   /** The flow and declared configuration of a worker on the session user's roster. */
-  workerOf(ctx: BlockContext, id: string): Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
+  workerOf(ctx: BlockContext, id: string): Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>>; readonly fromFile?: boolean } | undefined>;
   /**
    * The metadata a task filed now in `ctx`'s session carries of the app's
    * server-written session fields, as the board's own filing stamps it
@@ -309,7 +309,7 @@ function sourceLookup(ctx: BlockContext, source: TaskInputSource, project: Proje
   return {
     worker: async (assignee) => {
       const worker = await source.workerOf(ctx, assignee);
-      return worker === undefined ? undefined : { id: assignee, flow: worker.flow, config: worker.config };
+      return worker === undefined ? undefined : { id: assignee, flow: worker.flow, config: worker.config, ...(worker.fromFile === true ? { fromFile: true } : {}) };
     },
     declarationOf: (flow) => source.declarationOf(flow),
     hasProject: project.has,

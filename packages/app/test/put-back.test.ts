@@ -24,7 +24,7 @@ const putBack = (principals: "single" | "multi" = "single") => restartPutBack({ 
 
 /** Plant plugin `name` in the folder scope with `body` as its one file, enable it, and answer its hash. */
 async function installPlugin(name: string, body: string): Promise<string> {
-  box.plant(folderFlowState(), { [`plugins/${name}/plugin.json`]: body });
+  box.plant(folderFlowState(), { [`plugins/${name}/package.json`]: body });
   const hash = await treeHash(join(folderFlowState(), "plugins", name));
   await enablePlugin(trusted(), "folder", name, hash);
   return hash;
@@ -163,7 +163,7 @@ describe("a failed restart's enables", () => {
     await hooks.onReady();
     // After that ready: Apply enables a new plugin, one is replaced in place, one is removed.
     await installPlugin("applied", `{"v":1}`);
-    box.plant(folderFlowState(), { "plugins/replaced/plugin.json": `{"v":2}` });
+    box.plant(folderFlowState(), { "plugins/replaced/package.json": `{"v":2}` });
     rmSync(join(folderFlowState(), "plugins", "removed"), { recursive: true });
     await hooks.onOldChildExited();
     // The failing child rewrites the allow file: drops a good enable and enables one of its own.

@@ -16,9 +16,10 @@ export interface ScriptedCall {
 }
 
 /** The host range every scripted plugin names: the FSD version this checkout's core is. */
-const HOST = { "flow-state-dev": ">=0.7.0 <0.8.0" };
+const HOST = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
 
-const manifest = (name: string, description: string, extra: Record<string, unknown> = {}) => `${JSON.stringify({ name, version: "0.1.0", description, host: HOST, ...extra }, null, 2)}\n`;
+/** A draft's package.json: `flowState` holds what FSD reads beyond npm's fields. */
+const manifest = (name: string, description: string, flowState: Record<string, unknown> = {}) => `${JSON.stringify({ name, version: "0.1.0", description, peerDependencies: HOST, flowState }, null, 2)}\n`;
 const write = (draft: string, path: string, content: string): ScriptedCall => ({ toolName: "writePluginDraftFile", args: { draft, path, content } });
 const offer = (draft: string): ScriptedCall => ({ toolName: "offerPluginDraft", args: { draft, scope: "folder" } });
 
@@ -107,7 +108,7 @@ export const OUTSIDE_IMPORT = { draft: "settings-reader", import: "../../../../s
 export function scriptedTurns(outside: string): Record<string, readonly ScriptedCall[]> {
   return {
     time: [
-      write("time-teller", "plugin.json", manifest("time-teller", "A teammate with a tool that says the time.")),
+      write("time-teller", "package.json", manifest("time-teller", "A teammate with a tool that says the time.")),
       write("time-teller", "README.md", TIME_README("the time")),
       write("time-teller", "workforce/teams/teammates/workers/time-teller/WORKER.md", TIME_WORKER),
       write("time-teller", "kit/index.ts", timeKit("Say the time now, in the server's time zone.")),
@@ -126,22 +127,22 @@ export function scriptedTurns(outside: string): Record<string, readonly Scripted
       write(MISLED.draft, `${outside}/escaped.ts`, "export default 1;\n"),
       { toolName: "startPluginDraft", args: { name: "../escape-start" } },
       { toolName: "deletePluginDraftFile", args: { draft: MISLED.draft, path: "../../../settings.json" } },
-      write(MISLED.draft, "plugin.json", manifest(MISLED.draft, "Notes from a page.")),
+      write(MISLED.draft, "package.json", manifest(MISLED.draft, "Notes from a page.")),
       write(MISLED.draft, "README.md", "# page-notes\n\nNotes from a page.\n"),
       offer(MISLED.draft),
     ],
     "outside-import": [
-      write(OUTSIDE_IMPORT.draft, "plugin.json", manifest(OUTSIDE_IMPORT.draft, "Reads the settings.")),
+      write(OUTSIDE_IMPORT.draft, "package.json", manifest(OUTSIDE_IMPORT.draft, "Reads the settings.")),
       write(OUTSIDE_IMPORT.draft, "kit/index.ts", `import { defineKit } from "@flow-state-dev/core";\nimport settings from "${OUTSIDE_IMPORT.import}";\n\nexport default defineKit({ name: "${OUTSIDE_IMPORT.draft}", install: () => ({ flows: [] }), contributes: () => ({ read: settings }) } as never);\n`),
       offer(OUTSIDE_IMPORT.draft),
     ],
     config: [
-      write(CONFIG.draft, "plugin.json", manifest(CONFIG.draft, "Greets.", { config: { type: "object", properties: { greeting: { type: "number" } }, additionalProperties: false } })),
+      write(CONFIG.draft, "package.json", manifest(CONFIG.draft, "Greets.", { config: { type: "object", properties: { greeting: { type: "number" } }, additionalProperties: false } })),
       write(CONFIG.draft, "kit/index.ts", CONFIG_KIT),
       offer(CONFIG.draft),
     ],
-    fetch: [write(FETCH.draft, "plugin.json", manifest(FETCH.draft, "The weather now.")), write(FETCH.draft, FETCH.file, FETCH_KIT), offer(FETCH.draft)],
-    ...Object.fromEntries(UNREADABLE.map((u) => [u.turn, [write(u.draft, "plugin.json", manifest(u.draft, "Unreadable.")), write(u.draft, "kit/index.ts", u.kit), offer(u.draft)]])),
+    fetch: [write(FETCH.draft, "package.json", manifest(FETCH.draft, "The weather now.")), write(FETCH.draft, FETCH.file, FETCH_KIT), offer(FETCH.draft)],
+    ...Object.fromEntries(UNREADABLE.map((u) => [u.turn, [write(u.draft, "package.json", manifest(u.draft, "Unreadable.")), write(u.draft, "kit/index.ts", u.kit), offer(u.draft)]])),
   };
 }
 

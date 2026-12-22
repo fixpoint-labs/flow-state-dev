@@ -69,6 +69,8 @@ export interface TeammatesOptions {
   judgeModel?: string;
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount; /** Names of the server's keys every coding run gets (`teammates.pass` / `TEAMMATES_PASS`). */ pass?: readonly string[];
+  /** Claude Code runs also load the operator's own `~/.claude` settings (`teammates.claudeUserSettings`). Default off. */
+  claudeUserSettings?: boolean;
   /** Flows served beside the lab's own: an app folder's admin flow. */
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
@@ -109,11 +111,12 @@ export async function openTeammates(options: TeammatesOptions) {
   const team = await openBuiltInTeam(tree, folders, { ...options.pluginManager, model: options.model }, coding);
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
-  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass) : undefined;
+  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, options.claudeUserSettings === true) : undefined;
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
-  const harness = options.harness ?? "cursor";
+  // No implicit coding agent: the harness kit has a default only when the setting names one.
+  const harness = options.harness;
   const models = [...new Set([options.model, ...(options.models ?? [])])];
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
@@ -148,7 +151,7 @@ export async function openTeammates(options: TeammatesOptions) {
     }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
-      defaultHarness: harness,
+      ...(harness === undefined ? {} : { defaultHarness: harness }),
       review: true,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
@@ -176,7 +179,7 @@ export async function openTeammates(options: TeammatesOptions) {
     kits: [...kits, ui.kit],
     folders,
     fill,
-    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates: team.delegates, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
+    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, delegates: team.delegates, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     ...(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot }),

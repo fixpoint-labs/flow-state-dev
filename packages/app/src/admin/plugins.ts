@@ -9,7 +9,7 @@
  * A folder plugin on a folder the operator hasn't trusted is listed by name
  * only, as `untrusted`: the gate reads nothing there, and neither does this.
  * Elsewhere a plugin is `ready` when the gate passes it, and only then is its
- * `plugin.json` read, for `config` and nothing else: the page never loads a
+ * `package.json` read, for `flowState.config` and nothing else: the page never loads a
  * plugin's code (the epic's ER-10). One the gate refuses is `refused`, with
  * the reason the start gives; an enabled one whose files don't read is
  * `unreadable`, with the problem the start fails on.
@@ -20,10 +20,14 @@ import { join } from "node:path";
 import { PLUGIN_MANIFEST, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { pluginVerdicts } from "@flow-state-dev/engine/internal";
+import { installedPlugins } from "../host/plugins/add";
+import type { InstalledPlugin } from "../host/plugins/dependencies";
 import { startSources } from "../host/plugins/sources";
 import { getAt, readSettingsFile } from "../settings";
+import { readEnables } from "../trust";
 import type { ReadFrom } from "../where";
 import type { ListedPlugin } from "./contract";
+import { removalOffer } from "./plugin-changes";
 
 /** A plugin's settings key in `settings.json` (epic ER-10). */
 export function pluginSettingsKey(name: string): string {
@@ -43,16 +47,17 @@ async function untrustedPluginNames(scopePath: string): Promise<string[]> {
   return entries.filter((entry) => entry.isDirectory() && segmentNameProblem(entry.name) === undefined).map((entry) => entry.name).sort();
 }
 
-/** `plugin.json` → `config`: a JSON Schema object, `null` when there is none. @throws Error naming the file when it doesn't read. */
+/** `package.json` → `flowState.config`: a JSON Schema object, `null` when there is none. @throws Error naming the file when it doesn't read. */
 function readConfig(pluginDir: string): Record<string, unknown> | null {
   const file = join(pluginDir, PLUGIN_MANIFEST);
   if (!existsSync(file)) throw new Error(`${file} is missing.`);
+  // Not readPluginManifest: the gate already passed this plugin, and the form needs only its config schema, read with unsafe keys refused.
   const manifest: unknown = JSON.parse(readFileSync(file, "utf8"), (key, value: unknown) => (isUnsafeObjectKey(key) ? undefined : value));
   if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) throw new Error(`${file} is not a JSON object.`);
-  const config = (manifest as Record<string, unknown>).config;
+  const config = ((manifest as { flowState?: unknown }).flowState as Record<string, unknown> | undefined)?.config;
   if (config === undefined) return null;
   if (typeof config !== "object" || config === null || Array.isArray(config) || (config as Record<string, unknown>).type !== "object") {
-    throw new Error(`${file}: "config" is not a JSON Schema object.`);
+    throw new Error(`${file}: "flowState.config" is not a JSON Schema object.`);
   }
   return config as Record<string, unknown>;
 }
@@ -63,7 +68,9 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
   const verdict = await pluginVerdicts(sources);
   const listed: ListedPlugin[] = [];
   for (const { path: scopePath, scope } of sources.scopes) {
-    const entry = (name: string) => ({ name, scope, key: pluginSettingsKey(name), config: null, value: null });
+    // A plugin linked in developer mode, by its enable: marked on its row whatever the gate said.
+    const linked = scope === "folder" && !from.trust.trusted ? {} : await readEnables(scopePath);
+    const entry = (name: string) => ({ name, scope, key: pluginSettingsKey(name), config: null, value: null, ...(Object.hasOwn(linked, name) && linked[name]!.developer !== undefined ? { developer: true as const } : {}) });
     if (scope === "folder" && !from.trust.trusted) {
       for (const name of await untrustedPluginNames(scopePath)) {
         listed.push({ ...entry(name), state: "untrusted", problem: `${scopePath} is not a trusted folder, so its plugins aren't read.` });
@@ -97,6 +104,15 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
       }
     }
     listed.push(...scoped.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
+  }
+  // FIX-3337: what turning each off or removing it does to the others, for its cards to name.
+  // Read once, and only when a row needs it, so a list costs one read of each manifest.
+  let installed: InstalledPlugin[] | undefined;
+  for (const [at, plugin] of listed.entries()) {
+    if (plugin.state === "untrusted") continue;
+    installed ??= await installedPlugins(from.workingRoot, "folder");
+    const { stopsLoading, offers } = await removalOffer(from, plugin.scope, plugin.name, installed);
+    listed[at] = { ...plugin, ...(stopsLoading.length === 0 ? {} : { stopsLoading }), ...(offers.length === 0 ? {} : { removeOffers: offers }) };
   }
   return listed;
 }
