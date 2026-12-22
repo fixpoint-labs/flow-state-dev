@@ -46,7 +46,7 @@ It comes down to who answers: a stand-in needs every tool and rule granted a sec
 | **Because** | A browser can file a task on a second session with no model turn at all. We [ran it](#settled). The tools are left out too, so the model isn't tempted |
 | **Locks in** | The rule: a side conversation starts nothing, and wakes nobody but the conversation it came from |
 
-![What stops a side conversation from handing out work: the server refuses where work starts, chosen, beside hiding the tools. Decides it: a request past the model. Price: a plugin tool that starts work its own way checks the mark itself](figures/d2-refuse-at-the-doors.svg)
+![What stops a side conversation from handing out work: the server refuses where work starts, chosen, beside hiding the tools. Decides it: a request past the model. Price: a plugin tool that starts work its own way checks the mark itself](figures/d2-server-refuses.svg)
 
 It comes down to a request past the model: hidden tools don't stop it, and today it files the task.
 
