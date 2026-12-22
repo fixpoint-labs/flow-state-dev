@@ -15,14 +15,17 @@
  *           is answered with the second word.
  *   Limit:  an eleventh image is refused by name, and no request is recorded.
  *
+ * One goal-DSL leg; its tags are bare (`names-both`, `reload`, `later-turn`,
+ * `limit`).
+ *
  * Control (same command): `GOAL_CONTROL=drop-file-parts` patches the history
- * build to keep a user line's text only. `names-both` must fail.
+ * build to keep a user line's text only. `names-both` must fail (also red:
+ * `later-turn`).
  *
  * Run: pnpm tsx goals/attachments/reach-the-model/run.mts
  */
-import { spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { createModelResolver, defineFlow, generator } from "@flow-state-dev/core";
@@ -30,21 +33,8 @@ import { parseBlobRef } from "@flow-state-dev/core/attachments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import {
-  REPO_ROOT,
-  RUN_STAMP,
-  actingAs,
-  assertPatched,
-  describePatches,
-  gatewayModel,
-  goalModel,
-  goalTmpDir,
-  keysServing,
-  modulePatchEnv,
-  runGoal,
-  silentLogger,
-  type ModulePatch,
-} from "../../lib/index.mts";
+import { RUN_STAMP, actingAs, gatewayModel, goalModel, goalTmpDir, keysServing, silentLogger } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { wordPng } from "./png.mts";
 
 const SCRATCH = goalTmpDir("reach-the-model");
@@ -61,38 +51,6 @@ const WORDS = [
   "MARBLE", "NECTAR", "OTTER", "PARROT", "ROCKET", "SALMON", "TIMBER", "VIOLIN", "WAFFLE", "YOGURT",
 ];
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS: Record<string, { patches: ModulePatch[]; assertions: string[] }> = {
-  // The history build keeps a user line's text and drops its files.
-  "drop-file-parts": {
-    assertions: ["names-both"],
-    patches: [
-      {
-        module: "packages/engine/src/context/history.ts",
-        from: String.raw`if \(files\.length > 0\) \{`,
-        to: "if (false && files.length > 0) {",
-      },
-    ],
-  },
-};
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = CONTROL === "" ? undefined : CONTROLS[CONTROL]!;
-if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(control.patches, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, ...modulePatchEnv(control.patches, REPO_ROOT, mark) },
-  });
-  assertPatched(control.patches, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
-
-const say = (s: string) => console.error(`[reach-the-model ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const textOf = (content: unknown): string =>
   Array.isArray(content) ? content.map((part: { text?: string }) => part.text ?? "").join("") : String(content ?? "");
 
@@ -125,98 +83,109 @@ function startHost() {
   } as never);
 }
 
-await runGoal(async (failures, tell) => {
-  const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
-  if (key === undefined) {
-    return { failures: [`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`], evidence: "" };
-  }
-  // The default blob store is on disk under the working directory: keep it in scratch.
-  mkdirSync(SCRATCH, { recursive: true });
-  process.chdir(SCRATCH);
+await goal("attachments › reach the model", { model: MODEL, issue: "FIX-2517" })
+  .control("drop-file-parts", {
+    patches: [
+      {
+        module: "packages/engine/src/context/history.ts",
+        from: String.raw`if \(files\.length > 0\) \{`,
+        to: "if (false && files.length > 0) {",
+      },
+    ],
+    mustFail: ["names-both"],
+    alsoRed: ["later-turn"],
+  })
+  .it("a message's files reach the model, stay on its line after a reload, and a later turn still sees them", async ({ control, fail, check, over, say, evidence }) => {
+    const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
+    if (key === undefined) return void fail("blocked", `no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`);
+    // The default blob store is on disk under the working directory: keep it in scratch.
+    mkdirSync(SCRATCH, { recursive: true });
+    process.chdir(SCRATCH);
 
-  const host = startHost();
-  const { client } = actingAs(host as never, USER_ID);
-  const flow = client.flow(FLOW);
-  const first = WORDS[randomInt(WORDS.length)]!;
-  let second = first;
-  while (second === first) second = WORDS[randomInt(WORDS.length)]!;
-  say(`model ${MODEL}; words ${first}, ${second}${CONTROL ? `; control ${CONTROL}` : ""}`);
+    const host = startHost();
+    const { client } = actingAs(host as never, USER_ID);
+    const flow = client.flow(FLOW);
+    const first = WORDS[randomInt(WORDS.length)]!;
+    let second = first;
+    while (second === first) second = WORDS[randomInt(WORDS.length)]!;
+    say(`model ${MODEL}; words ${first}, ${second}${control ? `; control ${control}` : ""}`);
 
-  const shots: FileContent[] = [];
-  for (const [i, word] of [first, second].entries()) {
-    shots.push(await flow.upload({ data: wordPng(word), mediaType: "image/png", filename: `image-${i + 1}.png` }));
-  }
-  const sessionId = (await flow.createSession()).id;
-  const turn = async (message: string, attachments?: FileContent[]) => {
-    const sent = await flow.send("send", { message }, { sessionId, ...(attachments ? { attachments } : {}) });
-    const { status } = await sent.wait({ pollMs: 100, timeoutMs: TURN_TIMEOUT_MS });
-    if (status !== "completed") throw new Error(`setup: "${message}" ended ${status}`);
-    return sent.id;
-  };
-  const turn1 = await turn("What word is written on each image? Answer with the two words.", shots);
-  const turn2 = await turn("Thanks. Reply with just OK.");
-  const turn3 = await turn("What word was on the second image? Answer with the word only.");
+    const shots: FileContent[] = [];
+    for (const [i, word] of [first, second].entries()) {
+      shots.push(await flow.upload({ data: wordPng(word), mediaType: "image/png", filename: `image-${i + 1}.png` }));
+    }
+    const sessionId = (await flow.createSession()).id;
+    const turn = async (message: string, attachments?: FileContent[]) => {
+      const sent = await flow.send("send", { message }, { sessionId, ...(attachments ? { attachments } : {}) });
+      const { status } = await sent.wait({ pollMs: 100, timeoutMs: TURN_TIMEOUT_MS });
+      if (status !== "completed") throw new Error(`setup: "${message}" ended ${status}`);
+      return sent.id;
+    };
+    const turn1 = await turn("What word is written on each image? Answer with the two words.", shots);
+    const turn2 = await turn("Thanks. Reply with just OK.");
+    const turn3 = await turn("What word was on the second image? Answer with the word only.");
 
-  // --- Reload: the session as a fresh page reads it -------------------------
-  const snapshot = await client.sessions.state(sessionId, { includeItems: true, offset: 0, limit: 200 });
-  const items = ((snapshot as { items?: unknown[] }).items ?? []) as Array<{ type: string; role?: string; requestId?: string; content?: unknown[] }>;
-  // The reply as the person sees it: the assistant's line, or the request's
-  // answer when the run left no line (a model that answered without streaming).
-  const listed = await client.sessions.requests(sessionId, { includeResultOutput: true, limit: 100 });
-  const reply = (requestId: string) => {
-    const said = items
-      .filter((item) => item.type === "message" && item.role === "assistant" && item.requestId === requestId)
-      .map((item) => textOf(item.content))
-      .join(" ");
-    if (said !== "") return said;
-    const output = (listed.find((request) => request.id === requestId)?.result as { output?: unknown } | undefined)?.output;
-    return typeof output === "string" ? output : JSON.stringify(output ?? "");
-  };
+    // --- Reload: the session as a fresh page reads it -------------------------
+    const snapshot = await client.sessions.state(sessionId, { includeItems: true, offset: 0, limit: 200 });
+    const items = ((snapshot as { items?: unknown[] }).items ?? []) as Array<{ type: string; role?: string; requestId?: string; content?: unknown[] }>;
+    // The reply as the person sees it: the assistant's line, or the request's
+    // answer when the run left no line (a model that answered without streaming).
+    const listed = await client.sessions.requests(sessionId, { includeResultOutput: true, limit: 100 });
+    const reply = (requestId: string) => {
+      const said = items
+        .filter((item) => item.type === "message" && item.role === "assistant" && item.requestId === requestId)
+        .map((item) => textOf(item.content))
+        .join(" ");
+      if (said !== "") return said;
+      const output = (listed.find((request) => request.id === requestId)?.result as { output?: unknown } | undefined)?.output;
+      return typeof output === "string" ? output : JSON.stringify(output ?? "");
+    };
 
-  const reply1 = reply(turn1);
-  const reply3 = reply(turn3);
-  say(`turn 1 reply: ${reply1.slice(0, 200)}`);
-  say(`turn 3 reply: ${reply3.slice(0, 200)}`);
-  if (!reply(turn2)) say("turn 2 had no reply text");
+    const reply1 = reply(turn1);
+    const reply3 = reply(turn3);
+    say(`turn 1 reply: ${reply1.slice(0, 200)}`);
+    say(`turn 3 reply: ${reply3.slice(0, 200)}`);
+    if (!reply(turn2)) say("turn 2 had no reply text");
 
-  // names-both: the model read both images.
-  for (const word of tell.over("names-both · the two words", [first, second])) {
-    if (!reply1.toUpperCase().includes(word)) failures.push(`names-both: turn 1's reply does not name ${word}: "${reply1.slice(0, 200)}"`);
-  }
+    // names-both: the model read both images.
+    for (const word of over("names-both · the two words", [first, second])) {
+      check("names-both", reply1.toUpperCase().includes(word), `turn 1's reply does not name ${word}: "${reply1.slice(0, 200)}"`);
+    }
 
-  // reload: one user line for turn 1, its text then two references.
-  const lines = tell.over(
-    "reload · turn 1's user lines",
-    items.filter((item) => item.type === "message" && item.role === "user" && item.requestId === turn1),
-  );
-  if (lines.length !== 1) failures.push(`reload: turn 1 has ${lines.length} user lines, not 1`);
-  const parts = (lines[0]?.content ?? []) as Array<{ type: string; text?: string; data?: string }>;
-  const files = parts.filter((p) => p.type === "file");
-  if (parts[0]?.type !== "output_text") failures.push(`reload: turn 1's line does not start with its text: ${JSON.stringify(parts[0])}`);
-  if (files.length !== 2 || files.some((f) => typeof f.data !== "string" || parseBlobRef(f.data) === undefined)) {
-    failures.push(`reload: turn 1's line holds ${files.length} file parts, not two references: ${JSON.stringify(files).slice(0, 300)}`);
-  }
+    // reload: one user line for turn 1, its text then two references.
+    const lines = over(
+      "reload · turn 1's user lines",
+      items.filter((item) => item.type === "message" && item.role === "user" && item.requestId === turn1),
+    );
+    check("reload", lines.length === 1, `turn 1 has ${lines.length} user lines, not 1`);
+    const parts = (lines[0]?.content ?? []) as Array<{ type: string; text?: string; data?: string }>;
+    const files = parts.filter((p) => p.type === "file");
+    check("reload", parts[0]?.type === "output_text", `turn 1's line does not start with its text: ${JSON.stringify(parts[0])}`);
+    check(
+      "reload",
+      files.length === 2 && files.every((f) => typeof f.data === "string" && parseBlobRef(f.data) !== undefined),
+      `turn 1's line holds ${files.length} file parts, not two references: ${JSON.stringify(files).slice(0, 300)}`,
+    );
 
-  // later-turn: two turns on, the second image is still the model's to read.
-  if (!reply3.toUpperCase().includes(second)) failures.push(`later-turn: turn 3's reply does not name ${second}: "${reply3.slice(0, 200)}"`);
+    // later-turn: two turns on, the second image is still the model's to read.
+    check("later-turn", reply3.toUpperCase().includes(second), `turn 3's reply does not name ${second}: "${reply3.slice(0, 200)}"`);
 
-  // limit: an eleventh image is refused by name, with no request recorded.
-  const before = (await client.sessions.requests(sessionId, { limit: 100 })).length;
-  const eleven: FileContent[] = [];
-  for (let i = 0; i < 11; i += 1) eleven.push(await flow.upload({ data: wordPng(first), mediaType: "image/png", filename: `extra-${i}.png` }));
-  const refused = await flow.send("send", { message: "too many" }, { sessionId, attachments: eleven }).then(
-    () => undefined,
-    (error: { status?: number; body?: unknown }) => error,
-  );
-  const after = (await client.sessions.requests(sessionId, { limit: 100 })).length;
-  const body = JSON.stringify(refused?.body ?? null);
-  if (refused === undefined || !body.includes("attachment_limit")) failures.push(`limit: eleven images were not refused by name: ${body}`);
-  if (after !== before) failures.push(`limit: the refused send recorded a request (${before} → ${after})`);
+    // limit: an eleventh image is refused by name, with no request recorded.
+    const before = (await client.sessions.requests(sessionId, { limit: 100 })).length;
+    const eleven: FileContent[] = [];
+    for (let i = 0; i < 11; i += 1) eleven.push(await flow.upload({ data: wordPng(first), mediaType: "image/png", filename: `extra-${i}.png` }));
+    const refused = await flow.send("send", { message: "too many" }, { sessionId, attachments: eleven }).then(
+      () => undefined,
+      (error: { status?: number; body?: unknown }) => error,
+    );
+    const after = (await client.sessions.requests(sessionId, { limit: 100 })).length;
+    const body = JSON.stringify(refused?.body ?? null);
+    check("limit", refused !== undefined && body.includes("attachment_limit"), `eleven images were not refused by name: ${body}`);
+    check("limit", after === before, `the refused send recorded a request (${before} → ${after})`);
 
-  return {
-    failures,
-    evidence:
+    evidence(
       `words ${first}/${second}; turn 1 replied "${reply1.slice(0, 120)}"; reload: 1 user line, text + ${files.length} references; ` +
-      `turn 3 replied "${reply3.slice(0, 60)}"; 11 images → ${refused?.status ?? "accepted"} ${body.slice(0, 80)}, requests ${before} → ${after}`,
-  };
-});
+          `turn 3 replied "${reply3.slice(0, 60)}"; 11 images → ${refused?.status ?? "accepted"} ${body.slice(0, 80)}, requests ${before} → ${after}`,
+    );
+  })
+  .run();

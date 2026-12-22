@@ -9,6 +9,9 @@
  * tasks are filed on the session's board through its own `createTask` action,
  * as the main session would file them; the page is only clicked.
  *
+ * One goal-DSL leg; its tags are bare (`steer`, `cancel`, `retry`, `rows`,
+ * `error`, `page-errors`, `lab`).
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command). Each plants its change in
  * the lab's source for the run, rebuilds the pages, and puts both back:
  *   - `wrong-board`: the action row bound to board "plan" instead of "tasks". Must FAIL
@@ -21,12 +24,12 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
-import { goalTmpDir, loadFixture, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { loadFixture, stopProcessGroup } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { boardOf, buildPages, LAB, labCheckout, makeRepository, openSessionOn, plant, sleep, startLab, until, type Plant } from "../lab.mts";
 
 const fixture = loadFixture<{ project: string; failingProject: string; goal: string; failingGoal: string; steer: string }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 /** How long a pressed action has to show on the board's row. */
 const ROW_BOUND_MS = 15_000;
@@ -41,20 +44,25 @@ const PLANTS: Record<string, Plant[]> = {
   "no-error": [{ file: join(LAB, "src", "components", "TasksPane.tsx"), from: "<ErrorBody message={task.error} />", to: "<span />" }],
 };
 
-await runGoal(async (failures, tell) => {
-  // Read before a control's plant, and again after it is put back.
-  const labBefore = labCheckout();
-  const unplant = plant(PLANTS, CONTROL);
-  const scratch = goalTmpDir("claude-code-style-task-actions");
-  const notes: string[] = [];
-  let lab: Awaited<ReturnType<typeof startLab>> | undefined;
-  let browser: Awaited<ReturnType<typeof launchChromium>> | undefined;
-  try {
+await goal("claude-code-style-lab › it acts on an opened task", { model: "n/a" })
+  .control("wrong-board", { mustFail: ["steer", "cancel", "retry"] })
+  .control("no-error", { mustFail: ["error"] })
+  .it("Steer, Cancel and Retry from a task's sheet reach its row, and a failed task's sheet shows its error", async ({ control, scratch, defer, check, fail, over, evidence }) => {
+    // Read before a control's plant, and again after it is put back.
+    const labBefore = labCheckout();
+    defer(() => check("lab", labCheckout() === labBefore, "the lab's own checkout changed"));
+    const unplant = plant(PLANTS, control);
+    defer(() => {
+      unplant();
+      // A control's pages are rebuilt from the restored source, so the next run serves the real ones.
+      if (control !== "") buildPages();
+    });
+    const notes: string[] = [];
     // The pages `--app` serves are the lab's built ones, built after a control's plant.
     buildPages();
     const repo = makeRepository(join(scratch, "repo"), { "NOTES.md": "# Notes\n" });
     const gone = makeRepository(join(scratch, "gone"), { "NOTES.md": "# Notes\n" });
-    lab = await startLab(join(scratch, "data"), USER, {
+    const lab = await startLab(join(scratch, "data"), USER, {
       CLAUDE_CODE_STYLE_HARNESS: "stub",
       CLAUDE_CODE_STYLE_HARNESS_STEP_MS: String(STEP_MS),
       CLAUDE_CODE_STYLE_REPOSITORIES: [repo, gone].join(":"),
@@ -65,6 +73,7 @@ await runGoal(async (failures, tell) => {
       ANTHROPIC_API_KEY: "",
       OPENROUTER_API_KEY: "",
     });
+    defer(() => stopProcessGroup(lab.child));
     const fsd = createClient({ userId: USER, baseUrl: lab.origin });
 
     // ── The board, read through the public client: its rows, one task whole, and a filing.
@@ -72,7 +81,8 @@ await runGoal(async (failures, tell) => {
     const requestStatus = async (run: { sessionId: string; requestId: string }) =>
       (await fsd.sessions.requests(run.sessionId, { limit: 50 })).find((r) => r.id === run.requestId)?.status;
 
-    browser = await launchChromium();
+    const browser = await launchChromium();
+    defer(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
     page.setDefaultTimeout(30_000);
     const pageErrors: string[] = [];
@@ -117,37 +127,37 @@ await runGoal(async (failures, tell) => {
     await sheet.locator('[data-testid="task-action-outcome"], [data-testid="task-action-refusal"]').first().waitFor({ timeout: ROW_BOUND_MS });
     const steerShown = await shownWords(sheet);
     const steered = await until(async () => {
-      const steers = tell.over("steer · the row's steers, read once", [(await taskOf(session, id))?.steers ?? []])[0] as { message: string }[];
+      const steers = over("steer · the row's steers, read once", [(await taskOf(session, id))?.steers ?? []])[0] as { message: string }[];
       return steers.some((s) => s.message === fixture.steer) ? steers.length : undefined;
     }, ROW_BOUND_MS, 1_000);
-    if (steered === undefined) failures.push(`steer: the row's steers never held the words typed in the sheet (the page said ${steerShown})`);
+    if (steered === undefined) fail("steer", `the row's steers never held the words typed in the sheet (the page said ${steerShown})`);
     else notes.push(`steer: on the row after ${steered.afterMs} ms`);
 
     // ── cancel: one confirm, then the row reads cancelled and the run's request leaves in_progress.
     await sheet.getByTestId("task-action-cancel").click();
-    if (!["running", "waiting"].includes((await rowOf(session, id))?.status)) failures.push("cancel: the row changed before the confirm");
+    if (!["running", "waiting"].includes((await rowOf(session, id))?.status)) fail("cancel", "the row changed before the confirm");
     await sheet.getByTestId("task-action-confirm-yes").click();
     await sheet.locator('[data-testid="task-action-outcome"], [data-testid="task-action-refusal"]').first().waitFor({ timeout: ROW_BOUND_MS });
     const cancelShown = await shownWords(sheet);
     const cancelled = await until(async () => ((await rowOf(session, id))?.status === "cancelled" ? true : undefined), ROW_BOUND_MS);
-    if (cancelled === undefined) failures.push(`cancel: the row never read cancelled; it reads ${(await rowOf(session, id))?.status} (the page said ${cancelShown})`);
+    if (cancelled === undefined) fail("cancel", `the row never read cancelled; it reads ${(await rowOf(session, id))?.status} (the page said ${cancelShown})`);
     else {
       const stopped = await until(async () => {
         const status = await requestStatus(run);
         return status !== undefined && status !== "in_progress" ? status : undefined;
       }, RUN_STOP_BOUND_MS);
-      if (stopped === undefined) failures.push(`cancel: the run's request ${run.requestId} was still in_progress ${RUN_STOP_BOUND_MS} ms after the row read cancelled`);
+      if (stopped === undefined) fail("cancel", `the run's request ${run.requestId} was still in_progress ${RUN_STOP_BOUND_MS} ms after the row read cancelled`);
       else notes.push(`cancel: row cancelled after ${cancelled.afterMs} ms; its run's request ${stopped.value} ${stopped.afterMs} ms later`);
       // The row stays cancelled once the run has stopped: the stop doesn't read as a failure.
       await sleep(STEP_MS);
       const after = (await rowOf(session, id))?.status;
-      if (after !== "cancelled") failures.push(`cancel: the row read ${after} after its run stopped, not cancelled`);
+      if (after !== "cancelled") fail("cancel", `the row read ${after} after its run stopped, not cancelled`);
     }
 
     // ── retry: Retry shows once the row is cancelled, and runs the same task again.
     const retry = sheet.getByTestId("task-action-retry");
     const offered = await retry.waitFor({ timeout: ROW_BOUND_MS }).then(() => true, () => false);
-    if (!offered) failures.push(`retry: the sheet never offered Retry; the row reads ${(await rowOf(session, id))?.status}`);
+    if (!offered) fail("retry", `the sheet never offered Retry; the row reads ${(await rowOf(session, id))?.status}`);
     else {
       await retry.click();
       await sheet.locator('[data-testid="task-action-outcome"], [data-testid="task-action-refusal"]').first().waitFor({ timeout: ROW_BOUND_MS });
@@ -158,10 +168,10 @@ await runGoal(async (failures, tell) => {
       }, ROW_BOUND_MS);
       if (again === undefined) {
         const row = await rowOf(session, id);
-        failures.push(`retry: task ${id} never ran again (it reads ${row?.status}, attempts ${row?.attempts}; the page said ${retryShown})`);
+        fail("retry", `task ${id} never ran again (it reads ${row?.status}, attempts ${row?.attempts}; the page said ${retryShown})`);
       } else notes.push(`retry: the same task ${id} reads ${again.value.status}, attempt ${again.value.attempts} (was ${attemptsBefore})`);
     }
-    if ((await rowsOf(session)).length !== 1) failures.push(`the session's board holds ${(await rowsOf(session)).length} rows, not the one filed`);
+    if ((await rowsOf(session)).length !== 1) fail("rows", `the session's board holds ${(await rowsOf(session)).length} rows, not the one filed`);
 
     // ── error: a task whose run fails shows the error its row recorded, in its sheet.
     const failing = await openSessionOn(page, fsd, USER, fixture.failingProject, gone);
@@ -171,25 +181,18 @@ await runGoal(async (failures, tell) => {
     const errored = await until(async () => ((await rowOf(failing, failingId))?.status === "failed" ? true : undefined), 120_000, 2_000);
     if (errored === undefined) throw new Error(`setup: the failing task never failed: ${JSON.stringify(await rowOf(failing, failingId))}`);
     const recorded = String((await taskOf(failing, failingId))?.error ?? "");
-    tell.over("error · the board's recorded error", recorded === "" ? [] : [recorded]);
+    over("error · the board's recorded error", recorded === "" ? [] : [recorded]);
     const failedSheet = await openSheet(failingTitle, "errored");
     const shownError = await until(async () => {
       const alert = failedSheet.getByRole("alert");
       const text = (await alert.count()) > 0 ? ((await alert.first().textContent()) ?? "") : "";
       return text.includes(recorded) ? text : undefined;
     }, ROW_BOUND_MS);
-    if (shownError === undefined) failures.push(`error: the failed task's sheet doesn't show the error its row recorded: ${JSON.stringify(recorded.slice(0, 160))}`);
+    if (shownError === undefined) fail("error", `the failed task's sheet doesn't show the error its row recorded: ${JSON.stringify(recorded.slice(0, 160))}`);
     else notes.push(`error: the sheet shows ${JSON.stringify(recorded.slice(0, 100))}`);
 
-    if (pageErrors.length > 0) failures.push(`page errors: ${pageErrors.join(" | ")}`);
-    if (CONTROL !== "") notes.push(`control ${CONTROL}: the page said ${[steerShown, cancelShown].join(" / ")}`);
-    return { failures, evidence: notes.join("; ") };
-  } finally {
-    await browser?.close();
-    if (lab !== undefined) stopProcessGroup(lab.child);
-    unplant();
-    // A control's pages are rebuilt from the restored source, so the next run serves the real ones.
-    if (CONTROL !== "") buildPages();
-    if (labCheckout() !== labBefore) failures.push("the lab's own checkout changed");
-  }
-});
+    check("page-errors", pageErrors.length === 0, pageErrors.join(" | "));
+    if (control !== "") notes.push(`control ${control}: the page said ${[steerShown, cancelShown].join(" / ")}`);
+    evidence(notes.join("; "));
+  })
+  .run();
