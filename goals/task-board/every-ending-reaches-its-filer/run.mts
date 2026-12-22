@@ -395,6 +395,8 @@ await goal("task-board › every ending reaches its filer", { model: "n/a", issu
   .control("no-sweeper-payment", {
     patches: PATCHES["no-sweeper-payment"]!,
     mustFail: ["b:the filer hears within due time", "e:within its lease's end plus 2 s the row is reclaimed or settled"],
+    // The parent settles only once its piece's notice is paid, and no wake pays it.
+    alsoRed: ["b:the parent whose last filed task ended settles within due time"],
   })
   .setup(async ({ defer }) => {
     writeFileSync(PROOFS, "", "utf8");
