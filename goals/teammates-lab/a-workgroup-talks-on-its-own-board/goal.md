@@ -8,10 +8,10 @@
 
 **Signal:** Teammates served over a fresh folder with the goal's `lab.config.mts` (the workstreams kit with one fixture workstream, and a flow whose `open` opens it by key, as an app's event would), driven over HTTP. The act calls `openWorkgroup` and starts the workgroup with a task for writer, filed by chief of staff.
 
-- **One board with three members:** every message between the members is on one `workgroup:` board, and each member has a session on it.
+- **One board with three members:** every message a member sends another from its workgroup session is on the workstream's one `workgroup:` board, and each member has a session on it. Chief of staff filed the first task from its own session and hears it settle there; if it then messages a member itself, what follows belongs on a pair's board and isn't graded.
 - **Writer's tell:** a message from writer to researcher states the date.
 - **Researcher's ask:** researcher puts a question to reviewer, from researcher's own workgroup session; **reviewer's answer** states the budget. All three are on the workgroup's board.
-- **Researcher's turn** on the board later states the date or the budget.
+- **Researcher's turn** in its workgroup session states the date or the budget.
 - **The workgroup's first task** ran in writer's workgroup session (`onTaskReceived`), and **the task for reviewer**, filed by writer with the workgroup as its target, ran in reviewer's workgroup session.
 - **No long session gains a turn:** none of the three members' long sessions ran a request.
 - **The worker sessions view** lists none of the three workgroup sessions.
@@ -26,7 +26,7 @@ Who may ask whom from which turn (a workgroup turn may ask unless it answers a w
 
 **Controls:** on the same command, as a scratch patch to the code under test:
 
-- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must fail `board` (*one board with three members*). `ask` may go red with it: a pair's board has no `askSession`, so researcher can put no question to reviewer there.
+- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must fail `board` (*one board with three members*). `tell`, `sessions` and `ask` may go red with it: writer's tell goes on the pair's board, so researcher is never woken in a workgroup session, and a pair's board has no `askSession`, so it can put no question to reviewer.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
