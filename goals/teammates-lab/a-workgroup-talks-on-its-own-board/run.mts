@@ -85,8 +85,10 @@ await goal("teammates-lab › a workgroup talks on its own board", { model: "the
     patches: [{ module: "packages/workforce/src/messages/send-message.ts", from: String.raw`const group = await workgroupWith\(ctx, to\);`, to: "const group = undefined;" }],
     mustFail: ["board"],
     // Writer's tell leaves the workgroup, so researcher is never woken in a session there, and whatever
-    // it then asks reviewer, and the answer, are off the workgroup's board too.
-    alsoRed: ["sessions", "tell", "ask", "answer"],
+    // it then asks reviewer, and the answer, are off the workgroup's board too. With no `askSession` on a
+    // pair's board the question goes unasked, so writer or chief of staff may chase it with a message
+    // addressed to the one session of researcher's it is shown: the long one.
+    alsoRed: ["sessions", "tell", "ask", "answer", "long-sessions"],
   })
   .setup(async ({ scratch: dir, say, defer }) => {
     const workdir = join(dir, "workdir");
