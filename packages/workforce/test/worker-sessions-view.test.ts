@@ -3,9 +3,9 @@
  * client's `listWorkerSessions` onto the roster flow's view) and the session
  * turns view. Real engine; the caller is a verified user. Reads the view and
  * where a request ran, never a stored key, and seeds nothing by hand.
- * Project-coordinator sessions are in `project-coordinator.test.ts`, the host that names one.
  */
 import { describe, expect, it, vi } from "vitest";
+import { pairBoardId } from "../src/messages/message-board";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src";
 import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
@@ -34,7 +34,7 @@ function tellsOtto(): MockGeneratorScriptEntry[] {
         sent = true;
         return true;
       },
-      then: { toolCalls: [{ toolCallId: "tell-otto", toolName: "sendMessage", args: { to: "otto", text: "Hello otto." } }] }
+      then: { toolCalls: [{ toolCallId: "tell-otto", toolName: "tell", args: { to: "otto", text: "Hello otto." } }] }
     },
     fallback
   ];
@@ -152,7 +152,8 @@ describe("a user's conversations with one worker", () => {
     }
   }, 60_000);
 
-  it("message-in-default · a message another worker addresses to the worker starts in the default, though the others were used since", async () => {
+  // FIX-3318: by name, a message goes on the pair's message board, in the worker's own session there.
+  it("message-on-board · a message another worker addresses to the worker lands in its session on their board, which the list leaves out", async () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: tellsOtto() }) });
     try {
       const alice = h.client("alice");
@@ -167,9 +168,11 @@ describe("a user's conversations with one worker", () => {
       const received = (await (await h.state.getRuntime()).stores.request.list({})).filter(
         (request) => request.actionName === MESSAGE_RECEIVED_ENTRY
       );
-      expect(received.map((request) => request.sessionId)).toEqual([main.id]);
-      const [top] = await h.workerSessions("alice", "otto");
-      expect([top?.id, top?.isDefault]).toEqual([main.id, true]);
+      const onBoard = (await alice.findWorkerSession({ worker: "otto", messageBoardId: pairBoardId("otto", "helper-a") }))!;
+      expect(received.map((request) => request.sessionId)).toEqual([onBoard.id]);
+      const listed = await h.workerSessions("alice", "otto");
+      expect([listed[0]?.id, listed[0]?.isDefault]).toEqual([main.id, true]);
+      expect(listed.map((entry) => entry.id), "the board session is not one of the user's conversations").not.toContain(onBoard.id);
     } finally {
       await h.dispose();
     }
@@ -197,7 +200,7 @@ describe("a user's conversations with one worker", () => {
       const [stored] = (await h.rows("alice")).filter((task) => task.id === heldId);
       expect(stored, "the task is on the session's board").toBeDefined();
       const { partition: _partition, ...task } = stored!;
-      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "errored", attempts: 2 } as never);
+      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "failed", attempts: 2 } as never);
       const [listed] = await h.workerSessions("alice", "lead");
       expect(listed?.waiting).toEqual([{ taskId: heldId, attempt: 2 }]);
     } finally {
@@ -304,10 +307,11 @@ describe("a session's turns", () => {
       await h.post("alice", helper, "respond", { message: "Tell otto hello" }, "agent");
       await h.settled();
       const { value } = await h.fsd("alice").view(sessionTurnsViewRef(), { sessionId: main.id });
-      expect(value.map((turn) => [turn.action, turn.source, turn.retryable])).toEqual([
-        [RESPOND_ACTION, "http", true],
-        [MESSAGE_RECEIVED_ENTRY, "internal", false]
-      ]);
+      expect(value.map((turn) => [turn.action, turn.source, turn.retryable])).toEqual([[RESPOND_ACTION, "http", true]]);
+      // The message's turn ran in otto's session on the board it shares with helper-a (FIX-3318).
+      const onBoard = (await h.client("alice").findWorkerSession({ worker: "otto", messageBoardId: pairBoardId("otto", "helper-a") }))!;
+      const board = await h.fsd("alice").view(sessionTurnsViewRef(), { sessionId: onBoard.id });
+      expect(board.value.map((turn) => [turn.action, turn.source, turn.retryable])).toEqual([[MESSAGE_RECEIVED_ENTRY, "internal", false]]);
     } finally {
       await h.dispose();
     }

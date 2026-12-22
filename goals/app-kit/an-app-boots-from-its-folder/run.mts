@@ -258,12 +258,12 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     const granted = app(["init", root, "--trust"]);
     check("init", granted.status === 0 && trusted(), `init --trust exited ${granted.status}, trusted ${trusted()}: ${granted.out.slice(-300)}`);
 
-    // The folder: the app's own setting, a plugin with its plugin.json → config, enabled, and a key file planting every refused name.
+    // The folder: the app's own setting, a plugin with its package.json → flowState.config, enabled, and a key file planting every refused name.
     const title = `Boot ${STAMP}`;
     writeFileSync(settingsFile, `${JSON.stringify({ "boot-app": { title } }, null, 2)}\n`);
     const pluginDir = join(root, ".flow-state", "plugins", "pinned");
     mkdirSync(pluginDir, { recursive: true });
-    writeFileSync(join(pluginDir, "plugin.json"), JSON.stringify({ name: "pinned", version: "0.1.0", host: { "flow-state-dev": ">=0.0.0" }, config: { type: "object", properties: { greeting: { type: "string", title: "Greeting" } }, additionalProperties: false } }, null, 2));
+    writeFileSync(join(pluginDir, "package.json"), JSON.stringify({ name: "pinned", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { config: { type: "object", properties: { greeting: { type: "string", title: "Greeting" } }, additionalProperties: false } } }, null, 2));
     await enablePlugin({ workingRoot: root, trust: { trusted: true } }, "folder", "pinned", await treeHash(pluginDir));
     const planted = REFUSED_NAMES.map((name) => `${name}=goal-refused-${name}`).join("\n");
     writeFileSync(join(root, ".flow-state", ".env"), `${planted}\nGOAL_FOLDER_ONLY=folder\n`);
@@ -400,7 +400,7 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     let row: Row | undefined;
     for (const until = Date.now() + 5 * 60_000; Date.now() < until; await sleep(1_500)) {
       row = ((await me.view(taskListViewRef(flow, "tasks"), {}, { sessionId: session.id })).value as Row[]).find((r) => r.id === out.taskId);
-      if (row !== undefined && (["completed", "errored", "cancelled"].includes(row.status) || (row.holds ?? []).length > 0)) break;
+      if (row !== undefined && (["done", "failed", "cancelled"].includes(row.status) || (row.holds ?? []).length > 0)) break;
     }
     const asked = (row?.holds ?? []).find((h) => (h.ask.prompt ?? "").includes(STAMP));
     check("read", asked !== undefined, `the task isn't held on the stamped question: ${JSON.stringify({ status: row?.status, holds: row?.holds, error: row?.error })}; the server's log ends: ${log.slice(-800)}`);

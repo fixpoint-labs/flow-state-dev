@@ -10,7 +10,7 @@
  * conversation, nothing runs there, and no message-log row is written.
  *
  * What it adds to core's tool is `of`, which names a conversation the way
- * `sendMessage`'s `to` does: a worker's id reads the user's existing
+ * `tell`'s `to` does: a worker's id reads the user's existing
  * conversation with that worker (it never opens one), `{ task: id }` the
  * session that works the task, open or finished, and `{ session: id }` that
  * conversation whatever it runs. The checks that exist because a message runs
@@ -29,7 +29,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import type { WorkerInstallation } from "../workers/installation";
-import { SEND_MESSAGE_TOOL } from "./keys";
+import { TELL_TOOL } from "./keys";
 import { taskSessionOf } from "./message-target";
 import { messageHearingOf } from "./received-mark";
 import { conversationAddress } from "./send-message";
@@ -61,7 +61,7 @@ const DESCRIPTION =
   "Read another conversation of the user's and answer a question from what it already holds: what the user told " +
   "another worker, what a task's session found along the way. It reads that conversation's finished turns on a " +
   "smaller model and returns a reading as of a time, not that worker's reply. The worker is not told, runs nothing " +
-  `and doesn't change, so this only finds what was already said there. To have a worker act, decide, or learn something, use ${SEND_MESSAGE_TOOL}.`;
+  `and doesn't change, so this only finds what was already said there. To let a worker know something, use ${TELL_TOOL}; for work, file it a task.`;
 
 /** Options for {@link consultSessionsMixin}. */
 export type ConsultSessionsOptions = {
@@ -71,7 +71,7 @@ export type ConsultSessionsOptions = {
   budgetTokens?: number;
 };
 
-/** Where `of` reads, or why it can't. Each miss reads as `sendMessage`'s refusal where it has one. */
+/** Where `of` reads, or why it can't. Each miss reads as `tell`'s refusal where it has one. */
 async function resolveOf(
   ctx: BlockContext,
   installation: WorkerInstallation,
@@ -87,13 +87,12 @@ async function resolveOf(
   }
   // A worker naming itself reads its conversation with the user: from a task or
   // delegate session that is another session, and core refuses only the running one.
-  const { state } = ctx.session;
   const worker = await installation.rosterWorker(ctx, of);
   if (worker === undefined) return { ok: false, error: `no_worker: no worker "${of}" on your roster.` };
   if (messageHearingOf(installation.workerFlows()[worker.flow]?.flow) === "task-sessions") {
     return { ok: false, error: `no_conversation: "${of}" has no conversation with the user; read one of its tasks with of: { task: id }.` };
   }
-  const address = await conversationAddress(ctx, installation, worker.id, worker.flow, state);
+  const address = await conversationAddress(ctx, worker.id, worker.flow);
   // Read, never opened: a worker the user never spoke to has no session, and the read answers none.
   if ((await requestHostOf(ctx)?.sessions?.read(address.sessionId)) === undefined) {
     return { ok: false, error: `no_conversation: the user has no conversation with "${of}" yet.` };

@@ -451,8 +451,6 @@ const CHILDREN: Child[] = [
   // D1's children.
   { id: "P3.2 FIX-1666 it-waits-for-a-person-before-it-files", run: "goals/devforce-lab/it-waits-for-a-person-before-it-files/run.mts" },
   { id: "P3.2 FIX-1666 it-waits-for-a-person-before-it-files", run: "goals/devforce-lab/it-waits-for-a-person-before-it-files/run.mts", control: "no-gate", must: /a row existed before any approval/, allowed: /./ },
-  { id: "P3.2 FIX-1667 it-keeps-its-rows-on-the-coordinators-board", run: "goals/devforce-lab/it-keeps-its-rows-on-the-coordinators-board/run.mts" },
-  { id: "P3.2 FIX-1667 it-keeps-its-rows-on-the-coordinators-board", run: "goals/devforce-lab/it-keeps-its-rows-on-the-coordinators-board/run.mts", control: "em-session", must: /the workstream session's board holds no row/, allowed: /./ },
   // P3.3: the goal labs the set touched.
   { id: "P3.3 devforce-lab it-wakes-the-worker-a-file-declared", run: "goals/devforce-lab/it-wakes-the-worker-a-file-declared/run.mts" },
   { id: "P3.3 devforce-lab it-commits-from-the-workers-own-file", run: "goals/devforce-lab/it-commits-from-the-workers-own-file/run.mts" },

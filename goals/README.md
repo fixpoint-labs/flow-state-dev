@@ -167,7 +167,7 @@ A model-backed goal check costs real model calls, and that cost is the point —
 
 1. Copy `_template/` to `goals/<describe>/<it>/` — `<describe>` is the feature, `<it>` completes "it …".
 2. Fill in `goal.md` — set the title to `<describe> › it <behaviour>`, and write **Anti-game** first; if you can't, stop and reshape the goal.
-3. Write `run.mts` with the goal DSL (`goals/lib/goal.mts`) against the real path, using `goals/lib` for the rest of the scaffolding; put inputs in `fixtures/`. Most existing runners still call `runGoal` directly, and both are fine to read and edit.
+3. Write `run.mts` with the goal DSL (`goals/lib/goal.mts`) against the real path, using `goals/lib` for the rest of the scaffolding; put inputs in `fixtures/`. CI refuses a runner that is not on the DSL (`goals/scripts/check-goal-dsl.mjs`). The older runners that still call `runGoal` directly are listed in `goals/scripts/legacy-runners.txt`; that list only shrinks, so when you move one onto the DSL, delete its line.
 4. Run it, and record the result as the first row of the verdict log.
 
 Keep the **Model** field present and machine-readable (`**Model:** …` or `**Model.** …`) — `goal:all` reads it to decide what a `--model-free` sweep may run. `n/a` and `none` both mean model-free. A model-backed goal whose legs split can add `**Model-free run:** `NAME=value`` naming the env that runs only its model-free legs; a `--model-free` sweep then runs it with that env instead of skipping it.

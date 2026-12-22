@@ -92,6 +92,49 @@ describe("listClaudeCodeModels, scripted", () => {
     expect(onlyAliases).toEqual({ status: "failed", reason: "Claude Code listed no models" });
   });
 
+  // A selection that names an effort is checked against these variants, so they come from what the SDK reports, never a list of ours.
+  it("offers each model's effort levels as variants, and none for a model that reports none", async () => {
+    const list = await listClaudeCodeModels({
+      env: {},
+      importSdk: scriptedSdk(async () => [
+        { value: "default", resolvedModel: "claude-big-2", displayName: "Default", supportsEffort: true, supportedEffortLevels: ["low", "high", "max"] },
+        { value: "claude-mid-5", displayName: "Mid", supportsEffort: true, supportedEffortLevels: ["medium", "xhigh"] },
+        { value: "claude-old-1", displayName: "Old", supportsEffort: false, supportedEffortLevels: ["high"] },
+        { value: "claude-tiny-1", displayName: "Tiny" },
+      ]).importSdk,
+    });
+    expect(list).toEqual({
+      status: "models",
+      models: [
+        {
+          id: "claude-big-2",
+          label: "claude-big-2",
+          isDefault: true,
+          variants: [
+            { params: { effort: "low" }, label: "effort low" },
+            { params: { effort: "high" }, label: "effort high" },
+            { params: { effort: "max" }, label: "effort max" },
+          ],
+        },
+        { id: "claude-mid-5", label: "Mid", isDefault: false, variants: [{ params: { effort: "medium" }, label: "effort medium" }, { params: { effort: "xhigh" }, label: "effort xhigh" }] },
+        { id: "claude-old-1", label: "Old", isDefault: false },
+        { id: "claude-tiny-1", label: "Tiny", isDefault: false },
+      ],
+    });
+  });
+
+  // The default row's levels fill in only for a row that says nothing: a model whose own row says it takes no effort must not be offered one.
+  it("gives the default model no effort variants when its own row says it takes none", async () => {
+    const list = await listClaudeCodeModels({
+      env: {},
+      importSdk: scriptedSdk(async () => [
+        { value: "default", resolvedModel: "claude-old-1", supportsEffort: true, supportedEffortLevels: ["low", "high"] },
+        { value: "claude-old-1", displayName: "Old", supportsEffort: false },
+      ]).importSdk,
+    });
+    expect(list).toEqual({ status: "models", models: [{ id: "claude-old-1", label: "Old", isDefault: true }] });
+  });
+
   it("fails with a reason, never a throw: an error, an empty list, no answer in time, no SDK", async () => {
     const thrown = await listClaudeCodeModels({ env: {}, importSdk: scriptedSdk(async () => Promise.reject(new Error("boom"))).importSdk });
     expect(thrown).toEqual({ status: "failed", reason: "Claude Code could not be asked for its models: boom" });

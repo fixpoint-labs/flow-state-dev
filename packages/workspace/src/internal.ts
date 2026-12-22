@@ -3,7 +3,7 @@
  *
  * Not for apps. Published, so a sibling package's installed tarball resolves
  * it, but outside semver: a name here can change between minors, and the
- * packages that read it (tools) move with it under exact pins. A name an app,
+ * packages that read it (tools, app) move with it under exact pins. A name an app,
  * example, lab or docs page imports belongs on the root instead; the export
  * check's import census holds that line.
  *
@@ -20,6 +20,8 @@ export { hostAuthorEnv } from "./host-git";
 
 // The base copy a run's screenshots are taken in is archived from the checkout's objects alone.
 export { isolatedArchive } from "./safe-git";
+// The app kit's preview of a plugin draft diffs it against the installed plugin, on copies in a scratch folder.
+export { scratchDiff } from "./safe-git";
 
 // Reads of a run's checkout that run none of its commands: harness-manager's
 // run-end and plan-run checks. Each git argument they pass is fixed here, in
@@ -63,3 +65,9 @@ export { HOST_REMOTE_PASS } from "./child-env";
 // Its clone reads none of the host user's git config, and replays only their credential helpers, read outside any repository.
 export { NO_HOST_CONFIG } from "./safe-git";
 export { readCredentialHelpers } from "./repository";
+
+// The one network policy for a server-side fetch of a URL someone else chose: every hop checked as a
+// public address, the address connected to included, under a deadline and a byte cap. tools' built-in
+// fetch and crawl providers and the app kit's plugin-dependency registry fetch go through it.
+export { assertPublicHttpUrl, BlockedUrlError, isPublicIp, normalizeHostname, resolvePublicAddresses } from "./public-url";
+export { fetchValidated, ResponseTooLargeError, type FetchValidatedOptions, type ValidatedFetchResult } from "./fetch-validated";

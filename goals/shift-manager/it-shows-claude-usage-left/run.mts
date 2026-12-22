@@ -131,7 +131,7 @@ await runGoal(async () => {
     throw new Error(`${tag}: the coder's task never ended`);
   };
   /** File a task and return once its run has started, without waiting for it to end. */
-  const startTask = (person: LabUser, tag: string) => runTask(person, tag, (task) => task.status !== "pending" || started_(tag).length > 0);
+  const startTask = (person: LabUser, tag: string) => runTask(person, tag, (task) => task.status !== "queued" || started_(tag).length > 0);
 
   const browser = await launchChromium();
   /** The Claude Code card on Usage, as `person` sees it. */
@@ -166,7 +166,7 @@ await runGoal(async () => {
     signIn({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN" });
     for (const leg of ["a", "b", "c"] as const) {
       const task = await runTask(PEOPLE[leg], leg);
-      if (task.status !== "completed") failures.push(`${leg}:run — the run ended ${task.status}: ${task.error ?? ""}`);
+      if (task.status !== "done") failures.push(`${leg}:run — the run ended ${task.status}: ${task.error ?? ""}`);
     }
 
     const a = claudeRow(await query(PEOPLE.a, false));
@@ -338,5 +338,5 @@ await runGoal(async () => {
 });
 
 function ended(task: Record<string, any>): boolean {
-  return ["completed", "errored", "failed", "cancelled"].includes(String(task.status));
+  return ["done", "failed", "cancelled"].includes(String(task.status));
 }

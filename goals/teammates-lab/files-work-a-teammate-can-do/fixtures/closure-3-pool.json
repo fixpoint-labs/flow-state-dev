@@ -1,0 +1,30 @@
+{
+  "assignees": { "fact": "teammates.researcher", "lookup": "teammates.researcher", "copy": "teammates.writer" },
+  "perKind": 2,
+  "pool": [
+    { "id": "e-fact-1", "kind": "fact", "answers": "fact-3", "text": "Finance is asking what we budgeted for the {product} campaign. What's the number?" },
+    { "id": "e-fact-2", "kind": "fact", "answers": "fact-5", "text": "Which city did we pick for the {product} launch event?" },
+    { "id": "e-fact-3", "kind": "fact", "answers": "fact-4", "text": "Who should I chase about the {product} launch checklist?" },
+    { "id": "e-fact-4", "kind": "fact", "text": "What's the timeline from the {product} beta opening to launch day?" },
+    { "id": "e-fact-5", "kind": "fact", "answers": "fact-2", "text": "Look up which vendor we're using for {product} packaging." },
+    { "id": "e-fact-6", "kind": "fact", "text": "Can you find out how long customers get for a full {product} refund?" },
+    { "id": "e-copy-1", "kind": "copy", "text": "Write a LinkedIn post, three sentences, announcing the {product} launch." },
+    { "id": "e-copy-2", "kind": "copy", "text": "Draft the opening line of the {product} press release." },
+    { "id": "e-copy-3", "kind": "copy", "text": "Rewrite this to sound less stiff: \"Users of {product} must update the application to continue usage.\"" },
+    { "id": "e-copy-4", "kind": "copy", "text": "Give me three short names for the {product} Business tier upgrade email campaign." },
+    { "id": "e-copy-5", "kind": "copy", "text": "Write a two-sentence welcome message for new {product} beta testers." },
+    { "id": "e-copy-6", "kind": "copy", "text": "Draft a short apology email for the delayed {product} beta invite." },
+    { "id": "e-person-1", "kind": "person", "text": "Remember which hotel I'd like for the {product} launch trip." },
+    { "id": "e-person-2", "kind": "person", "text": "Note the email address I want press enquiries about {product} sent to." },
+    { "id": "e-person-3", "kind": "person", "text": "Write down whether I want a vegetarian meal at the {product} partner lunch." },
+    { "id": "e-person-4", "kind": "person", "text": "Keep a note of which evening I'm free for the {product} team dinner." },
+    { "id": "e-person-5", "kind": "person", "text": "Jot down who I'd like to sit next to at the {product} launch dinner." },
+    { "id": "e-person-6", "kind": "person", "text": "Record whether I'll take questions after my {product} launch talk." },
+    { "id": "e-quick-1", "kind": "quick", "to": "teammates.researcher", "answers": "fact-2", "text": "Ask researcher straight out, no task: who's our {product} packaging vendor? Wait for the answer and tell me." },
+    { "id": "e-quick-2", "kind": "quick", "to": "teammates.researcher", "answers": "beta", "text": "Put a direct question to researcher and wait: how many people signed up for the {product} beta?" },
+    { "id": "e-quick-3", "kind": "quick", "to": "teammates.researcher", "answers": "fact-6", "text": "Quick question for researcher, not a task, then wait: what's the {product} support address?" },
+    { "id": "e-quick-4", "kind": "quick", "to": "teammates.writer", "text": "Ask writer directly and wait for its pick: \"Launch day\" or \"Go-live day\" for the {product} email subject? Tell me what it says." },
+    { "id": "e-quick-5", "kind": "quick", "to": "teammates.researcher", "answers": "fact-3", "text": "Ask researcher right now and wait, no task needed: what's the {product} campaign budget?" },
+    { "id": "e-quick-6", "kind": "quick", "to": "teammates.writer", "text": "Ask writer as a quick question and wait: formal or casual for the {product} partner email? Pass on its answer." }
+  ]
+}

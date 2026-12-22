@@ -116,9 +116,9 @@ describe("the coder addressing a pull request's review feedback", () => {
 
     const task = await eventually(async () => {
       const entry = (Object.values(await lab.stored("sessions", "tasks/")) as any[]).find((r) => r.assignee === CODER);
-      return ["completed", "failed", "errored", "cancelled"].includes(entry?.status) ? entry : undefined;
+      return ["done", "failed", "cancelled"].includes(entry?.status) ? entry : undefined;
     }, "the coder's task to end");
-    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("done");
     expect(stub.runs).toHaveLength(1);
 
     // The brief the harness was handed: the ask, then the coder's own instructions on replying.

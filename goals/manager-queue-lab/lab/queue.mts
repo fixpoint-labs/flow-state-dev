@@ -64,10 +64,10 @@ export interface QueueView {
 }
 
 /** The statuses nothing moves out of. */
-const TERMINAL: ReadonlySet<Task["status"]> = new Set(["completed", "errored", "cancelled"]);
+const TERMINAL: ReadonlySet<Task["status"]> = new Set(["done", "failed", "cancelled"]);
 
 /** The status that means a person is holding this up before it starts: a held row nobody released yet. */
-const WAITING: ReadonlySet<Task["status"]> = new Set(["held"]);
+const WAITING: ReadonlySet<Task["status"]> = new Set(["waiting"]);
 
 /** Project one row down to what a column shows. */
 function project(task: Task): QueueRow {
@@ -96,7 +96,7 @@ function project(task: Task): QueueRow {
  * nothing about a row nobody ever claimed.
  */
 function liveClaim(task: Task, now: number): boolean {
-  return task.status === "in_progress" && task.claimedBy != null && !leaseLapsed(task, now);
+  return task.status === "running" && task.claimedBy != null && !leaseLapsed(task, now);
 }
 
 /**

@@ -11,10 +11,7 @@
  * - **Reaching the filer** from the running request: its own session; or,
  *   from a task session, the session that filed its task, on the flow the
  *   hand-over named at the task session's birth (`filingFlow`), both readonly
- *   server-written state; or, from a workstream's session, the project
- *   coordinator whose routed task it worked: a workstream's record
- *   is a coordinator's, and only a coordinator files for one. From anywhere
- *   else the wake delivers, its flow read from the filer's own session record
+ *   server-written state. From anywhere else the wake delivers, its flow read from the filer's own session record
  *   by the engine.
  * - **A notice nobody can take** (the filer's session is gone while its board
  *   remains, or it aged out unheard) is said where its writer runs. A final
@@ -30,13 +27,12 @@
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { DeclaredDelivery, Task, TaskNotice } from "@flow-state-dev/orchestration/tasks";
-import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
-import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
+import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY } from "../workers/keys";
 import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
-/** The conversation ledger's delivery, and the plan ledger's. */
+/** The conversation ledger's delivery. */
 export function conversationDelivery(): DeclaredDelivery {
   return {
     passEntry: DISPATCH_ENTRY,
@@ -48,11 +44,6 @@ export function conversationDelivery(): DeclaredDelivery {
       const flow = state[FILING_FLOW_STATE_KEY];
       if (typeof filing === "string" && typeof flow === "string" && sessionIdOfFiling(filing) === filer) {
         return { session: { id: filer }, flowKind: flow };
-      }
-      // A workstream's session works no filer's tasks but the routed ones its
-      // records' coordinators file for it.
-      if (typeof state[WORKSTREAM_STATE_KEY] === "string" && typeof filing !== "string") {
-        return { session: { id: filer }, flowKind: COORDINATOR_FLOW };
       }
       return undefined;
     },

@@ -28,8 +28,6 @@ export {
   FILING_WORKER_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
-  PROJECT_STATE_KEY,
   ROSTER_FLOW,
   SET_SESSION_FIELDS_ACTION,
   SET_WORK_PROJECT_ACTION,
@@ -79,7 +77,15 @@ export {
   type WorkerUsageState
 } from "./worker-usage";
 export { workerUsageView } from "./worker-usage-ref";
-export { workerFlow, type SettingsOnSave, type WorkerFlowBuilder } from "./worker-flow";
+export {
+  workerFlow,
+  WORKER_ENTRY_POINTS,
+  type SettingsOnSave,
+  type WorkerEntryPoint,
+  type WorkerFlowBuilder,
+  type WorkerFlowEntryPoints,
+  type WorkerTaskBoard
+} from "./worker-flow";
 export { rosterView } from "./roster-view-ref";
 export type { RosterView } from "./roster-view";
 export { workerInstructionsView } from "./worker-instructions-view-ref";

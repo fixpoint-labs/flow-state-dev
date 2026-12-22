@@ -3,15 +3,9 @@
  * one choice over described candidates and answered with a pick and the
  * confidence the model reported, if any.
  *
- * Its two callers ask it different candidates, and read its answer their own
- * way:
- *
- * - **Best fit** (`best-fit.ts`) asks it the delegates, and the coordinator
- *   when it offers itself, about a user's message, and reads the pick through
- *   its ladder.
- * - **The lead vet** (`projects/lead-fit.ts`) asks it about the lead a worker
- *   chose for a workstream, with two more choices beside it, and refuses the
- *   open only on one of them.
+ * Best fit (`best-fit.ts`) asks it the delegates, and the coordinator when it
+ * offers itself, about a user's message, and reads the pick through its
+ * ladder.
  *
  * The call is an evaluator on the model. A gateway serves most model ids as
  * language models only, so when the evaluator fails on a model string the

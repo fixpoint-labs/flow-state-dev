@@ -125,8 +125,9 @@ pressed unread (then the epic's containment fork, not a longer list).
   path is refused before anything is written. The same check refuses a dotfile segment,
   `kit/bundle.mjs`, and the settings, keys and trust-record names. Installed plugins read as
   examples through a second place on the installed-plugins directory, read-only, with the same
-  name check, so no secret reaches a reply. The builder edits in place only a plugin whose enable
-  source is Plugin Builder; any other it copies under a new name. No shell, git, network or task.
+  name check, so no secret reaches a reply. The builder changes any installed plugin in place,
+  under its own name, an imported one included; a new name makes a separate copy. No shell, git,
+  network or task.
 - **Where it lands.** The folder scope; the person's own on a one-person install when they ask
   (epic). The draft records the scope, and the preview and Apply carry it.
 - **No shared memory.** Plugin Builder is hired on its own worker flow, `plugin-builder`, which
@@ -148,9 +149,13 @@ pressed unread (then the epic's containment fork, not a longer list).
   rebuilds at preview.
 - **The tick is the page's.** It is attention, not authority: the operator's own browser holds
   it, and Apply's action is unchanged. The host's part is the refusal and the list.
-- **The builder gets no check tool.** It learns a refusal from the card, as the operator does,
-  and `plugin-kit` names what is refused. A tool that runs the build from a model's turn is more
-  reach for the builder, for a faster loop nobody asked for.
+- **The builder checks its draft before the card** (amended 2026-12-18, Jake's ask, which
+  replaces "the builder gets no check tool"). A refusal found at Show the change sent the operator
+  back to ask for a fix, so the loop Jake asked for runs inside the build instead.
+  `checkPluginDraft` runs the stage's checks (`checkDraft`: the `plugin.json`, the confined kit
+  build and the reach check) in a scratch folder. It stages nothing and imports none of the draft,
+  so the builder's turn gains the build and the parse and nothing that runs the plugin.
+  `plugin-review` has the builder fix what it names before the task ends.
 - **`plugin-review` states intent.** Its summary says what the builder meant the plugin to
   reach. The card shows the host's list under Teammates' name, not the model's.
 - **Uploads and git, later.** The same check could read an upload's or a git plugin's sources,
@@ -231,5 +236,11 @@ Run inline (no sub-agent tool in this session).
   listed on the card, each with its line, and Apply waits for a tick. Leg f and two controls added.
   Epic: a dated note that the host's check, not `plugin-review`, is the gate
   ([FIX-3167](../../epics/FIX-3167/DECISIONS.md#how-it-got-here)).
+
+- **The owner (2026-12-16), in place** — *"We should make sure that Plugin Builder can also modify
+  any existing plugins imported into the app."* The builder no longer copies a plugin it didn't
+  write under a new name: a draft named for any installed plugin changes it in place, and nothing
+  installed moves until Apply. Once applied, the plugin's enable source is Plugin Builder, so a
+  later import of the original replaces the changes. Spec row 12 follows.
 
 **Open: none.** The containment fork is the epic's.

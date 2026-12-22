@@ -7,7 +7,7 @@
  * name: the one the server filled at filing, else the worker's `harness:`,
  * else the kit's `defaultHarness`. The first claim freezes the settings on the
  * run record, and every later attempt, steer, message and session line reads
- * them there. The task's input is declared on the `work` entry
+ * them there. The task's input is declared on the `onTaskReceived` entry
  * (`./coding-task-input`); a worker's `lock:` refuses a task that differs on a
  * locked field. One `harnessManager` per harness (and one more that waits for
  * review), routed by the worker the session runs, so another coding worker is
@@ -43,12 +43,10 @@ import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board"
 import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
 import {
   conversationLedgers,
-  filingConversationBoard,
+  filingTaskBoard,
   messageReceivedEntry,
   messageReceivedSchema,
-  projectChecks,
-  projectScreenshots,
-  projectWorkspaceMixin,
+  runProjectLookup,
   startOwedSteerTurn,
   steerTurnEntry,
   workerConfigOf,
@@ -60,12 +58,14 @@ import {
   type WorkerInstallation,
 } from "@flow-state-dev/workforce";
 import { stampMatches } from "@flow-state-dev/workforce/internal";
+import { projectChecks, projectWorkspaceMixin } from "@flow-state-dev/projects";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { codingBrief } from "../coding-brief";
 import { commandCheck, type CommandCheckCommands } from "../command-check";
 import type { ScreenshotCommand, ScreenshotCommands } from "../screenshots";
 import type { Harness } from "@flow-state-dev/core/harness";
+import type { HarnessReadinessRead } from "../readiness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
@@ -73,7 +73,7 @@ import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
 import { frozenRunSettingsOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
-import { followUpRootId, runBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
+import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
@@ -119,9 +119,9 @@ export interface CoderFlowOptions {
   /**
    * Photograph the screens a run changed, before and after, once its checks
    * pass, for any changed file matching a command's `paths`; each command
-   * writes one PNG per screen into `FSD_SCREENSHOTS_DIR`. With `project`, the
-   * project's commands replace `commands`. `timeoutMs` (default 10 minutes) is
-   * added to every run's done check. `env` is passed to the commands.
+   * writes one PNG per screen into `FSD_SCREENSHOTS_DIR`. `timeoutMs`
+   * (default 10 minutes) is added to every run's done check. `env` is passed
+   * to the commands.
    */
   screenshots?: { readonly commands?: readonly ScreenshotCommand[]; readonly timeoutMs?: number; readonly env?: Readonly<Record<string, string>> };
   /** A task works in its session's project: it needs one, runs in its checkout, and runs the project's checks. Default false. A mode's own `project` overrides the last two for its runs. */
@@ -275,9 +275,8 @@ const DEFAULT_MODE: ModeSpec = {
  */
 function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
-    options.project === true ? projectChecks() : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  const shots: ScreenshotCommands<CompletionRunContext> | undefined =
-    options.screenshots === undefined ? undefined : options.project === true ? projectScreenshots() : options.screenshots.commands?.length ? [...options.screenshots.commands] : undefined;
+    options.project === true ? projectChecks(runProjectLookup) : options.checks?.commands.length ? [...options.checks.commands] : undefined;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? [...options.screenshots.commands] : undefined;
   if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
     commands === undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
@@ -342,7 +341,7 @@ async function frozenRunSettingsFor(
   task: FrozenForTask,
   ownMode: string | undefined,
 ): Promise<FrozenRunSettings | undefined> {
-  const epic = runBoardSegment(board.collectionId, board.session);
+  const epic = runTaskBoardSegment(board.collectionId, board.session);
   const { lookup } = board;
   // The record's segment and the chain it is taken by name one root: `followUpOf` is the root by contract.
   const root = followUpRootId(task, lookup);
@@ -408,7 +407,8 @@ export function codingDrainBudgetMs(
  * workforce's `workerFlows` slot.
  *
  * @param harnesses Every harness the app filled, by id.
- * @param refusal Why a harness can't run on this machine, asked before each task starts; `undefined` when it can.
+ * @param readiness The agents' readiness: `refusal` is asked before each task starts, and `read`'s rows name
+ *   the ready agents in a filing's refusal when none is chosen.
  * @throws When no harness is filled, `defaultHarness` names one that isn't, the
  *   modes don't resolve (`codingModes`), or `worker` declares a setting or
  *   action the flow already has.
@@ -416,8 +416,9 @@ export function codingDrainBudgetMs(
 export function coderWorkerFlow(
   options: CoderFlowOptions,
   harnesses: Readonly<Record<string, Harness>>,
-  refusal: (harness: string) => Promise<string | undefined>,
+  readiness: Pick<HarnessReadinessRead, "read" | "refusal">,
 ) {
+  const refusal = (harness: string) => readiness.refusal(harness);
   const ids = Object.keys(harnesses);
   if (ids.length === 0) throw new Error(`${CODER_FLOW}: no harness is filled; fill the harness kit's \`harnesses\` slot.`);
   if (options.defaultHarness !== undefined && !ids.includes(options.defaultHarness)) {
@@ -437,10 +438,11 @@ export function coderWorkerFlow(
         harnesses: ids,
         planHarnesses: [...planHarnesses],
         ...(options.project === true ? { project: true } : {}),
+        readiness: () => readiness.read(),
       });
       const follower = options.onPullRequestRecorded?.(installation);
-      const board = async (ctx: Parameters<typeof filingConversationBoard>[0]) => {
-        const filed = await filingConversationBoard(ctx);
+      const board = async (ctx: Parameters<typeof filingTaskBoard>[0]) => {
+        const filed = await filingTaskBoard(ctx);
         return filed === undefined
           ? undefined
           : {
@@ -491,11 +493,11 @@ export function coderWorkerFlow(
           ...(options.replies === undefined ? {} : { replies: options.replies }),
           ...(options.approveTools === true ? { approveTools: true } : {}),
           // A mode may work in its task's project when the kit doesn't, or not when it does.
-          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin] } : {}),
+          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin(runProjectLookup)] } : {}),
         });
         // The claim gate shares a task's child session between tasks, so a harness that authors
-        // session state beneath `work` would corrupt another task's: refused here, at start, naming the entry.
-        assertDispatchEntrySupported({ name: CODER_FLOW, target: "work", block: built });
+        // session state beneath `onTaskReceived` would corrupt another task's: refused here, at start, naming the entry.
+        assertDispatchEntrySupported({ name: CODER_FLOW, target: "onTaskReceived", block: built });
         return built;
       };
       const modeNames = Object.keys(resolved.modes);
@@ -519,8 +521,8 @@ export function coderWorkerFlow(
           {
             manager: byMode(id, harness, false),
             reviewed: byMode(id, harness, true),
-            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, board, onSteered: startOwedSteerTurn }),
-            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, board }),
+            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, taskBoard: board, onSteered: startOwedSteerTurn }),
+            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, taskBoard: board }),
           },
         ]),
       );
@@ -582,7 +584,7 @@ export function coderWorkerFlow(
       const sessionSettings = async (ctx: Ctx, talks: boolean): Promise<FrozenRunSettings> => {
         const worker = await installation.resolveWorker(ctx, CODER_FLOW);
         const filed = await board(ctx);
-        const task = filed === undefined ? undefined : sessionTask(filed.tasks, ctx.session.identity.id);
+        const task = filed === undefined ? undefined : await sessionTask(filed.tasks, ctx.session.identity.id);
         if (filed !== undefined && task !== undefined) {
           const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
           const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
@@ -636,6 +638,8 @@ export function coderWorkerFlow(
             const claim = task.claim;
             const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.session, task.taskId);
             const stored = ledger?.get(task.taskId);
+            // A follow-up's root may have finished: a durable board reads it by id.
+            if (stored?.followUpOf !== undefined) await ledger?.load?.([stored.followUpOf]);
             const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
             const raw = (task.input ?? {}) as Record<string, unknown>;
             const incarnationId = stored?.incarnationId ?? claim?.incarnationId;
@@ -695,7 +699,7 @@ export function coderWorkerFlow(
         configSchema: settingsSchema,
         session: installation.session(),
         // A run's plan and pull requests, and what it changed, a file's patch at a time. Both read in its own session.
-        views: { [RECORDED_WORK_VIEW]: recordedWorkView(), [RUN_CHANGES_VIEW]: harnessRunChangesView({ name: CODER_FLOW, board }) },
+        views: { [RECORDED_WORK_VIEW]: recordedWorkView(), [RUN_CHANGES_VIEW]: harnessRunChangesView({ name: CODER_FLOW, taskBoard: board }) },
         resources: flowResources,
         actions: {
           ...appActions,
@@ -749,7 +753,7 @@ export function coderWorkerFlow(
         },
         task: {
           actions: {
-            work: workerTaskEntry({
+            onTaskReceived: workerTaskEntry({
               name: `${CODER_FLOW}-work`,
               block: trusted(`${CODER_FLOW}-work-read`, byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
               // What a coding task takes: its mode and issue, the run settings the server fills, and,

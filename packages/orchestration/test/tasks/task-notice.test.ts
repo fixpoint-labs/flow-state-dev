@@ -16,7 +16,6 @@ import type { Task } from "../../src/tasks";
 import {
   cancelledDependents,
   clearNotice,
-  decideNotice,
   deferredNoticePatch,
   deliveredByWait,
   heldWhileRunning,
@@ -41,7 +40,7 @@ function row(patch: Partial<Task> = {}): Task {
   return {
     id: "t1",
     goal: "Audit our dependencies' licenses",
-    status: "completed",
+    status: "done",
     attempts: 1,
     assignee: "researcher",
     createdAt: 1,
@@ -97,11 +96,11 @@ describe("recordEnding: the row to write, with the notice owed", () => {
   });
 
   it("marks an attempt that failed for good with its error; a retry owes none, being the row's next start (FIX-2078)", () => {
-    const errored = recordEnding(row({ status: "errored", error: "no network" }), { kind: "errored", error: "no network" });
+    const errored = recordEnding(row({ status: "failed", error: "no network" }), { kind: "errored", error: "no network" });
     expect(owedNotices(errored, "tasks")).toEqual([
       { boardId: "tasks", taskId: "t1", attempt: 1, ending: "errored", error: "no network" }
     ]);
-    const pending = row({ status: "pending" });
+    const pending = row({ status: "queued" });
     expect(recordEnding(pending, { kind: "retried", error: "flaky" })).toBe(pending);
   });
 
@@ -196,7 +195,7 @@ describe("a notice delivered", () => {
     const read = { ...completed, metadata: { ...completed.metadata, ...deliveredByWait(completed) } } as Task;
     expect(owedNotices(read, "tasks")).toEqual([]);
     // A row still running owes nothing a wait could have read.
-    expect(deliveredByWait(row({ status: "in_progress" }))).toEqual({});
+    expect(deliveredByWait(row({ status: "running" }))).toEqual({});
     // A notice held for the request whose wait lapsed is that request's read to deliver, not this one's.
     const held = recordEnding(row({ wait: { gateId: "g", deadline: 1, requestId: "r", lapsed: true } } as Partial<Task>), { kind: "completed", output: 1 });
     expect(deliveredByWait(held)).toEqual({});
@@ -214,20 +213,8 @@ describe("the dedupe key", () => {
   });
 });
 
-describe("what an ending does: one decision", () => {
+describe("an ending in words", () => {
   const notice = (ending: TaskNotice["ending"]): TaskNotice => ({ boardId: "tasks", taskId: "t1", attempt: 1, ending });
-
-  it("re-runs the board for a retried attempt, with no turn (BR-23)", () => {
-    expect(decideNotice(notice("retried"), "judgment")).toEqual({ act: "run-board" });
-    expect(decideNotice(notice("retried"), "fixed")).toEqual({ act: "run-board" });
-  });
-
-  it("wakes the judgment turn for an ending, or lands a line under a fixed policy", () => {
-    for (const ending of ["completed", "errored"] as const) {
-      expect(decideNotice(notice(ending), "judgment")).toEqual({ act: "wake-turn" });
-      expect(decideNotice(notice(ending), "fixed")).toEqual({ act: "line" });
-    }
-  });
 
   it("says the task, how it ended and what came back", () => {
     const task = { goal: "Audit licenses", assignee: "researcher" };
@@ -256,19 +243,6 @@ describe("a waited-on row's ending resumes the turn waiting on it, and wakes non
       { boardId: "tasks", taskId: "t1", attempt: 1, ending: "completed", output: "yes", waitedOn: true }
     ]);
   });
-
-  it("resumes, under either policy, instead of waking the judgment turn or landing a line", () => {
-    for (const ending of ["completed", "errored", "cancelled"] as const) {
-      const notice: TaskNotice = { boardId: "tasks", taskId: "t1", attempt: 1, ending, waitedOn: true };
-      expect(decideNotice(notice, "judgment")).toEqual({ act: "resume-wait" });
-      expect(decideNotice(notice, "fixed")).toEqual({ act: "resume-wait" });
-    }
-  });
-
-  it("still runs the board again for a retried attempt: the wait isn't over", () => {
-    const notice: TaskNotice = { boardId: "tasks", taskId: "t1", attempt: 1, ending: "retried", waitedOn: true };
-    expect(decideNotice(notice, "judgment")).toEqual({ act: "run-board" });
-  });
 });
 
 describe("caller writes can't reach the markers", () => {
@@ -281,17 +255,17 @@ describe("caller writes can't reach the markers", () => {
 
 describe("a failure or a cancel names the dependents it cancelled (FIX-2078 D2)", () => {
   const filer = { sessionId: "conversation" };
-  const failed = row({ id: "f", status: "errored", error: "boom", filer } as Partial<Task>);
+  const failed = row({ id: "f", status: "failed", error: "boom", filer } as Partial<Task>);
   const rows = [
     failed,
     row({ id: "d1", status: "cancelled", causedBy: "f", filer } as Partial<Task>),
     row({ id: "d2", status: "cancelled", causedBy: "f", filer: { sessionId: "someone-else" } } as Partial<Task>),
-    row({ id: "d3", status: "pending", deps: ["f"], filer } as Partial<Task>),
+    row({ id: "d3", status: "queued", deps: ["f"], filer } as Partial<Task>),
     row({ id: "d4", status: "cancelled", causedBy: "other", filer } as Partial<Task>)
   ];
 
   it("names every dependent down a cascade, each of which owes no notice of its own", () => {
-    const top = row({ id: "a", status: "errored", error: "boom", filer } as Partial<Task>);
+    const top = row({ id: "a", status: "failed", error: "boom", filer } as Partial<Task>);
     const chain = [
       top,
       row({ id: "b", status: "cancelled", causedBy: "a", filer } as Partial<Task>),
@@ -304,7 +278,7 @@ describe("a failure or a cancel names the dependents it cancelled (FIX-2078 D2)"
 
   it("names a dependent by the board's filer rule when the cause names no filer", () => {
     // The cause carries no `Task.filer`; its board's rule reads the conversation.
-    const legacy = row({ id: "old", status: "errored", error: "boom" } as Partial<Task>);
+    const legacy = row({ id: "old", status: "failed", error: "boom" } as Partial<Task>);
     const later = row({ id: "new", status: "cancelled", causedBy: "old", filer } as Partial<Task>);
     const filerOf = (task: Task) => task.filer?.sessionId ?? "conversation";
     expect(cancelledDependents(legacy, [legacy, later], filerOf)).toEqual(["new"]);

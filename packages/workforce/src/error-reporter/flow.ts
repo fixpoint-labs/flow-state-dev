@@ -9,17 +9,18 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock, HarnessCallbackContext } from "@flow-state-dev/core/harness";
 import { z } from "zod";
 import { agentWorkerTurn, type AgentWorkerFlowOptions } from "../agent-worker-flow";
-import type { ProjectMcpToolsResolver, RelayedMcpServer } from "../projects/project-mcp-tools";
-import { MCP_CREDENTIALS_RESOURCE } from "../projects/mcp-credentials";
+import { MCP_CREDENTIALS_RESOURCE, defineMcpCredentialsCollection, type ProjectMcpToolsResolver, type RelayedMcpServer } from "@flow-state-dev/projects";
 import { readStandingRules } from "../standing-rules/rules-record";
 import { renderRules } from "../standing-rules/rules-list";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
-import { defineSetWorkProjectBlock, setWorkProjectInputSchema } from "../projects/work-project";
+import { defineSetWorkProjectBlock, setWorkProjectInputSchema } from "../project-work/work-project";
 import { turnConfigOf } from "../workers/verified-worker";
 import type { WorkerInstallation } from "../workers/installation";
 import { workerMessagesResources } from "../messages/message-log";
-import { PROJECT_STATE_KEY, SET_WORK_PROJECT_ACTION } from "../workers/keys";
-import { defineMcpCredentialsCollection } from "../projects/mcp-credentials";
+import {
+  SET_WORK_PROJECT_ACTION,
+  WORK_PROJECT_STATE_KEY
+} from "../workers/keys";
 import { conversationLedgerAt, conversationLedgerResources } from "../conversation-board/ledger";
 import { ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY } from "./keys";
 import { defineErrorHistoryCollection, ERROR_HISTORY_RESOURCE, historyRecords, historyRequestSchema } from "./history-view";
@@ -286,7 +287,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
   const updateReport = reportUpdater(reporter);
 
   /**
-   * `ctx` as the tracker's project's run: its session reads as one linked to
+   * `ctx` as the tracker's project's run: its session reads as one working in
    * the Lab's tracker project, so the project's MCP servers are the ones the
    * run gets. The project is the Lab's configuration, never a caller's.
    */
@@ -294,7 +295,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
     const project = reporter.tracker?.project;
     if (project === undefined) return ctx;
     const session = Object.create(ctx.session) as Record<string, unknown>;
-    Object.defineProperty(session, "state", { value: { ...(ctx.session.state as object), [PROJECT_STATE_KEY]: project } });
+    Object.defineProperty(session, "state", { value: { ...(ctx.session.state as object), [WORK_PROJECT_STATE_KEY]: project } });
     const view = Object.create(ctx) as Record<string, unknown>;
     Object.defineProperty(view, "session", { value: session });
     return view as unknown as HarnessCallbackContext;
@@ -833,7 +834,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
         // The session board's entries, as any agent worker's: a worker's
         // message wakes the reporter's turn (FIX-2238), and the board's pass
         // sends again a message the reporter sent that hasn't landed (FIX-2271).
-        ...(turn.board?.entries(turn.run) ?? {})
+        ...(turn.board?.entries({ onMessageReceived: turn.run, onTaskSettled: turn.run, steerTurn: turn.run }) ?? {})
       }
     }
   } as never);

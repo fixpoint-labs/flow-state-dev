@@ -60,6 +60,7 @@ import {
   showTakenSteers,
   STEERED_WHILE_RUNNING,
   answerOf,
+  attemptOpen,
   hasFrozenLedgerAssignee,
   isOwnHold,
   MAX_STEERS,
@@ -68,6 +69,9 @@ import {
   steersTakenIn,
   taskClaimTicketSchema,
   untakenSteers,
+  progressNoteOf,
+  throttledNotes,
+  type ProgressNotes,
   type ShownSteer,
 } from "@flow-state-dev/orchestration/internal";
 import { TaskEndsForGoodError, cancelFromTurn, currentWorkerClaim, taskWorkerInputSchema, waitExternally } from "@flow-state-dev/orchestration/task-board";
@@ -161,7 +165,6 @@ import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySc
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
-import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
 import { keepReport } from "./run-report";
 import {
   MAX_APPROVAL_STEPS,
@@ -205,7 +208,7 @@ import {
   refreshCheckout,
   refuseUnusablePlace,
   releaseCheckout,
-  runBoardSegment,
+  runTaskBoardSegment,
   runIdentityKey,
   runName,
   taskIssueSegment,
@@ -665,7 +668,7 @@ const EMPTY_APPROVALS = managerApprovalSchema.parse({});
 const managerStateSchema = z.object({
   /** The board this run's task was claimed on, when read from the claim; every board read and write goes through it. */
   claim: stateClaimSchema.nullable().default(null),
-  /** The board segment of the run's identity (`runBoardSegment`). */
+  /** The board segment of the run's identity (`runTaskBoardSegment`). */
   epic: z.string().nullable().default(null),
   issue: z.string().nullable().default(null),
   /** The tracker issue the task names (`ModeRunContext.trackerIssue`); `null` for none. */
@@ -1427,7 +1430,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   ): Promise<{ steers: ShownSteer[]; taken: TaskSteer[] } | null> => {
     const board = await runBoard(ctx);
     const row = await committedRow(ctx);
-    if (row === undefined || row.status !== "in_progress") return { steers: [], taken: [] };
+    if (row === undefined || !attemptOpen(row)) return { steers: [], taken: [] };
     let taken: readonly string[] = [];
     if (board.takeSteers !== undefined && untakenSteers(row).length > 0) {
       // This run's claim, never one minted from the row: a later turn's steers are its own.
@@ -1734,13 +1737,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const row = board.get(input.taskId);
         const sameIncarnation =
           claim.incarnationId === null || row?.incarnationId === undefined || row.incarnationId === claim.incarnationId;
-        if (row === undefined || row.attempts !== input.attempts || row.status !== "in_progress" || !sameIncarnation) {
+        if (row === undefined || row.attempts !== input.attempts || !attemptOpen(row) || !sameIncarnation) {
           throw new HarnessAttemptSuperseded("the run was opened (its claim names no live task of this attempt)");
         }
         claim = { ...claim, incarnationId: claim.incarnationId ?? row.incarnationId ?? null };
         assertDerivedIdentity("the claim's ledger id", claim.collectionId);
       }
-      const epic = claim === null ? boardCollectionId! : runBoardSegment(claim.collectionId, claim.session ?? undefined);
+      const epic = claim === null ? boardCollectionId! : runTaskBoardSegment(claim.collectionId, claim.session ?? undefined);
       // On state first, so a refusal settles under this attempt's own claim.
       await ctx.sequencer!.patchState({
         claim,
@@ -1762,11 +1765,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const segment = payload?.phase ?? mode.name;
       // **A follow-up continues its root's run**: same checkout, branch, record
       // and coding session.
+      // A durable board reads a finished root by id.
+      const followed = board.get(input.taskId)?.followUpOf;
+      if (followed !== undefined) await board.load?.([followed]);
       const rootOf = (id: string) => followUpRootId({ id, followUpOf: board.get(id)?.followUpOf }, (other) => board.get(other));
       const rootId = rootOf(input.taskId);
       // **One task of a chain runs at a time.** The claim order normally keeps
       // the others waiting; this is the backstop for a board wired without it.
-      const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "in_progress", input: input.input }, board.list());
+      const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "running", input: input.input }, board.list());
       if (running !== undefined) {
         throw new HarnessAttemptFailed(
           `[harness-manager] task ${input.taskId} continues the run of ${rootId}, and ${running.id} is still running ` +
@@ -2364,7 +2370,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const rowNow = await committedRow(ctx);
         if (
           rowNow === undefined ||
-          rowNow.status !== "in_progress" ||
+          !attemptOpen(rowNow) ||
           rowNow.attempts !== identity.attempt ||
           (state.ticket != null && (rowNow.turn ?? 0) !== state.ticket.turn) ||
           // A task deleted and filed again under the same id can be on the same attempt and turn.
@@ -3396,7 +3402,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   > => {
     const read = async () => {
       const committed = await committedRow(ctx);
-      if (committed === undefined || committed.status !== "in_progress" || committed.attempts !== state.attempt) return null;
+      if (committed === undefined || !attemptOpen(committed) || committed.attempts !== state.attempt) return null;
       const cwd = state.workspacePath;
       let reads: PullRequestRead[] = [];
       if (prs.length > 0) {
@@ -3586,7 +3592,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         if (!live()) return;
         const ours =
           row !== undefined &&
-          row.status === "in_progress" &&
+          attemptOpen(row) &&
           row.attempts === state.attempt &&
           // This turn's own row: a later turn of the attempt is another run's.
           (state.ticket == null || (row.turn ?? 0) === state.ticket.turn);
@@ -3799,7 +3805,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     // since takes no more steps from this request.
     const ours =
       row !== undefined &&
-      row.status === "in_progress" &&
+      attemptOpen(row) &&
       row.attempts === state.attempt &&
       // A later turn of the attempt claimed since is another run's.
       (state.ticket == null || (row.turn ?? 0) === state.ticket.turn);

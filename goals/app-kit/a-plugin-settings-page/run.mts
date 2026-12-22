@@ -1,10 +1,10 @@
 /**
  * Goal: a plugin gets a working settings page in any app on the kit from its
- * `plugin.json` alone, a value the operator saves there is the value the
+ * `package.json` → `flowState.config` alone, a value the operator saves there is the value the
  * plugin reads, and nobody else can save one. See goal.md.
  *
  * Model-free, real host, real browser. The run writes a folder with a
- * hand-written `plugin.json` (a string, an enum, a number, a nested object, an
+ * hand-written `package.json` (a string, an enum, a number, a nested object, an
  * array of strings, a `trustedOnly` field) in its `plugins/`, and another in
  * the user scope, trusts the folder and enables both. The page
  * (`fixtures/page.tsx`) is built once and knows no plugin. The host
@@ -63,7 +63,7 @@ const untrustedRoot = join(scratch, "work", "cloned");
 const staticDir = join(scratch, "static");
 const fixture = (name: string) => fixturePath(import.meta.url, name);
 
-/** The hand-written plugin.json config: what FIX-3173's generator will write, before it lands. */
+/** The hand-written package.json → flowState.config: what FIX-3173's generator will write, before it lands. */
 const CONFIG = {
   type: "object",
   properties: {
@@ -102,7 +102,7 @@ function plant(root: string, files: Record<string, string>): void {
 }
 
 async function installPlugin(scopePath: string, name: string, enable: boolean): Promise<void> {
-  plant(scopePath, { [`plugins/${name}/plugin.json`]: JSON.stringify({ name, version: "0.1.0", host: { "flow-state-dev": ">=0.0.0" }, config: CONFIG }, null, 2) });
+  plant(scopePath, { [`plugins/${name}/package.json`]: JSON.stringify({ name, version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { config: CONFIG } }, null, 2) });
   // The enable `add` records: the home's `.flow-state/` is the user scope, any other is its folder's.
   const userScope = scopePath === join(home, ".flow-state");
   const from = { workingRoot: userScope ? trustedRoot : dirname(scopePath), trust: { trusted: true } };

@@ -4,12 +4,11 @@
  *
  * The DevTeam lab, opened as its profile is served: the coder kind's manager
  * runs on a workspace host whose source is `projectWorkspace()`, and the host
- * may reach `file://` remotes only. Each project has a `feature` workstream
- * the EM leads. The harness is the lab's scripted stub; what is graded is
- * where a run's files came from and where they went, read off git, the run's
- * directory and the organization's storage. Each row is filed by the EM in
- * its project's `feature` workstream session, on that session's board, and
- * run by its drain there: the run finds its project through the workstream.
+ * may reach `file://` remotes only. The harness is the lab's scripted stub;
+ * what is graded is where a run's files came from and where they went, read
+ * off git, the run's directory and the organization's storage. Each row is
+ * filed by the EM in its own session, naming its project, on that session's
+ * board, and run by its drain there: the run finds its project on the row.
  *
  * Legs:
  *
@@ -46,6 +45,7 @@ import { hashContent } from "@flow-state-dev/workspace";
 import { loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type OpenLabOptions } from "../../../packages/shift-manager/teams/devteam/host.mts";
+import { openWorkerSession } from "../../../packages/shift-manager/teams/devteam/ask.mts";
 import { DRAIN_ENTRY, FILE_ENTRY } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { BASE_REF, commitAll, createBareRemote, createScratchRepo } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
@@ -71,7 +71,7 @@ interface Fixture {
 }
 const fixture = loadFixture<Fixture>(import.meta.url);
 
-/** The worker the rows are assigned to, and the worker that leads each `feature` workstream, files and drains. */
+/** The worker the rows are assigned to, and the worker that files and drains them. */
 const CODER_SEAT = "eng.coder";
 const EM_SEAT = "eng.em";
 /** The rows, one per run. The issue slug is what the stub reads off the goal in the prompt. */
@@ -83,7 +83,7 @@ const ISSUE = {
   refused: "platform-remote",
 } as const;
 const SETTLE_BUDGET_MS = 60_000;
-const SETTLED = new Set(["completed", "errored", "failed", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 
 /** What one run was handed: where it worked, and every file there (path → contents) when it started. */
 interface SeenRun {
@@ -137,19 +137,13 @@ function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
 }
 
-/** The EM's `feature` workstream session in `projectId`, the one opening it created. */
-async function featureSession(lab: Lab, projectId: string): Promise<string> {
+/** The EM's own session, opened as the lab's owner if it isn't there yet. */
+async function emSession(lab: Lab): Promise<string> {
   const runtime = await lab.state.getRuntime();
-  const [session] = await runtime.stores.session.list({
-    orgId: LAB_ORG_ID,
-    parentage: "all",
-    state: { workstreamId: `shared/${projectId}/feature` },
-  });
-  if (session === undefined) throw new Error(`no feature workstream session in ${projectId}`);
-  return session.id;
+  return openWorkerSession(runtime.stores, { flow: lab.workers[EM_SEAT] as FlowInstance, workerId: EM_SEAT, principal: { userId: LAB_USER_ID, orgId: LAB_ORG_ID } });
 }
 
-/** Run one of the EM's actions in its workstream session `sessionId`, as the lab's owner. */
+/** Run one of the EM's actions in its session `sessionId`, as the lab's owner. */
 async function emAct(lab: Lab, sessionId: string, actionName: string, input: unknown): Promise<{ error?: unknown }> {
   const runtime = await lab.state.getRuntime();
   return (await runAction({
@@ -164,10 +158,15 @@ async function emAct(lab: Lab, sessionId: string, actionName: string, input: unk
   } as never)) as { error?: unknown };
 }
 
-/** File one row in `projectId`'s `feature` workstream session, then drain there until it settles. */
+/** File one row for `projectId` in the EM's own session, then drain there until it settles. */
 async function runRow(lab: Lab, projectId: string, issue: string): Promise<Task | undefined> {
-  const session = await featureSession(lab, projectId);
-  const filed = await emAct(lab, session, FILE_ENTRY, { issue, goal: `Run ${issue} for the project that holds this workstream.`, maxAttempts: 1 });
+  const session = await emSession(lab);
+  const filed = await emAct(lab, session, FILE_ENTRY, {
+    issue,
+    goal: `Run ${issue} for the project this row names.`,
+    maxAttempts: 1,
+    project: { visibility: "shared", id: projectId },
+  });
   if (filed.error !== undefined) throw new Error(`filing ${issue} was refused — ${JSON.stringify(filed.error)}`);
   const deadline = Date.now() + SETTLE_BUDGET_MS;
   let row: Task | undefined;
@@ -176,7 +175,7 @@ async function runRow(lab: Lab, projectId: string, issue: string): Promise<Task 
     const rows = Object.values(await lab.stored("sessions", "tasks/")) as Task[];
     row = rows.find((r) => (r.input as { issue?: string } | undefined)?.issue === issue);
     if (row !== undefined && SETTLED.has(row.status)) return row;
-    if (row === undefined || row.status === "pending") await emAct(lab, session, DRAIN_ENTRY, {});
+    if (row === undefined || row.status === "queued") await emAct(lab, session, DRAIN_ENTRY, {});
     await sleep(200);
   }
   return row;
@@ -221,11 +220,6 @@ await runGoal(async (failures) => {
       { id: "sandbox", title: "Sandbox" },
       { id: "platform", title: "Platform" },
     ],
-    // Each project's `feature` workstream, led by the EM, opened by the lab's owner as a person would.
-    workstreams: ["storefront", "sandbox", "platform"].map((id) => ({
-      as: "owner" as const,
-      input: { project: { visibility: "shared" as const, id }, id: "feature", title: "Feature", lead: EM_SEAT },
-    })),
     ...(CONTROL === "no-sync-back" ? { saveNothing: true } : {}),
   });
 
@@ -233,7 +227,7 @@ await runGoal(async (failures) => {
     // ---- (a) storefront: its repository, its notes ------------------------
     const a = await runRow(lab, "storefront", ISSUE.storefront);
     const aRun = seen.get(ISSUE.storefront);
-    if (a?.status !== "completed" || aRun === undefined) {
+    if (a?.status !== "done" || aRun === undefined) {
       note("a:ran", `the storefront row ended ${a?.status ?? "unfiled"} and the harness ${aRun === undefined ? "never ran" : "ran"}`);
     } else {
       const branch = git(aRun.cwd, "rev-parse", "--abbrev-ref", "HEAD");
@@ -273,7 +267,7 @@ await runGoal(async (failures) => {
     const b1 = await runRow(lab, "sandbox", ISSUE.sandboxFirst);
     const b1Run = seen.get(ISSUE.sandboxFirst);
     const before = failures.length;
-    if (b1?.status !== "completed" || b1Run === undefined) {
+    if (b1?.status !== "done" || b1Run === undefined) {
       note("b:first-ran", `the first sandbox row ended ${b1?.status ?? "unfiled"}`);
     } else if (Object.keys(b1Run.started).length !== 0) {
       note("b:first-run-empty", `the first run started with ${Object.keys(b1Run.started).join(", ")}`);
@@ -315,7 +309,7 @@ await runGoal(async (failures) => {
     // Named by host and path: a host shows a remote without its login, so `git@` may be left out.
     const remote = new URL(fixture.disallowedRemote);
     const named = reason.includes(remote.hostname) && reason.includes(remote.pathname);
-    if (c?.status !== "errored" || !named || !reason.includes("remote-not-allowed")) {
+    if (c?.status !== "failed" || !named || !reason.includes("remote-not-allowed")) {
       note("c:refused-by-name", `the row ended ${c?.status ?? "unfiled"} without a refusal naming ${fixture.disallowedRemote}`);
     }
     const clonesAfter = existsSync(join(root, ".clones")) ? readdirSync(join(root, ".clones")).filter((e) => e.endsWith(".git")) : [];

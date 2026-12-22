@@ -10,6 +10,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { HarnessesPill } from "../src/components/HarnessesPill";
+import { markPick } from "../src/lib/harness";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 afterEach(cleanup);
@@ -86,5 +87,23 @@ describe("the harnesses list, credential", () => {
     const { credential: _c, account: _a, ...legacy } = chip("codex", "Codex");
     render(<HarnessesPill rows={[legacy]} />);
     expect(entryText("codex")).not.toMatch(/Login|API key/);
+  });
+});
+
+// The notch names the agent a conversation's filings take: a pick there wins over the setting's mark, which the app reads for every conversation.
+describe("the agent a conversation marks", () => {
+  const entries = [
+    { harness: "cursor", label: "Cursor", ready: true, chosen: true },
+    { harness: "codex", label: "Codex", ready: false, chosen: false },
+  ] as HarnessReadinessChipRow[];
+  const marked = (pick: string | undefined) => markPick(entries, pick)?.filter((entry) => entry.chosen).map((entry) => entry.harness);
+
+  it("is the conversation's own pick when it holds one, over the setting's", () => {
+    expect(marked("codex")).toEqual(["codex"]);
+  });
+
+  it("is the setting's mark when the conversation holds no pick, and none when neither chooses", () => {
+    expect(marked(undefined)).toEqual(["cursor"]);
+    expect(markPick(entries.map((entry) => ({ ...entry, chosen: false })), undefined)?.some((entry) => entry.chosen)).toBe(false);
   });
 });

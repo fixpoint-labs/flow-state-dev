@@ -17,7 +17,7 @@ import { executeBlock } from "@flow-state-dev/engine";
 import { createTestContext, mockGenerator } from "@flow-state-dev/testing";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { mintWorkers } from "../src/hire";
-import { MCP_CREDENTIALS_RESOURCE, mcpCredentialsMixin } from "../src/projects/mcp-credentials";
+import { MCP_CREDENTIALS_RESOURCE, mcpCredentialsMixin } from "@flow-state-dev/projects";
 
 const KEY = "lin_api_users_own_key";
 

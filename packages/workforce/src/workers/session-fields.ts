@@ -33,7 +33,7 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import { isZodSchema, withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, SessionConfig } from "@flow-state-dev/core/types";
 import { z, type AnyZodObject, type ZodTypeAny } from "zod";
-import { linkedSessionOf } from "../projects/work-project";
+import { linkedSessionOf } from "../project-work/work-project";
 import { WORKER_ID_STATE_KEY } from "./keys";
 
 /** When the server writes a session field: once at open, again by each of the user's turns, or only by the app's own code. */
@@ -103,8 +103,7 @@ function refuse(message: string): never {
 /**
  * Write `values` on the session `ctx` runs in: the one rule both entry points
  * use. It admits only the session's own user, on their own conversation
- * (never a task's, a delegate's, a workstream lead's or a project
- * coordinator's session), declared fields, each open field not yet set, with
+ * (never a task's or a delegate's session), declared fields, each open field not yet set, with
  * a value its schema parses, in one versioned write. A refusal throws with its
  * reason and writes nothing.
  *

@@ -12,9 +12,9 @@
 import type { ComponentType } from "react";
 import { BUILT_IN_SECTIONS } from "../kit.mts";
 
-/** One fill a test adds: its slot on the `teammates` kit, key, value fields and component. */
+/** One fill a test adds: its slot on the `teammates` kit (or `renderers`, the app kit's `item-renderers.renderers`), key, value fields and component. */
 export interface TestFill {
-  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets";
+  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets" | "panelTabs" | "renderers";
   readonly key: string;
   readonly title?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
@@ -42,7 +42,7 @@ export function setUiFills(fills: readonly TestFill[] = [], without: readonly st
   listed = [
     ...builtIn(without),
     ...fills.map((fill) => ({
-      slot: `teammates.${fill.slot}`,
+      slot: fill.slot === "renderers" ? "item-renderers.renderers" : `teammates.${fill.slot}`,
       key: fill.key,
       ...(fill.title === undefined ? {} : { title: fill.title }),
       ...(fill.fields === undefined ? {} : { fields: { ...fill.fields } }),

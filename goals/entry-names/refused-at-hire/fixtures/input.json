@@ -1,17 +1,15 @@
 {
   "typos": [
     {
-      "work": "wrk",
+      "onTaskReceived": "onTaskRecieved",
       "onTaskSteered": "onTaskSteerd",
       "onMessageReceived": "onMessageRecieved",
-      "onWorkstreamOpened": "onWorkstreamOpend",
       "onTaskSettled": "onTaskSetled"
     },
     {
-      "work": "Work",
+      "onTaskReceived": "onTaskReceive",
       "onTaskSteered": "onTaskSteer",
       "onMessageReceived": "onMesageReceived",
-      "onWorkstreamOpened": "onWorkStreamOpened",
       "onTaskSettled": "onTaskSettle"
     }
   ]

@@ -35,7 +35,7 @@ const BRIEF = "Only the first line. ".repeat(1_200);
 
 /** A coding task of Lead's conversation that runs on `harness`, with a long brief the board keeps whole. */
 const coding = (id: string, harness: string, fields: Partial<CodingBoardTask> = {}) =>
-  codingTask({ id, assignee: "teammates.coder", harness, title: "Fix the typo in the README's first line", goal: "Fix the typo in the README's first line.", status: "in_progress", ...fields });
+  codingTask({ id, assignee: "teammates.coder", harness, title: "Fix the typo in the README's first line", goal: "Fix the typo in the README's first line.", status: "running", ...fields });
 
 /** The board's action a POST sent, and its input. */
 const actionOf = (posted: Posted) => ({ action: posted.path.split("/").at(-1)!, input: posted.body.input as Record<string, any> });
@@ -57,7 +57,7 @@ function onBoard(rows: CodingBoardTask[]) {
       if (action === "getTask_tasks") return { ok: true, task: { ...board[at], context: BRIEF, labels: ["docs"], priority: 2 } };
       if (action === "updateTask_tasks" && input.status === "cancelled") board[at] = { ...board[at]!, status: "cancelled", completedAt: Date.now() };
       if (action === "createTask_tasks") {
-        const same = board.find((task) => task.assignee === input.assignee && task.goal === input.goal && task.status === "in_progress");
+        const same = board.find((task) => task.assignee === input.assignee && task.goal === input.goal && task.status === "running");
         if (same !== undefined) return { ok: false, error: `already_open: task "${same.title}" (${same.id}) is this same work for ${input.assignee}. Nothing was filed.` };
         board.push(coding(`t${board.length + 1}`, picked));
         return { ok: true, taskId: `t${board.length}` };
@@ -79,7 +79,7 @@ const buttons = (popup: HTMLElement) => [...popup.querySelectorAll<HTMLElement>(
 
 describe("a coding task's popup has its buttons", () => {
   it("while it waits on its pull request, offers quick replies that each send as they read, and leave what you typed", async () => {
-    const server = onBoard([coding("t1", "cursor", { pullRequests: [7] })]);
+    const server = onBoard([coding("t1", "cursor", { status: "waiting", pullRequests: [7] })]);
     const popup = await openTask(server);
     const replies = await within(popup).findByRole("group", { name: "Quick replies" }, POPUP_READ);
     fireEvent.change(within(popup).getByLabelText("Steer this task"), { target: { value: "half a thought" } });
@@ -168,7 +168,7 @@ describe("a coding task's popup has its buttons", () => {
   });
 
   it("a failed task shows its reason as an error, not as its result", async () => {
-    const server = onBoard([coding("t1", "cursor", { status: "errored", error: "Cursor isn't set up on this machine: no sign-in found." })]);
+    const server = onBoard([coding("t1", "cursor", { status: "failed", error: "Cursor isn't set up on this machine: no sign-in found." })]);
     const popup = await openTask(server);
     const error = await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
     expect(error.textContent).toMatch(/Cursor isn't set up on this machine/);
@@ -178,7 +178,7 @@ describe("a coding task's popup has its buttons", () => {
 
   it("offers no Re-run for a failed task whose worker left the roster: nothing can be filed for it, so no pick moves", async () => {
     // A task filed for a coding worker the lab no longer has: a re-run copies its assignee, and nothing runs for a worker that is gone.
-    const server = onBoard([coding("t1", "cursor", { assignee: "teammates.cursor", status: "errored", error: "Cursor isn't set up on this machine." })]);
+    const server = onBoard([coding("t1", "cursor", { assignee: "teammates.cursor", status: "failed", error: "Cursor isn't set up on this machine." })]);
     window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}&task=t1`);
     render(<TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}><App /></TestProvider>);
     const popup = await screen.findByRole("dialog", undefined, POPUP_READ);
@@ -188,7 +188,7 @@ describe("a coding task's popup has its buttons", () => {
   });
 
   it("Re-run moves the conversation's Code with to that harness, then files one new task with the brief whole, the old one unchanged; pressed again, the board's refusal shows", async () => {
-    const server = onBoard([coding("t1", "codex", { status: "errored", error: "Codex has no credential." })]);
+    const server = onBoard([coding("t1", "codex", { status: "failed", error: "Codex has no credential." })]);
     const popup = await openTask(server);
     await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
     const old = { ...server.board[BOARD]![0]! };

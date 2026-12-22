@@ -80,10 +80,15 @@ describe("the harness kit's default coder in the coordinator's context", () => {
     expect(context).toContain("Codex is this app's default coder: start coding work on the coding worker that runs on Codex, unless the user names another.");
   });
 
-  it("is named by no line when the kit has no default", async () => {
+  // FIX-3258 D3. Nothing chosen: no agent is named as the one work runs on; the model is told to ask for a pick.
+  it("is replaced, when the kit has no default and nothing is picked, by a line saying no agent is chosen and naming the ready ones", async () => {
     const context = await leadContext();
     expect(context).toContain("Coding harnesses on this machine:");
     expect(context).not.toContain("default coder");
+    expect(context).toContain(
+      "No coding agent is chosen in this conversation: Codex (codex) and Cursor (cursor) are ready. Before you file coding work, " +
+        "ask the user to pick one in Code with; a coding task you file before that is refused.",
+    );
   });
 });
 

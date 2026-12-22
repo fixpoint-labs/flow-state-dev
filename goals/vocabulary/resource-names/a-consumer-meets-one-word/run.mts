@@ -1,8 +1,7 @@
 /**
  * Goal check — resource names: someone building on the packages meets one word
  * for a stored thing, *resource*, and *Status* for a lifecycle; the resource
- * rule holds it over the whole tree; a hold stored under the retired marker
- * still reads and answers.
+ * rule holds it over the whole tree.
  *
  * The rule legs run in a throwaway copy of one commit's tree (`git archive`,
  * then a fresh repository whose `main` is that commit), with the resource
@@ -24,14 +23,12 @@
  *   each path rule keeps only files of its kind, the quote rule names only the
  *   three released messages on published pages, and the matcher carries no
  *   narrowing context.
- * - **hold.** `legacy-hold.mts`: a task stored with a `"row"` hold is listed by
- *   the Inbox read as `"task"`, answered through `updateTask`, and the hold
- *   closes, for a question and a confirm. Runs on this checkout's code only.
  *
- * Model-free. `--at <ref>` reads another commit's tree (default `HEAD`); the
- * hold leg is skipped there. Controls:
+ * A task stored with a `"row"` hold is not read: FIX-2833 dropped that read, and
+ * before 1.0 an old record is abandoned, never read (BP-034). No leg checks it.
+ *
+ * Model-free. `--at <ref>` reads another commit's tree (default `HEAD`). Control:
  *   --at <origin/main before FIX-2479>   must FAIL on open, with the open names listed
- *   GOAL_CONTROL=no-row-read             the hold parse stops reading "row": must FAIL hold
  *
  * Run: pnpm tsx goals/vocabulary/resource-names/a-consumer-meets-one-word/run.mts [--at <ref>]
  */
@@ -40,12 +37,12 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, type ModulePatch } from "../../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, runGoal } from "../../../lib/index.mts";
 
-const RULE_FILES = ["docs/contributing/glossary.mjs", "scripts/check-retired-terms.mjs"];
+/** The rule as built: the glossary, the guard, and the modules the guard imports, so an older tree under `--at` runs it whole. */
+const RULE_FILES = ["docs/contributing/glossary.mjs", "scripts/check-retired-terms.mjs", "scripts/mechanism-exports.mjs", "scripts/pending-changesets.mjs"];
 const GUARD = "scripts/check-retired-terms.mjs";
 const RULE = "collection-row";
-const HOLD_LEG = join(REPO_ROOT, "goals/vocabulary/resource-names/a-consumer-meets-one-word/legacy-hold.mts");
 
 /** What each kept kind of path may hold, read from the decided rule (FIX-2479 "Decided, not asked"), not from the glossary. */
 const STORE_ADAPTER = /^packages\/store-[^/]+\/|^packages\/engine\/src\/stores\/|^packages\/contracts\/src\/helpers\/write-version\.ts$/;
@@ -57,16 +54,6 @@ const RELEASED = [
   "A row of an owner-writes collection is written only by the user it belongs to.",
   'Collection pattern "tenant/**" can reach the rows of owner-private collection "tenant/~u"',
 ];
-
-const CONTROLS: Record<string, ModulePatch[]> = {
-  // The parse no longer reads the retired marker forward: a stored "row" hold stays "row".
-  "no-row-read": [{ module: "packages/orchestration/src/tasks/schema/hold.ts", from: 'const RETIRED_OWN_HOLD_MARKER = "row";', to: 'const RETIRED_OWN_HOLD_MARKER = "zz-no-marker";' }],
-};
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
 
 const at = process.argv.includes("--at") ? process.argv[process.argv.indexOf("--at") + 1]! : "HEAD";
 const commit = execFileSync("git", ["rev-parse", at], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
@@ -184,32 +171,5 @@ await runGoal(async (failures, tell) => {
     }
   }
   evidence.push(`exemptions: ${kept.map((e) => e.id).join(", ")}`);
-
-  // ---- hold ----
-  if (commit !== head) {
-    evidence.push("hold: skipped, it runs on this checkout's code only");
-    return { failures, evidence: evidence.join("; ") };
-  }
-  const patches = CONTROLS[CONTROL] ?? [];
-  const mark = join(goalTmpDir("a-consumer-meets-one-word"), `patch-mark-${RUN_STAMP}`);
-  if (patches.length > 0) console.error(`control ${CONTROL}:\n${describePatches(patches, REPO_ROOT)}`);
-  const hold = spawnSync(process.execPath, [...process.execArgv, HOLD_LEG], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    env: { ...process.env, ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {}) },
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (patches.length > 0) assertPatched(patches, REPO_ROOT, mark);
-  const last = hold.stdout.trim().split("\n").at(-1) ?? "";
-  let result: { failures: string[]; evidence: string[] } | undefined;
-  try {
-    result = JSON.parse(last);
-  } catch {
-    failures.push(`hold: the leg printed no result (exit ${hold.status})\n${hold.stderr.slice(-800)}`);
-  }
-  if (result !== undefined) {
-    failures.push(...result.failures);
-    evidence.push(...tell.over("hold: legs graded", result.evidence));
-  }
   return { failures, evidence: evidence.join("; ") };
 });

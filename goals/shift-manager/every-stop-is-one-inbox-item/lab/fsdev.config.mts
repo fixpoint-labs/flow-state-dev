@@ -6,7 +6,7 @@
  * - `desk.front`, the built-in `agent` worker Alice talks to, on the real model. Its model files
  *   a task held on a question before it starts (`createTask`'s `questions`).
  * - `desk.asker`, an `agent` worker on the real model, which asks a question midway
- *   (`holdTaskForUser`) before it answers.
+ *   (`askUser`) before it answers.
  * - `desk.doer`, on this Lab's `doer` worker flow: a block that stops for an approval, a review
  *   or an input (`ctx.suspendForUser`) and reads the answer next. Marks in its task's goal pick the
  *   stop: `[approval]`, `[review]`, `[input]`, and `[deadline:MS]` sets the call's deadline.
@@ -26,13 +26,13 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { defineFlow, handler, sequencer } from "@flow-state-dev/core";
+import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
-import { defineSessionBoard, filingConversationBoard, workerConfigSchema, workerFlow, workerTaskEntry } from "@flow-state-dev/workforce";
+import { filingTaskBoard, workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { steerOrTalk } from "../../../../packages/workforce/src/conversation-board/steer.ts";
 import { claudeCodeHarness, readyHarness } from "../../../../packages/shift-manager/teams/devteam/harness.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
@@ -73,11 +73,10 @@ const proofs = (): Array<Record<string, any>> =>
 const STOPS = { approval: "Ship the release?", review: "Review the draft.", input: "Which region?" } as const;
 const doorInput = z.object({ message: z.string() });
 
-function doerFlows(installation: Parameters<typeof defineSessionBoard>[0]["installation"]) {
-  const board = defineSessionBoard({ installation, flowKind: "doer" });
+function doerFlows(installation: WorkerInstallation) {
   const sessionStateSchema = z.object(installation.sessionStateShape);
   const rowOf = async (ctx: BlockContext, taskId: string | undefined): Promise<Task | undefined> => {
-    const filing = await filingConversationBoard(ctx);
+    const filing = await filingTaskBoard(ctx);
     return taskId === undefined ? undefined : (filing?.tasks.get(taskId) as Task | undefined);
   };
   const stopOf = (message: string) => (Object.keys(STOPS) as Array<keyof typeof STOPS>).find((kind) => message.includes(`[${kind}]`));
@@ -124,17 +123,18 @@ function doerFlows(installation: Parameters<typeof defineSessionBoard>[0]["insta
     },
   });
   const doerWork = sequencer({ name: "closure-doer", inputSchema: doorInput }).step(turn).step(work).step(stop);
-  const doerFlow = defineFlow({
+  // `workerFlow` installs the doer's task board.
+  return {
     kind: "doer",
     configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...board.resources },
+    session: installation.session(),
+    resources: { ...installation.resources },
     // A line typed in a task's session steers it, through the one home for what a line answers.
-    actions: { respond: { inputSchema: doorInput.strict(), block: steerOrTalk(doerWork), userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: board.entries(doerWork, () => "judgment") },
-    task: { actions: { work: { ...workerTaskEntry({ name: "closure-doer-task", turn: doerWork }), durable: true } } },
-  } as never);
-  return doerFlow;
+    actions: { respond: { inputSchema: doorInput.strict(), block: steerOrTalk(doerWork), userMessage: (i: { message: string }) => i.message } },
+    onMessageReceived: doerWork,
+    onTaskSettled: doerWork,
+    onTaskReceived: { ...workerTaskEntry({ name: "closure-doer-task", turn: doerWork }), durable: true },
+  };
 }
 
 // ---- the coder's harness, recorded ------------------------------------------------------------
@@ -220,7 +220,7 @@ const lab = await openLab({
   devtool: true,
   projects: [{ id: "storefront", title: "Storefront", repository: REMOTE }],
   // The doer flow is built on the installation the Lab's workforce kit hires.
-  workerFlows: { doer: workerFlow(doerFlows as never, { roles: ["contributor", "manager"] }) },
+  workerFlows: { doer: workerFlow(doerFlows) },
   ...(userDeadlineMs === undefined ? {} : { userDeadlineMs }),
   ...(sweepIntervalMs === undefined ? {} : { sweepIntervalMs }),
 } as never);

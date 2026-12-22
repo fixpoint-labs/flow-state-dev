@@ -24,7 +24,7 @@ const REVIEW = "Here are the 20 newest pull requests, reviewed:\n\n| PR | Verdic
 
 /** A researcher's task as its run settled it: done, its answer on the open task's detail. */
 const doneRow = (answer: string | null, fields: Partial<CodingBoardTask> = {}) =>
-  codingTask({ id: "task_r", title: "Review 20 newest FSD pull requests", assignee: "researcher", status: "completed", detail: { answer, answerCut: false }, ...fields });
+  codingTask({ id: "task_r", title: "Review 20 newest FSD pull requests", assignee: "researcher", status: "done", detail: { answer, answerCut: false }, ...fields });
 
 const openTask = (row: CodingBoardTask) => {
   const server = stubServer({ board: { wks_cos: [row] } });

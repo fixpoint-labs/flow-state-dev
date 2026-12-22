@@ -55,8 +55,8 @@ Read only the pages under \`docs/\` (and the Lab's own files) to learn how. Noth
 What the Lab must get:
 1. A Shift Coordinator: the org worker Shift Manager talks to, able to hire workers of the person's own at once and
    fire them only after the person approves.
-2. Projects: the organization's \`projects\` collection, and the project tools \`createProject\` and \`openWorkstream\`
-   on the Shift Coordinator, so a person can ask it to create a project and open workstreams in it.
+2. Projects: the organization's \`projects\` collection, and the project tool \`createProject\`
+   on the Shift Coordinator, so a person can ask it to create a project.
 The Shift Coordinator runs on the \`coordinator\` flow with no \`delegates:\`, and its model is \`anthropic/claude-haiku-5-5\`.
 It needs no \`setRepository\` and no memory; whether it also gets \`discover\` doesn't matter.
 

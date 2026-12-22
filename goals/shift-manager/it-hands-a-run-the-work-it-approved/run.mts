@@ -5,8 +5,8 @@
  * The DevTeam tree, opened through `openLab` the way the `devteam` profile
  * opens it: the EM seat's ask raised at boot. A person approves the pending
  * ask the way Shift Manager's Inbox does (the engine's resume route, with the
- * lab's verified bearer), or posts `slug: what to build` in Storefront's
- * `feature` workstream, which the EM leads. What is graded is
+ * lab's verified bearer), or posts `slug: what to build` in a conversation
+ * of their own with the EM. What is graded is
  * what the coding run received or produced, never the row.
  *
  * Legs (`GOAL_LEG=a` or `GOAL_LEG=b` runs one; unset runs both):
@@ -18,10 +18,10 @@
  *                     opens on the approved goal, carries the coder seat's
  *                     own tokens, names its checkout and branch, and carries
  *                     none of the coordinator's tokens nor the line posted in
- *                     the workstream before the approval
+ *                     the conversation before the approval
  *   a2  BR-1        — a second held-out feature, filed by a post: its run's
  *                     prompt carries that goal and not the first one
- *   a3  retired     — a workstream has no charter or members to withhold
+ *   a3  retired     — a conversation has no charter or members to withhold
  *   a4  BR-6        — with acceptance required, the run's terms say the
  *                     acceptance check decides; without, they do not
  *   b   BR-1 BR-13  — a real coding harness (Claude Code through its Agent
@@ -58,6 +58,8 @@ import { CODER_BRANCH_PREFIX, LAB_ORG_ID, LAB_TREE, LAB_USER_ID, openLab, type L
 import { EM_TURN, MESSAGE_ENTRY } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { BASE_REF, commitAll, createScratchRepo } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { workerSessionId } from "../../../packages/shift-manager/teams/devteam/ask.mts";
+import { ensureSessionRecord } from "@flow-state-dev/engine/host";
+import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
 
 stripIntentOverrides();
 
@@ -98,7 +100,6 @@ if (LEG !== "" && LEG !== "a" && LEG !== "b") {
 }
 
 const LAB_ROOT = fileURLToPath(new URL("../../../packages/shift-manager/teams/devteam", import.meta.url));
-const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 const REAL_RUN_TIMEOUT_MS = 10 * 60_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -208,25 +209,31 @@ function scriptedEm(): ModelResolver {
   }) as unknown as ModelResolver;
 }
 
-/** What leg a opens with: Storefront's `feature` workstream, led by the EM, whose turn is scripted. */
-const withWorkstream: Partial<OpenLabOptions> = {
-  modelResolver: scriptedEm(),
-  projects: [{ id: STOREFRONT.id, title: "Storefront" }],
-  workstreams: [{ as: "owner", input: { project: STOREFRONT, id: "feature", title: "Feature", lead: fixture.coordinatorSeat } }],
-};
+/** What leg a opens with: the EM, whose turn is scripted. */
+const withScriptedEm: Partial<OpenLabOptions> = { modelResolver: scriptedEm() };
 
-/** Post one line in Storefront's `feature` workstream session, as its owner, the way the app sends a turn. */
-async function postInWorkstream(lab: Lab, line: string): Promise<string | undefined> {
+/** The owner's own conversation with the EM, apart from the EM's own session, where its ask waits. */
+const CONVERSATION = "s_handed_conversation";
+
+/** Post one line in the owner's conversation with the EM, opening it first, the way the app sends a turn. */
+async function postInConversation(lab: Lab, line: string): Promise<string | undefined> {
   const runtime = await lab.state.getRuntime();
-  const [session] = await runtime.stores.session.list({ orgId: LAB_ORG_ID, parentage: "all", state: { workstreamId: `shared/${STOREFRONT.id}/feature` } });
-  if (session === undefined) return "opening Storefront's feature made no workstream session";
+  const flow = lab.workers[fixture.coordinatorSeat] as FlowInstance;
+  const principal = { userId: LAB_USER_ID, orgId: LAB_ORG_ID };
+  const now = Date.now();
+  await ensureSessionRecord(
+    runtime.stores,
+    CONVERSATION,
+    { flow: flow as never, sessionId: CONVERSATION, principal, state: { [WORKER_ID_STATE_KEY]: fixture.coordinatorSeat }, fromCaller: true, via: "create" },
+    () => ({ id: CONVERSATION, flowKind: flow.kind, flowId: flow.id, userId: LAB_USER_ID, orgId: LAB_ORG_ID, version: 0, createdAt: now, updatedAt: now, journal: [] }),
+  );
   const result = (await runAction({
     orgId: LAB_ORG_ID,
-    flow: lab.workers[fixture.coordinatorSeat] as FlowInstance,
+    flow,
     actionName: MESSAGE_ENTRY,
     input: { message: line },
     userId: LAB_USER_ID,
-    sessionId: session.id,
+    sessionId: CONVERSATION,
     stores: runtime.stores,
     runtimeConfig: runtime.runtimeConfig,
   } as never)) as { error?: unknown };
@@ -305,10 +312,10 @@ await runGoal(async (failures) => {
     {
       const seen: SeenRun[] = [];
       const stub = stubFor(seen);
-      const { lab } = await open("handed-a1", stub.slot, fixture.approved, withWorkstream);
+      const { lab } = await open("handed-a1", stub.slot, fixture.approved, withScriptedEm);
       try {
-        const chatter = await postInWorkstream(lab, fixture.chatter);
-        if (chatter !== undefined) note("a1", `the workstream refused a line — ${chatter}`);
+        const chatter = await postInConversation(lab, fixture.chatter);
+        if (chatter !== undefined) note("a1", `the conversation refused a line — ${chatter}`);
         const refused = await approve(lab);
         if (refused !== undefined) note("a1", refused);
         await runsReach(seen, 1);
@@ -324,17 +331,17 @@ await runGoal(async (failures) => {
           for (const token of Object.keys(fixture.coordinatorTokens)) {
             if (prompt.includes(token)) note("a1", `the prompt carries the coordinator seat's ${token}`);
           }
-          if (prompt.includes(fixture.chatter)) note("a1", "the prompt carries a line posted in the workstream");
+          if (prompt.includes(fixture.chatter)) note("a1", "the prompt carries a line posted in the conversation");
           const terms = termsOf(prompt, run.cwd);
           if (terms === "") note("a1", `the prompt does not name the run's checkout ${run.cwd}`);
           else if (!terms.includes(run.branch)) note("a1", `the run's terms do not name its branch ${run.branch}`);
           else if (/acceptance/i.test(terms)) note("a1", "without acceptance required, the terms still name an acceptance check");
           evidence.push(
-            `Approve: the prompt opened on the approved goal, carried the coder's ${Object.keys(fixture.seatTokens).length} tokens, named checkout and branch, and carried no coordinator token or line said in the workstream`,
+            `Approve: the prompt opened on the approved goal, carried the coder's ${Object.keys(fixture.seatTokens).length} tokens, named checkout and branch, and carried no coordinator token or line said in the conversation`,
           );
         }
 
-        const posted = await postInWorkstream(lab, `${fixture.posted.issue}: ${fixture.posted.goal}`);
+        const posted = await postInConversation(lab, `${fixture.posted.issue}: ${fixture.posted.goal}`);
         if (posted !== undefined) note("a2", `the post was refused — ${posted}`);
         await runsReach(seen, 2);
         const second = seen[1];
@@ -343,7 +350,7 @@ await runGoal(async (failures) => {
         } else {
           gradeTask("a2", second.prompt, fixture.posted.goal, "posted", note);
           if (second.prompt.includes(fixture.approved.goal)) note("a2", "the posted run's prompt carries the other task's goal");
-          evidence.push("a post in the workstream: its run's prompt carried the posted goal, and not the approved one");
+          evidence.push("a post in the conversation: its run's prompt carried the posted goal, and not the approved one");
         }
       } finally {
         await lab.dispose();
@@ -351,7 +358,7 @@ await runGoal(async (failures) => {
     }
 
     // a3 is retired: it gave a coder that wasn't a member of the feature mailbox no charter. A
-    // workstream has no charter and no members, so nothing is left to withhold.
+    // conversation has no charter and no members, so nothing is left to withhold.
 
     // a4: with acceptance required, the terms say the acceptance check decides.
     {
@@ -407,7 +414,7 @@ await runGoal(async (failures) => {
       const deadline = Date.now() + REAL_RUN_TIMEOUT_MS + 60_000;
       while (Date.now() < deadline) {
         const rows = Object.values(await lab.rows());
-        if (prompts.length > 0 && rows.every((r) => r.status !== "in_progress" && r.status !== "pending")) break;
+        if (prompts.length > 0 && rows.every((r) => r.status !== "running" && r.status !== "queued" && r.status !== "waiting")) break;
         await sleep(1_000);
       }
       if (prompts.length === 0) note("b", "the real harness was never reached");

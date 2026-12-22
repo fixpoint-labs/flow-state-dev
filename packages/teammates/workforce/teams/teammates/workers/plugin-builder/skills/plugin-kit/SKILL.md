@@ -1,0 +1,89 @@
+---
+name: plugin-kit
+description: Write a plugin's kit/index.ts, one defineKit filling Teammates' slots with a tool, a hook, a sidebar, a sidebar section, a panel tab or a card in the conversation, importing only what the host resolves.
+---
+
+# kit/index.ts
+
+`kit/index.ts` default-exports one kit, `defineKit` from `@flow-state-dev/core`. It names the kits
+whose slots it fills in `requires`, by name and slot keys, and fills them in `contributes`:
+
+```ts
+import { defineKit, defineMixin, handler } from "@flow-state-dev/core";
+import { z } from "zod";
+
+const WORKFORCE_KIT = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
+
+const sayTime = handler({
+  name: "sayTime",
+  description: "Say the time now, in the server's time zone.",
+  inputSchema: z.object({}),
+  outputSchema: z.object({ time: z.string() }),
+  execute: async () => ({ time: new Date().toLocaleTimeString() }),
+});
+
+export default defineKit({
+  name: "time-teller",
+  requires: [WORKFORCE_KIT],
+  contributes: () => ({
+    [WORKFORCE_KIT.slots.uses]: [defineMixin({ name: "timeTeller", presets: { tools: { tools: [sayTime] } } })],
+  }),
+  install: () => ({ flows: [] }),
+});
+```
+
+A worker picks the tool by naming it in its `WORKER.md`'s `tools:` line, or picks the mixin in
+`mixins:` (`timeTeller: [tools]`).
+
+## Block rules
+
+- One block per tool, a `handler` with a `name`, a one-line `description`, an `inputSchema` whose
+  fields each `.describe()` what they take, and an `outputSchema`.
+- A tool's answer is recorded: keep it small, never a whole file or an unbounded list.
+- A handler never calls another block; compose in a sequencer.
+- A `config` the kit takes is a zod `configSchema` (`config:` in `defineKit`), written into
+  `package.json` → `flowState.config` by hand to match (plugin-manifest).
+
+## Teammates' slots
+
+What a plugin can fill, by the key it writes in `contributes`. The table holds Teammates' usual
+slots; `listPluginSlots` lists every slot on this server, another plugin's among them, and
+`readPluginSlot` gives the shape one fill takes. To fill another plugin's slot, name its kit in
+`requires` the same way: `{ kitName: "<kit>", slots: { <slot>: "<kit>.<slot>" } }`.
+
+| Slot | Fills |
+|---|---|
+| `teammates.sidebars` | A sidebar of its own, a button on the left rail: `{ "<key>": { title, order?, entry } }`, `entry` the absolute path of its component under `ui/` |
+| `teammates.sections` | A section of the default sidebar, under the team: `{ "<key>": { title, order?, entry } }` |
+| `teammates.sectionItems` | An item inside a section, keyed `<section>/<item>`: `{ opens?, entry }`, `opens` the sheet it opens |
+| `teammates.sheets` | A sheet an item or a panel tab opens, keyed `<plugin>/<sheet>`: `{ title, entry }`. Opened on one thing, its component gets it as `{ item }` |
+| `teammates.panelTabs` | A tab of every teammate's right panel, after Tasks, Pull requests and Routines: `{ "<key>": { title, order?, worker?, entry } }`, `worker` a worker's id to show it on that teammate's panel only. Its component gets `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: draw each thing it lists as `<SheetItem sheet item label>`, the card a task gets, which opens that thing's sheet beside the panel |
+| `item-renderers.renderers` | A card in the conversation, keyed `data:<plugin>:<card>`: `{ entry }`. A tool writes the card's data with `ctx.emit.data("<plugin>:<card>", value)`; the component draws it where the turn wrote it. Needs `{ kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } }` in `requires` |
+| `workforce.uses` | Mixins every teammate may pick: tools and context |
+| `workforce.hooks.requestStarted` · `workforce.hooks.requestFinished` · `workforce.hooks.taskSettled` | Blocks run on each turn's start, its finish, or a task's end |
+
+Pick `sections` for a list that sits beside the team, `sidebars` for a view that needs the whole
+sidebar, `panelTabs` for something to see beside a conversation, `item-renderers.renderers` for a card
+in the conversation itself. A card can only be added for the plugin's own data type: Teammates
+keeps its own lines. An `entry` is found from the kit's own file:
+`join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "<file>.tsx")`. Declare the slot keys
+inline, as above, so the kit imports nothing but the host libraries.
+
+A tool that keeps data, a flow with views and actions, or a hook is `plugin-flow`. A UI fill's
+component is `plugin-ui`.
+
+## What the kit may import
+
+Only its own files (by relative path, inside the plugin), Node's built-ins (`node:path`, `node:url`
+and the like) and the host libraries: `@flow-state-dev/*`, `zod`, `react`, `react-dom`. Any other
+package, or a file outside the plugin, does not build. A UI component may import less
+(plugin-ui): never `@flow-state-dev/core`, and nothing from `kit/`.
+
+Code Teammates can't read is refused when the operator shows the change, with the line named:
+`eval`, `new Function`, an `import()` or `require` of a computed name, a global reached by a
+computed name (`globalThis[name]`), `String.fromCharCode`, long encoded strings, and `node:vm` or
+`node:module`. Write every import and every name out in full. A network call, a program started, a
+file read or an environment variable is allowed, and listed on the card for the operator to tick.
+
+Never write `kit/bundle.mjs`. If your task says the card found the kit doesn't build, read the
+error it names and fix that line.

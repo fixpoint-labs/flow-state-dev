@@ -15,8 +15,12 @@ function shortFolder(path: string): string {
   return parts.slice(-2).join(" / ") || path;
 }
 
-/** What the folder's tooltip says: the whole path, and what a coding worktree of it runs before and after its run. */
-function folderDetail(context: Pick<AppContext, "folder" | "setup" | "checks">): string {
+/**
+ * What the folder's tooltip says: the whole path, and what a coding worktree of it runs before and after its run;
+ * with coding off, whether there is a folder, and why coding is off and what to do.
+ */
+function folderDetail(context: Pick<AppContext, "folder" | "coding" | "setup" | "checks">): string {
+  if (!context.coding.on) return `${context.folder === null ? "No working folder." : `Working folder: ${context.folder}.`} Coding is off: ${context.coding.reason}. ${context.coding.remedy}`;
   const lines = [`Working folder: ${context.folder}`, "Every coding task works in a worktree of it."];
   lines.push(`Worktree setup: ${context.setup ?? "none"}`);
   lines.push(`Run checks: ${context.checks.length === 0 ? "none" : context.checks.join("; ")}`);
@@ -28,7 +32,7 @@ function folderDetail(context: Pick<AppContext, "folder" | "setup" | "checks">):
  * The notch's settings line, under the teammate's description: borderless
  * items between small dots, with no bar or divider of their own. The working
  * folder (its last two segments; the tooltip has the whole path and the setup
- * and checks a coding worktree runs), the teammate's model, and its default
+ * and checks a coding worktree runs, or, with coding off, why it is off), the teammate's model, and its default
  * coding harness, which shows a red dot and a small **Sign in →** when it
  * can't run here; **Sign in →** takes you to the harness list beside it.
  * Every value is the server's, read through the lab's `lab-context` and
@@ -63,7 +67,8 @@ export function ContextStrip({
       <span key="folder" className={cn(ITEM, "hover:bg-transparent")} data-testid="context-folder" title={folderDetail(context)}>
         <FolderIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
         <span className="sr-only">Working folder </span>
-        <span className="truncate font-mono">{shortFolder(context.folder)}</span>
+        <span className="truncate font-mono">{context.folder === null ? "none" : shortFolder(context.folder)}</span>
+        {context.coding.on ? null : <span className="shrink-0 text-text-3">{" "}· coding off</span>}
       </span>
     ),
     model === undefined ? null : (

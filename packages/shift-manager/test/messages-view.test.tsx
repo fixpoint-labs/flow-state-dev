@@ -121,6 +121,17 @@ describe("the Messages view", () => {
     expect(window.location.pathname).toBe("/s/s_researcher");
   });
 
+  // A board answer is posted, never dispatched: the session it names may never have been opened.
+  it("names a board answer's recipient without a link to a session", async () => {
+    const boardAnswer = message({ id: "msg_a_answer", from: "coordinator", to: "researcher", at: 4_000, exchange: "msg_a", inReplyTo: "msg_a", boardOnly: true, messageBoardId: "pair:coordinator:researcher" });
+    held.messages = [ask, boardAnswer];
+    render(<Messages />);
+    const lines = await screen.findAllByTestId("message");
+    const to = within(lines.find((l) => l.getAttribute("data-message-id") === "msg_a_answer")!).getByTestId("message-to");
+    expect(to.closest("a")).toBeNull();
+    expect(to.textContent).toBe(within(lines[1]!).getByTestId("message-from").textContent);
+  });
+
   it("says a message is on its way until its recipient takes it, and when it couldn't be delivered", async () => {
     const onItsWay = message({ id: "msg_d", from: "researcher", to: "helper-a", at: 4_000, status: "unconfirmed" });
     const gaveUp = message({ id: "msg_e", from: "researcher", to: "helper-b", at: 5_000, status: "undeliverable", reason: "it couldn't be delivered within 1440 minutes" });
@@ -132,11 +143,11 @@ describe("the Messages view", () => {
     expect(status("msg_e")).toBe("couldn't be delivered");
   });
 
-  it("says where a reply request's answer is: waiting, waiting on the user, answered, or answered after its sender's wait ended (FIX-2318)", async () => {
-    const waiting = message({ id: "msg_f", from: "researcher", to: "helper-a", at: 6_000, status: "unconfirmed", replyRequested: true, deadlineAt: 66_000 });
-    const onPerson = message({ id: "msg_g", from: "researcher", to: "helper-b", at: 7_000, status: "unconfirmed", replyRequested: true, queuedBehind: "user" });
-    const answered = message({ id: "msg_h", from: "researcher", to: "coordinator", at: 8_000, replyRequested: true, deadlineAt: 68_000, answeredBy: "msg_x" });
-    const late = message({ id: "msg_i", from: "researcher", to: "coordinator", at: 9_000, replyRequested: true, deadlineAt: 10_000, waitEndedAt: 10_000, answeredBy: "msg_y" });
+  it("says where a waited message's answer is: waiting, waiting on the user, answered, or answered after its sender's wait ended (FIX-2318)", async () => {
+    const waiting = message({ id: "msg_f", from: "researcher", to: "helper-a", at: 6_000, status: "unconfirmed", deadlineAt: 66_000 });
+    const onPerson = message({ id: "msg_g", from: "researcher", to: "helper-b", at: 7_000, status: "unconfirmed", deadlineAt: 67_000, queuedBehind: "user" });
+    const answered = message({ id: "msg_h", from: "researcher", to: "coordinator", at: 8_000, deadlineAt: 68_000, answeredBy: "msg_x" });
+    const late = message({ id: "msg_i", from: "researcher", to: "coordinator", at: 9_000, deadlineAt: 10_000, waitEndedAt: 10_000, answeredBy: "msg_y" });
     held.messages = [waiting, onPerson, answered, late, ask];
     render(<Messages />);
     const lines = await screen.findAllByTestId("message");
@@ -145,7 +156,7 @@ describe("the Messages view", () => {
     expect(replyState("msg_g")).toBe("reply · waiting on the user");
     expect(replyState("msg_h")).toBe("reply · answered");
     expect(replyState("msg_i")).toBe("reply · answered late");
-    // A plain message owes no reply.
+    // A plain tell owes no reply.
     expect(replyState("msg_a")).toBeUndefined();
   });
 
@@ -201,7 +212,7 @@ describe("the Messages view", () => {
       to: "coordinator",
       at: 1,
       text: "What is the codename?",
-      replyRequested: true,
+      deadlineAt: 60_000,
       answeredBy: "msg_answer"
     });
     const answer = message({
@@ -251,13 +262,13 @@ describe("a message the worker sent, in its own conversation", () => {
       status: "completed",
       requestId: "r",
       dataType: "workforce:sent",
-      key: `r:root/step[0]/tool[sendMessage][${callId}]`,
+      key: `r:root/step[0]/tool[tell][${callId}]`,
       value,
-      provenance: { blockName: "sendMessage", blockInstanceId: `r:root/step[0]/tool[sendMessage][${callId}]:0`, phase: "main" },
+      provenance: { blockName: "tell", blockInstanceId: `r:root/step[0]/tool[tell][${callId}]:0`, phase: "main" },
     }) as unknown as DataItem;
   // The call that wrote it: the model reads it as that line, never as a step.
   const sendCall = (id: string, callId = `tc_${id}`) =>
-    ({ id, type: "tool_output", status: "completed", requestId: "r", toolCall: { callId, name: "sendMessage", arguments: "{}" }, output: {}, provenance: { blockName: "gen", blockInstanceId: "r:root/step[0]:0", phase: "main" } }) as unknown as ToolOutputItem;
+    ({ id, type: "tool_output", status: "completed", requestId: "r", toolCall: { callId, name: "tell", arguments: "{}" }, output: {}, provenance: { blockName: "gen", blockInstanceId: "r:root/step[0]:0", phase: "main" } }) as unknown as ToolOutputItem;
   const other = { id: "t0", type: "tool_output", status: "completed", requestId: "r", toolCall: { callId: "tc_0", name: "discover", arguments: "{}" }, provenance: { blockName: "gen", blockInstanceId: "r:root/step[0]:0", phase: "main" } } as unknown as ToolOutputItem;
   const drawLines = (items: unknown[]) =>
     render(
@@ -275,16 +286,16 @@ describe("a message the worker sent, in its own conversation", () => {
     drawLines([other, sendCall("t1", "tc_A"), sent("d1", { to: "coordinator", text: "What is the codename?", messageId: "msg_a" }, "tc_A")]);
     expect(sentLines().map((line) => line.textContent)).toEqual([expect.stringContaining("Messaged coordinator: What is the codename?")]);
     expect(screen.getByTestId("tool-group").textContent).toContain("discover");
-    expect(screen.getByTestId("tool-group").textContent).not.toContain("sendMessage");
+    expect(screen.getByTestId("tool-group").textContent).not.toContain("tell");
     act(() => fireEvent.click(screen.getByTestId("messages-link")));
     expect(window.location.pathname).toBe("/messages");
   });
 
-  it("reads Asked <recipient> for a waited send, with its answer folded under it, or that it comes as a message; one that only asks for a reply is a message", () => {
+  it("reads Asked <recipient> for a waited send, with its answer folded under it, or that it comes as a message; a plain tell is a message", () => {
     drawLines([
       sent("d1", { to: "coordinator", text: "What is the codename?", messageId: "msg_a", wait: { status: "answered", reply: "BLUE-HERON" } }),
       sent("d2", { to: "helper-b", text: "Ready?", messageId: "msg_b", wait: { status: "running", recipient: "waiting_on_person" } }),
-      sent("d3", { to: "pm", text: "The plan?", messageId: "msg_c", replyRequested: true }),
+      sent("d3", { to: "pm", text: "The plan?", messageId: "msg_c" }),
     ]);
     const [asked, running, later] = sentLines();
     expect(asked!.textContent).toContain("Asked coordinator: What is the codename?");
@@ -293,7 +304,7 @@ describe("a message the worker sent, in its own conversation", () => {
     expect(partOf(asked!, "answer")!.textContent).toBe("BLUE-HERON");
     unfold(running!);
     expect(partOf(running!, "answer")!.textContent).toBe("No answer by the deadline: it waits on the user. The answer comes as a message.");
-    // Asked for a reply and went on: the answer is a message of its own, so nothing is drawn under the line.
+    // A tell: any answer is a message of its own, so nothing is drawn under the line.
     expect(later!.textContent).toContain("Messaged pm: The plan?");
     unfold(later!);
     expect(partOf(later!, "answer")).toBeNull();

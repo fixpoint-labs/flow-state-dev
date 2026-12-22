@@ -14,7 +14,7 @@ import { conversationLedgerAt, conversationLedgerResources } from "../src/conver
 import { holdRoutedSession, noteRoutedSession, routedSessionResources } from "../src/conversation-board/routed-session";
 import { bootHost, messageOf } from "./coordinator-harness";
 
-const WORKSTREAM_SESSION = "dsx_the-workstream";
+const TARGET_SESSION = "dsx_the-target";
 
 /** Both requests file their row, then both take the session together. */
 let filed = 0;
@@ -36,20 +36,20 @@ const probe = handler({
     }
     if (input.op === "file-and-note") {
       // The `work` entry's note, for a task some host claimed without taking the record.
-      await board.createTask({ id: input.taskId, goal: "a routed task for the workstream", assignee: "eng.em", targetSessionId: WORKSTREAM_SESSION });
-      await noteRoutedSession(ctx, WORKSTREAM_SESSION, { session: input.partition, taskId: input.taskId });
+      await board.createTask({ id: input.taskId, goal: "a routed task for the target session", assignee: "eng.em", targetSessionId: TARGET_SESSION });
+      await noteRoutedSession(ctx, TARGET_SESSION, { session: input.partition, taskId: input.taskId });
       const records = (ctx.resources as Record<string, { getOptional(key: string): Promise<{ state: { taskId: string } } | undefined> }>).workforceRoutedSessions!;
-      return { holds: (await records.getOptional(encodeURIComponent(WORKSTREAM_SESSION)))?.state.taskId ?? null };
+      return { holds: (await records.getOptional(encodeURIComponent(TARGET_SESSION)))?.state.taskId ?? null };
     }
     if (input.op === "file" || input.op === "file-together") {
-      await board.createTask({ id: input.taskId, goal: "a routed task for the workstream", assignee: "eng.em", targetSessionId: WORKSTREAM_SESSION });
+      await board.createTask({ id: input.taskId, goal: "a routed task for the target session", assignee: "eng.em", targetSessionId: TARGET_SESSION });
     }
     if (input.op === "file-together") {
       filed += 1;
       if (filed === 2) bothFiled();
       await rowsFiled;
     }
-    return { holds: (await holdRoutedSession(ctx, board, WORKSTREAM_SESSION, input.taskId)) ?? null };
+    return { holds: (await holdRoutedSession(ctx, board, TARGET_SESSION, input.taskId)) ?? null };
   }
 });
 

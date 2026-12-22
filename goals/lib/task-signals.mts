@@ -219,7 +219,7 @@ export async function runTaskSignals(lab: SignalsLab): Promise<void> {
       const runningRow = (id: string, after?: number) =>
         until(async () => {
           const r = await row(id);
-          return r?.status === "in_progress" && typeof r.run?.startedAt === "number" && (after === undefined || r.run.startedAt > after) ? r : undefined;
+          return r?.status === "running" && typeof r.run?.startedAt === "number" && (after === undefined || r.run.startedAt > after) ? r : undefined;
         }, START_BOUND_MS);
 
       // ── clock: a retried task's clock counts this attempt only, and moves on.
@@ -288,7 +288,7 @@ export async function runTaskSignals(lab: SignalsLab): Promise<void> {
           while (Date.now() < watchUntil) {
             const words = await board.words(title);
             const r = await row(id);
-            if (r?.status !== "in_progress" || r.attempts !== running.attempts) throw new Error(`setup: the long-step run didn't stay in one attempt: ${JSON.stringify(r)}`);
+            if (r?.status !== "running" || r.attempts !== running.attempts) throw new Error(`setup: the long-step run didn't stay in one attempt: ${JSON.stringify(r)}`);
             if (typeof r.leaseUntil === "number") renewals.add(r.leaseUntil);
             if (words !== undefined) reads.push({ at: Date.now() - running.run.startedAt, words });
             await sleep(3_000);
@@ -338,7 +338,7 @@ export async function runTaskSignals(lab: SignalsLab): Promise<void> {
           const stale = await board.stale(title);
           const now = Date.now();
           // Read the page only against a row the board still holds as this attempt's, with its lease lapsed.
-          if (r === undefined || r.status !== "in_progress" || r.attempts !== attempts || !leaseLapsed(r, now)) {
+          if (r === undefined || r.status !== "running" || r.attempts !== attempts || !leaseLapsed(r, now)) {
             verdict = "taken";
             const taken = `the board took the row back ${((now - answeredAt) / 1000).toFixed(1)}s after the server answered (${r?.status}, attempt ${r?.attempts}, lease ${r?.leaseUntil === undefined ? "none" : new Date(r.leaseUntil).toISOString()}), after ${reads.length} fresh read(s) and ${staleReads} stale`;
             say(`quiet: ${taken}`);

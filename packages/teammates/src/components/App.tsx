@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -24,6 +24,7 @@ import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
+import { useLineRenderers } from "./lines";
 
 /**
  * The screen: the teammates on the left, the chosen teammate's one
@@ -55,6 +56,11 @@ import { SettingsScreen } from "./SettingsScreen";
  * address's `screen`). The right panel has its own rail of tabs; clicking the
  * open one folds the panel. Pins, the open sidebar and both folds are kept in
  * this browser (`lib/rail`).
+ *
+ * Below a wide window the panel gives up its column, so a tablet or a phone
+ * keeps the conversation: as the left side does, its rail stays, the panel
+ * starts folded, and it opens over the conversation from the rail. A task
+ * picked there folds it again for the task's sheet.
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
  * steps through the teammates, ⌥0 opens the first pin and ⌥1–⌥9 the sidebars, `/` puts the cursor in the composer, `?` lists
@@ -93,6 +99,8 @@ export function App() {
   const calls = useConversationCalls();
   const { client, pollIntervalMs } = useAppClient();
   const workforce = useWorkforce();
+  // The registry a conversation's lines are decided with: plugins' cards under Teammates' own (`PluginCards`, around the page).
+  const lineRenderers = useLineRenderers();
   const [workers, setWorkers] = useState<RosterEntry[]>([]);
   const [sessions, setSessions] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string>();
@@ -181,10 +189,12 @@ export function App() {
   // What the lab works on and with (its context view), and which harnesses can run (the harness kit's readiness view);
   // Re-check reads readiness again, checked anew.
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
-  const readiness = useView(READINESS_VIEW, {}, { client, pollIntervalMs });
+  // Coding off: the harness kit serves no readiness view, so nothing reads it and there are no chips.
+  const codingOff = context?.coding.on === false;
+  const readiness = useView(READINESS_VIEW, {}, { client, pollIntervalMs, enabled: !codingOff });
   const [rechecked, setRechecked] = useState<HarnessReadinessChipRow[]>();
   // A failed read draws no chips rather than "checking" forever.
-  const harnesses = rechecked ?? readiness.value ?? (readiness.stale ? [] : undefined);
+  const harnesses = codingOff ? [] : (rechecked ?? readiness.value ?? (readiness.stale ? [] : undefined));
   const recheck = async () => setRechecked((await client.view(READINESS_VIEW, { refresh: true })).value);
 
   const hire = async (teammate: HireWorkerInput) => {
@@ -234,10 +244,15 @@ export function App() {
     how.current = "push";
     setPopup(next);
   }, []);
-  // The panel's cards toggle the sheet: the task already open, picked again, closes it.
+  // The panel's cards toggle the sheet: the task or plugin sheet item already open, picked again, closes it.
   const togglePopup = useCallback((next: Popup) => {
     how.current = "push";
-    setPopup((open) => (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId ? undefined : next));
+    setPopup((open) =>
+      (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId) ||
+      (next.kind === "sheet" && open?.kind === "sheet" && open.sheet === next.sheet && open.item === next.item)
+        ? undefined
+        : next,
+    );
   }, []);
   const closePopup = useCallback(() => {
     how.current = "push";
@@ -321,8 +336,27 @@ export function App() {
   const railShown = sidebars.length > 1 || rail.pins.some((id) => teammates.some((w) => w.id === id)) || sidebar.collapsed || sidebar.narrow;
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : railShown ? SIDEBAR_WIDTH.open : SIDEBAR_WIDTH.panel;
-  const [panelFolded, setPanelFolded] = usePanelFolded();
-  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
+  const { folded: panelFolded, narrow: panelNarrow, setFolded: setPanelFolded } = usePanelFolded();
+  // On a narrow window an open panel lies over the conversation, so its column keeps the rail's width.
+  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded || panelNarrow ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
+  const panelOver = panelNarrow && !panelFolded;
+  // Escape or the backdrop: the panel folds to its rail, and the cursor goes to the rail's open tab.
+  const dismissPanel = useCallback(() => {
+    setPanelFolded(true);
+    focusWhenDrawn('[role="tablist"][aria-label="Panel"] [aria-selected="true"]');
+  }, [setPanelFolded]);
+  // A pick in the panel over the conversation shows what was picked: the task's sheet, or the composer, it covered.
+  const fromPanel = useCallback(<A extends unknown[]>(act: (...args: A) => void) => (...args: A) => {
+    if (panelOver) setPanelFolded(true);
+    act(...args);
+  }, [panelOver, setPanelFolded]);
+  // Stable, as the panel's sheet context reads it.
+  const openFromPanel = useMemo(() => fromPanel(togglePopup), [fromPanel, togglePopup]);
+  const panelOverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Opened over the conversation, the cursor goes into it: onto the panel's place, which stays while its tabs settle.
+    if (panelOver) panelOverRef.current?.focus();
+  }, [panelOver]);
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
@@ -363,7 +397,7 @@ export function App() {
         >
           {/* One follower per conversation: every screen on it reads what it read. */}
           {Object.values(sessions).map((id) => (
-            <ConversationFollower key={id} sessionId={id} />
+            <ConversationFollower key={id} sessionId={id} renderers={lineRenderers} />
           ))}
           <WorkersList
             workers={teammates}
@@ -410,7 +444,7 @@ export function App() {
                 harnesses={harnesses}
                 onRecheck={recheck}
                 pin={{ pinned: rail.pins.includes(worker.id), onToggle: () => rail.toggle(worker.id) }}
-                // The panel beside the conversation lists its tasks: View opens the panel and brings that list into sight.
+                // The panel beside the conversation lists its tasks: View opens the panel (over the conversation on a narrow window) and brings that list into sight.
                 onViewTasks={() => {
                   setPanelFolded(false);
                   document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" });
@@ -421,23 +455,27 @@ export function App() {
             )}
           </SessionOverlayArea>
           {panelShown ? (
-            <TeammatePanel
-              // One panel per teammate: an opened group or an edit doesn't carry over to another.
-              key={worker.id}
-              worker={worker}
-              sessionId={sessionId}
-              openTask={popup?.kind === "task" ? popup.taskId : undefined}
-              nameOf={nameOf}
-              isCoding={isCoding}
-              onOpen={togglePopup}
-              folded={panelFolded}
-              onFold={setPanelFolded}
-              // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
-              onNewRoutine={() => {
-                followUps.current += 1;
-                setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
-              }}
-            />
+            <PanelPlace over={panelOver} placeRef={panelOverRef} onDismiss={dismissPanel}>
+              <TeammatePanel
+                // One panel per teammate: an opened group or an edit doesn't carry over to another.
+                key={worker.id}
+                worker={worker}
+                sessionId={sessionId}
+                openTask={popup?.kind === "task" ? popup.taskId : undefined}
+                openedSheet={popup?.kind === "sheet" ? { sheet: popup.sheet, ...(popup.item === undefined ? {} : { item: popup.item }) } : undefined}
+                nameOf={nameOf}
+                lookOf={lookOf}
+                isCoding={isCoding}
+                onOpen={openFromPanel}
+                folded={panelFolded}
+                onFold={setPanelFolded}
+                // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
+                onNewRoutine={fromPanel(() => {
+                  followUps.current += 1;
+                  setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
+                })}
+              />
+            </PanelPlace>
           ) : null}
           <Switcher
             open={switching}
@@ -464,6 +502,56 @@ export function App() {
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
   );
+}
+
+/**
+ * Where the panel draws: its grid column, or, `over` the conversation on a narrow window, from the right edge (its
+ * rail where the column's rail was) over a dimmed backdrop that always shows a strip on a phone. Escape or the
+ * backdrop dismisses it. The same elements either way, so folding from inside keeps the cursor on the tab.
+ */
+function PanelPlace({ over, placeRef, onDismiss, children }: { over: boolean; placeRef: Ref<HTMLDivElement>; onDismiss: () => void; children: ReactNode }) {
+  return (
+    <div
+      className={over ? "fixed inset-0 z-30" : "contents"}
+      onKeyDown={
+        over
+          ? (event) => {
+              if (event.key === "Tab") return holdTab(event);
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.stopPropagation();
+              onDismiss();
+            }
+          : undefined
+      }
+    >
+      {over ? <div aria-hidden data-panel-backdrop onClick={onDismiss} className="absolute inset-0 bg-black/50" /> : null}
+      {/* A dialog while it covers the conversation: the page's keys (`/`, Alt+arrows) leave it be, and Tab stays in it. */}
+      <div
+        ref={placeRef}
+        {...(over ? { role: "dialog", "aria-modal": true, "aria-label": "Panel", tabIndex: -1, "data-panel-drawer": "" } : {})}
+        className={over ? "absolute inset-y-0 right-0 w-[min(25rem,calc(100%-3rem))] shadow-2xl outline-none" : "contents"}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Tab past either end of the panel over the conversation comes round to its other end, so the covered page can't take the cursor. */
+function holdTab(event: KeyboardEvent<HTMLElement>) {
+  // Only what Tab can reach: a stop inside a hidden part (the panel's one-tab rail) is no stop.
+  const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, textarea, select, [tabindex="0"]')].filter((el) => el.closest("[hidden]") === null);
+  const first = stops[0];
+  const last = stops.at(-1);
+  if (first === undefined || last === undefined) return;
+  const at = document.activeElement;
+  if (event.shiftKey && (at === first || !event.currentTarget.contains(at) || at === event.currentTarget.querySelector("[data-panel-drawer]"))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && at === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 /** The right side's widths: its rail alone, and the panel with its rail beside it. */

@@ -1,0 +1,90 @@
+---
+name: plugin-ui
+description: Write a plugin's UI fills, the React components a panel tab, sidebar, section, item, sheet or conversation card draws, reading a flow's views and calling its actions with only the page's libraries.
+---
+
+# UI fills
+
+A UI fill is one `.tsx` file under `ui/` that **default-exports one React component**. The kit
+names it as a slot's `entry` (plugin-kit); Teammates builds it and draws it in the slot.
+
+## What a component may import
+
+Only these, which the page supplies, and the plugin's own `ui/` files (including a `.css` file):
+
+- `react`, `react-dom`
+- `@flow-state-dev/react` (`useView`, `useAction`), `@flow-state-dev/client` (`viewRef`)
+- `zod`
+
+**Not** `@flow-state-dev/core`, nothing from `kit/`, and no other package: the page doesn't have
+them, and the fill doesn't load. Types a component shares with the kit are written again in
+`ui/api.ts`.
+
+## What it is drawn with
+
+| Slot | Props |
+|---|---|
+| `panelTabs` | `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: the open teammate, its conversation |
+| `sheets` | `{ item? }`: the thing it was opened on, when it was |
+| `sidebars`, `sections`, `sectionItems` | none |
+| `item-renderers.renderers` (a card in the conversation) | `{ item }`: the data item the tool wrote; what it carries is `item.value` |
+
+Write the props you use as a local type: the component can't import Teammates' own.
+
+## Reading and changing data (ui/api.ts)
+
+Put every hook in `ui/api.ts`, and keep components free of flow names:
+
+```ts
+import { useCallback } from "react";
+import { viewRef } from "@flow-state-dev/client";
+import { useAction, useView } from "@flow-state-dev/react";
+
+const LIST = viewRef("notes", "list");
+
+export function useNotes() {
+  const result = useView(LIST, {} as never, { pollIntervalMs: 2_000 });
+  return { ...result, value: result.value as NotesView | undefined };
+}
+
+export function useAddNote(onDone?: () => void) {
+  const add = useAction({ flowKind: "notes", action: "add", result: true });
+  return useCallback(async (text: string) => {
+    const res = await add.execute({ text }, `notes-${crypto.randomUUID()}`);
+    if (res.status !== "completed") throw new Error(res.error?.message ?? "Could not add the note.");
+    onDone?.();
+    return res.output;
+  }, [add, onDone]);
+}
+```
+
+- `pollIntervalMs` keeps the view current when a teammate's tool changes the data mid-turn.
+- After an action, call the view's `refresh` (`onDone`), so the change shows at once.
+- `value` is `undefined` until the first read: draw nothing, or a quiet line, not an error.
+
+## Lists in a panel tab
+
+A panel tab lists things the way *Tasks* lists tasks. Draw each one as Teammates' card:
+
+```tsx
+<SheetItem sheet="notes/note" item={note.id} label={note.title}>
+  <span>{note.title}</span>
+</SheetItem>
+```
+
+A click opens the `notes/note` sheet beside the panel, on that note, and marks the card; a second
+click closes it. The sheet gets `{ item: note.id }` and reads that one note from the view.
+`openSheet("notes/all")` opens a sheet from a button that isn't a card.
+
+## Looks
+
+- Import the plugin's own CSS (`import "./notes.css"`), and prefix every class with the plugin's
+  name (`.notes-card`), so nothing clashes with the page.
+- Colour from Teammates' variables, so light and dark both work: `--ink` (text), `--ink2`–`--ink4`
+  (quieter text), `--card` (surface), `--wash`, `--wash2` (fills), `--line`, `--line2` (borders),
+  `--blue`/`--bluebg`, `--red`/`--redbg`, `--done`/`--donebg`, `--hl` (needs you). Radii
+  `--radius-sm`/`-md`/`-lg`; fonts `--font-sans`, `--font-mono`. Never a fixed colour.
+- Every list has an empty state that says what to do ("No notes yet. Ask Scribe to add one.").
+- Buttons are `<button type="button">` with a visible label or an `aria-label`; a section that
+  folds has `aria-expanded`.
+- Text from the data is drawn as text, never as HTML.

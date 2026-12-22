@@ -969,6 +969,9 @@ importers:
       '@flow-state-dev/patterns':
         specifier: workspace:*
         version: link:../packages/patterns
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../packages/projects
       '@flow-state-dev/react':
         specifier: workspace:*
         version: link:../packages/react
@@ -993,6 +996,9 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../packages/workspace
+      '@flow-state-dev/workstreams':
+        specifier: workspace:*
+        version: link:../packages/workstreams
       '@openai/codex-sdk':
         specifier: 0.164.0
         version: 0.164.0
@@ -1090,6 +1096,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../../packages/orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../../packages/projects
       '@flow-state-dev/react':
         specifier: workspace:*
         version: link:../../packages/react
@@ -1309,9 +1318,18 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
+      acorn:
+        specifier: ^8.12.1
+        version: 8.16.0
       esbuild:
         specifier: 0.27.3
         version: 0.27.3
+      picomatch:
+        specifier: ^4.0.4
+        version: 4.0.4
+      semver:
+        specifier: ^7.8.0
+        version: 7.8.0
       tar:
         specifier: 8.0.2
         version: 8.0.2
@@ -1328,12 +1346,18 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.13
+      '@types/picomatch':
+        specifier: ^3.0.2
+        version: 3.0.2
       '@types/react':
         specifier: ^19.2.14
         version: 19.2.14
       '@types/react-dom':
         specifier: ^19.2.3
         version: 19.2.3(@types/react@19.2.14)
+      '@types/semver':
+        specifier: ^7.8.0
+        version: 7.8.0
       happy-dom:
         specifier: 21.0.4
         version: 21.0.4
@@ -1704,6 +1728,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../workforce
@@ -1935,6 +1962,37 @@ importers:
         specifier: ^3.2.4
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(@noble/hashes@1.8.2)(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
 
+  packages/projects:
+    dependencies:
+      '@flow-state-dev/client':
+        specifier: workspace:*
+        version: link:../client
+      '@flow-state-dev/core':
+        specifier: workspace:*
+        version: link:../core
+      '@flow-state-dev/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@flow-state-dev/tools':
+        specifier: workspace:*
+        version: link:../tools
+      '@flow-state-dev/workspace':
+        specifier: workspace:*
+        version: link:../workspace
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
+    devDependencies:
+      '@flow-state-dev/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.13
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(@noble/hashes@1.8.2)(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
+
   packages/react:
     dependencies:
       '@flow-state-dev/client':
@@ -2030,6 +2088,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/react':
         specifier: workspace:*
         version: link:../react
@@ -2215,6 +2276,9 @@ importers:
       '@flow-state-dev/node':
         specifier: workspace:*
         version: link:../node
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/store-sqlite':
         specifier: workspace:*
         version: link:../store-sqlite
@@ -2227,6 +2291,9 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
+      '@flow-state-dev/workstreams':
+        specifier: workspace:*
+        version: link:../workstreams
       '@openai/codex-sdk':
         specifier: 0.164.0
         version: 0.164.0
@@ -2385,9 +2452,6 @@ importers:
       turndown:
         specifier: ^7.2.4
         version: 7.2.4
-      undici:
-        specifier: ^7.29.1
-        version: 7.29.1
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -2596,6 +2660,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/scheduled':
         specifier: workspace:*
         version: link:../scheduled
@@ -2605,6 +2672,9 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
+      '@flow-state-dev/workstreams':
+        specifier: workspace:*
+        version: link:../workstreams
       zod:
         specifier: ^3.24.1
         version: 3.25.76
@@ -2654,6 +2724,9 @@ importers:
       picomatch:
         specifier: ^4.0.2
         version: 4.0.4
+      undici:
+        specifier: ^7.29.1
+        version: 7.29.1
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -2664,6 +2737,28 @@ importers:
       '@types/picomatch':
         specifier: ^3.0.1
         version: 3.0.2
+
+  packages/workstreams:
+    dependencies:
+      '@flow-state-dev/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@flow-state-dev/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@flow-state-dev/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.13
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@27.4.0(@noble/hashes@1.8.2)(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
 
   plugins/flow-state-dev:
     devDependencies:
@@ -6997,6 +7092,9 @@ packages:
 
   '@types/sax@1.2.7':
     resolution: {integrity: sha512-rO73L89PJxeYM3s3pPPjiPgVVcymqU490g0YO5n5By0k2Erzj6tay/4lr1CHAAU4JyOWd1rpQ8bCf6cZfHU96A==}
+
+  '@types/semver@7.8.0':
+    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
   '@types/send@0.17.6':
     resolution: {integrity: sha512-Uqt8rPBE8SY0RK8JB1EzVOIZ32uqy8HwdxCnoCOsYrvnswqmFZ/k+9Ikidlk/ImhsdvBsloHbAlewb2IEBV/Og==}
@@ -14604,7 +14702,7 @@ snapshots:
       outdent: 0.5.0
       prettier: 2.8.8
       resolve-from: 5.0.0
-      semver: 7.7.4
+      semver: 7.8.0
 
   '@changesets/assemble-release-plan@6.0.9':
     dependencies:
@@ -14613,7 +14711,7 @@ snapshots:
       '@changesets/should-skip-package': 0.1.2
       '@changesets/types': 6.1.0
       '@manypkg/get-packages': 1.1.3
-      semver: 7.7.4
+      semver: 7.8.0
 
   '@changesets/changelog-git@0.2.1':
     dependencies:
@@ -14644,7 +14742,7 @@ snapshots:
       package-manager-detector: 0.2.11
       picocolors: 1.1.1
       resolve-from: 5.0.0
-      semver: 7.7.4
+      semver: 7.8.0
       spawndamnit: 3.0.1
       term-size: 2.2.1
     transitivePeerDependencies:
@@ -14670,7 +14768,7 @@ snapshots:
       '@changesets/types': 6.1.0
       '@manypkg/get-packages': 1.1.3
       picocolors: 1.1.1
-      semver: 7.7.4
+      semver: 7.8.0
 
   '@changesets/get-release-plan@4.0.15':
     dependencies:
@@ -18743,6 +18841,8 @@ snapshots:
     dependencies:
       '@types/node': 22.19.13
 
+  '@types/semver@7.8.0': {}
+
   '@types/send@0.17.6':
     dependencies:
       '@types/mime': 1.3.5
@@ -21368,7 +21468,7 @@ snapshots:
       es6-error: 4.1.1
       matcher: 3.0.0
       roarr: 2.15.4
-      semver: 7.7.4
+      semver: 7.8.0
       serialize-error: 7.0.1
     optional: true
 
@@ -23270,7 +23370,7 @@ snapshots:
 
   node-abi@4.43.0:
     dependencies:
-      semver: 7.7.4
+      semver: 7.8.0
 
   node-abort-controller@3.1.1: {}
 
@@ -23279,7 +23379,7 @@ snapshots:
 
   node-api-version@0.2.1:
     dependencies:
-      semver: 7.7.4
+      semver: 7.8.0
 
   node-emoji@2.2.0:
     dependencies:
@@ -23307,7 +23407,7 @@ snapshots:
       graceful-fs: 4.2.11
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.7.4
+      semver: 7.8.0
       tar: 7.5.24
       tinyglobby: 0.2.16
       undici: 6.29.2
@@ -25290,7 +25390,7 @@ snapshots:
       esbuild: 0.27.3
       open: 10.2.0
       recast: 0.23.11
-      semver: 7.7.4
+      semver: 7.8.0
       use-sync-external-store: 1.6.0(react@19.2.4)
       ws: 8.21.3
     optionalDependencies:

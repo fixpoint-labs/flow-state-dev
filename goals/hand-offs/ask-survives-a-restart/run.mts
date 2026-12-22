@@ -218,7 +218,7 @@ async function attempt(o: {
     for (const until = Date.now() + 300_000; Date.now() < until; await sleep(5_000)) {
       await act(alice, "agent", conv, "listTasks_tasks", {}, 30_000).catch(() => undefined);
       if (requests(o.store).find((r) => r.id === asked)?.status === "completed") break;
-      const ended = taskRows(o.store, o.alice.userId, LAB_ORG).filter((t) => ["completed", "errored", "cancelled"].includes(t.status));
+      const ended = taskRows(o.store, o.alice.userId, LAB_ORG).filter((t) => ["done", "failed", "cancelled"].includes(t.status));
       if (ended.length > 0) quietSince ??= Date.now();
       // The asked work ended a minute ago and the turn still hasn't: it won't.
       if (quietSince !== undefined && Date.now() - quietSince > 60_000) break;
@@ -267,7 +267,7 @@ function grade(O: Observed, store: string, userId: string): Graded {
   const asked = rows.filter((t) => (t as { wait?: unknown }).wait != null);
   if (asked.length !== rows.length) failures.push(`one-row — a row for ${O.colleague} isn't marked asked`);
   const completedRuns = all.filter((r) => r.actionName === "work" && r.status === "completed" && rows.some((t) => t.run?.sessionId === r.sessionId));
-  const completedRows = rows.filter((t) => t.status === "completed");
+  const completedRows = rows.filter((t) => t.status === "done");
   if (completedRows.length !== 1 || completedRuns.length !== 1) {
     failures.push(`b:once — ${O.colleague} completed ${completedRows.length} rows in ${completedRuns.length} runs, not one`);
   }

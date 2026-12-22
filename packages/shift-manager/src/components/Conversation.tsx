@@ -8,10 +8,8 @@
  * the session's items and turns, drawn by the registry's renderers, with a run
  * of tool calls as the registry's tool group and a failed or stopped turn as its line), the jump to the latest turn, the working line, the
  * composer, and the one send path. A view varies it by props, never by a fork:
- * the session it is (`session`, for one a view found itself: a project
- * coordinator's, a workstream's lead's; `project`, for a project's conversation
- * no line has opened yet; otherwise the user's conversation
- * with the worker, at its derived address), the name over the worker's messages, the text for an empty conversation, what
+ * the session it is (`session`, for one a view found itself; otherwise the
+ * user's conversation with the worker, at its derived address), the name over the worker's messages, the text for an empty conversation, what
  * sits above the feed (`lead`), a line to hand in (`autoSend`), the
  * composer's `scale`, and `renderItem` to draw an item its own way (read
  * the session's other items with `useSessionItems()`).
@@ -22,7 +20,7 @@
  */
 import { useMemo, useState, type ReactNode } from "react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { RECEIVED_MESSAGE_DATA_TYPE, sessionTurnsViewRef, type ProjectAddressRef } from "@flow-state-dev/workforce/browser";
+import { RECEIVED_MESSAGE_DATA_TYPE, sessionTurnsViewRef } from "@flow-state-dev/workforce/browser";
 import type { SessionSummary } from "@flow-state-dev/client";
 import { conversationLines, FlowProvider, ItemsRenderer, useJumpToLatest, useView, type JumpToLatest } from "@flow-state-dev/react";
 import type { Gaps } from "../gaps";
@@ -80,7 +78,6 @@ export function ConversationFrame({
 export function Conversation({
   worker,
   session,
-  project,
   sessions,
   gaps,
   name,
@@ -100,8 +97,6 @@ export function Conversation({
   worker: Worker;
   /** The session this conversation is, when the view found it: every line goes there. Absent, the user's conversation with the worker, at its derived address. */
   session?: string;
-  /** With no `session`, the project this conversation is linked to: the first line opens its session, linked to it. */
-  project?: ProjectAddressRef;
   sessions: readonly SessionSummary[];
   gaps: Gaps;
   /** What the shell calls the worker: over its messages, and in the composer. */
@@ -136,7 +131,7 @@ export function Conversation({
   const { client, stale } = useLab();
   const workforce = useWorkforce();
   const deliver = useDeliverLine();
-  const conversation = useWorkerConversation(worker, sessions, session, project);
+  const conversation = useWorkerConversation(worker, sessions, session);
   const { workers } = useWorkers();
   const known = useMemo(() => knownWorkers(workers, sessions), [workers, sessions]);
   // The feed opens where it starts; with `startAtEnd`, on the latest turn, and again on each
@@ -179,16 +174,11 @@ export function Conversation({
           ? "Reading the conversation first…"
           : null;
 
-  const projectDraftKey = project !== undefined ? `project:${project.visibility}/${project.id}` : undefined;
   const composer = (
     <TurnComposer
       testId={`${testId}-composer`}
-      // A session the view names (a project's, a workstream's) keeps its own draft, as does a project's conversation
-      // before its first line; otherwise the worker's conversation does.
-      draftKey={session !== undefined ? `session:${session}` : projectDraftKey ?? `conversation:${worker.id}`}
-      // Once a project's session is found, the draft typed before it was (a reload after the first line,
-      // or another tab opened it) moves to the session's key.
-      legacyDraftKey={session !== undefined ? projectDraftKey : undefined}
+      // A session the view names keeps its own draft; otherwise the worker's conversation does.
+      draftKey={session !== undefined ? `session:${session}` : `conversation:${worker.id}`}
       scale={scale}
       label={`Message ${name}`}
       placeholder={`Message ${name}…`}
@@ -202,7 +192,7 @@ export function Conversation({
         const settled = startWork?.();
         feed.sent();
         try {
-          // A first line opens the conversation (at the worker's derived address, or linked to `project`) before the door's request runs in it.
+          // A first line opens the conversation (at the worker's derived address) before the door's request runs in it.
           const target = await conversation.ensure();
           // The session's feed draws the line as it lands; `held` says the worker is on it.
           return await deliver({ sessionId: target }, message, { onHeld: held, attachments });
@@ -229,8 +219,7 @@ export function Conversation({
         {failure !== undefined ? (
           <SectionFailure what="The conversation" failure={failure} onRetry={reread} testId={`${testId}-conversation-failure`} />
         ) : (sessionId === null && !conversation.resolving) || (read !== undefined && shown.length === 0 && !read.truncated) ? (
-          // No conversation at its worked-out address, a session the view opened before a first line (a project's
-          // Stream), or one whose whole read holds nothing the feed draws, reads empty: say so, never draw nothing.
+          // No conversation at its worked-out address, or one whose whole read holds nothing the feed draws, reads empty: say so, never draw nothing.
           // A cut-short read may hold more, and while the address is still being worked out it isn't known yet.
           <>
             <p className="text-sm text-muted-foreground" data-testid={`${testId}-conversation-empty`}>

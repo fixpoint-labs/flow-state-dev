@@ -36,12 +36,13 @@ export {
   assertFollowUpHasRun,
   assertIdsFree,
   assertUniqueIds,
+  loadFilingTasks,
   parentCancelledRefusal,
   type TaskFilingCallerContext,
 } from "./tasks/collection/filing";
 export { hasStarted } from "./tasks/collection/field-rules";
 export { endsFiledWork } from "./tasks/collection/cascade";
-export { answerOf, hasOpenHold, isOwnHold, isSuspensionHold, nextHoldDue, openOwnHolds } from "./tasks/collection/holds";
+export { answerOf, attemptOpen, boardHoldOf, hasOpenHold, isBoardHold, isOwnHold, isSuspensionHold, newBoardHold, nextHoldDue, openOwnHolds } from "./tasks/collection/holds";
 export { MAX_QUESTION_PROMPT } from "./tasks/schema/hold";
 export { MAX_STEERS } from "./tasks/schema/steer";
 export {
@@ -55,9 +56,15 @@ export {
   type LineSteerRefusal,
 } from "./tasks/steers";
 export { keepsFilerOpen } from "./tasks/helpers/filed-work";
+export { TASK_PARENT_INDEX, TASK_PHASE_INDEX } from "./tasks/collection/define-task-collection";
 export { decideTake, hasEnded, type TakeRule } from "./tasks/helpers/request-states";
 export { tasksInSession } from "./tasks/helpers/session-rows";
+export { readEveryTask } from "./tasks/helpers/every-task";
 export { cancelAndResume, releaseUserStop } from "./tasks/helpers/user-stop";
+// `askUser`, the one tool a worker asks the user with, and the rule for offering it (workforce's `userWaits`).
+export { createUserQuestionTool } from "./skills/task-tools-mixin";
+// The one-wait-per-turn rule `askUser` and workforce's `askSession` share, keyed by the running request.
+export { releaseTurnWait, takeTurnWait } from "./task-board/turn-wait";
 export { checkWaitable, toolCallOf, type WaitableOptions, type WaitableRefusal } from "./tasks/helpers/wait-on-task";
 
 // A delegated row's ending: its delivery, its notice, and the pass a filer runs itself.
@@ -67,10 +74,7 @@ export {
   owesAnyNotice,
   clearNotice,
   noticeKey,
-  decideNotice,
   withoutNoticeMarkers,
-  type NoticePolicy,
-  type NoticeDecision,
   NOTICE_DUE_MS,
   nextResendAt,
   noticeDueAt,
@@ -103,11 +107,12 @@ export { packWorkerInput } from "./task-board/blocks/worker-step";
 export { TASK_BOARD_META_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 export { GOAL_SEEK_LOOP_TERMINATION_DATA_TYPE } from "./task-board/goal-seek-loop";
 export { assertDispatchEntrySupported } from "./task-board/dispatch-assignee";
-export { afterTaskCheck, STEER_TURN_DUE_MS } from "./task-board/task-request";
+export { afterTaskCheck, parkedOn, STEER_TURN_DUE_MS } from "./task-board/task-request";
 export { TASK_SESSION_TASK_KEY } from "./task-board/task-turn";
 
 // The task tools' and skills' pieces a worker flow composes itself.
-export { taskToolsForTurn, STATUS_NOTE_LIMIT, readTaskView, readable } from "./skills/task-tools-mixin";
+export { taskToolsForTurn, readTaskView, readable } from "./skills/task-tools-mixin";
+export { PROGRESS_NOTE_MS, STATUS_NOTE_LIMIT, progressNoteOf, throttledNotes, toolCallDetail, type ProgressNotes } from "./skills/progress-note";
 export { taskToolViews } from "./skills/views/task-list-view";
 export { taskToolSuffix } from "./skills/task-tool-suffix";
 export {
@@ -126,7 +131,7 @@ export { formatAllowedToolsIntentNote } from "./skills/render-skill-body";
 export { buildLoadCatalogContext } from "./skills/load-tool";
 
 // The frontmatter dialect `SKILL.md` and workforce's `WORKER.md` share.
-export { splitFrontmatter, parseFrontmatterYaml } from "./shared/frontmatter";
+export { splitFrontmatter, parseFrontmatterYaml, parseInlineMapping } from "./shared/frontmatter";
 // The board's own list code, for a view another package serves
 // over a board it reads (the coding board).
 export { taskListEntriesOfBoard } from "./skills/task-tools-mixin";

@@ -60,7 +60,7 @@ type ScriptedTeammate = {
 const coreInstructions = (teammate: { name: string }) => `You are ${teammate.name}. Keep the launch on track.`;
 
 /** A message in the stand-in's log: what the worker messages view reads of a log entry. */
-type Message = { id: string; from: string; to: string; text: string; inReplyTo?: string; replyRequested?: boolean; at: number };
+type Message = { id: string; from: string; to: string; text: string; inReplyTo?: string; at: number };
 
 /** A stored item, as the server stores one. */
 type StoredItem = Record<string, any> & { id: string; requestId: string };
@@ -136,8 +136,8 @@ const RECEIVE = TURN_ACTIONS.find((action) => action !== RESPOND && /receive/i.t
 
 const ROSTER: ScriptedTeammate[] = [
   { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
-  { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team, and replies to whoever asked." },
-  { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy when you or another worker asks." },
+  { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team. File it a task for a fact or a lookup." },
+  { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy. File it a task for a draft." },
   { id: "teammates.coder", name: "Coder", role: "Runs coding tasks in the background, on the coder picked in Code with.", takesTasks: true },
 ];
 const LEAD = "teammates.chief-of-staff";
@@ -260,7 +260,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   const userLine = (text: string, files: readonly FileContent[] = []) => ({ type: "message", role: "user", content: [{ type: "input_text", text }, ...files] });
   const receivedOf = (m: Message) => ({ type: "data", dataType: RECEIVED_MESSAGE_DATA_TYPE, value: { id: m.id, from: m.from, text: m.text, ...(m.inReplyTo === undefined ? {} : { inReplyTo: m.inReplyTo }) } });
   // The send's own line, as workforce writes it; the call it was written in is that line, not a step (React's model ties the two).
-  const sentOf = (m: Message) => ({ type: "data", dataType: SENT_MESSAGE_DATA_TYPE, value: { to: m.to, text: m.text, messageId: m.id, ...(m.inReplyTo === undefined ? { replyRequested: true } : { inReplyTo: m.inReplyTo }) } });
+  const sentOf = (m: Message) => ({ type: "data", dataType: SENT_MESSAGE_DATA_TYPE, value: { to: m.to, text: m.text, messageId: m.id, ...(m.inReplyTo === undefined ? {} : { inReplyTo: m.inReplyTo }) } });
 
   const say = (w: ScriptedWorker, t: Turn, text: string): Step[1] => () => void store(w, t.id, said(text));
 
@@ -289,11 +289,11 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   };
 
   /**
-   * `sendMessage`: a sent line in the sender's conversation, an entry in the log, and a
-   * turn deferred for the recipient. A send that isn't an answer asks for one.
+   * `tell`: a sent line in the sender's conversation, an entry in the log, and a
+   * turn deferred for the recipient. It asks for no reply; a recipient that answers tells back.
    */
-  const sendMessage = (w: ScriptedWorker, t: Turn, to: string, text: string, inReplyTo?: string): Step[1] => () => {
-    const message: Message = { id: nextId("m"), from: w.teammate.id, to, text, inReplyTo, ...(inReplyTo ? {} : { replyRequested: true }), at: now() };
+  const tell = (w: ScriptedWorker, t: Turn, to: string, text: string, inReplyTo?: string): Step[1] => () => {
+    const message: Message = { id: nextId("m"), from: w.teammate.id, to, text, inReplyTo, at: now() };
     log.push(message);
     store(w, t.id, sentOf(message));
     const recipient = worker(to);
@@ -307,26 +307,27 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       const from = worker(message.from).teammate.name;
       if (message.inReplyTo) return [[900, say(w, t, `${from} answered: "${message.text}" I've worked it into the plan.`)]];
       if (w.teammate.id === RESEARCHER) {
-        return [[700, say(w, t, "Looking it up in the plan doc.")], [4000, sendMessage(w, t, message.from, "Nov 12, per the plan doc.", message.id)]];
+        return [[700, say(w, t, "Looking it up in the plan doc.")], [4000, tell(w, t, message.from, "Nov 12, per the plan doc.", message.id)]];
       }
-      return [[700, say(w, t, "On it.")], [2000, sendMessage(w, t, message.from, "Done. It's in the doc.", message.id)]];
+      return [[700, say(w, t, "On it.")], [2000, tell(w, t, message.from, "Done. It's in the doc.", message.id)]];
     }
-    // Lead asks which role before it hires: `suspendForUser` for input, its call parked on the stop as the engine parks it.
+    // Lead asks which role before it hires: `askUser` with no task, its call parked on the stop as the engine parks it.
     if (w.teammate.id === LEAD && /\bhire a new contributor\b/i.test(job.text)) {
       return [
         [
           600,
           () => {
             const suspensionId = nextId("sus");
-            const args = { kind: "input", title: "Contributor role", prompt: "What should the new contributor work on?" };
+            const question = { kind: "question", title: "Contributor role", prompt: "What should the new contributor work on?" };
+            const args = { questions: [question] };
             approvals.set(suspensionId, { w, turn: t });
-            store(w, t.id, { type: "tool_output", status: "failed", error: { code: "SUSPENSION", message: "suspended" }, toolCall: { callId: nextId("call"), name: "suspendForUser", arguments: JSON.stringify(args) } });
-            store(w, t.id, { type: "suspension", reason: "user_input", kind: "input", suspensionId, title: args.title, message: args.prompt, allow: ["submit"] });
+            store(w, t.id, { type: "tool_output", status: "failed", error: { code: "SUSPENSION", message: "suspended" }, toolCall: { callId: nextId("call"), name: "askUser", arguments: JSON.stringify(args) } });
+            store(w, t.id, { type: "suspension", reason: "user_input", kind: "input", suspensionId, title: question.title, message: question.prompt, allow: ["submit"] });
           },
         ],
       ];
     }
-    // writer waits for your yes before it publishes: `suspendForUser` with an approval.
+    // writer waits for your yes before it publishes: `askUser` with an approval.
     if (w.teammate.id === WRITER && /\bpublish\b/i.test(job.text)) {
       return [
         [
@@ -349,7 +350,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     if (w.teammate.id === LEAD && !log.some((m) => m.from === LEAD && m.to === RESEARCHER)) {
       return [
         [800, say(w, t, "Asking researcher now. An outline:\n1 · the problem\n2 · what ships\n3 · how to try it")],
-        [600, sendMessage(w, t, RESEARCHER, "What's our launch date?")],
+        [600, tell(w, t, RESEARCHER, "What's our launch date?")],
       ];
     }
     // Lead thinks longer than researcher looks a fact up, so a reply can arrive while you talk to Lead.
@@ -547,16 +548,13 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     notify();
     return { id };
   };
-  /** A log entry as the worker messages view answers it: delivered once its recipient's conversation read it, answered once a reply names it. */
+  /** A log entry as the worker messages view answers it: delivered once its recipient's conversation read it. */
   const logEntry = (m: Message): WorkerMessageResourceState => {
-    const answer = log.find((r) => r.inReplyTo === m.id);
     const read = worker(m.to).items.some((item) => item.type === "data" && item.dataType === RECEIVED_MESSAGE_DATA_TYPE && item.value?.id === m.id);
     return {
       id: m.id, from: m.from, to: m.to, text: m.text, exchange: m.id, at: m.at, hop: 1, status: read ? "delivered" : "unconfirmed",
       fromSession: worker(m.from).sessionId, fromFlow: "agent", toSession: worker(m.to).sessionId, toFlow: "agent",
       ...(m.inReplyTo === undefined ? {} : { inReplyTo: m.inReplyTo }),
-      ...(m.replyRequested === true ? { replyRequested: true as const } : {}),
-      ...(answer === undefined ? {} : { answeredBy: answer.id }),
     };
   };
   /** The worker messages view: the worker's open messages, by the view's own rule (`isOpenMessage`), and each id's entry and answer. */
@@ -596,11 +594,12 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return rosterEntries();
     },
-    context: () => ({ folder: "/work/launch-site", folderProblem: null, githubProblem: null, model: "openai/gpt-6-luna", models: [], harness: "cursor", setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
+    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
-      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false },
+      // The lab's `harness` setting names Cursor: the readiness view marks it chosen.
+      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false, chosen: true },
     ],
     // Only a teammate has a conversation; it runs while a turn of its does.
     workerSessions: ({ worker: id }) => {

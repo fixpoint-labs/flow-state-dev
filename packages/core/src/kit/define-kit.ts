@@ -49,6 +49,25 @@ export interface ListSlot<T = unknown> {
   readonly files?: SlotFiles<T | readonly T[]>;
   /** Set when the install fails unless something fills it, a file or code. */
   readonly required?: boolean;
+  /** Set when each entry reaches the install as an {@link AuthoredEntry}, naming who gave it. */
+  readonly authored?: boolean;
+}
+
+/** A list slot whose entries reach the install with their author: what `slot.list(schema, { authored: true })` declares. */
+export interface AuthoredListSlot<T = unknown> extends ListSlot<T> {
+  readonly authored: true;
+}
+
+/**
+ * One entry of an authored list slot, and who gave it, as the slot merge
+ * knows it rather than as the giver says: `kit "<name>"` for a kit's
+ * `contributes`, `the app` for the app's own fill, `plugin "<name>"` for a
+ * file in a plugin, and `the user folder` or `the working folder` for a file
+ * in a scope's own folder.
+ */
+export interface AuthoredEntry<T = unknown> {
+  readonly author: string;
+  readonly value: T;
 }
 
 /**
@@ -93,6 +112,8 @@ export interface SlotOptions<Fill> {
   readonly read?: (file: SlotFile) => Fill | Promise<Fill>;
   /** The install fails unless at least one fill, from a file or from code, lands in the slot. */
   readonly required?: boolean;
+  /** A list slot only: hand each entry to the install with its author ({@link AuthoredEntry}). */
+  readonly authored?: boolean;
 }
 
 /**
@@ -134,7 +155,9 @@ export interface HookSlotFill {
 
 /** What a kit's `install` receives for one slot: the merged entries. */
 export type SlotValue<S> =
-  S extends KeyedSlot<infer T>
+  S extends AuthoredListSlot<infer T>
+    ? readonly AuthoredEntry<T>[]
+    : S extends KeyedSlot<infer T>
     ? Readonly<Record<string, T>>
     : S extends ListSlot<infer T>
       ? readonly T[]
@@ -182,6 +205,13 @@ function slotOptions<Fill>(options: SlotOptions<Fill> | undefined): { files?: Sl
   };
 }
 
+/** `slot.list`: with `authored: true`, a list whose entries reach the install with their author. */
+function listSlot<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options: SlotOptions<T | readonly T[]> & { readonly authored: true }): AuthoredListSlot<T>;
+function listSlot<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<T | readonly T[]>): ListSlot<T>;
+function listSlot<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<T | readonly T[]>): ListSlot<T> {
+  return { kind: "list", schema, ...slotOptions(options), ...(options?.authored === true ? { authored: true } : {}) };
+}
+
 /** The slot shapes, each with the schema its entries are checked against. */
 export const slot = {
   /**
@@ -191,16 +221,18 @@ export const slot = {
    * across scopes the working root's folder wins.
    */
   keyed<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<Readonly<Record<string, T>>>): KeyedSlot<T> {
+    if (options?.authored === true) throw new Error("slot: `authored` is for a list slot; a keyed slot's entries are named by their key.");
     return { kind: "keyed", schema, ...slotOptions(options) };
   },
   /**
    * A slot of entries in a list, appended in install order, the app's last.
    * With `files`, each matched file's reader returns an entry or a list of
    * them, appended in scope order (the user's first), then root order.
+   * With `authored: true`, the install receives each entry with who gave it
+   * ({@link AuthoredEntry}).
    */
-  list<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, options?: SlotOptions<T | readonly T[]>): ListSlot<T> {
-    return { kind: "list", schema, ...slotOptions(options) };
-  },
+  list: listSlot,
+
   /**
    * A slot of hook fills for `points`, keyed by the name a contribution uses.
    * Only points no mixin consumer sits under belong here: the request
@@ -389,6 +421,8 @@ export type KitFactory<
   readonly slots: {
     readonly [K in keyof Slots]: Slots[K] extends HooksSlot<infer P> ? HookSlotKeys<P> : SlotKey<Slots[K]>;
   };
+  /** The kits it `requires`, read-only, without installing it: a plugin's pack checks them against its `package.json`. */
+  readonly requires: readonly AnyKitFactory[];
 };
 
 /** Any kit factory, for `requires`. */
@@ -471,5 +505,6 @@ export function defineKit<
     kitName: definition.name,
     configSchema: definition.config,
     slots: keys,
+    requires: definition.requires ?? [],
   }) as never;
 }

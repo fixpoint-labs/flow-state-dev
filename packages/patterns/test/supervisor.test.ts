@@ -531,7 +531,7 @@ describe("supervisor per-task review", () => {
       (it: any) => it.value?.task?.id === "t1",
     );
     const lastT1 = t1Changes[t1Changes.length - 1] as any;
-    expect(lastT1?.value?.task?.status).toBe("errored");
+    expect(lastT1?.value?.task?.status).toBe("failed");
     // Labels include 'failed-review' once labelFailedReviews fires.
     const t1Labeled = taskChangeItems.find(
       (it: any) =>

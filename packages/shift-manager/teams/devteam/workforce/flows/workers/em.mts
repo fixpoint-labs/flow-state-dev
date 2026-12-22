@@ -10,19 +10,18 @@
  * harness — not merely "it happened not to". Search this file for the word
  * harness and the only hits are in this paragraph.
  *
- * What it has instead is its session's own task board, Workforce's filing factory
- * (`defineSessionBoard`). An EM worker leads a workstream as an ordinary
+ * What it has instead is its session's own task board, which `workerFlow`
+ * installs from the entry points it declares. An EM worker is an ordinary
  * worker: its `WORKER.md` names the coder and the reviewer as `delegates:`,
  * both of which take tasks, and that list is what gives its sessions the task
  * tools. A task it files lands on the board of the session it was filed from
- * (its workstream session, when it leads one), is handed to the delegate it
+ * is handed to the delegate it
  * names in a task session of its own, and its ending comes back to that same
  * session as a notice its turn hears once.
  *
  * Two ways a task gets filed:
  *
- * - **The turn**: a model, with the nine task tools and the lead's
- *   `updateWorkstream`. It takes a user's line, the project coordinator's
+ * - **The turn**: a model, with the nine task tools. It takes a user's line, a coordinator's
  *   delegated post, and each task's notice. Its own file tells it to file
  *   every coder task in mode `implement` with the feature's `issue`: such a
  *   task is feature work and must end in a commit.
@@ -40,23 +39,26 @@
  * (BR-16), which is why the code side of the fence can sit inside the tree.
  */
 
-import { defineFlow, generator, handler, sequencer, SuspensionRejectedError } from "@flow-state-dev/core";
+import { generator, handler, sequencer, SuspensionRejectedError } from "@flow-state-dev/core";
 import type { MixinRef, GeneratorTool } from "@flow-state-dev/core";
 import { flattenMixins, resolveActivePresets } from "@flow-state-dev/core/mixin";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
-  defineSessionBoard,
   finishedTasksAnswerAgain,
-  projectAddressSchema,
   routedTaskHistory,
   workerConfigOf,
   workerIdentityPrompt,
-  workstreamOpenedEntry,
+  workerFlow,
   workerTaskEntry,
-  type ProjectAddress,
+  type WorkerFlowBuilder,
   type WorkerInstallation,
+  type WorkerTaskBoard
 } from "@flow-state-dev/workforce";
+import {
+  projectAddressSchema,
+  type ProjectAddress
+} from "@flow-state-dev/projects";
 
 import { featureInput, featureIssueOfTask } from "../../../phase.mts";
 import {
@@ -107,8 +109,8 @@ const fileInputSchema = z.object({
   maxAttempts: z.number().int().min(1).default(2),
   /**
    * The project the row's coding run works in, by its address, when the
-   * session it is filed from works for none: a session that leads a
-   * workstream passes its project down by itself.
+   * session it is filed from works in none: a project's conversation passes
+   * its project down by itself.
    */
   project: projectAddressSchema.optional(),
 });
@@ -124,8 +126,6 @@ const askInputSchema = z.object({
 });
 
 export interface EmWorkerFlowOptions {
-  /** The installation whose workers run on this worker flow, and whose delegates take its tasks. */
-  installation: WorkerInstallation;
   /**
    * The worker the lab's doors file a feature for: a delegate of the EM that
    * takes tasks. Passed in rather than named here because the host derives
@@ -135,8 +135,7 @@ export interface EmWorkerFlowOptions {
   /** The file-declared documents, as `resourcesFromDocs` built them. */
   resources: Record<string, unknown>;
   /**
-   * The tools a worker's `tools:` line may name, by name: the lead's
-   * `updateWorkstream`, which the host builds with the workstream writes.
+   * The tools a worker's `tools:` line may name, by name.
    */
   catalog: Record<string, GeneratorTool>;
   /**
@@ -156,13 +155,16 @@ export interface EmWorkerFlowOptions {
 /**
  * Build the coordinating worker flow.
  *
- * @param options The installation, the coder worker, the documents and the tool catalog.
- * @returns The flow factory the workforce kit registers one copy of, which every EM worker runs on.
+ * @param options The coder worker, the documents and the tool catalog.
+ * @returns The worker flow the installation builds one copy of, which every EM worker runs on.
  */
-export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
-  const { installation } = options;
+export function defineEmWorkerFlow(options: EmWorkerFlowOptions): WorkerFlowBuilder {
+  return workerFlow((installation, taskBoard) => emFlowDefinition(options, installation, taskBoard));
+}
+
+/** The EM flow's definition, with its entry points: `workerFlow` installs its task board. */
+function emFlowDefinition(options: EmWorkerFlowOptions, installation: WorkerInstallation, taskBoard: WorkerTaskBoard) {
   const readOwnFacts = defineReadOwnFacts(workerOf(installation, EM_FLOW));
-  const factory = defineSessionBoard({ installation, flowKind: EM_FLOW });
   const catalog = { ...mixinTools(options.uses ?? []), ...options.catalog };
   const toolNames = Object.keys(catalog);
   const settings = workerSettingsSchema.extend({
@@ -189,7 +191,7 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
     inputSchema: z.object({ message: z.string() }),
     itemVisibility: { client: true, history: true },
     history: routedTaskHistory,
-    uses: [factory.tools, factory.messages, ...(options.uses ?? [])],
+    uses: [taskBoard.tools, ...(options.uses ?? [])],
     prompt: [
       // The default-layer entry. It must change together with the first
       // `prompt` entry of Workforce's built-in agent flow's turn: when that
@@ -222,10 +224,7 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
     ctx: BlockContext,
     input: { issue: string; goal: string; maxAttempts: number; project?: ProjectAddress },
   ): Promise<{ taskId: string; existed: boolean }> => {
-    const tasks = await factory.board.resolver(ctx);
-    if (tasks === undefined) {
-      throw new Error("this session files no tasks: none of its worker's delegates takes one");
-    }
+    const tasks = await taskBoard.tasks(ctx);
     const filed = tasks.list().find((row) => featureIssueOfTask(row) === input.issue);
     if (filed !== undefined) return { taskId: filed.id, existed: true };
     const added = await tasks.createTask({
@@ -330,7 +329,7 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
     .tapIf((decision) => decision.approved, fileApproved)
     // The approved branch runs the board's pass, through its entry (one at a
     // time, FIX-2078), so Approve starts the coder's run without a second call.
-    .tapIf((decision) => decision.approved, () => ({}), factory.board.triggerPass)
+    .tapIf((decision) => decision.approved, () => ({}), taskBoard.triggerPass)
     .tapIf((decision) => !decision.approved, refuseAsked);
 
   /**
@@ -345,21 +344,19 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
     execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, EM_FLOW)).id }),
   });
 
-  return defineFlow({
+  return {
     kind: EM_FLOW,
     // Registered once, under its flow name; every EM worker's session runs on it.
     cardinality: "collection",
     // A worker's `model:` and the tools its `tools:` line names from the catalog.
     configSchema: settings,
-    session: { ...installation.session(factory.sessionStateShape), serverOwned: [...factory.serverOwned] },
-    resources: { ...options.resources, ...installation.resources, ...factory.resources },
-    // The board's task list and the delegates, as session views a screen watches (FIX-2776).
-    views: factory.views,
+    session: installation.session(),
+    resources: { ...options.resources, ...installation.resources },
     // The worker is loaded first.
     request: { hooks: { requestStarted: [resolveEmWorker] } },
     actions: {
       [FILE_ENTRY]: { block: fileRow, description: "File one feature as a row on this session's board." },
-      [DRAIN_ENTRY]: { block: factory.board.triggerPass, description: "Run this session's board until nothing it can start is waiting." },
+      [DRAIN_ENTRY]: { block: taskBoard.triggerPass, description: "Run this session's board until nothing it can start is waiting." },
       // A third action rather than a flag on `file`: `file` is the direct door
       // a check drives, and a flag that made it wait would change what that
       // check proves. Durable, because the answer arrives in a later request
@@ -377,28 +374,20 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
       [MESSAGE_ENTRY]: {
         // A user's line is a user's turn (Workforce marks the `respond` door),
         // so the tasks that finished while it answered are taken in this request.
-        block: factory.board.planned(turn, finishedTasksAnswerAgain()),
+        block: taskBoard.planned(turn, finishedTasksAnswerAgain()),
         inputSchema: z.object({ message: z.string() }),
         userMessage: (input: { message: string }) => input.message,
         description: "A user's line, which the EM answers, filing the coder's tasks it calls for.",
       },
-      // The nine task actions and the four delegate actions.
-      ...factory.actions,
     },
-    // A coordinator's routed task (FIX-2083): the project coordinator's, for
-    // the workstream this worker leads, or the Shift Coordinator's. A routed task
-    // is a task on the coordinator's board, taken on `work` like any.
-    task: { actions: { work: workerTaskEntry({ name: "em-task", turn }) } },
-    internal: {
-      actions: {
-        // Opening a workstream this worker leads starts its session here.
-        onWorkstreamOpened: workstreamOpenedEntry(),
-        // A run of the board, each task's notice (which wakes the turn), and
-        // a split task's settle and cancel.
-        ...factory.entries(turn),
-      },
-    },
-  } as never);
+    // A worker's message, and each task's ending, wake the turn.
+    onMessageReceived: turn,
+    onTaskSettled: turn,
+    // A coordinator's routed task (FIX-2083): the
+    // Shift Coordinator's. A routed task is a task on the coordinator's board,
+    // taken on `onTaskReceived` like any.
+    onTaskReceived: workerTaskEntry({ name: "em-task", turn }),
+  };
 }
 
 /**

@@ -267,11 +267,11 @@ describe("the success recorder", () => {
 
     expect(fx.seen).toEqual([]);
     expect(fx.pending()).toBe(0);
-    expect(fx.status()).toBe("in_progress");
+    expect(fx.status()).toBe("running");
   });
 
   it.each<[WriteMode, string]>([
-    ["ok", "completed"],
+    ["ok", "done"],
     ["declined", "cancelled"],
   ])(
     "on a write that is %s: stops renewal after it, clears the claim, reports nothing (BR-3)",
@@ -306,7 +306,7 @@ describe("the success recorder", () => {
       // No release write, no report.
       expect(fx.seen).toEqual(["complete:renewing"]);
       expect(fx.emitted).toEqual([]);
-      expect(fx.status()).toBe("in_progress");
+      expect(fx.status()).toBe("running");
     }
   );
 
@@ -324,7 +324,7 @@ describe("the success recorder", () => {
         // No release write; the report goes out after the stop and the clear.
         expect(fx.seen).toEqual(["complete:renewing", "emit:stopped:claim-cleared"]);
         expect(fx.emitted[0]?.value).toMatchObject({ verdict: "committed" });
-        expect(fx.status()).toBe("completed");
+        expect(fx.status()).toBe("done");
       }
     );
 
@@ -336,7 +336,7 @@ describe("the success recorder", () => {
 
       expect(fx.seen).toEqual(["complete:renewing", "emit:stopped:claim-cleared"]);
       expect(fx.emitted).toHaveLength(1);
-      expect(fx.status()).toBe("completed");
+      expect(fx.status()).toBe("done");
     });
   });
 
@@ -358,7 +358,7 @@ describe("the success recorder", () => {
           "emit:stopped:claim-cleared",
         ]);
         expect(fx.emitted[0]?.value).toMatchObject({ verdict: "undetermined" });
-        expect(fx.status()).toBe("errored");
+        expect(fx.status()).toBe("failed");
       }
     );
 
@@ -374,7 +374,7 @@ describe("the success recorder", () => {
         "emit:stopped:claim-cleared",
       ]);
       expect(fx.emitted[0]?.value).toMatchObject({ verdict: "undetermined" });
-      expect(fx.status()).toBe("errored");
+      expect(fx.status()).toBe("failed");
     });
 
     it("swallows the release write's own failure and still reports", async () => {
@@ -417,7 +417,7 @@ describe("the error recorder", () => {
       expect(fx.pending()).toBe(0);
       expect(fx.seen).toEqual([]);
       expect(fx.claimSet()).toBe(true);
-      expect(fx.status()).toBe("in_progress");
+      expect(fx.status()).toBe("running");
     }
   );
 
@@ -435,7 +435,7 @@ describe("the error recorder", () => {
       expect(fx.pending()).toBe(0);
       expect(fx.seen).toEqual([]);
       expect(fx.claimSet()).toBe(true);
-      expect(fx.status()).toBe("in_progress");
+      expect(fx.status()).toBe("running");
     }
   );
 
@@ -452,7 +452,7 @@ describe("the error recorder", () => {
       ).resolves.toEqual({ recorded: "errored", error: rescued.message });
 
       expect(fx.seen).toEqual(["fail:renewing"]);
-      expect(fx.status()).toBe("errored");
+      expect(fx.status()).toBe("failed");
       expect(fx.claimSet()).toBe(false);
       expect(fx.pending()).toBe(0);
     });
@@ -467,7 +467,7 @@ describe("the error recorder", () => {
       ).rejects.toBe(rescued);
 
       expect(fx.seen).toEqual(["fail:renewing"]);
-      expect(fx.status()).toBe("errored");
+      expect(fx.status()).toBe("failed");
     });
   });
 
@@ -484,13 +484,13 @@ describe("the error recorder", () => {
 
       expect(fx.seen).toEqual([]);
       expect(fx.pending()).toBe(0);
-      expect(fx.status()).toBe("in_progress");
+      expect(fx.status()).toBe("running");
     }
   );
 
   describe("a fail write that succeeds or is declined (BR-12)", () => {
     it.each<[WriteMode, string]>([
-      ["ok", "errored"],
+      ["ok", "failed"],
       ["declined", "cancelled"],
     ])("%s, `skip`: returns the errored record", async (mode, finalStatus) => {
       openLeaseRenewalScope();
@@ -527,7 +527,7 @@ describe("the error recorder", () => {
       const run = runForTest(failure(fx, "fail", DEFERRING), "plain string failure", fx.ctx);
       await expect(run).rejects.toBeInstanceOf(Error);
       await expect(run).rejects.toThrow("plain string failure");
-      expect(fx.status()).toBe("errored");
+      expect(fx.status()).toBe("failed");
     });
   });
 
@@ -549,18 +549,18 @@ describe("the error recorder", () => {
       expect(fx.pending()).toBe(0);
       expect(fx.seen).toEqual(["fail:renewing"]);
       expect(fx.emitted).toEqual([]);
-      expect(fx.status()).toBe("in_progress");
+      expect(fx.status()).toBe("running");
     }
   );
 
   describe("a fail write that saved, or can't tell (BR-14)", () => {
     const cases: Array<[WriteMode, string[], string, string]> = [
-      ["saved", ["fail:renewing", "emit:stopped:claim-cleared"], "committed", "errored"],
+      ["saved", ["fail:renewing", "emit:stopped:claim-cleared"], "committed", "failed"],
       [
         "cant-tell",
         ["fail:renewing", "release:renewing", "emit:stopped:claim-cleared"],
         "undetermined",
-        "errored",
+        "failed",
       ],
     ];
 

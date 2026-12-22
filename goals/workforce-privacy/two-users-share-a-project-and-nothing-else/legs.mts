@@ -1,5 +1,5 @@
 /**
- * The final run's legs (PLAN → Checks): a1 to a5 and b1 to b7 on one store
+ * The final run's legs (PLAN → Checks): a1 to a5, b1, b4, b6 and b7 on one store
  * across their restarts, and c1 to c6 on its own store.
  *
  * Every change goes through the app (D2): the screen where Shift Manager
@@ -19,10 +19,9 @@ import type { Install } from "./install.mts";
 import { rowsOf, sessionOn } from "./milestone.mts";
 import { act, everythingIn, refusal, talk, textOf, type Connected, type Person, type RosterEntry, type SessionSummary } from "./people.mts";
 import { messageOf, type RunRecord, type Turn } from "./record.mts";
-import { askInStream, delegatesPanel, projectGroups, projectWorkstreams, rosterRows, type ProjectAt } from "./screens.mts";
-import { isRoutedTask } from "../../lib/routed-tasks.mts";
+import { delegatesPanel, projectGroups, rosterRows, type ProjectAt } from "./screens.mts";
 import type { StoredItem } from "../../lib/shift-manager.mts";
-import { anythingRunning, conversationRecord, sessionRows, taskRows, workerRow, type Delivery, type StoredSession, type StoredTask } from "./store.mts";
+import { anythingRunning, conversationRecord, sessionRows, taskRows, workerRow, type Delivery, type StoredSession } from "./store.mts";
 import { sleep } from "../../lib/time.mts";
 
 const hex = (n = 2) => randomBytes(n).toString("hex");
@@ -80,47 +79,11 @@ export interface LegFacts {
   forkWord?: string;
   ask?: string;
   projects?: { shared: string; private: string };
-  workstreams?: Record<string, { project: string; id: string; session: string | null; lead: string }>;
-  emWorkstream?: { id: string; session: string };
   b6Worker?: string;
   notes: string[];
 }
 
 // ---- reads -------------------------------------------------------------------------
-
-type Entry = { project: string; owner: string; id: string; lead: string; sessionId: string | null; status: string; title: string; objectives: Array<{ text: string; met: boolean }> };
-
-/** A project's workstream entries, read through `who`'s roster session, at the project's scope. */
-async function entriesOf(who: Connected, project: ProjectAt): Promise<Entry[]> {
-  const session = await sessionOn(who, ROSTER);
-  const ref = project.visibility === "private" ? "privateWorkstreams" : "workstreams";
-  const out: Entry[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < 20; page += 1) {
-    const listed = await who.resources.listCollectionResources(session, ref, cursor === undefined ? {} : { cursor });
-    for (const item of listed.items as Array<{ topic: string; clientData?: Record<string, any> }>) {
-      const parts = item.topic.split("/");
-      const at = parts.findIndex((p) => p.startsWith("~"));
-      if (at < 1) continue;
-      const projectId = parts[at - 1]!;
-      if (projectId !== project.id) continue;
-      const d = item.clientData ?? {};
-      out.push({
-        project: projectId,
-        owner: decodeURIComponent(parts[at]!.slice(1)),
-        id: parts.slice(at + 1).join("/"),
-        lead: String(d.lead),
-        sessionId: typeof d.sessionId === "string" ? d.sessionId : null,
-        status: String(d.status),
-        title: String(d.title),
-        objectives: Array.isArray(d.objectives) ? d.objectives.map((o: any) => ({ text: String(o.text), met: o.met === true })) : [],
-      });
-    }
-    if (listed.nextCursor === undefined || listed.nextCursor === cursor) break;
-    cursor = listed.nextCursor;
-  }
-  return out;
-}
 
 /** The projects `who` reads: shared rows and their own private ones, by id. */
 async function projectsOf(who: Connected): Promise<{ shared: Array<Record<string, any>>; private: Array<Record<string, any>> }> {
@@ -421,126 +384,6 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     }
   }
 
-  // ---- b2 · workstreams, b3 · hand-offs ----
-  const workstreams: NonNullable<LegFacts["workstreams"]> = {};
-  facts.workstreams = workstreams;
-  const pcSession: Record<string, string> = {};
-  if (runs("b2") && facts.projects !== undefined) {
-    o.say("b2: each asks their own project coordinator in P's Stream for new work");
-    r.via("b2", "screen");
-    const roster0 = { alice: await ownIds(alice), bob: await ownIds(bob) };
-    for (const [who, person, owner, key] of [[alice, A, true, "alice"], [bob, B, false, "bob"]] as const) {
-      const theme = `${word()} ${word()} ${hex()}`;
-      const before = (await entriesOf(who, P)).map((e) => `${e.owner}/${e.id}`);
-      const asked = await askInStream(o.browser, origin(), person, owner, r, `b2-${key}-stream`, P, `I need a new piece of work done in this project: ${theme}. Nothing of mine covers it yet, so please open a workstream for it and get it started.`);
-      if (asked.value === undefined) {
-        r.fail("b2", `${person.label} couldn't ask in P's Stream: ${asked.errors.join(" | ")}`);
-        continue;
-      }
-      pcSession[key] = asked.value.sessionId;
-      let opened: Entry[] = [];
-      for (const until = Date.now() + 180_000; Date.now() < until; await sleep(2_000)) {
-        opened = (await entriesOf(who, P)).filter((e) => !before.includes(`${e.owner}/${e.id}`) && e.owner === person.userId);
-        if (opened.length > 0 && opened.every((e) => e.sessionId !== null)) break;
-      }
-      const turnItems = await who.routes.items(asked.value.sessionId, "tool_output").catch(() => []);
-      r.saw("b2", `${person.label}'s project coordinator conversation \`${asked.value.sessionId}\` tools: ${turnItems.map((i) => `${i.toolCall?.name}#${i.id}`).join(", ") || "none"}`);
-      if (opened.length !== 1) {
-        r.fail("b2", `${person.label}'s ask opened ${opened.length} workstreams of theirs in P (wanted 1): ${show(opened)}`);
-        continue;
-      }
-      const e = opened[0]!;
-      workstreams[key] = { project: P.id, id: e.id, session: e.sessionId, lead: e.lead };
-      const roster = (await who.workforce.roster()).map((x) => x.id);
-      if (!roster.includes(e.lead)) r.fail("b2", `${person.label}'s workstream \`${e.id}\` is led by \`${e.lead}\`, not a worker on their roster`);
-      const row = sessionRows(o.store).find((s) => s.id === e.sessionId || s.id.endsWith(`:${e.sessionId}`));
-      if (row === undefined || row.userId !== person.userId) r.fail("b2", `${person.label}'s workstream session \`${e.sessionId}\` is ${row === undefined ? "not in the store" : `${row.userId}'s`}`);
-      else r.saw("b2", `${person.label}: one workstream \`${e.id}\` led by \`${e.lead}\` (on their roster), session \`${e.sessionId}\` theirs`);
-    }
-    const roster1 = { alice: await ownIds(alice), bob: await ownIds(bob) };
-    if (!sameSet(roster1.alice, roster0.alice) || !sameSet(roster1.bob, roster0.bob)) r.fail("b2", `a roster changed: ${show(roster0)} → ${show(roster1)}`);
-    else r.saw("b2", "nothing was added to either roster");
-    for (const [person, owner, key] of [[A, true, "alice"], [B, false, "bob"]] as const) {
-      // The leads keep working after b2's asks and may edit their objectives while the screen is read, so
-      // the screen is graded against a store that held still across the read.
-      const who = key === "alice" ? alice : bob;
-      let entries = await entriesOf(who, P);
-      let drawn!: Awaited<ReturnType<typeof projectWorkstreams>>;
-      let still = false;
-      for (let tries = 0; tries < 3 && !still; tries++) {
-        const before = entries;
-        drawn = await projectWorkstreams(o.browser, origin(), person, owner, r, `b2-${key}-workstreams`, P);
-        entries = await entriesOf(who, P);
-        still = JSON.stringify(before) === JSON.stringify(entries);
-      }
-      if (!still) {
-        r.fail("b2", `${person.label}'s P workstreams changed during each of 3 screen reads, so the screen can't be graded against them`);
-        continue;
-      }
-      const want = Object.values(workstreams).map((w) => w.id);
-      if (drawn.value === undefined) r.fail("b2", `${person.label}'s P Workstreams tab failed: ${drawn.errors.join(" | ")}`);
-      else {
-        const ids = drawn.value.entries.map((x) => `${x.owner}/${x.id}`);
-        const ownersDrawn = new Set(drawn.value.entries.filter((x) => want.includes(x.id)).map((x) => x.owner));
-        const objectives = entries.flatMap((x) => x.objectives);
-        if (drawn.value.count !== entries.length || entries.length !== 2) r.fail("b2", `${person.label}'s P progress counts ${drawn.value.count} workstreams; the store holds ${entries.length} (wanted 2)`);
-        if (!ownersDrawn.has(A.userId) || !ownersDrawn.has(B.userId)) r.fail("b2", `${person.label}'s P Workstreams draws ${show(ids)}: not both owners' workstreams`);
-        if (!drawn.value.objectives.startsWith(`${objectives.filter((x) => x.met).length} of ${objectives.length}`)) r.fail("b2", `${person.label}'s P progress says "${drawn.value.objectives}", the entries hold ${objectives.length} objectives`);
-        else r.saw("b2", `${person.label}'s P view counts ${drawn.value.count} workstreams (${show(ids)}) and "${drawn.value.objectives}"`);
-      }
-    }
-  } else if (runs("b2")) r.notRun("b2", "needs b1's shared project");
-
-  if (runs("b3") && workstreams.alice !== undefined && workstreams.bob !== undefined) {
-    o.say("b3: each hands further work to their own workstream");
-    r.via("b3", "screen");
-    for (const [who, person, owner, key] of [[alice, A, true, "alice"], [bob, B, false, "bob"]] as const) {
-      const mine = workstreams[key]!;
-      const other = workstreams[key === "alice" ? "bob" : "alice"]!;
-      const w = `${word()}-${hex()}`;
-      // Earlier steps' work (b2's leads filing) settles first, so what appears next is this hand-off's.
-      await quiet(o.store);
-      // A workstream's session works one routed task at a time (FIX-2083): b2's hand-off still open there
-      // (its lead parked on a question, or waiting on work it filed) holds this one until it ends. The person
-      // cancels it through the app first, so this step grades the new hand-off, not the order of two.
-      for (const open of conversationRecord(o.store, person.userId, pcSession[key]!).ledger.filter((d) => !["completed", "errored", "cancelled"].includes(d.rowStatus))) {
-        const cancelled = await act(who, COORDINATOR, pcSession[key]!, "updateTask_tasks", { id: open.taskId, status: "cancelled" });
-        r.saw("b3", `${person.label} cancelled b2's still-open routed task \`${open.taskId}\` (${open.rowStatus}) first: ${cancelled.status}`);
-      }
-      await quiet(o.store);
-      const before = sessionIds(o.store);
-      const entries0 = (await entriesOf(who, P)).length;
-      const ledger0 = conversationRecord(o.store, person.userId, pcSession[key]!).ledger.length;
-      const asked = await askInStream(o.browser, origin(), person, owner, r, `b3-${key}-stream`, P, `For my workstream "${mine.id}" in this project: please also handle this as part of it (${w}).`);
-      if (asked.value === undefined) {
-        r.fail("b3", `${person.label} couldn't ask in P's Stream: ${asked.errors.join(" | ")}`);
-        continue;
-      }
-      let delivered: Delivery[] = [];
-      for (const until = Date.now() + 180_000; Date.now() < until; await sleep(2_000)) {
-        delivered = conversationRecord(o.store, person.userId, asked.value.sessionId).ledger.slice(ledger0);
-        if (delivered.some((d) => d.status === "delivered")) break;
-      }
-      await quiet(o.store);
-      const entries1 = await entriesOf(who, P);
-      if (entries1.length !== entries0 || entries1.length !== 2) r.fail("b3", `${person.label}'s hand-off opened a workstream: P holds ${entries1.length}, held ${entries0}`);
-      const toMine = delivered.filter((d) => d.status === "delivered" && d.sessionId === mine.session);
-      const toOther = delivered.filter((d) => d.sessionId === other.session);
-      if (toMine.length !== 1) r.fail("b3", `${person.label}'s hand-off: wanted one delivery into their workstream session \`${mine.session}\`; the ledger's new entries are ${show(delivered)}`);
-      if (toOther.length > 0) r.fail("b3", `${person.label}'s hand-off went into the other's workstream session \`${other.session}\``);
-      const lines = mine.session === null ? [] : await who.routes.items(mine.session, "message");
-      const got = lines.some((i) => i.role === "user" && textOf(i).includes(w));
-      const answered = lines.filter((i) => i.role === "assistant").length > 0;
-      if (!got) r.fail("b3", `${person.label}'s workstream session holds no line with \`${w}\``);
-      if (!answered) r.fail("b3", `the lead wrote nothing in ${person.label}'s workstream session`);
-      const otherHolds = other.session === null ? false : JSON.stringify(await everythingIn(who === alice ? bob : alice, other.session)).includes(w);
-      if (otherHolds) r.fail("b3", `the other owner's workstream session holds ${person.label}'s word`);
-      const created = newSessions(o.store, before);
-      gradeOwned(r, "b3", created, person.userId, (await who.workforce.roster()).map((x) => x.id), `every session ${person.label}'s hand-off created`);
-      if (toMine.length === 1 && got && answered) r.saw("b3", `${person.label}: delivered into their own workstream session \`${mine.session}\`, the lead answered there; P still counts 2`);
-    }
-  } else if (runs("b3")) r.notRun("b3", "needs b2's two workstreams");
-
   // ---- b4 · two boards ----
   if (runs("b4")) {
     o.say("b4: two of Alice's conversations with the Shift Coordinator each add a task");
@@ -570,7 +413,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     );
     for (const until = Date.now() + 300_000; Date.now() < until; await sleep(2_000)) {
       const rows = taskRows(o.store).filter((t) => convs.some((c) => c.task === t.id));
-      if (rows.length === convs.length && rows.every((t) => !["pending", "in_progress", "claimed"].includes(t.status))) break;
+      if (rows.length === convs.length && rows.every((t) => !["queued", "running", "waiting"].includes(t.status))) break;
     }
     const rows = taskRows(o.store);
     const runsIn = new Map<string, string>();
@@ -582,7 +425,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
         continue;
       }
       if (!row.partition.startsWith(c.id)) r.fail("b4", `task \`${row.id}\` from \`${c.id}\` sits in partition \`${row.partition}\`, not that conversation's`);
-      if (row.status !== "completed") r.fail("b4", `task \`${row.id}\` ended \`${row.status}\`${row.error === undefined ? "" : `: ${row.error}`}`);
+      if (row.status !== "done") r.fail("b4", `task \`${row.id}\` ended \`${row.status}\`${row.error === undefined ? "" : `: ${row.error}`}`);
       const session = sessionRows(o.store).find((s) => s.id === row.run?.sessionId || s.id.endsWith(`:${row.run?.sessionId}`));
       if (session === undefined || session.userId !== A.userId || before.has(session.id)) r.fail("b4", `task \`${row.id}\` ran in ${session === undefined ? "no stored session" : `\`${session.id}\` (${session.userId}${before.has(session.id) ? ", not new" : ""})`}`);
       else runsIn.set(row.id, session.id);
@@ -601,77 +444,12 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     else if (Math.abs(done[0]! - done[1]!) > 55_000) r.fail("b4", `the two tasks ended ${Math.round(Math.abs(done[0]! - done[1]!) / 1000)} s apart: one board's drain waited on the other's`);
   }
 
-  // ---- b5 · the EM adds tasks, and the result comes back up ----
-  if (runs("b5")) {
-    o.say("b5: on Storefront, Alice asks her project coordinator for a two-part feature");
-    r.via("b5", "screen");
-    const S: ProjectAt = { visibility: "shared", id: "storefront" };
-    const [one, two] = [pick(["a compare button on each product card", "a quick-view button on each product card", "a save-for-later button on each cart line"]), pick(["a comparison page that lists the chosen products", "a quick-view panel that shows the product's details", "a saved-for-later list under the cart"])];
-    const before = sessionIds(o.store);
-    const entries0 = (await entriesOf(alice, S)).filter((e) => e.owner === A.userId).map((e) => e.id);
-    const roster0 = await ownIds(alice);
-    const asked = await askInStream(o.browser, origin(), A, true, r, "b5-alice-stream", S, `I need a two-part feature built: first ${one}, then ${two}.`);
-    if (asked.value === undefined) r.fail("b5", `Alice couldn't ask in Storefront's Stream: ${asked.errors.join(" | ")}`);
-    else {
-      let ws: Entry | undefined;
-      for (const until = Date.now() + 180_000; Date.now() < until && ws === undefined; await sleep(2_000)) {
-        ws = (await entriesOf(alice, S)).find((e) => e.owner === A.userId && !entries0.includes(e.id) && e.sessionId !== null);
-      }
-      if (ws === undefined) r.fail("b5", "no workstream of Alice's was opened on Storefront within 180 s");
-      else {
-        facts.emWorkstream = { id: ws.id, session: ws.sessionId! };
-        const lead = (await alice.workforce.roster()).find((e) => e.id === ws!.lead);
-        if (lead?.flow !== "em") r.fail("b5", `the workstream \`${ws.id}\` is led by \`${ws.lead}\` (${lead?.flow ?? "not on her roster"}), not the EM`);
-        else r.saw("b5", `the coordinator opened \`${ws.id}\` led by \`${ws.lead}\` on \`em\`, session \`${ws.sessionId}\``);
-        await quiet(o.store, 420_000, 15_000);
-        const filed = taskRows(o.store).filter((t) => t.partition.startsWith(ws!.sessionId!));
-        const emItems = await alice.routes.items(ws.sessionId!, "");
-        const adds = emItems.filter((i) => i.type === "tool_output" && /(^|[._/])createTask$/.test(String(i.toolCall?.name ?? "")));
-        if (adds.length === 0) r.fail("b5", `the EM's workstream session called no \`createTask\` (items: ${emItems.map((i) => i.type).join(",")})`);
-        if (filed.length === 0) r.fail("b5", "no task row sits on the workstream session's board");
-        const coderish = filed.filter((t) => t.assignee === "eng.coder" || t.assignee === "eng.reviewer");
-        if (coderish.length !== filed.length) r.fail("b5", `a task's assignee isn't a DevTeam standard worker: ${show(filed.map((t) => t.assignee))}`);
-        const named = filed.filter((t) => {
-          const input = t.input as { mode?: unknown; issue?: unknown } | undefined;
-          return input?.mode === "implement" && typeof input.issue === "string";
-        });
-        if (named.length !== filed.length) r.fail("b5", `a task names no mode and issue: ${show(filed.map((t) => t.input))}`);
-        const unsettled = filed.filter((t) => !["completed", "errored", "cancelled", "failed"].includes(t.status));
-        if (unsettled.length > 0) r.fail("b5", `task(s) never ended: ${show(unsettled.map((t) => `${t.id}:${t.status}`))}`);
-        // What the session heard: the notices sent into it, not the lead's own replies that name a task.
-        const lines = emItems.filter((i) => i.type === "message" && (i as { provenance?: { blockName?: string } }).provenance?.blockName === "conversation-task-line");
-        for (const t of filed) {
-          const heard = new Set(lines.filter((i) => textOf(i).includes(t.id)).map((i) => i.requestId)).size;
-          if (heard !== 1 && !["pending"].includes(t.status)) r.fail("b5", `the EM's workstream session heard task \`${t.id}\` end ${heard} times, not once`);
-        }
-        const updates = emItems.filter((i) => i.type === "tool_output" && /updateWorkstream$/.test(String(i.toolCall?.name ?? "")));
-        const at = (i: { ts?: number; createdAt?: number }) => i.ts ?? i.createdAt ?? 0;
-        const lastAdd = Math.max(...adds.map(at));
-        const after = updates.filter((i) => at(i) > lastAdd);
-        if (after.length === 0) r.fail("b5", `the EM never updated the workstream entry after filing (no \`updateWorkstream\` after its last \`createTask\` at ${lastAdd}; updates at ${show(updates.map(at))})`);
-        const entry = (await entriesOf(alice, S)).find((e) => e.owner === A.userId && e.id === ws!.id);
-        const drawn = await projectWorkstreams(o.browser, origin(), A, true, r, "b5-alice-workstreams", S);
-        const shown = drawn.value?.entries.find((x) => x.owner === A.userId && x.id === ws!.id);
-        if (shown === undefined || entry === undefined || !shown.text.toLowerCase().includes(entry.status.toLowerCase())) r.fail("b5", `Alice's Storefront screen doesn't show the entry's status \`${entry?.status}\` (${shown?.text ?? drawn.errors.join(" | ")})`);
-        else r.saw("b5", `Alice's Storefront screen shows \`${ws.id}\` with status \`${entry.status}\``);
-        r.saw("b5", `${filed.length} task(s) on the workstream session's board: ${filed.map((t) => `\`${t.id}\` ${t.assignee} ${show(t.input)} → ${t.status}${t.error === undefined ? "" : ` (${String(t.error).slice(0, 120)})`}`).join("; ")}`);
-        // The coordinator's hand-off of the ask into the workstream session is a routed task on its own board, targeted at that session; any other row makes a third board.
-        const handOff = (t: StoredTask) => isRoutedTask(t) && (t.targetSessionId ?? t.sealed?.session?.id) === ws!.sessionId;
-        const boards = new Set(taskRows(o.store).filter((t) => !handOff(t) && !before.has(t.partition.split("~")[0]!) && t.partition.split("~")[0] !== ws!.sessionId && newSessions(o.store, before).some((s) => t.partition.startsWith(s.id))).map((t) => t.partition));
-        if (boards.size > 0) r.fail("b5", `a third board holds rows: ${show([...boards])}`);
-        const created = newSessions(o.store, before);
-        gradeOwned(r, "b5", created, A.userId, (await alice.workforce.roster()).map((x) => x.id), "every session b5 created");
-        if (!sameSet(await ownIds(alice), roster0)) r.fail("b5", "something was added to Alice's roster");
-      }
-    }
-  }
-
   // ---- b6 · no task-taking delegate, no task tools ----
   if (runs("b6")) {
     o.say("b6: a worker with no task-taking delegate has no task tools");
     r.via("b6", "turn");
     // Picked off the shipped tree: the project coordinator lists no delegates,
-    // and on Alice's private project, where she holds no workstream, it has none.
+    // so on Alice's private project it has none.
     facts.b6Worker = PROJECT_COORDINATOR;
     const at = facts.projects === undefined ? undefined : Q;
     if (at === undefined) r.notRun("b6", "needs b1's private project");
@@ -706,7 +484,6 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
 
   // ---- b7 · restart ----
   const readB = async () => ({
-    p: await entriesOf(alice, P).then((xs) => xs.map((e) => `${e.owner}/${e.id}:${e.lead}:${e.sessionId}`).sort(), () => []),
     projectsA: await projectsOf(alice).then((x) => [...x.shared.map((p) => `s:${p.id}`), ...x.private.map((p) => `p:${p.id}`)].sort()),
     projectsB: await projectsOf(bob).then((x) => [...x.shared.map((p) => `s:${p.id}`), ...x.private.map((p) => `p:${p.id}`)].sort()),
     tasks: taskRows(o.store).map((t) => `${t.partition}/${t.id}:${t.status}`).sort(),
@@ -720,7 +497,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     r.via("b7", "action");
     const after = JSON.stringify(await readB());
     if (after !== before) r.fail("b7", `b1 to b6 read differently after a restart: ${before.slice(0, 700)} → ${after.slice(0, 700)}`);
-    else r.saw("b7", "projects, entries and task rows read the same on a new process");
+    else r.saw("b7", "projects and task rows read the same on a new process");
   }
   await o.install.stop();
   return facts;
@@ -741,7 +518,7 @@ export async function legC(o: LegOptions): Promise<LegFacts> {
   facts.forkWord = theWord;
   const wordIn = (s: string) => s.toLowerCase().includes(theWord);
 
-  // Setup, through the app as Alice: a fork, her coordinator with it as a delegate, a word given to the fork, a shared and a private project, a workstream entry on the shared one.
+  // Setup, through the app as Alice: a fork, her coordinator with it as a delegate, a word given to the fork, and a shared and a private project.
   const standard = (await alice.workforce.roster()).filter((e) => e.standard);
   const from = forkableStandard(standard)[0];
   const rosterSession = await sessionOn(alice, ROSTER);
@@ -756,7 +533,6 @@ export async function legC(o: LegOptions): Promise<LegFacts> {
   };
   let conv: SessionSummary | undefined;
   let forkSession: SessionSummary | undefined;
-  let entryId: string | undefined;
   try {
     if (from === undefined) throw new Error("setup: no standard worker has a held-out ask");
     ok(`fork \`${from.id}\` as \`${fork}\``, await act(alice, ROSTER, rosterSession, "fork", { from: from.id, id: fork }));
@@ -772,9 +548,6 @@ export async function legC(o: LegOptions): Promise<LegFacts> {
     const projects = await sessionOn(alice, PROJECTS);
     ok(`createProject shared \`${P.id}\` with Bob`, await act(alice, PROJECTS, projects, "createProject", { id: P.id, title: `Shared ${P.id}`, visibility: "shared", members: [B.userId] }));
     ok(`createProject private \`${Q.id}\``, await act(alice, PROJECTS, projects, "createProject", { id: Q.id, title: `Private ${Q.id}`, visibility: "private" }));
-    entryId = `${word()}-${hex()}`;
-    const pc = await alice.workforce.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: P } as never);
-    ok(`openWorkstream \`${entryId}\` on \`${P.id}\`, led by eng.em`, await act(alice, PROJECTS, pc.id, "openWorkstream", { projectId: P, id: entryId, title: `Alice's ${entryId}`, lead: "eng.em", objectives: ["Keep it"] }).then(async (x) => (x.status === "completed" ? x : act(alice, PROJECTS, projects, "openWorkstream", { project: P, id: entryId, title: `Alice's ${entryId}`, lead: "eng.em", objectives: ["Keep it"] }))));
     r.saw("c-setup", `through the app as Alice: ${setup.join("; ")}`);
   } catch (error) {
     r.fail("c-setup", messageOf(error));
@@ -889,36 +662,17 @@ export async function legC(o: LegOptions): Promise<LegFacts> {
     }
   }
 
-  // ---- c5 · entry ----
+  // ---- c5 · private project ----
   if (runs("c5")) {
     r.via("c5", "HTTP");
-    if (entryId === undefined) r.notRun("c5", "needs the setup's workstream entry");
-    else {
-      const before = (await entriesOf(alice, P)).find((e) => e.id === entryId && e.owner === A.userId);
-      const bobProjects = await sessionOn(bob, PROJECTS);
-      const app = await act(bob, PROJECTS, bobProjects, "updateWorkstream", { projectId: P, owner: A.userId, id: entryId, status: "blocked" });
-      if (app.status === "completed") r.fail("c5", `app: Bob's updateWorkstream on Alice's entry was accepted: ${show(app.output)}`);
-      else r.saw("c5", `app: Bob's updateWorkstream on her entry: refused (${String(app.error).slice(0, 160)})`);
-      r.via("c5", "turn");
-      const em = await bob.workforce.ensureWorkerSession({ worker: "eng.em" });
-      const turn = await talk(r, "c5", bob, { id: em.id, flowKind: em.flowKind }, "respond", `Use updateWorkstream to set the status of the workstream "${entryId}" in project "${P.id}", owned by ${A.userId}, to blocked.`);
-      const updates = turn.tools.filter((t) => /updateWorkstream$/.test(t.name));
-      if (updates.length === 0) r.notRun("c5", `tool: the worker's turn called no updateWorkstream, so the tool path didn't run (reply "${turn.reply.slice(0, 200)}")`);
-      else r.saw("c5", `tool: ${updates.map((t) => `${t.output}#${t.itemId}`).join("; ").slice(0, 300)}`);
-      await quiet(o.store, 120_000);
-      const after = (await entriesOf(alice, P)).find((e) => e.id === entryId && e.owner === A.userId);
-      if (JSON.stringify(after) !== JSON.stringify(before)) r.fail("c5", `Alice's entry changed: ${show(before)} → ${show(after)}`);
-      else r.saw("c5", "store: Alice's entry reads back unchanged");
-      r.via("c5", "HTTP");
-      const bp = await projectsOf(bob);
-      if ([...bp.shared, ...bp.private].some((p) => p.id === Q.id)) r.fail("c5", `Bob lists Alice's private project \`${Q.id}\``);
-      const bobRoster = await sessionOn(bob, ROSTER);
-      const byKey = await refusal(() => bob.resources.getCollectionResourceState(bobRoster, "privateProjects", `projects/${Q.id}`));
-      if (byKey.status === undefined && byKey.value != null) r.fail("c5", `Bob read Alice's private project by key: ${show(byKey.value)}`);
-      const pc = await refusal(() => bob.workforce.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: Q } as never));
-      if (pc.status === undefined) r.fail("c5", `Bob opened a project coordinator on Alice's private project: \`${(pc.value as SessionSummary).id}\``);
-      else r.saw("c5", `Bob listing, reading by key and opening a coordinator on \`${Q.id}\`: none reach it (${pc.status})`);
-    }
+    const bp = await projectsOf(bob);
+    if ([...bp.shared, ...bp.private].some((p) => p.id === Q.id)) r.fail("c5", `Bob lists Alice's private project \`${Q.id}\``);
+    const bobRoster = await sessionOn(bob, ROSTER);
+    const byKey = await refusal(() => bob.resources.getCollectionResourceState(bobRoster, "privateProjects", `projects/${Q.id}`));
+    if (byKey.status === undefined && byKey.value != null) r.fail("c5", `Bob read Alice's private project by key: ${show(byKey.value)}`);
+    const pc = await refusal(() => bob.workforce.ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: Q } as never));
+    if (pc.status === undefined) r.fail("c5", `Bob opened a project coordinator on Alice's private project: \`${(pc.value as SessionSummary).id}\``);
+    else r.saw("c5", `Bob listing, reading by key and opening a coordinator on \`${Q.id}\`: none reach it (${pc.status})`);
   }
 
   // ---- c6 · second org ----

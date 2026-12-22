@@ -2,7 +2,7 @@
 /**
  * The app kit's admin flow: what an app's Settings screen reads and changes in
  * its folder. Its views read the app's own settings by scope, each plugin with
- * its `plugin.json` → `config` and saved value, whether a change waits for a
+ * its `package.json` → `flowState.config` and saved value, whether a change waits for a
  * restart, the last failed start, and whether each key the app takes is set
  * and where from; its actions save the app's or a plugin's settings, forget
  * the last failed start, and ask for a restart. A save never grants trust. Keys are set
@@ -39,7 +39,7 @@ import { trustedOnlyValues } from "../trusted-only";
 import { readEnables, resolveTrust } from "../trust";
 import type { ReadFrom, SettingsPrincipal, SettingsScope } from "../where";
 import { carriesStartSecret } from "./start-secret";
-import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
+import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageDraft, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
 import {
   APP_ADMIN_FLOW,
   APP_ADMIN_GUARDED_FLOW,
@@ -219,7 +219,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     actions: {
       [APP_ADMIN_SAVE]: action(
         "save-settings",
-        "Save one settings key in one scope: a plugin's, checked against its plugin.json config and saved in the scope it is installed in, or with no plugin the app's own.",
+        "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
         z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
         saveAnswer,
         async ({ plugin, scope, value }, from) => {
@@ -250,7 +250,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     views: {
       [APP_ADMIN_SETTINGS_VIEW]: view(
         "settings",
-        "The app's own settings by scope, each plugin in this folder's scopes with its plugin.json config and saved value, whether a change waits for a restart, and the last failed start.",
+        "The app's own settings by scope, each plugin in this folder's scopes with its package.json flowState.config and saved value, whether a change waits for a restart, and the last failed start.",
         settingsAnswer,
         async (from) => {
           const kit = options.kit;
@@ -319,10 +319,16 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
       }),
       [APP_PLUGIN_STAGE]: action(
         "stage-plugin",
-        "Stage a plugin from an https or ssh git address into the folder's preview slot, replacing what was staged: only where the server is this machine's own.",
-        z.object({ git: z.string().min(1).max(2048) }).strict(),
+        "Stage a plugin into the folder's preview slot: from an https or ssh git address, only where the server is this machine's own, or a draft Plugin Builder wrote.",
+        // One of `git` or `draft`; `scope` goes with a draft. An object, not a union: an action's input is one object schema.
+        z.object({ git: z.string().min(1).max(2048).optional(), draft: z.string().min(1).max(256).optional(), scope: z.enum(["user", "folder"]).optional() }).strict(),
         stagedAnswer,
-        async ({ git }, from) => {
+        async ({ git, draft, scope }, from) => {
+          if ((git === undefined) === (draft === undefined) || (git !== undefined && scope !== undefined)) {
+            throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
+          }
+          if (draft !== undefined) return { ok: true as const, source: await state.pluginTurn(() => stageDraft(from.workingRoot, draft, scope ?? "folder")) };
+          if (git === undefined) throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
           if (options.gitSources !== true) {
             throw new Error("A git address is staged only where the server is this machine's own: listening on loopback, serving one person, behind no trusted proxy. Upload the plugin's pack instead.");
           }
@@ -335,9 +341,9 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
       [APP_PLUGIN_APPLY]: action(
         "apply-plugin",
         "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
-        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder") }).strict(),
+        z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder"), dependencies: z.array(z.string().min(1)).default([]), scripts: z.array(z.string().min(1)).default([]) }).strict(),
         appliedAnswer,
-        ({ hash, scope }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope)),
+        ({ hash, scope, dependencies, scripts }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies, scripts)),
       ),
       [APP_PLUGIN_ON]: action(
         "turn-plugin-on",
@@ -350,9 +356,9 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         await change(() => turnOff(from, options.principals ?? "single", scope, name));
         return { ok: true as const };
       }),
-      [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin: its enable is dropped, then its folder deleted.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
+      [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin, and the plugins its listing offers with it: each enable is dropped, then each folder deleted.", pluginNamed.extend({ alsoRemove: z.array(z.string().min(1)).default([]) }), z.object({ ok: z.literal(true) }), async ({ scope, name, alsoRemove }, from) => {
         try {
-          await change(() => removePlugin(from, options.principals ?? "single", scope, name));
+          await change(() => removePlugin(from, options.principals ?? "single", scope, name, alsoRemove));
         } catch (error) {
           // The enable goes first: once it is gone, the next start runs without the plugin, whatever the delete did.
           try {

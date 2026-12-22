@@ -9,7 +9,8 @@ import { createModelResolver } from "@flow-state-dev/core";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, projectWorkspaceMixin, type ReportResourceState } from "@flow-state-dev/workforce";
+import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, runProjectLookup, type ReportResourceState } from "@flow-state-dev/workforce";
+import { projectWorkspaceMixin } from "@flow-state-dev/projects";
 import { z } from "zod";
 import {
   runPatchedGoal,
@@ -319,7 +320,7 @@ async function open(options: {
   mkdirSync(join(SCRATCH, "runs"), { recursive: true });
   const lab = await openLab({
     stores: options.store === "memory" ? inMemoryStores() : sqliteStores({ filename: options.store }),
-    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceMixin] }).slot)],
+    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceMixin(runProjectLookup)] }).slot)],
     runTimeoutMs: 60_000,
     workspace: { root: join(SCRATCH, "runs"), remotes: { allow: ["file"] } },
     coderWorkerId: CODER,
@@ -436,7 +437,7 @@ async function runTask(lab: Opened, goal: string, maxAttempts: number): Promise<
   if (filed.failed) throw new Error(`filing "${goal}" failed: ${filed.error}`);
   return until(async () => {
     const task = (await lab.tasks()).find((t) => !before.has(t.id) && String(t.goal ?? t.title).includes(goal));
-    return task !== undefined && ["completed", "errored", "cancelled"].includes(task.status) ? task : undefined;
+    return task !== undefined && ["done", "failed", "cancelled"].includes(task.status) ? task : undefined;
   }, 5 * 60_000);
 }
 
@@ -651,7 +652,7 @@ await runGoal(async (failures) => {
         await lab.lab.errorReporter!.idle();
         const after = await lab.rows();
         say(`leg 4: the flaky task ${task?.status ?? "never settled"} after ${task?.attempts ?? "?"} attempt(s); ${after.length - before} new report(s)`);
-        if (task?.status !== "completed") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
+        if (task?.status !== "done") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
         if (after.length !== before || after.some((r) => r.task?.error?.includes("locked"))) fail("4", "no report for a task that passed on retry: one was made");
         else evidence.push("leg 4: no report for a task that passed on retry");
       }
@@ -686,7 +687,7 @@ await runGoal(async (failures) => {
           const found = (await lab!.rows()).filter((r) => r.occurrences.some((o) => o.taskId === quietTask?.id));
           return found.length > 0 ? found : undefined;
         }, 60_000);
-        if (quietTask?.status !== "errored") fail("7", `the task didn't end errored: ${quietTask?.status}`);
+        if (quietTask?.status !== "failed") fail("7", `the task didn't end errored: ${quietTask?.status}`);
         if (quietRows?.length !== 1) fail("7", `exactly one report: ${quietRows?.length ?? 0}`);
         else evidence.push("leg 7: one report for a task that ended errored with no thrown failure");
 
@@ -789,7 +790,7 @@ await runGoal(async (failures) => {
         const asked = await lab.tellShiftCoordinator(COORDINATOR_QUESTION);
         if (asked.failed) fail("R", `the Shift Coordinator's turn failed: ${asked.error}`);
         const coordinator = await turnSince(lab.shiftCoordinatorSession, askedAt);
-        const relayed = coordinator.calls.filter((c) => /sendMessage|createTask/.test(c.name) && c.input.includes(REPORTER));
+        const relayed = coordinator.calls.filter((c) => /tell|createTask/.test(c.name) && c.input.includes(REPORTER));
         say(`leg R: the Shift Coordinator called ${coordinator.calls.map((c) => c.name).join(", ") || "no tool"}; answered ${coordinator.answer.slice(0, 400)}`);
         if (!coordinator.calls.some((c) => c.name === "searchResources" && c.output.includes("error-history/"))) {
           fail("R", "the Shift Coordinator searches error-history: no searchResources call with an error-history hit");

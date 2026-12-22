@@ -39,6 +39,7 @@ const FIELDS = {
   harness: { label: "Coding agent", hint: "What a coding task runs on, unless the conversation picks another.", read: (v: Saved) => text(v.harness), write: (input: string) => input },
   setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: Saved) => text(v.setup), write: (input: string) => input.trim() },
   checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: Saved) => listText(v.checks), write: lines },
+  claudeUserSettings: { label: "Load my own Claude Code settings", hint: "Claude Code runs also load ~/.claude on this machine, as claude does in a terminal: your CLAUDE.md, skills, agents, plugins and MCP servers. Your hooks stay off.", read: (v: Saved) => (typeof v.claudeUserSettings === "boolean" ? String(v.claudeUserSettings) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
 type FieldName = keyof typeof FIELDS;
@@ -50,7 +51,7 @@ function lines(text: string): string[] | "" {
 
 const GROUPS: readonly { title: string; description: string; fields: readonly FieldName[] }[] = [
   { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "models"] },
-  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["harness", "setup", "checks", "runTimeoutMs"] },
+  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["harness", "setup", "checks", "claudeUserSettings", "runTimeoutMs"] },
 ];
 
 const isRecord = (value: unknown): value is Saved => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -86,11 +87,11 @@ export function SettingsScreen() {
       ) : (
         <>
           {GROUPS.map((group) => (
-            <SettingsGroup key={group.title} group={group} saved={isRecord(app?.folder) ? app.folder : {}} context={context} onSaved={settings.refresh} />
+            <SettingsGroup key={group.title} group={group} saved={isRecord(app?.folder) ? app.folder : {}} inherited={isRecord(app?.user) ? app.user : {}} context={context} onSaved={settings.refresh} />
           ))}
           <KeysGroup onSaved={settings.refresh} />
           <ScreenSection ref={pluginsSection} title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
-            <PluginManager settings={settings} onRestart={restart} openPreview={pluginsWanted === "preview"} />
+            <PluginManager settings={settings} onRestart={restart} openPreview={pluginsWanted === "preview"} appName="Teammates" />
           </ScreenSection>
           {behindSignIn() ? <SignOut /> : null}
         </>
@@ -99,7 +100,7 @@ export function SettingsScreen() {
   );
 }
 
-function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typeof GROUPS)[number]; saved: Saved; context: Context; onSaved: () => void }) {
+function SettingsGroup({ group, saved: folder, inherited, context, onSaved }: { group: (typeof GROUPS)[number]; saved: Saved; inherited: Saved; context: Context; onSaved: () => void }) {
   const saveSettings = useAdminAction<SaveAnswer>(APP_ADMIN_SAVE);
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
   const [draft, setDraft] = useState(saved);
@@ -155,13 +156,17 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
             <Field key={name} label={spec.label} hint={hint}>
               {name === "harness" ? (
                 <select {...common} value={shown} onChange={(e) => set(e.target.value)}>
-                  <option value="">Default ({context.harness})</option>
+                  {/* Unset here, your own settings' agent still applies; only with none there does each conversation pick. */}
+                  <option value="">{typeof inherited.harness === "string" ? `From your own settings (${inherited.harness})` : "None: each conversation picks one in Code with"}</option>
                   {HARNESSES.map((h) => (
                     <option key={h} value={h}>
                       {h}
                     </option>
                   ))}
                 </select>
+              ) : name === "claudeUserSettings" ? (
+                // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
+                <input {...common} type="checkbox" checked={shown === "" ? inherited.claudeUserSettings === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
               ) : name === "models" || name === "checks" ? (
                 <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
               ) : (
@@ -185,7 +190,7 @@ function SettingsGroup({ group, saved: folder, context, onSaved }: { group: (typ
           )}
           {done !== undefined && changed.length === 0 && problem === undefined ? (
             <span role="status" className="mr-auto text-xs text-text-3">
-              {done.needsInit ? "Saved. The coding agent, setup, checks and user apply once you confirm them with teammates init." : "Saved."}
+              {done.needsInit ? "Saved. The coding agent, setup, checks, Claude Code settings and user apply once you confirm them with teammates init." : "Saved."}
             </span>
           ) : null}
           <button type="button" className={plain} disabled={busy || changed.length === 0} onClick={() => setDraft(saved)}>

@@ -12,7 +12,7 @@ import { z } from "zod";
 export const APP_ADMIN_FLOW = "app-admin";
 /**
  * The view a Settings screen reads: the app's own settings by scope, each
- * plugin in the read's scopes with its `plugin.json` → `config` and saved
+ * plugin in the read's scopes with its `package.json` → `flowState.config` and saved
  * value, whether a change waits for a restart, and the last failed start.
  */
 export const APP_ADMIN_SETTINGS_VIEW = "settings";
@@ -35,18 +35,24 @@ export const APP_ADMIN_GUARDED_FLOW = "app-admin-guarded";
 /** The guarded action that asks the restart parent for a new server. Input `{}`. */
 export const APP_ADMIN_RESTART = "restart";
 /**
- * The guarded action that stages a plugin from a git address into the folder's one preview slot,
- * replacing what was staged. Input `{ git }`, an `https` or `ssh` remote. Only where the server is
- * this machine's own: loopback, one principal, no trusted proxy (the settings view's `canStageGit`).
- * Answers {@link stagedAnswer}.
+ * The guarded action that stages a plugin into the folder's one preview slot. Input `{ git }`, an
+ * `https` or `ssh` remote, replacing what was staged: only where the server is this machine's own
+ * (loopback, one principal, no trusted proxy; the settings view's `canStageGit`). Or `{ draft,
+ * scope? }`, a plugin Plugin Builder wrote under `data/.plugin-drafts/<draft>/`: its kit is built
+ * in the slot, confined to the draft, and its code read for what it can reach; code the check
+ * can't read is refused, and a draft never replaces a staged pack or git plugin. Answers
+ * {@link stagedAnswer}.
  */
 export const APP_PLUGIN_STAGE = "stagePlugin";
 /** The guarded action that shows what is staged: its files, hash and name, or why it can't be applied. Input `{}`. Answers {@link previewAnswer}. */
 export const APP_PLUGIN_PREVIEW = "previewPlugin";
 /**
  * The guarded action that installs and enables what is staged, through `addPlugin`, only while it
- * still hashes to `hash`, the hash its preview showed. Input `{ hash, scope? }` (`scope` default
- * `"folder"`). Answers {@link appliedAnswer}. A restart applies it.
+ * still hashes to `hash`, the hash its preview showed, with every plugin the preview showed it
+ * pulling in, each only while it hashes to its hash in `dependencies` (in the preview's order).
+ * Input `{ hash, scope?, dependencies?, scripts? }` (`scope` default `"folder"`, the scope the preview
+ * resolved for; `scripts`, the plugins whose script switch is on). Answers {@link appliedAnswer}.
+ * A restart applies it.
  */
 export const APP_PLUGIN_APPLY = "applyPlugin";
 /**
@@ -57,7 +63,11 @@ export const APP_PLUGIN_APPLY = "applyPlugin";
 export const APP_PLUGIN_ON = "turnPluginOn";
 /** The guarded action that drops a plugin's enable, keeping its files: input `{ scope, name }`. Answers `{ ok: true }`. */
 export const APP_PLUGIN_OFF = "turnPluginOff";
-/** The guarded action that drops a plugin's enable, then deletes its folder: input `{ scope, name }`. Answers `{ ok: true }`. */
+/**
+ * The guarded action that drops a plugin's enable, then deletes its folder: input `{ scope, name,
+ * alsoRemove? }`, `alsoRemove` naming plugins its listing offers with it (`removeOffers`), removed
+ * the same way. Answers `{ ok: true }`.
+ */
 export const APP_PLUGIN_REMOVE = "removePlugin";
 /**
  * Where a plugin pack is staged: a route of its own, since an action's input is kept in the
@@ -104,10 +114,10 @@ export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
 
 /**
  * Where a plugin is in the read, as the app's start answers it: `ready` (the
- * start's gate passes it; `config` is its `plugin.json` → `config`, `null`
+ * start's gate passes it; `config` is its `package.json` → `flowState.config`, `null`
  * with none), `untrusted` (a folder plugin on a folder the operator hasn't
  * trusted: nothing in it is read), `refused` (the gate refuses it: never
- * added, files changed since, or its `plugin.json` names another plugin or
+ * added, files changed since, or its `package.json` names another plugin or
  * another FSD; `problem` is the start's reason) or `unreadable` (it is
  * enabled and its files don't read, so the start fails on it, or the gate
  * passes it and its `config` is not a JSON Schema object; `problem` says which).
@@ -123,6 +133,15 @@ const listedPlugin = z.object({
   config: z.record(z.string(), z.unknown()).nullable(),
   /** Its scope's own saved value, unmerged; `null` when unset or not read. */
   value: z.unknown(),
+  /** The enabled plugins that stop loading when it is turned off or removed (they need it). Absent: none. */
+  stopsLoading: z.array(z.string()).optional(),
+  /** The plugins `add` pulled in only for it, which nothing else installed needs: offered with its remove. Absent: none. */
+  removeOffers: z.array(z.string()).optional(),
+  /**
+   * Linked in developer mode: it loads from its author's source folder on this machine, held to
+   * that folder's hash. Turning it off unlinks it; it is never removed or exported from here. Absent: installed.
+   */
+  developer: z.literal(true).optional(),
 });
 
 /** One plugin as the plugins view lists it. */
@@ -210,14 +229,81 @@ export type ListedKey = z.infer<typeof listedKey>;
 /** The keys view's answer. */
 export type KeysAnswer = z.infer<typeof keysAnswer>;
 
+/** One thing a plugin's code reaches outside the app, and where its code says so. */
+const reachFinding = z.object({
+  /** What it reaches, in a person's words: `calls fetch on api.example.com`, `reads OPENAI_API_KEY (a key or token)`. */
+  what: z.string(),
+  /** The plugin's file, as its tree lists it. */
+  file: z.string(),
+  line: z.number().int(),
+});
+
+/**
+ * What a staged draft's code can reach outside the app, read from its code without running it:
+ * the network (Node's network modules, `fetch`, sockets and every host the code names), the
+ * machine (programs, workers, files, the process, native add-ons), the environment variables it
+ * reads, and the host libraries it uses. Empty lists: it reaches nothing outside the app.
+ */
+export const pluginReach = z.object({
+  network: z.array(reachFinding),
+  machine: z.array(reachFinding),
+  env: z.array(reachFinding),
+  libraries: z.array(reachFinding),
+});
+
+/** One reach finding. */
+export type ReachFinding = z.infer<typeof reachFinding>;
+/** What a staged draft's code can reach. */
+export type PluginReach = z.infer<typeof pluginReach>;
+
+/**
+ * One file of a staged draft against the installed plugin of its name: its unified diff, cut at
+ * the workspace's patch cap. A bundle the host built is folded: `builtHere`, and no lines.
+ */
+const draftChange = z.object({
+  path: z.string(),
+  status: z.enum(["added", "modified", "removed"]),
+  patch: z.string(),
+  /** The patch was longer than the cap and was cut. */
+  cut: z.boolean(),
+  /** The host built this file from the draft (the kit's bundle): folded, its lines not shown. */
+  builtHere: z.boolean(),
+});
+
+/** One file of a staged draft against the installed plugin. */
+export type DraftChange = z.infer<typeof draftChange>;
+
 /** What staging answers: the slot holds a tree now, from `source`; preview it next. */
 export const stagedAnswer = z.object({ ok: z.literal(true), source: z.string() });
+
+/** One library a plugin's lockfile installs after Apply, marked when it carries an install script. */
+const pluginLibrary = z.object({ name: z.string(), version: z.string(), installScript: z.boolean() });
+
+/** One plugin a staged plugin pulls in, as its preview shows it. */
+const dependencyShown = z.object({
+  name: z.string(),
+  version: z.string(),
+  files: z.array(z.string()),
+  hash: z.string(),
+  /** Where its tree comes from (`npm:<name>@<version>`, or its Git address and ref); absent for an installed copy turned on. */
+  source: z.string().optional(),
+  /** The enabled hash of the copy it replaces. */
+  replaces: z.string().optional(),
+  /** Whether it is a copy already installed that Apply only turns on. */
+  turnsOn: z.boolean(),
+  /** The plugins in this change that need it. */
+  pulledInBy: z.array(z.string()),
+  /** The libraries its lockfile installs after Apply. Absent: none. */
+  libraries: z.array(pluginLibrary).optional(),
+  /** Whether its script switch was turned on for this same tree before (its enable stored it). Absent: no. */
+  scriptsAllowed: z.literal(true).optional(),
+});
 
 /**
  * What a preview answers: the staged tree, as `add` shows it before it enables anything (its
  * files, its hash, its name and version, where it lands in each scope, the hash it replaces
  * there, and where it came from); or, with `ok: false`, why it can't be applied (nothing staged,
- * a link in it, past the limits, `plugin.json` doesn't read or names another FSD, a kit without
+ * a link in it, past the limits, `package.json` doesn't read or names another FSD, a kit without
  * its bundle).
  */
 export const previewAnswer = z.discriminatedUnion("ok", [
@@ -230,6 +316,36 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     source: z.string(),
     /** The hash enabled now under this name, by scope; absent where none is. */
     replaces: z.object({ user: z.string().optional(), folder: z.string().optional() }),
+    /**
+     * Each plugin it pulls in that the scope it lands in (a draft's own, else the folder) lacks or
+     * has off, as `add` shows it: installed or turned on with it, by one Apply. Absent: none.
+     */
+    dependencies: z.array(dependencyShown).optional(),
+    /** Each folder dependency that isn't installed and on there: the plugin won't load until it is. Absent: none. */
+    waiting: z.array(z.object({ name: z.string(), from: z.string(), by: z.string() })).optional(),
+    /** The libraries its lockfile installs after Apply, each marked when it carries an install script. Absent: none. */
+    libraries: z.array(pluginLibrary).optional(),
+    /** Whether its script switch was turned on for this same tree before (its enable stored it). Absent: no. */
+    scriptsAllowed: z.literal(true).optional(),
+    /**
+     * Whether safe mode is on: install scripts run at Apply only for a plugin whose switch Apply
+     * names. Off: they run for every plugin, and the preview still marks them.
+     */
+    safeMode: z.boolean(),
+    /**
+     * For a draft Plugin Builder wrote, and only then: the draft's name, the scope it lands in, the
+     * installed plugin's hash it is diffed against (`null`: none installed there, so every file is
+     * new), each changed file's lines, and what its code can reach. Uploads and git show files and a hash.
+     */
+    draft: z
+      .object({
+        name: z.string(),
+        scope: z.enum(["user", "folder"]),
+        base: z.string().nullable(),
+        changes: z.array(draftChange),
+        reach: pluginReach,
+      })
+      .optional(),
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);
@@ -240,6 +356,10 @@ export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), h
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
 export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), hash: z.string() });
 
+/** One library a plugin's lockfile installs, as a preview shows it. */
+export type PluginLibraryAnswer = z.infer<typeof pluginLibrary>;
+/** One plugin a staged plugin pulls in, as its preview shows it. */
+export type DependencyShownAnswer = z.infer<typeof dependencyShown>;
 /** What staging answers. */
 export type StagedAnswer = z.infer<typeof stagedAnswer>;
 /** What a preview answers. */
