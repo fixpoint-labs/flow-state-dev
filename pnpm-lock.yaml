@@ -993,6 +993,9 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../packages/workspace
+      '@flow-state-dev/workstreams':
+        specifier: workspace:*
+        version: link:../packages/workstreams
       '@openai/codex-sdk':
         specifier: 0.164.0
         version: 0.164.0
@@ -2665,6 +2668,9 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
+      '@flow-state-dev/engine':
+        specifier: workspace:*
+        version: link:../engine
       '@flow-state-dev/testing':
         specifier: workspace:*
         version: link:../testing
