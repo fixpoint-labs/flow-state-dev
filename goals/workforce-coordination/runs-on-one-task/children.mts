@@ -8,12 +8,14 @@
  * `goals/workforce-privacy/`, which the closure rule names. No child goal is skipped as walked
  * by row 1: none has every leg asserted there (each is printed with the leg it was walked in).
  *
- * A control passes when its run FAILs (exit 1) and the output names at least one of its
- * must-fail tags as its goal documents them, or, where the goal names a leg rather than tags,
- * a failure tagged with that leg.
+ * A control passes when its run goes red as a control does (exit 1 for a child on `runGoal`;
+ * exit 0 with `CONTROL HELD` for one on the goal DSL, which grades its own must-fail set) and
+ * the output names each of its must-fail tags as its goal documents them, or, where the goal
+ * names a leg rather than tags, a failure tagged with that leg.
  */
 import { spawnSync } from "node:child_process";
 import { REPO_ROOT } from "../../lib/index.mts";
+import { controlHeld, onGoalDsl } from "../../lib/goal.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One run: a goal (`goals/<path>/run.mts`), a package's vitest files, or a goal's model-free check script (`goals/<path>`). */
@@ -212,16 +214,23 @@ function failureBullets(text: string): string[] {
 const bulletIs = (bullet: string, tag: string) => bullet.startsWith(tag) && (tag.endsWith(":") || /^($|[\s\]·:])/.test(bullet.slice(tag.length)));
 
 /**
- * A control run's verdict: red only when the goal exits 1, every required tag has a failure
- * bullet of its own, and no bullet is the goal saying a control of its own didn't go red
- * (`control <name>: <tag> did NOT fail …`, or red outside its expected set). Such a bullet
- * carries the tag in its text, so reading the output for the tag anywhere would take it for red.
+ * A control run's verdict: red only when the goal ends as a red control does, every required
+ * tag has a failure bullet of its own, and no bullet is the goal saying a control of its own
+ * didn't go red (`control <name>: <tag> did NOT fail …`, or red outside its expected set). Such
+ * a bullet carries the tag in its text, so reading the output for the tag anywhere would take it
+ * for red. A child on `runGoal` ends red by exiting 1; a child on the goal DSL (`dsl`) prints the
+ * same bullets, then grades the control by its own must-fail set: it holds with exit 0 and
+ * `CONTROL HELD`, and its `CONTROL BROKEN` line is broken.
  */
-export function controlVerdict(text: string, status: number | null, tags: readonly string[]): { red: boolean; green: string[]; broken: string[] } {
+export function controlVerdict(text: string, status: number | null, tags: readonly string[], dsl = false): { red: boolean; green: string[]; broken: string[] } {
   const bullets = failureBullets(text);
   const green = tags.filter((t) => !bullets.some((b) => bulletIs(b, t)));
-  const broken = bullets.filter((b) => /^control\b/i.test(b) && /did not fail|stayed green|is broken|red outside/i.test(b));
-  return { red: status === 1 && green.length === 0 && broken.length === 0, green, broken };
+  const broken = [
+    ...bullets.filter((b) => /^control\b/i.test(b) && /did not fail|stayed green|is broken|red outside/i.test(b)),
+    ...(dsl ? (/^CONTROL BROKEN — .*$/m.exec(text) ?? []) : []),
+  ];
+  const ended = dsl ? controlHeld(status, text) : status === 1;
+  return { red: ended && green.length === 0 && broken.length === 0, green, broken };
 }
 
 /** Run one check (and its controls); push a failure per red run or control that stayed green. */
@@ -258,7 +267,7 @@ function runCheck(owner: string, check: Check, failures: string[], report: strin
       else for (const file of check.vitest!.files) record(`${check.vitest!.filter} ${file}`, out.status === 0);
     } else {
       const tags = check.controls![run.control]!;
-      const { red, green, broken } = controlVerdict(text, out.status, tags);
+      const { red, green, broken } = controlVerdict(text, out.status, tags, onGoalDsl(`goals/${check.goal}/run.mts`));
       record(`${check.goal} GOAL_CONTROL=${run.control}`, red);
       const why = [green.length > 0 ? `green: ${green.join(", ")}` : "", ...broken.map((b) => `the goal says: ${b.slice(0, 160)}`)].filter(Boolean).join("; ");
       report.push(`  ${red ? "FAIL (expected)" : "CONTROL BROKEN"} ${label} (${secs}s): wanted every one of ${tags.join(", ")} red${why === "" ? "" : `; ${why}`}; ${verdict}`);

@@ -20,7 +20,7 @@ import ts from "typescript";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { REPO_ROOT, repoPath } from "../lib/paths.mts";
 import { checkoutFor } from "../lib/checkout.mts";
-import { goal } from "../lib/goal.mts";
+import { controlHeld, goal } from "../lib/goal.mts";
 import { count, describeCount, indexTree, PLANT_ROW_7 } from "./count.mts";
 import { CODER_SHAPE, FILE_TRIES, fileFromLine, occurrencesOf, serveDevteam, waitFor, type Row, type ServedDevteam } from "./devteam.mts";
 
@@ -274,7 +274,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     const memory = leg.memory ?? run("memory");
     if (check("memory", memory.status === 0, `the memory goal exited ${memory.status}`)) evidence("memory goal: PASS");
     const main = run("memory", "main");
-    if (check("memory-main", main.status === 1 && failuresTagged(main.output, "c:listed-once").length > 0, `memory main: exit ${main.status}`)) evidence("memory main: c red on the base");
+    if (check("memory-main", controlHeld(main.status, main.output) && failuresTagged(main.output, "c:listed-once").length > 0, `memory main: ${main.output.split("\n").find((l) => l.startsWith("CONTROL")) ?? `exit ${main.status}`}`)) evidence("memory main: c red on the base");
     evidence("the kit-fills goal is legs b and c");
   })
   .leg("sweep", "the seams, the refusals, the docs and every not-done-if state", ({ root, check, over, evidence }) => {
