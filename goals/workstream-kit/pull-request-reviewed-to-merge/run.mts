@@ -14,7 +14,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxHold, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
+import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { WORKSTREAM_FLOW, WORKSTREAM_PROGRESS_PATTERN, type WorkstreamProgress } from "@flow-state-dev/workstreams";
 import { goal, here, type LegContext } from "../../lib/goal.mts";
@@ -128,29 +128,11 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
     return { task: filed.taskId as string, token };
   };
 
-  // A Teammates coding run that committed stops until its owner accepts it, though its pull request
-  // is open; what GitHub says waits behind that stop. So the owner accepts each, as the Inbox does.
-  const inbox = createInboxClient(alice);
-  const answered = new Set<string>();
+  // Nobody accepts a run: its commits are on its open pull request, so it asks for none. One that did
+  // would leave its task deaf to GitHub, and the steer checks red.
   let running = true;
   const background = (async () => {
-    for (; running; await sleep(1_000)) {
-      try {
-        await entries();
-        for (const row of await rows()) {
-          if (!(row.holds ?? []).some((h: Json) => h.source?.kind === "suspension" && h.ask?.kind === "review" && !answered.has(h.id))) continue;
-          const run = (await alice.sessions.get(row.run.sessionId)) as Json;
-          const input = { ...row, board: conversation.id, holder: { sessionId: conversation.id, action: taskActionName("updateTask", BOARD) } } as unknown as InboxTaskInput;
-          const [item] = inboxItems({ rows: [input], suspensions: [], flowOf: (s) => (s === conversation.id ? flow : (run.flowId ?? run.flowKind)) });
-          const hold = item?.holds.find((h) => h.ask.kind === "review") as InboxHold | undefined;
-          if (hold === undefined || answered.has(hold.id)) continue;
-          await inbox.answerOne(hold, { value: { verdict: "accepted" } });
-          answered.add(hold.id);
-        }
-      } catch (error) {
-        say(`reading and accepting: ${(error as Error).message.slice(0, 200)}`);
-      }
-    }
+    for (; running; await sleep(1_000)) await entries().catch((error: Error) => say(`reading: ${error.message.slice(0, 200)}`));
   })();
   defer(async () => {
     running = false;

@@ -224,6 +224,11 @@ const call = async (method, path, body) => {
 };
 (async () => {
   if (args[0] === "pr" && args[1] === "create") return process.stdout.write(JSON.parse(await call("POST", "repos/${REPO}/pulls", { title: flag("--title"), head: flag("--head"), base: flag("--base") })).html_url + "\\n");
+  if (args[0] === "pr" && args[1] === "list") {
+    // Which pull requests are open from a branch, as the host asks when a run ends.
+    const open = JSON.parse(await call("GET", "repos/${REPO}/pulls?state=open&per_page=100")).filter((pr) => pr.head.ref === flag("--head"));
+    return process.stdout.write(JSON.stringify(open.map((pr) => ({ number: pr.number, url: pr.html_url, baseRefName: pr.base.ref, isCrossRepository: false, headRefOid: pr.head.sha }))));
+  }
   if (args[0] === "api" && !args.includes("-X") && !args.includes("--method")) return process.stdout.write(await call("GET", args.at(-1).replace(/^\\//, "")));
   process.stderr.write("stub gh: unexpected call " + args.join(" ") + "\\n");
   process.exit(1);

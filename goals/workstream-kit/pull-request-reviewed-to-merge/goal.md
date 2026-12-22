@@ -10,7 +10,7 @@
 
 **Not covered:** the `reviewRequested` hook reviewing the round before the pull request and not after. The hook and its guard are #6581, which isn't merged; the leg is written with it.
 **Anti-game:** the reviews, heads and merges are the scripted GitHub's own record; the steers are the task's; where a workstream stands is what a second user reads through the resource route. No assertion reads a child block's return or the host's log, and the check opens no workstream. The harness answers what it finds on GitHub when it is woken, so a fix is no evidence that the words reached the task: the steer checks are. An empty read is CAN'T TELL.
-**The one change to the host:** its poll runs each minute, not each five. The owner accepts each run that stops for a review, as the Inbox does.
+**The one change to the host:** its poll runs each minute, not each five. Nobody accepts a run: its commits are on its open pull request, so it asks for no accept (FIX-3360), and one that asked would leave its task deaf to GitHub.
 **Model:** n/a. The harness and the reviewer are scripted.
 **Run:** `pnpm tsx goals/workstream-kit/pull-request-reviewed-to-merge/run.mts` (unset `FSDEV_*` first). About twenty minutes when it passes. It needs Teammates' packages built.
 **Controls:** leg a only.
