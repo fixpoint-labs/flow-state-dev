@@ -2162,10 +2162,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         (
           await takeSteersFor(ctx, `brief:${ctx.request.identity.id}`, ctx.request.identity.id, (row) => {
             const mine = (row.steers ?? []).filter((steer) => steer.takenBy === row.attempts && !isAnswer(row, steer));
-            // What woke this turn's pull-request wait is news on the pull request, under its own lead.
-            const woke = (steer: TaskSteer) => state.wake !== null && steer.answers === state.wake;
-            news = mine.filter(woke).map((steer) => shownSteer(row, steer));
-            return mine.filter((steer) => !woke(steer));
+            // What woke this turn's pull-request wait is news on the pull request, under its own lead. When a service
+            // woke it, so is what services sent after that: shown apart, a newer result would read as the older one.
+            const wokeAt = state.wake === null ? -1 : mine.findIndex((steer) => steer.answers === state.wake);
+            const isNews = (steer: TaskSteer, at: number) =>
+              wokeAt >= 0 && (at === wokeAt || (at > wokeAt && steer.from === "service" && mine[wokeAt]!.from === "service"));
+            news = mine.filter(isNews).map((steer) => shownSteer(row, steer));
+            return mine.filter((steer, at) => !isNews(steer, at));
           })
         )?.steers ?? [];
       const restored = heldPromptSection(place, state.held);
