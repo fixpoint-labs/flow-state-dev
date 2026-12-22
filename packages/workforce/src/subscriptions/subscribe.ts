@@ -85,11 +85,14 @@ export interface SubscriptionProvider {
   poll?(thread: string, cursor: SubscriptionPollCursor, ctx: BlockContext): Promise<SubscriptionPollResult>;
 }
 
-/** Where a poll fetches from: the poll's mark, and its validators while no delivery is owed. */
+/** Where a poll fetches from: the poll's mark, what the provider keeps between polls, and its validators while no delivery is owed. */
 export interface SubscriptionPollCursor {
   /** Fetch events whose time is at or after this one, in ms. Absent, from the provider's own start. */
   readonly since?: number;
-  /** The validators the last poll returned, by endpoint: a provider sends them as conditional requests. */
+  /**
+   * The validators the last poll returned, by endpoint: a provider sends them as conditional requests. A key
+   * that starts with `#` is the provider's own mark, never a validator: it is passed while a delivery is owed too.
+   */
   readonly etags?: Readonly<Record<string, string>>;
 }
 
