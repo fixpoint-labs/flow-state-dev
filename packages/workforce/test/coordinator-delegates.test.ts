@@ -8,7 +8,8 @@
  *   BR-11  a standard coordinator's defaults naming a worker that isn't standard is refused at load;
  *   BR-26  `rounds:` above 3 is refused when saved, and at load for a file; 1 to 3 are taken,
  *          under each of the four policies;
- *   BR-1   the first read copies the defaults into the conversation; the configuration is not written;
+ *   BR-1   a read copies nothing in (FIX-3295 D3): a change, or the first routed message, writes the
+ *          conversation's list; the configuration is not written;
  *   BR-1a  a delegate action on a session no create linked to a worker is refused, naming why;
  *   BR-2   an add lands in this conversation only; a `target` sent to `addDelegate` is refused, naming it;
  *   BR-3   Bob's worker and a name nobody holds get one answer; nothing is written;
@@ -111,7 +112,7 @@ describe("a coordinator's configuration (V1)", () => {
 });
 
 describe("a conversation's delegates (V2)", () => {
-  it("copies the defaults on first read, into that conversation only (BR-1, BR-2)", async () => {
+  it("reads the defaults without copying them, and a change writes them into that conversation only (BR-1, BR-2)", async () => {
     const host = bootHost();
     const first = await host.conversation("alice", "desk");
     const second = await host.conversation("alice", "desk");
@@ -120,11 +121,7 @@ describe("a conversation's delegates (V2)", () => {
     const read = await host.act("alice", first, "listDelegates", {});
     expect(workersOf(read.output)).toEqual(["eng.em", "eng.coder", "support.general"]);
     expect(read.output.fallback).toEqual({ worker: "support.general" });
-    expect((await host.sessionState(first)).delegates.map((d: any) => d.worker)).toEqual([
-      "eng.em",
-      "eng.coder",
-      "support.general"
-    ]);
+    expect((await host.sessionState(first)).delegates).toBeNull();
 
     const removed = await host.act("alice", first, "removeDelegate", { worker: "eng.coder" });
     expect(workersOf(removed.output)).toEqual(["eng.em", "support.general"]);
@@ -136,6 +133,32 @@ describe("a conversation's delegates (V2)", () => {
     // The configuration is not written: a third conversation starts from the file.
     const third = await host.conversation("alice", "desk");
     expect(workersOf((await host.act("alice", third, "listDelegates", {})).output)).toContain("eng.coder");
+  });
+
+  it("writes the conversation's list on its first routed message (BR-1)", async () => {
+    const host = bootHost();
+    const id = await host.conversation("alice", "desk");
+    const turn = await host.act("alice", id, "respond", { message: "who can help?" });
+    expect(turn.error, messageOf(turn.error)).toBeUndefined();
+    await host.settled();
+    expect((await host.sessionState(id)).delegates.map((d: any) => d.worker)).toEqual(["eng.em", "eng.coder", "support.general"]);
+  });
+
+  // FIX-3295 D3.
+  it("routes to no delegate the coordinator's settings except, on the list its first message wrote", async () => {
+    const host = bootHost();
+    expect((await host.hire("alice", { id: "triage", flow: "coordinator", settings: { delegates: ["eng.em", "eng.coder"], routing: "everyone" } })).error).toBeUndefined();
+    const id = await host.conversation("alice", "triage");
+    const reached = async (message: string) => {
+      const turn = await host.act("alice", id, "respond", { message });
+      expect(turn.error, messageOf(turn.error)).toBeUndefined();
+      await host.settled();
+      return (await host.items(id)).records.at(-1).delegates.filter((d: any) => d.outcome === "delivered").map((d: any) => d.worker);
+    };
+    expect(await reached("one")).toEqual(["eng.em", "eng.coder"]);
+    const edited = await host.act("alice", "roster-alice", "edit", { id: "triage", settingsPatch: { delegatesExcept: ["eng.coder"] } }, "roster");
+    expect(edited.error, messageOf(edited.error)).toBeUndefined();
+    expect(await reached("two")).toEqual(["eng.em"]);
   });
 
   it("starts empty when the defaults are empty", async () => {

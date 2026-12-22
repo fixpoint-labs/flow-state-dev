@@ -136,6 +136,9 @@ describe("the delegates the layer marks", () => {
       ] as unknown as RosterWorker[]
   } as unknown as WorkerInstallation;
   let requests = 0;
+  /** `installation`, with eng.ana's settings changed. */
+  const withAna = (ana: Partial<RosterWorker>) =>
+    ({ ...installation, roster: async () => (await installation.roster({} as never)).map((worker) => (worker.id === "eng.ana" ? { ...worker, ...ana } : worker)) }) as unknown as WorkerInstallation;
   const layerFor = (state: Record<string, unknown>) =>
     workerIdentityPrompt({ request: requestOf(`req_layer_${++requests}`), session: { state: { workerId: "eng.ana", ...state } } } as never, installation);
 
@@ -151,6 +154,18 @@ describe("the delegates the layer marks", () => {
     const layer = (await layerFor({}))!;
     expect(layer).toContain("- di (eng.di)\n");
     expect(layer).not.toContain(`- di (eng.di) ${DELEGATE_MARK}`);
+  });
+
+  it("doesn't mark a worker its settings except, under all or on the conversation's own list", async () => {
+    const own = { [DELEGATES_STATE]: [{ worker: "eng.bo" }, { worker: "eng.cy" }] };
+    for (const [ana, state] of [[{ delegates: "all" as const }, {}], [{}, own]] as const) {
+      const ask = (except: string[]) =>
+        workerIdentityPrompt({ request: requestOf(`req_layer_${++requests}`), session: { state: { workerId: "eng.ana", ...state } } } as never, withAna({ ...ana, delegatesExcept: except }));
+      expect(await ask([])).toContain(`- cy (eng.cy) ${DELEGATE_MARK}`);
+      const layer = (await ask(["eng.cy"]))!;
+      expect(layer).toContain(`- bo (eng.bo) ${DELEGATE_MARK}`);
+      expect(layer).not.toContain(`- cy (eng.cy) ${DELEGATE_MARK}`);
+    }
   });
 
   it("marks the conversation's own list once it is set: an added one marked, a removed one not", async () => {
