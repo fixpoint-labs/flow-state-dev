@@ -45,7 +45,7 @@ treat as background only.
 |---|---|
 | **Instead of** | Left out means `ongoing` |
 | **Because** | It is what the server allows today. The claude-code-style lab opens a new conversation for each piece of work, and starting with `ongoing` would refuse it |
-| **Locks in** | FIX-3168 offers *New conversation* on any teammate that doesn't say `ongoing`. This answers its first open question: it is set per worker |
+| **Locks in** | FIX-3168 offers *New conversation* only on a teammate whose roster entry says `as-needed`. This answers its first open question: it is set per worker |
 
 ![What a worker that says nothing gets: as-needed, chosen, beside ongoing. Decides it: apps that work today. Price: new teammates get several conversations once Teammates can show them](figures/d2-left-out-means-as-needed.svg)
 
@@ -90,8 +90,10 @@ It comes down to the rules: a real use answers them, and today we would guess.
 - **A user's edit of a standard worker may change it**, like its model. It grants the worker nothing.
 - **The setting names a use, not a count**, so it can grow. One long-lived session with sessions under it
   would be a fourth value, added when its rules are known. No existing worker changes then. Apps hide a
-  worker on `none` alone, so a value they don't know is still listed.
-- **`ongoing` is the word a task already uses** for a delegate's long-lived session (`session: "ongoing"`).
+  worker on `none` alone, so a value they don't know is still listed, with no *New conversation*.
+- **`ongoing` is a word tasks already use**, with a narrower scope: `session: "ongoing"` is a delegate's
+  session for one conversation or workgroup, so a worker can have several. `userSession: ongoing` is its one
+  session with you. Neither sets the other: a `none` worker can still take `ongoing` tasks. The glossary says so.
 - **The glossary** gains `userSession` in the implementation PR.
 
 ## Considered and dropped

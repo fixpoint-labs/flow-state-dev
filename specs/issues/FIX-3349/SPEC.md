@@ -1,4 +1,4 @@
-# FIX-3349 · A worker says how you talk to it: one conversation, several, or none
+# FIX-3349 · A worker says how you work with it: one ongoing session, one per piece of work, or none
 
 **Spec** · [Decisions](DECISIONS.md)
 
@@ -15,8 +15,8 @@
 
 ## The goal, and how we'll know it's met
 
-**A worker says once whether you hold one conversation with it, several, or none, and every app
-can list it and open it that way.**
+**A worker says once how you work with it: one ongoing session, a session for each piece of work, or
+none. Every app can list it and open it that way.**
 
 | Is it the right goal? | |
 |---|---|
