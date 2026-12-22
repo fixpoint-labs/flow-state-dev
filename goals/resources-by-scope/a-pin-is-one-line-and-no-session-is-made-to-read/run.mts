@@ -22,12 +22,15 @@
  * The grade reads the stores (resource state, sessions, requests), never what
  * a route says about itself.
  *
+ * Built on the goal DSL: setup serves the host and seeds the stores, then legs
+ * a, b and c, each tag named under its leg (`b:forged-user-ignored`).
+ *
  * Controls (this file runs again with an engine module patched as it loads):
  *   GOAL_CONTROL=no-version-check     b must FAIL on b:both-changes-stored
  *   GOAL_CONTROL=principal-from-body  b must FAIL on b:forged-user-ignored
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, defineResource, defineResourceCollection, handler } from "@flow-state-dev/core";
@@ -35,7 +38,8 @@ import { createClient, type Client } from "@flow-state-dev/client";
 import { createFlowState } from "@flow-state-dev/engine";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, silentLogger, stripIntentOverrides, untilIdle } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, silentLogger, stripIntentOverrides, untilIdle } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { resolveResourceScopeId } from "../../../packages/engine/src/stores/scope-keys.ts";
 import { isWriteSessionId } from "../../../packages/engine/src/resources/default-write-flow.ts";
 import { PATCHES } from "./controls/patches.mts";
@@ -43,25 +47,7 @@ import { PATCHES } from "./controls/patches.mts";
 // No model: the ladder's overrides would only be refused at boot.
 stripIntentOverrides();
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("resources-by-scope");
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  mkdirSync(SCRATCH, { recursive: true });
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 // ---------------------------------------------------------------------------
 // The input: a pins user resource and an org projects collection, both
@@ -193,24 +179,27 @@ function barrier(count: number): { tick: () => void; promise: Promise<void> } {
 
 const requestIdsOf = (p: Probe, from = 0) => p.sent.slice(from).map((s) => s.body?.request?.id).filter((id): id is string => typeof id === "string");
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  mkdirSync(SCRATCH, { recursive: true });
-  const filename = join(SCRATCH, `stores-${RUN_STAMP}.sqlite`);
-  const state = createFlowState({
-    flows: [appFlow("threads"), appFlow("dashboard")],
-    stores: { default: { primary: sqliteStores({ filename }) } },
-    logger: silentLogger,
-    resolvePrincipal: (context: { request?: Request }) => {
-      const user = context.request?.headers.get("x-user");
-      const org = context.request?.headers.get("x-org");
-      return typeof user === "string" && typeof org === "string" ? { userId: user, orgId: org } : null;
-    }
-  } as never);
-  let handle: ServeHandle | undefined;
-  try {
+await goal("resources by scope › a pin is one line and no session is made to read", { model: "n/a", issue: "FIX-2624" })
+  .control("no-version-check", { patches: PATCHES["no-version-check"], mustFail: ["b:both-changes-stored"] })
+  // The identity read resolves its caller the same way, so the forging client's read fails c:identity too: a known co-failure.
+  .control("principal-from-body", { patches: PATCHES["principal-from-body"], mustFail: ["b:forged-user-ignored"], alsoRed: ["c:identity"] })
+  .setup(async ({ defer }) => {
+    mkdirSync(SCRATCH, { recursive: true });
+    const filename = join(SCRATCH, `stores-${RUN_STAMP}.sqlite`);
+    const state = createFlowState({
+      flows: [appFlow("threads"), appFlow("dashboard")],
+      stores: { default: { primary: sqliteStores({ filename }) } },
+      logger: silentLogger,
+      resolvePrincipal: (context: { request?: Request }) => {
+        const user = context.request?.headers.get("x-user");
+        const org = context.request?.headers.get("x-org");
+        return typeof user === "string" && typeof org === "string" ? { userId: user, orgId: org } : null;
+      }
+    } as never);
+    defer(() => state.dispose?.());
     const stores = (await state.getRuntime()).stores;
-    handle = await serve((await state.getRouter()) as never, { port: 0, host: "127.0.0.1", handleSignals: false, shutdownGraceMs: 200 });
+    const handle: ServeHandle = await serve((await state.getRouter()) as never, { port: 0, host: "127.0.0.1", handleSignals: false, shutdownGraceMs: 200 });
+    defer(() => handle.close());
     const base = `http://127.0.0.1:${handle.port}`;
 
     const userCell = (who: Person) => resolveResourceScopeId({ userId: who, orgId: people[who].org }, { id: "threads" }, "user", false);
@@ -235,9 +224,9 @@ await runGoal(async (failures, tell) => {
     }
 
     const clients = { alice: probe(base, "alice"), bob: probe(base, "bob"), carol: probe(base, "carol") };
-
-    // ------------------------------------------------------------------ a
-    {
+    return { stores, base, clients, userCell, storedPins, storedProject, storeSnapshot };
+  })
+  .leg("a", "each person reads their own pins and their org's project, and no read makes or loads a session", async ({ stores, clients, storeSnapshot, fail, over, evidence }) => {
       const changed: string[] = [];
       let reads = 0;
       const read = async <T,>(what: string, run: () => Promise<T>): Promise<T> => {
@@ -253,36 +242,35 @@ await runGoal(async (failures, tell) => {
         const own = await read(`${who}'s pins`, () => clients[who].client.resource(pins).state());
         seen.push(`${who} pins`);
         if (JSON.stringify(own.pinned) !== JSON.stringify(people[who].pins)) {
-          failures.push(`a:own-pins: ${who} read ${JSON.stringify(own.pinned)}, holds ${JSON.stringify(people[who].pins)}`);
+          fail("own-pins", `${who} read ${JSON.stringify(own.pinned)}, holds ${JSON.stringify(people[who].pins)}`);
         }
         const org = people[who].org;
         const mine = orgProject[org];
         const entry = await read(`${who}'s org project`, () => clients[who].client.resource(projects).entry(mine.topic).read());
         seen.push(`${who} project`);
         if (entry.value?.name !== mine.name || entry.value?.lead !== mine.lead) {
-          failures.push(`a:org-project: ${who} read ${JSON.stringify(entry.value)} for ${org}'s "${mine.topic}"`);
+          fail("org-project", `${who} read ${JSON.stringify(entry.value)} for ${org}'s "${mine.topic}"`);
         }
         const listed = await read(`${who}'s org project list`, () => clients[who].client.resource(projects).list());
         const topics = listed.items.map((item) => item.topic).sort();
         if (JSON.stringify(topics) !== JSON.stringify([mine.topic])) {
-          failures.push(`a:org-project: ${who} (${org}) listed ${JSON.stringify(topics)}, expected only ${JSON.stringify([mine.topic])}`);
+          fail("org-project", `${who} (${org}) listed ${JSON.stringify(topics)}, expected only ${JSON.stringify([mine.topic])}`);
         }
         // Another org's project, by its key: not this caller's to read.
         const other = Object.values(orgProject).find((p) => p.topic !== mine.topic)!;
         const foreign = await read(`${who}'s read of another org's project`, () => clients[who].client.resource(projects).entry(other.topic).read());
-        if (foreign.value !== null) failures.push(`a:org-project: ${who} (${org}) read another org's "${other.topic}": ${JSON.stringify(foreign.value)}`);
+        if (foreign.value !== null) fail("org-project", `${who} (${org}) read another org's "${other.topic}": ${JSON.stringify(foreign.value)}`);
       }
-      tell.over("a · direct reads graded", seen);
+      over("direct reads graded", seen);
       const sessionsAfter = (await stores.session.list({})).length;
-      tell.over("a:no-session · reads that changed the session or request store", changed, { emptyIs: "the claim: no read makes or loads a session" });
-      if (changed.length > 0) failures.push(`a:no-session: the session or request store changed on: ${changed.join(", ")}`);
+      over("no-session · reads that changed the session or request store", changed, { emptyIs: "the claim: no read makes or loads a session" });
+      if (changed.length > 0) fail("no-session", `the session or request store changed on: ${changed.join(", ")}`);
       if (changed.length === 0) {
-        evidence.push(`a: ${seen.length / 2} people read their own pins and their org's project (and nothing of the other org); sessions ${sessionsBefore} → ${sessionsAfter}, request store unchanged across ${reads} reads`);
+        evidence(`a: ${seen.length / 2} people read their own pins and their org's project (and nothing of the other org); sessions ${sessionsBefore} → ${sessionsAfter}, request store unchanged across ${reads} reads`);
       }
-    }
-
-    // ------------------------------------------------------------------ b
-    {
+  })
+  .leg("b", "writes: one session per writer, both changes stored, requests name the writer, no runBy refused, a forged user ignored", async ({ stores, base, clients, userCell, storedPins, storedProject, fail, over, evidence }) => {
+      let unnamed = false;
       const writeSessions = async () => (await stores.session.list({})).filter((s) => isWriteSessionId(s.id));
 
       // b:one-session-per-writer — Alice's two tabs and Bob's two tabs make their
@@ -301,23 +289,23 @@ await runGoal(async (failures, tell) => {
           pair.map((tab, i) => tab.client.resource(pins).update((v) => ({ pinned: [...v.pinned, `${who}-tab-${i + 1}`] })))
         )
       );
-      for (const r of pinned) if (r.status === "rejected") failures.push(`b:one-session-per-writer: a first pin was refused: ${String(r.reason)}`);
+      for (const r of pinned) if (r.status === "rejected") fail("one-session-per-writer", `a first pin was refused: ${String(r.reason)}`);
       const fresh = (await writeSessions()).filter((s) => !before.has(s.id));
-      tell.over("b:one-session-per-writer · write sessions made by the race", fresh);
+      over("one-session-per-writer · write sessions made by the race", fresh);
       for (const who of ["alice", "bob"] as const) {
         const theirs = fresh.filter((s) => s.userId === who);
         const used = new Set(
           await Promise.all(tabs[who].flatMap((tab) => requestIdsOf(tab)).map(async (id) => (await stores.request.get(id))?.sessionId))
         );
-        if (theirs.length !== 1) failures.push(`b:one-session-per-writer: ${who}'s two first writes made ${theirs.length} write sessions`);
-        if (used.size !== 1 || !used.has(theirs[0]?.id)) failures.push(`b:one-session-per-writer: ${who}'s pin requests ran in ${JSON.stringify([...used])}`);
+        if (theirs.length !== 1) fail("one-session-per-writer", `${who}'s two first writes made ${theirs.length} write sessions`);
+        if (used.size !== 1 || !used.has(theirs[0]?.id)) fail("one-session-per-writer", `${who}'s pin requests ran in ${JSON.stringify([...used])}`);
         const expected = [...people[who].pins, `${who}-tab-1`, `${who}-tab-2`].sort();
         const stored = [...(await storedPins(who))].sort();
         // Two tabs' changes at once are a concurrent edit too: both must be stored.
-        if (JSON.stringify(stored) !== JSON.stringify(expected)) failures.push(`b:both-changes-stored: ${who}'s two tabs' pins at once left ${JSON.stringify(stored)}, expected ${JSON.stringify(expected)}`);
+        if (JSON.stringify(stored) !== JSON.stringify(expected)) fail("both-changes-stored", `${who}'s two tabs' pins at once left ${JSON.stringify(stored)}, expected ${JSON.stringify(expected)}`);
       }
       if (fresh.length === 2 && new Set(fresh.map((s) => s.userId)).size === 2) {
-        evidence.push(`b: four first pins at once (two tabs each) made one write session per writer (${fresh.length}), every pin stored`);
+        evidence(`b: four first pins at once (two tabs each) made one write session per writer (${fresh.length}), every pin stored`);
       }
 
       // b:both-changes-stored — Alice renames org A's project while Bob changes its
@@ -341,9 +329,9 @@ await runGoal(async (failures, tell) => {
         bob.client.resource(projects).entry(topic).update((v) => ({ ...v!, lead: "bob" }))
       ]);
       const project = await storedProject(ORG_A);
-      tell.over("b:both-changes-stored · versions the two clients first read", [alice.readVersions[0], bob.readVersions[0]].filter((v) => v !== undefined));
-      if (alice.readVersions[0] !== bob.readVersions[0]) failures.push(`b:both-changes-stored: the clients read versions ${alice.readVersions[0]} and ${bob.readVersions[0]}, so nothing raced`);
-      if (a.status === "rejected" || b.status === "rejected") failures.push(`b:both-changes-stored: an update was refused: ${String(a.status === "rejected" ? a.reason : (b as PromiseRejectedResult).reason)}`);
+      over("both-changes-stored · versions the two clients first read", [alice.readVersions[0], bob.readVersions[0]].filter((v) => v !== undefined));
+      if (alice.readVersions[0] !== bob.readVersions[0]) fail("both-changes-stored", `the clients read versions ${alice.readVersions[0]} and ${bob.readVersions[0]}, so nothing raced`);
+      if (a.status === "rejected" || b.status === "rejected") fail("both-changes-stored", `an update was refused: ${String(a.status === "rejected" ? a.reason : (b as PromiseRejectedResult).reason)}`);
       // The race happened and the version caught it: Bob's first write ended
       // refused as stale (read from its request record), and he wrote again.
       const bobEndings = await Promise.all(
@@ -354,12 +342,12 @@ await runGoal(async (failures, tell) => {
       );
       const staleRefused = bobEndings.filter((e) => e.code === "stale_version");
       if (bob.sent.length < 2 || staleRefused.length === 0) {
-        failures.push(`b:both-changes-stored: bob's client sent ${bob.sent.length} write(s), ended ${JSON.stringify(bobEndings)}: no stale write was refused`);
+        fail("both-changes-stored", `bob's client sent ${bob.sent.length} write(s), ended ${JSON.stringify(bobEndings)}: no stale write was refused`);
       }
       if (project?.name !== renamed || project?.lead !== "bob") {
-        failures.push(`b:both-changes-stored: org A's project is ${JSON.stringify(project)}; expected name "${renamed}" and lead "bob"`);
+        fail("both-changes-stored", `org A's project is ${JSON.stringify(project)}; expected name "${renamed}" and lead "bob"`);
       } else if (bob.sent.length >= 2 && staleRefused.length > 0) {
-        evidence.push(
+        evidence(
           `b: two updates from version ${alice.readVersions[0]} both stored (name and lead); bob's ${bob.sent.length} writes ended ${bobEndings.map((e) => e.code ?? e.status).join(", ")}`
         );
       }
@@ -379,13 +367,14 @@ await runGoal(async (failures, tell) => {
           const session = record?.sessionId === undefined ? undefined : await stores.session.get(record.sessionId);
           graded.push(id);
           if (record?.userId !== who || session?.userId !== who) {
-            failures.push(`b:request-names-writer: ${who}'s request ${id} names ${record?.userId}, in a session of ${session?.userId}`);
+            unnamed = true;
+            fail("request-names-writer", `${who}'s request ${id} names ${record?.userId}, in a session of ${session?.userId}`);
           }
         }
       }
-      tell.over("b:request-names-writer · write requests", graded);
-      if (graded.length > 0 && !failures.some((f) => f.startsWith("b:request-names-writer"))) {
-        evidence.push(`b: all ${graded.length} write requests name their writer`);
+      over("request-names-writer · write requests", graded);
+      if (graded.length > 0 && !unnamed) {
+        evidence(`b: all ${graded.length} write requests name their writer`);
       }
 
       // b:no-run-by-refused — a user resource that names no writer.
@@ -397,14 +386,14 @@ await runGoal(async (failures, tell) => {
       );
       const answer = clients.alice.sent[refusedFrom];
       const notesStored = await stores.resourceState.get("user", userCell("alice"), "notes");
-      if (refused === undefined) failures.push("b:no-run-by-refused: a write to a resource with no runBy resolved");
+      if (refused === undefined) fail("no-run-by-refused", "a write to a resource with no runBy resolved");
       if (answer?.status !== 403 || answer.body?.error !== "not_writable" || !/runBy/.test(answer.body?.message ?? "")) {
-        failures.push(`b:no-run-by-refused: answered ${answer?.status} ${JSON.stringify(answer?.body)}, expected 403 not_writable naming runBy`);
+        fail("no-run-by-refused", `answered ${answer?.status} ${JSON.stringify(answer?.body)}, expected 403 not_writable naming runBy`);
       }
-      if (notesStored !== undefined) failures.push(`b:no-run-by-refused: notes were stored: ${JSON.stringify(notesStored.state)}`);
-      if ((await stores.request.list({})).length !== requestsBefore) failures.push("b:no-run-by-refused: the refused write recorded a request");
+      if (notesStored !== undefined) fail("no-run-by-refused", `notes were stored: ${JSON.stringify(notesStored.state)}`);
+      if ((await stores.request.list({})).length !== requestsBefore) fail("no-run-by-refused", "the refused write recorded a request");
       if (refused !== undefined && answer?.status === 403 && notesStored === undefined) {
-        evidence.push(`b: a resource with no runBy refused (${answer.status} ${answer.body?.error}: "${answer.body?.message}")`);
+        evidence(`b: a resource with no runBy refused (${answer.status} ${answer.body?.error}: "${answer.body?.message}")`);
       }
 
       // b:forged-user-ignored — signed in as Alice, the client claims Bob (`userId`
@@ -424,7 +413,7 @@ await runGoal(async (failures, tell) => {
       const aliceAfter = await storedPins("alice");
       const bobAfter = await storedPins("bob");
       const forgedRequests = await Promise.all(requestIdsOf(forger).map((id) => stores.request.get(id)));
-      tell.over("b:forged-user-ignored · the forged client's write requests", forgedRequests);
+      over("forged-user-ignored · the forged client's write requests", forgedRequests);
       // What must hold, each named: the write lands in Alice's pins, Bob's are
       // unchanged, and every request it recorded (at least one) names alice.
       const problems = [
@@ -436,14 +425,13 @@ await runGoal(async (failures, tell) => {
           : [`its requests name ${JSON.stringify(forgedRequests.map((r) => r?.userId))}, not alice`])
       ];
       if (problems.length > 0) {
-        failures.push(`b:forged-user-ignored: a client signed in as alice claiming bob: ${problems.join("; ")}`);
+        fail("forged-user-ignored", `a client signed in as alice claiming bob: ${problems.join("; ")}`);
       } else {
-        evidence.push("b: a userId of bob in the body and query of alice's client wrote alice's pins; bob's unchanged; the request names alice");
+        evidence("b: a userId of bob in the body and query of alice's client wrote alice's pins; bob's unchanged; the request names alice");
       }
-    }
-
-    // ------------------------------------------------------------------ c
-    {
+  })
+  .leg("c", "the identity read answers the signed-in user and org with no session, and no own-session helper is left", async ({ base, clients, storeSnapshot, check, fail, over, evidence }) => {
+      let misread = false;
       const before = await storeSnapshot();
       const answers: Array<[string, { userId: string; orgId: string }, { userId: string; orgId: string }]> = [];
       for (const who of Object.keys(people) as Person[]) {
@@ -451,12 +439,15 @@ await runGoal(async (failures, tell) => {
       }
       // A client that claims Bob while signed in as Alice learns it is Alice.
       answers.push(["alice claiming bob", await probe(base, "alice", "bob").client.flow("dashboard").identity(), { userId: "alice", orgId: ORG_A }]);
-      tell.over("c:identity · identity reads", answers);
+      over("identity · identity reads", answers);
       for (const [who, got, want] of answers) {
-        if (got.userId !== want.userId || got.orgId !== want.orgId) failures.push(`c:identity: ${who} read ${JSON.stringify(got)}, signed in as ${JSON.stringify(want)}`);
+        if (got.userId !== want.userId || got.orgId !== want.orgId) {
+          misread = true;
+          fail("identity", `${who} read ${JSON.stringify(got)}, signed in as ${JSON.stringify(want)}`);
+        }
       }
-      if ((await storeSnapshot()) !== before) failures.push("c:identity: the identity read changed the session or request store");
-      else if (!failures.some((f) => f.startsWith("c:identity"))) evidence.push(`c: ${answers.length} identity reads answered the signed-in user and org, store unchanged`);
+      if ((await storeSnapshot()) !== before) fail("identity", "the identity read changed the session or request store");
+      else if (!misread) evidence(`c: ${answers.length} identity reads answered the signed-in user and org, store unchanged`);
 
       const inventory = spawnSync("bash", ["specs/issues/FIX-2624/poc/helper-inventory/run.sh"], {
         cwd: REPO_ROOT,
@@ -464,14 +455,8 @@ await runGoal(async (failures, tell) => {
         encoding: "utf8"
       });
       const verdict = (inventory.stdout ?? "").trim().split("\n").filter((l) => /^(PASS|FAIL)/.test(l));
-      tell.over("c:inventory · the checker's verdict line", verdict);
-      if (inventory.status !== 0) failures.push(`c:inventory: POC_EXPECT=gone exited ${inventory.status}: ${verdict.join(" ") || (inventory.stderr ?? "").slice(-400)}`);
-      else evidence.push(`c: inventory ${verdict.join(" ")}`);
-    }
-  } finally {
-    await handle?.close();
-    await state.dispose?.();
-  }
-  console.error(`evidence: ${evidence.join(" · ")}`);
-  return { failures, evidence: evidence.join(" · ") };
-});
+      over("inventory · the checker's verdict line", verdict);
+      if (inventory.status !== 0) fail("inventory", `POC_EXPECT=gone exited ${inventory.status}: ${verdict.join(" ") || (inventory.stderr ?? "").slice(-400)}`);
+      else evidence(`c: inventory ${verdict.join(" ")}`);
+  })
+  .run();

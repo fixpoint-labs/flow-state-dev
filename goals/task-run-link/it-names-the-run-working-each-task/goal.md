@@ -27,9 +27,9 @@ Six tasks are filed through the conversation's own `createTask_tasks` action, ov
 **Run:** `pnpm tsx goals/task-run-link/it-names-the-run-working-each-task/run.mts`
 
 **Controls:** `stamp-at-claim` and `no-list-link` are scratch patches applied to the code under test as the process loads it (`goals/lib/module-patch.mts`; the run prints the patch and refuses a patch that never reached its module). `board-flow` perturbs `run.mts`. None touches the tree.
-- `GOAL_CONTROL=stamp-at-claim`: the claim gate writes the link from the claiming conversation's coordinate (`held.claimedBy`) instead of the run's. Must FAIL at **browser** *"session equals the worker's"*.
-- `GOAL_CONTROL=no-list-link`: `listTasks` leaves `run` out of its answer. Must FAIL at **browser** *"link present on the browser read"*, and nothing else.
-- `GOAL_CONTROL=board-flow`: every run is opened through the filer's flow instead of its session's owner. Must FAIL at **marker** *"marker read on the cross-flow worker"*; **stream** goes red with it, since no task runs on the filer's flow.
+- `GOAL_CONTROL=stamp-at-claim`: the claim gate writes the link from the claiming conversation's coordinate (`held.claimedBy`) instead of the run's. Must FAIL `browser:session-equals` (**browser** *"session equals the worker's"*). Also red, by the same cause: `browser:request-equals`, `stream:link-present`, `marker`, `own` and `retry`, since the link names the conversation, so no task's run opens from it and every task names one session.
+- `GOAL_CONTROL=no-list-link`: `listTasks` leaves `run` out of its answer. Must FAIL `browser:link-present` (**browser** *"link present on the browser read"*), and nothing else.
+- `GOAL_CONTROL=board-flow`: every run is opened through the filer's flow instead of its session's owner. Must FAIL `marker` (*"marker read on the cross-flow worker"*) and `stream`, since no task runs on the filer's flow.
 
 ## Verdict log
 

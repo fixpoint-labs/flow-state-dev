@@ -28,15 +28,19 @@
  *   marker   the cross-flow run opens through its session's owner, and
  *            returns the marker its worker emitted
  *
+ * Built on the goal DSL as one `.it`: each leg above is a tag, and a reader's
+ * link is graded under four (`browser:link-present`, `browser:session-equals`,
+ * `browser:request-equals`, `browser:attempt-equals`; the same for `stream`).
+ *
  * Controls (GOAL_CONTROL=...), each perturbing the code under test as this
  * process loads it (`goals/lib/module-patch.mts`), never the tree:
  *   stamp-at-claim  the link is written with the claiming conversation's
- *                   coordinate. Must FAIL at "session equals the worker's".
- *   no-list-link    the task list leaves the link out. Must FAIL at "link
- *                   present on the browser read", and nothing else.
+ *                   coordinate. Must FAIL browser:session-equals.
+ *   no-list-link    the task list leaves the link out. Must FAIL
+ *                   browser:link-present, and nothing else.
  *   board-flow      each run is opened through the filer's flow instead of
- *                   its session's owner (this file). Must FAIL at "marker
- *                   read on the cross-flow worker" and at the stream leg.
+ *                   its session's owner (this file). Must FAIL marker and
+ *                   stream.
  *
  * Run: pnpm tsx goals/task-run-link/it-names-the-run-working-each-task/run.mts
  */
@@ -59,18 +63,17 @@ import {
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import {
-  runPatchedGoal,
   goalTmpDir,
   actingAs,
   hearsMessages,
   readTree,
-  runGoal,
   silentLogger,
   untilIdle,
   type ModulePatch,
   workforceFolders,
 } from "../../lib/index.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
+import { goal } from "../../lib/goal.mts";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_task_run_link";
@@ -81,7 +84,6 @@ const FAILS_ONCE = "[fails once]";
 /** A goal word the worker fails on, every attempt. */
 const FAILS_ALWAYS = "[fails always]";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = goalTmpDir("task-run-link");
 /** Where each worker writes what it saw from inside its own run. */
 const OUTBOX = join(SCRATCH, "proof.ndjson");
@@ -109,12 +111,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ]
 };
 
-// A patched control runs this same file again with the patch applied as it
-// loads, and checks the patch reached the code it names.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({ patches: PATCHES[CONTROL]!, scratch: SCRATCH, label: `control ${CONTROL}:` }).status);
-}
-
 type Proof = { taskId: string; attempt: number; sessionId: string; requestId: string; marker: string };
 
 /** Parse an SSE body into its JSON `data:` frames. */
@@ -139,7 +135,17 @@ function readProofs(): Proof[] {
     .map((line) => JSON.parse(line) as Proof);
 }
 
-await runGoal(async (failures) => {
+await goal("task-run-link › it names the run working each task", { model: "n/a" })
+  // The link names the conversation, so no task's run opens from it and every task names one session.
+  .control("stamp-at-claim", {
+    patches: PATCHES["stamp-at-claim"]!,
+    mustFail: ["browser:session-equals"],
+    alsoRed: ["browser:request-equals", "stream:link-present", "marker", "own", "retry"]
+  })
+  .control("no-list-link", { patches: PATCHES["no-list-link"]!, mustFail: ["browser:link-present"] })
+  // No task runs on the filer's flow, so every run stream answers 404 through it.
+  .control("board-flow", { mustFail: ["marker", "stream"] })
+  .it("a task's link opens exactly the run working it, or the run that last worked it", async ({ control, fail, evidence }) => {
   writeFileSync(OUTBOX, "", "utf8");
 
   // ---- a. the tree alone ----------------------------------------------------
@@ -148,27 +154,27 @@ await runGoal(async (failures) => {
   try {
     workers = [...(await readTree(TREE)).workers];
   } catch (error) {
-    return { failures: [`a: the tree did not load cleanly: ${(error as Error).message}`], evidence: "" };
+    return fail("a", `the tree did not load cleanly: ${(error as Error).message}`);
   }
   const byId = new Map(workers.map((w) => [w.id, w]));
   // The filer: the worker whose file names delegates. Its delegates are the
   // workers it files for, each on the flow its own file names.
   const filer = workers.find((w) => Array.isArray(w.declared.delegates) && (w.declared.delegates as unknown[]).length > 0);
-  if (filer === undefined) return { failures: ["a: no worker file in the tree names delegates"], evidence: "" };
+  if (filer === undefined) return fail("a", "no worker file in the tree names delegates");
   const filerKind = String(filer.declared.flow);
   const delegates = (filer.declared.delegates as string[]).map((id) => byId.get(id));
   if (delegates.some((d) => d === undefined)) {
-    return { failures: [`a: the filer names a delegate no file declares: ${filer.declared.delegates}`], evidence: "" };
+    return fail("a", `the filer names a delegate no file declares: ${filer.declared.delegates}`);
   }
   const takers = delegates.map((w) => ({ id: w!.id, kind: String(w!.declared.flow) }));
   const kinds = [...new Set(takers.map((t) => t.kind))];
   if (kinds.length < 2 || kinds.includes(filerKind)) {
-    return { failures: ["a: the tree must put the filer's delegates on at least two flows, none of them the filer's"], evidence: "" };
+    return fail("a", "the tree must put the filer's delegates on at least two flows, none of them the filer's");
   }
   // The delegate on a flow no other delegate shares: the cross-flow run.
   const lone = takers.find((t) => takers.filter((o) => o.kind === t.kind).length === 1)!;
   const shared = takers.filter((t) => t.kind !== lone.kind);
-  if (shared.length < 2) return { failures: ["a: the tree must put two delegates on one flow"], evidence: "" };
+  if (shared.length < 2) return fail("a", "the tree must put two delegates on one flow");
 
   // ---- the worker: what it saw, from inside its own run --------------------
   // The attempt is counted from this worker's own proofs, never read off the
@@ -256,7 +262,7 @@ await runGoal(async (failures) => {
     try {
       conversation = await open(filerKind, { workerId: filer.id });
     } catch (error) {
-      return { failures: [`a: ${(error as Error).message}`], evidence: "" };
+      return fail("a", `${(error as Error).message}`);
     }
 
     // ---- file the tasks, through the conversation's own task actions ------
@@ -282,37 +288,37 @@ await runGoal(async (failures) => {
     const rows = new Map((await storedRows()).map((r) => [r.id, r]));
     for (const f of filed) {
       const r = rows.get(f.taskId);
-      if (r === undefined) failures.push(`ran: ${f.taskId} is not in the store`);
-      else if (proofOf(f.taskId, r.attempts) === undefined) failures.push(`ran: no proof on disk for ${f.taskId} attempt ${r.attempts}`);
+      if (r === undefined) fail("ran", `${f.taskId} is not in the store`);
+      else if (proofOf(f.taskId, r.attempts) === undefined) fail("ran", `no proof on disk for ${f.taskId} attempt ${r.attempts}`);
     }
 
     /** Compare one reader's link against what the task's own worker recorded. */
     const judge = (leg: string, taskId: string, link: TaskRunLink | undefined, attempts: number | undefined) => {
       const proof = proofOf(taskId, attempts);
       if (link == null) {
-        failures.push(`${leg}: link present on the ${leg} read — ${taskId} carries no run`);
+        fail(`${leg}:link-present`, `${taskId} carries no run`);
         return;
       }
       if (proof === undefined) return;
       if (link.sessionId !== proof.sessionId) {
-        failures.push(`${leg}: session equals the worker's — ${taskId} names ${link.sessionId}, its worker ran in ${proof.sessionId}`);
+        fail(`${leg}:session-equals`, `${taskId} names ${link.sessionId}, its worker ran in ${proof.sessionId}`);
       }
       if (link.requestId !== proof.requestId) {
-        failures.push(`${leg}: request equals the worker's — ${taskId} names ${link.requestId}, its worker ran as ${proof.requestId}`);
+        fail(`${leg}:request-equals`, `${taskId} names ${link.requestId}, its worker ran as ${proof.requestId}`);
       }
       if (link.attempt !== attempts) {
-        failures.push(`${leg}: attempt equals the task's — ${taskId} names attempt ${link.attempt}, the task is on ${attempts}`);
+        fail(`${leg}:attempt-equals`, `${taskId} names attempt ${link.attempt}, the task is on ${attempts}`);
       }
     };
 
     // ---- browser: the conversation's task list, over HTTP -----------------
     const listed = await act(filerKind, conversation, "listTasks_tasks", {});
     const cards = new Map<string, Record<string, any>>(((listed?.tasks ?? []) as Array<Record<string, any>>).map((t) => [String(t.id), t]));
-    if (cards.size !== filed.length) failures.push(`browser: the list holds ${cards.size} tasks, ${filed.length} were filed`);
+    if (cards.size !== filed.length) fail("browser", `the list holds ${cards.size} tasks, ${filed.length} were filed`);
     for (const f of filed) {
       const card = cards.get(f.taskId);
       judge("browser", f.taskId, card?.run, card?.attempts);
-      if (card !== undefined && "claimedBy" in card) failures.push(`browser: ${f.taskId} carries claimedBy`);
+      if (card !== undefined && "claimedBy" in card) fail("browser", `${f.taskId} carries claimedBy`);
     }
 
     // ---- stream + marker: open each run from its link ---------------------
@@ -323,16 +329,16 @@ await runGoal(async (failures) => {
       const r = rows.get(f.taskId);
       const link = r?.run;
       if (link == null) {
-        failures.push(`stream: link present on the stored row — ${f.taskId} carries no run to open`);
+        fail("stream:link-present", `on the stored row: ${f.taskId} carries no run to open`);
         continue;
       }
       const session = await call("GET", ["sessions", link.sessionId]);
       const owner = session.status === 200 ? (JSON.parse(session.text).session?.flowId as string | undefined) : undefined;
       if (owner === undefined) {
-        failures.push(`stream: the session ${link.sessionId} could not be read (${session.status})`);
+        fail("stream", `the session ${link.sessionId} could not be read (${session.status})`);
         continue;
       }
-      const via = CONTROL === "board-flow" ? filerKind : owner;
+      const via = control === "board-flow" ? filerKind : owner;
       const stream = await call("GET", [via, "requests", link.requestId, "stream"]);
       const frames = stream.status === 200 ? sseFrames(stream.text) : [];
       const items = frames.map((frame) => frame.item);
@@ -342,8 +348,9 @@ await runGoal(async (failures) => {
 
       if (f.worker.id === lone.id) {
         if (marker === undefined || marker !== proof?.marker) {
-          failures.push(
-            `marker: marker read on the cross-flow worker — opening ${f.taskId}'s run through "${via}" answered ` +
+          fail(
+            "marker",
+            `marker read on the cross-flow worker — opening ${f.taskId}'s run through "${via}" answered ` +
               `${stream.status} and returned ${marker === undefined ? "no marker" : `"${marker}"`}, its worker emitted "${proof?.marker}"`
           );
         } else {
@@ -351,19 +358,19 @@ await runGoal(async (failures) => {
         }
       }
       if (stream.status !== 200) {
-        failures.push(`stream: ${f.taskId}'s run stream answered ${stream.status} through "${via}"`);
+        fail("stream", `${f.taskId}'s run stream answered ${stream.status} through "${via}"`);
         continue;
       }
       const last = changes.at(-1)?.value?.task as (Task & Record<string, unknown>) | undefined;
       judge("stream", f.taskId, last?.run, last?.attempts);
-      if (last !== undefined && "claimedBy" in last) failures.push(`stream: ${f.taskId}'s change item carries claimedBy`);
+      if (last !== undefined && "claimedBy" in last) fail("stream", `${f.taskId}'s change item carries claimedBy`);
     }
 
     // ---- own: no two tasks share a run's session --------------------------
     const sessionsByTask = new Map(filed.map((f) => [f.taskId, rows.get(f.taskId)?.run?.sessionId]));
     for (const [taskId, sessionId] of sessionsByTask) {
       const others = [...sessionsByTask].filter(([other, s]) => other !== taskId && s !== undefined && s === sessionId);
-      if (others.length > 0) failures.push(`own: ${taskId} and ${others.map(([o]) => o).join(", ")} name one session ${sessionId}`);
+      if (others.length > 0) fail("own", `${taskId} and ${others.map(([o]) => o).join(", ")} name one session ${sessionId}`);
     }
 
     // ---- retry: the second run, not the first -----------------------------
@@ -371,23 +378,21 @@ await runGoal(async (failures) => {
     const first = proofOf(retried.taskId, 1);
     const second = proofOf(retried.taskId, 2);
     if (retriedRow?.status !== "done" || retriedRow.attempts !== 2 || first === undefined || second === undefined) {
-      failures.push(`retry: ${retried.taskId} did not complete on its second run (status ${retriedRow?.status}, attempts ${retriedRow?.attempts})`);
+      fail("retry", `${retried.taskId} did not complete on its second run (status ${retriedRow?.status}, attempts ${retriedRow?.attempts})`);
     } else {
-      if (retriedRow.run?.requestId === first.requestId) failures.push(`retry: ${retried.taskId} still names its failed first run ${first.requestId}`);
-      if (first.sessionId !== second.sessionId) failures.push(`own: ${retried.taskId}'s two runs name two sessions`);
-      if (first.requestId === second.requestId) failures.push(`own: ${retried.taskId}'s two runs name one request`);
+      if (retriedRow.run?.requestId === first.requestId) fail("retry", `${retried.taskId} still names its failed first run ${first.requestId}`);
+      if (first.sessionId !== second.sessionId) fail("own", `${retried.taskId}'s two runs name two sessions`);
+      if (first.requestId === second.requestId) fail("own", `${retried.taskId}'s two runs name one request`);
     }
     const failingRow = rows.get(failing.taskId);
     const lastFailed = proofOf(failing.taskId, failingRow?.attempts);
     if (failingRow?.status !== "failed" || lastFailed === undefined) {
-      failures.push(`retry: ${failing.taskId} did not end errored after its runs (status ${failingRow?.status})`);
+      fail("retry", `${failing.taskId} did not end errored after its runs (status ${failingRow?.status})`);
     } else if (failingRow.run?.requestId !== lastFailed.requestId) {
-      failures.push(`retry: ${failing.taskId} ended errored naming ${failingRow.run?.requestId}, not the run that last failed ${lastFailed.requestId}`);
+      fail("retry", `${failing.taskId} ended errored naming ${failingRow.run?.requestId}, not the run that last failed ${lastFailed.requestId}`);
     }
 
-    return {
-      failures,
-      evidence:
+    evidence(
         `${filer.id} (flow ${filerKind}) filed ${filed.length} tasks in conversation ${conversation} for ` +
         `${takers.map((t) => `${t.id}@${t.kind}`).join(", ")}; every task's link on the conversation's task list ` +
         `and on the last task-change of its run's own stream equals the session and request its worker recorded ` +
@@ -395,8 +400,9 @@ await runGoal(async (failures) => {
         `ran twice in ${second?.sessionId} (${first?.requestId}, then ${second?.requestId}) and names the second; ` +
         `${failing.taskId} ended errored naming its last run ${lastFailed?.requestId}; ${markersRead} cross-flow ` +
         `run(s) opened through their session's owner and returned the worker's marker.`
-    };
+    );
   } finally {
     await state.dispose();
   }
-});
+  })
+  .run();

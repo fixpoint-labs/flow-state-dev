@@ -34,7 +34,7 @@
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/multi-worker-collab/it-hands-a-row-between-two-workers-in-view/run.mts` (builds the DevTool bundle first; on a clean checkout run `pnpm --filter @flow-state-dev/devtool build` once before).
 
-**Controls:** `GOAL_CONTROL=<name>` on the same command. The server's config and the filer read the same variable, so it is one switch end to end. Each must FAIL, at exactly the legs named, and the run checks that itself.
+**Controls:** `GOAL_CONTROL=<name>` on the same command. The server's config and the filer read the same variable, so it is one switch end to end. Each must FAIL at exactly the legs named, each leg a bare tag (`V2`); the goal DSL grades that and prints `CONTROL HELD` when it does.
 
 - `swapped-desks` — the filer's desk → delegate map trades the two desks' workers; the tree is untouched. Every row still runs, parks, is answered and completes. Must fail **V2** only: each attempt ran on a worker whose own file answers for the other desk.
 - `ignore-the-answer` — the worker asks the question its row carries instead of asking only while the row has no answer. Must fail **V3** only: the answered row asks again and never finishes. V5 reports itself ungraded past the freeze, because the row it grades never finished.
