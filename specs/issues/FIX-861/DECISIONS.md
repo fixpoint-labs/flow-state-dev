@@ -111,6 +111,9 @@ next model starts (one answer shown, not two). Then a mid-answer stall moves on 
 - `headers.mjs` (added after review): a provider that never answers the request is still pending
   after 3s with `firstChunkMs: 300`; only `stepMs` ends it. The SDK's first-output clock starts
   once the stream exists.
+- `http-headers.mjs`: the same over real HTTP, with the `@ai-sdk/openai` provider calling a local
+  server that accepts the connection and writes nothing. Same result: pending after 3s with
+  `firstChunkMs` alone, and `stepMs` ends it at 600ms.
 
 The premise held for a stream that opens: the SDK ends the call and FSD has to choose what the
 list does with it. It did not hold before the stream opens, so the adapter covers that wait.
