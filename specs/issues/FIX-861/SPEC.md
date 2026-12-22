@@ -47,7 +47,7 @@ flowchart LR
 
 ![A model call goes from the generator to the provider. Today nothing watches it. After, the generator's limits go with the call; when one fires, the error names it, and the fallback list either tries the next model (nothing was sent) or fails the turn (output had started)](figures/what-changes.svg)
 
-Each model call carries limits, and the fallback list reads which one fired.
+Each model call carries limits. When one fires, the fallback list reads whether anything was sent yet, not which limit it was.
 
 **What an author writes, only when the defaults don't fit:**
 
@@ -100,7 +100,7 @@ The SDK runs the clocks (`timeout` on `streamText` and `generateText`). FSD pick
 |---|---|
 | The SDK's `timeout` (`firstChunkMs`, `chunkMs`, `stepMs`, AI SDK 7.1, FIX-3363) | **Builds on.** FSD passes the generator's values on every call; the SDK runs the clocks |
 | Ways to bound a wait in FSD: `flowTools.defaults.timeoutMs` (a tool call), the sequencer step's `timeoutMs`, a suspension's deadline (`SuspensionTimeoutError`), Claude Code's silence limit (FIX-2794). Searched `timeout`, `Ms?:`, `deadline`, `stall` across `packages/` | **Leaves alone.** None bounds a model call. This would be the fifth way to bound a wait, and the first on a model call. The closest, the tool limit, bounds one tool's run and fails only that tool |
-| `createFallbackModel` | **Extends the stream path only.** Its unstreamed path already moves to the next model on a non-retryable error with no same-model retry (`fallbackModel.ts:188`), so an unstreamed limit needs no change there, and `isRetryableError` stays as it is (making a stall retryable would retry the same model). The stream path gets a stall case beside its existing guard for load failures (`fallbackModel.ts:252`): it moves on only while nothing has been yielded |
+| `createFallbackModel` | **Extends the stream path only.** Its unstreamed path already moves to the next model on a non-retryable error with no same-model retry (`fallbackModel.ts:190`), so an unstreamed limit needs no change there, and `isRetryableError` stays as it is (making a stall retryable would retry the same model). The stream path gets a stall case beside its existing guard for load failures (`fallbackModel.ts:268`): it moves on only while nothing has been yielded |
 | The streamed-turn error text (`describeProviderError`, FIX-2867) | **Extends.** A stall's message names which limit fired and its length, in place of `AI SDK stream failed` |
 | FIX-861's issue text (candidate direction: thread v7 `timeout` through the generator) | **Kept**, narrowed: the per-model-call half. `totalMs` goes to FIX-636; `toolMs` is already served |
 
@@ -114,7 +114,7 @@ The SDK runs the clocks (`timeout` on `streamText` and `generateText`). FSD pick
 |---|---|
 | **Removes** | Nothing |
 | **Adds** | One generator option and three default values: permanent by design. A second kind of failure the fallback list moves past only before output: permanent by design, the same guard the load failure uses |
-| **Leaves** | A `GeneratorModel` that is not built on the AI SDK adapter (a test mock, a third-party adapter) gets no limit: the defaults live in the adapter. The stream path still moves to the next model on a retryable error after output started (a mid-answer 5xx, `fallbackModel.ts:256`), which shows the answer twice; existing behaviour, filed as FIX-3372. Evaluator calls have no limit (`experimental_decide` makes one unstreamed attempt; FIX-861 stays the place to add one). The output-repair call inherits the default `stepMs` but not an author's value. |
+| **Leaves** | A `GeneratorModel` that is not built on the AI SDK adapter (a test mock, a third-party adapter) gets no limit: the defaults live in the adapter. The stream path still moves to the next model on a retryable error after output started (a mid-answer 5xx, `fallbackModel.ts:272`), which shows the answer twice; existing behaviour, filed as FIX-3372. Evaluator calls have no limit (`experimental_decide` makes one unstreamed attempt; FIX-861 stays the place to add one). The output-repair call inherits the default `stepMs` but not an author's value. |
 
 **Net: up, a little.** One option and its defaults; one more case in the fallback check. Nothing removed, and nothing to remove.
 

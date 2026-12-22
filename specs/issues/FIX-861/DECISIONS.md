@@ -106,6 +106,14 @@ next model starts (one answer shown, not two). Then a mid-answer stall moves on 
 
 The premise held: the SDK ends the call and FSD has to choose what the list does with it.
 
+## Notes from review
+
+For the implementer to weigh against the real code. Recorded verbatim, not folded into the design.
+
+- cursor[bot], security review: *"keep `timeout` off caller input and `providerOptions`; reject non-finite limit values; do not mark a stall retryable in `isRetryableError` (the stream path already falls through on retryable errors after the first chunk)."*
+- cursor[bot], on the goal's `default` leg: *"it is ~5 minutes wall-clock. Fine for implementer completion / slow tier; if this goal ever lands in default CI, tag it `@slow` or run it like other multi-minute goals so PR loops do not absorb it accidentally."*
+- cursor[bot], on the repair call: *"if we care about judgments with custom `stepMs`, the implementer will need to thread generator `timeout` into the repair `generate` call (or explicitly document that repair is always default-bounded). Otherwise repair may fail earlier/later than the parent generator the author configured."*
+
 ## Analysis
 
 2026-12-22 · against `main` at the AI SDK 7.1 upgrade (FIX-3363). **Right approach, scoped
