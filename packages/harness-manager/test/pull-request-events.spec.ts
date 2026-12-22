@@ -84,8 +84,8 @@ const senderFlow = defineFlow({
   },
 } as never)({ id: "event-sender" } as never);
 
-/** An app whose conversation filed one coding task, which ran, opened pull request 7 and now waits on it. */
-async function waitingTask() {
+/** An app whose conversation filed one coding task, which ran, opened pull request 7 and now waits on it. `durable` as Teammates runs: the host keeps wakes. */
+async function waitingTask(options: { durable?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "fsd-pr-events-"));
   dirs.push(root);
   const repo = join(root, "repo");
@@ -108,6 +108,7 @@ async function waitingTask() {
     folders: workforceFolders(tree),
     fill: { [harnesses.slots.harnesses]: [harness] },
     stores: { default: { primary: inMemoryStores() } },
+    ...(options.durable === true ? { durable: true } : {}),
   } as never);
   states.push(state);
   await state.ready();
@@ -233,5 +234,44 @@ describe("events about a waiting coding task's pull request, delivered together"
       { request: "completed", message: "refused", reason: expect.stringContaining("as many messages as it can") },
     ]);
     expect((await app.task()).steers).toHaveLength(20);
+  }, 60_000);
+});
+
+// FIX-3352.
+/**
+ * Red before this: the event's answer left the task `queued` with its turn owed and
+ * started nothing. The turn ran only if a pass of the task's board happened to be due
+ * later (one kept for the last run's lease), so a task whose last pass ran just before
+ * its event stayed queued for good.
+ */
+describe("a coding task woken by an event about its pull request", () => {
+  // With no wakes the delivery starts the turn; with them, its wake does.
+  it.each([false, true])("runs, with nothing else starting its board (durable: %s)", async (durable) => {
+    const app = await waitingTask({ durable });
+    await app.deliver(EVENTS.slice(2));
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    expect(app.stub.runs[1]!.prompt).toContain(EVENTS[2]);
+    // Again: every wake runs, not only the first.
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
+    await app.deliver(EVENTS.slice(0, 1));
+    await app.until(async () => app.stub.runs.length, (n) => n === 3, "the second woken turn");
+    expect(app.stub.runs[2]!.prompt).toContain(EVENTS[0]);
+  }, 60_000);
+
+  // GitHub sends a review, then its comments, about a second apart. A turn started on the first acts on
+  // half a review: seen in the FIX-3316 rehearsal, where it cost a second turn and an extra push.
+  it("reads the events that arrive just after the first in the same turn", async () => {
+    const app = await waitingTask({ durable: true });
+    // The board's own pass, due two seconds after the filing, starts whatever is owed: let it go by.
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    expect(app.stub.runs).toHaveLength(1);
+    await app.deliver(EVENTS.slice(0, 1));
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await app.deliver(EVENTS.slice(1));
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    for (const text of EVENTS) expect(app.stub.runs[1]!.prompt).toContain(text);
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
+    expect((await app.task()).turnOwed).not.toBe(true);
+    expect(app.stub.runs).toHaveLength(2);
   }, 60_000);
 });
