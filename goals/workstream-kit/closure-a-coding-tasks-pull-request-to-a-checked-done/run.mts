@@ -15,7 +15,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxHold, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
+import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { WORKSTREAM_FLOW, WORKSTREAM_PROGRESS_PATTERN, type WorkstreamProgress } from "@flow-state-dev/workstreams";
 import { goal, here, type LegContext } from "../../lib/goal.mts";
@@ -62,8 +62,8 @@ interface Shared {
   entries: () => Promise<Entry[]>;
   file: (title: string, goal: string) => Promise<string>;
   task: (id: string) => Promise<Json>;
-  /** How often the owner accepted a task's run, by task. */
-  accepts: Map<string, number>;
+  /** Each review the owner was asked for: the hold's id, and its task. */
+  asked: Map<string, string>;
   pullOf: (mark: string) => Promise<Json>;
   main: { task: string; token: string };
   capped: { task: string; token: string };
@@ -214,35 +214,23 @@ async function setup(ctx: LegContext): Promise<Shared> {
     const read = await act(fixture.owner, flow, conversation.id, taskActionName("getTask", BOARD), { id });
     return { ...listed.find((row) => row.id === id), ...read?.task };
   };
-  // A Teammates coding run that committed stops until its owner accepts it, though its pull request is
-  // open; what GitHub says waits behind that stop. So the owner accepts each, as the Inbox's button does.
-  const inbox = createInboxClient(alice);
-  const accepts: Shared["accepts"] = new Map();
-  const answered = new Set<string>();
-  let accepting = true;
-  const accepter = (async () => {
-    for (; accepting; await sleep(2_000)) {
+  // Every commit of every run is on an open pull request, so no run may stop for its owner's accept. Nobody
+  // accepts here: a run that asked would leave its task deaf to GitHub, and the ask is kept as evidence.
+  const asked: Shared["asked"] = new Map();
+  let watching = true;
+  const watcher = (async () => {
+    for (; watching; await sleep(2_000)) {
       try {
         const rows = (await alice.view(taskListViewRef(flow, BOARD), {}, { sessionId: conversation.id })).value as Json[];
-        for (const row of rows) {
-          if (!(row.holds ?? []).some((h: Json) => h.source?.kind === "suspension" && h.ask?.kind === "review" && !answered.has(h.id))) continue;
-          const run = (await alice.sessions.get(row.run.sessionId)) as Json;
-          const input = { ...row, board: conversation.id, holder: { sessionId: conversation.id, action: taskActionName("updateTask", BOARD) } } as unknown as InboxTaskInput;
-          const [item] = inboxItems({ rows: [input], suspensions: [], flowOf: (s) => (s === conversation.id ? flow : (run.flowId ?? run.flowKind)) });
-          const hold = item?.holds.find((h) => h.ask.kind === "review") as InboxHold | undefined;
-          if (hold === undefined || answered.has(hold.id)) continue;
-          await inbox.answerOne(hold, { value: { verdict: "accepted" } });
-          answered.add(hold.id);
-          accepts.set(row.id, (accepts.get(row.id) ?? 0) + 1);
-        }
+        for (const row of rows) for (const hold of (row.holds ?? []) as Json[]) if (hold.ask?.kind === "review") asked.set(hold.id, row.id);
       } catch (error) {
-        say(`accepting a run: ${(error as Error).message.slice(0, 200)}`);
+        say(`reading the tasks' holds: ${(error as Error).message.slice(0, 200)}`);
       }
     }
   })();
   defer(async () => {
-    accepting = false;
-    await accepter;
+    watching = false;
+    await watcher;
   });
   const pullOf: Shared["pullOf"] = async (mark) => {
     const found = await until(async () => ((await github("GET", "pulls?state=all&per_page=100")) as unknown as Json[]).find((pr) => pr.title === `goal ${mark}`), (pr) => pr !== undefined, { ms: STEP_MS, every: 3_000 });
@@ -264,7 +252,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
   tokens.push(main.token);
   const capped = control === "" ? await begin("never-approved", "Note the ledger's date") : { task: "", token: "" };
   if (capped.token !== "") tokens.push(capped.token);
-  return { github, act, alice, origin, reads, entries, file, task, accepts, pullOf, main, capped };
+  return { github, act, alice, origin, reads, entries, file, task, asked, pullOf, main, capped };
 }
 
 /** The workstreams the second user reads for pull request `n`. */
@@ -359,6 +347,8 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const readOpen = new Set(mine.filter((r) => r.entry.status === "open").map((r) => r.entry.milestone));
     check("member-reads-each-milestone", steps.every((step) => history.some((line) => line.startsWith(`entered ${step}`))) && ["checksGreen", "merged"].every((step) => readOpen.has(step)), `milestones read while open: ${[...readOpen].join(", ")}; history: ${JSON.stringify(history)}`);
 
+    const reviews = [...ctx.asked].filter(([, id]) => id === main.task);
+    check("no-accept-asked", reviews.length === 0, `the task stopped for its owner's accept ${reviews.length} times, though its commits were on open pull requests`);
     const settled = await until(() => task(main.task), (row) => row.status === "done" || control === "never-merged", { ms: STEP_MS, every: 3_000 });
     check("task-done", settled.status === "done", `after both pull requests merged the task reads ${settled.status}: ${settled.error ?? ""}`);
     // The task heard the review and red CI from GitHub, once each, and the workstream sent it nothing.
@@ -369,7 +359,7 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const threads = steers.filter((s) => s.message.includes(`GOAL-THREAD ${heads[0]}`)).length;
     const reds = steers.filter((s) => s.message.includes("conclusion: failure") && s.message.includes(heads[1]!)).length;
     check("heard-github-once", threads === 1 && reds === 1, `the review thread reached the task ${threads} times, the red check ${reds} times, in ${steers.length} steers`);
-    evidence(`#${n}: one review by ${session} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} had to accept ${ctx.accepts.get(main.task) ?? 0} runs before the task heard GitHub`);
+    evidence(`#${n}: one review by ${session} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} accepted nothing`);
 
     if (other !== undefined) {
       // The second session: its own workstream, and neither session's steers or follow in the other.
