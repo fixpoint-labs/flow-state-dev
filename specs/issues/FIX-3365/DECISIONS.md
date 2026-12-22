@@ -105,6 +105,20 @@ signals that *Open* follows the plugin's records and never starts a second threa
 - The example has no path for a failed `start`. Give plugin authors one that does.
 - `kit.mts` is at the 50 lines FIX-3319 allows it. This adds one.
 
+## Notes from review
+
+For the implementer to weigh. None changes the approach.
+
+- "One list read at plugin/conversation root, per-reply UI only selects by `replyId`."
+  ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307448), [again](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307466)) Each button is mounted on its own, so a
+  plugin has no root here. `useView` with the same input is what shares the read. Don't copy the
+  POC's polling into the goal's plugin.
+- "Prefer `useUiSlot(TEAMMATES_KIT, "replyButtons")` in the provider." ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307458))
+  The patch is illustrative.
+- "A local `QuietUiFill` … avoids widening the framework API." ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307462)) Either
+  home is fine. It must cover a load error and a throw, and log each once.
+- "A single action row … wrapping `CopyReply` + plugin fills." ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6758#discussion_r5025307473))
+
 ## How it got here
 
 - **Draft** — framed as "a button that knows its reply", built on the UI slots and on FIX-3319's
