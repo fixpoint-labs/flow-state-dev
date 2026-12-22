@@ -73,14 +73,14 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
   mkdirSync(data, { recursive: true });
   writeFileSync(join(home, ".gitconfig"), gh.gitconfig);
   const gitEnv = { ...process.env, HOME: home, GIT_CONFIG_COUNT: "0" };
-  execFileSync("git", ["clone", "-q", `https://github.com/${gh.repo}.git`, workdir], { env: gitEnv, stdio: "pipe" });
+  execFileSync("git", ["clone", "-q", gh.remote, workdir], { env: { ...gitEnv, PATH: `${gh.bin}:${process.env.PATH ?? ""}` }, stdio: "pipe" });
 
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const mark = join(scratch, "patched.txt");
   const env = intentFreeEnv(gitEnv, {
     GOAL_CONTROL: "", GH_TOKEN: "", PATH: `${gh.bin}:${process.env.PATH ?? ""}`,
-    GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo,
+    GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo, GOAL_AGENT_REMOTE: gh.bare,
     GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_THREAD: fixture.thread,
     GOAL_NO_WORKSTREAM: control === "no-workstream" ? "1" : "",
     AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",

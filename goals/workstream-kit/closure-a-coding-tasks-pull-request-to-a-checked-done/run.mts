@@ -137,9 +137,9 @@ async function setup(ctx: LegContext): Promise<Shared> {
   mkdirSync(home, { recursive: true });
   mkdirSync(data, { recursive: true });
   if (rehearsed !== undefined) writeFileSync(join(home, ".gitconfig"), rehearsed.gitconfig);
-  const gitEnv = { ...process.env, HOME: home, ...(rehearsed === undefined ? {} : { GIT_CONFIG_COUNT: "0" }) };
+  const gitEnv = { ...process.env, HOME: home, ...(rehearsed === undefined ? {} : { GIT_CONFIG_COUNT: "0", PATH: `${rehearsed.bin}:${process.env.PATH ?? ""}` }) };
   const workdir = join(scratch, "workdir");
-  execFileSync("git", ["clone", "-q", `https://github.com/${repo}.git`, workdir], { env: gitEnv, stdio: "pipe" });
+  execFileSync("git", ["clone", "-q", rehearsed?.remote ?? `https://github.com/${repo}.git`, workdir], { env: gitEnv, stdio: "pipe" });
 
   // ── the host ──
   const patches = [...(REHEARSAL ? MINUTE_POLL : []), ...(control === "finish-writes-done" ? [EARLY_FINISH] : [])];
@@ -148,7 +148,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
   const port = 46_000 + randomInt(0, 9_000);
   const origin = `http://127.0.0.1:${port}`;
   const env = intentFreeEnv(gitEnv, {
-    ...(rehearsed === undefined ? {} : { PATH: `${rehearsed.bin}:${process.env.PATH ?? ""}`, GOAL_GITHUB_API: api }),
+    ...(rehearsed === undefined ? {} : { GOAL_GITHUB_API: api, GOAL_AGENT_REMOTE: rehearsed.bare }),
     GOAL_CONTROL: "", GH_TOKEN: "", GITHUB_TOKEN: operatorToken, GOAL_AGENT_GITHUB_TOKEN: agentToken,
     GITHUB_REVIEWERS: (await github("GET", "/user")).login,
     GOAL_PR_REPO: repo, GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_THREAD: fixture.thread,

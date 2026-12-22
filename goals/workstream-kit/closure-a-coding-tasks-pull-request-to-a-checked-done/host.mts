@@ -44,7 +44,12 @@ const log = (entry: Record<string, unknown>) => appendFileSync(join(DATA, "host-
 
 // ── the harness ─────────────────────────────────────────────────────────────
 
-const agentEnv = { ...process.env, GITHUB_TOKEN: "", ...gitHubAccountEnv(agents) };
+const agentEnv: Record<string, string | undefined> = { ...process.env, GITHUB_TOKEN: "", ...gitHubAccountEnv(agents) };
+// The agents' account pushes over https, which the scripted GitHub doesn't serve: its pushes go to the bare repository.
+if (process.env.GOAL_AGENT_REMOTE) {
+  const at = Number(agentEnv.GIT_CONFIG_COUNT);
+  Object.assign(agentEnv, { GIT_CONFIG_COUNT: String(at + 1), [`GIT_CONFIG_KEY_${at}`]: `url.${process.env.GOAL_AGENT_REMOTE}.insteadOf`, [`GIT_CONFIG_VALUE_${at}`]: `git@github.com:${REPO}.git` });
+}
 let sessions = 0;
 
 const coder: Harness = {

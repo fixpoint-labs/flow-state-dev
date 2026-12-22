@@ -41,6 +41,10 @@ export interface ScriptedGitHub {
   readonly api: string;
   /** The git config that sends the repository's https address to the local bare one. */
   readonly gitconfig: string;
+  /** The repository's ssh address, which the `ssh` in `bin` answers from `bare`. */
+  readonly remote: string;
+  /** The bare repository on disk. */
+  readonly bare: string;
   readonly bin: string;
   readonly operatorToken: string;
   readonly agentToken: string;
@@ -236,10 +240,24 @@ const call = async (method, path, body) => {
 `,
   );
   chmodSync(join(bin, "gh"), 0o755);
-  // Git reaches the repository's https address in the bare one, whoever pushes and as which account.
-  const gitconfig = `[url "${bare}"]\n\tinsteadOf = https://github.com/${REPO}.git\n[user]\n\tname = goal\n\temail = goal@example.com\n`;
+  // Git reaches the repository by its own GitHub address, which the host reads to know it is on GitHub: an
+  // `insteadOf` would show it the bare one's path, and it would look for no pull request.
+  writeFileSync(
+    join(bin, "ssh"),
+    `#!/bin/sh
+for last; do :; done
+case "$last" in
+  git-upload-pack*) exec git upload-pack '${bare}' ;;
+  git-receive-pack*) exec git receive-pack '${bare}' ;;
+esac
+echo "stub ssh: unexpected call $*" >&2
+exit 1
+`,
+  );
+  chmodSync(join(bin, "ssh"), 0o755);
+  const gitconfig = `[user]\n\tname = goal\n\temail = goal@example.com\n`;
   return {
-    repo: REPO, api, gitconfig, bin, operatorToken: "operator-token", agentToken: "agent-token",
+    repo: REPO, api, gitconfig, remote: `git@github.com:${REPO}.git`, bare, bin, operatorToken: "operator-token", agentToken: "agent-token",
     close: () => {
       clearInterval(ticking);
       server.closeAllConnections();
