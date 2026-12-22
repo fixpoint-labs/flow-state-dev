@@ -126,6 +126,9 @@ async function setup(ctx: LegContext): Promise<Shared> {
 
   // ── the packed release, and the folder it works in ──
   const project = process.env.GOAL_PROJECT ?? installPackedRelease(scratch).project;
+  // The install blocked this process for minutes; let it see the connections closed meanwhile, or the next
+  // request goes out on a dead one.
+  await sleep(500);
   const linked = installedNotLinked(project);
   if (linked.length > 0) throw new Error(`the install is linked to this workspace: ${linked.join("; ")}`);
   copyFileSync(here(import.meta.url, "host.mts"), join(project, "goal-host.mts"));
