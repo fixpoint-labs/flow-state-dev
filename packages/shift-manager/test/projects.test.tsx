@@ -3,14 +3,12 @@
  * PROJECTS and the project level against a real Lab, in a DOM (V4: BR-22 to
  * BR-28). Every project is created through the project writes' own
  * `createProject`; what the screen draws is compared with what the Lab's
- * routes hold. A project's coordinator and its workstreams are proved on the
- * DevTeam Lab (`project-workstreams.test.tsx`), which installs them.
+ * routes hold.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { CollectionReadStoppedError, type Client } from "@flow-state-dev/client";
-import { readProject } from "../src/lib/projects";
+import type { Client } from "@flow-state-dev/client";
 import { connect } from "../src/lib/connection";
 import { PROJECTS_PATTERN, privateProjectsResource, projectsResource } from "@flow-state-dev/workforce/browser";
 import { toProject, type Project } from "../src/lib/project";
@@ -29,7 +27,6 @@ afterEach(async () => {
 
 /**
  * The ask-lab with two projects: `desk` has a brief, `empty` has nothing.
- * Neither has a workstream entry.
  */
 const PROJECTS = [
   { id: "desk", title: "The desk", brief: "Keep the request desk moving.", members: [OTHER] },
@@ -78,10 +75,6 @@ describe("PROJECTS (BR-22, D3)", () => {
     expect(screen.getAllByTestId("project-group").map((g) => g.getAttribute("data-project-id"))).toContain("empty");
     // The ask-lab's flows answer no `projectSetup`: it names no project coordinator, and the Stream says so.
     await screen.findByTestId("project-stream-no-coordinator", undefined, { timeout: 10_000 });
-    // Workstreams says none can be opened here, rather than sending them to a Stream with nobody in it.
-    act(() => fireEvent.click(screen.getByRole("tab", { name: /workstreams/i })));
-    await screen.findByTestId("project-open-none", undefined, { timeout: 10_000 });
-    expect(screen.queryByTestId("project-open-hint")).toBeNull();
   });
 
   // FIX-2624.
@@ -113,24 +106,6 @@ describe("PROJECTS (BR-22, D3)", () => {
     down = false;
     act(() => fireEvent.click(within(failed).getByRole("button", { name: "Retry" })));
     await screen.findByTestId("nav-project-desk");
-  });
-});
-
-// FIX-2624.
-describe("a project's own read", () => {
-  it("stops on a repeated cursor with the shared pager's error, never as a short list", async () => {
-    const { baseUrl } = await lab();
-    const real = globalThis.fetch;
-    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (/\/resources\/org\/workstreams%2F[^/]*\/entries\?/.test(url)) {
-        return Promise.resolve(new Response(JSON.stringify({ items: [], nextCursor: "again" }), { status: 200, headers: { "content-type": "application/json" } }));
-      }
-      return real(input, init);
-    });
-    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(baseUrl);
-    const client = connect({ userId: ASK_LAB_USER_ID, baseUrl });
-    await expect(readProject(client, { visibility: "shared", id: "desk" })).rejects.toBeInstanceOf(CollectionReadStoppedError);
   });
 });
 
@@ -168,16 +143,11 @@ describe("a Lab that declares no projects is empty, not failed (D3)", () => {
 });
 
 describe("a project's tabs (BR-25 to BR-29)", () => {
-  it("Brief is the row's brief; Board draws only the user's own workstream sessions", async () => {
+  it("Brief is the row's brief", async () => {
     const { baseUrl } = await lab();
     openApp(baseUrl, "/p/desk/brief");
     expect((await screen.findByTestId("project-brief")).textContent).toBe((await storedRow(baseUrl, "desk")).brief);
     expect(screen.getByTestId("project-title").textContent).toBe("The desk");
-
-    // A project's Board is the user's own workstreams' tasks, never a board the Lab keeps elsewhere (S8).
-    act(() => fireEvent.click(screen.getByRole("tab", { name: /board/i })));
-    await screen.findByTestId("project-board-none");
-    expect(screen.queryByTestId("project-lane")).toBeNull();
   });
 
   it("Brief names the repository a project's code lives in, or says it runs on its files", async () => {
@@ -196,13 +166,10 @@ describe("a project's tabs (BR-25 to BR-29)", () => {
     await screen.findByTestId("project-brief-none");
   });
 
-  it("a project with no workstreams and no brief names each empty tab", async () => {
+  it("a project with no brief says so", async () => {
     const { baseUrl } = await lab();
-    openApp(baseUrl, "/p/empty/board");
-    await screen.findByTestId("project-board-none");
-    act(() => fireEvent.click(screen.getByRole("tab", { name: /workstreams/i })));
-    await screen.findByTestId("project-entries-none");
-    expect(screen.queryByTestId("project-workstreams")).toBeNull();
+    openApp(baseUrl, "/p/empty/stream");
+    await screen.findByTestId("project-title");
     act(() => fireEvent.click(screen.getByRole("tab", { name: /brief/i })));
     await screen.findByTestId("project-brief-none");
   });

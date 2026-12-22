@@ -7,37 +7,24 @@
  * of kept files? Workforce knows the answer for a run on a project, and this
  * is where it gives it. It finds the project in this order, first match wins.
  *
- * **1. From a workstream.** A run whose session leads a workstream (its
- * readonly `workstreamId`, set when the workstream's open created it and
- * linked at create against the owner's entry), or a run in a task session
- * filed from one (its readonly `filingWorkstreamId`, which each hand-over
- * carries down from the session that filed it), works for that workstream:
- *
- *   session's workstreamId → the owner's entry → the project's entry at its visibility
- *         → the project's repository, with its files beside the checkout
- *         → or, with no repository, the project's files alone
- *
- * The workstream's owner is the session's user, so the entry read is always
- * theirs. A private project's entry and files are read in the owner's own user
- * scope, a shared project's in the organization's.
- *
- * **2. From the project the task was filed from.** A run in a task session a
+ * **1. From the project the task was filed from.** A run in a task session a
  * project's conversation filed (its readonly `filingProjectId`, which the
  * hand-over copies from the conversation's `projectId`) works in that
- * project.
+ * project. A private project's entry and files are read in the owner's own
+ * user scope, a shared project's in the organization's.
  *
- * **3. From the project the task names.** A run in a task session filed from
+ * **2. From the project the task names.** A run in a task session filed from
  * a conversation with no project reads `input.project`, a project address
  * (`{ visibility, id }`), off the row it holds: the row the claim gate
  * verified, whose run link names this request, on the board of the
  * conversation the session was opened for. A bare id names nothing. The task
  * names a project; it never grants one, so the run's owner is checked against
  * the project's members. A task naming a project other than its
- * conversation's (1 or 2) is refused, never followed. The board writes that
+ * conversation's (1) is refused, never followed. The board writes that
  * project over the filer's (`../conversation-board/board`).
  *
  * Every step reads stored, server-written data: the session's
- * readonly fields, the entry and the rows; and the run's owner is the
+ * readonly fields and the rows; and the run's owner is the
  * request's resolved user, the same identity harness-manager records as the
  * run's owner. The one thing read
  * from the row being worked is its `input.project`, and only as a name the
@@ -45,12 +32,8 @@
  *
  * Refusals, each naming what it refused on, before any file or clone exists:
  *
- * - `no-project`: none of the three finds a project, the task names one that
+ * - `no-project`: neither finds a project, the task names one that
  *   doesn't exist, or names one by anything but its visibility and id.
- * - `no-such-workstream`: the session names a workstream its owner has no
- *   entry for.
- * - `no-such-project`: the entry names a project with no row.
- * - `not-the-owner`: the run's owner is not the workstream's owner.
  * - `not-a-member`: the run's owner is
  *   not one of the project's members (for a private project, its owner).
  * - `other-project`: the task names a project other than its conversation's.
@@ -98,13 +81,12 @@ import { repositoryProblem } from "./repository-value";
 import { collectionAt } from "../declared-collection";
 import { projectFilesAccessor, PROJECT_FILE_RESOURCES, PROJECT_ENTRY_RESOURCES } from "./project-address";
 import { notHeld, runProjectOf } from "./run-project";
-import { WORKSTREAM_RESOURCES } from "./workstream-collections";
 
 export type { ProjectWorkspaceRefusalReason } from "./run-project";
 
 /**
- * The collections {@link projectWorkspace} reads: the workstream entries, the
- * projects and the project files, at both
+ * The collections {@link projectWorkspace} reads: the projects and the
+ * project files, at both
  * visibilities, and the conversation ledger a task is read from. Pass it on the `uses` of the block that asks the source (for
  * harness-manager, `harnessManager({ uses: [projectWorkspaceMixin] })`).
  *
@@ -116,7 +98,6 @@ export const projectWorkspaceMixin = defineMixin({
   resources: {
     ...PROJECT_ENTRY_RESOURCES,
     ...PROJECT_FILE_RESOURCES,
-    ...WORKSTREAM_RESOURCES,
     ...conversationLedgerResources
   }
 });

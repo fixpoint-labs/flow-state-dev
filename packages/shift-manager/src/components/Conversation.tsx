@@ -9,7 +9,7 @@
  * of tool calls as the registry's tool group and a failed or stopped turn as its line), the jump to the latest turn, the working line, the
  * composer, and the one send path. A view varies it by props, never by a fork:
  * the session it is (`session`, for one a view found itself: a project
- * coordinator's, a workstream's lead's; `project`, for a project's conversation
+ * coordinator's; `project`, for a project's conversation
  * no line has opened yet; otherwise the user's conversation
  * with the worker, at its derived address), the name over the worker's messages, the text for an empty conversation, what
  * sits above the feed (`lead`), a line to hand in (`autoSend`), the
@@ -183,7 +183,7 @@ export function Conversation({
   const composer = (
     <TurnComposer
       testId={`${testId}-composer`}
-      // A session the view names (a project's, a workstream's) keeps its own draft, as does a project's conversation
+      // A session the view names (a project's) keeps its own draft, as does a project's conversation
       // before its first line; otherwise the worker's conversation does.
       draftKey={session !== undefined ? `session:${session}` : projectDraftKey ?? `conversation:${worker.id}`}
       // Once a project's session is found, the draft typed before it was (a reload after the first line,

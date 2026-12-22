@@ -62,11 +62,9 @@ devforce-lab/it-answers-a-conversations-task/run.mts
 devforce-lab/it-answers-what-a-finished-task-found/run.mts
 devforce-lab/it-codes-in-the-projects-repository/run.mts
 devforce-lab/it-commits-from-the-workers-own-file/run.mts
-devforce-lab/it-keeps-its-rows-on-the-coordinators-board/run.mts
 devforce-lab/it-names-the-project-a-coders-task-works-in/run.mts
 devforce-lab/it-ships-an-artifact-a-user-can-open/reread/run.mts
 devforce-lab/it-ships-an-artifact-a-user-can-open/run.mts
-devforce-lab/it-tells-a-workstream-lead-its-project/run.mts
 devforce-lab/it-waits-for-a-person-before-it-files/run.mts
 devforce-lab/it-wakes-the-worker-a-file-declared/run.mts
 devforce-lab/it-works-out-the-coder-and-project-itself/run.mts
@@ -131,7 +129,6 @@ pentest-lab/a-worker-answers-from-its-own-document/run.mts
 plugins/a-folder-extends-an-app/run.mts
 plugins/pack-and-add/run.mts
 projects/a-mapped-project-works-in-your-checkout/run.mts
-projects/a-shared-project-has-one-owner-per-workstream/run.mts
 realtime/a-change-reaches-every-screen/run.mts
 realtime/app-views-read-on-notice/run.mts
 realtime/roster-follows-hires/run.mts
@@ -161,7 +158,6 @@ shift-manager/a-task-shows-its-model-and-tokens/run.mts
 shift-manager/every-stop-is-one-inbox-item/run.mts
 shift-manager/it-briefs-and-talks-with-the-shift-coordinator/run.mts
 shift-manager/it-draws-v2s-look/run.mts
-shift-manager/it-groups-workstreams-under-their-projects/run.mts
 shift-manager/it-hands-a-run-the-work-it-approved/run.mts
 shift-manager/it-opens-a-lab/run.mts
 shift-manager/it-opens-on-fsd-and-shift-manager/run.mts

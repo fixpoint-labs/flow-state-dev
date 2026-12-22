@@ -12,8 +12,8 @@
  * - `manager` runs its delegation board, on the `dispatch` and
  *   `onTaskSettled` internal entries `workerFlow` installs;
  * - `coordinator` is a manager that routes messages: a manager's entries,
- *   plus `routeOn`, `roundDeadline` and `changeWorkstreamDelegate`, which
- *   only `defineCoordinatorFlow` builds.
+ *   plus `routeOn` and `roundDeadline`, which only `defineCoordinatorFlow`
+ *   builds.
  *
  * The hire checks both ways ({@link roleProblems}): a declared role's entries
  * are there, in their section, built by the role's factory, and take what
@@ -32,10 +32,9 @@
  * any other name, naming the string, because nothing would ever call it there.
  */
 import { DISPATCH_ENTRY, STEER_TURN_ENTRY, TASK_SETTLED_ENTRY } from "./conversation-board/board-entries";
-import { ROUND_DEADLINE_ACTION, ROUTE_ON_ACTION, WORKSTREAM_DELEGATE_ACTION } from "./coordinator/coordinator-keys";
+import { ROUND_DEADLINE_ACTION, ROUTE_ON_ACTION } from "./coordinator/coordinator-keys";
 import { MESSAGE_RECEIVED_ENTRY } from "./messages/keys";
 import { RECEIVED_MARK } from "./messages/received-mark";
-import { WORKSTREAM_OPENED_ENTRY } from "./projects/workstream-ref";
 import { WORKER_TASK_BOARD_ID } from "./task-board-id";
 import { WORKER_TASK_ENTRY, takesConversationTasks } from "./worker-task-entry";
 
@@ -68,7 +67,7 @@ export function markRolePiece<T extends object>(piece: T, role: WorkerRole): T {
 const ENTRY_PIECE = Symbol.for("@flow-state-dev/workforce/entry-piece");
 
 /** The entry factories that mark what they build with {@link markEntryPiece}. */
-type MarkedEntryFactory = "steerTurnEntry" | "workstreamOpenedEntry";
+type MarkedEntryFactory = "steerTurnEntry";
 
 /** Mark `piece` as built by `factory`. Returns it. */
 export function markEntryPiece<T extends object>(piece: T, factory: MarkedEntryFactory): T {
@@ -100,8 +99,7 @@ export const ROLE_PROBES = Object.freeze({
   [DISPATCH_ENTRY]: {},
   [TASK_SETTLED_ENTRY]: { boardId: WORKER_TASK_BOARD_ID, taskId: "worker-role-probe", attempt: 0, ending: "completed" },
   [ROUTE_ON_ACTION]: { messageRequestId: "worker-role-probe", round: 1, answers: [] },
-  [ROUND_DEADLINE_ACTION]: {},
-  [WORKSTREAM_DELEGATE_ACTION]: { change: "add", worker: "worker-role-probe", target: "worker-role-probe" }
+  [ROUND_DEADLINE_ACTION]: {}
 } as const);
 
 type Section = "task" | "internal";
@@ -151,8 +149,7 @@ const ROLE_TABLE: Readonly<Record<WorkerRole, RoleSpec>> = {
     entries: [
       ...MANAGER_ENTRIES,
       { name: ROUTE_ON_ACTION, section: "internal", built: markedBy("coordinator") },
-      { name: ROUND_DEADLINE_ACTION, section: "internal", built: markedBy("coordinator") },
-      { name: WORKSTREAM_DELEGATE_ACTION, section: "internal", built: markedBy("coordinator") }
+      { name: ROUND_DEADLINE_ACTION, section: "internal", built: markedBy("coordinator") }
     ],
     factory: "defineCoordinatorFlow",
     fix: "Only `defineCoordinatorFlow` builds a coordinator: run its workers on that flow."
@@ -188,8 +185,7 @@ const ENTRY_PIECES: readonly EntryPiece[] = [
     name: MESSAGE_RECEIVED_ENTRY,
     section: "internal",
     built: (entry) => typeof entry === "object" && entry !== null && (entry as Record<symbol, unknown>)[RECEIVED_MARK] !== undefined
-  },
-  { factory: "workstreamOpenedEntry", name: WORKSTREAM_OPENED_ENTRY, section: "internal", built: entryMarkedBy("workstreamOpenedEntry") }
+  }
 ];
 
 type SchemaLike = { safeParse?: (value: unknown) => { success: boolean } };

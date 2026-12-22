@@ -208,8 +208,6 @@ describe("project entries", () => {
       brief: "Ship the storefront.",
       status: "active"
     });
-    // A project lists no workstreams of its own: they are entries, which name it.
-    expect(created.project).not.toHaveProperty("workstreams");
 
     // Anyone in the org lists it through the browser read — mallory too: a
     // shared project is the organization's to read.

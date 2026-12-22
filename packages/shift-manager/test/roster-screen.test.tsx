@@ -450,32 +450,6 @@ describe("Tasks (BR-14)", () => {
     expect(screen.getByTestId("tasks-table").textContent).not.toMatch(/chief[ -]of[ -]staff/i);
   });
 
-  it("groups by stream one group per workstream, not per lead, when one worker leads two (BR-40)", async () => {
-    const at = lab();
-    const session = (id: string, state: Record<string, unknown>) => ({ id, state }) as unknown as SessionSummary;
-    at.sessions = [
-      session("s_checkout", { workerId: "eng.em", workstreamId: "shared/apollo/checkout" }),
-      session("s_search", { workerId: "eng.em", workstreamId: "shared/apollo/search" }),
-      session("s_eng", { workerId: "eng.em" }),
-    ];
-    at.boards = {
-      s_checkout: [row("s_checkout", "C-1", "running", "coder")],
-      s_search: [row("s_search", "S-1", "running", "coder")],
-      s_eng: [row("s_eng", "E-1", "running", "coder")],
-    };
-    await open("/tasks?by=stream", at);
-    await screen.findByTestId("tasks-table");
-    const groups = screen.getAllByTestId("tasks-group");
-    expect(groups.map((g) => [g.getAttribute("data-group"), attrs(within(g).getAllByTestId("task-row"), "data-task-id")])).toEqual([
-      // The EM's conversation outside any workstream still reads as the EM.
-      ["@eng.em", ["E-1"]],
-      ["shared/apollo/checkout", ["C-1"]],
-      ["shared/apollo/search", ["S-1"]],
-    ]);
-    const cell = (id: string) => within(screen.getAllByTestId("task-row").find((r) => r.getAttribute("data-task-id") === id)!).getByTestId("task-row-stream").textContent;
-    expect([cell("C-1"), cell("S-1"), cell("E-1")]).toEqual(["#shared/apollo/checkout", "#shared/apollo/search", "@eng.em"]);
-  });
-
   it("sums up what is in flight, what waits on you, the shift and the streams", async () => {
     await open("/tasks");
     // What needs you is the Inbox's count: the two tasks held on a question, and the ask.

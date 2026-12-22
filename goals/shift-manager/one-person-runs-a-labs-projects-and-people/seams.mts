@@ -121,9 +121,9 @@ export function seams(base: string): SeamRow[] {
     const shiftCoordinator = toolsOf(join(tree, "org/workers/shift-coordinator/WORKER.md"));
     // PLAN's six less `rehire` and `brokenSeats`, which FIX-1788 retired, and `setWorkstreams` and
     // `post-to-mailbox`, which went with mailboxes (FIX-1792); `setRepository` (FIX-1762),
-    // `openWorkstream` (FIX-1793), `memory/recall` (FIX-1776), `listProjects`, which reads a project before filing,
-    // and `listLeads` (FIX-1920), which picks a workstream's lead.
-    const want = ["hire", "fire", "listProjects", "createProject", "setRepository", "listLeads", "openWorkstream", "memory/recall"];
+    // `memory/recall` (FIX-1776), and `listProjects`, which reads a project before filing. `openWorkstream`
+    // (FIX-1793) and `listLeads` (FIX-1920) went with workstreams (FIX-3310).
+    const want = ["hire", "fire", "listProjects", "createProject", "setRepository", "memory/recall"];
     out.push(`Shift Coordinator tools: [${shiftCoordinator.join(", ")}]`);
     const shiftCoordinatorOk = JSON.stringify([...shiftCoordinator].sort()) === JSON.stringify([...want].sort());
     if (!shiftCoordinatorOk) out.push(`FAIL: wanted [${want.join(", ")}]`);

@@ -97,14 +97,11 @@ describe("the fsd profile", () => {
     }
   }, 120_000);
 
-  it("BR-2: raises no ask and opens no workstream on a fresh store", async () => {
+  it("BR-2: raises no ask on a fresh store", async () => {
     const lab = await openProfile("fsd.fsdev.config.mts", tempStore("br2"));
     const runtime = await lab.state.getRuntime();
     expect(await runtime.stores.suspensions.list({ status: "pending" })).toEqual([]);
-    const orgKeys = Object.keys(await lab.stored("org", ""));
-    expect(orgKeys.filter((key) => /workstream/i.test(key))).toEqual([]);
     expect(lab.ask).toBeUndefined();
-    expect(lab.workstreams).toBeUndefined();
   }, 120_000);
 
   it("BR-3: a second open on the kept store creates nothing and keeps an edited brief", async () => {

@@ -1,15 +1,14 @@
 /**
- * A host for the project and workstream tests, on the real engine and the
+ * A host for the project tests, on the real engine and the
  * real HTTP router: two organizations (`acme`, `beta`), users named by
  * verified headers (`x-user`, `x-org`), never by the body (BP-031).
  *
  * Registered:
  *
- * - `lab`: the app's own flow, with the project blocks and the workstream
- *   blocks as actions, plus whatever test-only actions a test file adds.
+ * - `lab`: the app's own flow, with the project blocks as actions, plus
+ *   whatever test-only actions a test file adds.
  * - `lead`, `lead2` and `quiet`: three fixture worker flows on one worker
- *   installation. A worker on `lead` or `lead2` can lead a workstream when
- *   the test declares the entry on it; a worker on `quiet` can't.
+ *   installation.
  * - `roster`: the roster flow, with the hire block, so each user hires their
  *   own workers.
  * - Whatever further flows a test file adds on the same installation (the
@@ -25,9 +24,6 @@ import {
   inMemoryStores,
   type StoreAdapter
 } from "@flow-state-dev/engine";
-import {
-  createInMemoryStores
-} from "@flow-state-dev/engine/host";
 import { createMockModelResolver } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { FILED_PROJECT } from "../src/conversation-board/board-entries";
@@ -242,7 +238,7 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
   /**
    * Hire a worker on `flow` onto `user`'s roster, through the roster flow. A
    * worker on `lead` or `lead2` lists a delegate unless `settings` says
-   * otherwise, since a lead runs its workstream through its delegates.
+   * otherwise.
    */
   const hire = async (user: string, id: string, flow: string, org: Caller = ORG, settings?: Record<string, unknown>) => {
     const rosterSession = await openSession(user, ROSTER_FLOW, undefined, org);
@@ -306,31 +302,6 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
 }
 
 export type ProjectsHost = Awaited<ReturnType<typeof bootProjectsHost>>;
-
-/**
- * In-memory stores that log every resource-state read: `get <key>`,
- * `prefix <prefix>` or `all`, each with its scope. A read count is these, the
- * reads that reach the store.
- */
-export function countingStores() {
-  const registry = createInMemoryStores();
-  const stores = { capabilities: ["primary"], resolve: () => Promise.resolve(registry) };
-  const reads: string[] = [];
-  const inner = registry.resourceState;
-  registry.resourceState = new Proxy(inner, {
-    get(target, method, receiver) {
-      const value = Reflect.get(target, method, receiver);
-      if (typeof value !== "function") return value;
-      return (...args: unknown[]) => {
-        if (method === "get") reads.push(`${String(args[0])} get ${String(args[2])}`);
-        if (method === "getByPrefix") reads.push(`${String(args[0])} prefix ${String(args[2])}`);
-        if (method === "getAll") reads.push(`${String(args[0])} all`);
-        return (value as (...a: unknown[]) => unknown).apply(target, args);
-      };
-    }
-  });
-  return { stores, reads };
-}
 
 /** A refusal's text, for matching its reason. */
 export const refusal = (result: { settled?: string; error?: unknown }) => JSON.stringify(result.error ?? "");

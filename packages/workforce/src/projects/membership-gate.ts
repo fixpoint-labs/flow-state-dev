@@ -1,7 +1,7 @@
 // BP-031.
 /**
  * The membership gate: is this session's owner one of a shared project's
- * members, who may change its workstream list and open workstreams in it?
+ * members, who may work in it and change it?
  *
  * One function, in a module of its own, so it is the one place the answer is
  * given and the one thing a test swaps to prove the writes have no other fence

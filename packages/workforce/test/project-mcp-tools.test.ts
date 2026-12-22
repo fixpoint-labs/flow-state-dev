@@ -27,19 +27,15 @@ import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
   defineProjectBlocks,
-  defineWorkstreamBlocks,
   mcpCredentialsMixin,
   projectChecks,
   projectMcpTools,
   projectWorkspaceMixin,
   type ProjectMcpServers,
-  workerConfigSchema,
-  workstreamOpenedEntry
+  workerConfigSchema
 } from "../src/index";
-import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
-import { PROJECT_ENTRY_RESOURCES } from "../src/projects/project-address";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { bootProjectsHost, ORG } from "./projects-harness";
 
@@ -63,25 +59,6 @@ type Relayed = {
   /** What a call the server failed, echoing its address and key, told the run. */
   failure?: string;
 };
-
-/** The filer's flow: it leads workstreams and files for its delegates. */
-function filerFlow(installation: WorkerInstallation) {
-  const board = defineWorkerTaskBoard({ installation, flowKind: "filer" });
-  const door = handler({
-    name: "filer-run",
-    inputSchema: doorInput,
-    resources: { ...installation.resources },
-    execute: async (_input, ctx) => (await installation.resolveWorker(ctx, "filer")).id
-  });
-  return defineFlow({
-    kind: "filer",
-    configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...board.resources, ...PROJECT_ENTRY_RESOURCES },
-    actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: { ...board.entries({ onMessageReceived: door, onTaskSettled: door, steerTurn: door }), onWorkstreamOpened: workstreamOpenedEntry() } }
-  } as never);
-}
 
 /** The scripted MCP client: records each connection's key, and fails `github` naming its address and key. */
 function scriptedClients(keys: Record<string, string>[], failGithub: () => boolean) {
@@ -175,16 +152,11 @@ async function boot(options: { env?: Record<string, string>; failGithub?: boolea
     _createClient: scriptedClients(keys, () => options.failGithub === true)
   });
   const projects = defineProjectBlocks({ mcpServers: [...Object.keys(SERVERS), "jira"] });
-  const filerRef = { kind: "filer", internal: { actions: { onWorkstreamOpened: {} } } };
   const h = await bootProjectsHost({
     standardWorkers,
     projectCoordinator: PROJECT_COORDINATOR,
-    lab: (installation) => ({
-      ...projects.actions,
-      ...defineWorkstreamBlocks({ installation, leadFlows: [filerRef] }).actions
-    }),
+    lab: () => ({ ...projects.actions }),
     flows: (installation) => ({
-      filer: { flow: filerFlow(installation), roles: ["manager"] },
       taker: { roles: ["contributor"], flow: takerFlow(installation, runs, keys, resolve) },
       [COORDINATOR_FLOW]: defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev" })
     }),
@@ -212,12 +184,6 @@ async function boot(options: { env?: Record<string, string>; failGithub?: boolea
   const projectConversation = async (user: string, id: string) =>
     (await createWorkforceClient(createClient({ userId: user, fetcher: h.fetcherFor(user) })).ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: { visibility: "shared", id } })).id;
   const plainConversation = (user: string) => h.openSession(user, COORDINATOR_FLOW, { workerId: "chief" });
-  const workstreamConversation = async (user: string, project: string, id: string) => {
-    const roster = await h.openSession(user, "workforce-roster");
-    await h.ok(user, "workforce-roster", roster, "hire", { id: `${user}-filer`, flow: "filer", settings: { delegates: ["eng.taker"] } });
-    const opened = (await h.ok(user, "lab", await lab(user), "openWorkstream", { project: { visibility: "shared", id: project }, id, title: id, lead: `${user}-filer` })) as any;
-    return opened.workstream.sessionId as string;
-  };
   /** File a task for the taker from `session`, wait for its run, and return what it was relayed. */
   const file = async (user: string, session: string, input: Record<string, unknown> = {}, flow = COORDINATOR_FLOW) => {
     const before = runs.length;
@@ -234,7 +200,6 @@ async function boot(options: { env?: Record<string, string>; failGithub?: boolea
     setKey,
     projectConversation,
     plainConversation,
-    workstreamConversation,
     file
   };
 }
@@ -267,17 +232,6 @@ describe("the servers a coding run is relayed (BR-13)", () => {
     const run = await h.file("alice", await h.plainConversation("alice"), { input: { project: { visibility: "shared", id: "storefront" } } });
     expect(run.servers).toEqual({ linear: ["get_issue"] });
     expect(run.keys).toEqual({ linear: "alice-linear-key" });
-  });
-
-  it("relays them on a task filed from a workstream", async () => {
-    const h = await boot();
-    await h.createProject("alice", { id: "storefront", title: "Storefront", mcpServers: ["linear", "github"] });
-    await h.setKey("alice", "linear", "alice-linear-key");
-    await h.setKey("alice", "github", "alice-github-key");
-    const session = await h.workstreamConversation("alice", "storefront", "checkout");
-    const run = await h.file("alice", session, {}, "filer");
-    expect(run.servers).toEqual({ linear: ["get_issue"], github: ["get_issue"] });
-    expect(run.keys).toEqual({ linear: "alice-linear-key", github: "alice-github-key" });
   });
 
   it("relays nothing, and opens no connection, for a project that names none, whatever the task says", async () => {

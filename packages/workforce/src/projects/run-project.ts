@@ -7,43 +7,37 @@
  * It finds the project in this order, first match wins (the steps are
  * documented in full on `project-workspace.ts`):
  *
- * 1. the workstream the run's session leads, or the one its task was filed
- *    from (`workstreamId` / `filingWorkstreamId`);
- * 2. the session's own project: the project coordinator's (`projectId`), the
+ * 1. the session's own project: the project coordinator's (`projectId`), the
  *    one its user set (`workProjectId`), or the one its task was filed from
  *    (`filingProjectId`);
- * 3. the held task's: the project its row was stamped with when it was filed
+ * 2. the held task's: the project its row was stamped with when it was filed
  *    (a delegate's ongoing session has none of its own), else the one it
  *    names in `input.project`, by visibility and id.
  *
  * Every step reads stored, server-written data: the session's
- * server-written fields, the held row's filing stamp, the workstream entry, the project entry and the row the
+ * server-written fields, the held row's filing stamp, the project entry and the row the
  * claim gate verified for this run. The owner is the request's resolved user,
- * checked against the project's members on every path (and, for a workstream,
- * against its owner first), never a field of the task or a hand-over's payload.
+ * checked against the project's members on every path, never a field of the
+ * task or a hand-over's payload.
  */
 
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { RunSourceRefusal } from "@flow-state-dev/workspace";
-import { filingProjectAddressOf, filingProjectOf, filingWorkstreamOf } from "../conversation-board/filing-session";
+import { filingProjectAddressOf, filingProjectOf } from "../conversation-board/filing-session";
 import { filedProjectOf, claimedTask } from "../conversation-board/held-task";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { projectAddressSchema, projectResourceStateSchema, type ProjectAddress, type ProjectResourceState, type ProjectVisibility } from "./collections";
 import { isMember } from "./membership-gate";
 import type { MissingCollection } from "../declared-collection";
-import { projectResourcesAt, workstreamsAt } from "./project-address";
-import { workstreamEntryKey } from "./workstream-collections";
-import { parseProjectRef, parseWorkstreamRef, type WorkstreamAddress } from "./workstream-ref";
+import { projectResourcesAt } from "./project-address";
+import { parseProjectRef } from "./project-ref";
 
 /**
  * Why a run's project lookup refused. The refusal's `message` names the
- * workstream, the project or the users.
+ * project or the users.
  */
 export type ProjectWorkspaceRefusalReason =
   | "no-project"
-  | "no-such-workstream"
-  | "no-such-project"
-  | "not-the-owner"
   | "not-a-member"
   | "other-project";
 
@@ -91,8 +85,6 @@ export async function runProjectOf(ctx: BlockContext): Promise<RunProject | RunS
   // files (`filingProjectAddressOf`), so the two can't disagree.
   const state = ctx.session?.state;
   const own = filingProjectAddressOf(state);
-  const link = filingWorkstreamOf(state);
-  if (link !== undefined) return otherProject(named, own) ?? fromWorkstream(ctx, link);
   const filedIn = filingProjectOf(state);
   if (filedIn !== undefined) {
     if (own === undefined) return refused("no-project", `this run's session names project "${filedIn}", which names no project.`);
@@ -110,7 +102,7 @@ export async function runProjectOf(ctx: BlockContext): Promise<RunProject | RunS
   if (named.kind === "named") return fromProject(ctx, named.address);
   return refused(
     "no-project",
-    `this run's session works for no workstream or project, and its task names none, so its coding runs have nowhere to keep their files. ${SET_THE_FILERS_PROJECT}`
+    `this run's session works in no project, and its task names none, so its coding runs have nowhere to keep their files. ${SET_THE_FILERS_PROJECT}`
   );
 }
 
@@ -156,36 +148,6 @@ function otherProject(named: NamedProject, own: ProjectAddress | undefined): Run
     `the task names ${address.visibility} project "${address.id}", but the conversation that filed it belongs to ` +
       `${own.visibility} project "${own.id}". A task works in its conversation's project.`
   );
-}
-
-/** A run for the workstream its session leads. */
-async function fromWorkstream(ctx: BlockContext, link: string): Promise<RunProject | RunSourceRefusal> {
-  const address: WorkstreamAddress | undefined = parseWorkstreamRef(link);
-  const owner = ctx.session.identity.userId;
-  if (address === undefined || owner === undefined || owner.length === 0) {
-    return refused("no-such-workstream", `this run's session names workstream "${link}", which names no workstream.`);
-  }
-  const { project, id } = address;
-  // Match the run's user to the owner recorded on the workstream session.
-  const runOwner = ctx.user?.identity?.userId;
-  if (runOwner !== owner) {
-    return refused(
-      "not-the-owner",
-      `the run's owner${runOwner ? ` "${runOwner}"` : ""} is not workstream "${id}"'s owner "${owner}", so it may not work on its project's files.`
-    );
-  }
-  const entries = workstreamsAt(ctx, project.visibility, notHeld);
-  if ((await entries.getOptional(workstreamEntryKey(project.id, owner, id))) === undefined) {
-    return refused("no-such-workstream", `"${owner}" has no workstream "${id}" in project "${project.id}".`);
-  }
-  const stored = await projectResourcesAt(ctx, project.visibility, notHeld).getOptional(project.id);
-  if (stored === undefined) {
-    return refused("no-such-project", `workstream "${id}" is in project "${project.id}", which doesn't exist.`);
-  }
-  const row = projectResourceStateSchema.parse(stored.state);
-  // The same check the project path makes: an owner taken off the project loses its runs.
-  if (!mayWorkOn(project.visibility, row, owner)) return notAMember(owner, project.id);
-  return { kind: "found", visibility: project.visibility, project: row, owner };
 }
 
 /**

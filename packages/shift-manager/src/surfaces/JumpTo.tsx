@@ -1,12 +1,12 @@
 // BR-10.
 /**
  * Jump to (⌘K; Shift+⌘K opens it in message mode): find any screen the sidebar
- * reaches, a project, a workstream, a worker, a task or a declared document,
+ * reaches, a project, a worker, a task or a declared document,
  * from the reads the page holds, and go there. A query matches a result's
  * shown name, its hint, or its id. A worker opens Roster on its team with its
  * row in view and focus. A document opens read-only. A Lab that serves no
- * document to the browser gets a line saying so, and a failed read of them, or
- * of a project's workstreams, says what the Lab answered.
+ * document to the browser gets a line saying so, and a failed read of them
+ * says what the Lab answered.
  *
  * It is a dialog and a combobox (the stock `command` component): Up and Down
  * move the highlight, the pointer highlights what it is over, Enter opens the
@@ -18,23 +18,19 @@
  * The palette closes and the Coordinator screen opens. A line that has no one to
  * go to leaves the palette open with the reason and the draft intact.
  */
-import type { Client } from "@flow-state-dev/client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { shiftCoordinatorOf, workerLabel } from "../lib/shift";
 import type { InboxBoardTask } from "../lib/inbox";
 import { handToShiftCoordinator } from "../lib/outbox";
-import { readProject, type WorkstreamEntry } from "../lib/projects";
-import type { Project } from "../lib/project";
 import { useProjects, useWorkers } from "../lib/directory";
 import { useDocuments } from "../lib/documents";
 import { navigate, type Route } from "../lib/routes";
 import { RouteLink } from "../components/RouteLink";
 import type { Gaps } from "../gaps";
-import { errorText } from "@flow-state-dev/core/helpers";
 
-const GROUPS = ["Views", "Projects", "Workstreams", "Workers", "Tasks", "Resources"] as const;
+const GROUPS = ["Views", "Projects", "Workers", "Tasks", "Resources"] as const;
 type Group = (typeof GROUPS)[number];
 
 /** One result: what it is called, a hint drawn beside it, and the other words it is found by (its id). */
@@ -58,46 +54,6 @@ const VIEWS: Entry[] = [
   { group: "Views", label: "Settings", hint: "your keys", keywords: [], to: { level: "settings" } },
 ];
 
-/** A project's workstreams, read once when the palette opens; `failed` holds what the Lab answered. */
-type Workstreams = { key: string; project: string; to: (entry: WorkstreamEntry) => Route; entries: WorkstreamEntry[] } | { key: string; project: string; failed: string };
-
-/**
- * Each project's workstreams, read once per project while the palette is open:
- * a palette open for a minute does not poll.
- */
-function useWorkstreams(projects: readonly Project[], client: Client | undefined): Workstreams[] {
-  const [reads, setReads] = useState<Workstreams[]>([]);
-  const addresses = projects.map((p) => `${p.visibility}/${p.id}`).join("\n");
-  useEffect(() => {
-    if (client === undefined) return;
-    let live = true;
-    void Promise.all(
-      projects.map(async (project): Promise<Workstreams> => {
-        const key = `${project.visibility}/${project.id}`;
-        try {
-          const read = await readProject(client, { visibility: project.visibility, id: project.id });
-          const to = (entry: WorkstreamEntry): Route => ({
-            level: "project",
-            projectId: project.id,
-            tab: "workstreams",
-            ...(project.visibility === "private" ? { visibility: "private" as const } : {}),
-            entry: { owner: entry.owner, id: entry.id },
-          });
-          return { key, project: project.title, to, entries: read?.entries ?? [] };
-        } catch (error) {
-          return { key, project: project.title, failed: errorText(error) };
-        }
-      }),
-    ).then((done) => live && setReads(done));
-    return () => {
-      live = false;
-    };
-    // Read again only when the set of projects changes, never on a timer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, addresses]);
-  return reads;
-}
-
 /** Focus the element `selector` names once the screen navigated to draws it, scrolled into view. */
 function focusWhenDrawn(selector: string) {
   let tries = 0;
@@ -114,14 +70,11 @@ function focusWhenDrawn(selector: string) {
 export function JumpTo({
   tasks,
   gaps,
-  client,
   initialQuery = "",
   onClose,
 }: {
   /** Every board row, from the inbox view; without them, Jump to lists no tasks. */
   tasks?: readonly InboxBoardTask[];
-  /** Reads each project's workstreams when the palette opens; without one, Jump to lists no workstreams. */
-  client?: Client;
   gaps: Gaps;
   /** Seeds the query; `"> "` (Shift+⌘K) opens straight into message mode. */
   initialQuery?: string;
@@ -137,7 +90,6 @@ export function JumpTo({
   const { inventory, workers } = useWorkers();
   const projectRows = useProjects().section;
   const projects = useMemo(() => (projectRows?.ok === true ? projectRows.value : []), [projectRows]);
-  const workstreams = useWorkstreams(projects, client);
   const documents = useDocuments();
 
   const index = useMemo<Entry[]>(() => {
@@ -150,11 +102,6 @@ export function JumpTo({
         keywords: [p.id],
         to: { level: "project", projectId: p.id, tab: "stream", ...(p.visibility === "private" ? { visibility: "private" as const } : {}) },
       })),
-      ...workstreams.flatMap((read) =>
-        "failed" in read
-          ? []
-          : read.entries.map((entry): Entry => ({ group: "Workstreams", label: entry.title, hint: `${read.project} · ${entry.status}`, keywords: [entry.id, entry.owner], to: read.to(entry) })),
-      ),
       ...workers.map((w): Entry => ({
         group: "Workers",
         label: workerLabel(w.displayName),
@@ -166,15 +113,14 @@ export function JumpTo({
       ...(tasks ?? []).map((r): Entry => ({ group: "Tasks", label: r.title, hint: `${r.status} · ${r.boardRef}`, keywords: [r.id], to: { level: "task", boardRef: r.boardRef, taskId: r.id, tab: "session" } })),
       ...(documents?.ok === true ? documents.value : []).map((d): Entry => ({ group: "Resources", label: d.ref, hint: "read-only", keywords: [d.sessionId], to: { level: "resource", sessionId: d.sessionId, ref: d.ref } })),
     ];
-  }, [workers, projects, workstreams, tasks, documents]);
+  }, [workers, projects, tasks, documents]);
 
   const needle = query.trim().toLowerCase();
   const matches = (e: Entry) => needle === "" || [e.label, e.hint, ...e.keywords].some((word) => word.toLowerCase().includes(needle));
   const groups = GROUPS.map((g) => [g, index.filter((e) => e.group === g && matches(e)).slice(0, PER_GROUP)] as const).filter(
-    // Projects and workstreams show once the Lab has any; every other group says when nothing matches.
-    ([g]) => (g !== "Projects" && g !== "Workstreams") || index.some((e) => e.group === g),
+    // Projects show once the Lab has any; every other group says when nothing matches.
+    ([g]) => g !== "Projects" || index.some((e) => e.group === g),
   );
-  const failedWorkstreams = workstreams.filter((read): read is Extract<Workstreams, { failed: string }> => "failed" in read);
 
   const sendMessage = () => {
     const message = query.slice(MESSAGE_PREFIX.length).trim();
@@ -208,7 +154,7 @@ export function JumpTo({
         data-testid="jump-dialog"
       >
         <DialogTitle className="sr-only">Jump to</DialogTitle>
-        <DialogDescription className="sr-only">Find a screen, project, workstream, worker, task or document, or start with &gt; to message the Shift Coordinator.</DialogDescription>
+        <DialogDescription className="sr-only">Find a screen, project, worker, task or document, or start with &gt; to message the Shift Coordinator.</DialogDescription>
         <Command shouldFilter={false} label="Jump to" className="rounded-none">
           <CommandInput
             value={query}
@@ -244,11 +190,6 @@ export function JumpTo({
                     <JumpResult key={`${entry.group}:${entry.label}:${entry.hint}:${entry.keywords.join(",")}`} entry={entry} onNavigate={() => went(entry)} />
                   ))}
                 </CommandGroup>
-              ))}
-              {failedWorkstreams.map((read) => (
-                <p key={read.key} className="px-2 py-1 text-xs text-muted-foreground" data-testid="jump-workstreams-failure">
-                  {read.project}'s workstreams did not load: {read.failed}
-                </p>
               ))}
               {documents === undefined ? null : !documents.ok ? (
                 <p className="px-2 py-1 text-xs text-muted-foreground" data-testid="jump-resources-failure">

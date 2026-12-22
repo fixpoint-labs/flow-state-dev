@@ -12,9 +12,9 @@
  * - the session's own user, on a project they may work in: a member of a
  *   shared one, the owner of a private one, the rule `runProjectOf` checks
  *   at every run;
- * - a user's own conversation: never the project coordinator's, a task's,
- *   a delegate's or a workstream lead's session, which take their project
- *   from where they were created, filed or opened.
+ * - a user's own conversation: never the project coordinator's, a task's
+ *   or a delegate's session, which take their project from where they were
+ *   created or filed.
  *
  * The input names the project and nothing else. A refusal fails the
  * request with its reason and stores nothing. Setting another project later
@@ -25,17 +25,15 @@ import { z } from "zod";
 import {
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
   PROJECT_STATE_KEY,
   TASK_ID_STATE_KEY,
   WORK_PROJECT_STATE_KEY,
-  WORKER_ID_STATE_KEY,
-  WORKSTREAM_STATE_KEY
+  WORKER_ID_STATE_KEY
 } from "../workers/keys";
 import { PRIVATE_PROJECTS_RESOURCE, PROJECTS_RESOURCE, projectAddressSchema, projectResourceStateSchema } from "./collections";
 import { isMember } from "./membership-gate";
 import { PROJECT_ENTRY_RESOURCES } from "./project-address";
-import { projectRef } from "./workstream-ref";
+import { projectRef } from "./project-ref";
 
 /**
  * What the action takes: the project, by visibility and id, and the worker
@@ -62,16 +60,14 @@ const LINKED: ReadonlyArray<readonly [string, string]> = [
   [PROJECT_STATE_KEY, "a project coordinator's session, which is linked to its project when it is created"],
   [TASK_ID_STATE_KEY, "a task's session, which works in the project its task was filed in"],
   [FILING_PROJECT_STATE_KEY, "a task's session, which works in the project its task was filed in"],
-  [FILING_WORKSTREAM_STATE_KEY, "a task's session, which works in its workstream's project"],
-  [FILING_SESSION_STATE_KEY, "a delegate's session, which works in the project of the task it holds"],
-  [WORKSTREAM_STATE_KEY, "a workstream lead's session, which works in its workstream's project"]
+  [FILING_SESSION_STATE_KEY, "a delegate's session, which works in the project of the task it holds"]
 ];
 
 /**
  * What the session whose state is `state` is, when it isn't a user's own
- * conversation (a project coordinator's, a task's, a delegate's or a
- * workstream lead's session): such a session takes what it works in from
- * where it was created, filed or opened. `undefined` for a user's own.
+ * conversation (a project coordinator's, a task's or a delegate's
+ * session): such a session takes what it works in from where it was
+ * created or filed. `undefined` for a user's own.
  */
 export function linkedSessionOf(state: Record<string, unknown>): string | undefined {
   return LINKED.find(([key]) => state[key] !== undefined)?.[1];

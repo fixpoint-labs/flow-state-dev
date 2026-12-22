@@ -1241,7 +1241,7 @@ export const ENTRIES = [
 // ---------------------------------------------------------------------------------------------
 
 /** The projects surface, where "member" is a project's: its modules, their tests, the Projects page and figure, and the revamp's Projects page with its sheets. */
-const PROJECT_MODULES = /^packages\/workforce\/src\/projects\/|^packages\/workforce\/test\/(?:projects?|workstreams?)[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
+const PROJECT_MODULES = /^packages\/workforce\/src\/projects\/|^packages\/workforce\/test\/projects?[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
 
 /**
  * Every place a retired word is kept on purpose. Each names the retirements it keeps and why.
@@ -1595,7 +1595,7 @@ const EXEMPTIONS = [
     why: "WR-3: a task parked on its worker's question to a person",
   },
   {
-    path: /^packages\/workforce\/(src\/coordinator\/(coordinator-flow|coordinator-keys)\.ts|test\/(worker-discovery|project-workspace-workstream|project-workspace-task)\.test\.ts)$/,
+    path: /^packages\/workforce\/(src\/coordinator\/(coordinator-flow|coordinator-keys)\.ts|test\/(worker-discovery|project-workspace-task)\.test\.ts)$/,
     line: /COORDINATOR_ROUTE_ASK|routeAsked|askRoute|askDoor|askThroughHiredWorker|askSource|\bAsked\b/,
     rules: ["ask-symbol"],
     why: "WR-5: asking a model to route, or asking a door or a source a question; not a wait",

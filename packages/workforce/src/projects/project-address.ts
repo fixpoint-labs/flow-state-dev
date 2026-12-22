@@ -1,6 +1,6 @@
 /**
- * Reaching a project by its address: which collections its row, its files and
- * its workstream entries live in, and the row itself.
+ * Reaching a project by its address: which collections its row and its files
+ * live in, and the row itself.
  *
  * A shared project's entry is the organization's `projects/<id>`; a private
  * one's is the same key in the caller's own user scope. So a private address
@@ -31,7 +31,6 @@ import {
 } from "./collections";
 import { collectionAt, type MissingCollection } from "../declared-collection";
 import { ProjectRefusedError } from "./project-refusal";
-import { workstreamsAccessor, type WorkstreamEntry } from "./workstream-collections";
 
 /** The project entries at both visibilities, as one resource map a block spreads into its `resources`. */
 export const PROJECT_ENTRY_RESOURCES = {
@@ -62,9 +61,6 @@ const spreadProjectResources: MissingCollection = (accessor) =>
   `This block reads projects but does not declare "${accessor}". Spread PROJECT_ENTRY_RESOURCES and ` +
   `PROJECT_FILE_RESOURCES into its \`resources\`.`;
 
-const spreadWorkstreamResources: MissingCollection = (accessor) =>
-  `This block reads workstreams but does not declare "${accessor}". Spread WORKSTREAM_RESOURCES into its \`resources\`.`;
-
 /** The project resources at `visibility`, as the calling block declared them. */
 export function projectResourcesAt(
   ctx: ResourcesContext,
@@ -81,15 +77,6 @@ export function projectFilesAt(
   missing: MissingCollection = spreadProjectResources
 ): ResourceCollectionRef<ProjectFile> {
   return collectionAt<ProjectFile>(ctx, projectFilesAccessor(visibility), missing);
-}
-
-/** The workstream entries at `visibility`, as the calling block declared them. */
-export function workstreamsAt(
-  ctx: ResourcesContext,
-  visibility: ProjectVisibility,
-  missing: MissingCollection = spreadWorkstreamResources
-): ResourceCollectionRef<WorkstreamEntry> {
-  return collectionAt<WorkstreamEntry>(ctx, workstreamsAccessor(visibility), missing);
 }
 
 /**

@@ -30,14 +30,12 @@ import {
   defineCoordinatorFlow,
   defineProjectBlocks,
   defineProjectFilesCollection,
-  defineWorkstreamBlocks,
   projectSourceMixin,
   projectWorkspace,
   projectWorkspaceMixin,
   SET_WORK_PROJECT_ACTION,
   setWorkProjectAction,
-  workerConfigSchema,
-  workstreamOpenedEntry
+  workerConfigSchema
 } from "../src/index";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
@@ -151,18 +149,14 @@ async function boot() {
     } as never);
   };
   const projects = defineProjectBlocks();
-  const leadRef = { kind: "lead", internal: { actions: { onWorkstreamOpened: {} } } };
   const h = await bootProjectsHost({
     standardWorkers,
     projectCoordinator: "pc",
-    lab: (installation) => ({
+    lab: () => ({
       ...projects.actions,
-      ...defineWorkstreamBlocks({ installation, leadFlows: [leadRef] }).actions,
       takeOffProject: { block: takeOffProject },
       seedFile: { block: seedFile }
     }),
-    lead: () => toolActions,
-    leadInternal: () => ({ onWorkstreamOpened: workstreamOpenedEntry() }),
     flows: (installation) => ({
       reader: { flow: readerFlow(installation), roles: [] },
       taker: { flow: takerFlow(installation), roles: ["contributor"] },
@@ -251,23 +245,6 @@ describe("a session that may not see the project gets the coding run's refusal, 
     expect(grep).toMatchObject({ kind: "refused", reason: "not-a-member" });
     expect(JSON.stringify([read, grep])).not.toContain(VALUE);
     expect(h.clones()).toEqual([]);
-  });
-
-  it("refuses a workstream owner taken off the project's members, for a read as for a coding run", async () => {
-    const h = await boot();
-    await h.createProject("alice", { id: "storefront", title: "Storefront", repository: REPO });
-    await h.hire("alice", "alice-lead", "lead");
-    const opened = (await h.ok("alice", "lab", await h.lab("alice"), "openWorkstream", {
-      project: storefront,
-      id: "checkout",
-      title: "Checkout",
-      lead: "alice-lead"
-    })) as any;
-    const session = opened.workstream.sessionId as string;
-    expect(await h.ok("alice", "lead", session, "glob", { pattern: "README.md" })).toMatchObject({ kind: "glob", paths: ["README.md"] });
-
-    await h.ok("alice", "lab", await h.lab("alice"), "takeOffProject", { id: "storefront", user: "alice" });
-    expect(await h.ok("alice", "lead", session, "grep", { pattern: "LEDGER" })).toMatchObject({ kind: "refused", reason: "not-a-member" });
   });
 
   it("answers a path that is not a repository path with the host's refusal", async () => {

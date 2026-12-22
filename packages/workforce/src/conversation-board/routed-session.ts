@@ -1,10 +1,10 @@
 // FIX-2083.
 /**
- * Which routed task a session by id works now: a workstream's
- * session, the one session several of its user's conversations can route to.
+ * Which routed task a session by id works now: a session a row targets by
+ * id (`targetSessionId`), which several of its user's conversations can route to.
  *
  * Rule 5 (one open task per session) is each board's own check, and a
- * workstream's session is no one board's: two conversations route to it from
+ * session targeted by id is no one board's: two conversations route to it from
  * two boards. So the session has one record, in the user's scope, naming the
  * routed task that holds it and the board that task is on. A board takes the
  * record before it claims a routed task for the session, in one

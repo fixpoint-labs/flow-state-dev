@@ -25,7 +25,6 @@ import {
   workerMessagesResources,
   workerTaskEntry,
   workerFlow,
-  workstreamOpenedEntry,
   type WorkerInstallation,
   type WorkerRole,
 } from "@flow-state-dev/workforce";
@@ -88,15 +87,6 @@ const LEGS: readonly Leg[] = [
       defineFlow({
         ...base(installation, kind),
         internal: { actions: { [key]: messageReceivedEntry({ installation, flowKind: kind }) } },
-      } as never),
-  },
-  {
-    entry: "onWorkstreamOpened",
-    factory: "workstreamOpenedEntry",
-    define: (installation, kind, key) =>
-      defineFlow({
-        ...base(installation, kind),
-        internal: { actions: { ...hearsMessages(installation, kind), [key]: workstreamOpenedEntry() } },
       } as never),
   },
   {

@@ -25,10 +25,9 @@ slot; the third adds the two ends of the path neither of them reaches:
 |---|---|
 | [`goals/devforce-lab/it-wakes-the-worker-a-file-declared/`](../../../../goals/devforce-lab/it-wakes-the-worker-a-file-declared/) | The contract gate. A scripted stub in the slot, no model at all, every rule graded on what the plumbing carried. |
 | [`goals/devforce-lab/it-commits-from-the-workers-own-file/`](../../../../goals/devforce-lab/it-commits-from-the-workers-own-file/) | The honesty check. A real coding agent in that same slot, and the one leg a stub cannot reach — a commit the base ref does not have. |
-| [`goals/devforce-lab/it-ships-an-artifact-a-user-can-open/`](../../../../goals/devforce-lab/it-ships-an-artifact-a-user-can-open/) | The product check. A **post** in a workstream the EM leads is what starts the work, and the work is published to an address that outlives the run and judged against a condition the brief stated first. |
-| [`goals/devforce-lab/it-keeps-its-rows-on-the-coordinators-board/`](../../../../goals/devforce-lab/it-keeps-its-rows-on-the-coordinators-board/) | The board check. A user opens Storefront's `feature` workstream with the EM as its lead; a row the EM files there ends as one completed row on that workstream session's board, which its owner reads and everyone else in the organization is refused. No model. |
+| [`goals/devforce-lab/it-ships-an-artifact-a-user-can-open/`](../../../../goals/devforce-lab/it-ships-an-artifact-a-user-can-open/) | The product check. A **post** in the user's conversation with the EM is what starts the work, and the work is published to an address that outlives the run and judged against a condition the brief stated first. |
 | [`goals/devforce-lab/it-waits-for-a-user-before-it-files/`](../../../../goals/devforce-lab/it-waits-for-a-user-before-it-files/) | The approval check. With the ask turned on, the EM worker asks a user before it files a feature. Approve files the row and the coder starts; Deny files nothing. No model, and the answer goes through the session's own resume. |
-| [`goals/devforce-lab/it-codes-in-the-projects-repository/`](../../../../goals/devforce-lab/it-codes-in-the-projects-repository/) | The project check. The coder runs on a workspace host whose source is the project holding the board's workstream: a project with a repository gets a branch of it, one without runs on its files, a remote the host does not allow is refused by name, and what a run keeps is saved to the project. No model. |
+| [`goals/devforce-lab/it-codes-in-the-projects-repository/`](../../../../goals/devforce-lab/it-codes-in-the-projects-repository/) | The project check. The coder runs on a workspace host whose source is the project a task is filed in: a project with a repository gets a branch of it, one without runs on its files, a remote the host does not allow is refused by name, and what a run keeps is saved to the project. No model. |
 | [`goals/devforce-lab/it-answers-a-conversations-task/`](../../../../goals/devforce-lab/it-answers-a-conversations-task/) | The conversation check. A coordinator files a task for the coder from a conversation: the coder answers it from the right project's code in a checkout of its own, the conversation hears it once, and a task that can't be done is heard failing. Scripted legs, and a real-model leg when a key serves it. |
 | [`goals/devforce-lab/it-names-the-project-a-coders-task-works-in/`](../../../../goals/devforce-lab/it-names-the-project-a-coders-task-works-in/) | The project-list check. Asked to have the coder look at "our repo", the Shift Coordinator reads the user's projects and files the task for the one with a repository without asking; with two, it asks, naming both; a project the user isn't a member of never appears. Real model. |
 | [`goals/devforce-lab/it-works-out-the-coder-and-project-itself/`](../../../../goals/devforce-lab/it-works-out-the-coder-and-project-itself/) | The names check. Asked to "have Cursor review the super app", the Shift Coordinator reads Cursor as the coding agent the coder runs on (each coder's description names it), files the task in FSD because FSD and Shift Manager share one repository, and says what it picked. When the coder runs on another agent it files nothing and names both; when the projects have different repositories it asks, naming both. Real model. |
@@ -68,11 +67,9 @@ and a worker picks from it with its `harness:` setting.
 
 ## What this directory owns, and why each piece is here
 
-The profile's seed opens two workstreams in
-Storefront, `feature` and `release`, as the lab's second user, each led by the
-EM. A line said in a workstream, or a project coordinator's hand-off to it,
-reaches the EM in that workstream's session, and the EM files the coder's tasks
-on that session's board, each in mode `implement` with its issue.
+A line said to the EM in a conversation reaches the EM in that conversation's
+session, and the EM files the coder's tasks on that session's board, each in
+mode `implement` with its issue.
 The hand-off from
 the board to the coder underneath is unchanged.
 
@@ -107,7 +104,7 @@ installed.
 ## The ask
 
 Nothing in this tree asked a user anything, so an Inbox pointed at it had nothing to show.
-The EM worker now has a third door beside `file` and a user's line in a workstream: it pauses on a stock
+The EM worker now has a third door beside `file` and a user's line in a conversation: it pauses on a stock
 approval before it files, and files only if a user approves. Deny files nothing and says so.
 
 The door is off unless the host asks for it. `openLab` takes the feature to ask about, turns on

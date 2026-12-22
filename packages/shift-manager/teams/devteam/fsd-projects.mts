@@ -8,7 +8,7 @@ import type { CreateProjectInput, ProjectMcpServers } from "@flow-state-dev/work
 import { REPOSITORY } from "./fsd-checkouts.mts";
 import { LAB_CROWD, LAB_USERS } from "./host.mts";
 
-/** Who may open workstreams in each project: the Lab's other users, as in DevTeam's. */
+/** Who else is a member of each project: the Lab's other users, as in DevTeam's. */
 const OTHER_USERS = [LAB_USERS.member.userId, ...LAB_CROWD.map((u) => u.userId)];
 
 /**

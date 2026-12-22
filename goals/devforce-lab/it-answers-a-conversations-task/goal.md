@@ -11,10 +11,10 @@ under its name. A task it can't do is heard failing, with the reason, and never 
 Before this, the coder took rows from the feature board only, so a conversation's task for it was
 refused when filed.
 
-**Input:** `fixtures/input.json`: the marker file's name, a second project with its own repository
-and a workstream in it, a project the person isn't a member of, the ask a person types, and the
+**Input:** `fixtures/input.json`: the marker file's name, a second project with its own repository,
+a project the person isn't a member of, the ask a person types, and the
 answer a run gives when it finds no marker. It is **held-out**: the stub reads the marker file by the name in the fixture, and
-every project, workstream and word is read from it, so another file name, another second project
+every project and word is read from it, so another file name, another second project
 or another ask passes a correct implementation. Each marker is a random string committed to a
 project's repository, or left in a project's files by an earlier run, after the lab opens.
 
@@ -29,7 +29,8 @@ as the lab's owner. Each clock starts at the filing.
   completed line carrying storefront's marker (`a:carrying-the-marker`). The run record's working
   folder is a checkout of its own cut from storefront's repository (`a:own-checkout`), and the
   repository's branches are unchanged (`a:branches-unchanged`).
-- **b** a workstream's conversation in the second project files a task that names nothing: the
+- **b** a conversation with a worker of the person's own, set to work in the second project
+  (`setWorkProject`), files a task that names nothing: the
   same, carrying that project's marker, cut from its repository (`b:in-its-project`). Then in
   Sandbox (no repository): a first task leaves a marker in the project's files
   (`b:sandbox-note-kept`), and a second one's line carries it (`b-sandbox:…`).
@@ -49,17 +50,17 @@ line read off the row instead of the conversation. So the marker is planted afte
 and appears in no task, prompt, brief or coordinator context; only a run that worked in the
 project's checkout or files can say it. Every line is read from the conversation's own requests
 over the HTTP door, the worker read off the row's assignee. The check writes no drain, row, notice
-or session beyond what a person's app does (opening a conversation, sending a turn, opening a
-workstream through the projects flow). A crash or timeout is not a FAIL for a control.
+or session beyond what a person's app does (opening a conversation, sending a turn, setting the
+project a conversation works in). A crash or timeout is not a FAIL for a control.
 
 **Controls:** `GOAL_CONTROL=list` prints them.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
-| `no-filing-project` | the stores drop the workstream and project a hand-over writes onto a task session | `b:carrying-the-marker` and `b-sandbox:carrying-the-marker` (legs a, c, d stay green) |
+| `no-filing-project` | the stores drop the project a hand-over writes onto a task session | `b:carrying-the-marker` and `b-sandbox:carrying-the-marker` (legs a, c, d stay green) |
 
 `feature-door-only` (the coder's `work` entry reading the feature board only) is gone with that
-board: the DevTeam's feature work is a workstream the EM leads, and the coder has the one entry.
+board, and the coder has the one entry.
 `a:one-line-under-eng.coder`'s red state is now a mutation: drop the coder flow's `work` entry
 and no task is filed for it.
 
@@ -81,10 +82,9 @@ harness is a stub.
 
 Two departures from the spec's wording, both forced by the lab as it is:
 
-- **Leg b runs from a workstream's conversation.** In DevTeam a project's own conversation (the
-  project coordinator) hands work to the workstreams the person owns, and it is a workstream's
-  lead that files the coder's task. So the conversation that names nothing is the workstream's,
-  and the project comes from its workstream.
+- **Leg b runs from a conversation set to work in a project.** The conversation that names
+  nothing is one with a worker of the person's own, which they set to work in the project, and
+  the project comes from the conversation.
 - **Leg d files on the person's first words.** The Shift Coordinator reads the person's projects
   with `listProjects` and names storefront, the one with a repository, without asking; that it
   does is FIX-1869's goal (`goals/devforce-lab/it-names-the-project-a-coders-task-works-in/`).
@@ -101,3 +101,4 @@ Two departures from the spec's wording, both forced by the lab as it is:
 | 2026-10-11 | FIX-1883 (FIX-1793 P5) on 9a618969 + uncommitted | as the row above | PASS | The workstream's lead is a hired `workstream-lead` (agent, delegates [eng.coder]) named over HTTP, replacing the fork of the removed workstream coordinator |
 | 2026-10-12 | fa95ebf3 + uncommitted (FIX-1910) | scripted (a–c); d and d2 not run | PASS (a–c); `no-filing-project` and `no-judge` FAIL (expected) | Since best fit asks again as a language model (`coordinator-route-ask`), the scripted resolver handed that call the queued `addTask`, so the judgment turn filed nothing: on fa95ebf3 unchanged, a and c red ("the task is undefined", lines only "Filed it." under coordinator-judgment). The resolver now throws for `coordinator-route-ask`, as `devteam-repository-ask.test.ts` does, and a–c PASS. `no-filing-project` FAILs `b:carrying-the-marker`, `b:sandbox-note-kept`, `b-sandbox:carrying-the-marker` (refused, no-project); `no-judge` FAILs `c:judged-not-done:*` and `c:stays-errored`. |
 | 2026-10-13 | `07c6ca14` + uncommitted (FIX-1935) | scripted (a–c); `openai/gpt-5.4-mini` + `typesafe-ai/jev` (d, d2) | PASS; `no-filing-project` FAILs (expected), d stays green | `turn-returns` now times the turn outside the model's calls, since run 5's `no-filing-project` reddened `d:turn-returns` at 12175 ms of mostly provider latency. Green: a 104 ms; d 4878 ms, 874 ms outside the model's calls. `no-filing-project` FAILs only `b:carrying-the-marker`, `b:sandbox-note-kept`, `b-sandbox:carrying-the-marker`. Red state by scratch mutation (an 11 s sleep at the top of `dispatchTask`'s execute, `GOAL_LEGS=a,d`): FAILs `a:turn-returns` (11087 ms, all outside) and `d:turn-returns` (14761 ms, 11458 ms outside); file restored. A streamed model call counts only the waits on its next chunk: with the whole stream timed, an 11 s scratch sleep after the first `finish` chunk in the generator's step loop hid inside the model's time (d PASS, 15372 ms, 540 ms outside); timed per pull it FAILs `d:turn-returns` (15005 ms, 11511 ms outside). Re-run on that: green PASS (d 5326 ms, 729 ms outside), `no-filing-project` FAILs the same three b signals only. |
+| 2026-12-21 | FIX-3310 branch (pre-push), `GOAL_LEGS=a,b,c` | scripted | FAIL (`c:no-project` only; the same on `main` at bafa12816) | Workstreams removed: leg b's conversation is a hired `project-worker` (agent, delegates [eng.coder]) set to work in each project with `setWorkProject`. a and b PASS. `c:no-project` files no task on this branch and on `main` alike, so it isn't this change's. d not run (no key). |

@@ -27,7 +27,7 @@ export type ConversationTrace =
    * when the session is the conversation.
    */
   | { readonly kind: "conversation"; readonly state: Readonly<Record<string, unknown>>; readonly through: readonly Readonly<Record<string, unknown>>[] }
-  /** A session born with no filing link: a workstream lead's or a project coordinator's. */
+  /** A session born with no filing link: a project coordinator's. */
   | { readonly kind: "unlinked"; readonly through: readonly Readonly<Record<string, unknown>>[] }
   /** A filing link that no longer reaches its conversation, and why. */
   | { readonly kind: "unresolved"; readonly why: string };

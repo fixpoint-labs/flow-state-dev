@@ -24,7 +24,7 @@ export type Project = {
   brief: string | null;
   status: string;
   ownerUserId: string;
-  /** On a shared project, who may open workstreams in it. */
+  /** On a shared project, who may work in it. */
   members: string[];
   /** The git remote the project's code lives in, or `null` when it has none. A row written before the field reads as none. */
   repository: string | null;

@@ -1,7 +1,7 @@
 /**
  * `writtenBy`: who wrote one entry of a shared resource. A leaf with zod
- * alone, so a browser parsing entries (`parseWorkstreamEntry`) and the shared
- * resource helper (`shared-resource.ts`) share one shape.
+ * alone, so a browser parsing entries and the shared resource helper
+ * (`shared-resource.ts`) share one shape.
  */
 import { z } from "zod";
 

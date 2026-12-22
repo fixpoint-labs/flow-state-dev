@@ -29,7 +29,7 @@
  * - `uses` (a list): mixins added to the agent and coordinator flows
  *   this kit builds, as the harness kit adds its readiness.
  * - `flows` (keyed): flows that aren't worker flows but are built on the
- *   installation (an app's projects and workstreams flow, say). Each entry is
+ *   installation (an app's projects flow, say). Each entry is
  *   a builder handed the installation; the kit serves what it returns beside
  *   its worker flows. Workforce ships none of its own.
  * - `sessionFields` (keyed by field name): values on every worker session
