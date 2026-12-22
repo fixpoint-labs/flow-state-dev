@@ -30,7 +30,7 @@
 - `webhook-source-only` (the fence reads the `webhook` source only, not the origin a delivery's owner runs carry) must FAIL **`webhook:the-owner-run-is-refused`**. It also fails `webhook:names-the-rule`: the reads it lets through are not the refusal. Known co-failure, with `view:read`: the write it lets through lands in the session the view reads.
 - `view-at-unrecorded` (a view's read through `at` is not recorded) must FAIL **`view:told`**: the view's answer hears nothing on the named session's topic.
 
-`owner-user-only` also fails `view:refusal` for the other-org case: the view is admitted as an action is.
+`owner-user-only` also fails `view:refusal` for the other-org case: the view is admitted as an action is. It also fails the bare `refusal` and `single` store reads: the other org's session holds the writes the leak let through.
 
 The engine's vitest suite proves the reach with plain positive and refusal cases (`packages/engine/test/context/named-session-reach.test.ts`); this goal is where each rule is seen to fail under its control.
 

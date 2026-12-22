@@ -10,6 +10,9 @@
  * that fails stands for unreachable. Every verdict reads the disk and `git
  * worktree list`, never the sweep's own report alone.
  *
+ * Built on the goal DSL: one check, each verdict its own tag; the controls are
+ * declared on the goal, each reddening exactly its tags, and swap only the proof.
+ *
  * Run:      pnpm tsx goals/workspace/prune-merged/run.mts
  * Controls: GOAL_CONTROL=ancestry-only       (the rule is "reachable from main": must FAIL kept:fresh)
  *           GOAL_CONTROL=no-own-commit-check (gate 1 off: must FAIL kept:stacked-fresh, and nothing else)
@@ -29,14 +32,14 @@ import {
   type RemoveMergedReport,
   type WorkMergedOptions,
 } from "@flow-state-dev/workspace";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 type Leg =
   | "merge-commit" | "squash" | "rebase" | "stack-base" | "stacked-fresh" | "fresh"
   | "merge-then-more" | "squash-then-more" | "fast-forward" | "uncommitted" | "in-use" | "own-dir";
 const fixture = loadFixture<{ repository: string; order: Leg[]; branches: Record<Leg, string>; pullRequests: Record<string, number> }>(import.meta.url);
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 /** Each control must redden exactly these legs. */
 const EXPECTED: Record<string, string[]> = {
   // Reachable-from-main takes the fresh and stacked workers and the fast-forward, never sees the squash or rebase,
@@ -48,9 +51,6 @@ const EXPECTED: Record<string, string[]> = {
   // The git half judged against the shared tracking ref, which any run's worktree can move.
   "shared-ref": ["forged", "kept:merge-then-more", "unreachable"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 /** What each leg's worktree must end as: gone, or kept for this reason's code. */
 const WANT: Record<Leg, "gone" | string> = {
@@ -184,23 +184,23 @@ chmodSync(gh, 0o755);
 chmodSync(unreachable, 0o755);
 
 // ---- the controls swap only the proof ----
-const prove = async (options: WorkMergedOptions): Promise<MergedProof> => {
-  if (CONTROL === "ancestry-only") {
+const proveUnder = (control: string) => async (options: WorkMergedOptions): Promise<MergedProof> => {
+  if (control === "ancestry-only") {
     const reachable = spawnSync("git", ["merge-base", "--is-ancestor", `refs/heads/${options.branch}`, options.defaultRef!], { cwd: options.repository }).status === 0;
     return reachable ? { merged: true, by: "merge-commit", commit: "ancestry" } : { merged: false, code: "not-merged", reason: "not reachable from main", githubUnread: false };
   }
-  if (CONTROL === "shared-ref") return await workMerged({ ...options, defaultRef: "refs/remotes/origin/main" });
+  if (control === "shared-ref") return await workMerged({ ...options, defaultRef: "refs/remotes/origin/main" });
   // Gate 1 off: count "own" commits from the repository's first commit.
-  if (CONTROL === "no-own-commit-check") return await workMerged({ ...options, cutPoint: git(repo, "rev-list", "--max-parents=0", "main") });
+  if (control === "no-own-commit-check") return await workMerged({ ...options, cutPoint: git(repo, "rev-list", "--max-parents=0", "main") });
   return await workMerged(options);
 };
 
-await runGoal(async (failures) => {
-  const legs: Record<string, boolean> = {};
-  const check = (name: string, ok: boolean, detail: string) => {
-    legs[name] = ok;
-    if (!ok) failures.push(`${name}: ${detail}`);
-  };
+await goal("workspace › it removes the worktrees whose work merged, and nothing else", { model: "n/a" })
+  .control("ancestry-only", { mustFail: EXPECTED["ancestry-only"]! })
+  .control("no-own-commit-check", { mustFail: EXPECTED["no-own-commit-check"]! })
+  .control("shared-ref", { mustFail: EXPECTED["shared-ref"]! })
+  .it("merged worktrees are reclaimed, and nothing else is taken", async ({ control, check, evidence, defer }) => {
+  const prove = proveUnder(control);
   const listed = () => git(repo, "worktree", "list", "--porcelain");
   const lease = await occupyWorktree(cwd["in-use"]!);
   const ownDir = join(cwd["own-dir"]!, "src");
@@ -210,7 +210,8 @@ await runGoal(async (failures) => {
   const sweep = async (ghPath: string) =>
     await removeMergedWorktrees(host, { gh: ghPath, exclude: [process.cwd()], prove });
 
-  try {
+  defer(() => releaseLock(lease));
+  {
     // ---- dry run, through the real command, from inside own-dir ----
     const dry = spawnSync(
       join(REPO_ROOT, "node_modules/.bin/tsx"),
@@ -275,21 +276,10 @@ await runGoal(async (failures) => {
     const again = await host.provision({ kind: "repo", repo }, { place: ["runs", "squash"], branch: branchOf("squash") });
     check("recut", git(again.cwd, "rev-parse", "HEAD") === heads.squash, `recut HEAD ${git(again.cwd, "rev-parse", "HEAD")}, want ${heads.squash}`);
 
-    if (CONTROL !== "") {
-      const red = Object.entries(legs).filter(([, ok]) => !ok).map(([name]) => name).sort();
-      const want = [...EXPECTED[CONTROL]!].sort();
-      if (JSON.stringify(red) === JSON.stringify(want)) {
-        return { failures: [`control ${CONTROL} reddened exactly ${want.join(", ")}, as it must`], evidence: "" };
-      }
-      return { failures: [`control ${CONTROL} reddened ${JSON.stringify(red)}, expected ${JSON.stringify(want)}`], evidence: "" };
-    }
-    return {
-      failures,
-      evidence:
+    evidence(
         `${gone.length} merged worktrees gone from disk and git's list (${gone.join(", ")}), freeing ${(freed / 1024 / 1024).toFixed(1)} MiB; ` +
         `${keptReasons.length} kept, each with its own reason; GitHub unreachable kept ${down.githubUnread}; dry run removed nothing; branches kept and recut`,
-    };
-  } finally {
-    releaseLock(lease);
+    );
   }
-});
+  })
+  .run();

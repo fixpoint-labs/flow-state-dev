@@ -10,6 +10,9 @@
  * file's own code. The command's output is read only for the names it gives
  * the branches it left out.
  *
+ * Built on the goal DSL: one check, each assertion its own tag (`p5:tree-boots`);
+ * the control is declared on the goal and read by the build.
+ *
  * Run:      pnpm tsx goals/workspace/preview-in-flight/run.mts
  *           GOAL_ORDER=reverse  (the same, with the branch list in the other order)
  * Controls: GOAL_CONTROL=no-boot (no boot gate: must FAIL p5:one-of-pair, p5:culprit-named and p5:tree-boots, and nothing else)
@@ -20,9 +23,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runGoal } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const REVERSE = process.env.GOAL_ORDER === "reverse";
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 const TSX = join(REPO, "node_modules/.bin/tsx");
@@ -82,14 +84,17 @@ async function serves(tree: string): Promise<boolean> {
   }
 }
 
-await runGoal(async (failures, tell) => {
+await goal("workspace › it previews every in-flight branch in one checkout", { model: "n/a" })
+  // No boot gate: it must redden these, and nothing else.
+  .control("no-boot", { mustFail: ["p5:one-of-pair", "p5:culprit-named", "p5:tree-boots"] })
+  .it("one preview shows every in-flight branch that merges and boots, names the rest, and loses nothing", async ({ control, check, over, evidence: held, defer }) => {
   const S = mkdtempSync(join(tmpdir(), "preview-in-flight-"));
+  defer(() => rmSync(S, { recursive: true, force: true }));
   const evidence: string[] = [];
   const expect = (name: string, ok: boolean, detail = "") => {
-    if (!ok) failures.push(`${name}${detail === "" ? "" : `: ${detail}`}`);
-    else evidence.push(name);
+    if (check(name, ok, detail)) evidence.push(name);
   };
-  try {
+  {
     git(S, "init", "-q", "--bare", "-b", "main", "remote.git");
     const primary = join(S, "primary");
     git(S, "init", "-q", "-b", "main", "primary");
@@ -126,7 +131,7 @@ await runGoal(async (failures, tell) => {
     const [keptOfPair, droppedOfPair] = REVERSE ? ["pairB", "pairA"] : ["pairA", "pairB"];
 
     const build = (...extra: string[]) => {
-      const args = [FSDEV, "worktrees", root, "--preview", "--user", "u", "--checks", "node checks.mjs", ...(CONTROL === "no-boot" ? [] : ["--boot", join(S, "boots.mjs")]), ...extra];
+      const args = [FSDEV, "worktrees", root, "--preview", "--user", "u", "--checks", "node checks.mjs", ...(control === "no-boot" ? [] : ["--boot", join(S, "boots.mjs")]), ...extra];
       const result = spawnSync(TSX, args, { cwd: primary, encoding: "utf8", env: { ...process.env, CHECK_LOG: join(S, "check-runs.log") } });
       return { code: result.status, out: `${result.stdout}${result.stderr}` };
     };
@@ -147,7 +152,7 @@ await runGoal(async (failures, tell) => {
     expect("p1:edits-kept", editsKept());
 
     // ── P2 good tips in, with their files; the conflict out and named; the fresh branch contained
-    const good = tell.over("good branches", [keptOfConflict, "login", keptOfPair]);
+    const good = over("good branches", [keptOfConflict, "login", keptOfPair]);
     expect("p2:good-in", good.every(inPreview), good.filter((b) => !inPreview(b)).join(", "));
     const files: Record<string, string> = { export: "routes/export.json", login: "routes/login.json", docs: "shared.txt", pairA: "routes/pa.json", pairB: "routes/pb.json" };
     expect("p2:files-on-disk", good.every((b) => existsSync(join(primary, files[b]!))));
@@ -225,11 +230,10 @@ await runGoal(async (failures, tell) => {
     git(maint, "push", "-q", "origin", "main");
     const before = head();
     const broken = build();
-    expect("p6:head-stays", CONTROL === "no-boot" ? true : head() === before, broken.out);
-    expect("p6:no-branch-blamed", CONTROL === "no-boot" ? true : !/^left out  \S+: .*doesn't boot/m.test(broken.out) && /doesn't boot on the base itself/.test(broken.out), broken.out);
+    expect("p6:head-stays", control === "no-boot" ? true : head() === before, broken.out);
+    expect("p6:no-branch-blamed", control === "no-boot" ? true : !/^left out  \S+: .*doesn't boot/m.test(broken.out) && /doesn't boot on the base itself/.test(broken.out), broken.out);
 
-    return { failures, evidence: `${evidence.length} assertions held (${evidence.join(", ")})` };
-  } finally {
-    rmSync(S, { recursive: true, force: true });
+    held(`${evidence.length} assertions held (${evidence.join(", ")})`);
   }
-});
+  })
+  .run();
