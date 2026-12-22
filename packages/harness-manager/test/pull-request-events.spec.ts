@@ -197,6 +197,20 @@ describe("events about a waiting coding task's pull request, delivered together"
     expect(app.stub.runs).toHaveLength(2);
   }, 60_000);
 
+  it("read in the order they came when they are too long to share one place on the task", async () => {
+    const app = await waitingTask();
+    // The two middle ones fill a place each, so the last check is on a later steer than the one it supersedes.
+    const long = ["Check build, run 1: conclusion failure.", `Review one. ${"a".repeat(7_000)}`, `Review two. ${"b".repeat(7_000)}`, "Check build, run 2: conclusion success."];
+    await app.deliver(long);
+    expect((await app.task()).steers!.length).toBeGreaterThan(1);
+    await app.pass();
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    const prompt = app.stub.runs[1]!.prompt;
+    const at = long.map((text) => prompt.indexOf(text));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  }, 60_000);
+
   // A task takes 20 steers and then can't wait on its pull request again, so it fails. A CI run
   // is a message per check: each taking a place would end the task after a few pushes.
   it("take one of the task's steer places, however many arrive before the woken turn", async () => {
