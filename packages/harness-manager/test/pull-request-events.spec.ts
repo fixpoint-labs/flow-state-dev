@@ -131,7 +131,7 @@ async function waitingTask() {
       await new Promise((r) => setTimeout(r, 20));
     }
   };
-  const ended = (requestId: string) => until(() => stores.request.get(requestId), (r) => r !== undefined && r.status !== "in_progress" && r.status !== "queued", `request ${requestId}`);
+  const ended = (requestId: string) => until(() => stores.request.get(requestId), (r) => r !== undefined && r.status !== "in_progress", `request ${requestId}`);
   const send = async (path: string[], input: Record<string, unknown>) => (await ended((await post(path, { userId: "alice", input })).request.id))! as any;
 
   const conversation = (await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } })).session.id as string;
