@@ -43,12 +43,16 @@ export const CONTROLS: Record<ControlName, Control> = {
   "last-attempt-only": {
     name: "last-attempt-only",
     assertions: ["d:1500"],
+    // Worker usage still counts every attempt, so it no longer equals the row.
+    alsoRed: ["f:equal"],
     patches: [{ module: SPEND, from: String.raw`for \(const entry of requests\) \{`, to: "for (const entry of requests.slice(-1)) {" }],
     does: "a task counts only its latest request, as a run link names only the latest attempt",
   },
   "config-model": {
     name: "config-model",
     assertions: ["b:model"],
+    // The configured model is also what the row's exact read compares against.
+    alsoRed: ["b:exact"],
     patches: [
       {
         module: CLAUDE_CODE,

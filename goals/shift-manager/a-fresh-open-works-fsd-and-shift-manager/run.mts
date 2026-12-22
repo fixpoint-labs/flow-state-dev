@@ -131,7 +131,8 @@ async function startCommand(env: Record<string, string>) {
 }
 
 await goal("shift-manager › a fresh open works FSD and Shift Manager", { model: "n/a", issue: "FIX-1919", needs: ["LINEAR_API_KEY"] })
-  .control("no-linear", { mustFail: ["a:title"] })
+  // With FSD's MCP servers cleared, a's run makes no Linear call either.
+  .control("no-linear", { mustFail: ["a:title"], alsoRed: ["a:linear-call"] })
   .control("no-key", { mustFail: ["a:title"] })
   .it("a fresh open works an item on FSD and one on Shift Manager, each in a worktree of its checkout", async ({ control: CONTROL, scratch: SCRATCH, fail: note, evidence: said, defer }) => {
   const evidence: string[] = [];
