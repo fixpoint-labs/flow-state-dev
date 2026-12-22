@@ -149,7 +149,7 @@ async function waitingTask() {
   const session = waiting.run!.sessionId!;
 
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
-  const message = async (id: string) => (await stores.resourceState.get("user", userKey, `workforce/messages/${id}`))!.state as { status: string };
+  const message = async (id: string) => (await stores.resourceState.get("user", userKey, `workforce/messages/${id}`))!.state as { status: string; reason?: string };
   /** Deliver `texts` to the task's session, one message each, together. Answers each message's request once it ended, and its row. */
   const deliver = async (texts: readonly string[]) => {
     const ids = texts.map((_, i) => `sub_${i}_${Math.random().toString(16).slice(2)}`);
@@ -160,7 +160,11 @@ async function waitingTask() {
       } as never, "any");
     }
     const requests = await start("coder", session, "onMessageReceived", ids.map((messageId) => ({ messageId })));
-    return Promise.all(ids.map(async (id, i) => ({ request: (await ended(requests[i]!))!.status, message: (await message(id)).status })));
+    return Promise.all(ids.map(async (id, i) => {
+      const request = (await ended(requests[i]!))!.status;
+      const { status, reason } = await message(id);
+      return { request, message: status, ...(reason === undefined ? {} : { reason }) };
+    }));
   };
   /** The task's row, rewritten as stored. */
   const rewrite = async (change: (task: Task) => Task) => {
@@ -204,7 +208,7 @@ describe("events about a waiting coding task's pull request, delivered together"
     for (const check of checks) expect(steers.filter((steer) => steer.message.includes(check))).toHaveLength(1);
   }, 60_000);
 
-  it("leaves one the task has no room for undelivered, never marked delivered while refused", async () => {
+  it("ends one the task has no room for refused, saying why, never delivered", async () => {
     const app = await waitingTask();
     // 19 taken places and the wait's own: the event that answers it takes the last.
     await app.rewrite((task) => ({ ...task, steers: Array.from({ length: 19 }, (_, i) => ({ id: `s${i}`, message: `Note ${i}`, from: "user" as const, at: i, takenBy: 1 })) }));
@@ -212,7 +216,7 @@ describe("events about a waiting coding task's pull request, delivered together"
     const delivered = await app.deliver(["Requested changes.", "x".repeat(7_990)]);
     expect(delivered).toEqual([
       { request: "completed", message: "delivered" },
-      { request: "completed", message: "unconfirmed" },
+      { request: "completed", message: "refused", reason: expect.stringContaining("as many messages as it can") },
     ]);
     expect((await app.row()).steers).toHaveLength(20);
   }, 60_000);
