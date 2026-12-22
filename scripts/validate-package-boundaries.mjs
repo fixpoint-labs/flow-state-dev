@@ -108,9 +108,10 @@ const packageRules = {
     typeOnly: new Set(["testing"]),
     deny: new Set(["engine", "client", "react", "workforce"])
   },
-  // Project entries, their files and the writes on them. Workforce runs a
-  // project's work on its own machinery and depends on this package, so it
-  // never imports workforce: that edge is the cycle the move took away. Its
+  // Project entries, their files, the writes on them, and the tools a run on
+  // one uses. Workforce depends on this package and passes in which project a
+  // run works on (its `runProjectLookup`), so this package never imports
+  // workforce: that edge is the cycle the move took away. Its
   // engine import is `engine/host` alone, the inbound transport contract for
   // the connector keys route (`mcp-credentials.ts`), as workforce's is.
   projects: {

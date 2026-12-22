@@ -41,8 +41,8 @@ import { defineTaskCollection, type Task } from "@flow-state-dev/orchestration/t
 import { openOwnHolds } from "@flow-state-dev/orchestration/internal";
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import { harnessManager, harnessTaskInputSchema, runOwnerClaimOrder } from "@flow-state-dev/harness-manager";
-import { projectWorkspace, projectWorkspaceMixin, type ProjectCheckout } from "@flow-state-dev/workforce";
-import { defineProjectBlocks } from "@flow-state-dev/projects";
+import { runProjectLookup } from "@flow-state-dev/workforce";
+import { defineProjectBlocks, projectWorkspace, projectWorkspaceMixin, type ProjectCheckout } from "@flow-state-dev/projects";
 import { hashContent, localWorkspaceHost } from "@flow-state-dev/workspace";
 import { REPO_ROOT, RUN_STAMP, runPatchedGoal, goalTmpDir, runGoal, silentLogger, type ModulePatch } from "../../lib/index.mts";
 
@@ -62,7 +62,7 @@ const control = controlName === "" ? undefined : (controlName as ControlName);
 
 /** `ignore-org`'s patch: the organization drops out of the match, everything else stays. */
 const IGNORE_ORG: ModulePatch[] = [
-  { module: "packages/workforce/src/project-work/project-workspace.ts", from: "named\\.orgId === orgId && ", to: "" },
+  { module: "packages/projects/src/project-workspace.ts", from: "named\\.orgId === orgId && ", to: "" },
 ];
 
 const say = (s: string) => console.error(`[mapped-checkout ${new Date().toISOString().slice(11, 19)}] ${s}`);
@@ -195,7 +195,7 @@ await runGoal(async (failures) => {
     root,
     remotes: { allow: [] },
     localRepositories: [CHECKOUT],
-    source: control === "no-mapping" ? projectWorkspace() : projectWorkspace({ checkouts }),
+    source: control === "no-mapping" ? projectWorkspace(runProjectLookup) : projectWorkspace(runProjectLookup, { checkouts }),
   });
 
   const ledger = defineTaskCollection({ id: BOARD_ID, scope: "org" as const, stateSchema: harnessTaskInputSchema });
@@ -213,7 +213,7 @@ await runGoal(async (failures) => {
     runTimeoutMs: SETTLE_MS,
     ownership: { pollMs: 50 },
     harness: scriptedHarness,
-    uses: [projectWorkspaceMixin],
+    uses: [projectWorkspaceMixin(runProjectLookup)],
   });
   // Each row's task session is filed from its project, as a project
   // conversation's hand-over files it: the assignee names which.

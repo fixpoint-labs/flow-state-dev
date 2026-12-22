@@ -40,7 +40,6 @@ import { messageReceivedEntry, promptedMessageTurn } from "../messages/message-r
 import { recheckRecipient } from "../messages/send-message";
 import { fileScheduledTaskEntry } from "../schedules/file-scheduled-task";
 import { FILE_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
-import { PROJECT_STATE_KEY } from "@flow-state-dev/projects";
 import {
   ROUTED_FROM_STATE_KEY,
   TASK_TITLE_STATE_KEY,

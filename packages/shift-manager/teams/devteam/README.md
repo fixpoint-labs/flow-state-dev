@@ -180,7 +180,7 @@ drain of the EM's board. Nothing in the served lab drains it again on its own.
 
 ### Routines
 
-Every conversation worker (the Shift Coordinator, a project coordinator, a lead, the Researcher,
+Every conversation worker (the Shift Coordinator, a lead, the Researcher,
 Triage) can follow a GitHub pull request or run something on a clock. Ask in words, in any
 session with one: *"Follow initech/tps-reports#9 and tell me about every review on it."* The worker
 saves a routine, and each new review on that pull request reaches the same session as a message,

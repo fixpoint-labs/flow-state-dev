@@ -52,7 +52,7 @@
  */
 import type { BlockContext, DispatchOutcome, ResourceRef } from "@flow-state-dev/core/types";
 import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
-import { filingProjectAddressOf, sessionIdOfFiling } from "../conversation-board/filing-session";
+import { sessionIdOfFiling } from "../conversation-board/filing-session";
 import { deriveWorkerSessionId, criteriaState, type WorkerSessionCriteria } from "../workers/derive-session-id";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
@@ -160,23 +160,14 @@ export async function recheckRecipient(
 
 /**
  * A worker's own conversation with the running session's user: its derived
- * address on its flow, and the state it is opened with. The installation's
- * project coordinator keeps one per project, so it is reached in the one for
- * `project` when the sender works in one.
+ * address on its flow, and the state it is opened with.
  */
-export async function conversationAddress(
-  ctx: BlockContext,
-  installation: WorkerInstallation,
-  worker: string,
-  flow: string,
-  state: unknown
-): Promise<MessageAddress> {
+export async function conversationAddress(ctx: BlockContext, worker: string, flow: string): Promise<MessageAddress> {
   const identity = ctx.session.identity as { userId?: string; orgId?: string };
   if (identity.userId === undefined || identity.orgId === undefined) {
     throw new Error("A worker message needs a session that names its user and organization.");
   }
-  const project = installation.projectCoordinator()?.worker === worker ? filingProjectAddressOf(state) : undefined;
-  const criteria: WorkerSessionCriteria = { worker, ...(project === undefined ? {} : { projectId: project }) };
+  const criteria: WorkerSessionCriteria = { worker };
   return {
     sessionId: await deriveWorkerSessionId({ userId: identity.userId, orgId: identity.orgId, flow, criteria }),
     flow,

@@ -6,9 +6,9 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **maintains Workforce** | Carries about 3,800 lines of Projects, once workstreams go: membership, files, MCP servers and credentials, repositories, the project workspace, the project coordinator, which project a session works in | Carries only what runs a project's work on Workforce's own machinery: `run-project` and the coordinator's delegate defaults. Workforce depends on `@flow-state-dev/projects`; Projects never import Workforce ([D1](DECISIONS.md#d1)) |
+| **maintains Workforce** | Carries about 3,800 lines of Projects, once workstreams go: membership, files, MCP servers and credentials, repositories, the project workspace, the project coordinator, which project a session works in | Carries only which project a run is in: `setWorkProject`, the run's project record, and the `runProjectLookup` it hands Projects' run tools. Workforce depends on `@flow-state-dev/projects`; Projects never import Workforce ([D1](DECISIONS.md#d1), [amendment](DECISIONS.md#amendment-2026-12-21)) |
 | **runs Shift Manager's devteam host or the Claude Code style lab** | Works in projects | The same, importing Projects from their package |
-| **runs Teammates** | Reads the folder it works in with `projectSourceTools`, which lives with Projects though Teammates has none | The same tools, kept in Workforce beside the workspace they read, not in Projects |
+| **runs Teammates** | Reads the folder it works in with `projectSourceTools`, which lives with Projects though Teammates has none | The same tools, now in Projects with the workspace they read, given Workforce's lookup ([amendment](DECISIONS.md#amendment-2026-12-21)) |
 | **later removes Shift Manager or the lab** | Would unpick Projects from the 22 Workforce source files that import them | Deletes one package, if nothing else uses it |
 
 ## The goal, and how we'll know it's met
@@ -51,19 +51,21 @@ Six of Projects' files import 13 Workforce modules on today's `main`. Sorted:
 - **Passed in by Workforce:** the session keys `work-project` reads (`workers/keys`), and the
   conversation ledger `project-workspace` reads (`conversation-board/ledger`), as the teardown
   plan has it.
-- **Stay in Workforce, calling Projects:** `run-project` (`filing-session`, `held-task`), and the
-  coordinator's delegate defaults (`delegates/*`, `workers/installation`, `verified-worker`,
-  `coordinator-keys`). The coordinator's project helpers and setup view are Projects', and move.
+- **Stay in Workforce, behind a port:** which project a run is in (`filing-session`,
+  `held-task`). Projects declare `RunProjectLookup`; Workforce supplies `runProjectLookup`, and
+  every run tool (workspace, MCP, checks, source tools) takes it
+  ([amendment](DECISIONS.md#amendment-2026-12-21)). The coordinator is cut, not split.
 
-So the move writes one moved-down module and two parameters, and no injected port.
-`projectSourceTools` stays in Workforce.
+So the move writes one moved-down module, two parameters and one lookup port.
 
 **Docs:** the Projects pages name the new package, at release. Projects' changeset says the move;
-the glossary's `Project` and `Project coordinator` entries change only their package.
+the glossary's `Project` entry changes only its package, and `Project coordinator` is marked cut.
 
 ## What stays as it is
 
-- **Everything Projects do.** Membership, files, MCP, repositories, the workspace, the coordinator.
+- **Everything Projects do**, but the coordinator and a project's screenshot commands
+  ([amendment](DECISIONS.md#amendment-2026-12-21)). Membership, files, MCP, repositories, the
+  workspace, checks.
 - **Workstreams' removal**, FIX-3310's, which this follows.
 - **Shift Manager and the lab**, apart from their imports.
 
@@ -71,10 +73,10 @@ the glossary's `Project` and `Project coordinator` entries change only their pac
 
 | Already here | What this does with it |
 |---|---|
-| Projects in `packages/workforce/src/projects/` (FIX-1793 and after) | **Moves**, but for `run-project` and the coordinator's delegate defaults, which stay in Workforce |
+| Projects in `packages/workforce/src/projects/` (FIX-1793 and after) | **Moves**, run tools included; Workforce keeps which project a run is in. The coordinator and `screenshots` are cut |
 | Projects' imports of Workforce modules | **Turns around**, every one |
 | The teardown plan's last section (Linear, 2026-12-16) | **Carries out** its move |
-| `projectSourceTools` (Teammates uses it) | **Leaves** in Workforce |
+| `projectSourceTools` (Teammates uses it) | **Moves** to Projects with the workspace; Teammates passes Workforce's lookup |
 | Projects' callers: Shift Manager's devteam, the Claude Code style lab, `goals/projects` | **Leaves alone**, re-imported |
 
 | Adds | Existing piece considered | Verdict |

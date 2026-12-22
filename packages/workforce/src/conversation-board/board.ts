@@ -131,7 +131,7 @@ import { soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delega
 import { delegateKey } from "../delegates/delegate-list";
 import { carriedSessionFields, type SessionFields } from "../workers/session-fields";
 import { cancelIfParentEnded, refuseIfParentCancelled } from "./cascade";
-import { PROJECT_STATE_KEY, projectAddressSchema, parseProjectRef, projectRef } from "@flow-state-dev/projects";
+import { projectAddressSchema, parseProjectRef, projectRef } from "@flow-state-dev/projects";
 import type { ProjectAddressRef } from "@flow-state-dev/projects/browser";
 import {
   FILING_FLOW_STATE_KEY,

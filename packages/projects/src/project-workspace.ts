@@ -4,39 +4,23 @@
  *
  * A run source (`@flow-state-dev/workspace`) answers one question for a
  * workspace host: does this run cut a branch of a repository, or work on a set
- * of kept files? Workforce knows the answer for a run on a project, and this
- * is where it gives it. It finds the project in this order, first match wins.
+ * of kept files? For a run on a project, this is where the answer comes from.
+ * Which project the run works on is the host's lookup's to say
+ * (`RunProjectLookup`, `run-project.ts`); the project's entry then says the
+ * rest. A private project's entry and files are read in the owner's own user
+ * scope, a shared project's in the organization's.
  *
- * **1. From the project the task was filed from.** A run in a task session a
- * project's conversation filed (its readonly `filingProjectId`, which the
- * hand-over copies from the conversation's `projectId`) works in that
- * project. A private project's entry and files are read in the owner's own
- * user scope, a shared project's in the organization's.
- *
- * **2. From the project the task names.** A run in a task session filed from
- * a conversation with no project reads `input.project`, a project address
- * (`{ visibility, id }`), off the row it holds: the row the claim gate
- * verified, whose run link names this request, on the board of the
- * conversation the session was opened for. A bare id names nothing. The task
- * names a project; it never grants one, so the run's owner is checked against
- * the project's members. A task naming a project other than its
- * conversation's (1) is refused, never followed. The board writes that
- * project over the filer's (`../conversation-board/board`).
- *
- * Every step reads stored, server-written data: the session's
- * readonly fields and the rows; and the run's owner is the
+ * Every step reads stored, server-written data, and the run's owner is the
  * request's resolved user, the same identity harness-manager records as the
- * run's owner. The one thing read
- * from the row being worked is its `input.project`, and only as a name the
- * membership check then decides on.
+ * run's owner, checked against the project's members.
  *
  * Refusals, each naming what it refused on, before any file or clone exists:
+ * the lookup's own (Workforce's names no project, or one other than the
+ * conversation's), and
  *
- * - `no-project`: neither finds a project, the task names one that
- *   doesn't exist, or names one by anything but its visibility and id.
+ * - `no-project`: no project at the address the lookup gave.
  * - `not-a-member`: the run's owner is
  *   not one of the project's members (for a private project, its owner).
- * - `other-project`: the task names a project other than its conversation's.
  *
  * The kept files are the project's slice of `project-files/**` at its
  * visibility: the answer names the project's id as the key prefix, so a host
@@ -55,13 +39,13 @@
  * An entry's `live` names the one user whose runs work in the checkout
  * itself instead of a worktree of it, matched on the run's own user.
  *
- * The collections are reached through {@link projectWorkspaceMixin},
+ * The collections are reached through `projectWorkspaceMixin(lookup)`,
  * which the block that asks the source must hold: pass it on the manager's
  * `uses`.
  */
 
 import { isAbsolute } from "node:path";
-import { defineMixin, type BlockContext } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core";
 import {
   collectionIdFor,
   principalFromContext,
@@ -70,41 +54,16 @@ import {
   type RunSourceAnswer,
   type ScopePrincipal
 } from "@flow-state-dev/workspace";
-import { conversationLedgerResources } from "../conversation-board/ledger";
 import {
   defineProjectFilesCollection,
   definePrivateProjectFilesCollection,
   type ProjectResourceState,
   type ProjectVisibility
-} from "@flow-state-dev/projects";
-import {
-  repositoryProblem,
-  projectFilesAccessor,
-  PROJECT_FILE_RESOURCES,
-  PROJECT_ENTRY_RESOURCES
-} from "@flow-state-dev/projects/internal";
+} from "./collections";
+import { projectFilesAccessor } from "./project-address";
+import { repositoryProblem } from "./repository-value";
 import { collectionAt } from "@flow-state-dev/core/helpers";
-import { notHeld, runProjectOf } from "./run-project";
-
-export type { ProjectWorkspaceRefusalReason } from "./run-project";
-
-/**
- * The collections {@link projectWorkspace} reads: the projects and the
- * project files, at both
- * visibilities, and the conversation ledger a task is read from. Pass it on the `uses` of the block that asks the source (for
- * harness-manager, `harnessManager({ uses: [projectWorkspaceMixin] })`).
- *
- * The same declarations the project blocks install, so it meets them in one
- * flow without a conflict.
- */
-export const projectWorkspaceMixin = defineMixin({
-  name: "project-workspace",
-  resources: {
-    ...PROJECT_ENTRY_RESOURCES,
-    ...PROJECT_FILE_RESOURCES,
-    ...conversationLedgerResources
-  }
-});
+import { notHeld, runProjectOf, type RunProjectLookup } from "./run-project";
 
 /**
  * A checkout on the server's machine that some shared projects' runs work in,
@@ -143,28 +102,29 @@ export interface ProjectWorkspaceOptions {
  *
  * Answers `{ kind: "repo", repo, projectId, files }` for a project with a
  * repository, `{ kind: "files", projectId, files }` for one with none, or a
- * refusal ({@link ProjectWorkspaceRefusalReason}). A shared project named in
+ * refusal (`ProjectWorkspaceRefusalReason`, or the lookup's). A shared project named in
  * `checkouts`, in the run's own organization and tenant and on the entry's
  * remote, is answered with the entry's `checkout` as its `repo` and the
  * entry's `baseRef`.
  *
+ * @param lookup Which project a run works on, as the host says (Workforce's `runProjectLookup`).
  * @param options `checkouts`: see {@link ProjectCheckout}.
  * @returns A `RunSource` to hand `localWorkspaceHost({ source })`.
  * @throws When called, for a checkout that isn't an absolute path, a remote
  *   a project's entry couldn't store, or a project (organization, tenant and
  *   id) named twice, naming the entry. When asked, if the block asking does
- *   not hold {@link projectWorkspaceMixin}.
+ *   not hold `projectWorkspaceMixin(lookup)`.
  * @example
  *   harnessManager({
- *     workspace: localWorkspaceHost({ root, remotes: { allow: ["github.com"] }, source: projectWorkspace() }),
- *     uses: [projectWorkspaceMixin],
+ *     workspace: localWorkspaceHost({ root, remotes: { allow: ["github.com"] }, source: projectWorkspace(runProjectLookup) }),
+ *     uses: [projectWorkspaceMixin(runProjectLookup)],
  *     // ...
  *   });
  */
-export function projectWorkspace(options: ProjectWorkspaceOptions = {}): RunSource {
+export function projectWorkspace(lookup: RunProjectLookup, options: ProjectWorkspaceOptions = {}): RunSource {
   const checkouts = checkedCheckouts(options.checkouts ?? []);
   const source: RunSource = async (ctx): Promise<RunSourceAnswer> => {
-    const found = await runProjectOf(ctx);
+    const found = await runProjectOf(ctx, lookup);
     if (found.kind === "refused") return found;
     return answerFor(ctx, found.visibility, found.project, checkouts);
   };

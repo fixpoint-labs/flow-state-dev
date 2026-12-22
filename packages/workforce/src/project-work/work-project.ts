@@ -10,11 +10,10 @@
  * and the tasks it files work in that project. It admits only:
  *
  * - the session's own user, on a project they may work in: a member of a
- *   shared one, the owner of a private one, the rule `runProjectOf` checks
- *   at every run;
- * - a user's own conversation: never the project coordinator's, a task's
- *   or a delegate's session, which take their project from where they were
- *   created or filed.
+ *   shared one, the owner of a private one, the rule `runProjectOf`
+ *   (`@flow-state-dev/projects`) checks at every run;
+ * - a user's own conversation: never a task's or a delegate's session,
+ *   which take their project from where they were filed.
  *
  * The input names the project and nothing else. A refusal fails the
  * request with its reason and stores nothing. Setting another project later
@@ -23,7 +22,6 @@
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
-  PROJECT_STATE_KEY,
   PRIVATE_PROJECTS_RESOURCE,
   PROJECTS_RESOURCE,
   projectAddressSchema,
@@ -61,7 +59,6 @@ export type SetWorkProjectOutput = z.infer<typeof setWorkProjectOutputSchema>;
  * `taskId` alone; each is listed, so either one refuses.
  */
 const LINKED: ReadonlyArray<readonly [string, string]> = [
-  [PROJECT_STATE_KEY, "a project coordinator's session, which is linked to its project when it is created"],
   [TASK_ID_STATE_KEY, "a task's session, which works in the project its task was filed in"],
   [FILING_PROJECT_STATE_KEY, "a task's session, which works in the project its task was filed in"],
   [FILING_SESSION_STATE_KEY, "a delegate's session, which works in the project of the task it holds"]
@@ -69,9 +66,8 @@ const LINKED: ReadonlyArray<readonly [string, string]> = [
 
 /**
  * What the session whose state is `state` is, when it isn't a user's own
- * conversation (a project coordinator's, a task's or a delegate's
- * session): such a session takes what it works in from where it was
- * created or filed. `undefined` for a user's own.
+ * conversation (a task's or a delegate's session): such a session takes
+ * what it works in from where it was filed. `undefined` for a user's own.
  */
 export function linkedSessionOf(state: Record<string, unknown>): string | undefined {
   return LINKED.find(([key]) => state[key] !== undefined)?.[1];

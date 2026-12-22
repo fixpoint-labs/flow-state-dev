@@ -10,7 +10,7 @@
  * (`mcp-credentials/*`, at user scope), and a run uses its owner's.
  *
  * Per run, the resolver finds the run's project and owner with the same
- * reader `projectWorkspace()` uses (`run-project.ts`), so the servers and the
+ * reader and lookup `projectWorkspace()` uses (`run-project.ts`), so the servers and the
  * checkout always come from one read of stored, server-written data, never a
  * task's payload or a prompt. It then connects to each named server
  * with the owner's key through one `createMcpManager` (FSD's only MCP client),
@@ -41,9 +41,10 @@ import {
   type MCPClient,
   type MCPServerConfig
 } from "@flow-state-dev/tools/mcp";
-import { isMcpServerName, MCP_CREDENTIALS_RESOURCE, type McpCredential } from "@flow-state-dev/projects";
+import { isMcpServerName } from "./mcp-server-name";
+import { MCP_CREDENTIALS_RESOURCE, type McpCredential } from "./mcp-credentials";
 import { collectionAt, type MissingCollection } from "@flow-state-dev/core/helpers";
-import { runProjectOf, type RunProject } from "./run-project";
+import { runProjectOf, type RunProject, type RunProjectLookup } from "./run-project";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One MCP server a host offers: its HTTP address, and the variable that seeds the operator's key. */
@@ -108,9 +109,10 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 /**
  * Build the resolver for a coding harness's per-run MCP tools.
  *
- * The block that calls it must hold `projectWorkspaceMixin` and
+ * The block that calls it must hold `projectWorkspaceMixin(lookup)` and
  * `mcpCredentialsMixin`: the project read and the keys.
  *
+ * @param lookup Which project a run works on, as the host says.
  * @param servers The servers the host offers, by name.
  * @param options `operator`, the user `seedEnv` stands in for.
  * @returns A resolver answering `{ [name]: { tools, close } }` for one run,
@@ -120,14 +122,18 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
  *   message names the entry, never the address.
  * @example
  *   claudeCodeAgent({
- *     uses: [projectWorkspaceMixin, mcpCredentialsMixin],
- *     mcpTools: projectMcpTools({ linear: { url: "https://mcp.linear.app/mcp" } }, { operator: "u_ops" }),
+ *     uses: [projectWorkspaceMixin(runProjectLookup), mcpCredentialsMixin],
+ *     mcpTools: projectMcpTools(runProjectLookup, { linear: { url: "https://mcp.linear.app/mcp" } }, { operator: "u_ops" }),
  *   });
  */
-export function projectMcpTools(servers: ProjectMcpServers, options: ProjectMcpToolsOptions = {}): ProjectMcpToolsResolver {
+export function projectMcpTools(
+  lookup: RunProjectLookup,
+  servers: ProjectMcpServers,
+  options: ProjectMcpToolsOptions = {}
+): ProjectMcpToolsResolver {
   checkProjectMcpServers(servers, "projectMcpTools");
   const resolve = async (ctx: HarnessCallbackContext): Promise<Record<string, RelayedMcpServer>> => {
-    const plan = await planProjectMcp(servers, options, ctx, missingKeys);
+    const plan = await planProjectMcp(lookup, servers, options, ctx, missingKeys);
     if (plan === undefined) return {};
     const say = (message: string) => ctx.emit.status(message, { transient: false });
     for (const { name, why } of plan.skipped) {
@@ -161,7 +167,7 @@ export function projectMcpTools(servers: ProjectMcpServers, options: ProjectMcpT
   };
   return Object.assign(resolve, {
     named: async (ctx: HarnessCallbackContext) => {
-      const found = await runProjectOf(ctx);
+      const found = await runProjectOf(ctx, lookup);
       return found.kind === "refused" ? [] : [...found.project.mcpServers];
     }
   });
@@ -193,19 +199,20 @@ export interface ProjectMcpPlan {
  * pair each server the project names with the owner's key (or the
  * operator's `seedEnv`).
  *
- * The block asking must hold `projectWorkspaceMixin` and
+ * The block asking must hold `projectWorkspaceMixin(lookup)` and
  * `mcpCredentialsMixin`.
  *
  * @returns The plan, or `undefined` when the lookup refuses or the project
  *   names no server: nothing to connect and nothing to say.
  */
 export async function planProjectMcp(
+  lookup: RunProjectLookup,
   servers: ProjectMcpServers,
   options: Pick<ProjectMcpToolsOptions, "operator" | "env">,
   ctx: BlockContext,
   missing: MissingCollection
 ): Promise<ProjectMcpPlan | undefined> {
-  const found = await runProjectOf(ctx);
+  const found = await runProjectOf(ctx, lookup);
   if (found.kind === "refused") return undefined;
   const named = found.project.mcpServers;
   if (named.length === 0) return undefined;

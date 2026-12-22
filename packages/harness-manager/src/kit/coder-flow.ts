@@ -46,9 +46,7 @@ import {
   filingTaskBoard,
   messageReceivedEntry,
   messageReceivedSchema,
-  projectChecks,
-  projectScreenshots,
-  projectWorkspaceMixin,
+  runProjectLookup,
   startOwedSteerTurn,
   steerTurnEntry,
   workerConfigOf,
@@ -60,6 +58,7 @@ import {
   type WorkerInstallation,
 } from "@flow-state-dev/workforce";
 import { stampMatches } from "@flow-state-dev/workforce/internal";
+import { projectChecks, projectWorkspaceMixin } from "@flow-state-dev/projects";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { codingBrief } from "../coding-brief";
@@ -120,9 +119,9 @@ export interface CoderFlowOptions {
   /**
    * Photograph the screens a run changed, before and after, once its checks
    * pass, for any changed file matching a command's `paths`; each command
-   * writes one PNG per screen into `FSD_SCREENSHOTS_DIR`. With `project`, the
-   * project's commands replace `commands`. `timeoutMs` (default 10 minutes) is
-   * added to every run's done check. `env` is passed to the commands.
+   * writes one PNG per screen into `FSD_SCREENSHOTS_DIR`. `timeoutMs`
+   * (default 10 minutes) is added to every run's done check. `env` is passed
+   * to the commands.
    */
   screenshots?: { readonly commands?: readonly ScreenshotCommand[]; readonly timeoutMs?: number; readonly env?: Readonly<Record<string, string>> };
   /** A task works in its session's project: it needs one, runs in its checkout, and runs the project's checks. Default false. A mode's own `project` overrides the last two for its runs. */
@@ -276,9 +275,8 @@ const DEFAULT_MODE: ModeSpec = {
  */
 function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
-    options.project === true ? projectChecks() : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  const shots: ScreenshotCommands<CompletionRunContext> | undefined =
-    options.screenshots === undefined ? undefined : options.project === true ? projectScreenshots() : options.screenshots.commands?.length ? [...options.screenshots.commands] : undefined;
+    options.project === true ? projectChecks(runProjectLookup) : options.checks?.commands.length ? [...options.checks.commands] : undefined;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? [...options.screenshots.commands] : undefined;
   if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
     commands === undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
@@ -495,7 +493,7 @@ export function coderWorkerFlow(
           ...(options.replies === undefined ? {} : { replies: options.replies }),
           ...(options.approveTools === true ? { approveTools: true } : {}),
           // A mode may work in its task's project when the kit doesn't, or not when it does.
-          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin] } : {}),
+          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin(runProjectLookup)] } : {}),
         });
         // The claim gate shares a task's child session between tasks, so a harness that authors
         // session state beneath `onTaskReceived` would corrupt another task's: refused here, at start, naming the entry.

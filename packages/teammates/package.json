@@ -89,6 +89,7 @@
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",
     "@flow-state-dev/node": "workspace:*",
+    "@flow-state-dev/projects": "workspace:*",
     "@flow-state-dev/store-sqlite": "workspace:*",
     "@flow-state-dev/tools": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",

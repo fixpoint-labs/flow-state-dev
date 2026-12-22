@@ -1,50 +1,43 @@
 // BP-031.
 /**
- * The project a coding run works on, and the user it works for: the one
- * reader both of a run's project answers come from, `projectWorkspace()`
- * (where its files are) and `projectMcpTools()` (which MCP servers it gets).
+ * Which project a coding run works on, as Workforce knows it: the
+ * `RunProjectLookup` it fills for `@flow-state-dev/projects`
+ * ({@link runProjectLookup}), which every run tool there (`projectWorkspace`,
+ * `projectMcpTools`, `projectMcpMixin`, `projectChecks`, the source-read
+ * tools) is handed. Projects then reads the project and checks the run's
+ * owner against its members.
  *
- * It finds the project in this order, first match wins (the steps are
- * documented in full on `project-workspace.ts`):
+ * It finds the project in this order, first match wins:
  *
- * 1. the session's own project: the project coordinator's (`projectId`), the
- *    one its user set (`workProjectId`), or the one its task was filed from
- *    (`filingProjectId`);
+ * 1. the session's own project: the one its user set (`workProjectId`), or
+ *    the one its task was filed from (`filingProjectId`);
  * 2. the held task's: the project its row was stamped with when it was filed
  *    (a delegate's ongoing session has none of its own), else the one it
- *    names in `input.project`, by visibility and id.
+ *    names in `input.project`, by visibility and id. The task names a
+ *    project; it never grants one. A task naming a project other than its
+ *    conversation's is refused, never followed.
  *
- * Every step reads stored, server-written data: the session's
- * server-written fields, the held row's filing stamp, the project entry and the row the
- * claim gate verified for this run. The owner is the request's resolved user,
- * checked against the project's members on every path, never a field of the
- * task or a hand-over's payload.
+ * Every step reads stored, server-written data: the session's server-written
+ * fields, the held row's filing stamp, and the row the claim gate verified
+ * for this run.
  */
 
-import type { BlockContext } from "@flow-state-dev/core/types";
+import { defineMixin, type BlockContext } from "@flow-state-dev/core";
 import type { RunSourceRefusal } from "@flow-state-dev/workspace";
 import { filingProjectAddressOf, filingProjectOf } from "../conversation-board/filing-session";
 import { filedProjectOf, claimedTask } from "../conversation-board/held-task";
+import { conversationLedgerResources } from "../conversation-board/ledger";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
-import {
-  projectAddressSchema,
-  projectResourceStateSchema,
-  type ProjectAddress,
-  type ProjectResourceState,
-  type ProjectVisibility,
-  parseProjectRef
-} from "@flow-state-dev/projects";
-import { isMember, projectResourcesAt } from "@flow-state-dev/projects/internal";
-import type { MissingCollection } from "@flow-state-dev/core/helpers";
+import { projectAddressSchema, parseProjectRef, type ProjectAddress, type RunProjectLookup } from "@flow-state-dev/projects";
 
 /**
- * Why a run's project lookup refused. The refusal's `message` names the
- * project or the users.
+ * Why the lookup refused. The refusal's `message` names the project.
+ *
+ * - `no-project`: neither finds a project, or the task names one by anything
+ *   but its visibility and id.
+ * - `other-project`: the task names a project other than its conversation's.
  */
-export type ProjectWorkspaceRefusalReason =
-  | "no-project"
-  | "not-a-member"
-  | "other-project";
+type RunProjectLookupRefusalReason = "no-project" | "other-project";
 
 // FIX-2333.
 /**
@@ -60,29 +53,29 @@ export const SET_THE_FILERS_PROJECT =
 /**
  * Whether a task's input names a project (`input.project`), well formed or
  * not. The filing check lets such a task through, and the run checks the
- * name's shape and the project ({@link runProjectOf}).
+ * name's shape and the project ({@link runProjectLookup}).
  */
 export function namesProject(input: unknown): boolean {
   return input != null && typeof input === "object" && (input as { project?: unknown }).project != null;
 }
 
-/** The project a run works on, where it lives, and the user the run works for. */
-export interface RunProject {
-  readonly kind: "found";
-  readonly visibility: ProjectVisibility;
-  readonly project: ProjectResourceState;
-  /** The run's owner: the request's resolved user, allowed on the project. */
-  readonly owner: string;
-}
-
 /**
- * Find the project a run works on, or refuse.
+ * The project a run works on: its conversation's, else its held task's.
+ * Hand it to every run tool `@flow-state-dev/projects` offers, and put
+ * `projectWorkspaceMixin(runProjectLookup)` on the `uses` of the block that
+ * asks one: it installs the conversation ledger the held task is read from.
  *
- * @param ctx The context of the block asking. It must hold the collections
- *   `projectWorkspaceMixin` installs.
- * @returns The project, its visibility and the run's owner, or a refusal.
+ * @example
+ *   const source = projectWorkspace(runProjectLookup);
+ *   harnessManager({ workspace: localWorkspaceHost({ root, remotes, source }), uses: [projectWorkspaceMixin(runProjectLookup)] });
  */
-export async function runProjectOf(ctx: BlockContext): Promise<RunProject | RunSourceRefusal> {
+export const runProjectLookup: RunProjectLookup = {
+  projectOf,
+  uses: [defineMixin({ name: "run-project-lookup", resources: conversationLedgerResources })]
+};
+
+/** The address of the project a run works on, or a refusal. */
+async function projectOf(ctx: BlockContext): Promise<ProjectAddress | RunSourceRefusal> {
   const held = (await claimedTask(ctx))?.row;
   const named = namedProjectOf(held);
   if (named.kind === "malformed") return named.refusal;
@@ -93,7 +86,7 @@ export async function runProjectOf(ctx: BlockContext): Promise<RunProject | RunS
   const filedIn = filingProjectOf(state);
   if (filedIn !== undefined) {
     if (own === undefined) return refused("no-project", `this run's session names project "${filedIn}", which names no project.`);
-    return otherProject(named, own) ?? fromProject(ctx, own);
+    return otherProject(named, own) ?? own;
   }
   // The project the held task was filed in (FIX-2161), kept on its row.
   // The board's filing check (FIX-2333, FIX-2894: `inputLookup`'s `hasProject`) asks the same
@@ -102,9 +95,9 @@ export async function runProjectOf(ctx: BlockContext): Promise<RunProject | RunS
   if (stamped !== undefined) {
     const address = parseProjectRef(stamped);
     if (address === undefined) return refused("no-project", `the task was filed in project "${stamped}", which names no project.`);
-    return otherProject(named, address) ?? fromProject(ctx, address);
+    return otherProject(named, address) ?? address;
   }
-  if (named.kind === "named") return fromProject(ctx, named.address);
+  if (named.kind === "named") return named.address;
   return refused(
     "no-project",
     `this run's session works in no project, and its task names none, so its coding runs have nowhere to keep their files. ${SET_THE_FILERS_PROJECT}`
@@ -155,42 +148,7 @@ function otherProject(named: NamedProject, own: ProjectAddress | undefined): Run
   );
 }
 
-/**
- * A run on the project at `address`: the one its conversation belongs to, or
- * the one its task names. The row is read at the address's visibility (a
- * private project in the run owner's own scope), and the run's owner must be
- * one of a shared project's members, or a private project's owner.
- */
-async function fromProject(ctx: BlockContext, address: ProjectAddress): Promise<RunProject | RunSourceRefusal> {
-  const stored = await projectResourcesAt(ctx, address.visibility, notHeld).getOptional(address.id);
-  if (stored === undefined) {
-    return refused("no-project", `there is no ${address.visibility} project "${address.id}" this run can work in.`);
-  }
-  const project = projectResourceStateSchema.parse(stored.state);
-  const owner = ctx.user?.identity?.userId;
-  if (owner === undefined || !mayWorkOn(address.visibility, project, owner)) return notAMember(owner, address.id);
-  return { kind: "found", visibility: address.visibility, project, owner };
-}
-
-/** Whether `owner` may work on `project`: one of a shared project's members, or a private project's owner. */
-function mayWorkOn(visibility: ProjectVisibility, project: ProjectResourceState, owner: string): boolean {
-  return visibility === "private" ? project.ownerUserId === owner : isMember(project, owner);
-}
-
-/** The refusal for a run whose owner may not work on the project. */
-function notAMember(owner: string | undefined, projectId: string): RunSourceRefusal {
-  return refused(
-    "not-a-member",
-    `the run's owner${owner ? ` "${owner}"` : ""} is not a member of project "${projectId}", so it may not work on its files.`
-  );
-}
-
 /** A refusal answer. */
-export function refused(reason: ProjectWorkspaceRefusalReason, message: string): RunSourceRefusal {
+function refused(reason: RunProjectLookupRefusalReason, message: string): RunSourceRefusal {
   return { kind: "refused", reason, message };
 }
-
-/** A block asking for a run's project that lacks a collection: name the mixin that installs it. */
-export const notHeld: MissingCollection = (accessor) =>
-  `projectWorkspace: the block asking for a run's source does not hold "${accessor}". ` +
-  `Pass projectWorkspaceMixin on its \`uses\` (for harness-manager, \`harnessManager({ uses })\`).`;

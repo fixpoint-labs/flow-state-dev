@@ -64,8 +64,6 @@ export type HostExtras = {
   lead2Internal?: (installation: WorkerInstallation) => Record<string, unknown>;
   /** The installation's standard workers. Default none. */
   standardWorkers?: readonly WorkerManifest[];
-  /** The standard worker the installation names as every project's coordinator. */
-  projectCoordinator?: string;
   /** More worker flows on the installation, keyed by `kind`, built once it exists. */
   flows?: (installation: WorkerInstallation) => Record<string, unknown>;
   /** The scripted models, as `createMockModelResolver` takes them. */
@@ -116,7 +114,6 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
   const installation = createWorkerInstallation({
     standardWorkers: extras.standardWorkers ?? [],
     workerFlows: () => flows as never,
-    ...(extras.projectCoordinator === undefined ? {} : { projectCoordinator: extras.projectCoordinator }),
     ...(extras.sessionFields === undefined ? {} : { sessionFields: extras.sessionFields })
   });
   const lead = workerFlow(

@@ -22,7 +22,6 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { redactRemote } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { linkedProjectOf } from "./project-coordinator";
 import { listProjectsInputSchema, listProjectsOutputSchema } from "./project-read";
 import {
   createProjectInputSchema,
@@ -155,26 +154,19 @@ export function projectTools(blocks: ProjectBlocks) {
       name: "setRepository",
       description:
         "Set, change or clear (null) the git remote a project's code lives in, by the project's address " +
-        "(`visibility` and `id`); in a project's own conversation, leave `project` out. " +
-        "Only project members may, and the user approves it first.",
+        "(`visibility` and `id`). Only project members may, and the user approves it first.",
       inputSchema: setRepositoryInputSchema,
       outputSchema: setRepositoryOutputSchema
     })
       .tap(
-        approveRepository((input, ctx) => {
-          // Only a project the write can change is asked about: a linked conversation naming another is refused below.
-          const linked = linkedProjectOf(ctx.session.state);
-          if (linked === undefined) return input.project?.id;
-          const named = input.project;
-          return named === undefined || (named.id === linked.id && named.visibility === linked.visibility) ? linked.id : undefined;
-        })
+        approveRepository((input) => input.project?.id)
       )
       .step(blocks.setRepository),
     setBrief: blocks.setBrief.as({
       name: "setBrief",
       description:
         "Set, change or clear (null) a project's brief, what the project is for, by the project's address " +
-        "(`visibility` and `id`); in a project's own conversation, leave `project` out. Only project members may."
+        "(`visibility` and `id`). Only project members may."
     })
   };
 }

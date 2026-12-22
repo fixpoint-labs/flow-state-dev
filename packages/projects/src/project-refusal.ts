@@ -19,8 +19,6 @@
  *   says no run could check it out on this machine: no such folder, not a git
  *   repository, a remote the host doesn't reach, or one that doesn't ignore the
  *   directory runs write to. The detail is the host's sentence, with the fix.
- * - `other-project`: a write from a conversation linked to one project
- *   named another.
  * - `invalid-mcp-server`: an MCP server is not a bare name (lowercase
  *   letters, digits and hyphens). The refusal never repeats the value.
  * - `unknown-mcp-server`: the server doesn't offer an MCP server of that name.
@@ -33,11 +31,9 @@ export type ProjectRefusalReason =
   | "invalid-project-id"
   | "invalid-repository"
   | "repository-unusable"
-  | "other-project"
   | "invalid-mcp-server"
   | "unknown-mcp-server"
-  | "invalid-check"
-  | "invalid-screenshot";
+  | "invalid-check";
 
 /** A project write refused on the project's own terms. */
 export class ProjectRefusedError extends Error {

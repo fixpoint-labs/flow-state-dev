@@ -3,10 +3,6 @@
  * it writes one, at create or later, it waits for a user in Inbox first.
  * Approve writes it; Deny writes nothing.
  *
- * A project's own coordinator manages the project it runs: it sets the
- * brief, and the repository through the same Inbox ask, without naming the
- * project, and never changes another project.
- *
  * The Lab is opened the way DevTeam's config opens it, with its default
  * projects. The Shift Coordinator's model is scripted to make one tool call, so
  * no key is needed; the answer goes through the engine's own resume route,
@@ -18,7 +14,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FlowInstance, GeneratorModel, ModelResolver, SuspensionRecord } from "@flow-state-dev/core/types";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
-import { deriveWorkerSessionId } from "@flow-state-dev/workforce/browser";
 import { selectHarness } from "../teams/devteam/harness.mts";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../teams/devteam/host.mts";
 
@@ -88,18 +83,6 @@ async function openSession(lab: Lab, sessionId: string, state: Record<string, un
   const opened = await lab.door("POST", `${SHIFT_COORDINATOR_FLOW}/sessions`, { body: { userId: LAB_USER_ID, sessionId, state } });
   expect(opened.status).toBe(201);
   return sessionId;
-}
-
-/** The Lab owner's coordinator for one shared project: its derived session, linked to the project. */
-async function projectCoordinator(lab: Lab, id: string): Promise<string> {
-  const projectId = { visibility: "shared" as const, id };
-  const sessionId = await deriveWorkerSessionId({
-    userId: LAB_USER_ID,
-    orgId: LAB_ORG_ID,
-    flow: SHIFT_COORDINATOR_FLOW,
-    criteria: { worker: "project-coordinator", projectId },
-  });
-  return openSession(lab, sessionId, { workerId: "project-coordinator", projectId: `shared/${id}` });
 }
 
 /** Ask a coordinator, as the Lab's owner, with a model that makes `call`: the Shift Coordinator unless `session` names another's open session. */
@@ -195,13 +178,26 @@ describe("the Shift Coordinator's repository writes wait for a user", () => {
     expect((await projects(lab)).notes).toMatchObject({ repository: null });
   }, 120_000);
 
-  it("setRepository naming no project asks nothing and writes nothing: its conversation is no project's", async () => {
+  it("setRepository naming no project asks nothing and writes nothing: no conversation stands for a project", async () => {
     const lab = await open();
     const done = await run(lab, { toolName: "setRepository", args: { repository: ASKED } }, "move it to the new repository");
     const runtime = await lab.state.getRuntime();
     expect(await runtime.stores.suspensions.list({ status: "pending" })).toHaveLength(0);
-    expect(JSON.stringify(done)).toContain("no-such-project");
+    expect(JSON.stringify(done)).toMatch(/input validation failed at \\"project\\": Required/);
     expect((await projects(lab)).storefront?.repository).toBe(FIRST);
+  }, 120_000);
+
+  it("setBrief sets a named project's brief at once, with no ask, and null clears it", async () => {
+    // The brief is the user's to change from the Shift Coordinator: nothing else in the Lab writes it.
+    const lab = await open();
+    const storefront = { visibility: "shared", id: "storefront" };
+    const done = await run(lab, { toolName: "setBrief", args: { project: storefront, brief: "Ship guest checkout." } }, "make storefront's brief: ship guest checkout");
+    expect(done.error).toBeUndefined();
+    const runtime = await lab.state.getRuntime();
+    expect(await runtime.stores.suspensions.list({ status: "pending" })).toHaveLength(0);
+    expect((await projects(lab)).storefront?.brief).toBe("Ship guest checkout.");
+    await run(lab, { toolName: "setBrief", args: { project: storefront, brief: null } }, "clear storefront's brief");
+    expect((await projects(lab)).storefront?.brief ?? null).toBeNull();
   }, 120_000);
 
   it("shows a user the remote without a password it carries", async () => {
@@ -214,54 +210,6 @@ describe("the Shift Coordinator's repository writes wait for a user", () => {
     expect(asked.suspension.message).not.toContain("s3cret-token");
     expect(JSON.stringify(asked.suspension.data)).not.toContain("s3cret-token");
     await answer(lab, asked, "reject");
-  }, 120_000);
-});
-
-describe("a project's coordinator manages its own project", () => {
-  const BRIEF = "Ship guest checkout before the holidays.";
-
-  it("sets the brief at once, without naming the project", async () => {
-    const lab = await open();
-    const session = await projectCoordinator(lab, "storefront");
-    const done = await run(lab, { toolName: "setBrief", args: { brief: BRIEF } }, "make the brief: ship guest checkout", session);
-    expect(done.error).toBeUndefined();
-    expect((await projects(lab)).storefront?.brief).toBe(BRIEF);
-    const runtime = await lab.state.getRuntime();
-    expect(await runtime.stores.suspensions.list({ status: "pending" })).toHaveLength(0);
-  }, 120_000);
-
-  it("sets the repository after the user approves it in Inbox; Deny changes nothing", async () => {
-    const lab = await open();
-    const call = { toolName: "setRepository", args: { repository: ASKED } };
-    const session = await projectCoordinator(lab, "storefront");
-    const asked = await ask(lab, call, "move storefront to the new repository", session);
-    expect(asked.suspension.message).toBe(`Set the repository of project "storefront" to ${ASKED}?`);
-    expect((await projects(lab)).storefront?.repository).toBe(FIRST);
-    await answer(lab, asked, "reject");
-    expect((await projects(lab)).storefront?.repository).toBe(FIRST);
-
-    const again = await ask(lab, call, "move storefront to the new repository", session);
-    await answer(lab, again, "approve");
-    expect((await projects(lab)).storefront?.repository).toBe(ASKED);
-  }, 120_000);
-
-  it("never changes another project's brief", async () => {
-    const lab = await open();
-    const session = await projectCoordinator(lab, "storefront");
-    const call = { toolName: "setBrief", args: { project: { visibility: "shared", id: "billing" }, brief: BRIEF } };
-    await run(lab, call, "rewrite billing's brief", session);
-    expect((await projects(lab)).billing?.brief).toBe("Take payments.");
-  }, 120_000);
-
-  it("never asks to set another project's repository: the write it would approve is refused", async () => {
-    const lab = await open();
-    const session = await projectCoordinator(lab, "storefront");
-    const call = { toolName: "setRepository", args: { project: { visibility: "shared", id: "billing" }, repository: ASKED } };
-    const done = await run(lab, call, "point billing at the new repository", session);
-    const runtime = await lab.state.getRuntime();
-    expect(await runtime.stores.suspensions.list({ status: "pending" })).toHaveLength(0);
-    expect(JSON.stringify(done)).toContain("other-project");
-    expect((await projects(lab)).billing?.repository ?? null).toBeNull();
   }, 120_000);
 });
 

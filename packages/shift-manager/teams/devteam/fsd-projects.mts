@@ -4,7 +4,7 @@
  * coders read. A
  * leaf, so a check can open a Lab the same way without serving the profile.
  */
-import type { ProjectMcpServers } from "@flow-state-dev/workforce";
+import type { ProjectMcpServers } from "@flow-state-dev/projects";
 import type { CreateProjectInput } from "@flow-state-dev/projects";
 import { REPOSITORY } from "./fsd-checkouts.mts";
 import { LAB_CROWD, LAB_USERS } from "./host.mts";

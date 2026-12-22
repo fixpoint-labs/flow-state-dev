@@ -141,8 +141,6 @@ export interface WorkforceConfig {
   taskChainLimit?: number;
   /** The limits on worker messages. */
   messages?: MessageLimits;
-  /** The standard worker each user's project coordinator runs as. */
-  projectCoordinator?: string;
 }
 
 /** Accepts any object: what the field holds is checked where it is used. */
@@ -176,7 +174,13 @@ const configSchema: z.ZodType<WorkforceConfig, z.ZodTypeDef, WorkforceConfig> = 
     generated: generatedSchema.optional(),
     taskChainLimit: z.number().int().positive().optional(),
     messages: object<MessageLimits>().optional(),
-    projectCoordinator: z.string().min(1).optional(),
+    // A dead key is refused by name (BP-034): the project coordinator is gone.
+    projectCoordinator: z
+      .undefined({
+        invalid_type_error:
+          "`projectCoordinator` is gone: a worker with the project tools (`projectTools`) and `setWorkProject` works in a project from any conversation",
+      })
+      .optional(),
   })
   .strict();
 
@@ -310,7 +314,6 @@ function installWorkforce(
     ...(generated.packageBlocks === undefined ? {} : { packageBlocks: generated.packageBlocks as never }),
     documents: { ...resourcesFromDocs([...folder.documents]), ...modules.resources } as never,
     ...(folder.references.length === 0 ? {} : { references: referencesFromDocs([...folder.references]) as never }),
-    ...(config.projectCoordinator === undefined ? {} : { projectCoordinator: config.projectCoordinator }),
     sessionFields: slots.sessionFields,
     // After Workforce's own fills, which the installation puts first.
     hookFills: slots.hooks,

@@ -277,7 +277,7 @@ function ProjectGroup({ project, route }: { project: Project; route: Route }) {
   // A project's address is its visibility and its id: a private project and a shared one can share an id.
   const here = route.level === "project" && route.projectId === id && (route.visibility ?? "shared") === visibility;
   const testId = visibility === "private" ? `nav-project-private-${id}` : `nav-project-${id}`;
-  const to: Route = { level: "project", projectId: id, tab: "stream", ...(visibility === "private" ? { visibility } : {}) };
+  const to: Route = { level: "project", projectId: id, tab: "brief", ...(visibility === "private" ? { visibility } : {}) };
   return (
     <div data-testid="project-group" data-project-id={id} data-visibility={visibility}>
       <NavItem label={visibility === "private" ? `${title} · private` : title} active={here} to={to} testId={testId} />

@@ -1,5 +1,5 @@
 /**
- * The project writes: `createProject`, `setRepository`, `setMcpServers`, `setChecks`, `setScreenshots` and `setBrief`.
+ * The project writes: `createProject`, `setRepository`, `setMcpServers`, `setChecks` and `setBrief`.
  *
  * **Shared or private.** `createProject` takes a `visibility`, `"shared"` when
  * omitted. A shared project is a row of the organization's `projects`; a
@@ -30,18 +30,12 @@
  * each one program and its arguments; a line a shell would read as more than
  * one is refused `invalid-check`. Nothing runs them until a host opts in with
  * `projectChecks()`.
- *
- * **Screenshots.** A project names the commands that photograph its screens
- * (`screenshots`), each with the paths whose change runs it; a command is
- * checked as a check is, and one with no path is refused
- * `invalid-screenshot`. Nothing runs them until a host opts in with
- * `projectScreenshots()`.
  */
 
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { CHECK_REPOSITORY_VIEW, PROJECT_SETUP_VIEW } from "./project-keys";
+import { CHECK_REPOSITORY_VIEW } from "./project-keys";
 import {
   PRIVATE_PROJECTS_RESOURCE,
   PROJECTS_RESOURCE,
@@ -49,7 +43,6 @@ import {
   projectIdProblem,
   projectResourceStateSchema,
   projectVisibilitySchema,
-  screenshotCommandSchema,
   type ProjectAddress
 } from "./collections";
 import { projectAt, PROJECT_ENTRY_RESOURCES } from "./project-address";
@@ -57,7 +50,6 @@ import { isMember } from "./membership-gate";
 import { isAlreadyExists, retryOnConflict } from "@flow-state-dev/core/helpers";
 import { readProjectFiles } from "./project-files";
 import { listProjects, readProject } from "./project-read";
-import { defineProjectSetupView, projectOfWrite, type ProjectSetupView } from "./project-coordinator";
 import { ProjectRefusedError } from "./project-refusal";
 import { repositoryProblem } from "./repository-value";
 import { checkedMcpServers } from "./mcp-server-name";
@@ -91,9 +83,7 @@ export const createProjectInputSchema = z
      */
     mcpServers: z.array(z.unknown()).default([]),
     /** The commands that check the project's code. Omitted: none. Checked like `setChecks`. */
-    checks: z.array(z.string()).default([]),
-    /** The commands that photograph the project's screens. Omitted: none. Checked like `setScreenshots`. */
-    screenshots: z.array(screenshotCommandSchema.strict()).default([])
+    checks: z.array(z.string()).default([])
   })
   .strict();
 
@@ -112,9 +102,9 @@ export const createProjectOutputSchema = z.object({
 /** @see createProjectOutputSchema */
 export type CreateProjectOutput = z.infer<typeof createProjectOutputSchema>;
 
-/** What `setRepository` takes: the address and the new remote or `null`. No address: the linked project. */
+/** What `setRepository` takes: the address and the new remote or `null`. */
 export const setRepositoryInputSchema = z
-  .object({ project: projectAddressSchema.optional(), repository: z.string().nullable() })
+  .object({ project: projectAddressSchema, repository: z.string().nullable() })
   .strict();
 
 /** @see setRepositoryInputSchema */
@@ -125,12 +115,12 @@ export const setRepositoryOutputSchema = z.object({ project: projectResourceStat
 
 /**
  * What `setMcpServers` takes: the address and the whole new list of MCP
- * server names; `[]` turns them all off. No address: the linked project.
+ * server names; `[]` turns them all off.
  * Each item is checked by the write, not here, so a value that isn't a name
  * is refused as `invalid-mcp-server` without being repeated.
  */
 export const setMcpServersInputSchema = z
-  .object({ project: projectAddressSchema.optional(), mcpServers: z.array(z.unknown()) })
+  .object({ project: projectAddressSchema, mcpServers: z.array(z.unknown()) })
   .strict();
 
 /** @see setMcpServersInputSchema */
@@ -139,21 +129,9 @@ export type SetMcpServersInput = z.infer<typeof setMcpServersInputSchema>;
 /** What setting a project's MCP servers returns: the row as written. */
 export const setMcpServersOutputSchema = z.object({ project: projectResourceStateSchema });
 
-/**
- * What `setScreenshots` takes: the address and the whole new list of
- * screenshot commands, each with the paths whose change runs it; `[]` names
- * none. No address: the linked project.
- */
-const setScreenshotsInputSchema = z
-  .object({ project: projectAddressSchema.optional(), screenshots: z.array(screenshotCommandSchema.strict()) })
-  .strict();
-
-/** What setting a project's screenshot commands returns: the project as written. */
-const setScreenshotsOutputSchema = z.object({ project: projectResourceStateSchema });
-
-/** What `setChecks` takes: the address and the whole new list of commands; `[]` names none. No address: the linked project. */
+/** What `setChecks` takes: the address and the whole new list of commands; `[]` names none. */
 export const setChecksInputSchema = z
-  .object({ project: projectAddressSchema.optional(), checks: z.array(z.string()) })
+  .object({ project: projectAddressSchema, checks: z.array(z.string()) })
   .strict();
 
 /** @see setChecksInputSchema */
@@ -178,13 +156,6 @@ export interface ProjectBlocksOptions {
    * Absent: no refusal and no view.
    */
   checkRepository?: RepositoryCheck;
-  // FIX-2775 D3.
-  /**
-   * The worker each user's project coordinator runs as (an installation's
-   * `projectCoordinator()?.worker ?? null`), asked on each read of the
-   * `projectSetup` view. Absent: the view answers `null`.
-   */
-  projectCoordinator?: () => string | null;
 }
 
 /** The host's answer for one repository: where a run's checkout would be, or why there would be none. */
@@ -199,9 +170,9 @@ export type RepositoryCheckAnswer = z.infer<typeof repositoryCheckAnswerSchema>;
 /** Asks the host whether a run on `repository` would get a checkout. See `ProjectBlocksOptions.checkRepository`. */
 export type RepositoryCheck = (repository: string) => Promise<RepositoryCheckAnswer>;
 
-/** What `setBrief` takes: the address and the new brief or `null`. No address: the linked project. */
+/** What `setBrief` takes: the address and the new brief or `null`. */
 export const setBriefInputSchema = z
-  .object({ project: projectAddressSchema.optional(), brief: z.string().nullable() })
+  .object({ project: projectAddressSchema, brief: z.string().nullable() })
   .strict();
 
 /** @see setBriefInputSchema */
@@ -218,15 +189,14 @@ export type CheckRepositoryView = ViewDefinition<
 
 /**
  * The project writes, the project read and the project files read, the same
- * blocks as an `actions` map, the repository check and the project setup as a
- * `views` map, and the connector keys route as a transport adapter.
+ * blocks as an `actions` map, the repository check as a `views` map, and the
+ * connector keys route as a transport adapter.
  */
 export type ProjectBlocks = {
   createProject: ReturnType<typeof defineWriteProject>;
   setRepository: ReturnType<typeof defineSetRepository>;
   setMcpServers: ReturnType<typeof defineSetMcpServers>;
   setChecks: typeof setChecks;
-  setScreenshots: typeof setScreenshots;
   setBrief: typeof setBrief;
   readProject: typeof readProject;
   listProjects: typeof listProjects;
@@ -236,7 +206,6 @@ export type ProjectBlocks = {
     setRepository: ActionConfig;
     setMcpServers: ActionConfig;
     setChecks: ActionConfig;
-    setScreenshots: ActionConfig;
     setBrief: ActionConfig;
     readProject: ActionConfig;
     listProjects: ActionConfig;
@@ -246,9 +215,6 @@ export type ProjectBlocks = {
   views: {
     /** Present only when the host gave `checkRepository`. */
     checkRepository?: CheckRepositoryView;
-    // FIX-2775 D3.
-    /** Always: the host's project coordinator, `null` when it gave none. */
-    projectSetup: ProjectSetupView;
   };
   // FIX-2775 D3.
   /**
@@ -290,18 +256,6 @@ function checkedChecks(checks: readonly string[]): string[] {
   return trimmed;
 }
 
-/** The screenshot commands, trimmed, or refused `invalid-screenshot` naming the first a project may not record. */
-function checkedScreenshots(screenshots: ReadonlyArray<{ command: string; paths: readonly string[] }>): Array<{ command: string; paths: string[] }> {
-  return screenshots.map(({ command, paths }) => {
-    const trimmed = command.trim();
-    const problem = checkoutCommandProblem(trimmed);
-    if (problem !== undefined) throw new ProjectRefusedError("invalid-screenshot", `${problem}.`);
-    const globs = paths.map((path) => path.trim()).filter((path) => path !== "");
-    if (globs.length === 0) throw new ProjectRefusedError("invalid-screenshot", `"${trimmed}" names no paths, so no change would ever run it.`);
-    return { command: trimmed, paths: globs };
-  });
-}
-
 /** `createProject`, refusing an MCP server name outside `offered`. */
 function defineWriteProject(offered: readonly string[], check: RepositoryCheck | undefined) {
   return handler({
@@ -315,7 +269,6 @@ function defineWriteProject(offered: readonly string[], check: RepositoryCheck |
       assertRepository(input.repository);
       const mcpServers = checkedMcpServers(input.mcpServers, offered);
       const checks = checkedChecks(input.checks);
-      const screenshots = checkedScreenshots(input.screenshots);
       const owner = ctx.session.identity.userId;
       if (owner === undefined || owner.length === 0) {
         throw new Error("createProject needs a session with an owner: the owner is the session's user.");
@@ -357,8 +310,7 @@ function defineWriteProject(offered: readonly string[], check: RepositoryCheck |
         members,
         repository: input.repository,
         mcpServers,
-        checks,
-        screenshots
+        checks
       });
       try {
         await projects.create(input.id, project);
@@ -460,24 +412,6 @@ const setChecks = handler({
   }
 });
 
-/**
- * `setScreenshots`: replace a project's screenshot commands whole; `[]` names
- * none. Members only. Rewritten like `setRepository`, so a concurrent write to
- * another field keeps what it wrote.
- */
-const setScreenshots = handler({
-  name: "project-set-screenshots",
-  inputSchema: setScreenshotsInputSchema,
-  outputSchema: setScreenshotsOutputSchema,
-  resources: PROJECT_ENTRY_RESOURCES,
-  execute: async (input, ctx) => {
-    const project = await projectRowToChange(ctx, input.project, "screenshots");
-    const screenshots = checkedScreenshots(input.screenshots);
-    await retryOnConflict(() => project.updateState((state) => ({ ...state, screenshots })));
-    return { project: projectResourceStateSchema.parse(project.state) };
-  }
-});
-
 /** Members only. Rewritten like `setRepository`, so a concurrent write keeps what it wrote. */
 const setBrief = handler({
   name: "project-set-brief",
@@ -491,9 +425,8 @@ const setBrief = handler({
   }
 });
 
-/** The row a later write changes ({@link projectOfWrite}), when the caller is one of its members. */
-async function projectRowToChange(ctx: BlockContext, named: ProjectAddress | undefined, field: string) {
-  const address = projectOfWrite(ctx.session.state, named, `change its ${field}`);
+/** The row a later write changes, at the address it names, when the caller is one of its members. */
+async function projectRowToChange(ctx: BlockContext, address: ProjectAddress, field: string) {
   const row = await projectAt(ctx, address);
   if (!isMember(row.state, ctx.session.identity.userId)) {
     throw new ProjectRefusedError("not-a-member", `only project "${address.id}"'s members may change its ${field}.`);
@@ -512,8 +445,7 @@ async function projectRowToChange(ctx: BlockContext, named: ProjectAddress | und
  *   projects, and the connectors the keys route takes keys for. Absent: none,
  *   a project can name no server, and the route serves nothing.
  *   `checkRepository`: the host's repository check (see
- *   `ProjectBlocksOptions.checkRepository`). `projectCoordinator`: what the
- *   `projectSetup` view answers.
+ *   `ProjectBlocksOptions.checkRepository`).
  * @example
  *   const projects = defineProjectBlocks({ mcpServers: ["linear"] });
  *   defineFlow({ kind: PROJECTS_FLOW, actions: { ...projects.actions }, views: { ...projects.views } });
@@ -529,7 +461,6 @@ export function defineProjectBlocks(options: ProjectBlocksOptions = {}): Project
     setRepository,
     setMcpServers,
     setChecks,
-    setScreenshots,
     setBrief,
     readProject,
     listProjects,
@@ -554,11 +485,6 @@ export function defineProjectBlocks(options: ProjectBlocksOptions = {}): Project
         description:
           "Replace the commands that check a project's code (for example \"pnpm typecheck\"), each one program and its arguments with no shell operators; [] names none. Members only."
       },
-      setScreenshots: {
-        block: setScreenshots,
-        description:
-          "Replace the commands that photograph a project's screens before and after a coding run, each with the paths whose change runs it (for example { command: \"pnpm --filter web screenshots\", paths: [\"web/src/**\"] }); [] names none. Members only."
-      },
       setBrief: {
         block: setBrief,
         description: "Set, change or clear (null) a project's brief: what the project is for. Members only."
@@ -579,8 +505,7 @@ export function defineProjectBlocks(options: ProjectBlocksOptions = {}): Project
       }
     },
     views: {
-      ...(options.checkRepository === undefined ? {} : { [CHECK_REPOSITORY_VIEW]: defineCheckRepositoryView(options.checkRepository) }),
-      [PROJECT_SETUP_VIEW]: defineProjectSetupView(options.projectCoordinator)
+      ...(options.checkRepository === undefined ? {} : { [CHECK_REPOSITORY_VIEW]: defineCheckRepositoryView(options.checkRepository) })
     },
     connectorKeys: connectorKeysAdapter(offered)
   };

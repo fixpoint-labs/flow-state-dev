@@ -103,7 +103,7 @@ function refuse(message: string): never {
 /**
  * Write `values` on the session `ctx` runs in: the one rule both entry points
  * use. It admits only the session's own user, on their own conversation
- * (never a task's, a delegate's or a project coordinator's session), declared fields, each open field not yet set, with
+ * (never a task's or a delegate's session), declared fields, each open field not yet set, with
  * a value its schema parses, in one versioned write. A refusal throws with its
  * reason and writes nothing.
  *
