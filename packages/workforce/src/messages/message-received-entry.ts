@@ -44,6 +44,7 @@
  */
 import { handler, sequencer, type DeclaredResources } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
+import { LINE_STEER_REFUSALS } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { AFTER_REPLY_CONCURRENCY } from "../conversation-board/task-settled";
 import type { WorkerInstallation } from "../workers/installation";
@@ -58,7 +59,7 @@ import {
   startTurnAtHop
 } from "./hop";
 import type { WorkerMessageResourceState } from "./log-row";
-import { markDelivered, storedEmitters, takeMessage } from "./delivery";
+import { endMessage, markDelivered, storedEmitters, takeMessage } from "./delivery";
 import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
 import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessagesResources } from "./message-log";
@@ -252,7 +253,7 @@ export function messageReceivedEntry(options: {
   /**
    * `true`: while the session's task is open, a message is a steer on it and runs no turn, for a
    * flow whose `turn` can only talk to a finished task (a coding session's). One the task has no
-   * room for isn't marked delivered. Without it, a message is conversation and runs `turn`.
+   * room for ends `refused`. Without it, a message is conversation and runs `turn`.
    */
   readonly steersOpenTask?: true;
   // FIX-3315.
@@ -328,8 +329,12 @@ export function messageReceivedEntry(options: {
       if (options.steersOpenTask === true) {
         const steered = await steerOpenTask(ctx, row);
         if (steered === "steered") return landAsNews();
-        // Not delivered: a resend takes it over, as one not admitted.
-        if (steered === "refused") return { act: "none" };
+        // No room on the task: the message ends refused, with why, never delivered.
+        if (steered === "refused") {
+          const ref = await messageLogOf(ctx).getOptional(row.id);
+          if (ref !== undefined) await endMessage(ref, "refused", LINE_STEER_REFUSALS["steer-limit"], { force: true });
+          return { act: "none" };
+        }
       }
       await startTurnAtHop(ctx, row.hop, row.chain ?? null);
       const { budget, boardWindow } = messageLimitsOf(options.installation);
