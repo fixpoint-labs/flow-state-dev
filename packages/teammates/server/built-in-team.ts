@@ -1,7 +1,7 @@
 /**
  * Teammates' built-in team, filled into Workforce's slots in code (not a scope: two folder scopes
  * would share a root key), and the claims a user or folder scope may not make on it: a built-in
- * worker or team key, `delegates`, the reviewers' tool, or the `plugins` mixin or flow. Plugin
+ * worker or team key, the reviewers' tool, or the `plugins` mixin or flow. Plugin
  * Manager and Plugin Builder are left off the team when the `pluginManager` setting is off. With
  * coding off, the team has no worker on the coding flow. Node-only.
  */
@@ -22,8 +22,8 @@ const BUILT_IN_ROOT = "teammates:built-in";
 /**
  * The built-in team: its roster; its fills for `createFlowState`'s `fill`, keyed by the workforce
  * kit's slots, Plugin Manager's worker flow among them when it is on; who each worker hands work
- * to; and who picks a privileged mixin. Only the built-in team may declare `delegates` or such a
- * mixin, so both are read off it alone.
+ * to, the user's and the folder's workers included; and who picks a privileged mixin. Only the
+ * built-in team may declare such a mixin, so it is read off the built-in team alone.
  */
 export interface BuiltInTeam {
   readonly roster: WorkforceRoster;
@@ -115,33 +115,34 @@ async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions, coding
  */
 export async function openBuiltInTeam(tree: string, folders: FolderSources, options: BuiltInTeamOptions, coding?: CodingState): Promise<BuiltInTeam> {
   const { names, ...team } = await readBuiltInTeam(tree, options, coding?.on !== false);
-  const { claims, coders } = await reservedClaims(team.roster, names, folders);
+  const { claims, coders, delegates } = await reservedClaims(team.roster, names, folders);
   if (claims.length > 0) throw new Error(`teammates: a worker claims what only the built-in team has:\n${claims.map((line) => `  - ${line}`).join("\n")}`);
   if (coding?.on === false && coders.length > 0) {
     throw new Error(
       `teammates: coding is off (${coding.reason}), and a worker runs on the coding flow:\n${coders.map((at) => `  - ${at}: names \`flow: ${CODER_FLOW}\`. Remove it, or turn coding on (the \`coding\` setting, teammates.coding): ${coding.remedy}`).join("\n")}`,
     );
   }
-  return team;
+  return { ...team, delegates: { ...delegates, ...team.delegates } };
 }
 
 /**
  * Each claim in `sources` (no built-in entry, so every key is a claimant's) on a built-in worker's name in `names`, `builtIn`'s team keys
- * or the privileges, naming its file; and each of its workers on the coding flow, by file.
+ * or the privileges, naming its file; each of its workers on the coding flow, by file; and who each of its workers hands work to.
  */
-async function reservedClaims(builtIn: WorkforceRoster, names: ReadonlySet<string>, sources: FolderSources): Promise<{ claims: string[]; coders: string[] }> {
-  if (sources.scopes.length === 0) return { claims: [], coders: [] };
+async function reservedClaims(builtIn: WorkforceRoster, names: ReadonlySet<string>, sources: FolderSources): Promise<{ claims: string[]; coders: string[]; delegates: Record<string, "all" | string[]> }> {
+  if (sources.scopes.length === 0) return { claims: [], coders: [], delegates: {} };
   // This read installs only Workforce's slots, so a plugin's required files are checked by the app's own install, not here.
   const plugin = sources.plugin;
   const { fills: read } = await readWorkforceFills(plugin === undefined ? sources : { ...sources, plugin: async (root) => ({ ...(await plugin(root)), required: [] }) });
   const teams = new Set(builtIn.teams.map((team) => team.id));
   const problems: string[] = [];
   const coders: string[] = [];
+  const delegates: Record<string, "all" | string[]> = {};
   for (const worker of Object.values(read.workers)) {
     const at = fileLabel(worker.file, sources.scopes);
     if (onCodingFlow(worker)) coders.push(at);
     if (names.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
-    if (worker.declared.delegates !== undefined) problems.push(`${at}: declares \`delegates\`, which only the built-in team may hold. Remove it.`);
+    if (worker.declared.delegates === "all" || Array.isArray(worker.declared.delegates)) delegates[worker.id] = worker.declared.delegates;
     if (Object.hasOwn(worker.declared.mixins ?? {}, "githubReviewers")) problems.push(`${at}: declares \`mixins.githubReviewers\`, which only the built-in team may hold. Remove it.`);
     // Plugin Manager's tools write code that runs with the operator's rights once applied: the built-in team's alone, by its mixin or its flow.
     if (Object.hasOwn(worker.declared.mixins ?? {}, PLUGINS_MIXIN)) problems.push(`${at}: declares \`mixins.${PLUGINS_MIXIN}\`, which only the built-in team may hold. Remove it.`);
@@ -150,5 +151,5 @@ async function reservedClaims(builtIn: WorkforceRoster, names: ReadonlySet<strin
   for (const { id: key } of Object.values(read.teams)) {
     if (teams.has(key)) problems.push(`workforce/teams/${key}/TEAM.md in ${sources.scopes.map((scope) => scope.path).join(" or ")}: "${key}" is the built-in team, and built-in names are reserved. Add workers under teams/${key}/workers/ without a TEAM.md.`);
   }
-  return { claims: problems, coders };
+  return { claims: problems, coders, delegates };
 }
