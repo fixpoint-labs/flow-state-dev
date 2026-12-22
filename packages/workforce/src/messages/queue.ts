@@ -31,10 +31,11 @@ import { requestHostOf, canHoldWait, MAX_WAIT_DEPTH, parkOnWait } from "@flow-st
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WaitGateBinding } from "@flow-state-dev/core/internal";
 import { hasOpenHold, hasSteer, releaseUserStop, tasksInSession } from "@flow-state-dev/orchestration/internal";
-import { externalHoldOf, type Task } from "@flow-state-dev/orchestration/tasks";
+import { externalHoldOf, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { sessionTaskOf } from "../conversation-board/birth-state-board";
 import { ledgerFromBirthState } from "../conversation-board/ledger";
 import { sessionOpenTask } from "../conversation-board/steer";
+import { startOwedSteerTurn } from "../conversation-board/steer-turn-start";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
 
 /** How often a message queued behind a task's question looks again, at most. */
@@ -53,18 +54,30 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
 /** The key message `row`'s words are kept on a task under, so a copy sent again adds nothing. */
 const steerKeyOf = (row: Pick<WorkerMessageResourceState, "id">): string => `message:${row.id}`;
 
+// FIX-3352.
+/**
+ * Start the turn a write here left task `id` owed, as a line's steer does. The board's own
+ * writes start it; this session holds the ledger bare, and no pass of the filing
+ * session's board need come: with nothing started, the task stays queued.
+ */
+async function startIfOwed(ctx: BlockContext, ledger: TaskCollectionRef, id: string): Promise<void> {
+  const row = ledger.get(id);
+  if (row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
+}
+
 // FIX-2578.
 /**
  * Answer the open `external` hold of the running task session's task with
  * message `row`: its words, as `"service"`, by its sender's
  * handle, so the run reads them quoted as the sender's, never as the user's.
  * The answer owes the task one more turn on the same attempt, which reads
- * them. Keyed by the message, so a copy sent again answers once.
+ * them, and starts it. Keyed by the message, so a copy sent again answers once.
  *
  * A message whose steer is on the task already (an earlier take answered the
  * wait, then died before it marked the message delivered) counts as taken
- * whether or not a wait is open now: the retry finishes its delivery, and
- * never runs it as an ordinary turn, nor answers a wait opened since.
+ * whether or not a wait is open now: the retry finishes its delivery and starts
+ * the turn if it is still owed. It never runs as an ordinary turn, nor answers a
+ * wait opened since.
  *
  * @returns `true` once the hold took it, now or on an earlier take; `false`
  *   when the session runs no task, the task holds no open external wait, or
@@ -77,10 +90,14 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
   const ledger = await ledgerFromBirthState(ctx);
   if (ledger?.answer === undefined) return false;
   for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
-    if (hasSteer(task.steers, key)) return true;
+    if (hasSteer(task.steers, key)) {
+      await startIfOwed(ctx, ledger, task.id);
+      return true;
+    }
     const hold = externalHoldOf(task);
     if (hold === undefined) continue;
     const outcome = await ledger.answer(task.id, { questionId: hold.id, message: row.text, from: "service", by: row.from, key });
+    if (outcome.outcome === "recorded") await startIfOwed(ctx, ledger, task.id);
     return outcome.outcome === "recorded";
   }
   return false;
@@ -102,7 +119,11 @@ export async function steerOpenTask(ctx: BlockContext, row: Pick<WorkerMessageRe
   const open = await sessionOpenTask(ctx);
   if (open?.ledger.steer === undefined) return "none";
   const outcome = await open.ledger.steer(open.row.id, { message: row.text, from: "service", by: row.from, key: steerKeyOf(row), joins: true });
-  if (outcome.outcome !== "declined") return "steered";
+  if (outcome.outcome !== "declined") {
+    // Woken by this write; a turn owed before it was started by the write that owed it.
+    if (open.row.turnOwed !== true) await startIfOwed(ctx, open.ledger, open.row.id);
+    return "steered";
+  }
   return outcome.reason === "steer-limit" ? "refused" : "none";
 }
 

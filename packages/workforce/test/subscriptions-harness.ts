@@ -24,6 +24,8 @@ import { WORKER_MESSAGES_PATTERN } from "../src/messages/log-row";
 import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
+import { filingTaskBoard, steerTurnEntry } from "../src";
+import { waitExternally } from "@flow-state-dev/orchestration/task-board";
 import {
   SUBSCRIPTION_CURSORS_PATTERN,
   SUBSCRIPTIONS_PATTERN,
@@ -206,6 +208,12 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
         await follower(ctx as never, { host: "github.com", owner: "acme", name: "api", number, url, key: `github.com/acme/api/${number}`, state: "open" } as never, runTask === undefined ? undefined : { taskId: runTask });
       }
       if (input.message.includes("[hold]")) await hold;
+      // `[wait-pr]`: the task's turn ends waiting on a pull request, as a coding run's does.
+      if (input.message.includes("[wait-pr]")) {
+        const board = await filingTaskBoard(ctx as never);
+        const waited = await waitExternally(ctx as never, board!.tasks, { prompt: "Waiting for its pull request.", events: [{ event: "pull-request", key: "github.com/acme/api/413" }] });
+        if (!waited.ok) throw new Error(waited.reason);
+      }
       if (input.message.includes("[fail]")) throw new Error("the task failed");
       return "ok";
     }
@@ -241,7 +249,8 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
                   }
                 }
               })
-        })
+        }),
+        onTaskSteered: steerTurnEntry({ name: "follower-steer-turn", turn: door })
       }
     },
     task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }

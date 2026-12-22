@@ -29,7 +29,7 @@
  * `pullRequestWorkstreamKit` is the workstream with the workstreams kit that serves it, for a host.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
-import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
+import { dispatchThroughSeam, requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
@@ -47,6 +47,7 @@ import {
 } from "@flow-state-dev/workstreams";
 import { z } from "zod";
 import { conversationLedgerAt, conversationLedgerResources } from "../../conversation-board/ledger";
+import { startOwedSteerTurn } from "../../conversation-board/steer-turn-start";
 import { messageReceivedEntry, messageReceivedSchema, type MessageReceived } from "../../messages/message-received-entry";
 import { sha256Hex } from "../../sha256-hex";
 import type { WorkerInstallation } from "../../workers/installation";
@@ -207,6 +208,11 @@ async function steerTask(ctx: BlockContext, input: PullRequestWorkstreamInput, m
   const here = open.filter((task) => task.run?.sessionId === input.recordedIn);
   const task = (here.length > 0 ? here : open).reduce((latest, next) => (next.createdAt > latest.createdAt ? next : latest));
   await ledger.steer(task.id, { message, from: "service", by: STEER_SENDER, key });
+  // FIX-3352: a task waiting on its pull request is woken by the steer; its turn starts in its session.
+  const after = ledger.get(task.id);
+  if (after?.turnOwed !== true || after.run?.sessionId === undefined) return;
+  const running = await requestHostOf(ctx)?.sessions?.read(after.run.sessionId);
+  if (running !== undefined) await startOwedSteerTurn(ctx, after, running.flowId ?? running.flowKind);
 }
 
 /** Tell the task about a question or an answer, once: keyed by the workstream, what it says, and the prompt. */

@@ -217,3 +217,24 @@ describe("events about a waiting coding task's pull request, delivered together"
     expect((await app.row()).steers).toHaveLength(20);
   });
 });
+
+// FIX-3352.
+/**
+ * Red before this: the event's answer left the task `queued` with its turn owed and
+ * started nothing. The turn ran only if a pass of the task's board happened to be due
+ * later (one kept for the last run's lease), so a task whose last pass ran just before
+ * its event stayed queued for good.
+ */
+describe("a coding task woken by an event about its pull request", () => {
+  it("runs, with nothing else starting its board", async () => {
+    const app = await waitingTask();
+    await app.deliver(EVENTS.slice(2));
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    expect(app.stub.runs[1]!.prompt).toContain(EVENTS[2]);
+    // Again: every wake runs, not only the first.
+    await app.until(app.row, (task) => task.status === "waiting", "the task to wait again");
+    await app.deliver(EVENTS.slice(0, 1));
+    await app.until(async () => app.stub.runs.length, (n) => n === 3, "the second woken turn");
+    expect(app.stub.runs[2]!.prompt).toContain(EVENTS[0]);
+  }, 60_000);
+});

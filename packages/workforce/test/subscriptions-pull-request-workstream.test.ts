@@ -353,6 +353,32 @@ describe("the Pull Request workstream", () => {
     }
   }, 30_000);
 
+  // FIX-3352. The steer answers the task's wait on its pull request and owes it a turn, which this session, not the
+  // task's, must start: nothing else runs the task's board. Red before: the task stayed queued with its turn owed.
+  it("steers a task that is waiting on its pull request, and the task runs", async () => {
+    const { host, gh } = bootHost();
+    try {
+      const conv = await host.conversation("alice", "lead");
+      const filed = await host.act("alice", conv, "createTask_tasks", { goal: "open the PR [follow-pr:413] [run-task:own] [wait-pr]", assignee: "eng.follower" });
+      expect(filed.error, messageOf(filed.error)).toBeUndefined();
+      const task = async () => (await host.rows("alice")).find((r) => r.assignee === "eng.follower")!;
+      await waitFor(task, (row) => row?.status === "waiting");
+      const [ws] = await waitFor(() => workstreamSessions(host, "alice"), (s) => s.length === 1);
+      await stateOf(host, ws!);
+      // The task's own follow hears no push: only the workstream's steer at its cap reaches it.
+      for (let n = 1; n <= 3; n += 1) {
+        gh.push(413, sha(7000 + n));
+        await routeTo(host, ws!, pushEvent(413, sha(7000 + n)));
+      }
+      expect((await stateOf(host, ws!)).question).toEqual(expect.any(String));
+      const row = await waitFor(task, (r) => r.status === "done");
+      expect(row).toMatchObject({ status: "done", attempts: 1 });
+      expect(row.steers).toEqual([expect.objectContaining({ by: "workstream:pull-request" })]);
+    } finally {
+      await host.dispose();
+    }
+  }, 30_000);
+
   it("ends a cancelled task's workstream not done, and takes its question out of the Inbox", async () => {
     let release!: () => void;
     const { host, gh } = bootHost({ hold: new Promise<void>((resolve) => (release = resolve)) });
