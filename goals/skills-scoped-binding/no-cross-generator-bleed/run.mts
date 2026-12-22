@@ -19,12 +19,16 @@
  * and are asserted back out; swapping them for any other strings still passes a
  * correct implementation.
  *
+ * Built on the goal DSL as one `.it`, tagged `static`, `bleed`, `dynamic` and
+ * `persistence`. No controls.
+ *
  * Run: pnpm tsx goals/skills-scoped-binding/no-cross-generator-bleed/run.mts
  */
 import { generator } from "@flow-state-dev/core";
 import type { ResourceCollectionRef, ResourceRef, InitialSkill } from "@flow-state-dev/core/types";
 import { createSkillsLibrary } from "@flow-state-dev/orchestration";
-import { DEFAULT_MODEL, loadFixture, runGoal } from "../../lib/index.mts";
+import { DEFAULT_MODEL, loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 /**
  * `createSkillsLibrary` returns a bare `DefinedMixin` — it does not carry
@@ -149,7 +153,8 @@ async function resolveTools(
   return (tools as never[]) ?? [];
 }
 
-await runGoal(async (failures) => {
+await goal("skills-scoped-binding › it no-cross-generator-bleed", { model: "n/a" })
+  .it("a skill bound to or activated on one generator stays out of another's context, and an activation does not carry into the next turn", async ({ fail, evidence }) => {
   const fx = loadFixture<{
     skillA: { name: string; description: string; marker: string };
     skillB: { name: string; description: string; marker: string };
@@ -180,13 +185,13 @@ await runGoal(async (failures) => {
   const outB = await renderSkills(genB, ctxWith(createInMemorySkillsCollection()));
 
   if (!outA.includes(fx.skillA.marker))
-    failures.push(`static: generator A missing its own skill marker ${fx.skillA.marker}`);
+    fail("static", `generator A missing its own skill marker ${fx.skillA.marker}`);
   if (outA.includes(fx.skillB.marker))
-    failures.push(`bleed: generator A's context leaked B's skill marker ${fx.skillB.marker}`);
+    fail("bleed", `generator A's context leaked B's skill marker ${fx.skillB.marker}`);
   if (!outB.includes(fx.skillB.marker))
-    failures.push(`static: generator B missing its own skill marker ${fx.skillB.marker}`);
+    fail("static", `generator B missing its own skill marker ${fx.skillB.marker}`);
   if (outB.includes(fx.skillA.marker))
-    failures.push(`bleed: generator B's context leaked A's skill marker ${fx.skillA.marker}`);
+    fail("bleed", `generator B's context leaked A's skill marker ${fx.skillA.marker}`);
 
   // Dynamic activation via the load tool writes the generator's OWN block state.
   const dyn = createSkillsLibrary({ initialSkills });
@@ -211,10 +216,8 @@ await runGoal(async (failures) => {
   });
   const loadSkill = (await resolveTools(genD, ctxTool)).find((t) => t.name === "loadSkill");
   if (!loadSkill) {
-    return {
-      failures: [...failures, "dynamic: loadSkill load tool was not installed by dynamicActivation"],
-      evidence: "",
-    };
+    fail("dynamic", "loadSkill load tool was not installed by dynamicActivation");
+    return;
   }
   const exec = (loadSkill.execute ?? loadSkill.config?.execute) as Function;
   await exec({ name: fx.skillA.name }, ctxTool);
@@ -224,23 +227,22 @@ await runGoal(async (failures) => {
   const readerCtxTurn1 = ctxWith(createInMemorySkillsCollection(), { self: { state: blockStateTurn1 } });
   const dynOut = await renderSkills(genD, readerCtxTurn1);
   if (!dynOut.includes(fx.skillA.marker))
-    failures.push(`dynamic: loaded skill ${fx.skillA.marker} did not render on the next step`);
+    fail("dynamic", `loaded skill ${fx.skillA.marker} did not render on the next step`);
 
   // Isolation: the OTHER generator (its own empty block state) never sees it.
   const bleedOut = await renderSkills(genB, ctxWith(createInMemorySkillsCollection(), { self: { state: {} } }));
   if (bleedOut.includes(fx.skillA.marker))
-    failures.push(`bleed: a dynamic activation on one generator leaked into another`);
+    fail("bleed", `a dynamic activation on one generator leaked into another`);
 
   // Non-persistence: a new turn gets a fresh block-state cell → nothing carries.
   const readerCtxTurn2 = ctxWith(createInMemorySkillsCollection(), { self: { state: {} } });
   const turn2Out = await renderSkills(genD, readerCtxTurn2);
   if (turn2Out.includes(fx.skillA.marker))
-    failures.push(`persistence: a block-state activation carried into a new turn`);
+    fail("persistence", `a block-state activation carried into a new turn`);
 
-  return {
-    failures,
-    evidence:
-      "a skill bound to/activated on one generator stayed out of the other's context, and a " +
+  evidence(
+    "a skill bound to/activated on one generator stayed out of the other's context, and a " +
       "runtime activation did not carry into the next turn",
-  };
-});
+  );
+  })
+  .run();

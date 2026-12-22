@@ -6,18 +6,22 @@
  * `fsdev run` from its folder, two sessions per app for one user. See goal.md
  * for the contract.
  *
+ * Built on the goal DSL: a control plants its change in the app's source in
+ * setup and puts it back on teardown; `main` reads leg c's sources at the
+ * commit before this change. Legs a and b share session 1 per app, run once.
+ *
  * Run: pnpm tsx goals/memory/capture-rides-the-mixin/run.mts
+ * Controls: GOAL_CONTROL=no-capture | double | main (goal.md → Controls).
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, readCapture, repoPath, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, intentFreeEnv, readCapture, repoPath } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { plant, type Plant } from "../../lib/plant.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
-const KNOWN = ["", "no-capture", "double", "main"];
-if (!KNOWN.includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${KNOWN.filter(Boolean).join(", ")}`);
 
 const FSDEV = repoPath("packages", "fsdev", "bin", "fsdev.ts");
 const KITCHEN_SINK = repoPath("apps", "kitchen-sink");
@@ -25,8 +29,6 @@ const TEAMMATES = repoPath("packages", "teammates");
 const DEVTEAM = repoPath("packages", "shift-manager", "teams", "devteam");
 const LAB = repoPath("labs", "claude-code-style");
 const SCRATCH = goalTmpDir("memory-capture-rides-the-mixin");
-rmSync(SCRATCH, { recursive: true, force: true });
-mkdirSync(SCRATCH, { recursive: true });
 
 /** A made-up word, drawn per run, so session 2 can only know it from what session 1 recorded. */
 const syllables = ["qui", "lo", "pet", "zan", "mor", "vek", "tis", "bra", "nu", "fel", "dro", "sa"];
@@ -138,53 +140,58 @@ const source = (path: string): string =>
     ? execFileSync("git", ["show", `${process.env.GOAL_COMMIT ?? "9745fb55fb"}:${path}`], { cwd: REPO_ROOT, encoding: "utf8" })
     : readFileSync(join(REPO_ROOT, path), "utf8");
 
-// runGoal ends the process, so the plants are put back inside its body.
-await runGoal(async (failures, tell) => {
-  const unplant = plant(PLANTS, CONTROL);
-  try {
-    const evidence: string[] = [];
-
-    // c · memory is listed once, and nothing names the second half or the removed options.
+await goal("memory › it captures through the mixin", { model: "openai/gpt-6-luna", issue: "FIX-3134", needs: ["AI_GATEWAY_API_KEY"] })
+  .control("no-capture", { mustFail: ["a:recalled"], legs: ["c", "a", "b"] })
+  .control("double", { mustFail: ["b:once"], alsoRed: ["c:listed-once"], legs: ["c", "a", "b"] })
+  .control("main", { mustFail: ["c:listed-once"], legs: ["c"] })
+  .setup(({ control, defer }) => {
+    // The control's change to the apps' source, put back when the run ends.
+    defer(plant(PLANTS, control));
+    const apps = control === "double" ? APPS.filter((app) => app.name === "kitchen-sink") : APPS;
+    // Session 1 per app, told once: leg a grades it and asks in session 2, leg b counts its observer runs.
+    const told = new Map<string, ReturnType<typeof run>>();
+    const tellIn = (app: App) => told.get(app.name) ?? told.set(app.name, app.turn(TELL, `${app.name}-tell-${WORD}`)).get(app.name)!;
+    return { apps, tellIn };
+  })
+  .leg("c", "memory is listed once, and nothing names the second half or the removed options", ({ fail, check, over }) => {
     const retired = /captureFromItems|afterAnswer|beforeAnswer/;
     for (const [app, path] of Object.entries(SOURCES)) {
       const text = source(path);
       const hits = text.split("\n").filter((line) => retired.test(line) && !line.trim().startsWith("*") && !line.trim().startsWith("//"));
-      if (hits.length > 0) failures.push(`c:listed-once · ${app} (${path}) still names ${hits.map((h) => h.trim()).join(" | ")}`);
+      if (hits.length > 0) fail("listed-once", `${app} (${path}) still names ${hits.map((h) => h.trim()).join(" | ")}`);
     }
     for (const app of ["teammates", "devteam"] as const) {
-      const listings = tell.over(`c · ${app} lines listing mem.mixin`, source(SOURCES[app]).split("\n").filter((line) => line.includes("mem.mixin")));
-      if (listings.length !== 1) failures.push(`c:listed-once · ${app} lists mem.mixin on ${listings.length} lines, not one`);
+      const listings = over(`${app} lines listing mem.mixin`, source(SOURCES[app]).split("\n").filter((line) => line.includes("mem.mixin")));
+      check("listed-once", listings.length === 1, `${app} lists mem.mixin on ${listings.length} lines, not one`);
     }
-    if (CONTROL === "main") return { failures, evidence: "source check only" };
-
-    // a, b · per app: tell it in one session, ask in another.
-    const apps = CONTROL === "double" ? APPS.filter((app) => app.name === "kitchen-sink") : APPS;
+  })
+  .leg("a", "per app, told in one session, a new session recalls the word", ({ control, apps, tellIn, fail, check, over, evidence }) => {
     for (const app of apps) {
-      const told = app.turn(TELL, `${app.name}-tell-${WORD}`);
-      if (!told.success) failures.push(`a:recalled · ${app.name}: the first session failed`);
+      const told = tellIn(app);
+      check("recalled", told.success, `${app.name}: the first session failed`);
       if (told.tools.some((tool) => tool.startsWith("rules/"))) {
-        failures.push(`a:recalled · ${app.name}: the first session filed a standing rule (${told.tools.join(", ")}), which would carry the word without memory`);
+        fail("recalled", `${app.name}: the first session filed a standing rule (${told.tools.join(", ")}), which would carry the word without memory`);
       }
-      // Under no-capture the observer runs zero times by design; leg a carries that control.
-      if (CONTROL !== "no-capture") {
-        tell.over(`b · ${app.name} memory/observe runs in session 1`, Array.from({ length: told.observed }));
-        if (told.observed !== 1) failures.push(`b:once · ${app.name}: the memory observer ran ${told.observed} times for one answer`);
-      }
-      if (CONTROL === "double") {
-        evidence.push(`${app.name}: observer ran ${told.observed}×`);
-        continue;
-      }
+      // Under double only session 1 runs: leg b carries that control.
+      if (control === "double") continue;
       const asked = app.turn(ASK, `${app.name}-ask-${WORD}`);
-      tell.over(`a · ${app.name} session 2 answer`, [asked.answer].filter((text) => text.trim().length > 0));
-      if (!asked.answer.toLowerCase().includes(WORD.toLowerCase())) {
-        failures.push(`a:recalled · ${app.name}: session 2 answered ${JSON.stringify(asked.answer.slice(0, 200))}, without "${WORD}"`);
-      } else {
-        evidence.push(`${app.name}: recalled "${WORD}", observer ran ${told.observed}× in session 1`);
+      over(`${app.name} session 2 answer`, [asked.answer].filter((text) => text.trim().length > 0));
+      if (check("recalled", asked.answer.toLowerCase().includes(WORD.toLowerCase()), `${app.name}: session 2 answered ${JSON.stringify(asked.answer.slice(0, 200))}, without "${WORD}"`)) {
+        evidence(`${app.name}: recalled "${WORD}"`);
       }
     }
-    if (CONTROL !== "") return { failures, evidence: evidence.join("; ") };
-
-    // d · the lab's agent and coordinator sessions are titled after turn one.
+  })
+  .leg("b", "per app, the memory observer runs once for session 1's one answer", ({ control, apps, tellIn, check, over, evidence }) => {
+    // Under no-capture the observer runs zero times by design; leg a carries that control.
+    if (control === "no-capture") return;
+    for (const app of apps) {
+      const told = tellIn(app);
+      over(`${app.name} memory/observe runs in session 1`, Array.from({ length: told.observed }));
+      check("once", told.observed === 1, `${app.name}: the memory observer ran ${told.observed} times for one answer`);
+      evidence(`${app.name}: observer ran ${told.observed}× in session 1`);
+    }
+  })
+  .leg("d", "the lab's agent and coordinator sessions are titled after turn one", async ({ check, over, evidence }) => {
     const data = join(SCRATCH, "lab-data");
     for (const [kind, flow, worker] of [["agent", "agent", "desk.researcher"], ["coordinator", "coordinator", "desk.lead"]] as const) {
       const session = `lab-${kind}-${WORD}`;
@@ -197,15 +204,11 @@ await runGoal(async (failures, tell) => {
         const stores = await adapter.resolve(["primary"]);
         const record = (await stores.session!.get(session)) as { title?: string } | null;
         const title = record?.title ?? "";
-        tell.over(`d · lab ${kind} session title`, [title].filter((t) => t.length > 0));
-        if (title.length === 0) failures.push(`d:titled · the lab's ${kind} session has no title after its first turn`);
-        else evidence.push(`lab ${kind} titled "${title}"`);
+        over(`lab ${kind} session title`, [title].filter((t) => t.length > 0));
+        if (check("titled", title.length > 0, `the lab's ${kind} session has no title after its first turn`)) evidence(`lab ${kind} titled "${title}"`);
       } finally {
         adapter.dispose?.();
       }
     }
-    return { failures, evidence: evidence.join("; ") };
-  } finally {
-    unplant();
-  }
-});
+  })
+  .run();

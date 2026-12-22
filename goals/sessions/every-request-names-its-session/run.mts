@@ -24,6 +24,10 @@
  *                     session ids each get the answer an unused id gets, and leave
  *                     nothing in those sessions
  *
+ * Built on the goal DSL as one `.it` body (each part reads the sessions (a)
+ * made), so each check is a tag above. A control re-runs this file with its
+ * patch applied as the code loads.
+ *
  * Controls (`GOAL_CONTROL=<name>`), each the code before this change in one place:
  *   late-mint   the context mints a session when none is named, and the scheduled
  *               endpoint names none for a per-fire fire: must fail a:named (per-fire)
@@ -32,8 +36,6 @@
  *
  * Run: pnpm tsx goals/sessions/every-request-names-its-session/run.mts
  */
-import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { isOneOffSessionId } from "@flow-state-dev/core/helpers";
@@ -42,21 +44,12 @@ import { createInboundTransportHost } from "@flow-state-dev/engine/host";
 import type { StoreRegistry } from "@flow-state-dev/engine";
 import type { RequestRecord } from "@flow-state-dev/engine/host";
 import { dispatchInternalAs } from "../../../packages/engine/src/durability/dispatch-internal.ts";
-import {
-  REPO_ROOT,
-  RUN_STAMP,
-  assertPatched,
-  describePatches,
-  goalTmpDir,
-  modulePatchEnv,
-  runGoal,
-  type ModulePatch
-} from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 import { CRON_SECRET, ORG, goalApp, holds } from "./app.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("every-request-names-its-session");
+const SCRATCH = goalTmpDir("every-request-names-its-session");
 
 const PATCHES: Record<string, ModulePatch[]> = {
   // Before: nothing refuses a run with no session, the context mints one after
@@ -105,23 +98,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     }
   ]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this same file again with its patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 const ALICE = "alice";
 const stamp = RUN_STAMP.replace(/[^a-zA-Z0-9]/g, "");
@@ -199,9 +175,13 @@ async function sessionCount(s: StoreRegistry): Promise<number> {
   return (await s.session.list({ limit: 1000 } as never)).length;
 }
 
-await runGoal(async (failures, tell) => {
+await goal("sessions › it every request names its session", { model: "n/a" })
+  // Letting a run with no session through is one patch, so runAction's refusal and the empty stores go with it.
+  .control("late-mint", { patches: PATCHES["late-mint"]!, mustFail: ["a:named"], alsoRed: ["b:run-action", "b:nothing-written"] })
+  .control("http-mint", { patches: PATCHES["http-mint"]!, mustFail: ["b:http"], alsoRed: ["b:nothing-written"] })
+  .control("admit-open", { patches: PATCHES["admit-open"]!, mustFail: ["e:foreign"] })
+  .it("every request names its session from its first write, and no one else reaches it", async ({ fail, over, evidence }) => {
   await app.ready();
-  const evidence: string[] = [];
 
   // ---- (a) every entry point names its session while the run is still going.
   holds.hold();
@@ -213,15 +193,15 @@ await runGoal(async (failures, tell) => {
   const started = Date.now();
 
   const httpSent = await call("POST", `/api/flows/desk/${httpSession}/actions/ask`, as(ALICE), { input: {} });
-  if (httpSent.status >= 300) failures.push(`setup: the HTTP send answered ${httpSent.status}: ${httpSent.text}`);
+  if (httpSent.status >= 300) fail("setup", `the HTTP send answered ${httpSent.status}: ${httpSent.text}`);
   for (const [type, conversation] of [["named", webhookSession], ["bare", undefined]] as const) {
     const delivered = await call("POST", "/api/flows/desk/webhooks/acme", {}, { type, id: `evt_${type}_${stamp}`, ...(conversation ? { conversation } : {}) });
-    if (delivered.status >= 300) failures.push(`setup: the ${type} webhook answered ${delivered.status}: ${delivered.text}`);
+    if (delivered.status >= 300) fail("setup", `the ${type} webhook answered ${delivered.status}: ${delivered.text}`);
   }
   const fireAt = latestHour();
   for (const schedule of ["fire", "poll"]) {
     const fired = await call("POST", `/api/flows/clock/schedules/${schedule}/dispatch`, { authorization: `Bearer ${CRON_SECRET}` }, { nominalFireTime: fireAt });
-    if (fired.status >= 300) failures.push(`setup: the ${schedule} fire answered ${fired.status}: ${fired.text}`);
+    if (fired.status >= 300) fail("setup", `the ${schedule} fire answered ${fired.status}: ${fired.text}`);
   }
   // An MCP call answers when its run ends, so it is left running here.
   let rpc = 0;
@@ -257,28 +237,28 @@ await runGoal(async (failures, tell) => {
   for (const entry of entries) {
     // Read while the run still holds: a session stamped on at the end can't pass.
     const record = await recorded((r) => since(r) && entry.pick(r), entry.name).catch((error: Error) => {
-      failures.push(`a:named · ${entry.name}: ${error.message}`);
+      fail("a:named", `${entry.name}: ${error.message}`);
       return undefined;
     });
     if (record === undefined) continue;
     seen.push({ name: entry.name, record });
     if (record.status !== "in_progress") {
-      failures.push(`setup: ${entry.name}'s run was already ${record.status} when read; the read is not mid-run`);
+      fail("setup", `${entry.name}'s run was already ${record.status} when read; the read is not mid-run`);
     }
     const sessionId = record.sessionId;
     if (typeof sessionId !== "string" || sessionId.length === 0) {
-      failures.push(`a:named · ${entry.name}: its request record names no session while it runs (${JSON.stringify(sessionId)})`);
+      fail("a:named", `${entry.name}: its request record names no session while it runs (${JSON.stringify(sessionId)})`);
       continue;
     }
     if (entry.session !== undefined && sessionId !== entry.session) {
-      failures.push(`a:named · ${entry.name}: it ran in ${sessionId}, not the session it named (${entry.session})`);
+      fail("a:named", `${entry.name}: it ran in ${sessionId}, not the session it named (${entry.session})`);
     }
     if (entry.oneOff === true && !isOneOffSessionId(sessionId)) {
-      failures.push(`a:one-off · ${entry.name}: its session ${sessionId} is not a one-off session`);
+      fail("a:one-off", `${entry.name}: its session ${sessionId} is not a one-off session`);
     }
   }
-  tell.over("a:named · entry points read mid-run", seen);
-  tell.over("a:one-off · one-off entry points read", seen.filter((s) => entries.find((e) => e.name === s.name)?.oneOff === true));
+  over("a:named · entry points read mid-run", seen);
+  over("a:one-off · one-off entry points read", seen.filter((s) => entries.find((e) => e.name === s.name)?.oneOff === true));
 
   holds.release();
   holds.hold = () => {};
@@ -289,17 +269,17 @@ await runGoal(async (failures, tell) => {
     if (typeof sessionId !== "string") continue;
     const session = await stores.session.get(sessionId);
     if (session === undefined) {
-      failures.push(`a:named · ${name}: no session row ${sessionId}`);
+      fail("a:named", `${name}: no session row ${sessionId}`);
       continue;
     }
     if (session.userId !== record.userId || session.flowKind !== record.flowKind) {
-      failures.push(`a:named · ${name}: session ${sessionId} is ${session.userId}'s on ${session.flowKind}, the run is ${record.userId}'s on ${record.flowKind}`);
+      fail("a:named", `${name}: session ${sessionId} is ${session.userId}'s on ${session.flowKind}, the run is ${record.userId}'s on ${record.flowKind}`);
     }
     const listed = (await stores.request.list({ sessionId, tenantId: undefined, orderBy: "none", limit: 100 } as never)) as RequestRecord[];
-    if (!listed.some((r) => r.id === record.id)) failures.push(`a:named · ${name}: session ${sessionId}'s listing does not return the run ${record.id}`);
-    if (done === undefined) failures.push(`setup: ${name}'s run never settled once released`);
+    if (!listed.some((r) => r.id === record.id)) fail("a:named", `${name}: session ${sessionId}'s listing does not return the run ${record.id}`);
+    if (done === undefined) fail("setup", `${name}'s run never settled once released`);
   }
-  evidence.push(`a: ${seen.length} entry points each named a session mid-run (${seen.map((s) => `${s.name} → ${s.record.sessionId}`).join("; ")})`);
+  evidence(`a: ${seen.length} entry points each named a session mid-run (${seen.map((s) => `${s.name} → ${s.record.sessionId}`).join("; ")})`);
   const perFire = seen.find((s) => s.name === "per-fire schedule fire")?.record.sessionId;
 
   // ---- (b) a run with no session is refused by name, before anything is written.
@@ -308,7 +288,7 @@ await runGoal(async (failures, tell) => {
   const activeBefore = (await stores.activeRequests.listAll()).length;
   const bare = await call("POST", "/api/flows/desk/actions/ask", as(ALICE), { input: {} });
   if (bare.status !== 400 || (bare.body as { error?: string }).error !== "session-required") {
-    failures.push(`b:http: an HTTP send with no session id answered ${bare.status} ${bare.text}, not 400 session-required`);
+    fail("b:http", `an HTTP send with no session id answered ${bare.status} ${bare.text}, not 400 session-required`);
   }
   const direct = await runAction({
     flow: registry.get("desk") as never,
@@ -323,48 +303,49 @@ await runGoal(async (failures, tell) => {
     (error: Error) => error
   );
   if (direct?.name !== "SessionRequiredError") {
-    failures.push(`b:run-action: a runAction with no sessionId ${direct === undefined ? "ran" : `threw ${direct.name}: ${direct.message}`}, not SessionRequiredError`);
+    fail("b:run-action", `a runAction with no sessionId ${direct === undefined ? "ran" : `threw ${direct.name}: ${direct.message}`}, not SessionRequiredError`);
   }
   await sleep(200);
   const requestsAfter = (await allRequests()).length;
   const sessionsAfter = await sessionCount(stores);
   const activeAfter = (await stores.activeRequests.listAll()).length;
-  tell.over("b:nothing-written · stores counted", [requestsBefore, sessionsBefore]);
+  over("b:nothing-written · stores counted", [requestsBefore, sessionsBefore]);
   if (requestsAfter !== requestsBefore || sessionsAfter !== sessionsBefore || activeAfter !== activeBefore) {
-    failures.push(
-      `b:nothing-written: refused sends left records behind (requests ${requestsBefore}→${requestsAfter}, sessions ${sessionsBefore}→${sessionsAfter}, active ${activeBefore}→${activeAfter})`
+    fail(
+      "b:nothing-written",
+      `refused sends left records behind (requests ${requestsBefore}→${requestsAfter}, sessions ${sessionsBefore}→${sessionsAfter}, active ${activeBefore}→${activeAfter})`
     );
   }
-  evidence.push(`b: HTTP ${bare.status} ${(bare.body as { error?: string }).error}; runAction ${direct?.name}; ${requestsAfter} requests and ${sessionsAfter} sessions before and after`);
+  evidence(`b: HTTP ${bare.status} ${(bare.body as { error?: string }).error}; runAction ${direct?.name}; ${requestsAfter} requests and ${sessionsAfter} sessions before and after`);
 
   // ---- (c) a webhook run that parks names one session on its record and its gate; a stop settles it.
   const parkFrom = Date.now();
   const parked = await call("POST", "/api/flows/desk/webhooks/acme", {}, { type: "parks", id: `evt_parks_${stamp}` });
-  if (parked.status >= 300) failures.push(`setup: the parking webhook answered ${parked.status}: ${parked.text}`);
+  if (parked.status >= 300) fail("setup", `the parking webhook answered ${parked.status}: ${parked.text}`);
   const parkedRecord = await recorded((r) => (r.startedAtMs ?? 0) >= parkFrom - 1 && r.source === "webhook" && r.status === "suspended", "the parking webhook").catch(
-    (error: Error) => (failures.push(`c:parked: ${error.message}`), undefined)
+    (error: Error) => (fail("c:parked", `${error.message}`), undefined)
   );
   if (parkedRecord !== undefined) {
     const gates = await gatesOf(parkedRecord.id);
-    tell.over("c:parked · the parked run's gates", gates);
+    over("c:parked · the parked run's gates", gates);
     for (const gate of gates) {
       if (typeof parkedRecord.sessionId !== "string" || gate.sessionId !== parkedRecord.sessionId) {
-        failures.push(`c:parked: the gate names session ${JSON.stringify(gate.sessionId)}, the record ${JSON.stringify(parkedRecord.sessionId)}`);
+        fail("c:parked", `the gate names session ${JSON.stringify(gate.sessionId)}, the record ${JSON.stringify(parkedRecord.sessionId)}`);
       }
     }
     const stop = await call("POST", `/api/flows/desk/requests/${parkedRecord.id}/abort`, as(parkedRecord.userId, parkedRecord.orgId ?? ORG));
     const after = await stoppedSettled(parkedRecord.id, "the stopped webhook run").catch(() => undefined);
     if (stop.status >= 300 || after?.status !== "aborted") {
-      failures.push(`c:stopped: stopping it answered ${stop.status} ${stop.text} and left it ${after?.status ?? "unsettled"}`);
+      fail("c:stopped", `stopping it answered ${stop.status} ${stop.text} and left it ${after?.status ?? "unsettled"}`);
     }
-    evidence.push(`c: parked webhook run in ${parkedRecord.sessionId}, gate the same; stop ${stop.status} → ${after?.status}`);
+    evidence(`c: parked webhook run in ${parkedRecord.sessionId}, gate the same; stop ${stop.status} → ${after?.status}`);
   }
 
   // ---- (d) a request recorded with no session (an old row) is still read and stopped, never resumed.
   const otherSession = `s_other_${stamp}`;
   const other = await call("POST", `/api/flows/desk/${otherSession}/actions/ask`, as(ALICE), { input: {} });
   const otherId = (other.body as { request?: { id?: string } }).request?.id;
-  if (otherId === undefined) failures.push(`setup: the run in ${otherSession} answered ${other.status} ${other.text}`);
+  if (otherId === undefined) fail("setup", `the run in ${otherSession} answered ${other.status} ${other.text}`);
   else await settled(otherId, "the other session's run");
   const listedBefore = await call("GET", `/api/flows/sessions/${otherSession}/requests`, as(ALICE));
 
@@ -389,27 +370,28 @@ await runGoal(async (failures, tell) => {
   };
   const stopped = await legacy(1);
   const resumed = await legacy(2);
-  tell.over("d · seeded gates with no session", [...stopped.gates, ...resumed.gates].filter((g) => g.sessionId === undefined));
+  over("d · seeded gates with no session", [...stopped.gates, ...resumed.gates].filter((g) => g.sessionId === undefined));
 
   const listedAfter = await call("GET", `/api/flows/sessions/${otherSession}/requests`, as(ALICE));
   if (listedAfter.status !== 200 || listedAfter.text !== listedBefore.text) {
-    failures.push(`d:listing: ${otherSession}'s listing changed with old rows present: ${listedBefore.status} ${listedBefore.text} → ${listedAfter.status} ${listedAfter.text}`);
+    fail("d:listing", `${otherSession}'s listing changed with old rows present: ${listedBefore.status} ${listedBefore.text} → ${listedAfter.status} ${listedAfter.text}`);
   }
   const stopLegacy = await call("POST", `/api/flows/desk/requests/${stopped.id}/abort`, as(ALICE));
   const stoppedAfter = await stoppedSettled(stopped.id, "the stopped old row").catch(() => undefined);
   const stoppedGates = await gatesOf(stopped.id);
   if (stopLegacy.status >= 300 || stoppedAfter?.status !== "aborted" || !stoppedGates.every((g) => g.status === "stopped")) {
-    failures.push(
-      `d:stopped: stopping the old row answered ${stopLegacy.status} ${stopLegacy.text}, left it ${stoppedAfter?.status ?? "unsettled"}, gates ${stoppedGates.map((g) => g.status).join(",")}`
+    fail(
+      "d:stopped",
+      `stopping the old row answered ${stopLegacy.status} ${stopLegacy.text}, left it ${stoppedAfter?.status ?? "unsettled"}, gates ${stoppedGates.map((g) => g.status).join(",")}`
     );
   }
   const gate = resumed.gates[0];
   const resume = await call("POST", `/api/flows/desk/requests/${resumed.id}/resume`, as(ALICE), { suspensionId: gate?.suspensionId, action: "approve" });
   const gateAfter = (await gatesOf(resumed.id))[0];
   if ((resume.body as { error?: string }).error !== "legacy-sessionless-request" || gateAfter?.status !== "pending") {
-    failures.push(`d:resume-refused: resuming the old row answered ${resume.status} ${resume.text}; its gate is ${gateAfter?.status}`);
+    fail("d:resume-refused", `resuming the old row answered ${resume.status} ${resume.text}; its gate is ${gateAfter?.status}`);
   }
-  evidence.push(`d: listing unchanged; stop ${stopLegacy.status} → ${stoppedAfter?.status}; resume ${resume.status} ${(resume.body as { error?: string }).error}`);
+  evidence(`d: listing unchanged; stop ${stopLegacy.status} → ${stoppedAfter?.status}; resume ${resume.status} ${(resume.body as { error?: string }).error}`);
 
   // ---- (e) another user, org or tenant reaching (a)'s sessions gets an unused id's answer, and changes nothing there.
   const targets = [
@@ -436,24 +418,24 @@ await runGoal(async (failures, tell) => {
       const norm = (a: Answer, id: string) => `${a.status} ${a.text.split(id).join("<id>").replace(/"(req|request)[^"]*"/g, '"<req>"')}`;
       const same =
         caller.tenant === undefined ? norm(reached, target.id) === norm(baseline, unused) : reached.status === baseline.status && reached.status < 300;
-      if (!same) failures.push(`e:foreign · ${caller.name} → ${target.name}: answered ${norm(reached, target.id)}, an unused id ${norm(baseline, unused)}`);
+      if (!same) fail("e:foreign", `${caller.name} → ${target.name}: answered ${norm(reached, target.id)}, an unused id ${norm(baseline, unused)}`);
       graded.push(`${caller.name}→${target.name}`);
     }
     await sleep(200);
     const ownerAfter = await stores.session.get(target.id);
     const listingAfter = ((await stores.request.list({ sessionId: target.id, tenantId: undefined, orderBy: "none", limit: 100 } as never)) as RequestRecord[]).length;
     if (ownerAfter?.userId !== ownerBefore?.userId || listingAfter !== listingBefore) {
-      failures.push(`e:foreign · ${target.name}: foreign sends changed it (owner ${ownerBefore?.userId}→${ownerAfter?.userId}, requests ${listingBefore}→${listingAfter})`);
+      fail("e:foreign", `${target.name}: foreign sends changed it (owner ${ownerBefore?.userId}→${ownerAfter?.userId}, requests ${listingBefore}→${listingAfter})`);
     }
   }
   const strays = (await allRequests()).filter(
     (r) => (r.userId === "bob" || r.userId === "carol") && targets.some((t) => t.id === r.sessionId)
   );
-  tell.over("e:foreign · caller × session pairs", graded);
-  tell.over("e:foreign · foreign requests left in (a)'s sessions", strays, { emptyIs: "the claim: no foreign request lands in another's session" });
-  if (strays.length > 0) failures.push(`e:foreign: ${strays.length} foreign request records landed in (a)'s sessions`);
-  evidence.push(`e: ${graded.length} foreign sends answered as unused ids`);
+  over("e:foreign · caller × session pairs", graded);
+  over("e:foreign · foreign requests left in (a)'s sessions", strays, { emptyIs: "the claim: no foreign request lands in another's session" });
+  if (strays.length > 0) fail("e:foreign", `${strays.length} foreign request records landed in (a)'s sessions`);
+  evidence(`e: ${graded.length} foreign sends answered as unused ids`);
 
   await disposeFlowApiRouter(await app.getRouter(), { drainMs: 0 });
-  return { failures, evidence: evidence.join(" · ") };
-});
+  })
+  .run();
