@@ -26,7 +26,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | FIX-3258 D3 and FIX-2879 D1: a coder runs only if the person picked it on the screen, so a coder named in words is not used |
 | **Because** | Those decisions guard against one thing: a page or file a teammate reads could tell it to start work on an agent the person never chose. With one coder per agent, the list already answers *which agents may this teammate use*, and the board enforces it on every filing, whatever the model was told. Taking a coder off is stored as an exception (`delegatesExcept`), so it also binds conversations with a list of their own, and leaves later hires alone |
-| **Locks in** | Chief of Staff has `delegates: all`, so a new install lets it use every coder signed in on the machine, with no question. Text it reads can steer it between coders on its list, and work below a plan-only run can reach a coder that writes. The list covers one step: a teammate without Cursor can still ask one that has it. A hire's approval therefore names the agent and the delegates it would get |
+| **Locks in** | Chief of Staff has `delegates: all`, so a new install lets it use every coder signed in on the machine, with no question. Text it reads can steer it between coders on its list, or to a costly model one of them lists. The list covers one step: a teammate without Cursor can still ask one that has it. What is taken off is a coder, not an agent: a coder the person hired on Cursor stays until it is unticked too. A hire's approval therefore names the agent and the delegates it would get |
 
 ![D1, what lets a teammate use a coding agent. Chosen: its delegate list. Instead of: only an agent the person picked on screen. Decides it: naming a coder in words works. Price: text a teammate reads can steer it between coders on its list](figures/d1-list-is-permission.svg)
 
@@ -76,7 +76,12 @@ It comes down to what a person thinks when another coder runs: by the message bo
 - **The order a teammate follows**: the coder the person names; the preferred one; the only one
   ready; else ask. It is told to the teammate, not enforced. A preferred coder that is off the list
   counts as none.
-- **The delegate check is the convergence point**, the exception included. Every filing passes it: a
+- **One read of a teammate's effective delegates is the convergence point**: the conversation's own
+  list, or the worker's, less `delegatesExcept`. The board's filing and hand-over, `listDelegates` and
+  its view, the coordinator's routing, the line telling a teammate who it can use, and the empty
+  conversation's suggestions all read it. The subtracted list is never written back, so re-ticking
+  restores a coder. Adding an excepted worker to one conversation is refused, naming the setting.
+- **Every filing passes the delegate check**: a
   model's tool call, a board action, a routine, a routed task, *Re-run on*. The exported raw ledger
   handle checks only the roster at filing; such a task is refused when it is handed over, as today.
 - **`model` on a task**: checked when filed against the coder's own list, and refused with the
@@ -85,11 +90,14 @@ It comes down to what a person thinks when another coder runs: by the message bo
 - **A follow-up that names no model** keeps the one its session last ran on. Freezing a new model
   must not clear the session. A follow-up in another mode still opens its own run, as today.
 - **`plan` leaves the task.** A plan run is a coder on a read-only agent.
-- **Old records**: a stored coder's `lock` is dropped on read (`retiredSettings`), and refused in a
-  file or a write. A coding task filed under the old shape is refused by name, never run in the
+- **Read-only stays read-only.** Work filed below a read-only run, at any depth, can only go to a
+  read-only coder, as today. The list says which coders, not whether this run may write.
+- **Old records**: a stored `lock` naming only the agent is dropped on read, since the coder's own
+  `harness:` says the same. One that caps a model or mode is refused by name, never loosened. A coding task filed under the old shape is refused by name, never run in the
   default mode. A saved list naming `teammates.coder` is told the new ids.
-- **The header reads the conversation's own delegate list**, through the view Workforce already
-  serves, so it can't disagree with what the board would refuse.
+- **The header reads that same list**, through the view Workforce already serves, so it can't
+  disagree with the board. For a teammate with no coders, its opened list still shows which agents
+  are signed in, as asked; closed, it shows nothing.
 - **With coding off** no agent is checked, so the header says coding is off and lists none.
 - **Shift Manager keeps its workers**; its launch setting writes `harness:` on both that run on the
   coder flow, the coder and the reviewer.
@@ -129,6 +137,10 @@ It comes down to what a person thinks when another coder runs: by the message bo
   because a written list froze out later hires and missed open conversations. The hire approval
   gained the delegates. Codex's model list, Shift Manager's reviewer and old records came into scope.
 
+- **Review** — one shared read of the effective list; FIX-3295 amended first; read-only runs keep
+  their bound, after a security review; a stored model cap is refused, not dropped; four checks moved
+  from the goal to package tests.
+
 ## Notes from review
 
 - PR 6581 reads `task.input.harness` and adds `preferredHarnesses`; PR 6711 lets a folder's workers
@@ -142,4 +154,6 @@ It comes down to what a person thinks when another coder runs: by the message bo
   a second filing gate or parallel permission system" — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6715#discussion_r5011729382)). The exception
   must also bind a conversation's own written list ([D1](#d1)), not only `all`.
 
-**Open: none.**
+**Open:** the security review of the spec PR asks for a yes from the person before a coder's first use,
+and for a teammate without a coder to be stopped from asking one that has it. [D1](#d1) answers no to
+both. That is the sign-off, and its threads stay open until it is given.
