@@ -11,6 +11,7 @@
 - `review`: the task's row holds a review and isn't completed. The run session's review stop, read with harness-manager's `reviewDetail` as the popup reads it, names a branch and at least one commit.
 - `revise`: answered through the Inbox client with `{ verdict: "revise", words }`, the row comes back with a new review, still on attempt 1 and in the same run session, over more commits than the first.
 - `accept`: answered `{ verdict: "accepted" }`, the row completes with `output.review === "accepted"`.
+- `unfinished`: a task that fails, is cancelled or never settles before any review fails here, not `review`, so only a task completed unreviewed reads as `review`.
 
 1 run of 1 (`GOAL_RUNS`, default 1): each run is two real coding runs.
 

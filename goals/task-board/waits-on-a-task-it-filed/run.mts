@@ -386,6 +386,12 @@ await goal("task-board › it waits on a task it filed", { model: "n/a", issue: 
   .control("deadline-cancels", {
     patches: PATCHES["deadline-cancels"]!,
     mustFail: ["c:at the deadline the task is in_progress on attempt 1", "c:a second wait gets it completed"],
+    // Every deadline in leg c cancels its task, so the later deadlines' reads go red too (its verdict log).
+    alsoRed: [
+      "c:an ending after the deadline reaches the running request once, on its next read",
+      "c:a request that ended without reading it hears it once",
+      "c:killed mid-wait, the deadline resumes it within due time plus 2 s",
+    ],
   })
   .setup(async ({ defer }) => {
     const hosts: Array<ReturnType<typeof buildHost>> = [];

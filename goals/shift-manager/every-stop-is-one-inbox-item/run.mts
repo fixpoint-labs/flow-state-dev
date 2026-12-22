@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { probeClaudeCodeAccount } from "@flow-state-dev/claude-code";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, loadFixture } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, keysServing, loadFixture } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { buildShiftManagerPages, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { loadShipped } from "../workers-message-each-other/legs.mts";
@@ -28,7 +28,6 @@ import { journeyFiles, journeyDeadlines, journeyRestart } from "./journeys.mts";
 import { aliceIn, labFiles, serveLab, show, type Serving } from "./world.mts";
 import { legNoConversation } from "./no-conversation.mts";
 
-const SCRATCH = goalTmpDir("every-stop");
 const say = (s: string) => console.error(`[every-stop ${new Date().toISOString().slice(11, 19)}] ${s}`);
 /** The sweeper's interval on the walk's Lab: seconds, so "past the sweeper" is seconds. Fakes time, not behaviour. */
 const SWEEP_MS = 3_000;
@@ -55,14 +54,14 @@ let declared = goal("shift-manager › every stop is one Inbox item", { model: R
 for (const [name, control] of Object.entries(CONTROLS)) {
   // A journey tag (`j1b:`) reads under the leg that runs it.
   const under = (tag: string) => (control.legs.some((leg) => tag.startsWith(`${leg}:`)) ? tag : `${control.legs[0]}:${tag}`);
-  declared = declared.control(name, { patches: control.patches, mustFail: control.mustFail.map(under), legs: control.legs });
+  declared = declared.control(name, { patches: control.patches, mustFail: control.mustFail.map(under), alsoRed: control.alsoRed?.map(under), legs: control.legs });
 }
 
 /** What a leg runs on: the held-out words and pages every model leg shares. */
 type Prepared = { pages: string; shipped: Awaited<ReturnType<typeof loadShipped>>; words: ReturnType<typeof pickWords>; fact: string };
 
 await declared
-  .setup(({ defer }) => {
+  .setup(({ defer, scratch: SCRATCH }) => {
     /** Every failure recorded, for the kinds printed once the legs end. */
     const recorded: string[] = [];
     defer(() => {
@@ -147,8 +146,8 @@ await declared
 
   // ---- nc: a run with no conversation, model-free, on a host of its own (FIX-2774) ----
   .leg("nc", "a worker's run with no conversation asks", async (ctx) => {
-    mkdirSync(SCRATCH, { recursive: true });
-    await legNoConversation(SCRATCH, ctx.failOf(ctx, "nc"), ctx.noteOf(ctx));
+    mkdirSync(ctx.scratch, { recursive: true });
+    await legNoConversation(ctx.scratch, ctx.failOf(ctx, "nc"), ctx.noteOf(ctx));
   })
   // ---- legs a to d, on one Lab ----
   .leg("a", "six stops at once", async (ctx) => {
@@ -179,7 +178,7 @@ await declared
     const fail = ctx.failOf(ctx, "j2");
     const prep = await ctx.prepare(fail);
     if (prep === undefined) return;
-    const serving: Serving = { scratch: SCRATCH, pages: prep.pages, files: labFiles(SCRATCH, "j2", prep.words), harness: "stub", fact: "", sweepMs: 1_000, userDeadlineMs: 15_000 };
+    const serving: Serving = { scratch: ctx.scratch, pages: prep.pages, files: labFiles(ctx.scratch, "j2", prep.words), harness: "stub", fact: "", sweepMs: 1_000, userDeadlineMs: 15_000 };
     await journeyDeadlines(serving, prep.shipped, ctx.contextFor(prep, fail, ctx.noteOf(ctx)));
   })
   // ---- j3: the host restarts while six wait ----
@@ -187,7 +186,7 @@ await declared
     const fail = ctx.failOf(ctx, "j3");
     const prep = await ctx.prepare(fail);
     if (prep === undefined) return;
-    const serving: Serving = { scratch: SCRATCH, pages: prep.pages, files: labFiles(SCRATCH, "j3", prep.words), harness, fact: prep.fact, sweepMs: SWEEP_MS };
+    const serving: Serving = { scratch: ctx.scratch, pages: prep.pages, files: labFiles(ctx.scratch, "j3", prep.words), harness, fact: prep.fact, sweepMs: SWEEP_MS };
     await journeyRestart(serving, prep.shipped, ctx.contextFor(prep, fail, ctx.noteOf(ctx)));
   })
   .run();

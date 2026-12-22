@@ -102,7 +102,7 @@ export const GRADES: Record<string, { mustFail: string[]; alsoRed?: string[] }> 
   "raw-mode-requires": { mustFail: ["Mode:default-needs-issue"] },
   "inherit-mode": { mustFail: ["Mode:child-default"] },
   "inherited-key-mode": { mustFail: ["Mode:unknown"] },
-  "raw-mode-lock": { mustFail: ["Mode lock:agrees"] },
+  "raw-mode-lock": { mustFail: ["Mode lock:agrees"], alsoRed: ["Mode lock:default"] },
   "no-mode-lock": { mustFail: ["Mode lock:filing", "Mode lock:claim", "Mode lock:default"], alsoRed: ["Mode update:refused"] },
   "lock-reads-row": { mustFail: ["Mode lock:claim"] },
   "accept-legacy-write": { mustFail: ["Legacy write:filing", "Legacy write:update"] },

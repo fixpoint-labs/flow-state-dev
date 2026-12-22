@@ -388,7 +388,6 @@ await goal("devtool-workforce-visibility › it works a task from its row", { mo
     if (owners.length !== 1) {
       throw new Error(`the fixture's desk "${fixture.piece.desk}" must be answered for by exactly one worker; the tree declares ${JSON.stringify(tree.declaredDesks)}`);
     }
-    const [owner] = owners[0]!;
     const plannerFlow = tree.workerFlows[tree.plannerId]!;
     const tool = `updateTask_${taskToolSuffix(LEDGER_KEY)}`;
     // An answer is a message naming the question (FIX-2131), through the same action.
