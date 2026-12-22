@@ -92,12 +92,60 @@ describe("the Settings screen", () => {
     expect(screen.getByRole("button", { name: "Restart now" })).toBeTruthy();
   });
 
+  // "None" here only clears the folder's own value: an agent in your own settings still applies, so the
+  // empty choice names it rather than promising that each conversation picks.
+  it("names the agent your own settings choose as what an unset folder harness falls back to", async () => {
+    const user = join(HOME, ".flow-state", "settings.json");
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    writeFileSync(user, `${JSON.stringify({ teammates: { harness: "codex" } })}\n`);
+    cleanups.push(() => rmSync(user, { force: true }));
+    await drawn(<SettingsScreen />);
+    const select = (await screen.findByLabelText("Coding agent", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(select.options[0]?.textContent).toBe("From your own settings (codex)"), LOAD);
+    cleanup();
+    rmSync(user, { force: true });
+    await drawn(<SettingsScreen />);
+    const unset = (await screen.findByLabelText("Coding agent", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(unset.options[0]?.textContent).toBe("None: each conversation picks one in Code with"), LOAD);
+  });
+
   it("says a saved check applies only once init confirms it", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.change(await screen.findByLabelText("Checks", undefined, LOAD), { target: { value: "pnpm test" } });
     fireEvent.click(within(screen.getByRole("form", { name: "Coding" })).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(savedSettings(root).checks).toEqual(["pnpm test"]), LOAD);
     expect(await screen.findByText(/apply once you confirm them with teammates init/, undefined, LOAD)).toBeTruthy();
+  });
+
+  // Off unless the operator turns it on: on, Claude Code runs read the operator's own ~/.claude.
+  it("turns on loading the operator's own Claude Code settings, saved as true, and off again as false", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const box = (await screen.findByLabelText("Load my own Claude Code settings", undefined, LOAD)) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    const coding = within(screen.getByRole("form", { name: "Coding" }));
+    fireEvent.click(box);
+    fireEvent.click(coding.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(true), LOAD);
+    // The save lands as the group's new starting point before the box is changed again.
+    await screen.findByText(/Settings changed since this server started/, undefined, LOAD);
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    fireEvent.click(await coding.findByRole("button", { name: "Save" }, LOAD));
+    await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(false), LOAD);
+  });
+
+  // The user settings sit under the folder's: a box that only removed the folder's key would leave a user-level true in force.
+  it("shows a user-level opt-in as checked, and unchecking saves false in the folder to override it", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { claudeUserSettings: true } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    const box = (await screen.findByLabelText("Load my own Claude Code settings", undefined, LOAD)) as HTMLInputElement;
+    await waitFor(() => expect(box.checked).toBe(true), LOAD);
+    fireEvent.click(box);
+    fireEvent.click(within(screen.getByRole("form", { name: "Coding" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(false), LOAD);
   });
 
   it("keeps what a person types the moment the screen appears, before React has run its effects", async () => {

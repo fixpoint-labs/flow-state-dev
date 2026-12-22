@@ -5,11 +5,11 @@
  * on that fixed folder, never on a name or path the model chose. On top of the place's own
  * confinement (`within`: no `..`, no absolute path, no link on the way):
  *
- * - a draft's name passes `segmentNameProblem`, as `plugin.json`'s name does, before any disk is touched;
+ * - a draft's name passes `segmentNameProblem`, as `package.json`'s name does, before any disk is touched;
  * - a path is written with `/`, from inside the draft, and every segment is checked first: no `..`,
  *   no hidden file or folder (so no `.env`), no `node_modules`, and none of the settings, keys or
  *   trust record's names; `kit/bundle.mjs` is the host's to build, never written;
- * - `plugin.json`'s `name` is the draft's, so a staged draft installs under its own name;
+ * - `package.json`'s `name` is the draft's, so a staged draft installs under its own name;
  * - a draft named for an installed plugin, wherever it came from, changes that plugin in place when
  *   applied: started `from` it, it copies its files (the bundle left for the host to build).
  *
@@ -113,9 +113,9 @@ export async function readDraftFile(workingRoot: string, draft: string, path: st
 }
 
 /**
- * Write `content` to `path` in draft `draft`, making its folders. `plugin.json` must name the
+ * Write `content` to `path` in draft `draft`, making its folders. `package.json` must name the
  * draft. @throws PluginDraftRefused, writing nothing, on a name or path refused, a file too large,
- * or a `plugin.json` naming another plugin.
+ * or a `package.json` naming another plugin.
  */
 export async function writeDraftFile(workingRoot: string, draft: string, path: string, content: string): Promise<{ path: string; bytes: number; created: boolean }> {
   const at = `${draftName(draft)}/${draftPath(path)}`;
@@ -136,7 +136,7 @@ export async function deleteDraftFile(workingRoot: string, draft: string, path: 
 }
 
 /**
- * Start draft `draft`, empty or as a copy of the installed plugin `from` with `plugin.json` renamed
+ * Start draft `draft`, empty or as a copy of the installed plugin `from` with `package.json` renamed
  * to the draft (the bundle left for the host to build). @throws PluginDraftRefused when the draft
  * exists or `from` isn't installed. Started from an installed plugin under its own name, the draft
  * changes that plugin in place when applied.
@@ -146,7 +146,7 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
   const place = draftsPlace(workingRoot);
   if (existsSync(join(place.root, draft))) throw new PluginDraftRefused(`A draft named "${draft}" is already here: change its files, or start one under another name.`);
   if (from === undefined) {
-    await place.write(`${draft}/${PLUGIN_MANIFEST}`, `${JSON.stringify({ name: draft, version: "0.1.0", host: { "flow-state-dev": ">=0.0.0" } }, null, 2)}\n`);
+    await place.write(`${draft}/${PLUGIN_MANIFEST}`, `${JSON.stringify({ name: draft, version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }, null, 2)}\n`);
     return { name: draft, files: [PLUGIN_MANIFEST] };
   }
   const installed = installedPlace(scopes, from.scope, from.plugin);
@@ -197,7 +197,7 @@ export async function readInstalledFile(scopes: readonly PluginScope[], scope: "
   return { path: at, content: capped(at, content) };
 }
 
-/** Check draft `draft` is a plugin of that name, ready to show: its `plugin.json` names it. @throws PluginDraftRefused when it isn't. */
+/** Check draft `draft` is a plugin of that name, ready to show: its `package.json` names it. @throws PluginDraftRefused when it isn't. */
 export async function readyDraft(workingRoot: string, draft: string): Promise<void> {
   const manifest = await draftsPlace(workingRoot).read(`${draftName(draft)}/${PLUGIN_MANIFEST}`);
   if (manifest === null) throw new PluginDraftRefused(`There is no draft "${draft}" with a ${PLUGIN_MANIFEST}: write its files first.`);
@@ -218,7 +218,7 @@ function installedPlace(scopes: readonly PluginScope[], scope: "user" | "folder"
   return { read: (path) => place.read(path), list: (prefixes) => place.list(prefixes) };
 }
 
-/** Refuse a `plugin.json` that doesn't read or names a plugin other than `draft`. */
+/** Refuse a `package.json` that doesn't read or names a plugin other than `draft`. */
 function manifestNames(text: string, draft: string): void {
   let name: unknown;
   try {
@@ -229,7 +229,7 @@ function manifestNames(text: string, draft: string): void {
   if (name !== draft) throw new PluginDraftRefused(`${PLUGIN_MANIFEST}'s "name" is the draft's, "${draft}": a draft installs under its own name, never another plugin's.`);
 }
 
-/** `plugin.json`'s text with its `name` set to `draft`, or as it was when it doesn't read. */
+/** `package.json`'s text with its `name` set to `draft`, or as it was when it doesn't read. */
 function renamed(plugin: string, text: string | null, draft: string): string {
   try {
     const manifest: unknown = JSON.parse(text ?? "");

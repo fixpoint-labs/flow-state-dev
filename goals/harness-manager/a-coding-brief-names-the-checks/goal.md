@@ -29,14 +29,15 @@ code, not this tree's.
 **Model:** none.
 
 **Run:** `pnpm tsx goals/harness-manager/a-coding-brief-names-the-checks/run.mts`
-(`GOAL_APPS=kitchen-sink` for one app; `GOAL_COMMIT=<sha>` for another tree, installed under the
+(`GOAL_LEGS=kitchen-sink` for one app; `GOAL_COMMIT=<sha>` for another tree, installed under the
 system temp folder on first use).
 
 A probe placed in another tree goes in a folder of its own beside the goal's and only that folder
 is removed, so a tree that already holds this goal keeps its files (`place-probe.check.mts`).
 
-**Control:** `GOAL_COMMIT=5a9ab85f7` (the merge base). Must FAIL "the prompt lacks the check" in
-both apps.
+**Control:** `GOAL_CONTROL=merge-base` grades the merge base, `5a9ab85f7` (the same as
+`GOAL_COMMIT=5a9ab85f7`). Must fail `kitchen-sink:brief` and `shift-manager:brief`, the prompt
+lacking the check, in both apps.
 
 ## Verdict log
 | Date | Commit | Verdict | Notes |

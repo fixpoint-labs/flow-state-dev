@@ -169,3 +169,28 @@ describe("the composer with coding off", () => {
     expect(screen.getByTestId("coding-off").textContent).toBe("Coding is off: git isn't installed. Install it and restart.");
   });
 });
+
+// FIX-3258 D3: Teammates sets no implicit coding agent. With nothing chosen the picker marks none and
+// the composer says to pick one in Code with, naming the ready agents; a pick goes beside the line.
+describe("the composer with no coding agent chosen", () => {
+  it("marks no agent and asks for a pick in Code with, offering the ready ones", async () => {
+    const onSend = vi.fn(async () => {});
+    render(<Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={onSend} harnesses={CHIPS} />);
+    expect(screen.queryByTestId("harness-warning")).toBeNull();
+    const ask = screen.getByTestId("harness-unchosen");
+    expect(ask.textContent).toContain("No coding agent is chosen. Pick one in Code with:");
+    expect(within(ask).getAllByRole("button").map((b) => b.textContent)).toEqual(["Claude Code", "Codex"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Code with/ }));
+    expect(within(screen.getByRole("menu", { name: "Start coding tasks on" })).queryByText("default")).toBeNull();
+    fireEvent.click(within(ask).getByRole("button", { name: "Codex" }));
+    expect(screen.queryByTestId("harness-unchosen")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Message Lead"), { target: { value: "fix the typo" } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    expect(onSend).toHaveBeenCalledWith("fix the typo", [], { codeWith: { harness: "codex" } });
+  });
+
+  it("with none ready, says none is ready instead of offering one", () => {
+    render(<Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={vi.fn(async () => {})} harnesses={[chip("cursor", "Cursor", "no")]} />);
+    expect(screen.getByTestId("harness-unchosen").textContent).toBe("No coding agent is chosen, and none is ready here. Cursor: Set CURSOR_API_KEY.");
+  });
+});

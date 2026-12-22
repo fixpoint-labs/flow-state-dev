@@ -7,7 +7,7 @@
 **Anti-game:** a hollow pass would grade the factories' unit tests or `workerFlowProblems`' return, which pass while the hire ignores a misplaced piece. This check reads only what `hireWorkforce` or `defineFlow` does: hired or thrown, and the thrown message. Every twin must hire first, so a refusal for some other fault of the fixture flow can't read as the name's refusal. The typo sets are floored with `tell.over`, so an empty fixture is CAN'T TELL.
 **Model:** n/a. The property is which flows are hired, not model output.
 **Run:** `pnpm tsx goals/entry-names/refused-at-hire/run.mts`
-**Controls:** none in the runner. The spec names `main` as the control, where `onTaskSteerd: steerTurnEntry(...)` is hired. The source revert that stands for it: in `packages/workforce/src/worker-roles.ts`, make the entry-piece loop in `roleProblems` skip every entry (`if (true || piece === undefined …`). Must FAIL `[onTaskSteered]`, both typos. `[onTaskReceived]`, `[onMessageReceived]` and `[onTaskSettled]` stay green there: the contributor role, the message check and `workerFlow`'s entry-point check already refused those.
+**Controls:** none in the runner. The spec names `main` as the control, where `onTaskSteerd: steerTurnEntry(...)` is hired. The source revert that stands for it: in `packages/workforce/src/worker-roles.ts`, make the entry-piece loop in `roleProblems` skip every entry (`if (true || piece === undefined …`). Must FAIL `onTaskSteered`, both typos. `onTaskReceived`, `onMessageReceived` and `onTaskSettled` stay green there: the contributor role, the message check and `workerFlow`'s entry-point check already refused those.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
