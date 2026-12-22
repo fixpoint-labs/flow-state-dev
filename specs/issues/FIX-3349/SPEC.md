@@ -41,7 +41,7 @@ The requests skip our own client, so a check that lives only there can't pass.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/lists-who-you-can-talk-to/` · real server and browser · a real model for the task, none elsewhere · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | The page lists `one` and `many` and neither other. The session store holds one conversation for `one` after an attempt at its own id and one at a new id, two for `many`, and none for `none` and the coder. The `none` worker's task ends done. Then its routine runs and files a task, which ends done too. A raw message to the session that routine opened is refused, and starts no model turn |
+| **Signal** | The page lists `one` and `many` and neither other. The session store holds one conversation for `one` after an attempt at its own id and one at a new id, two for `many`, and none for `none` and the coder. The `none` worker's task ends done. Then its routine runs and files a task, which ends done too. Another worker messages it. A raw message to the session each of those opened is refused, and starts no model turn |
 | **Input** | A fixture folder. Other ids, names and flows must pass too |
 | **Anti-game** | Don't assert on the roster's field or go through `startSession`. Both can pass while the server still opens the conversation |
 | **Control that must fail** | `GOAL_CONTROL=ignore-conversations`: the list, the store counts and the refused message must all FAIL. On today's `main`, the coder's conversation opens |

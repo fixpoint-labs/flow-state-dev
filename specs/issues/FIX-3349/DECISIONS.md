@@ -81,8 +81,8 @@ It comes down to the rules: a real use answers them, and today we would guess.
 - **A `none` worker takes your message only inside a task, whoever opened the session.** The check on new
   sessions runs once, so it can't hold this alone: a routine, or a workgroup's first task, that files on
   a `none` worker's board opens that worker's main session by dispatch. So `respond` asks the same read
-  on every message. In a session that carries no task, conversation or message board of its own, it
-  refuses. It reads the worker as it is now, so an edit to `none` applies to conversations already open.
+  on every message. It takes the message in a session opened for a task, or to steer a task still open
+  in that session. Anywhere else it refuses, a delegate's or a message board's session included. It reads the worker as it is now, so an edit to `none` applies to conversations already open.
 - **For `one`, apps open only the worker's own fixed conversation id.** `fsdev run` may open others: it is
   the developer's tool on their own machine, and each run starts a fresh session.
 - **`hears` stays.** It answers a different question: where another worker's message may land. A `none`
@@ -117,6 +117,7 @@ It comes down to the rules: a real use answers them, and today we would guess.
 | Standing rules and a work project need a conversation | **Folded** as a stated limit |
 | Kitchen-sink offers *Talk* on every worker; "every app lists it" was too wide | **Folded** |
 | PR review: a routine opens a `none` worker's session by dispatch, and `respond` then runs in it | **Folded**: `respond` refuses too, and the goal check sends that message |
+| Codex: a message board's session was exempt, so a `none` worker could be talked to there | **Folded**: only a task lets your message in |
 | PR review: `one` would refuse `fsdev run` in a fresh session, and the memory goal | **Folded**: `fsdev run` is exempt from `one` |
 | Error Reporter opens one session per report, so it needs `many` | **Recorded** below |
 
