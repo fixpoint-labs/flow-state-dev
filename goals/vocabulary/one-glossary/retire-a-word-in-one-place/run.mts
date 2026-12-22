@@ -9,8 +9,9 @@
  * - **Lever.** Two words generated now, so no rule can already know them. One
  *   entry retires the first by name; a second entry names the side-chain
  *   check's matcher for the second. Plants: the first word in two packages'
- *   source and on a published page, the second in a `.ts` file, and a third
- *   word nobody retired. The sweep and the guard must report the first word's
+ *   source, on a published page, in a contributor doc (`docs/contributing/`)
+ *   and in a skill (`.agents/skills/`), the second in a `.ts` file, and a
+ *   third word nobody retired. The sweep and the guard must report the first word's
  *   plants, the side-chain check the second's, and nobody the third. With the
  *   entries removed and the plants left in, all three must pass. The copy's
  *   diff must touch only the glossary and the plants.
@@ -25,8 +26,11 @@
  * `--at <BEFORE>`: there no check reads the glossary, so the lever leg must FAIL.
  * `--parity-at <ref>` replays parity on another tree (default `MOVED`), so the
  * parity leg's own control (a commit on `MOVED` that drops a rule) can reach it.
+ * `GOAL_LEGS=lever` runs the lever leg alone (default `lever,parity`): CI's run.
+ * The lever leg reads only the commit it is given; parity reads two fixed
+ * commits and can only change verdict when the checks' installs do.
  *
- * Run: pnpm tsx goals/vocabulary/one-glossary/retire-a-word-in-one-place/run.mts [--at <ref>] [--parity-at <ref>]
+ * Run: [GOAL_LEGS=lever] pnpm tsx goals/vocabulary/one-glossary/retire-a-word-in-one-place/run.mts [--at <ref>] [--parity-at <ref>]
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -61,6 +65,13 @@ const at = process.argv.includes("--at") ? process.argv[process.argv.indexOf("--
 const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const commit = execFileSync("git", ["rev-parse", at], { cwd: repo, encoding: "utf8" }).trim();
 const parityAt = process.argv.includes("--parity-at") ? process.argv[process.argv.indexOf("--parity-at") + 1] : MOVED;
+const LEGS = ["lever", "parity"];
+const legs = new Set((process.env.GOAL_LEGS ?? LEGS.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
+const unknownLegs = [...legs].filter((l) => !LEGS.includes(l));
+if (legs.size === 0 || unknownLegs.length > 0) {
+  console.error(`GOAL_LEGS names no leg or an unknown one (${unknownLegs.join(", ")}); known: ${LEGS.join(", ")}`);
+  process.exit(2);
+}
 
 const git = (cwd: string, args: string[]) =>
   execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
@@ -109,43 +120,48 @@ await runGoal((failures, tell) => {
   const evidence: string[] = [`commit ${commit.slice(0, 10)}`];
 
   // ---- Lever ----
-  const word = () => `zq${randomBytes(4).toString("hex")}Term`;
-  const [retired, sideChainOnly, untouched] = [word(), word(), word()];
-  const dir = copyOf("lever");
-  const glossaryPath = join(dir, GLOSSARY);
-  const original = existsSync(glossaryPath) ? readFileSync(glossaryPath, "utf8") : undefined;
-  const plants = {
-    "packages/core/src/zz-goal-plant.ts": `export const ${retired} = 1;\nexport const ${untouched} = 2;\n`,
-    "packages/engine/src/zz-goal-plant.ts": `export const ${retired} = 1;\n`,
-    "apps/docs/docs/zz-goal-plant.md": `# Planted\n\nCall \`${retired}\` here.\n\nOr call \`${untouched}\`.\n`,
-    "packages/orchestration/src/zz-goal-plant.ts": `export function ${sideChainOnly}() {}\n`,
-  };
-  writeFileSync(
-    glossaryPath,
-    withEntries(original, [
-      `{ term: "Planted ${retired}", means: "A word this goal retires.", retires: [{ name: "${retired}" }] }`,
-      `{ term: "Planted ${sideChainOnly}", means: "A word this goal retires for the side-chain check.", retires: [{ name: "${sideChainOnly}", check: "side-chain" }] }`,
-    ]),
-  );
-  for (const [path, text] of Object.entries(plants)) write(dir, path, text);
-  git(dir, ["add", "-A"]);
+  if (!legs.has("lever")) evidence.push("lever: not run (GOAL_LEGS)");
+  else {
+    const word = () => `zq${randomBytes(4).toString("hex")}Term`;
+    const [retired, sideChainOnly, untouched] = [word(), word(), word()];
+    const dir = copyOf("lever");
+    const glossaryPath = join(dir, GLOSSARY);
+    const original = existsSync(glossaryPath) ? readFileSync(glossaryPath, "utf8") : undefined;
+    const plants = {
+      "packages/core/src/zz-goal-plant.ts": `export const ${retired} = 1;\nexport const ${untouched} = 2;\n`,
+      "packages/engine/src/zz-goal-plant.ts": `export const ${retired} = 1;\n`,
+      "apps/docs/docs/zz-goal-plant.md": `# Planted\n\nCall \`${retired}\` here.\n\nOr call \`${untouched}\`.\n`,
+      // Where contributors and agents read: a word retired by one entry must reach them too.
+      "docs/contributing/zz-goal-plant.md": `# Planted\n\nCall \`${retired}\` here.\n\nOr call \`${untouched}\`.\n`,
+      ".agents/skills/zz-goal-plant/SKILL.md": `# Planted\n\nCall \`${retired}\` here.\n\nOr call \`${untouched}\`.\n`,
+      "packages/orchestration/src/zz-goal-plant.ts": `export function ${sideChainOnly}() {}\n`,
+    };
+    writeFileSync(
+      glossaryPath,
+      withEntries(original, [
+        `{ term: "Planted ${retired}", means: "A word this goal retires.", retires: [{ name: "${retired}" }] }`,
+        `{ term: "Planted ${sideChainOnly}", means: "A word this goal retires for the side-chain check.", retires: [{ name: "${sideChainOnly}", check: "side-chain" }] }`,
+      ]),
+    );
+    for (const [path, text] of Object.entries(plants)) write(dir, path, text);
+    git(dir, ["add", "-A"]);
 
-  const changed = git(dir, ["status", "--porcelain"]).split("\n").filter(Boolean).map((l) => l.slice(3));
-  const allowed = new Set([GLOSSARY, ...Object.keys(plants)]);
-  const stray = changed.filter((p) => !allowed.has(p));
-  if (stray.length > 0) failures.push(`lever: the copy's diff touches more than the glossary and the plants: ${stray.join(", ")}`);
+    const changed = git(dir, ["status", "--porcelain"]).split("\n").filter(Boolean).map((l) => l.slice(3));
+    const allowed = new Set([GLOSSARY, ...Object.keys(plants)]);
+    const stray = changed.filter((p) => !allowed.has(p));
+    if (stray.length > 0) failures.push(`lever: the copy's diff touches more than the glossary and the plants: ${stray.join(", ")}`);
 
-  const sweep = check(dir, SWEEP, ["--list"]);
-  const guard = check(dir, GUARD, ["--list"]);
-  const sideChain = check(dir, SIDE_CHAIN, ["--json"]);
-  const textPlants = ["packages/core/src/zz-goal-plant.ts", "packages/engine/src/zz-goal-plant.ts", "apps/docs/docs/zz-goal-plant.md"];
-  for (const path of tell.over("lever: text-check plants", textPlants)) {
-    if (sweep.status === 0 || !new RegExp(`^\\s+${retired}\\t${path.replace(/[./]/g, "\\$&")}:\\d+`, "m").test(sweep.out)) {
-      failures.push(`lever: the plant is refused — the sweep did not report ${retired} in ${path}`);
-    }
-    if (guard.status === 0 || !new RegExp(`^${path.replace(/[./]/g, "\\$&")}:\\d+\\s+\\[${retired}\\]`, "m").test(guard.out)) {
-      failures.push(`lever: the plant is refused — the guard did not report ${retired} in ${path}`);
-    }
+    const sweep = check(dir, SWEEP, ["--list"]);
+    const guard = check(dir, GUARD, ["--list"]);
+    const sideChain = check(dir, SIDE_CHAIN, ["--json"]);
+    const textPlants = Object.keys(plants).filter((p) => p !== "packages/orchestration/src/zz-goal-plant.ts");
+    for (const path of tell.over("lever: text-check plants", textPlants)) {
+      if (sweep.status === 0 || !new RegExp(`^\\s+${retired}\\t${path.replace(/[./]/g, "\\$&")}:\\d+`, "m").test(sweep.out)) {
+        failures.push(`lever: the plant is refused — the sweep did not report ${retired} in ${path}`);
+      }
+      if (guard.status === 0 || !new RegExp(`^${path.replace(/[./]/g, "\\$&")}:\\d+\\s+\\[${retired}\\]`, "m").test(guard.out)) {
+        failures.push(`lever: the plant is refused — the guard did not report ${retired} in ${path}`);
+      }
   }
   let findings: Array<{ file: string; detail: string }> = [];
   try {
@@ -171,10 +187,15 @@ await runGoal((failures, tell) => {
   for (const [name, r] of Object.entries(cleared)) {
     if (r.status !== 0) failures.push(`lever: with the entries removed, ${name} still fails\n${r.out.slice(-600)}`);
   }
-  evidence.push(`lever: ${retired} refused by the sweep and the guard in ${textPlants.length} plants, ${sideChainOnly} by the side-chain check; all three pass with the entries removed`);
+  evidence.push(`lever: ${retired} refused by the sweep and the guard in ${textPlants.length} plants (${textPlants.map((p) => dirname(p)).join(", ")}), ${sideChainOnly} by the side-chain check; all three pass with the entries removed`);
+  }
 
   // ---- Parity ----
-  if (original === undefined) {
+  if (!legs.has("parity")) {
+    evidence.push("parity: not run (GOAL_LEGS)");
+    return { failures, evidence: evidence.join("; ") };
+  }
+  if (git(repo, ["ls-tree", "--name-only", commit, GLOSSARY]).trim() === "") {
     evidence.push("parity: skipped, this commit has no glossary");
     return { failures, evidence: evidence.join("; ") };
   }

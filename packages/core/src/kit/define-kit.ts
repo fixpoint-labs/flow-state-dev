@@ -421,6 +421,8 @@ export type KitFactory<
   readonly slots: {
     readonly [K in keyof Slots]: Slots[K] extends HooksSlot<infer P> ? HookSlotKeys<P> : SlotKey<Slots[K]>;
   };
+  /** The kits it `requires`, read-only, without installing it: a plugin's pack checks them against its `package.json`. */
+  readonly requires: readonly AnyKitFactory[];
 };
 
 /** Any kit factory, for `requires`. */
@@ -503,5 +505,6 @@ export function defineKit<
     kitName: definition.name,
     configSchema: definition.config,
     slots: keys,
+    requires: definition.requires ?? [],
   }) as never;
 }

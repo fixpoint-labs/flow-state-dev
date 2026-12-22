@@ -35,10 +35,10 @@ const CONTROL = process.env.GOAL_CONTROL ?? "";
 const STAND_IN_MARK = "stand-in-not-teammates";
 /**
  * The plugin leg d opens: `app-kit/plugins-from-the-page`'s `desk-notes`, which Teammates loads (it
- * adds a teammate), packed by the command, and what its `plugin.json` says it is.
+ * adds a teammate), packed by the command, and what its `package.json` says it is.
  */
 const PLUGIN_FIXTURE = join(REPO, "goals", "app-kit", "plugins-from-the-page", "fixture", "desk-notes");
-const { name: PLUGIN_NAME, version: PLUGIN_VERSION } = JSON.parse(readFileSync(join(PLUGIN_FIXTURE, "plugin.json"), "utf8")) as { name: string; version: string };
+const { name: PLUGIN_NAME, version: PLUGIN_VERSION } = JSON.parse(readFileSync(join(PLUGIN_FIXTURE, "package.json"), "utf8")) as { name: string; version: string };
 /** The header the guarded admin actions read the start secret from. */
 const START_SECRET_HEADER = "x-fsd-start-secret";
 /** Signal e's bound: everything the app started has exited, and the port refuses, within this. */
@@ -227,7 +227,7 @@ async function packLeg(failures: string[], tell: Tell, page: Page, home: string,
     }
     const listed = await listedPlugins(origin);
     if (hash !== preview.hash) failures.push(`d:enabled · after Approve the enable is ${JSON.stringify(hash)}, not the previewed ${JSON.stringify(preview.hash)}`);
-    if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "plugin.json"))) failures.push("d:enabled · the plugin's files aren't in the folder after Approve");
+    if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "package.json"))) failures.push("d:enabled · the plugin's files aren't in the folder after Approve");
     const state = Array.isArray(listed) ? listed.find((plugin) => plugin.name === PLUGIN_NAME)?.state : undefined;
     if (!Array.isArray(listed)) failures.push(`d:enabled · after the restart ${listed.failed}, so nothing says ${PLUGIN_NAME} is ready`);
     else if (state !== "ready") failures.push(`d:enabled · after the restart the server lists ${state === undefined ? `no ${PLUGIN_NAME} among ${listed.length} plugin(s)` : `${PLUGIN_NAME} as ${state}`}, not ready`);

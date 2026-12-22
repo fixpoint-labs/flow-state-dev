@@ -127,6 +127,8 @@ export async function bundleEntry(options: {
   outDir: string;
   /** Resolve every import inside this folder, a host library or a Node built-in, and read no `tsconfig` or `package.json`. */
   confine?: string;
+  /** Packages left as imports, never bundled: a plugin's plugin dependencies, which the host supplies at load. */
+  external?: readonly string[];
 }): Promise<BundleEntryResult> {
   const { build } = await import("esbuild");
   let outputs: readonly { path: string; contents: Uint8Array }[];
@@ -148,6 +150,7 @@ export async function bundleEntry(options: {
       // Drops esbuild's per-file `// <path>` comments from what the page is served; names stay readable.
       minifyWhitespace: options.platform === "browser",
       metafile: true,
+      ...(options.external === undefined || options.external.length === 0 ? {} : { external: [...options.external] }),
       ...(options.confine === undefined ? {} : { absWorkingDir: realpathSync(options.confine), tsconfigRaw: "{}" }),
       plugins: [...(options.confine === undefined ? [] : [confined(options.confine)]), hostLibraries(options.platform)],
     });

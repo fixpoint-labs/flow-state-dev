@@ -486,7 +486,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   /**
    * What a task's input is checked against, for this installation: each
    * flow's declaration, and a worker's flow and declared configuration (its
-   * row's settings, or its file's front matter), read now. Registered, so a
+   * row's settings, or its file's front matter, marked `fromFile`), read now. Registered, so a
    * raw ledger handle in one of its sessions checks what it files.
    */
   const taskInputSource: TaskInputSource = {
@@ -494,7 +494,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     workerOf: async (ctx, id) => {
       const found = lookupWorker(id, (await workerCollection(ctx as WorkerTurnContext, "taskInputSchema").getOptional(id))?.state);
       if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow), copiedFile(id, found.row)) };
-      if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared };
+      if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared, fromFile: true };
       return undefined;
     },
     serverStamp: (ctx) => serverFieldsStamp(ctx, sessionFields)

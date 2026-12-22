@@ -1,0 +1,6 @@
+{
+  "name": "stamp",
+  "version": "1.0.0",
+  "main": "index.mjs",
+  "scripts": { "postinstall": "node -e \"require('fs').writeFileSync('postinstall-ran.txt', 'ran')\"" }
+}
