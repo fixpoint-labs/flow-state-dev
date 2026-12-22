@@ -172,7 +172,11 @@ export async function scriptedGitHub(dir: string, check: string, files: Record<s
       const run = runs.get(query.get("head_sha") ?? "");
       return [200, { workflow_runs: run === undefined ? [] : [{ id: run.id, check_suite_id: run.id + 500_000, head_repository: repository }] }];
     }
-    if (at === "/branches/main/protection/required_status_checks") return [200, { contexts: [check], checks: [{ context: check }] }];
+    // What `main` requires, as the branch itself says it, its rules, and classic protection's own route.
+    const requires = { contexts: [check], checks: [{ context: check, app_id: null }] };
+    if (at === "/branches/main") return [200, { name: "main", protected: true, protection: { enabled: true, required_status_checks: requires } }];
+    if (at === "/rules/branches/main") return [200, []];
+    if (at === "/branches/main/protection/required_status_checks") return [200, requires];
     if (/^\/collaborators\/[^/]+\/permission$/.test(at)) return [200, { permission: "admin", role_name: "admin" }];
     if (at.startsWith("/contents/")) return files[at.slice("/contents/".length)] === undefined ? [404, { message: "Not Found" }] : [200, { path: at }];
     m = /^\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(at);
