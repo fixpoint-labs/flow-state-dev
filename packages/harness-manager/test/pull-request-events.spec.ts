@@ -150,7 +150,7 @@ async function waitingTask() {
 
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
   const message = async (id: string) => (await stores.resourceState.get("user", userKey, `workforce/messages/${id}`))!.state as { status: string; reason?: string };
-  /** Deliver `texts` to the task's session, one message each, together. Answers each message's request once it ended, and its row. */
+  /** Deliver `texts` to the task's session, one message each, together. Answers each message's request once it ended, and how the message ended. */
   const deliver = async (texts: readonly string[]) => {
     const ids = texts.map((_, i) => `sub_${i}_${Math.random().toString(16).slice(2)}`);
     for (const [i, id] of ids.entries()) {
@@ -166,7 +166,7 @@ async function waitingTask() {
       return { request, message: status, ...(reason === undefined ? {} : { reason }) };
     }));
   };
-  /** The task's row, rewritten as stored. */
+  /** The task's entry, rewritten as stored. */
   const rewrite = async (change: (task: Task) => Task) => {
     const [[key, entry]] = Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/"));
     await stores.resourceState.set("session", conversation, key!, change(entry!.state as Task) as never, "any");
