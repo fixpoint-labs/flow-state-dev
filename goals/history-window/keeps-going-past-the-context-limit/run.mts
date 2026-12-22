@@ -16,6 +16,11 @@
  * The host records; this file draws the inputs and grades. The signals, the
  * anti-game and the control are in goal.md.
  *
+ * Built on the goal DSL: setup serves the chosen conversations, side by side
+ * in each run; each conversation is a leg that grades its own records. Tags:
+ * `answer` and `originals` on every leg, `budget:fold`, `budget:beside`,
+ * `overflow:recovers` and `manual:compacts`, and `setup`.
+ *
  * Run:     pnpm tsx goals/history-window/keeps-going-past-the-context-limit/run.mts
  * Legs:    GOAL_LEGS=budget,overflow,manual (default: all); GOAL_RUNS (default 3)
  * Control: GOAL_COMMIT=<sha> serves that commit, from its own tree and install
@@ -26,7 +31,8 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONTEXT_LENGTH_PATTERN } from "@flow-state-dev/core/internal";
-import { REPO_ROOT, RUN_STAMP, gatewayModel, goalModel, goalTmpDir, intentFreeEnv, keysServing, loadFixture, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, gatewayModel, goalModel, goalTmpDir, intentFreeEnv, keysServing, loadFixture } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
 import { onClosed } from "../../lib/server.mts";
 
@@ -51,8 +57,8 @@ const TOKENS_FOLD_BY = 10;
 const SUMMARY_TAG = "<earlier-conversation>";
 const ANSWER_BLOCK = /^agent-answer/;
 const SUMMARY_BLOCK = "earlier-turns";
-/** What the control must fail, by name. */
-const CONTROL_MUST_FAIL = ["w:budget", "w:overflow", "w:manual"];
+/** What the control must fail, by name: each leg's own signal. */
+const CONTROL_MUST_FAIL: Record<Leg, string> = { budget: "fold", overflow: "recovers", manual: "compacts" };
 
 const say = (s: string) => console.error(`[past-the-limit ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
@@ -172,127 +178,152 @@ const holds = (call: Call, needle: string) => spoken(call).some((m) => m.text.to
 const answersIn = (rec: Record_, step: number) => rec.calls.filter((c) => c.step === step && ANSWER_BLOCK.test(c.block)).sort((a, b) => a.start - b.start);
 const turnsOf = (rec: Record_) => rec.steps.filter((s) => s.kind === "turn");
 
-await runGoal(async (failures, tell) => {
-  for (const model of [WIDE, NARROW]) {
-    if (!keysServing(model).some((k) => (process.env[k] ?? "") !== "")) {
-      return { failures: [`blocked: no key here serves ${model}; none of ${keysServing(model).join(", ")} is set`], evidence: "" };
-    }
-  }
-  const checkout = checkoutFor(process.env.GOAL_COMMIT, "workers");
-  say(`serving ${checkout.describe}; wide ${WIDE}; narrow ${NARROW}; legs ${[...legs].join(", ")}; runs ${RUNS}`);
+type Served = { run: number; d: Draw; rec: Record_ | { setup: string } };
+
+/**
+ * One conversation's records, graded: the signals every leg shares, then the
+ * leg's own (`own`), and under GOAL_COMMIT, whether the leg's own signal failed.
+ */
+async function grade(
+  leg: Leg,
+  { served, checkout }: { served: Map<Leg, Served[]>; checkout: { describe: string } },
+  ctx: LegContext,
+  own: (args: { tag: string; d: Draw; rec: Record_; turns: Record_["steps"]; summary: Record_["steps"][number]["summary"] | undefined; note: string[]; fail: LegContext["fail"]; over: LegContext["over"] }) => void,
+): Promise<void> {
   const notes: string[] = [];
-
-  for (let run = 1; run <= RUNS; run += 1) {
-    const chosen = LEGS.filter((leg) => legs.has(leg));
-    const drawn = chosen.map(draw);
-    // The legs are separate conversations on separate hosts: run side by side.
-    const records = await Promise.all(drawn.map((d) => runHost(checkout.root, join(SCRATCH, `${RUN_STAMP}-${run}-${d.leg}`), d)));
-    for (const [i, d] of drawn.entries()) {
-      const rec = records[i]!;
-      const tag = `${d.leg} run ${run}`;
-      if ("setup" in rec) {
-        failures.push(`setup — ${tag}: ${rec.setup}`);
-        continue;
-      }
-      const turns = tell.over(`${tag} · the turns`, turnsOf(rec));
-      const last = turns.at(-1)!;
-      const lastAnswers = tell.over(`${tag} · the last turn's answer calls`, answersIn(rec, last.step));
-
-      // w:answer — the last reply names the decision (and the kept fact) while the model's input holds neither raw.
-      const answer = last.answer ?? "";
-      const wanted = [...d.words, ...(d.fact === undefined ? [] : [d.fact])];
-      const missing = wanted.filter((w) => !answer.toLowerCase().includes(w.toLowerCase()));
-      if (last.status !== "completed" || missing.length > 0) {
-        failures.push(`w:answer — ${tag}: the last reply (${last.status}) lacks ${missing.join(", ") || "nothing"}: ${show(answer || last.error)}`);
-      }
-      const raw = [...new Set(lastAnswers.flatMap((c) => turnsRead(c, d).filter((step) => d.rawSteps.includes(step))))];
-      if (raw.length > 0) failures.push(`w:answer — ${tag}: the last turn's model input still holds turn ${raw.join(", ")}, which said the decision or the fact`);
-      const elsewhere = lastAnswers.filter((c) => outsideSummary(c).some((text) => [d.words[1]!, ...(d.fact === undefined ? [] : [d.fact])].some((w) => text.toLowerCase().includes(w))));
-      if (elsewhere.length > 0) failures.push(`w:answer — ${tag}: the decision or the fact reached the last turn's model in a system message or tool result outside the summary (a standing rule?), so the reply can't be credited to the summary`);
-
-      // w:originals — no stored item changed or went away; one summary resource.
-      const changed = rec.steps.flatMap((s) => s.itemsChanged.map((c) => `${c.key}${c.gone ? " (gone)" : ""} at step ${s.step}`));
-      tell.over(`${tag} · the stored items`, rec.steps.filter((s) => s.itemsStored > 0));
-      if (changed.length > 0) failures.push(`w:originals — ${tag}: stored items changed: ${show(changed)}`);
-      const summaries = rec.resources.filter((key) => /summar/i.test(key));
-      if (summaries.length !== 1) failures.push(`w:originals — ${tag}: wanted one summary resource on the session, read ${show(rec.resources)}`);
-
-      const summary = rec.steps.at(-1)?.summary;
-      const note = [`${tag}: "${d.code}"${d.fact ? ` + locker ${d.fact}` : ""} → ${show(answer.slice(0, 120))}`, `foldsBy ${show(summary?.foldsBy ?? summary)}`];
-
-      if (d.leg === "budget") {
-        // w:budget — a tokens fold before turn 10, no failed turn, and no turn-1 message in the answer's input after it.
-        const failed = turns.filter((s) => s.status !== "completed");
-        if (failed.length > 0) failures.push(`w:budget — ${tag}: turns failed: ${show(failed.map((s) => [s.step, s.error?.code]))}`);
-        const foldStep = rec.steps.find((s) => (s.summary?.foldsBy?.tokens ?? 0) > 0)?.step;
-        if (foldStep === undefined || foldStep >= TOKENS_FOLD_BY) {
-          failures.push(`w:budget — ${tag}: no fold with reason tokens before turn ${TOKENS_FOLD_BY} (first at ${foldStep ?? "none"}; last foldsBy ${show(summary)})`);
-        } else {
-          const after = tell.over(`${tag} · the answer calls after the tokens fold`, rec.calls.filter((c) => c.step > foldStep && ANSWER_BLOCK.test(c.block)));
-          const leaked = after.filter((c) => holds(c, d.turn1));
-          if (leaked.length > 0) failures.push(`w:budget — ${tag}: turn 1 still reached the answer model after the tokens fold, in steps ${show(leaked.map((c) => c.step))}`);
-          // w:beside — in each folding turn, the answer's first model call starts before the fold's summary call ends.
-          const folding = tell.over(`${tag} · the folding turns`, [...new Set(rec.calls.filter((c) => c.block === SUMMARY_BLOCK).map((c) => c.step))]);
-          for (const step of folding) {
-            const first = answersIn(rec, step)[0];
-            const fold = rec.calls.filter((c) => c.step === step && c.block === SUMMARY_BLOCK);
-            const foldEnd = Math.max(...fold.map((c) => c.end ?? Number.POSITIVE_INFINITY));
-            if (first === undefined || first.start >= foldEnd) {
-              failures.push(`w:beside — ${tag}: in turn ${step} the answer's first model call started ${first === undefined ? "never" : `${first.start - foldEnd} ms after`} the fold's summary call ended`);
-            }
-            note.push(`turn ${step}: answer started ${foldEnd - (first?.start ?? 0)} ms before the fold ended`);
-          }
-          note.push(`tokens fold at turn ${foldStep}; ${after.length} answer calls after it, none with turn 1`);
-        }
-      }
-
-      if (d.leg === "overflow") {
-        // w:overflow — one answer call ended in the provider's context-length error, one retry, an answer, and the retry read the summary, not turn 1.
-        const hit = turns.filter((s) => s.status !== "completed" || answersIn(rec, s.step).some((c) => c.error !== undefined));
-        const at = hit[0];
-        if (at === undefined) {
-          failures.push(`w:overflow — ${tag}: no turn overflowed in ${turns.length} turns (last foldsBy ${show(summary)})`);
-        } else if (at.status !== "completed") {
-          failures.push(`w:overflow — ${tag}: the turn at step ${at.step} ended ${at.status} with ${show(at.error)}`);
-        } else {
-          const calls = answersIn(rec, at.step);
-          const errored = calls.filter((c) => c.error !== undefined);
-          const provider = errored[0]?.error;
-          if (errored.length !== 1 || calls[0]?.error === undefined || provider === undefined || !CONTEXT_LENGTH_PATTERN.test(provider.message)) {
-            failures.push(`w:overflow — ${tag}: wanted the turn's first answer call, and only it, to end in the provider's context-length error; read ${show(calls.map((c) => c.error?.message.slice(0, 160) ?? "ok"))}`);
-          }
-          if (calls.length !== 2) failures.push(`w:overflow — ${tag}: wanted exactly one retry after the overflow; the turn made ${calls.length} answer calls`);
-          if ((at.answer ?? "") === "") failures.push(`w:overflow — ${tag}: the recovered turn settled with no answer`);
-          if ((at.toolItems ?? 0) > 0) failures.push(`w:overflow — ${tag}: a tool ran in the overflowing turn (${at.toolItems} tool items)`);
-          const retry = calls[1];
-          if (retry !== undefined && (!retry.messages.some((m) => m.text.includes(SUMMARY_TAG)) || holds(retry, d.turn1))) {
-            failures.push(`w:overflow — ${tag}: the retry's input ${retry.messages.some((m) => m.text.includes(SUMMARY_TAG)) ? "still held turn 1" : "held no summary"}`);
-          }
-          if ((at.summary?.foldsBy?.overflow ?? 0) < 1) failures.push(`w:overflow — ${tag}: no fold with reason overflow after the turn: ${show(at.summary)}`);
-          note.push(`overflow at turn ${at.step}: "${provider?.message.slice(0, 90)}" (${provider?.statusCode}); ${calls.length - 1} retry; ${at.toolItems} tool items`);
-        }
-        const later = turns.filter((s) => s.step !== at?.step && s.status !== "completed");
-        if (later.length > 0) failures.push(`w:overflow — ${tag}: other turns failed: ${show(later.map((s) => [s.step, s.error?.code]))}`);
-      }
-
-      if (d.leg === "manual") {
-        // w:manual — the compact action ran a fold with reason manual.
-        const compact = rec.steps.find((s) => s.kind === "compact");
-        if (compact === undefined || compact.status !== "completed" || (compact.summary?.foldsBy?.manual ?? 0) < 1) {
-          failures.push(`w:manual — ${tag}: no fold with reason manual from the compact action: ${show(compact?.refused ?? compact?.error ?? compact?.summary ?? compact)}`);
-        }
-        note.push(`compact ${compact?.status ?? "refused"}`);
-      }
-      notes.push(note.join("; "));
-      say(note.join("; "));
+  let ownFailed = false;
+  const fail: LegContext["fail"] = (tag, detail) => {
+    if (tag === CONTROL_MUST_FAIL[leg]) ownFailed = true;
+    return ctx.fail(tag, detail);
+  };
+  const over = ctx.over;
+  for (const { run, d, rec } of served.get(leg) ?? []) {
+    const tag = `${d.leg} run ${run}`;
+    if ("setup" in rec) {
+      fail("setup", `${tag}: ${rec.setup}`);
+      continue;
     }
-  }
+    const turns = over(`${tag} · the turns`, turnsOf(rec));
+    const last = turns.at(-1)!;
+    const lastAnswers = over(`${tag} · the last turn's answer calls`, answersIn(rec, last.step));
 
+    // answer — the last reply names the decision (and the kept fact) while the model's input holds neither raw.
+    const answer = last.answer ?? "";
+    const wanted = [...d.words, ...(d.fact === undefined ? [] : [d.fact])];
+    const missing = wanted.filter((w) => !answer.toLowerCase().includes(w.toLowerCase()));
+    if (last.status !== "completed" || missing.length > 0) {
+      fail("answer", `${tag}: the last reply (${last.status}) lacks ${missing.join(", ") || "nothing"}: ${show(answer || last.error)}`);
+    }
+    const raw = [...new Set(lastAnswers.flatMap((c) => turnsRead(c, d).filter((step) => d.rawSteps.includes(step))))];
+    if (raw.length > 0) fail("answer", `${tag}: the last turn's model input still holds turn ${raw.join(", ")}, which said the decision or the fact`);
+    const elsewhere = lastAnswers.filter((c) => outsideSummary(c).some((text) => [d.words[1]!, ...(d.fact === undefined ? [] : [d.fact])].some((w) => text.toLowerCase().includes(w))));
+    if (elsewhere.length > 0) fail("answer", `${tag}: the decision or the fact reached the last turn's model in a system message or tool result outside the summary (a standing rule?), so the reply can't be credited to the summary`);
+
+    // originals — no stored item changed or went away; one summary resource.
+    const changed = rec.steps.flatMap((s) => s.itemsChanged.map((c) => `${c.key}${c.gone ? " (gone)" : ""} at step ${s.step}`));
+    over(`${tag} · the stored items`, rec.steps.filter((s) => s.itemsStored > 0));
+    if (changed.length > 0) fail("originals", `${tag}: stored items changed: ${show(changed)}`);
+    const summaries = rec.resources.filter((key) => /summar/i.test(key));
+    if (summaries.length !== 1) fail("originals", `${tag}: wanted one summary resource on the session, read ${show(rec.resources)}`);
+
+    const summary = rec.steps.at(-1)?.summary;
+    const note = [`${tag}: "${d.code}"${d.fact ? ` + locker ${d.fact}` : ""} → ${show(answer.slice(0, 120))}`, `foldsBy ${show(summary?.foldsBy ?? summary)}`];
+    own({ tag, d, rec, turns, summary, note, fail, over });
+    notes.push(note.join("; "));
+    say(note.join("; "));
+  }
   if (process.env.GOAL_COMMIT) {
-    for (const name of CONTROL_MUST_FAIL) {
-      const named = failures.some((f) => f.startsWith(`${name} `));
-      failures.unshift(named ? `control GOAL_COMMIT=${process.env.GOAL_COMMIT}: ${name} failed, as it must` : `control GOAL_COMMIT=${process.env.GOAL_COMMIT}: ${name} did NOT fail, so the check can't see what this change adds`);
-    }
+    const name = `${leg}:${CONTROL_MUST_FAIL[leg]}`;
+    if (ownFailed) say(`control GOAL_COMMIT=${process.env.GOAL_COMMIT}: ${name} failed, as it must`);
+    else fail("control", `GOAL_COMMIT=${process.env.GOAL_COMMIT}: ${name} did NOT fail, so the check can't see what this change adds`);
   }
-  return { failures, evidence: `${checkout.describe}; wide ${WIDE}, narrow ${NARROW}:\n${notes.join("\n")}` };
-});
+  ctx.evidence(`${checkout.describe}; wide ${WIDE}, narrow ${NARROW}:\n${notes.join("\n")}`);
+}
+
+await goal("history-window › it keeps going past the context limit", { model: WIDE, issue: "FIX-2174" })
+  .setup(async () => {
+    for (const model of [WIDE, NARROW]) {
+      if (!keysServing(model).some((k) => (process.env[k] ?? "") !== "")) {
+        throw new Error(`blocked: no key here serves ${model}; none of ${keysServing(model).join(", ")} is set`);
+      }
+    }
+    const checkout = checkoutFor(process.env.GOAL_COMMIT, "workers");
+    say(`serving ${checkout.describe}; wide ${WIDE}; narrow ${NARROW}; legs ${[...legs].join(", ")}; runs ${RUNS}`);
+    const served = new Map<Leg, Served[]>();
+    for (let run = 1; run <= RUNS; run += 1) {
+      const chosen = LEGS.filter((leg) => legs.has(leg));
+      const drawn = chosen.map(draw);
+      // The legs are separate conversations on separate hosts: run side by side.
+      const records = await Promise.all(drawn.map((d) => runHost(checkout.root, join(SCRATCH, `${RUN_STAMP}-${run}-${d.leg}`), d)));
+      for (const [i, d] of drawn.entries()) served.set(d.leg, [...(served.get(d.leg) ?? []), { run, d, rec: records[i]! }]);
+    }
+    return { served, checkout };
+  })
+  .leg("budget", "turns that each paste a large document fold on the token budget, the answer starting beside the fold, and still use turn 1's decision", (ctx) =>
+    grade("budget", ctx, ctx, ({ tag, d, rec, turns, summary, note, fail, over }) => {
+      // fold — a tokens fold before turn 10, no failed turn, and no turn-1 message in the answer's input after it.
+      const failed = turns.filter((s) => s.status !== "completed");
+      if (failed.length > 0) fail("fold", `${tag}: turns failed: ${show(failed.map((s) => [s.step, s.error?.code]))}`);
+      const foldStep = rec.steps.find((s) => (s.summary?.foldsBy?.tokens ?? 0) > 0)?.step;
+      if (foldStep === undefined || foldStep >= TOKENS_FOLD_BY) {
+        fail("fold", `${tag}: no fold with reason tokens before turn ${TOKENS_FOLD_BY} (first at ${foldStep ?? "none"}; last foldsBy ${show(summary)})`);
+      } else {
+        const after = over(`${tag} · the answer calls after the tokens fold`, rec.calls.filter((c) => c.step > foldStep && ANSWER_BLOCK.test(c.block)));
+        const leaked = after.filter((c) => holds(c, d.turn1));
+        if (leaked.length > 0) fail("fold", `${tag}: turn 1 still reached the answer model after the tokens fold, in steps ${show(leaked.map((c) => c.step))}`);
+        // beside — in each folding turn, the answer's first model call starts before the fold's summary call ends.
+        const folding = over(`${tag} · the folding turns`, [...new Set(rec.calls.filter((c) => c.block === SUMMARY_BLOCK).map((c) => c.step))]);
+        for (const step of folding) {
+          const first = answersIn(rec, step)[0];
+          const fold = rec.calls.filter((c) => c.step === step && c.block === SUMMARY_BLOCK);
+          const foldEnd = Math.max(...fold.map((c) => c.end ?? Number.POSITIVE_INFINITY));
+          if (first === undefined || first.start >= foldEnd) {
+            fail("beside", `${tag}: in turn ${step} the answer's first model call started ${first === undefined ? "never" : `${first.start - foldEnd} ms after`} the fold's summary call ended`);
+          }
+          note.push(`turn ${step}: answer started ${foldEnd - (first?.start ?? 0)} ms before the fold ended`);
+        }
+        note.push(`tokens fold at turn ${foldStep}; ${after.length} answer calls after it, none with turn 1`);
+      }
+    }),
+  )
+  .leg("overflow", "on a model whose window is under the budget, the provider's context-length error folds and retries the turn once", (ctx) =>
+    grade("overflow", ctx, ctx, ({ tag, d, rec, turns, summary, note, fail }) => {
+      // recovers — one answer call ended in the provider's context-length error, one retry, an answer, and the retry read the summary, not turn 1.
+      const hit = turns.filter((s) => s.status !== "completed" || answersIn(rec, s.step).some((c) => c.error !== undefined));
+      const at = hit[0];
+      if (at === undefined) {
+        fail("recovers", `${tag}: no turn overflowed in ${turns.length} turns (last foldsBy ${show(summary)})`);
+      } else if (at.status !== "completed") {
+        fail("recovers", `${tag}: the turn at step ${at.step} ended ${at.status} with ${show(at.error)}`);
+      } else {
+        const calls = answersIn(rec, at.step);
+        const errored = calls.filter((c) => c.error !== undefined);
+        const provider = errored[0]?.error;
+        if (errored.length !== 1 || calls[0]?.error === undefined || provider === undefined || !CONTEXT_LENGTH_PATTERN.test(provider.message)) {
+          fail("recovers", `${tag}: wanted the turn's first answer call, and only it, to end in the provider's context-length error; read ${show(calls.map((c) => c.error?.message.slice(0, 160) ?? "ok"))}`);
+        }
+        if (calls.length !== 2) fail("recovers", `${tag}: wanted exactly one retry after the overflow; the turn made ${calls.length} answer calls`);
+        if ((at.answer ?? "") === "") fail("recovers", `${tag}: the recovered turn settled with no answer`);
+        if ((at.toolItems ?? 0) > 0) fail("recovers", `${tag}: a tool ran in the overflowing turn (${at.toolItems} tool items)`);
+        const retry = calls[1];
+        if (retry !== undefined && (!retry.messages.some((m) => m.text.includes(SUMMARY_TAG)) || holds(retry, d.turn1))) {
+          fail("recovers", `${tag}: the retry's input ${retry.messages.some((m) => m.text.includes(SUMMARY_TAG)) ? "still held turn 1" : "held no summary"}`);
+        }
+        if ((at.summary?.foldsBy?.overflow ?? 0) < 1) fail("recovers", `${tag}: no fold with reason overflow after the turn: ${show(at.summary)}`);
+        note.push(`overflow at turn ${at.step}: "${provider?.message.slice(0, 90)}" (${provider?.statusCode}); ${calls.length - 1} retry; ${at.toolItems} tool items`);
+      }
+      const later = turns.filter((s) => s.step !== at?.step && s.status !== "completed");
+      if (later.length > 0) fail("recovers", `${tag}: other turns failed: ${show(later.map((s) => [s.step, s.error?.code]))}`);
+    }),
+  )
+  .leg("manual", "the compact action folds with the instructions given, keeping a fact said once in passing", (ctx) =>
+    grade("manual", ctx, ctx, ({ tag, rec, note, fail }) => {
+      // compacts — the compact action ran a fold with reason manual.
+      const compact = rec.steps.find((s) => s.kind === "compact");
+      if (compact === undefined || compact.status !== "completed" || (compact.summary?.foldsBy?.manual ?? 0) < 1) {
+        fail("compacts", `${tag}: no fold with reason manual from the compact action: ${show(compact?.refused ?? compact?.error ?? compact?.summary ?? compact)}`);
+      }
+      note.push(`compact ${compact?.status ?? "refused"}`);
+    }),
+  )
+  .run();

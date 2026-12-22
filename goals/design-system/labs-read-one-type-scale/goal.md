@@ -30,11 +30,13 @@ Each failure names its lab, view and variant.
 
 **Model:** n/a (scripted runs; no model credential reaches any server).
 
-**Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/design-system/labs-read-one-type-scale/run.mts` (about 10 minutes; `GOAL_ONLY=<lab>` reads one lab; screenshots land in the scratch folder the run prints).
+**Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/design-system/labs-read-one-type-scale/run.mts` (about 10 minutes; `GOAL_LEGS=<lab>` reads one lab; screenshots land in the scratch folder the run prints).
 
 **Controls:**
-- `GOAL_CONTROL=drop-import`: Teammates' copy drops its `type.css` import line. Must FAIL **c** naming Teammates, and nothing else.
-- `GOAL_CONTROL=drop-import:<lab>`: the same for `shift-manager` or `claude-code-style`. Must FAIL **c** naming that lab only.
+- `GOAL_CONTROL=drop-import`: Teammates' copy drops its `type.css` import line. Must fail `teammates:c`, and nothing else.
+- `GOAL_CONTROL=drop-import:<lab>`: the same for `shift-manager` or `claude-code-style`. Must fail `<lab>:c` (`claude-code-style:c`) only.
+
+Each lab is a leg, so a signal's tag names its lab (`shift-manager:a`); a lab that can't be served or seeded fails `<lab>:setup`. `GOAL_LEGS=<lab>` reads one lab, under a control too. A control prints `CONTROL HELD`.
 - `GOAL_BASELINE=<ref>`: each lab's `src/` from that ref. One-time evidence: the commit before this change must FAIL **a** and **b** in every lab (and **c**, having no import). For **d**, Teammates before its run reports were one view (`cad2e4286`) must FAIL **d**.
 
 ## Verdict log

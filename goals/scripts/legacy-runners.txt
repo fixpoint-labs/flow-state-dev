@@ -1,47 +1,22 @@
 # Goal runners written before the goal DSL (goals/lib/goal.mts).
 # This list only shrinks: migrate a runner, then delete its line.
 # goals/scripts/check-goal-dsl.mjs reads it; FIX-3132 tracks emptying it.
-agent-discovery/an-orchestrator-routes-a-task-by-asking/run.mts
 attachments/closure/run.mts
-block-as/presents-a-block-under-a-new-name/run.mts
-cascading-router/fails-closed-on-a-real-evaluation-model/run.mts
-claude-code-style-lab/tells-a-stopped-task-from-a-working-one/run.mts
-client/does-every-job-with-one-client/run.mts
 closure-smarter-agents/claude-code-style/run.mts
 closure-smarter-agents/kitchen-sink/run.mts
 closure-smarter-agents/run.mts
 closure-smarter-agents/shift-manager/run.mts
 closure-smarter-agents/teammates/run.mts
 coder-selection/runs-on-the-coder-that-was-picked/run.mts
-collection-indexes/find-rows-by-a-declared-field/run.mts
-context-supply/assembles-the-same-brief-every-pass/run.mts
-conversation-scroll/sent-line-rises-reply-stays/run.mts
-coordinator-boards/it-runs-a-row-a-file-declared-board-holds/run.mts
 coordinators/files-tasks-down-the-owners-chain/run.mts
 coordinators/hands-each-post-to-its-delegates/run.mts
 coordinators/routes-each-message-as-a-task/run.mts
-design-system/labs-read-one-type-scale/run.mts
-design-system/skins-reused-components-from-one-token-set/run.mts
 devforce-lab/it-ships-an-artifact-a-user-can-open/reread/run.mts
-dispatching-work/a-recorded-task-waits-for-dispatch/run.mts
-docs-pages/fail-what-the-standard-forbids/run.mts
-durable-by-default/a-local-stop-is-held-and-answered/run.mts
-durable-claim-safety/two-executions-one-task/run.mts
-error-reporter/files-a-reproducible-issue/run.mts
-evaluator/holds-as-an-assembled-set/run.mts
-goal-seek-loop/replans-until-done/run.mts
 hand-offs/survives-a-restart-and-runs-once/run.mts
 harness-manager/a-settled-pull-request-turn-only-answers/run.mts
-hire-plane/refuses-a-board-drain-onto-a-worker-it-is-outside/run.mts
-history-window/keeps-going-past-the-context-limit/run.mts
-history-window/remembers-turns-past-the-window/run.mts
-internal-events/announce-once/run.mts
 kitchen-sink-talk/a-user-talks-to-a-worker-a-coordinator-and-back/run.mts
 kits/an-app-is-config-ui-and-small-flows/run.mts
 kits/workforce-and-harnesses-install-as-kits/run.mts
-live-read/one-loop-every-watcher/run.mts
-memory-evaluator-seam/captures-without-an-evaluator/run.mts
-memory-evaluator-seam/evaluator-decides-observation/run.mts
 memory/capture-rides-the-mixin/run.mts
 model-strings/registry-grammar/run.mts
 multi-worker-collab/it-hands-a-row-between-two-workers-in-view/run.mts
@@ -67,7 +42,6 @@ skills-scoped-binding/no-cross-generator-bleed/run.mts
 standing-rules/a-note-outlives-its-session/run.mts
 standing-rules/the-rules-page-edits-what-the-worker-follows/run.mts
 task-run-link/it-names-the-run-working-each-task/run.mts
-teammates-lab/tells-a-stopped-task-from-a-working-one/run.mts
 user-suspensions/lists-only-what-waits-on-you/run.mts
 worker-contract/runs-workers-only-on-registered-flows/run.mts
 workers-as-resources/keeps-each-users-workers-their-own/run.mts

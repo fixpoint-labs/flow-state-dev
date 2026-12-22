@@ -31,8 +31,10 @@ Where the work is kept is never written anywhere. It is the filer's conversation
 **Run:** `pnpm tsx goals/coordinator-boards/it-runs-a-row-a-file-declared-board-holds/run.mts`
 
 **Controls:** each perturbs `run.mts`, never the tree (leg 0 reads the tree, so a fixture edit would die there).
-- `GOAL_CONTROL=no-delegates`: the filer's file is read without its `delegates:` line. Must FAIL at **(b)** and **(c)** (*"could not file a task"*, `no_delegation_board`): nothing else grants the task tools. (d) and (e) follow, since nothing was filed.
-- `GOAL_CONTROL=hollow-run`: the delegate's run writes nothing outside the board. Must FAIL at **(d)** only (*"the work did not run"*): the board still reports the task completed, which is why (d) reads the outbox and not the board.
+- `GOAL_CONTROL=no-delegates`: the filer's file is read without its `delegates:` line. Must fail `b:listed` and `c:filed` (*"could not file a task"*, `no_delegation_board`): nothing else grants the task tools. `d:ran` and `e:one-row` are allowed red with them, since nothing was filed.
+- `GOAL_CONTROL=hollow-run`: the delegate's run writes nothing outside the board. Must fail `d:ran` only (*"the work did not run"*): the board still reports the task completed, which is why (d) reads the outbox and not the board.
+
+Each prints `CONTROL HELD`. The tags: `0:no-board`, `0:no-partition`, `b:listed`, `c:filed`, `d:ran`, `e:one-row`, `e:done`, `e:goal`, `e:assignee`, `e:board`, `e:org-scope`. Leg 0 runs last, since it looks for the conversation's session id; a tree that doesn't load ends the run at leg a.
 
 ## Verdict log
 

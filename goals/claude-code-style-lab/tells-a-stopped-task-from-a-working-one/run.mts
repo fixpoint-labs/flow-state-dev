@@ -8,18 +8,22 @@
  *
  * Run:      pnpm tsx goals/claude-code-style-lab/tells-a-stopped-task-from-a-working-one/run.mts
  * Controls: GOAL_CONTROL=task-clock | quiet-from-age | never-quiet, same command.
+ *
+ * The goal is declared here, on the goal DSL; task-signals adds its legs
+ * (`clock`, `alive`, `quiet`), controls and setup, and runs it.
  */
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
 import { NO_MODEL, runTaskSignals, STALE_THRESHOLD_MS, STEP_MS } from "../../lib/task-signals.mts";
+import { goal } from "../../lib/goal.mts";
 import { goalTmpDir, REPO_ROOT } from "../../lib/index.mts";
 import { boardOf, buildPages, makeRepository, openSessionOn, startLab } from "../lab.mts";
 
 const USER = "u_goal";
 const repo = makeRepository(join(goalTmpDir("claude-code-style-task-signals-repo"), "repo"), { "NOTES.md": "# Notes\n" });
 
-await runTaskSignals({
+await runTaskSignals(goal("claude-code-style-lab › it tells a stopped task from a working one", { model: "n/a" }), {
   name: "claude-code-style",
   itemFile: join(REPO_ROOT, "packages", "ui", "registry", "components", "task-signals.tsx"),
   build: buildPages,
