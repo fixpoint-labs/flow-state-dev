@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a worker that says nothing gets. Chosen: as-needed. Instead of: ongoing. It comes down to apps that work today: as-needed changes nothing for them, ongoing refuses conversations they already open. The price: new teammates offer several conversations once Teammates can show them. Locks in that several is set per worker. Flips if new hires should keep one conversation."
+<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a worker that says nothing gets. Chosen: as-needed. Instead of: ongoing. It comes down to apps that work today: as-needed changes nothing for them, ongoing would tell them to stop offering conversations they already open. The price: new teammates offer several conversations once Teammates can show them. Locks in that several is set per worker. Flips if new hires should keep one conversation."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -62,9 +62,9 @@
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
     <text class="t-b" x="248" y="161">Nothing changes</text>
-    <text class="t-s" x="248" y="179">it is what the server allows now</text>
+    <text class="t-s" x="248" y="179">apps may offer several, as they do now</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Some conversations are refused</text>
+    <text class="t-b" x="612" y="161">Some stop being offered</text>
     <text class="t-s" x="612" y="179">the claude-code-style lab opens one per piece of work</text>
   </g>
 
@@ -84,17 +84,17 @@
     <text class="t-lbl" x="32" y="280">CHIEF OF STAFF</text>
     <text class="mark tie" x="228" y="282">=</text>
     <text class="t-b" x="248" y="281">Ongoing: its file says so</text>
-    <text class="t-s" x="248" y="299">a second is refused</text>
+    <text class="t-s" x="248" y="299">apps open its one session</text>
     <text class="mark tie" x="592" y="282">=</text>
     <text class="t-b" x="612" y="281">Ongoing by default</text>
-    <text class="t-s" x="612" y="299">a second is refused</text>
+    <text class="t-s" x="612" y="299">apps open its one session</text>
     <line class="row" x1="16" y1="314" x2="924" y2="314"/>
   </g>
 
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">Several conversations is a choice per worker</text>
+    <text class="t-b" x="32" y="371">Offering several is a choice per worker</text>
     <text class="t-s" x="32" y="389">answers FIX-3168’s first open question</text>
   </g>
 
