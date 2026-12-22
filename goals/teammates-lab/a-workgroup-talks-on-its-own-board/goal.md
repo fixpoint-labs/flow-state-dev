@@ -26,7 +26,7 @@ Who may ask whom from which turn (a workgroup turn may ask unless it answers a w
 
 **Controls:** on the same command, as a scratch patch to the code under test:
 
-- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must fail `board` (*one board with three members*). `tell`, `sessions`, `ask` and `answer` may go red with it: writer's tell leaves the workgroup, so researcher is never woken in a session there, and whatever it then asks reviewer, and the answer, are off the workgroup's board too.
+- `GOAL_CONTROL=no-workgroup`: inside a workgroup's session, a tell or ask to a member by id goes on the pair's board, as before workgroups. Must fail `board` (*one board with three members*). `tell`, `sessions`, `ask`, `answer` and `long-sessions` may go red with it: writer's tell leaves the workgroup, so researcher is never woken in a session there, and whatever it then asks reviewer, and the answer, are off the workgroup's board too. A pair's board has no `askSession`, so the question goes unasked, and writer or chief of staff may chase it with a message addressed to researcher's long session, the only session of researcher's it is shown.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -39,3 +39,4 @@ Who may ask whom from which turn (a workgroup turn may ask unless it answers a w
 | 2026-12-22 | FIX-3311 branch, on the goal DSL | lab default | FAIL | `board`: the check's own reach. Chief of staff heard its first task settle and messaged researcher from its own session, and what researcher then sent went on pair boards, as it should. The check graded every message between members; it now grades those sent from the workgroup's sessions |
 | 2026-12-22 | FIX-3311 branch | lab default | PASS, three runs | Every message sent from the workgroup's sessions on its one board; researcher asked reviewer there and the answer stated the budget |
 | 2026-12-22 | FIX-3311 branch | lab default | control `no-workgroup`: `board` red | `sessions`, `tell`, `ask` and `answer` red with it; `answer` was then missing from the control's allowed set, and is added |
+| 2026-12-22 | main at d53fda2db2, `long-sessions` allowed in the control | lab default | control `no-workgroup`: held, three runs | `board`, `sessions`, `ask` and `tell` red; `long-sessions` stayed green in these three. It went red in two earlier runs, whose stores show the message to researcher's long session described under Controls |

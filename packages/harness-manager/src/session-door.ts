@@ -17,7 +17,8 @@
  *
  * The talk half is {@link harnessTalkTurn}, one block the door runs for a
  * finished task and a coder runs for a message about one: there is
- * one talk path. A message never steers, so the turn refuses an open task.
+ * one talk path. The turn itself never steers, so it refuses an open task: a
+ * coder's messages steer that one before the turn (`steersOpenTask`).
  */
 import { handler, sequencer, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -59,8 +60,8 @@ export const harnessTalkOutputSchema = z.object({ reply: z.string().nullable(), 
 /**
  * Why the door refused a line. The steer refusals (`steer-limit`, `finished`,
  * `not-supported`) read as they do on every door that takes a line.
- * `task-running` is a talk turn's alone: a message about a task still open,
- * which never steers it.
+ * `task-running` is a talk turn's alone: it was asked to talk about a task
+ * still open, running or waiting, which it never steers.
  */
 export type SessionDoorRefusalReason = "not-started" | "cannot-continue" | "task-running" | "before-run-settings" | LineSteerRefusal;
 
@@ -68,7 +69,7 @@ export type SessionDoorRefusalReason = "not-started" | "cannot-continue" | "task
 const REFUSAL_TEXT: Record<SessionDoorRefusalReason, string> = {
   "not-started": "This task hasn't started here, so there's no session to write into.",
   "cannot-continue": "This run's harness confirmed no coding session, so it can't take a message once finished.",
-  "task-running": "This task is still running, so a message can't reach its coding session until it finishes.",
+  "task-running": "This task is still open, so there is no finished work to talk about yet. Steer the task instead, or send this again once it ends.",
   "before-run-settings":
     "This task ran before its coder was recorded with it, so its coding session can't be continued safely. File a new task to go on with the work.",
   ...LINE_STEER_REFUSALS,

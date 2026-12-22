@@ -721,6 +721,8 @@ export function coderWorkerFlow(
               installation,
               flowKind: CODER_FLOW,
               hears: "task-sessions",
+              // The talk turn takes a finished task only, so what arrives while the task is open steers it.
+              steersOpenTask: true,
               // The close of a pull request the session follows, heard through its subscription (the
               // routines' poll, or the webhook), is read once from GitHub and its state and title written to the
               // record, so one merged or closed after its task ended stops reading open. A task waiting on it

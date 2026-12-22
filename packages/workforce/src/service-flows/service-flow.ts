@@ -101,6 +101,7 @@ import { DECLARED_ROUTINE_KEY_PREFIX } from "../routines/keys";
 import {
   POLL_GIVE_UP_AFTER,
   pollKeyOf,
+  pollMarksOf,
   pollScheduleInputSchema,
   pollScheduleState,
   pollSchedulesOf,
@@ -706,8 +707,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
           thread,
           {
             ...(input.polledThrough === undefined ? {} : { since: input.polledThrough }),
-            // No validator while a delivery is owed, so an unchanged answer can't hide its retry.
-            ...(owed.length === 0 && input.etags !== undefined ? { etags: input.etags } : {})
+            // No validator while a delivery is owed, so an unchanged answer can't hide its retry: `etags` then holds the marks alone.
+            ...(input.etags === undefined ? {} : { etags: input.etags })
           },
           ctx
         );
@@ -979,7 +980,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       // The cadence: the fastest of the subscriptions still on.
       const minutes = Math.min(...[...subs.values()].map((s) => s.everyMinutes ?? polling!.everyMinutes));
       const { fetched: _fetched, owed: _owed, etags: _etags, polledThrough: _mark, ...rest } = input;
-      const etags = owed.length === 0 ? (fetched?.etags ?? input.etags) : undefined;
+      const reached = fetched?.etags ?? input.etags;
+      const etags = owed.length === 0 ? reached : pollMarksOf(reached);
       const next: PollScheduleInput = {
         ...rest,
         ...(polledThrough === undefined ? {} : { polledThrough }),

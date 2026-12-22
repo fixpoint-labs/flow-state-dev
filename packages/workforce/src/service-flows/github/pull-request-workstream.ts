@@ -9,9 +9,12 @@
  *   and posts one GitHub review on it. Its judge passes once GitHub holds a review on the current
  *   head; with none there after the act ran, the head moved, so it goes again.
  * - **`checksGreen`**: its judge reads the current head's required checks as a whole, on entry and
- *   on each event (the base branch's, each by every page of the head's check runs and commit
- *   statuses): it passes only when every one has passed, waits while any runs, on red waits for the push, and with none it can read waits
- *   for the merge. One run's conclusion is never its verdict.
+ *   on each event (what the base branch requires by classic protection and by rulesets, each by
+ *   every page of the head's check runs and commit statuses): it passes only when every one has
+ *   passed, waits while any runs, and on red waits for the push. A branch that requires none needs
+ *   every check on the head green, and at least one: a head no check has reported on may be one
+ *   whose CI hasn't started. Where what it requires can't be read it waits for the merge. One run's
+ *   conclusion is never its verdict.
  * - **`merged`**: its judge waits for the merge, and the workstream is done.
  *
  * From any of them, a head with no review on it (a push) goes back to `reviewed`, three rounds at
@@ -29,7 +32,7 @@
  * `pullRequestWorkstreamKit` is the workstream with the workstreams kit that serves it, for a host.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
-import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
+import { dispatchThroughSeam, requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
@@ -47,6 +50,7 @@ import {
 } from "@flow-state-dev/workstreams";
 import { z } from "zod";
 import { conversationLedgerAt, conversationLedgerResources } from "../../conversation-board/ledger";
+import { startOwedEventTurn } from "../../conversation-board/steer-turn-start";
 import { messageReceivedEntry, messageReceivedSchema, type MessageReceived } from "../../messages/message-received-entry";
 import { sha256Hex } from "../../sha256-hex";
 import type { WorkerInstallation } from "../../workers/installation";
@@ -97,7 +101,7 @@ interface PullRequestRead {
   readonly state: "open" | "closed" | "merged";
   /** Whether GitHub holds a submitted review on the current head. */
   readonly reviewedHead: boolean;
-  /** The head's required checks, as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed, `unknown` when GitHub names none this token reads. Read only for the judge that asks (`checksGreen`). */
+  /** The head's checks that count ({@link checksOf}), as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed, `unknown` when what the base branch requires, or the head's checks, can't be read. Read only for the judge that asks (`checksGreen`). */
   readonly checks?: "green" | "running" | "red" | "unknown";
 }
 
@@ -128,60 +132,92 @@ async function readPullRequest(call: GitHubCall, ctx: BlockContext, input: PullR
   return { head, state, reviewedHead, checks: state === "open" && head !== "" ? await checksOf(call, ctx, repo, head, typeof pr.base?.ref === "string" ? pr.base.ref : undefined) : "running" };
 }
 
-/** Every page of the list at `path` (its items under `key`), as the poll reads one, or `undefined` past {@link MAX_PAGES} or when GitHub won't answer. */
-async function everyPage(call: GitHubCall, ctx: BlockContext, path: string, key: string): Promise<Array<Record<string, unknown>> | undefined> {
+/** Every page of the list at `path` (the body itself, or its items under `key`), or `undefined` past {@link MAX_PAGES} or when GitHub won't answer. */
+async function everyPage(call: GitHubCall, ctx: BlockContext, path: string, key?: string): Promise<Array<Record<string, unknown>> | undefined> {
   const items: Array<Record<string, unknown>> = [];
   let last = 1;
   for (let page = 1; page <= last; page += 1) {
     if (page > MAX_PAGES) return undefined;
     const res = await call(ctx, page === 1 ? path : `${path}&page=${page}`);
     if (res === undefined || !res.ok) return undefined;
-    items.push(...list(((await res.json()) as Record<string, unknown>)[key]));
+    const body: unknown = await res.json();
+    items.push(...list(key === undefined ? body : (body as Record<string, unknown>)[key]));
     last = Math.max(last, lastPageOf(res.headers.get("link")) ?? last);
   }
   return items;
 }
 
+/** The rules that hold a merge on checks they don't name: whether those passed can't be told from the head. */
+const UNNAMED_CHECK_RULES = new Set<unknown>(["workflows", "code_scanning", "code_quality", "code_coverage"]);
+
+/** A check by name, and the id of the one app that may report it when the base branch binds it to one. */
+type RequiredCheck = { name: string; app?: number };
+
+/** A required check as either source gives it: GitHub says any app with no id, or with -1. */
+const requiredCheck = (name: unknown, app: unknown): RequiredCheck => ({ name: String(name), ...(typeof app === "number" && app !== -1 ? { app } : {}) });
+
 /**
- * The head's required checks as a whole: the base branch's required checks, each by its latest
- * check run and its commit status on the head (a required check is either, and both must pass
- * when GitHub reports both). `unknown` when GitHub names none (no protection, or none this token
- * can read), or when either list can't be read whole: never green on a guess.
+ * The checks a merge to `base` requires, by classic protection and by every active ruleset; empty
+ * when it requires none, `undefined` when either can't be read or a rule names no check. Both are
+ * reads a token that is no admin's may make: the branch carries its own protection's checks.
+ */
+async function requiredChecks(call: GitHubCall, ctx: BlockContext, repo: string, base: string): Promise<RequiredCheck[] | undefined> {
+  const branch = await call(ctx, `${repo}/branches/${encodeURIComponent(base)}`);
+  if (branch?.ok !== true) return undefined;
+  // `checks` and not `contexts`, the older list of the same checks: only `checks` says which app.
+  const classic = ((await branch.json()) as { protection?: { required_status_checks?: { checks?: unknown } } }).protection?.required_status_checks?.checks;
+  if (!Array.isArray(classic)) return undefined;
+  const rules = await everyPage(call, ctx, `${repo}/rules/branches/${encodeURIComponent(base)}?per_page=100`);
+  if (rules === undefined || rules.some((rule) => UNNAMED_CHECK_RULES.has(rule.type))) return undefined;
+  const ruled = rules
+    .filter((rule) => rule.type === "required_status_checks")
+    .flatMap((rule) => list((rule.parameters as { required_status_checks?: unknown } | undefined)?.required_status_checks));
+  return [...list(classic).map((check) => requiredCheck(check.context, check.app_id)), ...ruled.map((check) => requiredCheck(check.context, check.integration_id))];
+}
+
+/**
+ * The head's checks as a whole: the ones {@link requiredChecks} names, or every one on the head
+ * when it names none, each by every app's latest check run of its name and its commit status (a
+ * check is either, and both must pass when GitHub reports both). A check bound to one app is read
+ * from that app's runs, and a passing status is no proof of it: a status doesn't say whose it is.
+ * `running` when no check has reported, `unknown` when a list can't be read whole or only a status
+ * reports a bound check: never green on a guess.
  */
 async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head: string, base: string | undefined): Promise<PullRequestRead["checks"]> {
-  let required: string[] = [];
-  if (base !== undefined) {
-    const res = await call(ctx, `${repo}/branches/${encodeURIComponent(base)}/protection/required_status_checks`);
-    if (res?.ok === true) {
-      const body = (await res.json()) as { contexts?: unknown; checks?: unknown };
-      required = [...new Set([...list(body.checks).map((c) => c.context), ...(Array.isArray(body.contexts) ? body.contexts : [])].filter((c): c is string => typeof c === "string"))];
-    }
-  }
-  if (required.length === 0) return "unknown";
+  const required = base === undefined ? undefined : await requiredChecks(call, ctx, repo, base);
+  if (required === undefined) return "unknown";
   // Every page: a re-run past the first hundred is the latest.
   const runs = await everyPage(call, ctx, `${repo}/commits/${head}/check-runs?per_page=100`, "check_runs");
   // The combined status holds each context's latest status.
   const statuses = await everyPage(call, ctx, `${repo}/commits/${head}/status?per_page=100`, "statuses");
   if (runs === undefined || statuses === undefined) return "unknown";
-  // Each check by its latest run: a re-run replaces the one before it.
-  const latest = new Map<string, Record<string, unknown>>();
+  // Each app's check by its latest run: a re-run replaces the one before it, and never another app's.
+  const latest = new Map<string, { name: string; app: unknown; run: Record<string, unknown> }>();
   for (const run of runs) {
     const name = typeof run.name === "string" ? run.name : "";
-    const was = latest.get(name);
-    if (was === undefined || Number(run.id ?? 0) > Number(was.id ?? 0)) latest.set(name, run);
+    const app = (run.app as { id?: unknown } | null | undefined)?.id;
+    const key = JSON.stringify([name, app]);
+    const was = latest.get(key);
+    if (was === undefined || Number(run.id ?? 0) > Number(was.run.id ?? 0)) latest.set(key, { name, app, run });
   }
   const status = new Map(statuses.map((s) => [String(s.context), String(s.state)]));
-  let running = false;
-  for (const name of required) {
-    const run = latest.get(name);
+  const reported = [...new Set([...[...latest.values()].map(({ name }) => name), ...status.keys()])];
+  const checks: RequiredCheck[] = required.length > 0 ? required : reported.map((name) => ({ name }));
+  let running = checks.length === 0;
+  let unproven = false;
+  for (const { name, app } of checks) {
+    const its = [...latest.values()].filter((entry) => entry.name === name && (app === undefined || entry.app === app));
     const state = status.get(name);
-    if (run === undefined && state === undefined) running = true;
-    if (run !== undefined && run.status !== "completed") running = true;
-    else if (run !== undefined && !PASSED.has(String(run.conclusion))) return "red";
+    if (its.length === 0 && state === undefined) running = true;
+    if (its.length === 0 && state !== undefined && app !== undefined) unproven = true;
+    for (const { run } of its) {
+      if (run.status !== "completed") running = true;
+      else if (!PASSED.has(String(run.conclusion))) return "red";
+    }
     if (state === "pending") running = true;
     else if (state !== undefined && state !== "success") return "red";
   }
-  return running ? "running" : "green";
+  return running ? "running" : unproven ? "unknown" : "green";
 }
 
 /** The steer a question or an answer sends the task, or nothing to send. */
@@ -207,6 +243,11 @@ async function steerTask(ctx: BlockContext, input: PullRequestWorkstreamInput, m
   const here = open.filter((task) => task.run?.sessionId === input.recordedIn);
   const task = (here.length > 0 ? here : open).reduce((latest, next) => (next.createdAt > latest.createdAt ? next : latest));
   await ledger.steer(task.id, { message, from: "service", by: STEER_SENDER, key });
+  // FIX-3352: a task waiting on its pull request is woken by the steer; its turn starts in its session.
+  const after = ledger.get(task.id);
+  if (after?.turnOwed !== true || after.run?.sessionId === undefined) return;
+  const running = await requestHostOf(ctx)?.sessions?.read(after.run.sessionId);
+  if (running !== undefined) await startOwedEventTurn(ctx, after, running.flowId ?? running.flowKind);
 }
 
 /** Tell the task about a question or an answer, once: keyed by the workstream, what it says, and the prompt. */
@@ -257,9 +298,9 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
         judge: judge("checks-green", ["green", "push", "merged", "closed"], (pr) => {
           const first = ended(pr) ?? pushed(pr);
           if (first !== undefined) return first;
-          if (pr.checks === "green") return { verdict: "green", reason: "every required check passed" };
-          if (pr.checks === "unknown") return { verdict: "wait", reason: "the base branch's required checks can't be read: waiting for the merge" };
-          return { verdict: "wait", reason: pr.checks === "red" ? "a required check failed: waiting for the push" : "a required check is still running" };
+          if (pr.checks === "green") return { verdict: "green", reason: "its checks passed" };
+          if (pr.checks === "unknown") return { verdict: "wait", reason: "its required checks can't be read: waiting for the merge" };
+          return { verdict: "wait", reason: pr.checks === "red" ? "a check failed: waiting for the push" : "a check is still running, or none has reported yet" };
         }, true),
         verdicts: { green: "next", merged: { to: "merged" }, ...shared },
         answers: asks,

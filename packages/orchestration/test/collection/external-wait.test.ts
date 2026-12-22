@@ -155,6 +155,38 @@ describe.each([
     expect(line).not.toContain("the user");
   });
 
+  // FIX-2994. A CI run is a message per check: a place each would use up the task's 20, and past that it can't wait again.
+  it("a delivery's later words join that answer until a turn takes it, in order, each once; another sender's don't", async () => {
+    const { board } = await waiting();
+    const holdId = externalHoldOf(board.get("t")!)!.id;
+    const by = (sender: string, key: string, message: string) => board.steer!("t", { message, from: "service", by: sender, key, joins: true });
+    await board.answer!("t", { questionId: holdId, message: "check lint failed", from: "service", by: "github", key: "m1" });
+    await by("github", "m2", "check build failed");
+    await by("github", "m3", "rename foo");
+    // Sent again, joined or not: nothing is added.
+    expect(await by("github", "m2", "check build failed")).toMatchObject({ outcome: "unchanged" });
+    expect(await board.answer!("t", { questionId: holdId, message: "check lint failed", from: "service", by: "github", key: "m1" })).toMatchObject({ outcome: "unchanged" });
+    expect(board.get("t")).toMatchObject({ status: "queued", turnOwed: true, steers: [{ id: "m1", answers: holdId, message: "check lint failed\n\ncheck build failed\n\nrename foo" }] });
+
+    await by("linear", "m4", "moved to review");
+    // Never past another sender's words: the order they arrived in is the order they are read in.
+    await by("github", "m5", "check test failed");
+    expect(board.get("t")!.steers!.map((steer) => steer.id)).toEqual(["m1", "m4", "m5"]);
+
+    await board.claim("w", { leaseDurationMs: 10_000 });
+    const taken = board.get("t")!.steers!.length;
+    await by("github", "m6", "after the turn took them");
+    expect(board.get("t")!.steers).toHaveLength(taken + 1);
+  });
+
+  it("words that would grow a joined answer past its bound take a place of their own", async () => {
+    const { board } = await waiting();
+    const holdId = externalHoldOf(board.get("t")!)!.id;
+    await board.answer!("t", { questionId: holdId, message: "a".repeat(5_000), from: "service", by: "github", key: "m1" });
+    await board.steer!("t", { message: "b".repeat(5_000), from: "service", by: "github", key: "m2", joins: true });
+    expect(board.get("t")!.steers!.map((steer) => steer.message.length)).toEqual([5_000, 5_000]);
+  });
+
   it("survives a restart: a new ref over the same store reads the wait back, and it still holds", async () => {
     const { reopen } = await waiting();
     const fresh = await reopen();

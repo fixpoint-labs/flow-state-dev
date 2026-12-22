@@ -60,3 +60,5 @@ epic's goal check with the children's, as the closure rule asks.
 ## How it got here
 
 - **2026-12-20** — drafted in the epic's spec set from the epic's goal check and seeds.
+- **2026-12-22** — amended after the first run: leg b asks that a refollow runs no round, not that it starts no
+  turn. The flow answers a repeated open with a short *already open* turn; the epic asks only that nothing new opens.
