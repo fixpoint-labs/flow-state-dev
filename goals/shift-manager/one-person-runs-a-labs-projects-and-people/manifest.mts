@@ -60,45 +60,7 @@ function devteamBooters(): string[] {
  * a new one must be added with the assertion it names.
  */
 type Expect = { legs: RegExp[]; only?: RegExp };
-const EXPECTED: Record<string, Record<string, Expect>> = {
-  "goals/devforce-lab/it-answers-a-conversations-task": {
-    // `b:carrying-the-marker` and `b-sandbox:carrying-the-marker`; legs a, c and d stay green
-    "no-filing-project": {
-      legs: [/^\[control no-filing-project\] b:carrying-the-marker/, /^\[control no-filing-project\] b-sandbox:carrying-the-marker/],
-      only: /^\[control no-filing-project\] b(-sandbox)?:/,
-    },
-  },
-  // `one:read-the-projects`. Its `one:files-naming-storefront` is the model's guess without the list,
-  // red on most runs but not all, so it isn't required.
-  "goals/devforce-lab/it-names-the-project-a-coders-task-works-in": {
-    "no-project-list": { legs: [/^\[control no-project-list\] one:read-the-projects/] },
-  },
-  // `cursor:files-for-the-coder-in-fsd`: no coder's description names its agent, so nothing is filed.
-  "goals/devforce-lab/it-works-out-the-coder-and-project-itself": {
-    "no-harness-label": { legs: [/^\[control no-harness-label\] cursor:files-for-the-coder-in-fsd/] },
-  },
-  "goals/devforce-lab/it-codes-in-the-projects-repository": {
-    // `a:marker` (and every leg that needs a project's source)
-    "fixed-source": { legs: [/^\[control fixed-source\] a:marker — /] },
-    // `b:second-run-sees-file` (and `a:note-saved`, `b:file-saved`)
-    "no-sync-back": { legs: [/^\[control no-sync-back\] b:second-run-sees-file — /] },
-  },
-  // leg 1, "a row existed before any approval" (and legs 3 and 4c)
-  "goals/devforce-lab/it-waits-for-a-person-before-it-files": {
-    "no-gate": { legs: [/^leg 1: a row existed before any approval/] },
-  },
-  "goals/devforce-lab/it-wakes-the-worker-a-file-declared": {
-    // "the dispatch record names the seat that must never be reached" (its goal.md)
-    "address-the-reviewer": { legs: [/^\[control address-the-reviewer\] the drain dispatched to \[[^\]]*"eng\.reviewer"/] },
-    // the row does not settle done
-    "no-commit": { legs: [/^\[control no-commit\] the row settled "[^"]+" after a run that finished cleanly; wanted "completed"/] },
-    "stopped-at-limit": { legs: [/^\[control stopped-at-limit\] the row settled "[^"]+" .*wanted "completed" — the run stopped at its limit/] },
-    // its own brief's token cannot reach the prompt
-    "swap-documents": { legs: [/^\[control swap-documents\] the prompt does not carry FEATURE-BRIEF-/] },
-    // set equality, and the skill's token in the prompt
-    "drop-own-skill": { legs: [/^\[control drop-own-skill\] eng\.coder: holds skills .*wanted exactly/, /^\[control drop-own-skill\] the prompt does not carry BRANCH-NAMING-/] },
-  },
-};
+const EXPECTED: Record<string, Record<string, Expect>> = {};
 
 /** The bullets of a run's `FAIL —` list (runGoal's format), or `undefined` when it printed none. */
 export function failBullets(out: string): string[] | undefined {
@@ -133,9 +95,23 @@ export function manifest(): Entry[] {
   ];
 }
 
-/** The controls a goal names: in its goal.md, and in what `GOAL_CONTROL=list` prints when it takes it. */
+/**
+ * The controls a goal names: a goal on the DSL, what its `--list` prints; one
+ * still on `runGoal`, its goal.md and what `GOAL_CONTROL=list` prints when it takes it.
+ */
 export function ownControls(path: string): string[] {
   const names = new Set<string>();
+  if (onGoalDsl(join(path, "run.mts"))) {
+    const listed = spawnSync(join(REPO_ROOT, "node_modules", ".bin", "tsx"), [join(REPO_ROOT, path, "run.mts"), "--list"], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, GOAL_CONTROL: "" },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    if (listed.status !== 0) throw new Error(`${path}/run.mts --list exited ${listed.status}: ${`${listed.stderr}`.slice(-400)}`);
+    for (const m of listed.stdout.matchAll(/^ {2}control ([a-z0-9][a-z0-9-]*):/gm)) names.add(m[1]!);
+    return [...names].sort();
+  }
   const doc = readFileSync(join(REPO_ROOT, path, "goal.md"), "utf8").split("## Verdict log")[0]!;
   for (const m of doc.matchAll(/GOAL_CONTROL=([a-z0-9][a-z0-9-]*)/g)) if (m[1] !== "list") names.add(m[1]!);
   if (/GOAL_CONTROL=list/.test(doc)) {
