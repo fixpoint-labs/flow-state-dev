@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 414" role="img" aria-label="D1, what a side conversation is. Chosen: the same teammate, in a session marked talk-only. Instead of: a second worker or flow for talking. Decides it: the teammate you were talking to, with its tools, memory and your rules. Price: every place that starts work must check the mark. The main conversation is unchanged either way. Locks in: talkOnlyFrom as a public name, fixed at open. Flips if: a side conversation should be a different character from the teammate."
+<svg viewBox="0 0 940 414" role="img" aria-label="D1, what a session can change about its agent. Chosen: take tools away. Instead of: override its settings. Decides it: a browser may open the session, so it must never give an agent more. Price: a different prompt or model needs another way. The agent itself is unchanged either way. Locks in: disallowedTools as a public option. Flips if: a second real need to change instructions or model."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -35,59 +35,59 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
-    <text class="t-q" x="32" y="52">What is a side conversation with Chief of Staff?</text>
+    <text class="t-q" x="32" y="52">What can a session change about its agent?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">The same teammate, session marked</text>
+    <text class="t-h c-code" x="228" y="112">Take tools away</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">A separate worker or flow for talking</text>
+    <text class="t-h c-lost" x="592" y="112">Override any of its settings</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">WHO ANSWERS</text>
-    <text class="t-lbl" x="32" y="169"></text>
+    <text class="t-lbl" x="32" y="156">A BROWSER</text>
+    <text class="t-lbl" x="32" y="169">OPENS IT</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">The teammate you were talking to</text>
-    <text class="t-s" x="248" y="179">its tools, memory, skills and your rules</text>
+    <text class="t-b" x="248" y="161">Safe from anyone</text>
+    <text class="t-s" x="248" y="179">it can only do less</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">A stand-in to keep in step</text>
-    <text class="t-s" x="612" y="179">every tool and rule granted twice</text>
+    <text class="t-b" x="612" y="161">Needs rules on who may change what</text>
+    <text class="t-s" x="612" y="179">it could add a tool or replace instructions</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="218">WHAT IT COSTS</text>
+    <text class="t-lbl" x="32" y="218">A DIFFERENT PROMPT</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Each place that starts work checks it</text>
-    <text class="t-s" x="248" y="241">five of them, all in workforce</text>
+    <text class="t-b" x="248" y="223">Not covered</text>
+    <text class="t-s" x="248" y="241">the app adds context, as Threads does</text>
     <text class="mark plus" x="592" y="224">+</text>
-    <text class="t-b" x="612" y="223">Grant it fewer tools</text>
-    <text class="t-s" x="612" y="241">nothing to check at run time</text>
+    <text class="t-b" x="612" y="223">Covered</text>
+    <text class="t-s" x="612" y="241">one option for everything</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="276">MAIN CONVERSATION</text>
+    <text class="t-lbl" x="32" y="276">THE AGENT ITSELF</text>
     <text class="mark tie" x="228" y="282">=</text>
-    <text class="t-b" x="248" y="281">Unchanged, and the default</text>
-    <text class="t-s" x="248" y="299">a session with no mark behaves as today</text>
+    <text class="t-b" x="248" y="281">Unchanged</text>
+    <text class="t-s" x="248" y="299">its other sessions keep every tool</text>
     <text class="mark tie" x="592" y="282">=</text>
-    <text class="t-b" x="612" y="281">Unchanged, and the default</text>
+    <text class="t-b" x="612" y="281">Unchanged</text>
     <text class="t-s" x="612" y="299">the same</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="345">LOCKS IN</text>
-    <text class="t-b" x="32" y="365">The public name talkOnlyFrom on a session,</text>
-    <text class="t-b" x="32" y="384">fixed when it opens</text>
+    <text class="t-b" x="32" y="365">disallowedTools as a public option</text>
+    <text class="t-b" x="32" y="384">when a session opens</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="345">FLIPS IF</text>
-    <text class="t-b" x="494" y="365">You want side conversations to answer as</text>
-    <text class="t-b" x="494" y="384">someone other than the teammate</text>
+    <text class="t-b" x="494" y="365">A second real need to change a</text>
+    <text class="t-b" x="494" y="384">session’s instructions or model</text>
   </g>
 </svg>

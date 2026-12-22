@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 312" role="img" aria-label="Today and after. Today a second conversation with a teammate files its own tasks, messages other teammates, hires and saves routines, like the main one. After, a side conversation keeps its lookup tools, memory and the quoted reply, starts no work, and passes work to the main conversation, which files the task."
+<svg viewBox="0 0 940 236" role="img" aria-label="One agent, two sessions, today and after. Today both sessions have all four tools: createTask, hire, readFile and tell. After, a session opened with createTask and hire turned off has only readFile and tell, and the other session still has all four."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -31,51 +31,61 @@
     .c-lost { fill:var(--ink-2); }
     .c-acc  { fill:var(--accent); }
   </style>
-  <rect class="bg" x="0" y="0" width="940" height="312"/>
-  <g id="today">
-    <text class="t-lbl" x="16" y="30">TODAY</text>
-    <rect class="lost" style="stroke-dasharray:none" x="16" y="42" width="150" height="250" rx="6"/>
-    <text class="t-h" style="fill:var(--ink)" x="30" y="66">Main</text>
-    <text class="t-s" x="30" y="84">conversation</text>
-    <text class="t-s" x="30" y="116">files tasks</text>
-    <text class="t-s" x="30" y="136">messages others</text>
-    <text class="t-s" x="30" y="156">hires, routines</text>
-    <rect class="lost" x="256" y="42" width="196" height="250" rx="6"/>
-    <text class="t-h c-lost" x="270" y="66">Second</text>
-    <text class="t-s" x="270" y="84">same teammate</text>
-    <text class="mark minus" x="270" y="117">−</text>
-    <text class="t-s" x="290" y="115">files its own tasks</text>
-    <text class="mark minus" x="270" y="141">−</text>
-    <text class="t-s" x="290" y="139">messages others</text>
-    <text class="mark minus" x="270" y="165">−</text>
-    <text class="t-s" x="290" y="163">hires, saves routines</text>
-    <text class="mark minus" x="270" y="189">−</text>
-    <text class="t-s" x="290" y="187">job instructions</text>
-    <text class="mark plus" x="270" y="213">+</text>
-    <text class="t-s" x="290" y="211">lookups, memory</text>
+  <rect class="bg" x="0" y="0" width="940" height="236"/>
+  <text class="t-lbl" x="16" y="28">TODAY · ONE AGENT</text>
+  <text class="t-lbl" x="496" y="28">AFTER · THE SAME AGENT</text>
+  <g id="one-session-16">
+    <rect class="lost" style="stroke-dasharray:none" x="16" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h " style="fill:var(--ink)" x="32" y="68">One session</text>
+    <text class="t-s" x="32" y="86">every tool</text>
+    <text class="mark plus" x="32" y="119">+</text>
+    <text class="t-b" x="54" y="118">createTask</text>
+    <text class="mark plus" x="32" y="145">+</text>
+    <text class="t-b" x="54" y="144">hire</text>
+    <text class="mark plus" x="32" y="171">+</text>
+    <text class="t-b" x="54" y="170">readFile</text>
+    <text class="mark plus" x="32" y="197">+</text>
+    <text class="t-b" x="54" y="196">tell</text>
   </g>
-  <g id="after">
-    <text class="t-lbl" x="488" y="30">AFTER</text>
-    <rect class="lost" style="stroke-dasharray:none" x="488" y="42" width="150" height="250" rx="6"/>
-    <text class="t-h" style="fill:var(--ink)" x="502" y="66">Main</text>
-    <text class="t-s" x="502" y="84">conversation</text>
-    <text class="t-s" x="502" y="116">files tasks</text>
-    <text class="t-s" x="502" y="136">messages others</text>
-    <text class="t-s" x="502" y="156">hires, routines</text>
-    <rect class="chosen" x="728" y="42" width="196" height="250" rx="6"/>
-    <text class="t-h c-code" x="742" y="66">Side</text>
-    <text class="t-s" x="742" y="84">same teammate</text>
-    <text class="mark plus" x="742" y="117">+</text>
-    <text class="t-s" x="762" y="115">the quoted reply</text>
-    <text class="mark plus" x="742" y="141">+</text>
-    <text class="t-s" x="762" y="139">lookups, memory</text>
-    <text class="mark plus" x="742" y="165">+</text>
-    <text class="t-s" x="762" y="163">a “talk it through” brief</text>
-    <text class="mark minus" x="742" y="189">−</text>
-    <text class="t-s" x="762" y="187">starts no work</text>
-    <path d="M728 236 H646" stroke="var(--code)" stroke-width="1.8" fill="none"/>
-    <path d="M640 236 l9 -5 v10 z" fill="var(--code)"/>
-    <text class="t-s" x="654" y="224">passes work</text>
-    <text class="t-s" x="502" y="240">files the task</text>
+  <g id="another-session-240">
+    <rect class="lost" style="stroke-dasharray:none" x="240" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h " style="fill:var(--ink)" x="256" y="68">Another session</text>
+    <text class="t-s" x="256" y="86">every tool</text>
+    <text class="mark plus" x="256" y="119">+</text>
+    <text class="t-b" x="278" y="118">createTask</text>
+    <text class="mark plus" x="256" y="145">+</text>
+    <text class="t-b" x="278" y="144">hire</text>
+    <text class="mark plus" x="256" y="171">+</text>
+    <text class="t-b" x="278" y="170">readFile</text>
+    <text class="mark plus" x="256" y="197">+</text>
+    <text class="t-b" x="278" y="196">tell</text>
+  </g>
+  <g id="one-session-496">
+    <rect class="lost" style="stroke-dasharray:none" x="496" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h " style="fill:var(--ink)" x="512" y="68">One session</text>
+    <text class="t-s" x="512" y="86">every tool</text>
+    <text class="mark plus" x="512" y="119">+</text>
+    <text class="t-b" x="534" y="118">createTask</text>
+    <text class="mark plus" x="512" y="145">+</text>
+    <text class="t-b" x="534" y="144">hire</text>
+    <text class="mark plus" x="512" y="171">+</text>
+    <text class="t-b" x="534" y="170">readFile</text>
+    <text class="mark plus" x="512" y="197">+</text>
+    <text class="t-b" x="534" y="196">tell</text>
+  </g>
+  <g id="another-session-720">
+    <rect class="chosen"  x="720" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h c-code"  x="736" y="68">Another session</text>
+    <text class="t-s" x="736" y="86">opened with two off</text>
+    <text class="mark minus" x="736" y="119">−</text>
+    <text class="t-b" x="758" y="118">createTask</text>
+    <text class="t-s" x="848" y="118">off</text>
+    <text class="mark minus" x="736" y="145">−</text>
+    <text class="t-b" x="758" y="144">hire</text>
+    <text class="t-s" x="848" y="144">off</text>
+    <text class="mark plus" x="736" y="171">+</text>
+    <text class="t-b" x="758" y="170">readFile</text>
+    <text class="mark plus" x="736" y="197">+</text>
+    <text class="t-b" x="758" y="196">tell</text>
   </g>
 </svg>

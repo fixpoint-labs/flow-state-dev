@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 414" role="img" aria-label="D3, which instructions a side conversation keeps. Chosen: a short talk brief replaces the teammate’s own instructions; the team’s stay. Instead of: keep its instructions and add the brief. Decides it: Chief of Staff’s say act, don’t offer, and hand work out. Price: a specialist loses the know-how written in its own file. Team facts and your rules stay either way. Locks in: one brief, the same for every teammate. Flips if: threads with a specialist like Writer matter as much as with Chief of Staff."
+<svg viewBox="0 0 940 414" role="img" aria-label="D2, how you say which tools a session has. Chosen: name the ones to turn off. Instead of: name the ones to keep. Decides it: whoever opens the session rarely knows every tool. Price: a tool added later is on. The model is refused a tool that is off either way. Locks in: a new tool is on until named. Flips if: the first use is untrusted text."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -34,60 +34,60 @@
   <rect class="bg" x="0" y="0" width="940" height="414"/>
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
-    <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
-    <text class="t-q" x="32" y="52">Which of the teammate’s instructions stay?</text>
+    <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
+    <text class="t-q" x="32" y="52">How do you say which tools a session has?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">A talk brief replaces its own</text>
+    <text class="t-h c-code" x="228" y="112">Name the ones to turn off</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Keep its own, add the brief</text>
+    <text class="t-h c-lost" x="592" y="112">Name the ones to keep</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">CHIEF OF STAFF’S</text>
-    <text class="t-lbl" x="32" y="169">INSTRUCTIONS</text>
+    <text class="t-lbl" x="32" y="156">WHAT THE</text>
+    <text class="t-lbl" x="32" y="169">OPENER KNOWS</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">One clear job: talk it through</text>
-    <text class="t-s" x="248" y="179">nothing left tells it to act</text>
+    <text class="t-b" x="248" y="161">The few it doesn’t want</text>
+    <text class="t-s" x="248" y="179">createTask, hire</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Two orders that disagree</text>
-    <text class="t-s" x="612" y="179">“act, don’t offer” against “only discuss”</text>
+    <text class="t-b" x="612" y="161">Must list every tool it wants</text>
+    <text class="t-s" x="612" y="179">and drops a plugin’s tool unseen</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="218">A SPECIALIST’S</text>
+    <text class="t-lbl" x="32" y="218">A TOOL ADDED LATER</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Know-how in its file is gone</text>
-    <text class="t-s" x="248" y="241">Writer loses “write from the material”</text>
+    <text class="t-b" x="248" y="223">On until someone names it</text>
+    <text class="t-s" x="248" y="241">a new way to file work gets in</text>
     <text class="mark plus" x="592" y="224">+</text>
-    <text class="t-b" x="612" y="223">Know-how stays</text>
-    <text class="t-s" x="612" y="241">Writer still works from the files</text>
+    <text class="t-b" x="612" y="223">Off until someone names it</text>
+    <text class="t-s" x="612" y="241">safer for untrusted text</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="276">TEAM AND USER</text>
+    <text class="t-lbl" x="32" y="276">A CALL TO ONE THAT’S OFF</text>
     <text class="mark tie" x="228" y="282">=</text>
-    <text class="t-b" x="248" y="281">Team facts and your rules stay</text>
-    <text class="t-s" x="248" y="299">so FSD still means FSD</text>
+    <text class="t-b" x="248" y="281">Refused</text>
+    <text class="t-s" x="248" y="299">nothing runs</text>
     <text class="mark tie" x="592" y="282">=</text>
-    <text class="t-b" x="612" y="281">Team facts and your rules stay</text>
+    <text class="t-b" x="612" y="281">Refused</text>
     <text class="t-s" x="612" y="299">the same</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="345">LOCKS IN</text>
-    <text class="t-b" x="32" y="365">One brief, the same for every teammate,</text>
-    <text class="t-b" x="32" y="384">with nothing to write per worker</text>
+    <text class="t-b" x="32" y="365">A new tool is on in these sessions</text>
+    <text class="t-b" x="32" y="384">until someone names it</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="345">FLIPS IF</text>
-    <text class="t-b" x="494" y="365">Threads with a specialist matter as much</text>
-    <text class="t-b" x="494" y="384">as threads with Chief of Staff</text>
+    <text class="t-b" x="494" y="365">The first use is keeping untrusted text</text>
+    <text class="t-b" x="494" y="384">away from tools</text>
   </g>
 </svg>

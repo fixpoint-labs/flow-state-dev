@@ -1,0 +1,12 @@
+--- a/packages/core/src/blocks/generator.ts
++++ b/packages/core/src/blocks/generator.ts
+@@ -782,7 +782,8 @@
+   const resolved = typeof tools === "function" ? await tools(input, ctx) : tools;
+   const blocks = Array.isArray(resolved) ? resolved : [];
+   assertToolsSatisfyFlowConfig(blocks, ctx);
+-  return blocks;
++  const off = (ctx.session?.metadata?.tags ?? []).filter((tag) => tag.startsWith("off:")).map((tag) => tag.slice(4));
++  return off.length === 0 ? blocks : blocks.filter((tool) => !off.includes(tool.name));
+ }
+ 
+ // FIX-1331.

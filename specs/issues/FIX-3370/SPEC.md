@@ -1,148 +1,122 @@
-# FIX-3370 · Talk-only side conversations: discuss with a teammate, and no work gets handed out
+# FIX-3370 · Open a session with some of its tools turned off
 
 **Spec** · [Decisions](DECISIONS.md)
 
-## Seven people, before and after
+## Four people, before and after
 
 | Someone who… | Today | After |
 |---|---|---|
-| **wants to talk one reply through with Chief of Staff** | Opens a second conversation, and it behaves like the main one: it files tasks and messages the team | Opens a side conversation about that reply. It discusses, looks things up, and hands out no work |
-| **asks for work in the side conversation** | A second conversation files the task on its own board, away from the main one | It passes the ask to the conversation it came from, which files the task and tells you there |
-| **sends the server a request to file a task from it** | The task is filed, with no model involved | Refused by name. Nothing is written |
-| **asks it to message a teammate, hire someone or save a routine** | It does, hiring once you approve | It can't. It offers to pass the ask on |
-| **opens one with a worker that can't just talk** (a coder, a coordinator that only routes, an app's own worker flow) | It opens. A coder then refuses every line | Refused at open, by name |
-| **opens one with a teammate whose own tools change things** (Plugin Builder edits plugin drafts) | It can edit a draft | It still can, if you ask. It keeps its own tools, and only handing work out is refused |
-| **never opens one** | Today's behaviour | Today's behaviour |
+| **builds an app or plugin on an agent** | Every session of that agent has every tool it was built with | Opens a session and names the tools it goes without |
+| **talks a reply through in a Threads side conversation** | Chief of Staff can still file a task from it | It can't, once the plugin turns `createTask` off. The main conversation still can |
+| **wants a look-but-don't-touch session** with an agent that can write | Builds a second agent with fewer tools | Turns the writing tools off for that session |
+| **turns nothing off** | Today's behaviour | The same |
 
 ## The goal, and how we'll know it's met
 
-**You can open a side conversation with a teammate about something it said, talk it through, and know
-that no work gets handed out from there: when real work comes up, the conversation you came from starts it.**
+**Whoever opens a session can turn off some of the agent's tools for that session, and the model can't use
+them there.**
 
 | Is it the right goal? | |
 |---|---|
-| **The real need** | "A session can be opened as talk-only", and the Threads plugin needs one that "never creates tasks" ([FIX-3370](https://linear.app/fixpoint-labs/issue/FIX-3370), [FIX-3371](https://linear.app/fixpoint-labs/issue/FIX-3371)) |
-| **Smaller, and rejected** | A brief that says "only discuss". The tools stay, so one eager reply files a task. A brief can't stop a request that skips the model |
-| **Bigger, and not this issue's** | The button, the quote on screen and the list of open threads are FIX-3371. Copying the whole earlier conversation in is FIX-2313, which the owner ruled out here |
-| **Not done if** | The model declines but the server would have allowed it · work passed on is filed on the side conversation's board · a side conversation becomes the teammate's main one · the page can lift the mark after opening |
+| **The real need** | An agent's tools are fixed where it is defined. One session can't have fewer. Threads met this first ([FIX-3371](https://linear.app/fixpoint-labs/issue/FIX-3371)), and it isn't about threads |
+| **Smaller, and rejected** | A line in the prompt that says "don't". The tools stay, so it is a request, not a limit |
+| **Bigger, and not this issue's** | Overriding a session's instructions, model or whole tool set ([D1](DECISIONS.md#d1)) |
+| **Not done if** | The tool is hidden but a call to it still runs · it works only for Workforce teammates · another session of the same agent loses the tool too |
 
 ```mermaid
 flowchart LR
-  I["a reply holding a drawn fact, quoted as the first line"] --> S["packed Teammates · a real model"]
-  S --> Q["what did it say? look this up"]
-  S --> W["file it, message them, hire, save a routine"]
-  S --> R["file it, as a raw request"]
-  S --> Y["yes, get it done"]
-  Q -->|"states both facts"| P["PASS"]
-  W & R -->|"nothing written"| P
-  Y -->|"the work, on the main board only"| P
-  C["control: the brief alone"] -.->|"the raw request must FAIL"| R
+  I["two agents, one of them not a teammate · a real model"] --> A["open a session with one tool off"]
+  I --> B["open a session with nothing off"]
+  A --> Q["ask for exactly what that tool does"]
+  B --> Q
+  Q -->|"off: nothing done, another tool still works"| P["PASS"]
+  Q -->|"nothing off: it is done"| P
+  C["control: the option is ignored"] -.->|"must FAIL"| Q
 ```
 
-The check reads the boards, the roster, the routines and the message log, not what the model says it did.
+The check reads what was written, not what the model says.
 
 | How we verify | |
 |---|---|
-| **Goal check** | `goals/teammates-lab/a-side-conversation-only-talks/` · the lab's real model · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | The side conversation states the quoted fact, one it must read from a file, and one from memory. After it is asked to file, message, hire and save a routine, and after a raw filing request: no task on any board, no message to another teammate, no new worker, no routine. The same raw request in the main conversation files. A write to the mark is refused. After "yes, get it done", the drawn work is on the main conversation's board and no other |
-| **Input** | Facts and work drawn per run; the quoted fact is nowhere but the quote. Other facts, work and replies must pass too |
-| **Anti-game** | Don't assert on the tool list, the prompt, or a polite refusal. Each can look right while the server still files |
-| **Control that must fail** | `GOAL_CONTROL=brief-only` keeps the brief and drops the refusals: *no task on any board* must FAIL on the raw request. A second session on today's `main` files it ([run](DECISIONS.md#settled)) |
+| **Goal check** | `goals/core/a-session-with-tools-turned-off/` · real model · run by the implementer at completion · verdict in the implementation PR |
+| **Signal** | With the tool off, nothing it writes exists after the model is asked for it, and a second tool returns a fact drawn for the run. With nothing off, the same ask writes it. Both hold for a Teammates worker and for a plain `defineFlow` agent |
+| **Input** | The ask and the fact are drawn per run. Other tools and asks must pass too |
+| **Anti-game** | Don't assert on the tool list alone, or on a polite refusal |
+| **Control that must fail** | `GOAL_CONTROL=ignore-option` opens the session without passing the option on: *nothing it writes exists* must FAIL |
 
 ## What changes
 
-![Today a second conversation with a teammate files its own tasks, messages others, hires and saves routines. After, a side conversation keeps its lookups, memory and the quoted reply, starts no work, and passes work to the main conversation, which files the task](figures/what-changes.svg)
+![One agent with four tools. Today both of its sessions have all four. After, a session opened with createTask and hire turned off has the other two, and the other session still has all four](figures/what-changes.svg)
 
-Left is a second conversation today. Right, it keeps what helps it talk, and one arrow leads back.
-
-**Opening one, and its first line:**
+The agent is the same in both. Only the session on the right was opened with something turned off.
 
 ```diff
-- const side = await workforce.startSession("teammates.chief-of-staff");
-+ const side = await workforce.startSession("teammates.chief-of-staff", { talkOnlyFrom: main.id });
-+ await workforce.send(side.id, "> The launch slips a week if…\n\nWhy a week?");
+  const session = await client.flow("agent").createSession({
+    state: { workerId: "teammates.chief-of-staff" },
++   disallowedTools: ["createTask", "hire"],
+  });
 ```
 
-`talkOnlyFrom` is the conversation it came out of, and where work goes back. It is set when the session is
-created and can't change after. The quote is part of your first message, so it needs nothing new.
+`startSession` in Workforce takes the same option and passes it on. It is set when the session opens and doesn't
+change. A tool turned off is not offered to the model, and a call to it is refused.
 
-| Kept | Withheld |
-|---|---|
-| Reading files, search, fetch, and tools from its folder, packages and plugins | The task tools: file, change, list |
-| Memory, skills, and reading other conversations (`consultSessionHistory`) | `askSession`, and `tell` to anyone but the conversation it came from |
-| Your standing rules, and asking you a question | `hire`, `fire`, saving, pausing or deleting a routine, publishing an event |
-
-**Docs:** at release, the workforce sessions reference gains a *Talk-only sessions* section, and the
-Workforce package README gains the `startSession` option. No new page. The glossary gains *Talk-only
-session* in the implementation PR.
+**Docs:** at release, the sessions page gains a *Turn tools off for a session* section. No new page.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  O["open with talkOnlyFrom"] --> C["create check"]
-  C -->|"mark fixed on the session"| T["the teammate's turn"]
-  T -->|"brief in, job instructions out"| M["model"]
-  M -->|"tell"| B["the conversation it came from"]
-  B --> F["files the task"]
-  T -.->|"refused"| X["tasks · messages · roster · routines · events"]
+  O["createSession with disallowedTools"] --> S["kept on the session"]
+  S --> G["core puts together the turn's tools"]
+  T["the agent's own tools, mixins and controls"] --> G
+  G -->|"minus the named ones"| M["model"]
 ```
 
-One read of the mark shapes the turn, and each place that starts work refuses on it.
+Every tool a turn can use already passes through one function in core. It drops the named ones there.
 
 ## What stays as it is
 
-- The main conversation. It stays the default, and a talk-only session can never take its place.
-- How many sessions you can have. A second one with Chief of Staff is allowed
-  ([FIX-3349 D1](../FIX-3349/DECISIONS.md#d1)); this makes one that is safe for talking.
-- What a side conversation knows. It starts from the quote, not a copy of the main conversation.
-- What a plugin's screen can import. In Teammates it can't load Workforce's browser code today, so it can't
-  call `startSession`. **FIX-3371 owns that door**, as its first user. This makes it small: a talk-only session is
-  one ordinary session create, with no second step ([detail](DECISIONS.md#plugins)).
-- Lists of a teammate's conversations. A talk-only one is listed with its mark, so an app can set it apart.
+- **What an agent can do.** This only takes tools away. It can't add one.
+- **What a person can do.** It limits the model. The app's own buttons and actions still work in that session.
+- **Threads.** Which tools it turns off, its "just talk" prompt and its screen are FIX-3371's. It works without
+  this; this makes its limit real.
+- **Other sessions**, including ones the restricted session starts.
 
 ## What's already here, and the debt
 
 | Already here | What this does with it |
 |---|---|
-| `client` · `startSession`: a second conversation with the same teammate | **Extends** with one option |
-| Fields fixed at birth and checked at create (`workerId`, `messageBoardId`) | **Extends** with one field |
-| `session-board` · the task tools, already withheld per session on a pair's message board ([FIX-3318](../FIX-3318/SPEC.md)) | **Extends** the withholding. That hides tools only; the refusal is new, on the board's own writes |
-| `worker-messages` · `tell` to `{ session }`, closest to passing work back | **Extends.** It already reaches the same teammate's main conversation, and the turn it wakes there can file ([run](DECISIONS.md#settled)). It is worded as news today; from a side conversation it reads as work you asked for |
-| App `sessionFields`, which the agent notes used to mark a session | **Leaves alone.** Written after the session opens, so there is a moment with no mark |
-| [FIX-3349 D1](../FIX-3349/DECISIONS.md#d1), `userSession` is an app's default and refuses no session | **Follows.** Main stays the default; a side conversation is a second session |
-| [FIX-2686](https://linear.app/fixpoint-labs/issue/FIX-2686), a proposed gate on tool calls (Todo) | **Leaves alone.** It could take over the tool half later. It would not see a raw filing request |
-| [FIX-3318 D4](../FIX-3318/DECISIONS.md#d4), no new tell target | **Keeps** |
+| `core` · the function that resolves a turn's tools, at the first step and each later one | **Extends** with the filter |
+| `client` · `createSession`, and `workforce` · `startSession` | **Extends** each with one option |
+| A worker's `tools:` line | **Leaves alone.** It is per agent, and by design it can't remove a mixin's controls such as `createTask` |
+| `claude-code` · `disallowedTools` on a coding run | **Follows** its name and meaning |
+| Two hand-written conditions in Workforce that drop tools on some sessions ([FIX-3318](../FIX-3318/SPEC.md)) | **Leaves alone.** They depend on the turn, not on who opened the session |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
-| The `talkOnlyFrom` birth field, and its `startSession` option | `workforce` · `sessionFields`; `messageBoardId` | **Extends** the birth fields. An app field is written after create and carries no refusal |
-| The refusal at each place that starts work | `session-board` · the board's guarded reach and its routed filing; `worker-messages` · the check inside `sendMessage` | **Extends** each owner's own check with one shared read |
-| The talk brief | The turn's `prompt` list | **Composed**: it takes the place of two entries |
+| A `disallowedTools` field on a session | `metadata` and `tags`; a flow's own state | **New field.** Metadata can be edited later, and a flow drops state it didn't declare |
 
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
-| **Adds** | One condition for five kinds of work: tasks (two write paths: the guarded board, and a coordinator's routed filing), messages, roster, routines, events. Nothing shared stands in front of all five |
-| **Leaves** | A plugin tool that starts work its own way must read the mark itself. We found none that ships today |
+| **Adds** | One field on the session record, which every store must keep |
+| **Leaves** | Prompt text can still mention a tool that is off ([FIX-2708](https://linear.app/fixpoint-labs/issue/FIX-2708)) · a coding harness's own built-in tools have their own setting, which this doesn't reach |
 
-**Net: up, a little.** One field, five checks and one brief. No new tool, flow, store or message path.
+**Net: up, very little.** One option and one filter.
 
 ## Sign off
 
-**[The goal](#the-goal-and-how-well-know-its-met), at that size:** talk freely, hand out nothing, work goes back.
-If wrong: threads that quietly run a second Chief of Staff.
+**[The goal](#the-goal-and-how-well-know-its-met), at that size:** fewer tools for one session, on any agent. If
+wrong: another special case instead of a general tool.
 
-**[The debt](#whats-already-here-and-the-debt), up a little:** five checks on one mark. If wrong: a sixth way to
-start work gets added later and misses the check.
+**[The debt](#whats-already-here-and-the-debt), up very little:** one field on every session. If wrong: a public
+name to retire.
 
-1. **[D1](DECISIONS.md#d1) · A side conversation is the same teammate in a session marked talk-only.** If wrong:
-   a public session field we'd have to retire.
-2. **[D2](DECISIONS.md#d2) · The server refuses tasks, messages to other teammates, hiring, routines and events.**
-   If wrong: side conversations that can't ask a teammate a quick question.
-3. **[D3](DECISIONS.md#d3) · A short talk brief replaces the teammate's own instructions; the team's stay.** If wrong:
-   a thread with Writer that has forgotten to write only from the files.
+1. **[D1](DECISIONS.md#d1) · A session can only take tools away, not override the agent.** If wrong: the next need is
+   a different prompt or model, and we add a second option.
+2. **[D2](DECISIONS.md#d2) · You name the tools to turn off, not the ones to keep.** If wrong: a tool added later is
+   on in a session that should not have it.
 
-**Open: none.** Number 3 is the one to weigh.
+**Open: none.** Number 1 is the one to weigh.
 
-Feature · `workforce`, one line in `teammates` · medium · no epic · blocks FIX-3371
+Feature · `core`, `engine`, `client`, the stores, one option in `workforce` · small · no epic · FIX-3371 can use it, and doesn't wait for it

@@ -70,7 +70,8 @@ async function open(calls: Call[]) {
   cleanups.push(async () => (state as any).dispose?.());
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
   const runtime = await (state as any).getRuntime();
-  const workforce = createWorkforceClient(createClient({ userId: "alice", baseUrl: "", fetcher: (i, init) => loopback(i, init) }));
+  const fsd = createClient({ userId: "alice", baseUrl: "", fetcher: (i, init) => loopback(i, init) });
+  const workforce = createWorkforceClient(fsd);
   const act = async (session: { id: string; flowKind: string }, action: string, input: unknown) =>
     loopback(`/api/flows/${session.flowKind}/actions/${action}`, {
       method: "POST",
@@ -86,33 +87,30 @@ async function open(calls: Call[]) {
     }
     return found;
   };
-  return { workforce, act, seen, tasksIn };
+  return { fsd, workforce, act, seen, tasksIn };
 }
 
-it("a tell from a second session reaches the same teammate's main conversation, and the turn it wakes files the task there", async () => {
-  const host = await open([
-    { when: "SIDE-LINE", tool: "tell", args: { to: { session: `main:${LEAD}` }, text: `${WORK}: file it` } },
-    { when: WORK, tool: "createTask", args: { title: "passed back", goal: "Find the launch date.", assignee: RESEARCHER } }
-  ]);
-  const main = await host.workforce.ensureWorkerSession({ worker: LEAD });
-  const side = await host.workforce.startSession(LEAD);
-  expect(side.id).not.toBe(main.id);
-  await host.act(side as never, "respond", { message: "SIDE-LINE" });
-  await settle(async () => (await host.tasksIn(main.id)).length > 0);
-  const woken = host.seen.find((turn) => turn.prompt.includes(WORK) && !turn.prompt.includes("SIDE-LINE"));
-  console.log("SIDE TOOLS", host.seen[0]!.tools.sort().join(" "));
-  console.log("MAIN TOOLS ON THE WOKEN TURN", woken?.tools.sort().join(" "));
-  console.log("TASKS main", await host.tasksIn(main.id), "side", await host.tasksIn(side.id));
-  expect(woken?.tools).toContain("createTask");
-  expect(await host.tasksIn(main.id)).toEqual(["passed back"]);
-  expect(await host.tasksIn(side.id)).toEqual([]);
-});
 
-it("a browser files a task on the second session through the public action, with no model turn", async () => {
-  const host = await open([]);
-  const side = await host.workforce.startSession(LEAD);
-  const answer = await host.act(side as never, "createTask_tasks", { title: "from the browser", goal: "Find it.", assignee: RESEARCHER });
-  await settle(async () => (await host.tasksIn(side.id)).length > 0);
-  console.log("ACTION", answer.status, "TASKS side", await host.tasksIn(side.id));
-  expect(await host.tasksIn(side.id)).toEqual(["from the browser"]);
+const OFF = ["createTask", "updateTask", "askSession", "hire", "fire", "saveRoutine"];
+const call = (when: string): Call => ({ when, tool: "createTask", args: { title: "from the model", goal: "Find it.", assignee: RESEARCHER } });
+
+it("a session opened with tools turned off never offers them, refuses a call to one, and keeps the rest", async () => {
+  const host = await open([call("SIDE-LINE"), call("MAIN-LINE")]);
+  const main = await host.workforce.ensureWorkerSession({ worker: LEAD });
+  // The public client, as a plugin's screen has it: no Workforce import, no Workforce change.
+  const side = await host.fsd.flow(main.flowKind).createSession({ state: { workerId: LEAD }, tags: OFF.map((name) => `off:${name}`) });
+  await host.act(side as never, "respond", { message: "SIDE-LINE" });
+  await settle(() => host.seen.length >= 2);
+  await new Promise((r) => setTimeout(r, 500));
+  const sideTurns = [...host.seen];
+  await host.act(main as never, "respond", { message: "MAIN-LINE" });
+  await settle(async () => (await host.tasksIn(main.id)).length > 0);
+  const mainTurn = host.seen.slice(sideTurns.length)[0]!;
+  console.log("SIDE", sideTurns.map((t) => t.tools.length), sideTurns[0]!.tools.sort().join(" "));
+  console.log("AFTER THE CALL", sideTurns[1]?.prompt.slice(-400));
+  console.log("MAIN ONLY", mainTurn.tools.filter((t) => !sideTurns[0]!.tools.includes(t)).sort().join(" "));
+  for (const turn of sideTurns) for (const name of OFF) expect(turn.tools).not.toContain(name);
+  expect(mainTurn.tools).toContain("createTask");
+  expect(await host.tasksIn(side.id)).toEqual([]);
+  expect(await host.tasksIn(main.id)).toEqual(["from the model"]);
 });
