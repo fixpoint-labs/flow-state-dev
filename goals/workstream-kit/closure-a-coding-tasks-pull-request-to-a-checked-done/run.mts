@@ -328,6 +328,9 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const after = JSON.stringify((await entries()).find((e) => e.session === session));
     check("member-write-refused", route.status === 403 && forged?.wrote === false && after === before, `the route answered ${route.status}; the flow ${JSON.stringify(forged)}; the entry ${after === before ? "is unchanged" : "changed"}`);
 
+    const accepts = () => [...ctx.asked.values()].filter((id) => id === main.task).length;
+    const beforeMerge = accepts();
+    check("no-accept-asked", beforeMerge === 0, `the task stopped for its owner's accept ${beforeMerge} times while its pull requests were open`);
     // Not done before the merge; done after it, and the task with it.
     let [asked, merged] = [Number.POSITIVE_INFINITY, "not merged"];
     if (control !== "never-merged") {
@@ -350,8 +353,6 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const readOpen = new Set(mine.filter((r) => r.entry.status === "open").map((r) => r.entry.milestone));
     check("member-reads-each-milestone", steps.every((step) => history.some((line) => line.startsWith(`entered ${step}`))) && ["checksGreen", "merged"].every((step) => readOpen.has(step)), `milestones read while open: ${[...readOpen].join(", ")}; history: ${JSON.stringify(history)}`);
 
-    const accepts = [...ctx.asked].filter(([, id]) => id === main.task);
-    check("no-accept-asked", accepts.length === 0, `the task stopped for its owner's accept ${accepts.length} times, though its commits were on open pull requests`);
     const settled = await until(() => task(main.task), (row) => row.status === "done" || control === "never-merged", { ms: STEP_MS, every: 3_000 });
     check("task-done", settled.status === "done", `after both pull requests merged the task reads ${settled.status}: ${settled.error ?? ""}`);
     // The task heard the review and red CI from GitHub, once each, and the workstream sent it nothing.
@@ -362,7 +363,7 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const threads = steers.filter((s) => s.message.includes(`GOAL-THREAD ${heads[0]}`)).length;
     const reds = steers.filter((s) => s.message.includes("conclusion: failure") && s.message.includes(heads[1]!)).length;
     check("heard-github-once", threads === 1 && reds === 1, `the review thread reached the task ${threads} times, the red check ${reds} times, in ${steers.length} steers`);
-    evidence(`#${n}: one review by ${session} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} accepted nothing`);
+    evidence(`#${n}: one review by ${session} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} accepted nothing, and was asked to ${accepts() - beforeMerge} times after the merge`);
 
     if (other !== undefined) {
       // The second session: its own workstream, and neither session's steers or follow in the other.
