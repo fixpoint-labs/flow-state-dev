@@ -69,6 +69,9 @@ import {
   steersTakenIn,
   taskClaimTicketSchema,
   untakenSteers,
+  progressNoteOf,
+  throttledNotes,
+  type ProgressNotes,
   type ShownSteer,
 } from "@flow-state-dev/orchestration/internal";
 import { TaskEndsForGoodError, cancelFromTurn, currentWorkerClaim, taskWorkerInputSchema, waitExternally } from "@flow-state-dev/orchestration/task-board";
@@ -162,7 +165,6 @@ import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySc
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
-import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
 import { keepReport } from "./run-report";
 import {
   MAX_APPROVAL_STEPS,

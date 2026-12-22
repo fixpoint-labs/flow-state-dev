@@ -7,8 +7,9 @@
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import { collectionAt } from "../declared-collection";
-import { MESSAGE_BOARDS_RESOURCE, messageBoardsCollection } from "./message-board";
+import { collectionAt } from "@flow-state-dev/core/helpers";
+import { RECEIVED_MESSAGE_ID_STATE } from "./hop";
+import { MESSAGE_BOARDS_RESOURCE, messageBoardOfState, messageBoardsCollection } from "./message-board";
 import { isOpenMessage, WORKER_MESSAGES_PATTERN, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, type WorkerMessageResourceState } from "./log-row";
 
 export * from "./log-row";
@@ -109,6 +110,13 @@ export function messageLogOf(ctx: BlockContext): ResourceCollectionRef<WorkerMes
     WORKER_MESSAGES_RESOURCE,
     (accessor) => `The running flow doesn't declare the message log ("${accessor}"). Spread the session factory's \`resources\` into the flow.`
   );
+}
+
+/** Whether the running turn is on a message board, answering a message its sender waits on. */
+export async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
+  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
+  if (messageBoardOfState(ctx.session.state) === undefined || typeof heard !== "string") return false;
+  return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
 }
 
 /** The chain rows, as the running block declared them. */

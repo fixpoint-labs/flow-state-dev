@@ -1,4 +1,4 @@
-// FIX-1794 S3 to S5, FIX-1802 S1 and S2; FIX-1802 D1, FIX-2081; FIX-2076 D1; FIX-1802 S5; FIX-2080; FIX-2083; FIX-2078.
+// FIX-1794 S3 to S5, FIX-1802 S1 and S2; FIX-1802 D1, FIX-2081; FIX-2076 D1; FIX-1802 S5; FIX-2080; FIX-2083; FIX-2078; FIX-3311.
 /**
  * A session's task board: where a
  * session files tasks for its delegates, who takes each one, and how a filing
@@ -54,13 +54,11 @@
  *   result goes to its filer, or, filed `resultTo: "conversation"`, to the
  *   conversation, with one attempt. A task's session takes neither:
  *   `createTask` refuses them there, naming the setting.
- * - **A workstream's record**. A delegate record with a target is a
- *   workstream its worker leads. A task for it names that target (`target`, a
- *   filing setting), and the filing resolves the workstream's session then,
- *   server-written on the row (`targetSessionId`): filed `session:
- *   "ongoing"`, the task runs there. A worker that is only a workstream here
- *   takes no task without its target, and a filer with no such record takes
- *   no target.
+ * - **A workgroup's target**. A filing whose `target` names a
+ *   workgroup the assignee is in runs in the assignee's session on the
+ *   workgroup's board: the filing resolves that session, server-written on the
+ *   row (`targetSessionId`, with `session: "ongoing"`), and the hand-over
+ *   opens it as a message would. Any other `target` is refused by name.
  * - **Routed tasks**. A coordinator hands a user's message to a
  *   delegate as an ordinary task with the routing settings, carrying the
  *   message in its server-written brief: through
@@ -132,13 +130,13 @@ import { callLineKey, type FiledTaskValue } from "../messages/line-values";
 import { soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delegates";
 import { delegateKey } from "../delegates/delegate-list";
 import { carriedSessionFields, type SessionFields } from "../workers/session-fields";
-import { resolveWorkstreamTarget } from "../projects/project-coordinator";
 import { cancelIfParentEnded, refuseIfParentCancelled } from "./cascade";
+import { projectAddressSchema, parseProjectRef, projectRef } from "@flow-state-dev/projects";
+import type { ProjectAddressRef } from "@flow-state-dev/projects/browser";
 import {
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   TASK_CHAIN_STATE_KEY,
   TASK_FLOW_STATE_KEY,
@@ -159,10 +157,8 @@ import {
   taskChainOf,
   taskChainResources
 } from "./chain";
-import { projectAddressSchema } from "../projects/collections";
-import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
-import { parseProjectRef, projectRef, type ProjectAddressRef } from "../projects/workstream-ref";
-import { filingProjectAddressOf, filingSessionIdOf, filingWorkstreamOf } from "./filing-session";
+import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
+import { filingProjectAddressOf, filingSessionIdOf } from "./filing-session";
 import {
   CONVERSATION_LEDGER_ID,
   callerMetadata,
@@ -182,7 +178,8 @@ import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
 import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
-import { onMessageBoard } from "../messages/message-board";
+import { boardSessionAddress, boardSessionState, isWorkgroupMessageBoard, messageBoardWorkers, onPairMessageBoard, workgroupOfSession } from "../messages/message-board";
+import { answersWaitedQuestion } from "../messages/message-log";
 
 /**
  * How many attempts a filed task gets: a failure with one left runs the task
@@ -230,7 +227,7 @@ export interface ConversationBoardOptions {
    * its declared configuration, as a flow's task-input hooks are handed it.
    * Omitted, its flow as this session's delegates have it, with no configuration.
    */
-  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
+  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>>; readonly fromFile?: boolean } | undefined>;
   /**
    * The app's session fields (the installation's `sessionFields`): each
    * hand-over carries the filer's values down to the session it opens, beside
@@ -358,39 +355,68 @@ function dependencyOrder<T extends { id: string; deps?: string[] }>(batch: reado
   return ordered;
 }
 
-// FIX-2083.
 /**
- * The workstream rule for a row's assignee: a row naming a target
- * goes only to the worker whose record names it; a row naming none goes to
- * no worker that is only a workstream here.
+ * Refuse a filing that names a `target` where none resolves: a routed task's.
  *
- * @throws TaskWriteRefusedError naming the rule.
+ * @throws TaskWriteRefusedError `target_unavailable`.
  */
-function assertTargetFits(
-  records: readonly { readonly worker: string; readonly target?: string }[],
+function refuseTarget(init: Pick<TaskInit, "target">): void {
+  if (init.target === undefined) return;
+  throw new TaskWriteRefusedError(
+    "target_unavailable",
+    `target "${init.target}" names nothing a task can run in here. Leave target out. Nothing was filed.`
+  );
+}
+
+// FIX-3311.
+/**
+ * A filing's `target`, resolved: a workgroup the assignee is in, to the
+ * assignee's session on its board, written on the row server-side with
+ * `session: "ongoing"` so the hand-over runs it there. A filing with no target
+ * is as given.
+ *
+ * @param assignee The worker the row will have: the one named, or the conversation's only delegate.
+ * @param flowOf The flow a delegate of the filer runs on, or `undefined` for none.
+ * @throws TaskWriteRefusedError `target_unavailable` (no workgroup of the
+ *   user's by that id, or a follow-up, which runs where its root ran) or
+ *   `not_a_member` (the assignee isn't in it, or isn't a delegate here).
+ */
+async function withWorkgroupTarget(
+  ctx: BlockContext,
+  init: TaskInit,
   assignee: string | undefined,
-  target: string | undefined,
-  how: "filed" | "reassigned"
-): void {
-  if (assignee === undefined) return;
-  const written = how === "filed" ? "Nothing was filed." : "Nothing was changed.";
-  if (target !== undefined) {
-    if (!records.some((record) => record.worker === assignee && record.target === target)) {
-      throw new TaskWriteRefusedError(
-        "target_not_a_delegate",
-        `the task is for workstream "${target}", and "${assignee}" doesn't lead it here. ${written}`
-      );
-    }
-    return;
-  }
-  const led = records.filter((record) => record.worker === assignee);
-  if (led.length > 0 && led.every((record) => record.target !== undefined)) {
+  flowOf: (worker: string) => Promise<string | undefined>
+): Promise<TaskInit> {
+  const { target } = init;
+  if (target === undefined) return init;
+  const workers = isWorkgroupMessageBoard(target) && init.followUpOf === undefined ? await messageBoardWorkers(ctx, target) : undefined;
+  if (workers === undefined) {
     throw new TaskWriteRefusedError(
-      "target_required",
-      `"${assignee}" leads ${led.length === 1 ? "a workstream" : "workstreams"} here (${led.map((record) => record.target).join(", ")}), ` +
-        `so a task for it names one with target. ${written}`
+      "target_unavailable",
+      `target "${target}" names no workgroup of yours a task can run in. Leave target out. Nothing was filed.`
     );
   }
+  const flow = assignee === undefined || !workers.includes(assignee) ? undefined : await flowOf(assignee);
+  if (assignee === undefined || flow === undefined) {
+    throw new TaskWriteRefusedError(
+      "not_a_member",
+      `a task for workgroup "${target}" goes to one of its workers you can file for (${workers.join(", ")}): name it as the assignee. Nothing was filed.`
+    );
+  }
+  const { sessionId } = await boardSessionAddress(ctx, assignee, flow, target);
+  return { ...init, assignee, session: "ongoing", targetSessionId: sessionId };
+}
+
+// FIX-3311.
+/** In a workgroup's session, the line that says who is in it and how a task for one of them names it. */
+async function workgroupLine(ctx: BlockContext): Promise<string | undefined> {
+  const group = workgroupOfSession(ctx);
+  const workers = group === undefined ? undefined : await messageBoardWorkers(ctx, group);
+  if (group === undefined || workers === undefined) return undefined;
+  return (
+    `This session is in workgroup ${JSON.stringify(group)}, with ${workers.join(", ")}. A tell or askSession to one of them goes on ` +
+    `the workgroup's board. A task for one of them names target ${JSON.stringify(group)}, so it runs in that worker's session here.`
+  );
 }
 
 /** Write the session's project over a named `project`, so a guess isn't refused `other-project`. */
@@ -511,14 +537,15 @@ function taskSessionKey(taskId: string, worker: string): string {
 // FIX-2080, FIX-2083.
 /**
  * The `session` setting of the row the board is handing over, and the
- * workstream session its filing resolved, read off the row on its own board:
+ * session its `targetSessionId` names, read off the row on its own board:
  * server-written at filing, never input.
  */
-async function sessionSettingOf(ctx: BlockContext, taskId: string): Promise<Pick<Task, "session" | "targetSessionId">> {
+async function sessionSettingOf(ctx: BlockContext, taskId: string): Promise<Pick<Task, "session" | "target" | "targetSessionId">> {
   const ref = await conversationLedgerAt(ctx);
   const row = ref?.get(taskId);
   return {
     ...(row?.session !== undefined ? { session: row.session } : {}),
+    ...(row?.target !== undefined ? { target: row.target } : {}),
     ...(row?.targetSessionId !== undefined ? { targetSessionId: row.targetSessionId } : {})
   };
 }
@@ -589,7 +616,7 @@ function claimOf(ctx: BlockContext): { assignee?: string; followUpOf?: string } 
  * The session a row runs in, as the one-open-task rule keys it:
  * a task's own session (its root's, for a follow-up), or, filed `session:
  * "ongoing"`, the delegate's ongoing session for the conversation, or the
- * workstream session its filing resolved. A follow-up's row
+ * session its `targetSessionId` names. A follow-up's row
  * carries its root's setting, so it keys where its root ran.
  */
 function sessionKeyOf(task: Pick<Task, "id" | "assignee" | "followUpOf" | "session" | "targetSessionId">): string | undefined {
@@ -992,9 +1019,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
    * worker's flow is its flow as this session's delegates have it, and the
    * project rule is the one `runProjectOf` reads, in the same order (its
    * `no-project` stays the backstop: a change to one belongs in the other).
-   * A project is the filer's workstream; a `target`'s (a target names a
-   * workstream a delegate leads, and a workstream is always in a project);
-   * the one the row is stamped with (a follow-up's root's, or an edited
+   * A project is the one the row is stamped with (a follow-up's root's, or an edited
    * row's own); or one the task names, whose shape and existence the run
    * checks.
    *
@@ -1004,7 +1029,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   const inputLookup = (
     ctx: BlockContext,
     ref: TaskCollectionRef,
-    subject: Pick<TaskInit, "target" | "followUpOf"> & { readonly task?: Task },
+    subject: Pick<TaskInit, "followUpOf"> & { readonly task?: Task },
     own?: ProjectAddressRef,
     self?: string
   ): InputLookup => ({
@@ -1016,16 +1041,12 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       if (delegateFlow === undefined) return undefined;
       const record = await options.workerOf?.(ctx, assignee);
       if (record !== undefined && record.flow !== delegateFlow) return undefined;
-      return { id: assignee, flow: delegateFlow, config: record?.config ?? {} };
+      return { id: assignee, flow: delegateFlow, config: record?.config ?? {}, ...(record?.fromFile === true ? { fromFile: true } : {}) };
     },
     declarationOf: (flow) => options.taskInputOf?.(flow),
     hasProject: async (input) => {
-      if (subject.target !== undefined) return true;
-      // A follow-up runs where its root ran, with its worker and its target (`withFollowUpPlacement`).
+      // A follow-up runs where its root ran, with its worker (`withFollowUpPlacement`).
       const named = subject.followUpOf === undefined ? undefined : ref.get(subject.followUpOf);
-      const root = named?.followUpOf === undefined ? named : ref.get(named.followUpOf);
-      if (root?.target !== undefined) return true;
-      if (filingWorkstreamOf(ctx.session.state) !== undefined) return true;
       if (subject.task !== undefined) {
         if (filedProjectOf(subject.task) !== undefined) return true;
       } else if ((await filedProjectFor(ctx, named)).stamp !== null) return true;
@@ -1090,10 +1111,16 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
           throw new Error(`Task "${task.taskId}" names no delegate, so it has no session to run in.`);
         }
         // A task filed `session: "ongoing"` runs in the delegate's session for
-        // this conversation (FIX-2080), or in the workstream session its
-        // filing resolved (FIX-2083), read off the row the board claimed.
+        // this conversation (FIX-2080), or in the session its `targetSessionId`
+        // names (FIX-2083), read off the row the board claimed.
         const setting = await sessionSettingOf(ctx, task.taskId);
         if (setting.session === "ongoing") {
+          // A worker's session on a workgroup's board, opened as a message opens it when absent (FIX-3311):
+          // its derived id is its worker and board, so it is born carrying only those and its flow.
+          if (setting.targetSessionId !== undefined && setting.target !== undefined && isWorkgroupMessageBoard(setting.target)) {
+            const flow = handedFlowOrRefuse(await handedFlowOf(ctx, task.taskId, worker), task.taskId, worker);
+            return { id: setting.targetSessionId, state: boardSessionState(worker, flow, setting.target) };
+          }
           return setting.targetSessionId !== undefined
             ? { id: setting.targetSessionId }
             : { key: `delegate:${delegateKey({ worker })}` };
@@ -1114,12 +1141,9 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     // that filed it and the flow that session runs on, its own flow, and its
     // place in the chain (the board its task is on, and the chain's top),
     // each a readonly field the worker flow's create check confirms; all
-    // from server-written data. A filer that works for a workstream (its
-    // lead's session, or a task filed from one) passes the workstream down,
-    // so a coding run in the task session finds its project (FIX-1793 S6);
-    // one that belongs to a project (a project's conversation, or a task
-    // filed from one) passes the project down the same way. A workstream's
-    // session, by id, is never created.
+    // from server-written data. A filer that belongs to a project (a
+    // project's conversation, or a task filed from one) passes the project
+    // down, so a coding run in the task session finds it.
     state: async (task, ctx) => {
       const filing = await filingSessionIdOf(ctx.session);
       // Always written: a hand-over that resolves no flow is refused by name, so no session is born without `taskFlow`.
@@ -1144,7 +1168,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       // The session's task: a follow-up's root, though the root's own
       // hand-over has already opened it, so this is only ever the root.
       const taskId = claimOf(ctx)?.followUpOf ?? task.taskId;
-      const workstream = filingWorkstreamOf(ctx.session.state);
       const project = await handedProjectOf(ctx, taskId);
       return {
         [WORKER_ID_STATE_KEY]: task.assignee,
@@ -1159,7 +1182,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         // filed it. Never the task chain's.
         ...carriedHopState(ctx.session.state),
         [TASK_FLOW_STATE_KEY]: flow,
-        ...(workstream === undefined ? {} : { [FILING_WORKSTREAM_STATE_KEY]: workstream }),
         ...(project === undefined ? {} : { [FILING_PROJECT_STATE_KEY]: project }),
         ...carriedSessionFields(options.sessionFields ?? {}, ctx.session.state)
       };
@@ -1288,45 +1310,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       // board would never see the piece end, so it isn't named.
       if (init.parent !== undefined && (filedWith?.get(init.parent) ?? ref.get(init.parent)) !== undefined) throw parentFilesItsOwn(init.parent);
     };
-    // FIX-2083.
-    /**
-     * A workstream's record: a task naming a target names one of
-     * the filer's records with it; a worker that is only a workstream here
-     * takes no task without one. Then the target's session, resolved now and
-     * written on the row, server-side. Read per filing, from the list as it
-     * stands.
-     */
-    const withTarget = async (init: TaskInit): Promise<TaskInit> => {
-      // A follow-up runs where its root ran, and the ledger writes the root's
-      // workstream on it (FIX-2111): there is no target to choose or resolve.
-      if (init.followUpOf !== undefined) return init;
-      const { records } = await options.delegates(ctx);
-      // The assignee the row will have: the one named, or the one the board
-      // gives a row with none (the conversation's only task-taking delegate).
-      const assignee = init.assignee ?? (await soleDelegate());
-      if (init.target === undefined) {
-        assertTargetFits(records, assignee, undefined, "filed");
-        return init;
-      }
-      if (!records.some((record) => record.target !== undefined)) {
-        throw new TaskWriteRefusedError(
-          "target_unavailable",
-          `target names a workstream a delegate leads here, and none of this conversation's delegates leads one. Leave target out. Nothing was filed.`
-        );
-      }
-      if (assignee === undefined || !records.some((record) => record.worker === assignee && record.target === init.target)) {
-        throw new TaskWriteRefusedError(
-          "target_not_a_delegate",
-          `no delegate here is "${assignee ?? "(no assignee)"}" for workstream "${init.target}". ` +
-            `Read your delegates with listDelegates, and name an assignee with the target its record names. Nothing was filed.`
-        );
-      }
-      const resolved = await resolveWorkstreamTarget(ctx, { worker: assignee, target: init.target });
-      if ("problem" in resolved) {
-        throw new TaskWriteRefusedError("target_unreachable", `workstream "${init.target}" can't take it now: ${resolved.problem}. Nothing was filed.`);
-      }
-      return { ...init, assignee, targetSessionId: resolved.sessionId };
-    };
     // FIX-2894.
     /**
      * The filing check for a row about to be filed here: against the flow
@@ -1350,7 +1333,16 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
      */
     const checkedEdit = (id: string, patch: Parameters<TaskCollectionRef["patchSettings"]>[1]): Promise<TaskWriteOutcome> => {
       const edited = ref.get(id);
-      return checkedPatch(inputLookup(ctx, ref, { target: edited?.target, followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps), ctx, ref, id, patch, (i, p) =>
+      // A workgroup's task runs in its assignee's session there, resolved at filing (FIX-3311): it keeps its worker.
+      if (edited?.targetSessionId !== undefined && patch.assignee !== undefined && patch.assignee !== edited.assignee) {
+        return Promise.reject(
+          new TaskWriteRefusedError(
+            "assignee_fixed",
+            `task "${id}" runs in "${edited.assignee}"'s session in workgroup "${edited.target}"; for another worker, file a new task. Nothing was changed.`
+          )
+        );
+      }
+      return checkedPatch(inputLookup(ctx, ref, { followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps), ctx, ref, id, patch, (i, p) =>
         ref.patchSettings(i, p)
       );
     };
@@ -1358,17 +1350,12 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     const soleDelegate = async (): Promise<string | undefined> => {
       return soleTaskDelegate(await options.delegates(ctx));
     };
-    // FIX-2083.
-    /**
-     * A reassign (`setAssignee`) keeps the row's workstream rule: a row naming a
-     * target goes only to that target's lead, and a row naming none to no
-     * worker that is only a workstream here.
-     */
-    const assertReassignable = async (id: string, assignee: string): Promise<void> => {
-      const row = ref.get(id);
-      if (row === undefined || row.assignee === assignee) return;
-      const { records } = await options.delegates(ctx);
-      assertTargetFits(records, assignee, row.target, "reassigned");
+    // FIX-3311.
+    /** A filing with its workgroup `target` resolved ({@link withWorkgroupTarget}), against this conversation's delegates, read now. */
+    const targeted = async (init: TaskInit): Promise<TaskInit> => {
+      if (init.target === undefined) return init;
+      const { available } = await options.delegates(ctx);
+      return withWorkgroupTarget(ctx, init, init.assignee ?? soleTaskDelegate({ available }), async (worker) => available.get(worker));
     };
     // FIX-2129.
     /**
@@ -1440,10 +1427,14 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       // On a turn routing a message, a filing whose result goes to the
       // conversation is a routed task: its layer attaches the message.
       // One at a time: a batch on such a turn files plain tasks.
-      if (init.resultTo === "conversation" && options.routes?.routing(ctx) === true) return writeTaskLine(ctx, await options.routes.file(ctx, init));
-      const { init: targeted, checked } = await checkedFor(await withTarget(init));
+      if (init.resultTo === "conversation" && options.routes?.routing(ctx) === true) {
+        // Before the route, which writes its round's state first: a routed task takes no target.
+        refuseTarget(init);
+        return writeTaskLine(ctx, await options.routes.file(ctx, init));
+      }
+      const { init: pinned, checked } = await checkedFor(await targeted(init));
       await refuseUnderCancelledTask();
-      return writeTaskLine(ctx, await fileReserved(targeted, await reserveFiling(ctx, ref, filing, targeted, true), checked));
+      return writeTaskLine(ctx, await fileReserved(pinned, await reserveFiling(ctx, ref, filing, pinned, true), checked));
     };
     /**
      * The options a write on this board presents: a claim the running
@@ -1597,11 +1588,11 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         const filedWith = new Map(ordered.map((init) => [init.id, init]));
         for (const init of ordered) checkFiling(init, filedWith);
         const batch: Array<TaskInit & { id: string }> = [];
-        const targeted: Array<TaskInit & { id: string }> = [];
-        for (const init of ordered) targeted.push({ ...(await withTarget(init)), id: init.id });
+        const resolved: Array<TaskInit & { id: string }> = [];
+        for (const init of ordered) resolved.push({ ...(await targeted(init)), id: init.id });
         // Every row's input is checked before the first add: one that doesn't fit files none of them.
         const checked = new Map<string, CheckedInput | undefined>();
-        for (const init of targeted) {
+        for (const init of resolved) {
           const done = await checkedFor(init);
           batch.push(done.init);
           checked.set(init.id, done.checked);
@@ -1622,7 +1613,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       },
       async setAssignee(id, assignee) {
         if (crossesSelf(id, assignee)) throw filedApart(id);
-        await assertReassignable(id, assignee);
         await owePass(ctx);
         // Every move of a task on the board is the checked edit (FIX-2894 D2), onto an open flow too, where its stamp is cleared.
         const outcome = ref.get(id) !== undefined ? await checkedEdit(id, { assignee }) : await ref.setAssignee(id, assignee);
@@ -1812,10 +1802,11 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     resources: { ...conversationLedgerResources, ...taskChainResources },
     presets: {
       tools: {
-        // A turn on a message board files nothing (FIX-3318).
-        controlTools: async (ctx) => (!onMessageBoard(ctx) && (await turnFiles(ctx)) ? eight(ctx) : []),
+        // A turn on a pair's message board files nothing (FIX-3318), nor one answering a waited
+        // question in a workgroup's session; any other turn there may file for a worker in it (FIX-3311).
+        controlTools: async (ctx) => (!onPairMessageBoard(ctx) && !(await answersWaitedQuestion(ctx)) && (await turnFiles(ctx)) ? eight(ctx) : []),
         // The session's project, read from its server-written fields (BP-031),
-        // so a filer in a workstream or a project's conversation never has to
+        // so a filer in a project's conversation never has to
         // guess one: the board writes it on every task filed here anyway. On
         // a turn routing a message, how to hand it on (FIX-2083).
         context: async (_input, ctx) => {
@@ -1834,7 +1825,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
               ? undefined
               : `This conversation works in the ${own.visibility} project ${JSON.stringify(own.id)}. ` +
                 "Every task you file here works in that project, so leave `project` out of a task's `input`.";
-          const lines = [project, declared, routing].filter((line): line is string => line !== undefined);
+          const lines = [project, declared, routing, filing ? await workgroupLine(ctx) : undefined].filter((line): line is string => line !== undefined);
           return lines.length === 0 ? undefined : lines.join("\n\n");
         }
       },
@@ -1862,6 +1853,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) throw new Error("this conversation keeps no board to hand the message on through");
     if (ref.get(filing.id) !== undefined) return "exists";
+    refuseTarget(filing);
     // What a model asked beside the message is a caller's, as on any filing:
     // no board marker in its metadata, and the session's own project in its input.
     // The filing turn's hop count, which the task's turn starts at (FIX-2106).

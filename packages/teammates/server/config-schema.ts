@@ -1,9 +1,12 @@
 /**
  * The `teammates` kit's `config` (`kit.mts`): Teammates' settings, `.flow-state/settings.json` →
- * `teammates`. The fields that run a command on this machine or choose who and what runs it (`user`,
- * `coding`, `harness`, `setup`, `checks`) are `trustedOnly`: a folder nobody trusted can't set them.
+ * `teammates`. The fields that run a command on this machine, choose who and what runs it, or hand
+ * a run the server's keys (`user`, `coding`, `harness`, `setup`, `checks`, `pass`,
+ * `claudeUserSettings`) are `trustedOnly`:
+ * a folder nobody trusted can't set them.
  */
 import { trustedOnly } from "@flow-state-dev/app/kit";
+import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { HARNESSES } from "./harnesses.ts";
@@ -18,6 +21,15 @@ const command = z
     if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
   });
 
+/** The names of the server's variables every coding run is handed: each a variable name, refused where it was written. */
+const pass = z
+  .array(z.string())
+  .superRefine((names, ctx) => {
+    const { invalid } = parseHarnessPass(names);
+    if (invalid.length > 0) ctx.addIssue({ code: "custom", message: `${invalid.map((name) => JSON.stringify(name)).join(", ")} ${invalid.length === 1 ? "is not a variable name" : "are not variable names"}.` });
+  })
+  .transform((names) => [...parseHarnessPass(names).names]);
+
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
  * keys are refused by name, so a misspelled setting never reads as unset.
@@ -31,6 +43,8 @@ export const configSchema = z
     harness: trustedOnly(z.enum(HARNESSES)).optional().describe("The coding agent a conversation with no *Code with* pick runs its tasks on."),
     setup: trustedOnly(command).optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),
     checks: trustedOnly(z.array(command)).optional().describe("The commands a coding run must pass before its task is done."),
+    pass: trustedOnly(pass).optional().describe("The server's keys every coding run is handed by name, beyond its coding agent's own, such as `LINEAR_API_KEY`."),
+    claudeUserSettings: trustedOnly(z.boolean()).optional().describe("Whether Claude Code coding runs also load the operator's own Claude Code settings (`~/.claude`: their CLAUDE.md, skills, agents, plugins, MCP servers), as `claude` does in a terminal. Their hooks stay off. Default off."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
     pluginManager: z.boolean().optional().describe("Plugin Manager on the team, the teammate that changes Teammates by writing plugins you apply. Default on; a change applies on the next restart."),

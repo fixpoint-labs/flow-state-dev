@@ -1,0 +1,9 @@
+{
+  "name": "board",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { ".": "./kit/bundle.mjs" },
+  "files": ["kit/bundle.mjs"],
+  "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+  "flowState": {}
+}

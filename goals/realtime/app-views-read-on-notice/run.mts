@@ -12,14 +12,14 @@
  * id), both read by the conversation's follower, and its Talk lines (`useTalk`,
  * workforce's worker messages view), under its `AppProvider`, and Shift Manager's worker
  * conversation (the client's `sessionFeed`, which its shared session feed holds), its message log
- * (`useMessages`), a project's entries (`useProjectWorkstreams`) and a task screen
- * waiting on its run's link (`TaskProvider`), the last three under the real
+ * (`useMessages`) and a task screen
+ * waiting on its run's link (`TaskProvider`), the last two under the real
  * `LabProvider`, rendered by react-dom over happy-dom. Each view has its own
  * client, whose fetcher counts the reads it makes.
  *
  *   a  — another session writes: a slow turn in the watched session, a pin,
- *        a message in the log, a project's entry. Each view shows it within
- *        1 s of the write; a Lab read reads the log and the entries again. Then
+ *        a message in the log. Each view shows it within
+ *        1 s of the write; a Lab read reads the log again. Then
  *        a 10 s idle window: every view makes 0 reads. A task screen waits on
  *        a task the board hasn't dispatched: 0 board reads over 10 s, then it
  *        shows the run the board links within 1 s of the link's write.
@@ -28,7 +28,7 @@
  *        the short one, and the item view reads nothing (the stream brings
  *        the items).
  *   c  — the same views on a host whose bus doesn't cross (the crossing
- *        double turned off): a pin, a turn, a message, a project's entry and a
+ *        double turned off): a pin, a turn, a message and a
  *        task's run link show within the view's old pace + 1 s.
  *
  * Controls (each runs this file again with a patch applied as it loads):
@@ -49,16 +49,13 @@ import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import {
-  defineProjectsCollection,
   workerMessagesResources,
   WORKER_MESSAGES_RESOURCE,
-  WORKSTREAM_RESOURCES,
-  workstreamEntryKey,
 } from "@flow-state-dev/workforce";
 import { crossingBus } from "../../lib/crossing-bus.mts";
 import { runPatchedGoal, goalTmpDir, kitFlows, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
-import { PROJECTS_FLOW } from "@flow-state-dev/workforce/browser";
+import { PROJECTS_FLOW } from "@flow-state-dev/projects/browser";
 import { AppProvider as CcAppProvider, usePins as useCcPins, useThread as useCcThread, type ThreadView } from "../../../labs/claude-code-style/src/app/index.ts";
 import { AppProvider as TmAppProvider, ConversationFollower as TmConversationFollower, useConversation as useTmConversation } from "../../../packages/teammates/src/app/index.ts";
 import type { ConversationView } from "../../../packages/teammates/src/lib/conversation.ts";
@@ -67,7 +64,6 @@ import { kitchenSinkWorkforce } from "../../../apps/kitchen-sink/lib/workforce-k
 import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
 import { useGate } from "../../../packages/shift-manager/src/lib/gate.ts";
 import { DirectoryProvider, useSessions } from "../../../packages/shift-manager/src/lib/directory.tsx";
-import { useProjectWorkstreams } from "../../../packages/shift-manager/src/lib/projects.ts";
 import { useMessages } from "../../../packages/shift-manager/src/lib/messages.ts";
 import { PageReadsProvider, useReadPageAgain } from "../../../packages/shift-manager/src/lib/page-reads.tsx";
 import { conversationBoardRef } from "../../../packages/shift-manager/src/lib/boards.ts";
@@ -84,9 +80,8 @@ const ORG = "acme";
 // link. Shift Manager's conversation follows the
 // session stream instead. A patch to the live read reaches every one of them.
 const LIVE_READ = "packages/client/src/live/live-read.ts";
-/** The Talk panel's worker, and the shared project whose entries the Shift Manager view reads. */
+/** The Talk panel's worker. */
 const TALK_WORKER = "researcher";
-const PROJECT = "apollo";
 
 const PATCHES: Record<string, ModulePatch[]> = {
   // A fixed timer beside the subscription, as a view that kept its poll would.
@@ -126,13 +121,12 @@ Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_AC
 
 // ---------------------------------------------------------------------------
 // The app: a turn that writes `count` messages, holding `holdMs` first; pins;
-// a row in the user's message log; a project and an entry of it. Kitchen
-// Sink's workforce, whose roster flow and worker flows declare the log, the
-// projects and their entries, is what the views read them through.
+// a row in the user's message log. Kitchen Sink's workforce, whose roster flow
+// and worker flows declare the log, is what the views read it through.
 // ---------------------------------------------------------------------------
 
-/** The log, the shared projects and their entries, as the roster flow declares them. */
-const WRITES = { ...workerMessagesResources, projects: defineProjectsCollection(), ...WORKSTREAM_RESOURCES };
+/** The log, as the roster flow declares it. */
+const WRITES = { ...workerMessagesResources };
 
 function deskFlow(): FlowInstance {
   return defineFlow({
@@ -151,34 +145,6 @@ function deskFlow(): FlowInstance {
             await ctx.resources[WORKER_MESSAGES_RESOURCE].create(id, {
               id, exchange: id, from: TALK_WORKER, to: "writer", text: `line ${id}`, at,
               fromSession: ctx.session.identity.id, fromFlow: "desk", toSession: ctx.session.identity.id, toFlow: "desk", hop: 1, status: "delivered", deadlineAt: at + 60_000,
-            });
-            return {};
-          },
-        }),
-      },
-      openProject: {
-        block: handler({
-          name: "open-project",
-          inputSchema: z.object({}),
-          outputSchema: z.object({}).passthrough(),
-          resources: WRITES,
-          execute: async (_input, ctx) => {
-            await ctx.resources.projects.create(PROJECT, { id: PROJECT, title: "Apollo", ownerUserId: "alice", members: ["alice"] });
-            return {};
-          },
-        }),
-      },
-      // A workstream entry, as the project coordinator's open writes it.
-      openEntry: {
-        block: handler({
-          name: "open-entry",
-          inputSchema: z.object({ id: z.string() }),
-          outputSchema: z.object({}).passthrough(),
-          resources: WRITES,
-          execute: async ({ id }, ctx) => {
-            const now = new Date().toISOString();
-            await ctx.resources.workstreams.create(workstreamEntryKey(PROJECT, "alice", id), {
-              title: `The ${id}`, lead: "researcher", sessionId: null, status: "on-track", due: null, objectives: [], openedAt: now, updatedAt: now, writtenBy: { userId: "alice" },
             });
             return {};
           },
@@ -268,9 +234,6 @@ globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
   return realFetch(input, init);
 };
 let mounts = 0;
-
-/** What the Shift Manager project view drew. */
-type ProjectShown = { entries: string[] };
 
 async function firstAt<T>(seen: Array<{ at: number; value: T }>, match: (value: T) => boolean, from: number, withinMs: number): Promise<number | undefined> {
   const deadline = Date.now() + withinMs;
@@ -364,25 +327,16 @@ function mountViews(on: Host, sessionId: string) {
   }
   const talkRoot: Root = createRoot(happy.document.createElement("div") as unknown as Element);
   talkRoot.render(createElement(TmAppProvider, { client: talk.client, children: createElement(TalkProbe) }));
-  // Shift Manager under its real provider: a project's entries, as its view reads them.
+  // Shift Manager under its real provider: its message log, as its view reads it.
   const smToken = `tok-sm-${(mounts += 1)}`;
   const smReads: Read[] = [];
   pageReads.set(smToken, smReads);
-  const smProject = record<ProjectShown>();
   const smMessages = record<string[]>();
   let labRead: () => void = () => {};
-  function ProjectProbe() {
+  function LabProbe() {
     // FIX-2775: R reads again what the page holds, each screen's own reads included.
     labRead = useReadPageAgain();
     const inside = useGate().gate.state === "in";
-    // FIX-2775: the entries are read on their own, by the project's prefix, from the moment the view draws them.
-    const { value } = useProjectWorkstreams({ visibility: "shared", id: PROJECT });
-    const entries = value === undefined ? undefined : value.entries.map((e) => e.id);
-    const key = entries === undefined ? null : entries.join(",");
-    useEffect(() => {
-      if (entries !== undefined) smProject.push({ at: Date.now(), value: { entries } });
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [key]);
     // The Messages view reads the log once the Lab has let Shift Manager in.
     return inside ? createElement(MessagesProbe) : null;
   }
@@ -397,7 +351,7 @@ function mountViews(on: Host, sessionId: string) {
     return null;
   }
   const smRoot: Root = createRoot(happy.document.createElement("div") as unknown as Element);
-  smRoot.render(createElement(LabProvider, { connection: { userId: "alice", bearerToken: smToken, baseUrl: on.base }, children: createElement(PageReadsProvider, { children: createElement(ProjectProbe) }) }));
+  smRoot.render(createElement(LabProvider, { connection: { userId: "alice", bearerToken: smToken, baseUrl: on.base }, children: createElement(PageReadsProvider, { children: createElement(LabProbe) }) }));
   const stops = [
     () => ccRoot.unmount(),
     () => tmRoot.unmount(),
@@ -420,12 +374,10 @@ function mountViews(on: Host, sessionId: string) {
   ];
   // The Claude Code-style thread reads its turns through workforce's session turns view.
   const turnReads = (reads: Read[]) => reads.filter((r) => r.url.includes("/views/sessionTurns"));
-  // One project read lists its entries by the project's one prefix.
-  const entryReads = () => smReads.filter((r) => r.url.includes(`topicPrefix=workstreams/${PROJECT}/`));
   // One log read lists the user's `workforce/messages/*`.
   const logReads = () => smReads.filter((r) => r.url.includes("workforce/messages"));
   return {
-    shown: { ccThread, ccPins, tmConversation, smItems, tmTalk, smProject, smMessages },
+    shown: { ccThread, ccPins, tmConversation, smItems, tmTalk, smMessages },
     labRead: async () => labRead(),
     reads: {
       "claude-code-style thread (running turn)": () => turnReads(cc.reads),
@@ -435,7 +387,6 @@ function mountViews(on: Host, sessionId: string) {
       "Teammates divider": () => tm.reads.filter((r) => r.url.includes("/state") && r.url.includes("include_items=false")),
       "Shift Manager conversation": () => sm.reads,
       "Teammates Talk": () => talk.reads.filter((r) => r.url.includes("/views/workerMessages")),
-      "Shift Manager project entries": entryReads,
       "Shift Manager message log": logReads,
     } as Record<string, () => Read[]>,
     all: [cc.reads, pinsClient.reads, tm.reads, sm.reads, talk.reads, smReads],
@@ -443,17 +394,16 @@ function mountViews(on: Host, sessionId: string) {
   };
 }
 
-/** Before the views mount: alice's roster and the shared project. */
-async function opened(writer: Client, sessionId: string): Promise<void> {
+/** Before the views mount: alice's roster. */
+async function opened(writer: Client): Promise<void> {
   await createWorkforceClient(writer).roster();
-  await (await writer.flow("desk").send("openProject", {}, { sessionId })).wait();
 }
 
 /** Until every view has shown its first read (15 s at most). */
 async function mounted(views: ReturnType<typeof mountViews>): Promise<void> {
   const deadline = Date.now() + 15_000;
-  const { ccThread, ccPins, tmConversation, smItems, tmTalk, smProject, smMessages } = views.shown;
-  while (![ccThread, ccPins, tmConversation, smItems, tmTalk, smProject, smMessages].every((seen) => seen.length > 0)) {
+  const { ccThread, ccPins, tmConversation, smItems, tmTalk, smMessages } = views.shown;
+  while (![ccThread, ccPins, tmConversation, smItems, tmTalk, smMessages].every((seen) => seen.length > 0)) {
     if (Date.now() > deadline) throw new Error(`setup: not every view read on open (${Object.entries(views.shown).map(([name, seen]) => `${name}:${seen.length}`).join(" ")})`);
     await delay(20);
   }
@@ -538,11 +488,6 @@ async function shownAfter<T>(seen: Array<{ at: number; value: T }>, match: (valu
   return at === undefined ? undefined : Math.max(0, at - writtenAt);
 }
 
-/** Run `action` in the writer's session; how long after it landed the view showed `match` (within `withinMs`). */
-async function written<T>(writer: Client, sessionId: string, action: string, input: unknown, seen: Array<{ at: number; value: T }>, match: (value: T) => boolean, withinMs = 3_000): Promise<number | undefined> {
-  return shownAfter(seen, match, await writeIn(writer, sessionId, action, input), withinMs);
-}
-
 await runGoal(async (failures, tell) => {
   const evidence: string[] = [];
   const hosts: Host[] = [];
@@ -554,13 +499,13 @@ await runGoal(async (failures, tell) => {
     const writer = clientOf(on).client;
     const sessionId = (await writer.flow("desk").createSession()).id;
     await (await writer.flow("desk").send("respond", { message: "hello" }, { sessionId })).wait();
-    await opened(writer, sessionId);
+    await opened(writer);
     const views = mountViews(on, sessionId);
     closers.push(views.close);
     await mounted(views);
     await quiet(views.all);
 
-    // a · another session writes a slow turn, a pin, a message and a project's entry.
+    // a · another session writes a slow turn, a pin and a message.
     {
       const before = new Map(Object.entries(views.reads).map(([name, reads]) => [name, reads().length]));
       const sent = await writer.flow("desk").send("respond", { message: "slow", holdMs: 1_500 }, { sessionId });
@@ -575,7 +520,6 @@ await runGoal(async (failures, tell) => {
       const loggedAt = await writeIn(writer, sessionId, "logMessage", { id: "msg_a" });
       const message = await shownAfter(views.shown.tmTalk, (v) => v.some((m) => m.id === "msg_a"), loggedAt);
       const logged = await shownAfter(views.shown.smMessages, (v) => v.includes("msg_a"), loggedAt);
-      const entry = await written(writer, sessionId, "openEntry", { id: "research" }, views.shown.smProject, (v) => v.entries.includes("research"));
       const lat: Record<string, number | undefined> = {
         "claude-code-style running turn": thread === undefined ? undefined : thread - startedAt,
         "Teammates answering": answering === undefined ? undefined : answering - startedAt,
@@ -583,7 +527,6 @@ await runGoal(async (failures, tell) => {
         "claude-code-style pin": pin === undefined ? undefined : pin - pinnedAt,
         "Teammates Talk message": message,
         "Shift Manager message log": logged,
-        "Shift Manager project entry": entry,
       };
       const graded = tell.over("a:within-1s · each view showing the other session's change", Object.values(lat).filter((v): v is number => v !== undefined));
       for (const [what, ms] of Object.entries(lat)) {
@@ -612,9 +555,9 @@ await runGoal(async (failures, tell) => {
       else if (waitReads === 0) evidence.push(`a: task screen read its board 0 times over ${IDLE_MS / 1000} s waiting, and showed the run link ${linkShown} ms after its write`);
       task.close();
 
-      // A Lab read (Shift Manager's R, which reads again what the page holds) reads the log and the entries again, as it did before.
+      // A Lab read (Shift Manager's R, which reads again what the page holds) reads the log again, as it did before.
       await quiet(views.all);
-      const onLabRead = ["Shift Manager message log", "Shift Manager project entries"];
+      const onLabRead = ["Shift Manager message log"];
       const readsBefore = new Map(onLabRead.map((name) => [name, views.reads[name]!().length]));
       const refreshedAt = Date.now();
       await views.labRead();
@@ -680,7 +623,7 @@ await runGoal(async (failures, tell) => {
       const w = clientOf(plain).client;
       const s = (await w.flow("desk").createSession()).id;
       await (await w.flow("desk").send("respond", { message: "hello" }, { sessionId: s })).wait();
-      await opened(w, s);
+      await opened(w);
       const fallback = mountViews(plain, s);
       closers.push(fallback.close);
       await mounted(fallback);
@@ -694,7 +637,6 @@ await runGoal(async (failures, tell) => {
       const loggedAt = await writeIn(w, s, "logMessage", { id: "msg_c" });
       const message = await shownAfter(fallback.shown.tmTalk, (v) => v.some((m) => m.id === "msg_c"), loggedAt, 1_500 + BOUND_MS + 500);
       const logged = await shownAfter(fallback.shown.smMessages, (v) => v.includes("msg_c"), loggedAt, 5_000 + BOUND_MS + 500);
-      const entry = await written(w, s, "openEntry", { id: "fallback" }, fallback.shown.smProject, (v) => v.entries.includes("fallback"), 5_000 + BOUND_MS + 500);
       // The task screen: on its old pace while it waits, and the link within that pace + 1 s.
       const task = await taskScreen(plain, w);
       closers.push(task.close);
@@ -710,7 +652,6 @@ await runGoal(async (failures, tell) => {
         ["Teammates answering", answering === undefined ? undefined : answering - startedAt, 1_500],
         ["Teammates Talk", message, 1_500],
         ["Shift Manager message log", logged, 5_000],
-        ["Shift Manager project entries", entry, 5_000],
         ["Shift Manager task run link", linkShown, RUN_LINK_POLL_MS],
       ];
       tell.over("c:within-poll · fallback views showing the change", paced.flatMap(([, ms]) => (ms === undefined ? [] : [ms])));
@@ -720,7 +661,7 @@ await runGoal(async (failures, tell) => {
       if (paced.every(([, ms]) => ms !== undefined)) evidence.push(`c: with no crossing bus, ${paced.map(([what, ms]) => `${what} ${ms} ms`).join(", ")}`);
       // The in-process double still delivers what it hears, so a fast show alone doesn't prove the old
       // pace runs: with nothing written, each moved view still reads on its fallback timer.
-      const kept = ["Teammates Talk", "Shift Manager message log", "Shift Manager project entries"];
+      const kept = ["Teammates Talk", "Shift Manager message log"];
       await quiet(fallback.all, 300);
       const from = new Map(kept.map((name) => [name, fallback.reads[name]!().length]));
       await delay(6_000);

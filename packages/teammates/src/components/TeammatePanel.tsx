@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { UiFill } from "@flow-state-dev/app/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -20,8 +20,11 @@ import { AttentionDot } from "./marks";
 import { RailTip, RailTips } from "./RailTip";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
-import { TaskAnchor } from "./task-anchors";
+import { AnchorsOff, TaskAnchor } from "./task-anchors";
 import { PanelCard } from "./PanelCard";
+import { Avatar } from "./Avatar";
+import { HarnessLogo } from "./HarnessLogo";
+import type { BotStatus, Look } from "../lib/looks";
 import { PanelSheetsProvider, SheetItem, type PanelSheets } from "./SheetItem";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
@@ -134,6 +137,12 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
   };
 }
 
+/** The bot on a teammate's task card, by the section it is listed in: running, waiting on you, idle, else ended. */
+function botState(task: CodingBoardTask, section: Section): BotStatus {
+  if (task.status === "queued") return "queued";
+  return section === "running" ? "running" : section === "waiting" ? "needs" : section === "idle" ? "idle" : "done";
+}
+
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), then a tab for each
@@ -171,6 +180,7 @@ export function TeammatePanel({
   openedSheet,
   isCoding,
   nameOf,
+  lookOf,
   onOpen,
   onNewRoutine,
   folded = false,
@@ -184,6 +194,8 @@ export function TeammatePanel({
   /** The plugin sheet open, if one is, and the item it was opened for: that `SheetItem` is marked. */
   openedSheet?: { sheet: string; item?: string };
   nameOf: (id: string) => string;
+  /** A teammate's look, for the avatar on its tasks' cards. */
+  lookOf: (id: string) => Look;
   isCoding: (id: string) => boolean;
   onOpen: (popup: Popup) => void;
   /** *New routine*: routines are asked for in words, so this hands the teammate's composer a start. */
@@ -233,6 +245,13 @@ export function TeammatePanel({
   const pluginProps = useMemo(() => ({ workerId: worker.id, sessionId, openSheet: sheets.open, SheetItem }), [worker.id, sessionId, sheets.open]);
   // The rail shows once there is more than one tab to pick, or as the way back into a folded panel; with one tab its header folds it.
   const rail = visibleTabs.length > 1 || folded;
+  // Set by a fold from the header, which hides itself, or a click on the open tab, which needn't focus it.
+  const refocusTab = useRef(false);
+  useEffect(() => {
+    if (!folded || !refocusTab.current) return;
+    refocusTab.current = false;
+    panelTabs.current[panelTab]?.focus();
+  }, [folded, panelTab]);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
@@ -258,13 +277,15 @@ export function TeammatePanel({
     const line = taskLine({ title: t.title, to: workerOf(t) }, coding, nameOf);
     const status = taskStatus(t);
     const active = isActive(t);
+    const slim = status === "done" || isIdle(t);
     const runs = { harness: harnessOf(t), model: modelOf(t) };
     const { view, run } = timeSignalOf(t);
     const signal = taskSignal(view, run, now, { stale });
     const long = isLongRunning(t, now);
     const elapsed = elapsedOf(t, now, signal);
     const tokens = tokenTotal(t.spend);
-    const meta = [runs.harness, runs.model, tokens].filter((x): x is string => x !== undefined);
+    // The harness's mark already names it, so the line carries only the model and spend (its accessible name keeps the harness).
+    const meta = [runs.model, tokens].filter((x): x is string => x !== undefined);
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
     const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
@@ -282,6 +303,14 @@ export function TeammatePanel({
         >
           <span className="flex items-start justify-between gap-3">
             {section === "waiting" ? <AttentionDot className="mt-1.5 -mr-1.5" /> : null}
+            {/* Who does it, at a glance: its harness's mark for a coding task, the teammate's bot for a teammate's. */}
+            {coding ? (
+              <HarnessLogo harness={t.harness} className="-mr-1" />
+            ) : workerOf(t) === "" ? null : (
+              <span className="-mr-1 inline-flex" data-task-avatar={workerOf(t)}>
+                <Avatar look={lookOf(workerOf(t))} size="sm" state={botState(t, section)} />
+              </span>
+            )}
             <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={line}>
               {coding ? t.title : line}
             </span>
@@ -297,22 +326,24 @@ export function TeammatePanel({
               {doing}
             </span>
           ) : null}
-          <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
-            {coding ? <TerminalIcon aria-hidden className="size-3 shrink-0" /> : null}
-            {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
-            <span className="ml-auto flex shrink-0 items-center gap-2">
-              {words === undefined ? null : (
-                <span className={cn("max-w-[14rem] truncate rounded-full px-1.5 py-px", words.pill, stale && STALE_CLASS)} data-status title={words.text}>
-                  {words.text}
-                </span>
-              )}
-              {long ? (
-                <span className="rounded-full bg-muted px-1.5 py-px text-text-2" data-long-running>
-                  Long-running
-                </span>
-              ) : null}
+          {/* A done or idle card is one line: what it was and how long it took. What it ran on and spent is in its sheet. */}
+          {slim ? null : (
+            <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
+              {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
+              <span className="ml-auto flex shrink-0 items-center gap-2">
+                {words === undefined ? null : (
+                  <span className={cn("max-w-[14rem] truncate rounded-full px-1.5 py-px", words.pill, stale && STALE_CLASS)} data-status title={words.text}>
+                    {words.text}
+                  </span>
+                )}
+                {long ? (
+                  <span className="rounded-full bg-muted px-1.5 py-px text-text-2" data-long-running>
+                    Long-running
+                  </span>
+                ) : null}
+              </span>
             </span>
-          </span>
+          )}
           {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
           {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </PanelCard>
@@ -329,6 +360,8 @@ export function TeammatePanel({
 
   return (
     <aside aria-label={`${name}'s panel`} data-folded={folded ? "" : undefined} className="flex h-full min-h-0 flex-row border-l border-border bg-inspector">
+      {/* Folded, its cards stay mounted out of sight and show no task: a popup centres rather than docking beside the rail. */}
+      <AnchorsOff off={folded}>
       <div
         role={rail ? "tabpanel" : "region"}
         id="panel-tabpanel"
@@ -345,7 +378,11 @@ export function TeammatePanel({
               type="button"
               aria-label="Fold the panel"
               title="Fold the panel"
-              onClick={() => onFold(true)}
+              onClick={() => {
+                // The button hides itself: the cursor goes to the open tab on the rail that folding brings back.
+                refocusTab.current = true;
+                onFold(true);
+              }}
               className="ml-auto grid size-7 place-items-center rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <PanelRightCloseIcon aria-hidden className="size-4" />
@@ -447,6 +484,7 @@ export function TeammatePanel({
           )}
         </div>
       </div>
+      </AnchorsOff>
       <div role="tablist" aria-label="Panel" aria-orientation="vertical" hidden={!rail} className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-border py-3" onKeyDown={onPanelTabKey}>
         <RailTips>
         {visibleTabs.map((id) => {
@@ -469,8 +507,11 @@ export function TeammatePanel({
               aria-label={builtIn ? `${tabName(id)} ${count}` : tabName(id)}
               tabIndex={selected ? 0 : -1}
               onClick={() => {
-                if (selected && !folded) onFold?.(true);
-                else {
+                if (selected && !folded) {
+                  // A click needn't focus the tab (Safari's doesn't): the cursor goes to it, off the body that folds away.
+                  refocusTab.current = true;
+                  onFold?.(true);
+                } else {
                   setPanelTab(id);
                   if (folded) onFold?.(false);
                 }

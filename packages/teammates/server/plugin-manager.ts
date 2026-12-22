@@ -24,7 +24,8 @@ import { checkDraft, type ListedSlot } from "@flow-state-dev/app/host";
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { defineAgentWorkerFlow, sourceReadTools, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
+import { defineAgentWorkerFlow, WORKER_ID_STATE_KEY, workerFlow } from "@flow-state-dev/workforce";
+import { sourceReadTools } from "@flow-state-dev/projects";
 import { readFolderSource, WorkspaceRefusedError } from "@flow-state-dev/workspace";
 import { dirname } from "node:path";
 import { packageRoot } from "./package-root.ts";
@@ -124,7 +125,7 @@ export function pluginsMixin(options: PluginsOptions) {
   );
   const startDraftTool = tool(
     "startPluginDraft",
-    "Start a plugin draft: a plugin.json naming it, or with `from`, a copy of an installed plugin. Name the draft after the installed plugin to change that plugin in place when it is applied (any plugin, wherever it came from); give it a new name to make a separate copy.",
+    "Start a plugin draft: a package.json naming it, or with `from`, a copy of an installed plugin. Name the draft after the installed plugin to change that plugin in place when it is applied (any plugin, wherever it came from); give it a new name to make a separate copy.",
     z.object({ name: draftSchema, from: z.object({ plugin: pluginSchema, scope: scopeSchema }).optional().describe("An installed plugin to start from.") }),
     z.object({ name: z.string(), files: z.array(z.string()) }),
     async ({ name, from }, folder) => {
@@ -141,7 +142,7 @@ export function pluginsMixin(options: PluginsOptions) {
   );
   const writeDraftTool = tool(
     "writePluginDraftFile",
-    "Write one file of a draft, whole, making its folders. Only inside the draft; never a hidden file, kit/bundle.mjs (Teammates builds it), or settings, keys or trust files. plugin.json's name is the draft's.",
+    "Write one file of a draft, whole, making its folders. Only inside the draft; never a hidden file, kit/bundle.mjs (Teammates builds it), or settings, keys or trust files. package.json's name is the draft's.",
     z.object({ draft: draftSchema, path: pathSchema, content: z.string().describe("The file's whole text.") }),
     z.object({ path: z.string(), bytes: z.number(), created: z.boolean() }),
     ({ draft, path, content }, folder) => writeDraftFile(folder.workingRoot, draft, path, content),
@@ -155,7 +156,7 @@ export function pluginsMixin(options: PluginsOptions) {
   );
   const checkDraftTool = tool(
     "checkPluginDraft",
-    "Run the checks Teammates runs when the operator presses Show the change: the plugin.json, the kit's build and the code check. It stages, shows and runs nothing. Answers ok with what the code reaches, in the card's four groups (network, machine, env, libraries), or the problem to fix, naming the file and line where it can.",
+    "Run the checks Teammates runs when the operator presses Show the change: the package.json, the kit's build and the code check. It stages, shows and runs nothing. Answers ok with what the code reaches, in the card's four groups (network, machine, env, libraries), or the problem to fix, naming the file and line where it can.",
     z.object({ draft: draftSchema }),
     z.union([z.object({ ok: z.literal(true), reaches: z.object({ network: reachGroup, machine: reachGroup, env: reachGroup, libraries: reachGroup }) }), z.object({ ok: z.literal(false), problem: z.string() })]),
     async ({ draft }, folder) => {

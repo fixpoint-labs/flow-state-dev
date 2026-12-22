@@ -6,7 +6,7 @@
       "runtimeExecutable": "/bin/bash",
       "runtimeArgs": [
         "-c",
-        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && pnpm dev"
+        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && pnpm super-app:dev"
       ],
       "port": 8080
     },

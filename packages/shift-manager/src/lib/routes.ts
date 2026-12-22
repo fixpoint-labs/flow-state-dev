@@ -14,8 +14,8 @@
  *     /routines                      the user's routines, clock and event, each with its maker
  *     /usage                         how much of each harness's subscription the user has used
  *     /s/<sessionId>                 one of the user's sessions with a worker, as a conversation
- *     /p/<projectId>/<stream|board|workstreams|brief>[?owner=<userId>&ws=<workstreamId>]
- *     /p/private/<projectId>/<tab>[?owner=…&ws=…]   one of the user's own private projects
+ *     /p/<projectId>/brief
+ *     /p/private/<projectId>/<tab>   one of the user's own private projects
  *     /r/<sessionId>/<resourceRef>   a declared document, read-only
  *     /roster[?team=<teamId>]        every worker, or one team's (pinned)
  *     /roster/<workerId>/settings    one worker's settings: its standing rules for the user
@@ -25,7 +25,7 @@
 import { useSyncExternalStore } from "react";
 import { readBasePath } from "@flow-state-dev/devtool/react";
 
-export const PROJECT_TABS = ["stream", "board", "workstreams", "brief"] as const;
+export const PROJECT_TABS = ["brief"] as const;
 export const TASK_TABS = ["session", "diff", "checks", "brief"] as const;
 export const TASK_GROUPINGS = ["state", "worker", "stream"] as const;
 
@@ -49,8 +49,6 @@ export type Route =
       tab: ProjectTab;
       /** `"private"` for one of the user's own private projects; absent for a shared one. */
       visibility?: "private";
-      /** One workstream of the project, opened from its Workstreams: its owner and its id. */
-      entry?: { owner: string; id: string };
     }
   | { level: "resource"; sessionId: string; ref: string }
   /** `team: null` is All. */
@@ -69,7 +67,7 @@ export function parseRoute(pathname: string, search = ""): Route {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const [head, a, b, c] = parts;
   if (head === "p" && a === "private" && b !== undefined && c !== undefined) {
-    return { level: "project", projectId: b, visibility: "private", tab: oneOf(PROJECT_TABS, c, "stream"), ...entryOf(search) };
+    return { level: "project", projectId: b, visibility: "private", tab: oneOf(PROJECT_TABS, c, "brief") };
   }
   if (head === "tasks" && a !== undefined && b !== undefined) {
     return { level: "task", boardRef: a, taskId: b, tab: oneOf(TASK_TABS, c, "session") };
@@ -77,7 +75,7 @@ export function parseRoute(pathname: string, search = ""): Route {
   if (head === "tasks") {
     return { level: "tasks", by: oneOf(TASK_GROUPINGS, new URLSearchParams(search).get("by") ?? undefined, "state") };
   }
-  if (head === "p" && a !== undefined) return { level: "project", projectId: a, tab: oneOf(PROJECT_TABS, b, "stream"), ...entryOf(search) };
+  if (head === "p" && a !== undefined) return { level: "project", projectId: a, tab: oneOf(PROJECT_TABS, b, "brief") };
   if (head === "r" && a !== undefined && b !== undefined) return { level: "resource", sessionId: a, ref: b };
   // `/rules` was this page's address; links to it keep opening it (an unknown path would open Shift Coordinator).
   if (head === "roster" && a !== undefined && (b === "settings" || b === "rules")) return { level: "worker-settings", worker: a };
@@ -90,14 +88,6 @@ export function parseRoute(pathname: string, search = ""): Route {
   if (head === "inbox") return { level: "inbox", item: a ?? null };
   if (head === "settings") return { level: "settings" };
   return { level: "shift-coordinator" };
-}
-
-/** The workstream a project route's query names, when it names both its owner and its id. */
-function entryOf(search: string): { entry?: { owner: string; id: string } } {
-  const query = new URLSearchParams(search);
-  const owner = query.get("owner");
-  const id = query.get("ws");
-  return owner && id ? { entry: { owner, id } } : {};
 }
 
 /** The path for a route. */
@@ -122,8 +112,7 @@ export function pathFor(route: Route): string {
       return `/s/${e(route.sessionId)}`;
     case "project": {
       const at = route.visibility === "private" ? `/p/private/${e(route.projectId)}` : `/p/${e(route.projectId)}`;
-      const entry = route.entry === undefined ? "" : `?owner=${e(route.entry.owner)}&ws=${e(route.entry.id)}`;
-      return `${at}/${route.tab}${entry}`;
+      return `${at}/${route.tab}`;
     }
     case "resource":
       return `/r/${e(route.sessionId)}/${e(route.ref)}`;

@@ -68,7 +68,7 @@ describe("a coding task's spend", () => {
     const server = stubServer({ board: { [`conversation:${LEAD}`]: [ranOn("t1", "codex", CODEX)] } });
     render(<TestProvider server={scriptedServer({ speed: 0.2 })} client={server.client}><App /></TestProvider>);
     const popup = await screen.findByRole("dialog", { name: TASK }, POPUP_READ);
-    await waitFor(() => expect(popup.querySelector("[data-task-spend]")?.textContent).toBe("gpt-5.5-codex · 12.4k in · 2.3k out · $0.42"));
+    await waitFor(() => expect(popup.querySelector("[data-task-spend]")?.textContent).toBe("GPT-5.5 Codex · 12.4k in · 2.3k out · $0.42"));
   });
 
   it("totals in the teammate's panel across its coding tasks", async () => {

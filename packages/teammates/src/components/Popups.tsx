@@ -425,7 +425,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
       {/* What a coding task's runs spent, in and out apart, with the vendor's charge when it reported one. */}
       {task?.spend && coding ? (
         <div data-task-spend>
-          <Spend spend={task.spend} split className="text-xs" />
+          <Spend spend={{ ...task.spend, model: modelOf(task) ?? null }} split className="text-xs" />
         </div>
       ) : null}
       {/* Why it failed, or the reason it was cancelled with, as an error. How the run got there is below. */}

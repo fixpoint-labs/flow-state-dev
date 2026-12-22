@@ -194,6 +194,8 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `workspace` | `@flow-state-dev/workspace` | |
 | `memory` | `@flow-state-dev/memory` | |
 | `workforce` | `@flow-state-dev/workforce` | |
+| `projects` | `@flow-state-dev/projects` | |
+| `workstreams` | `@flow-state-dev/workstreams` | |
 | `harness-manager` | `@flow-state-dev/harness-manager` | |
 | `claude-code` | `@flow-state-dev/claude-code` | |
 | `codex` | `@flow-state-dev/codex` | |
@@ -202,7 +204,7 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
 | `app` | `@flow-state-dev/app` (subpaths only: `./host`, `./kit`) | |
 
-Twenty-eight sections for thirty published packages. `app` publishes no root entry, so its section's index lists its subpaths (FIX-3176). `@flow-state-dev/ui` is distributed
+Twenty-nine sections for thirty-one published packages. `app` publishes no root entry, so its section's index lists its subpaths (FIX-3176). `@flow-state-dev/ui` is distributed
 as a registry, not an import, so its reference is R-36. `@flow-state-dev/teammates` is a command
 with nothing to import (FIX-3152). Whether `contracts` gets its own section
 is FIX-2698's call.

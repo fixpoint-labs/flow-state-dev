@@ -22,7 +22,6 @@ import { workerFlowProblems } from "../src/worker-flow-contract";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { steerTurnEntry } from "../src/conversation-board/steer";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
-import { workstreamOpenedEntry } from "../src/projects/workstream-lead";
 import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { createWorkerInstallation, type WorkerInstallation } from "../src/workers/installation";
 import { hireWorkforce } from "../src/workers/register";
@@ -32,7 +31,6 @@ import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { defineCoordinatorFlow } from "../src/coordinator/coordinator-flow";
 import { ROLE_PROBES } from "../src/worker-roles";
 import { routeOnSchema } from "../src/coordinator/coordinator-rounds";
-import { workstreamDelegateChangeSchema } from "../src/projects/project-coordinator";
 
 import { hearsMessages } from "./conversation-board-harness";
 import { workerMessagesResources } from "../src/messages/message-log";
@@ -204,15 +202,6 @@ describe("an entry factory's piece under another name", () => {
     expect(problems[0]).toContain("`actions`");
     expect(problems[0]).toContain("`internal.actions`");
   });
-
-  it("refuses a `workstreamOpenedEntry` under a misspelled key, naming `onWorkstreamOpened`", () => {
-    const flow = flowOn(undefined, "opend", { internal: { actions: { onWorkstreamOpend: workstreamOpenedEntry() } } });
-    const problems = workerFlowProblems("opend", flow, []);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('"onWorkstreamOpend"');
-    expect(problems[0]).toContain('"onWorkstreamOpened"');
-    expect(problems[0]).toContain("workstreamOpenedEntry");
-  });
 });
 
 describe("a flow wired from the roles' factories", () => {
@@ -282,14 +271,14 @@ describe("the coordinator role", () => {
     defineCoordinatorFlow({ installation, routeModel: "roles-test/route" }) as unknown as {
       internal: { actions: Record<string, unknown> };
     };
-  const COORDINATOR_ENTRIES = ["routeOn", "roundDeadline", "changeWorkstreamDelegate"];
+  const COORDINATOR_ENTRIES = ["routeOn", "roundDeadline"];
 
   it("is true of the built-in coordinator, which declares all three roles itself", () => {
     const installation = createWorkerInstallation();
     expect(workerFlowProblems("coordinator", coordinatorOn(installation) as never)).toEqual([]);
   });
 
-  it("refuses a flow declaring `coordinator` without its three entries, naming each and `defineCoordinatorFlow`", () => {
+  it("refuses a flow declaring `coordinator` without its entries, naming each and `defineCoordinatorFlow`", () => {
     const installation = createWorkerInstallation();
     const flow = managerFlow(installation, "self-styled", (entries) => entries);
     const problems = workerFlowProblems("self-styled", flow, ["coordinator"]);
@@ -327,6 +316,5 @@ describe("the probe inputs", () => {
     expect(entries.onTaskSettled!.inputSchema.safeParse(ROLE_PROBES.onTaskSettled).success).toBe(true);
     expect(routeOnSchema.safeParse(ROLE_PROBES.routeOn).success).toBe(true);
     expect(coordinator.internal.actions.roundDeadline!.inputSchema.safeParse(ROLE_PROBES.roundDeadline).success).toBe(true);
-    expect(workstreamDelegateChangeSchema.safeParse(ROLE_PROBES.changeWorkstreamDelegate).success).toBe(true);
   });
 });

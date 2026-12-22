@@ -48,9 +48,9 @@ import { createFlowState, runAction as runOnServer, type FlowState, type StoreAd
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { TaskInit } from "@flow-state-dev/orchestration/tasks";
-import { PROJECTS_FLOW, ROUTINE_VERBS, SCHEDULES_PATTERN, projectsResource, routinesView } from "@flow-state-dev/workforce/browser";
+import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesView } from "@flow-state-dev/workforce/browser";
+import { PROJECTS_FLOW, projectsResource } from "@flow-state-dev/projects/browser";
 import {
-  defineProjectBlocks,
   defineWorkerInventoryCollection,
   inventoryWorkers,
   inventoryWriterActions,
@@ -60,8 +60,11 @@ import {
   workerTaskEntry,
   type WorkerInstallation,
   type WorkerTaskBoard,
-  type WorkerManifest,
+  type WorkerManifest
 } from "@flow-state-dev/workforce";
+import {
+  defineProjectBlocks
+} from "@flow-state-dev/projects";
 import { crossingBus } from "../../lib/crossing-bus.mts";
 import { RUN_STAMP, runPatchedGoal, goalTmpDir, installWorkers, runGoal, silentLogger, sleep, workforceTree, type ModulePatch } from "../../lib/index.mts";
 import { LabProvider, useLab } from "../../../packages/shift-manager/src/lib/lab-data.tsx";

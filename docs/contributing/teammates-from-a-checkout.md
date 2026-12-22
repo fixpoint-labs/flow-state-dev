@@ -229,6 +229,10 @@ pnpm teammates start        # opens this repository; the banner says "this folde
 pnpm teammates init         # once: trusts the folder, so the committed setup and checks run
 ```
 
+`pnpm flow-state` runs the `flow-state` command: bare, it opens the app as `start` does; with a
+command, it is `teammates`. Before either it refuses a Node older than 24, naming the version, and
+warns on a newer one.
+
 `start` needs no `init` first: untrusted, the folder's `setup`, `checks`, `harness` and `user`
 are left unread, and the rest works. `init` changes no file here: the committed files are the
 ones it writes. Inside a package folder, `pnpm teammates` is not a script; run it from the root.
@@ -241,6 +245,7 @@ Trust is one record per folder. Trusting the root for Teammates also trusts it f
 To work on the pages, run the lab with the DevTool beside them:
 
 ```bash
+pnpm dev    # from the root: the package's dev script below
 pnpm --filter @flow-state-dev/teammates dev
 ```
 
@@ -273,6 +278,7 @@ only from where the server was started (never from a key file), are read over th
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
 | `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't Renamed from `TEAMMATES_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
 | `TEAMMATES_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
+| `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start. Codex runs `contained`, so it can read a named key but reaches no service but GitHub | none: each coder gets only its own keys |
 | `TEAMMATES_SCREENSHOTS`, `TEAMMATES_SCREENSHOT_PATHS` | the command that photographs the working folder's screens, and the `,`-separated paths (globs from the folder's root) whose change runs it. Once a coding run's checks pass and it changed a matching file, the command runs in the run's worktree and in a clean copy of its base, writing one PNG per screen into the folder `FSD_SCREENSHOTS_DIR` names; the review card shows the first changed screen before and after, and Open review shows them all. A failed capture never fails the run. For this repository: `pnpm --filter @flow-state-dev/teammates screenshots` and `packages/teammates/src/**` | none: no screenshots |
 | `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME`, `TEAMMATES_AGENT_GIT_EMAIL` | the coding agents' own GitHub account: a token of it, and the name and email their commits carry. Set all three or none; some of them stops the lab at start. See "The agents' own GitHub account" | none: the agents commit, push and comment as you |
 
@@ -328,8 +334,8 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   it reads, and its capture records each turn on the flow's `answerCompleted` point. What was said before the history window is kept by
   the built-in flow, which folds older turns into a summary by default, so the lab wires none of
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
-  reads; each worker's `tools:` line picks its own from them. Each teammate's `icon:` and `color:`
-  lines ride on its roster row (`settings` and `showSettings`), so the page draws them.
+  reads; each worker's `tools:` line picks its own from them. Each teammate's `icon:`, `color:`
+  and `suggestions:` lines ride on its roster row (`settings` and `showSettings`), so the page draws them.
 - **Coder** is the one coding worker, on the harness kit's coding worker flow (`coder`): it takes
   the tasks a teammate files and runs each through the harness the server filled on it (the
   conversation's *Code with* pick, else the default), in a worktree of the working folder. Before a task starts, the harness's
@@ -426,6 +432,7 @@ follower (`ConversationFollower`, in `src/app/conversations.ts`): its items on `
 | Task lines | the conversation board's rows |
 | Stop, and the stopped line | the workforce client's `stopTurns`: each turn running when it reads them, and each line you sent before the press; a line you send after it runs on. The line is the UI registry's `request-recovery` stopped look, imported from `@flow-state-dev/ui`, after each turn the session turns view lists as `aborted`, with the session stream's unfinished runs as its count |
 | A teammate's icon and color | its `WORKER.md`'s `icon:` and `color:` lines, declared on the `agent` flow with `settings` and shown on its `roster()` row with `showSettings` |
+| The lines an empty conversation suggests | its `WORKER.md`'s `suggestions:` list, up to three, on the same route as `icon:`; a worker whose file sets none offers lines from who it hands work to |
 | The status line | the worker sessions view and the conversation's items for what it is answering, the board's rows for a running coding task, the worker messages view for a message waiting on a reply |
 | A message's popup | the session the message's row says it was delivered to, followed with `react`'s `useSessionFeed`: the turn whose received-message item carries the message's id |
 | The working folder | `localWorkspaceHost` with a constant run source, `{ kind: "repo", repo }`, and the folder in `localRepositories`; `projectSourceTools` read it |

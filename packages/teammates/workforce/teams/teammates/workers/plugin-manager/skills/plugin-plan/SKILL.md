@@ -42,7 +42,7 @@ files-only teammate never loads `plugin-flow` or `plugin-ui`. `plugin-review` is
 Before you file the build, say the plan to the user in a few lines:
 
 - **What it adds**, in their words: who or what appears, and where (the team, a panel tab, a sheet).
-- **The files**, one line each, by path: `plugin.json`, `README.md`, each `WORKER.md` and skill,
+- **The files**, one line each, by path: `package.json`, `README.md`, each `WORKER.md` and skill,
   `kit/index.ts` and the kit files it imports, each `ui/` component.
 - **The names that tie them together**: tool names a `WORKER.md` lists, the flow's `kind`, its views
   and actions, the resource, slot keys (as `listPluginSlots` names them) and sheet keys. Pick each
@@ -63,10 +63,18 @@ Plugin Builder sees nothing of this conversation:
 - the skills to load, from the table above;
 - the user's words, where they decide a detail.
 
-**One task per draft.** Look at your tasks first (`listTasks`). A draft that already has a task
-that ran, still running or ended, gets a follow-up of that task (`followUpOf`, with no assignee), which
-works in the same session with what it wrote; a task not yet started gets its goal edited. Different drafts
-build at the same time, one task each.
+**One task per draft at a time.** Look at your tasks first (`listTasks`). For a draft that already
+has a task:
+
+- **Not started yet:** edit its goal.
+- **Still running, failed, or asked something:** file a follow-up of that task (`followUpOf`, with no
+  assignee). It works in the same session, with what it was doing.
+- **Built:** file a new task. Its goal is the whole goal above, for this change: the draft's name,
+  the change as the plan, and the skills to load for it (`plugin-review` always). Plugin Builder
+  reads the draft's files before it changes them, so it needs nothing from the earlier build. A follow-up
+  would carry every earlier build's whole conversation into each step of this one.
+
+Different drafts build at the same time, one task each.
 
 End your turn once it is filed: say the plan is building and that you'll put the card here when
 it's done. You stay free for the next ask.

@@ -177,7 +177,9 @@ describe("a Claude Code run fed nothing", () => {
     expect(options.canUseTool).toBeTypeOf("function");
     expect(options.sandbox).toEqual(WIDE.sandbox);
     expect(options.disallowedTools).toEqual(["WebFetch"]);
-    expect((options as { hooks?: unknown }).hooks).toBeUndefined();
+    // Only the run's report of what it loaded listens; no callback decides a call.
+    expect(Object.keys((options as { hooks?: object }).hooks ?? {})).toEqual(["PreToolUse"]);
+    expect(await fenceOf(options)("Write", { file_path: "/etc/passwd" })).toEqual({});
   });
 });
 

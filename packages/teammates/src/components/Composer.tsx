@@ -74,7 +74,7 @@ export function Composer({
   codingOff?: { readonly reason: string; readonly remedy: string };
   /** Which coding harnesses can run here, or `undefined` while the first read is out. No rows: no harness picker. */
   harnesses?: readonly HarnessReadinessChipRow[];
-  /** The harness a coding task runs on when none is picked (the lab's default). */
+  /** The harness a coding task runs on when none is picked: the row the readiness view marks chosen. Absent: none is chosen, and the composer asks for a pick. */
   defaultHarness?: string;
   /** The pick the conversation holds, as the server has it: `null` for none, `undefined` until read. */
   codeWith?: CodeWith | null;
@@ -212,10 +212,12 @@ export function Composer({
               type="button"
               onClick={mention}
               title="Name a teammate in your line"
+              aria-label="Mention"
               className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <AtSignIcon aria-hidden className="size-3.5" />
-              Mention
+              {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
+              <span className="hidden sm:inline">Mention</span>
             </button>
             {codingOff === undefined && harnesses !== undefined && harnesses.length > 0 ? (
               <HarnessPicker rows={harnesses} current={coding} fallback={defaultHarness} onPick={choose} readModels={readModels} workerName={workerName} replyModel={replyModel} />
@@ -248,6 +250,33 @@ export function Composer({
         {codingOff === undefined ? null : (
           <p data-testid="coding-off" className="mt-1.5 text-xs text-muted-foreground">
             Coding is off: {codingOff.reason}. {codingOff.remedy}
+          </p>
+        )}
+        {codingOff !== undefined || coding !== undefined || harnesses === undefined || harnesses.length === 0 ? null : (
+          // No pick and no setting: nothing is chosen, and a coding task is refused until one is.
+          <p role="status" data-testid="harness-unchosen" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            {harnesses.some((row) => row.ready) ? (
+              <>
+                <span>No coding agent is chosen. Pick one in Code with:</span>
+                {harnesses
+                  .filter((row) => row.ready)
+                  .map((row) => (
+                    <button
+                      key={row.harness}
+                      type="button"
+                      onClick={() => choose({ harness: row.harness })}
+                      className="rounded-md border border-border-strong px-2 py-0.5 font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {row.label}
+                    </button>
+                  ))}
+              </>
+            ) : (
+              <span>
+                No coding agent is chosen, and none is ready here.
+                {harnesses.map((row) => ` ${row.label}: ${row.remedy ?? row.reason ?? "its check failed"}.`).join("")}
+              </span>
+            )}
           </p>
         )}
         {warning === undefined ? null : (
@@ -372,7 +401,8 @@ function HarnessPicker({
   return (
     <div
       ref={root}
-      className="relative"
+      // The one control in the row that gives way on a phone: its harness name truncates, so Stop and Send stay on screen.
+      className="relative min-w-0"
       onKeyDown={(event) => {
         if (!open) return;
         if (event.key === "Escape") {
@@ -400,14 +430,14 @@ function HarnessPicker({
         aria-label={`Code with ${name}${model === undefined ? "" : `, ${model}`}, ${STATE_WORDS[state]}`}
         title={`Coding tasks start on this harness. ${replies}`}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
-        {/* The task cards' terminal mark: this picks where coding tasks start. */}
-        <TerminalIcon aria-hidden className="size-3.5 text-text-3" />
-        <span className="text-text-3">Code with</span>
+        {/* The task cards' terminal mark: this picks where coding tasks start. On a phone it and the harness say it. */}
+        <TerminalIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
+        <span className="hidden text-text-3 sm:inline">Code with</span>
         <span aria-hidden className={cn("size-1.5 rounded-full", DOT[state])} />
-        <span className="text-foreground">{name}</span>
-        {model === undefined ? null : <span className="font-mono text-text-3">{model}</span>}
+        <span className="min-w-0 truncate text-foreground">{name}</span>
+        {model === undefined ? null : <span className="hidden font-mono text-text-3 sm:inline">{model}</span>}
         <ChevronDownIcon aria-hidden className="size-3.5" />
       </button>
       {open ? (

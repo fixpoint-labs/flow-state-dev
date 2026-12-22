@@ -37,6 +37,10 @@ describe("delegates: all follows the roster as it changes (D2)", () => {
       const filing = await host.filingOf("alice", conv);
       const writer = await act(host, conv, "createTask_tasks", { goal: "Write the notes", assignee: "eng.writer" });
       expect(writer.ok).toBe(true);
+      // The first task's hand-over runs to its end first: a request reads its
+      // resources as they stood when it began, so a hand-over still running
+      // from before the hire reads the roster without it.
+      await host.settled();
       // Hired after the conversation began: reachable on the next call, with no copy to refresh.
       expect((await host.hire("alice", { id: "my.tasker", flow: "tasker", instructions: "Mine." })).error).toBeUndefined();
       const hired = await act(host, conv, "createTask_tasks", { goal: "Count the boxes", assignee: "my.tasker" });

@@ -1,4 +1,4 @@
-// FIX-3300; FIX-3318; into is checked on the named session's own record (BP-031).
+// FIX-3300; FIX-3318; FIX-3311; into is checked on the named session's own record (BP-031).
 /**
  * `askSession`: the tool a worker's model puts a quick question to another
  * worker with, and waits for the answer in the same turn.
@@ -12,8 +12,11 @@
  * (`./message-received-entry`). It always has a time limit, the call's
  * `deadline` or the host's default, and answers `no_answer` at it.
  *
- * Refused by name, before anything is written: from a turn on a message
- * board (an answering turn), so no chain or cycle of waits forms; a second
+ * Refused by name, before anything is written: from a turn on a pair's
+ * message board (an answering turn), or one in a workgroup's session that is
+ * answering a question its sender waits on, so no chain or cycle of waits
+ * forms; a turn in a workgroup's session that a tell or a task started may
+ * ask another worker in it; a second
  * wait in the same turn (`one_wait_per_turn`, shared with `askUser`); an
  * `into` that names no session on a board, or one `to` doesn't work in.
  */
@@ -26,8 +29,8 @@ import type { WorkerInstallation } from "../workers/installation";
 import { messageTurnStateSchema } from "./hop";
 import { SESSION_QUESTION_TOOL } from "./keys";
 import { writeSentLine, type SentMessageValue } from "./line-values";
-import { onMessageBoard } from "./message-board";
-import { MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
+import { onPairMessageBoard } from "./message-board";
+import { answersWaitedQuestion, MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
 import { checkTargetSession, type MessageTarget } from "./message-target";
 import { sendAndWaitForReply, type WaitOutcome } from "./wait-for-reply";
 
@@ -99,10 +102,11 @@ export function defineSessionQuestionTool(
         writeSentLine(ctx, { ...line, refused: error });
         return { ok: false as const, error };
       };
-      // An answering turn waits on no one: no chain of waits, and no cycle.
-      if (onMessageBoard(ctx)) {
+      // An answering turn waits on no one: no chain of waits, and no cycle. On a pair's board every
+      // turn answers; in a workgroup's session, only one a waited question started (FIX-3311).
+      if (onPairMessageBoard(ctx) || (await answersWaitedQuestion(ctx))) {
         return refuse(
-          "answering_turn: this turn is on a message board, answering another worker, so it can't wait on a third. " +
+          "answering_turn: this turn is answering another worker's message, so it can't wait on a third. " +
             "Answer from what you know, or say you don't know. Nothing was sent."
         );
       }

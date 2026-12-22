@@ -39,6 +39,9 @@
     "conversation-scroll/sent-line-rises-reply-stays/pages/shift-manager/main.tsx",
     "conversation-scroll/sent-line-rises-reply-stays/pages/shift-manager/fakes",
     "attachments/composer-attaches-and-refuses/pages/composer.tsx",
-    "design-system/skins-reused-components-from-one-token-set/host/main.tsx"
+    "design-system/skins-reused-components-from-one-token-set/host/main.tsx",
+    // Plugin sources copied into a scratch folder, where their plugin dependencies ("tally", "board")
+    // and library ("stamp") are installed beside them.
+    "app-kit/a-plugin-brings-what-it-needs/fixture/plugins"
   ]
 }

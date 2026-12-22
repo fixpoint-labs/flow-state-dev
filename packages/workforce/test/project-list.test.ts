@@ -6,7 +6,7 @@
  * list, so a project it lists is one the caller can file work in.
  */
 import { describe, expect, it } from "vitest";
-import { defineProjectBlocks } from "../src/index";
+import { defineProjectBlocks } from "@flow-state-dev/projects";
 import { bootProjectsHost, OTHER_ORG } from "./projects-harness";
 
 const blocks = defineProjectBlocks();

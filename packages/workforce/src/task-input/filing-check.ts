@@ -111,8 +111,8 @@ const NOTHING_FILED = "Nothing was filed.";
  */
 export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
   const { declaration } = run;
-  const { id: assignee, flow, config } = run.worker;
-  const hooks = { ctx: run.ctx, assignee, worker: { id: assignee, config }, flow };
+  const { id: assignee, flow, config, fromFile } = run.worker;
+  const hooks = { ctx: run.ctx, assignee, worker: { id: assignee, config, ...(fromFile === true ? { fromFile } : {}) }, flow };
   // Only a missing input reads as none: `null` is an input, and the schema decides it.
   const sent = asRecord(run.sent === undefined ? {} : run.sent);
   if (sent === undefined) throw misfit(assignee, flow, "the input is not an object");
@@ -158,7 +158,7 @@ export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
 }
 
 /** The facts every claim is held to, declared flow or not. */
-export type ClaimAuthority = Pick<ClaimInput, "runningFlow" | "recordedFlow" | "worker" | "workstream"> & { readonly task: Pick<Task, "assignee"> };
+export type ClaimAuthority = Pick<ClaimInput, "runningFlow" | "recordedFlow" | "worker"> & { readonly task: Pick<Task, "assignee"> };
 
 /**
  * **At claim, the running entry is the authority**, for every `onTaskReceived` entry,
@@ -171,9 +171,8 @@ export type ClaimAuthority = Pick<ClaimInput, "runningFlow" | "recordedFlow" | "
  */
 export function assertClaimAuthority(run: ClaimAuthority): CheckedWorker {
   const { runningFlow: flow, task, worker } = run;
-  // Every hand-over records the flow it hands to; only a workstream's session, born by its opener and bound by
-  // the engine to the flow it runs on, records none.
-  if (run.recordedFlow === undefined && run.workstream !== true) {
+  // Every hand-over records the flow it hands to.
+  if (run.recordedFlow === undefined) {
     throw notRunnable(flow, "its session names no flow it was handed over for");
   }
   if (run.recordedFlow !== undefined && run.recordedFlow !== flow) {
@@ -201,10 +200,8 @@ export interface ClaimInput {
   readonly declaration: TaskInputSchema;
   /** The flow whose `onTaskReceived` entry is executing: the one fact a roster move mid-flight can't change. */
   readonly runningFlow: string;
-  /** The flow the hand-over recorded for this task session (`taskFlow`). Missing fails the claim, except in a workstream's session. */
+  /** The flow the hand-over recorded for this task session (`taskFlow`). Missing fails the claim. */
   readonly recordedFlow?: string;
-  /** Whether the session is a workstream's (its readonly, birth-set `workstream`): born by its opener, which records no `taskFlow`. */
-  readonly workstream?: boolean;
   /** The task as stored. */
   readonly task: Pick<Task, "input" | "metadata" | "assignee">;
   /** The task's worker, read once for this claim; `undefined` when it can't be read now. */
@@ -235,7 +232,7 @@ export async function claimInput(run: ClaimInput): Promise<TaskInputRecord> {
     const filled =
       declaration.fill === undefined
         ? {}
-        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", input: filerFields, assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow }), owned);
+        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", input: filerFields, assignee: worker.id, worker: { id: worker.id, config: worker.config, ...(worker.fromFile === true ? { fromFile: true } : {}) }, flow }), owned);
     input = { ...filerFields, ...filled };
   }
   const parsed = declaration.schema.safeParse(input);

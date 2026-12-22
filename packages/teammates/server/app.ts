@@ -41,6 +41,8 @@ export interface TeammatesAppOverrides {
   readonly moreHarnesses?: TeammatesOptions["moreHarnesses"];
   /** Every coding agent on the scripted harness, its steps this far apart (as `GOAL_HARNESS=stub` sets). */
   readonly scriptedHarnessStepMs?: number;
+  /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
+  readonly moreKits?: readonly KitInstance[];
 }
 
 /**
@@ -76,7 +78,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   }
   return openTeammates({
     folders,
-    kits: plugins,
+    kits: [...plugins, ...(overrides.moreKits ?? [])],
     flows: [...admin.flows],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
@@ -93,7 +95,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     runsRoot: join(opened.dataRoot, "runs"),
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
-    harness: settings.harness,
+    ...(settings.harness === undefined ? {} : { harness: settings.harness }),
     // Each with the value it pins, as read: the Settings screen formats it as its field does.
     pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
@@ -103,6 +105,8 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     screenshots: screenshotCommand(env.TEAMMATES_SCREENSHOTS, env.TEAMMATES_SCREENSHOT_PATHS),
     github: readOperatorGitHubToken(),
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
+    pass: settings.pass,
+    claudeUserSettings: settings.claudeUserSettings,
     // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
     utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),

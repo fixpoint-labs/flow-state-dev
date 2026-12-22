@@ -29,5 +29,11 @@ export function settingOf(worker: RosterEntry, key: string): string | undefined 
   return typeof value === "string" ? value : undefined;
 }
 
+/** The lines its file suggests for an empty conversation (`suggestions`, at most three, checked when the file loads). */
+export function suggestionsOf(worker: RosterEntry): string[] {
+  const value = worker.settings.suggestions;
+  return Array.isArray(value) ? value.filter((line): line is string => typeof line === "string") : [];
+}
+
 /** Workforce's client over the app's one client, the one a conversation sends and stops through: hire, edit, reset and fire, and the roster's own watch. */
 export const useWorkforce = () => useAppClient().workforce;

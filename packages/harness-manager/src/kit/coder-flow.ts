@@ -46,9 +46,7 @@ import {
   filingTaskBoard,
   messageReceivedEntry,
   messageReceivedSchema,
-  projectChecks,
-  projectScreenshots,
-  projectWorkspaceMixin,
+  runProjectLookup,
   startOwedSteerTurn,
   steerTurnEntry,
   workerConfigOf,
@@ -60,12 +58,14 @@ import {
   type WorkerInstallation,
 } from "@flow-state-dev/workforce";
 import { stampMatches } from "@flow-state-dev/workforce/internal";
+import { projectChecks, projectWorkspaceMixin } from "@flow-state-dev/projects";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { codingBrief } from "../coding-brief";
 import { commandCheck, type CommandCheckCommands } from "../command-check";
 import type { ScreenshotCommand, ScreenshotCommands } from "../screenshots";
 import type { Harness } from "@flow-state-dev/core/harness";
+import type { HarnessReadinessRead } from "../readiness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
@@ -119,9 +119,9 @@ export interface CoderFlowOptions {
   /**
    * Photograph the screens a run changed, before and after, once its checks
    * pass, for any changed file matching a command's `paths`; each command
-   * writes one PNG per screen into `FSD_SCREENSHOTS_DIR`. With `project`, the
-   * project's commands replace `commands`. `timeoutMs` (default 10 minutes) is
-   * added to every run's done check. `env` is passed to the commands.
+   * writes one PNG per screen into `FSD_SCREENSHOTS_DIR`. `timeoutMs`
+   * (default 10 minutes) is added to every run's done check. `env` is passed
+   * to the commands.
    */
   screenshots?: { readonly commands?: readonly ScreenshotCommand[]; readonly timeoutMs?: number; readonly env?: Readonly<Record<string, string>> };
   /** A task works in its session's project: it needs one, runs in its checkout, and runs the project's checks. Default false. A mode's own `project` overrides the last two for its runs. */
@@ -275,9 +275,8 @@ const DEFAULT_MODE: ModeSpec = {
  */
 function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
-    options.project === true ? projectChecks() : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  const shots: ScreenshotCommands<CompletionRunContext> | undefined =
-    options.screenshots === undefined ? undefined : options.project === true ? projectScreenshots() : options.screenshots.commands?.length ? [...options.screenshots.commands] : undefined;
+    options.project === true ? projectChecks(runProjectLookup) : options.checks?.commands.length ? [...options.checks.commands] : undefined;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? [...options.screenshots.commands] : undefined;
   if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
     commands === undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
@@ -408,7 +407,8 @@ export function codingDrainBudgetMs(
  * workforce's `workerFlows` slot.
  *
  * @param harnesses Every harness the app filled, by id.
- * @param refusal Why a harness can't run on this machine, asked before each task starts; `undefined` when it can.
+ * @param readiness The agents' readiness: `refusal` is asked before each task starts, and `read`'s rows name
+ *   the ready agents in a filing's refusal when none is chosen.
  * @throws When no harness is filled, `defaultHarness` names one that isn't, the
  *   modes don't resolve (`codingModes`), or `worker` declares a setting or
  *   action the flow already has.
@@ -416,8 +416,9 @@ export function codingDrainBudgetMs(
 export function coderWorkerFlow(
   options: CoderFlowOptions,
   harnesses: Readonly<Record<string, Harness>>,
-  refusal: (harness: string) => Promise<string | undefined>,
+  readiness: Pick<HarnessReadinessRead, "read" | "refusal">,
 ) {
+  const refusal = (harness: string) => readiness.refusal(harness);
   const ids = Object.keys(harnesses);
   if (ids.length === 0) throw new Error(`${CODER_FLOW}: no harness is filled; fill the harness kit's \`harnesses\` slot.`);
   if (options.defaultHarness !== undefined && !ids.includes(options.defaultHarness)) {
@@ -437,6 +438,7 @@ export function coderWorkerFlow(
         harnesses: ids,
         planHarnesses: [...planHarnesses],
         ...(options.project === true ? { project: true } : {}),
+        readiness: () => readiness.read(),
       });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingTaskBoard>[0]) => {
@@ -491,7 +493,7 @@ export function coderWorkerFlow(
           ...(options.replies === undefined ? {} : { replies: options.replies }),
           ...(options.approveTools === true ? { approveTools: true } : {}),
           // A mode may work in its task's project when the kit doesn't, or not when it does.
-          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin] } : {}),
+          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceMixin(runProjectLookup)] } : {}),
         });
         // The claim gate shares a task's child session between tasks, so a harness that authors
         // session state beneath `onTaskReceived` would corrupt another task's: refused here, at start, naming the entry.

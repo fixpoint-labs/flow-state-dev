@@ -19,7 +19,7 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { rosterEntry } from "./scripted-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { nowLine, plainLine } from "../src/lib/task";
-import { codingTask, hold, standInFollower, stubServer, TestProvider } from "./stub-server";
+import { codingTask, hold, standInFollower, stubServer, TestProvider, lookById } from "./stub-server";
 
 afterEach(cleanup);
 
@@ -48,7 +48,7 @@ async function panel(tasks: CodingBoardTask[]) {
   render(
     <TestProvider client={client}>
       <Follower />
-      <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={() => {}} />
+      <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => true} onOpen={() => {}} />
     </TestProvider>,
   );
   // Only the panel's own name: each test then waits on its card, by the card's accessible name, which every panel layout keeps.

@@ -477,10 +477,10 @@ describe("the teammates screen", () => {
     // Codex reports its model once its run starts, and only then is it shown.
     const spend = { harness: "codex", model: "gpt-5.5-codex", inputTokens: null, outputTokens: null, costUsd: null, unreported: false, live: true };
     server.board[LEAD]![1] = { ...server.board[LEAD]![1]!, spend } as CodingBoardTask;
-    const codex = await within(side).findByRole("button", { name: "Coding task: Bump the version, on Codex · gpt-5.5-codex" }, { timeout: 2000 });
+    const codex = await within(side).findByRole("button", { name: "Coding task: Bump the version, on Codex · GPT-5.5 Codex" }, { timeout: 2000 });
     fireEvent.click(codex);
     const popup = await screen.findByRole("dialog", { name: "Coding task: Bump the version" }, POPUP_READ);
-    expect(popup.querySelector("[data-harness]")?.textContent).toBe("Codex · gpt-5.5-codex");
+    expect(popup.querySelector("[data-harness]")?.textContent).toBe("Codex · GPT-5.5 Codex");
     // Coding workers are tasks' workers, never teammates.
     for (const coder of ["Claude Code", "Codex", "Cursor"]) expect(workers().querySelector(`[data-worker="${coder}"]`), coder).toBeNull();
   });
