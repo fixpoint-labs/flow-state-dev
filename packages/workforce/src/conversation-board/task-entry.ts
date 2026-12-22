@@ -73,7 +73,7 @@ import { isTaskInputSchema, notObjectMessage, unstableMessage, type TaskInputSch
 import { assertClaimAuthority, claimInput } from "../task-input/filing-check";
 import { checkedLedger, flowOfDoor, noteSourceOfDoor } from "../task-input/checked-ledger";
 import { filedProjectOf, filingProjectStampOf } from "./held-task";
-import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
+import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { noteRoutedLines } from "../coordinator/routed-brief";
 import { taskMessage } from "./task-message";

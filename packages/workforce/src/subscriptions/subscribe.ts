@@ -30,7 +30,7 @@ import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import { ROUTINE_CADENCES } from "../routines/keys";
 import { ensurePollSchedule, type SubscriptionPolling } from "./poll";
 import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
-import { retryOnConflict } from "../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import type { RoutineMaker } from "../routines/listed-routine";
 import { TASK_ID_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";

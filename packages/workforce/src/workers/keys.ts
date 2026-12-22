@@ -58,18 +58,6 @@ export const FILING_SESSION_STATE_KEY = "filingSessionId";
  */
 export const ROUTED_FROM_STATE_KEY = "routedFrom";
 
-// FIX-1793.
-/**
- * The session-state field that links a worker session to one project: the
- * project's address, as `projectRef` writes it (`<visibility>/<projectId>`).
- * Set when the session is created, only on a session of the standard
- * coordinator the installation names as every project's coordinator, and
- * checked at create: the creator must be able to read the project. Readonly.
- * **Pinned**: the criteria key `findWorkerSession` and `ensureWorkerSession`
- * take.
- */
-export const PROJECT_STATE_KEY = "projectId";
-
 // FIX-2161.
 /**
  * The session-state field that names the project a user's own conversation
@@ -106,7 +94,7 @@ export const COMPACT_ACTION = "compact";
 
 /**
  * The session-state field that names the project a task session was filed
- * from: its filer's {@link PROJECT_STATE_KEY} (a project conversation), or its
+ * from: its filer's `PROJECT_STATE_KEY` (`@flow-state-dev/projects`) (a project conversation), or its
  * filer's own filing project, carried down at each hand-over (`projectRef`
  * form, `<visibility>/<projectId>`). Set only by the hand-over, like
  * {@link TASK_ID_STATE_KEY}, so a coding run in the task session

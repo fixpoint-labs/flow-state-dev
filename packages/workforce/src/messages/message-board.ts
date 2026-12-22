@@ -27,7 +27,7 @@ import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import type { BlockContext, LLMMessage, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { collectionAt } from "../declared-collection";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { criteriaState, deriveWorkerSessionId } from "../workers/derive-session-id";
 import { MESSAGE_BOARD_STATE_KEY, TASK_FLOW_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { RECEIVED_MESSAGE_ID_STATE } from "./hop";

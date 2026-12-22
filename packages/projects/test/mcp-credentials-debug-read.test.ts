@@ -18,7 +18,7 @@ import {
 import {
   createInMemoryStores
 } from "@flow-state-dev/engine/host";
-import { defineMcpCredentialsCollection, MCP_CREDENTIALS_RESOURCE } from "../src/projects/mcp-credentials";
+import { defineMcpCredentialsCollection, MCP_CREDENTIALS_RESOURCE } from "../src/index";
 
 const FLOW = "keys-desk";
 const SESSION = "sess_keys";
@@ -38,7 +38,7 @@ describe("a stored MCP key through the debug routes", () => {
     registry.register(flow);
     await stores.session.set(
       SESSION,
-      { id: SESSION, flowKind: FLOW, userId: USER, orgId: DEFAULT_ORG_ID, state: {}, createdAt: Date.now(), updatedAt: Date.now() },
+      { id: SESSION, flowKind: FLOW, userId: USER, orgId: DEFAULT_ORG_ID, state: {}, version: 1, journal: [], createdAt: Date.now(), updatedAt: Date.now() },
       "any",
     );
     await stores.resourceState.set(

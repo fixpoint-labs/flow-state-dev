@@ -5,7 +5,7 @@
  * wrapper sits between the tool and the write.
  */
 import { describe, expect, it } from "vitest";
-import { defineProjectBlocks } from "@flow-state-dev/workforce";
+import { defineProjectBlocks } from "@flow-state-dev/projects";
 import { shiftCoordinatorProjectTools } from "../teams/devteam/host.mts";
 
 /** The project tools over the project blocks. */

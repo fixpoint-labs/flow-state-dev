@@ -1,7 +1,8 @@
 // FIX-2624.
 /**
- * The names a project is reached by from a client: the collection's pattern
- * and the flow that writes it. Import-free, so a browser bundle can name them.
+ * The names a project is reached by from a client: the collection's pattern,
+ * the flow that writes it, and the session field that links a session to one
+ * project. Import-free, so a browser bundle can name them.
  */
 
 /** The projects' key pattern, at org scope for a shared project and the owner's user scope for a private one. */
@@ -33,3 +34,15 @@ export const PROJECT_SETUP_VIEW = "projectSetup" as const;
  * as their stored prefix does.
  */
 export const CONNECTOR_KEYS_PATH = "/api/flows/mcp-credentials" as const;
+
+// FIX-1793.
+/**
+ * The session-state field that links a worker session to one project: the
+ * project's address, as `projectRef` writes it (`<visibility>/<projectId>`).
+ * Set when the session is created, only on a session of the standard
+ * coordinator the installation names as every project's coordinator, and
+ * checked at create: the creator must be able to read the project. Readonly.
+ * **Pinned**: the criteria key `findWorkerSession` and `ensureWorkerSession`
+ * take.
+ */
+export const PROJECT_STATE_KEY = "projectId";

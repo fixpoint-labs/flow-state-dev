@@ -19,17 +19,21 @@ import { createWorkforceClient, workerSessionsViewRef } from "../src/browser";
 import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  defineProjectBlocks,
   projectWorkspaceMixin,
   SET_WORK_PROJECT_ACTION,
   setWorkProjectAction,
+  setWorkProjectInputSchema,
+  setWorkProjectTool,
   workerConfigSchema
 } from "../src/index";
+import {
+  defineProjectBlocks
+} from "@flow-state-dev/projects";
 import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
-import { runProjectOf } from "../src/projects/run-project";
+import { runProjectOf } from "../src/project-work/run-project";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { bootProjectsHost, ORG } from "./projects-harness";
 
@@ -391,5 +395,12 @@ describe("a user's conversation with a worker, set to a project", () => {
     const before = await alice.ensureWorkerSession({ worker: "lead" });
     await alice.setWorkProject("lead", apollo);
     expect((await alice.findWorkerSession({ worker: "lead" }))?.id).toBe(before.id);
+  });
+});
+
+describe("setWorkProjectTool", () => {
+  it("is the work-project action's block, as a tool", () => {
+    expect(setWorkProjectTool.name).toBe("setWorkProject");
+    expect(setWorkProjectTool.inputSchema).toBe(setWorkProjectInputSchema);
   });
 });

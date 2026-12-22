@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import type { Client } from "@flow-state-dev/client";
 import { connect } from "../src/lib/connection";
-import { PROJECTS_PATTERN, privateProjectsResource, projectsResource } from "@flow-state-dev/workforce/browser";
+import { PROJECTS_PATTERN, privateProjectsResource, projectsResource } from "@flow-state-dev/projects/browser";
 import { toProject, type Project } from "../src/lib/project";
 import { ASKER_FLOW } from "./fixtures/ask-lab/asker.mts";
 import { ASK_LAB_USER_ID, openAskLab } from "./fixtures/ask-lab/lab.mts";

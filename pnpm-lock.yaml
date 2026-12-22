@@ -969,6 +969,9 @@ importers:
       '@flow-state-dev/patterns':
         specifier: workspace:*
         version: link:../packages/patterns
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../packages/projects
       '@flow-state-dev/react':
         specifier: workspace:*
         version: link:../packages/react
@@ -1093,6 +1096,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../../packages/orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../../packages/projects
       '@flow-state-dev/react':
         specifier: workspace:*
         version: link:../../packages/react
@@ -1698,6 +1704,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../workforce
@@ -1929,6 +1938,34 @@ importers:
         specifier: ^3.2.4
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(@noble/hashes@1.8.2)(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
 
+  packages/projects:
+    dependencies:
+      '@flow-state-dev/client':
+        specifier: workspace:*
+        version: link:../client
+      '@flow-state-dev/core':
+        specifier: workspace:*
+        version: link:../core
+      '@flow-state-dev/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@flow-state-dev/workspace':
+        specifier: workspace:*
+        version: link:../workspace
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
+    devDependencies:
+      '@flow-state-dev/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.13
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(@noble/hashes@1.8.2)(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
+
   packages/react:
     dependencies:
       '@flow-state-dev/client':
@@ -2024,6 +2061,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/react':
         specifier: workspace:*
         version: link:../react
@@ -2590,6 +2630,9 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
+      '@flow-state-dev/projects':
+        specifier: workspace:*
+        version: link:../projects
       '@flow-state-dev/scheduled':
         specifier: workspace:*
         version: link:../scheduled

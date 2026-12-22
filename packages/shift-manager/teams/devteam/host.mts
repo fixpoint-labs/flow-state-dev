@@ -89,17 +89,11 @@ import {
   defineWorkerInventoryCollection,
   inventoryWorkers,
   inventoryWriterActions,
-  connectorKeyStatuses,
-  defineProjectBlocks,
-  projectTools,
-  projectCoordinatorTools,
   projectChecks,
   projectSourceTools,
   projectWorkspace,
   openInventory,
   resourcesFromDocs,
-  type CreateProjectInput,
-  type CreateProjectOutput,
   type HireOptions,
   type WorkerFlowEntry,
   type WorkerFlowBuilder,
@@ -120,10 +114,18 @@ import {
   type ErrorReporter,
   type ErrorReporterHarnessFeeds,
   type ErrorReporterHost,
-  type ErrorReporterOptions,
-  type ProjectBlocks,
-  PROJECTS_FLOW,
+  type ErrorReporterOptions
 } from "@flow-state-dev/workforce";
+import {
+  connectorKeyStatuses,
+  defineProjectBlocks,
+  projectTools,
+  projectCoordinatorTools,
+  type CreateProjectInput,
+  type CreateProjectOutput,
+  type ProjectBlocks,
+  PROJECTS_FLOW
+} from "@flow-state-dev/projects";
 import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { workforceFolders } from "./workforce-folders.mts";
 import { workforce } from "@flow-state-dev/workforce/kit";

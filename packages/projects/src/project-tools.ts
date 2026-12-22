@@ -1,12 +1,13 @@
 /**
  * The project writes and the project list as a worker's tools, so any app's
  * worker can make, find and pin a project from its own turn: `listProjects`,
- * `createProject`, `setRepository`, `setBrief` ({@link projectTools}), and
- * `setWorkProject` ({@link setWorkProjectTool}).
+ * `createProject`, `setRepository`, `setBrief` ({@link projectTools}).
+ * `setWorkProject`, which pins the project a worker's conversation works in,
+ * is Workforce's (`setWorkProjectTool`), since Workforce writes that session field.
  *
  * They are the blocks `defineProjectBlocks()` returns, under the names a
  * worker's `tools:` line spells. A catalog key must be the tool's own name, so
- * `setBrief` and `setWorkProject` are their blocks under `.as()`; the others
+ * `setBrief` is its block under `.as()`; the others
  * are sequencers named for the tool, since each waits for an approval first,
  * or, for `listProjects`, adds `forCoding`.
  *
@@ -30,7 +31,6 @@ import {
   setRepositoryOutputSchema,
   type ProjectBlocks
 } from "./project-writes";
-import { defineSetWorkProjectBlock } from "./work-project";
 
 /** The user's projects, with what a coder's task that names no project does next. */
 export const listedForCodingSchema = listProjectsOutputSchema.extend({ forCoding: z.string() });
@@ -179,17 +179,3 @@ export function projectTools(blocks: ProjectBlocks) {
   };
 }
 
-/**
- * The work-project action as a tool, `setWorkProject`: the worker pins the
- * project its own conversation works in, the one it just created or picked,
- * so the tasks it files there run in that project. The same block and the
- * same refusals as the action (`./work-project`): only in the user's own
- * conversation with the worker, on a project they may work in.
- */
-export const setWorkProjectTool = defineSetWorkProjectBlock().as({
-  name: "setWorkProject",
-  description:
-    "Set the project this conversation works in, by the project's address (`visibility` and `id`), " +
-    "after you created it or the user picked it. The coding tasks you file from here then run in it. " +
-    "Leave `worker` out."
-});

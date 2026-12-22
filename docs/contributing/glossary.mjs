@@ -806,7 +806,7 @@ export const ENTRIES = [
       },
     ],
   },
-  { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Workforce vocabulary", published: true, retires: [] },
+  { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Projects vocabulary (`@flow-state-dev/projects`; FIX-3312 moved it out of Workforce)", published: true, retires: [] },
   {
     term: "Workstream",
     means:
@@ -849,7 +849,7 @@ export const ENTRIES = [
   {
     term: "Project coordinator",
     means: "Your coordinator for one project: one session per user per project. Never a room or a talk session.",
-    decision: "Workforce vocabulary",
+    decision: "Projects vocabulary (`@flow-state-dev/projects`; FIX-3312 moved it out of Workforce)",
     published: true,
     retires: [
       {
@@ -1276,8 +1276,8 @@ export const ENTRIES = [
 // 2. The exemptions
 // ---------------------------------------------------------------------------------------------
 
-/** The projects surface, where "member" is a project's: its modules, their tests, the Projects page and figure, and the revamp's Projects page with its sheets. */
-const PROJECT_MODULES = /^packages\/workforce\/src\/projects\/|^packages\/workforce\/test\/projects?[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
+/** The projects surface, where "member" is a project's: its package, the Workforce modules that run a project's work, their tests, the Projects page and figure, and the revamp's Projects page with its sheets. */
+const PROJECT_MODULES = /^packages\/projects\/|^packages\/workforce\/src\/project-work\/|^packages\/workforce\/test\/projects?[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
 
 /**
  * Every place a retired word is kept on purpose. Each names the retirements it keeps and why.

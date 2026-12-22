@@ -12,7 +12,7 @@
  * A Lab with no projects flow serves no such view (404), and has none.
  */
 import { useView } from "@flow-state-dev/react";
-import { projectSetupView, type ProjectSetup } from "@flow-state-dev/workforce/browser";
+import { projectSetupView, type ProjectSetup } from "@flow-state-dev/projects/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
 import type { ViewReadFailure } from "./failure";

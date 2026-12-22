@@ -45,7 +45,7 @@ import { defineMixin, handler, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { MCP_TOOL_META, type MCPClient, type MCPServerConfig, type MCPToolMeta } from "@flow-state-dev/tools/mcp";
 import { z } from "zod";
-import { mcpCredentialsMixin } from "./mcp-credentials";
+import { mcpCredentialsMixin } from "@flow-state-dev/projects";
 import {
   checkProjectMcpServers,
   connectProjectMcp,

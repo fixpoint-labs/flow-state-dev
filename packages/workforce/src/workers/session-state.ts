@@ -4,13 +4,13 @@
  */
 import { z } from "zod";
 import { taskChainSchema } from "../conversation-board/chain";
+import { PROJECT_STATE_KEY } from "@flow-state-dev/projects";
 import {
   FILING_FLOW_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   FILING_WORKER_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
-  PROJECT_STATE_KEY,
   ROUTED_FROM_STATE_KEY,
   TASK_CHAIN_STATE_KEY,
   TASK_FLOW_STATE_KEY,

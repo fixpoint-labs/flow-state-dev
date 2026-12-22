@@ -15,12 +15,16 @@
  *
  * Isomorphic: Web Crypto's SHA-256, which browsers and Node 22 both carry.
  */
-import { parseProjectRef, projectRef, type ProjectAddressRef } from "../projects/project-ref";
+import {
+  parseProjectRef,
+  projectRef,
+  type ProjectAddressRef,
+  PROJECT_STATE_KEY
+} from "@flow-state-dev/projects/browser";
 import {
   DERIVED_WORKER_SESSION_PREFIX,
   FILING_SESSION_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
-  PROJECT_STATE_KEY,
   TASK_ID_STATE_KEY,
   WORKER_ID_STATE_KEY
 } from "./keys";

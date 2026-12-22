@@ -1,14 +1,14 @@
 /**
  * The project tools any worker flow can carry in its catalog: the project
  * writes and list under the names a `tools:` line spells, the writes that
- * name a repository waiting on the user, and `setWorkProject`, the
- * work-project action's own block as a tool. What the writes do is the
+ * name a repository waiting on the user. (`setWorkProject`, the work-project
+ * action's own block as a tool, is Workforce's, and its suite.) What the writes do is the
  * project blocks' own suites'; the approvals are run in the Shift
  * Coordinator's suite, which uses these same tools.
  */
 import { describe, expect, it } from "vitest";
-import { defineProjectBlocks, projectTools, setWorkProjectInputSchema, setWorkProjectTool } from "../src";
-import { forCodingOf } from "../src/projects/project-tools";
+import { defineProjectBlocks, projectTools } from "../src/index";
+import { forCodingOf } from "../src/project-tools";
 
 describe("projectTools", () => {
   it("names each tool for its key, so a `tools:` line reaches it", () => {
@@ -25,11 +25,6 @@ describe("projectTools", () => {
     expect(tools.listProjects.outputSchema.safeParse({ projects: [] }).success).toBe(false);
     // A project's MCP servers are set on its page, never by a worker.
     expect(tools.createProject.inputSchema.safeParse({ id: "relay", title: "Relay", mcpServers: [] }).success).toBe(false);
-  });
-
-  it("setWorkProject is the work-project action's block, as a tool", () => {
-    expect(setWorkProjectTool.name).toBe("setWorkProject");
-    expect(setWorkProjectTool.inputSchema).toBe(setWorkProjectInputSchema);
   });
 });
 

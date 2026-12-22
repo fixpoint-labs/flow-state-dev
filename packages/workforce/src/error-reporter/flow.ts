@@ -9,17 +9,18 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock, HarnessCallbackContext } from "@flow-state-dev/core/harness";
 import { z } from "zod";
 import { agentWorkerTurn, type AgentWorkerFlowOptions } from "../agent-worker-flow";
-import type { ProjectMcpToolsResolver, RelayedMcpServer } from "../projects/project-mcp-tools";
-import { MCP_CREDENTIALS_RESOURCE } from "../projects/mcp-credentials";
+import type { ProjectMcpToolsResolver, RelayedMcpServer } from "../project-work/project-mcp-tools";
+import { MCP_CREDENTIALS_RESOURCE, PROJECT_STATE_KEY, defineMcpCredentialsCollection } from "@flow-state-dev/projects";
 import { readStandingRules } from "../standing-rules/rules-record";
 import { renderRules } from "../standing-rules/rules-list";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
-import { defineSetWorkProjectBlock, setWorkProjectInputSchema } from "../projects/work-project";
+import { defineSetWorkProjectBlock, setWorkProjectInputSchema } from "../project-work/work-project";
 import { turnConfigOf } from "../workers/verified-worker";
 import type { WorkerInstallation } from "../workers/installation";
 import { workerMessagesResources } from "../messages/message-log";
-import { PROJECT_STATE_KEY, SET_WORK_PROJECT_ACTION } from "../workers/keys";
-import { defineMcpCredentialsCollection } from "../projects/mcp-credentials";
+import {
+  SET_WORK_PROJECT_ACTION
+} from "../workers/keys";
 import { conversationLedgerAt, conversationLedgerResources } from "../conversation-board/ledger";
 import { ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY } from "./keys";
 import { defineErrorHistoryCollection, ERROR_HISTORY_RESOURCE, historyRecords, historyRequestSchema } from "./history-view";

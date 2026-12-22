@@ -7,5 +7,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*"],
-  "references": [{ "path": "../client" }, { "path": "../core" }, { "path": "../engine" }, { "path": "../orchestration" }, { "path": "../react" }, { "path": "../scheduled" }, { "path": "../tools" }, { "path": "../workspace" }, { "path": "../workstreams" }]
+  "references": [{ "path": "../client" }, { "path": "../core" }, { "path": "../engine" }, { "path": "../orchestration" }, { "path": "../projects" }, { "path": "../react" }, { "path": "../scheduled" }, { "path": "../tools" }, { "path": "../workspace" }, { "path": "../workstreams" }]
 }

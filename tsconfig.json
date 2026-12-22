@@ -20,6 +20,7 @@
     { "path": "./apps/devtool" },
     { "path": "./packages/thought-fabric-core" },
     { "path": "./packages/orchestration" },
+    { "path": "./packages/projects" },
     { "path": "./examples/hello-chat" },
     { "path": "./apps/kitchen-sink" },
     { "path": "./packages/ui" }

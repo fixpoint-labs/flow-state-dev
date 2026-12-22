@@ -7,7 +7,7 @@
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import { collectionAt } from "../declared-collection";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { RECEIVED_MESSAGE_ID_STATE } from "./hop";
 import { MESSAGE_BOARDS_RESOURCE, messageBoardOfState, messageBoardsCollection } from "./message-board";
 import { isOpenMessage, WORKER_MESSAGES_PATTERN, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, type WorkerMessageResourceState } from "./log-row";

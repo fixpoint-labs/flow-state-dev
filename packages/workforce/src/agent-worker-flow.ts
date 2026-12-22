@@ -107,7 +107,7 @@ import { workerSkillSchema, workerConfigSchema } from "./worker-config";
 import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
 import { standingRulesMixin } from "./standing-rules/rules-mixin";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
-import { setWorkProjectAction } from "./projects/work-project";
+import { setWorkProjectAction } from "./project-work/work-project";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
 import { doorFields, setSessionFieldsAction } from "./workers/session-fields";

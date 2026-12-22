@@ -14,7 +14,7 @@
  */
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { linkedSessionOf } from "../projects/work-project";
+import { linkedSessionOf } from "../project-work/work-project";
 import { FILING_SESSION_STATE_KEY } from "../workers/keys";
 import { filingSessionIdOf, sessionIdOfFiling } from "./filing-session";
 

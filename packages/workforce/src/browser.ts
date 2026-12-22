@@ -62,9 +62,8 @@ export {
   WORK_PROJECT_STATE_KEY,
   WORKER_ID_STATE_KEY
 } from "./workers/keys";
-export type { SetWorkProjectOutput } from "./projects/work-project";
+export type { SetWorkProjectOutput } from "./project-work/work-project";
 export { sessionIdOfFiling } from "./conversation-board/filing-session";
-export { parseProjectRef, projectRef, type ProjectAddressRef } from "./projects/project-ref";
 export { COORDINATOR_JUDGMENT, COORDINATOR_FLOW, COORDINATOR_ROUTE } from "./coordinator/coordinator-keys";
 /** The Error Reporter's flow: an app finds the worker a user tells about a problem by it. */
 export { ERROR_REPORTER_FLOW } from "./error-reporter/keys";
@@ -81,13 +80,6 @@ export { sentTargetLabel } from "./messages/sent-target";
 export { SCHEDULES_PATTERN } from "./schedules/keys";
 export { LIST_ROUTINES_ACTION, ROUTINE_VERBS } from "./routines/keys";
 export { routinesView } from "./routines/routines-view-ref";
-export { checkRepositoryView } from "./projects/check-repository-view-ref";
-export { projectSetupView } from "./projects/project-setup-view-ref";
-export type { ProjectSetup, ProjectSetupView } from "./projects/project-coordinator";
-export { CONNECTOR_KEYS_PATH, PROJECTS_FLOW, PROJECTS_PATTERN } from "./projects/project-keys";
-export type { ConnectorKeyStatus } from "./projects/mcp-credentials";
-// FIX-2775: the collections an app reads whole, typed by their client data.
-export { privateProjectsResource, projectResourceStateSchema, projectsResource } from "./projects/collections";
 export { workerInventoryResource, workerInventoryResourceStateSchema } from "./inventory/collections";
 export { workerMessagesResource } from "./messages/message-log";
 export {

@@ -16,7 +16,7 @@
  * on its request record: a host writes a record through its own route
  * ({@link mcpCredentialProblem} checks the value), and the one reader of the
  * value is the shared resolution that connects a run's or a worker's servers
- * (`projectMcpTools`, `projectMcpMixin`), on the server.
+ * (Workforce's `projectMcpTools` and `projectMcpMixin`), on the server.
  *
  * Held by the block a coding run asks its tools from, and by a worker's model
  * block when it carries `projectMcpMixin` ({@link mcpCredentialsMixin}).

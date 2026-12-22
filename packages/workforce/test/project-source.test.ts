@@ -28,8 +28,6 @@ import { mintWorkers } from "../src/hire";
 import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  defineProjectBlocks,
-  defineProjectFilesCollection,
   projectSourceMixin,
   projectWorkspace,
   projectWorkspaceMixin,
@@ -37,10 +35,14 @@ import {
   setWorkProjectAction,
   workerConfigSchema
 } from "../src/index";
+import {
+  defineProjectBlocks,
+  defineProjectFilesCollection
+} from "@flow-state-dev/projects";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
-import { PROJECT_ENTRY_RESOURCES, projectResourcesAt } from "../src/projects/project-address";
-import { projectSourceTools, readProjectSourceFor } from "../src/projects/project-source";
+import { PROJECT_ENTRY_RESOURCES, projectResourcesAt } from "@flow-state-dev/projects/internal";
+import { projectSourceTools, readProjectSourceFor } from "../src/project-work/project-source";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { bootProjectsHost } from "./projects-harness";
 // The registry's naming, by path: the user reads these tools' lines through it.

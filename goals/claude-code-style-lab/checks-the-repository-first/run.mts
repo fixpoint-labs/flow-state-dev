@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Locator } from "playwright";
 import { createClient } from "@flow-state-dev/client";
-import { PROJECTS_FLOW } from "@flow-state-dev/workforce/browser";
+import { PROJECTS_FLOW } from "@flow-state-dev/projects/browser";
 import { loadFixture, stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { goal } from "../../lib/goal.mts";

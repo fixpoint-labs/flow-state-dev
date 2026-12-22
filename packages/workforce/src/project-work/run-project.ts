@@ -26,11 +26,16 @@ import type { RunSourceRefusal } from "@flow-state-dev/workspace";
 import { filingProjectAddressOf, filingProjectOf } from "../conversation-board/filing-session";
 import { filedProjectOf, claimedTask } from "../conversation-board/held-task";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
-import { projectAddressSchema, projectResourceStateSchema, type ProjectAddress, type ProjectResourceState, type ProjectVisibility } from "./collections";
-import { isMember } from "./membership-gate";
-import type { MissingCollection } from "../declared-collection";
-import { projectResourcesAt } from "./project-address";
-import { parseProjectRef } from "./project-ref";
+import {
+  projectAddressSchema,
+  projectResourceStateSchema,
+  type ProjectAddress,
+  type ProjectResourceState,
+  type ProjectVisibility,
+  parseProjectRef
+} from "@flow-state-dev/projects";
+import { isMember, projectResourcesAt } from "@flow-state-dev/projects/internal";
+import type { MissingCollection } from "@flow-state-dev/core/helpers";
 
 /**
  * Why a run's project lookup refused. The refusal's `message` names the

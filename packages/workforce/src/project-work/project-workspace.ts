@@ -76,10 +76,14 @@ import {
   definePrivateProjectFilesCollection,
   type ProjectResourceState,
   type ProjectVisibility
-} from "./collections";
-import { repositoryProblem } from "./repository-value";
-import { collectionAt } from "../declared-collection";
-import { projectFilesAccessor, PROJECT_FILE_RESOURCES, PROJECT_ENTRY_RESOURCES } from "./project-address";
+} from "@flow-state-dev/projects";
+import {
+  repositoryProblem,
+  projectFilesAccessor,
+  PROJECT_FILE_RESOURCES,
+  PROJECT_ENTRY_RESOURCES
+} from "@flow-state-dev/projects/internal";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { notHeld, runProjectOf } from "./run-project";
 
 export type { ProjectWorkspaceRefusalReason } from "./run-project";

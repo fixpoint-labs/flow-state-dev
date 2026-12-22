@@ -4,7 +4,7 @@
  * snapshot's reader and the directory's reads both parse with it without
  * reaching the page's connection through `projects.ts`.
  */
-import { projectResourceStateSchema } from "@flow-state-dev/workforce/browser";
+import { projectResourceStateSchema } from "@flow-state-dev/projects/browser";
 
 /** Where a project lives: the organization's, or the user's own. */
 export type ProjectVisibility = "shared" | "private";

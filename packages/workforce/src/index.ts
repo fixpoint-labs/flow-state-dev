@@ -119,7 +119,7 @@ export { doorTask } from "./worker-door";
 export type { SessionField, SessionFields, SessionFieldWritten } from "./workers/session-fields";
 export { resourcesFromDocs } from "./resources-from-docs";
 export { sourceReadMixin, type SourceReadMixinOptions } from "./source-read";
-export { sourceReadTools } from "./projects/project-source";
+export { sourceReadTools } from "./project-work/project-source";
 export { referencesFromDocs } from "./references-from-docs";
 export {
   clearShadowedReferences,
@@ -161,7 +161,7 @@ export {
 } from "./worker-config";
 export type { WorkerManifest, TeamManifest, ResourceDoc, PackageManifest } from "./manifest";
 export * from "./inventory";
-export * from "./projects";
+export * from "./project-work";
 export * from "./workers";
 export * from "./coordinator";
 export * from "./delegates";

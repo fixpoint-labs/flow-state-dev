@@ -22,12 +22,14 @@ import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import {
   COORDINATOR_FLOW,
   defineCoordinatorFlow,
-  defineProjectBlocks,
   projectMcpMixin,
   SET_WORK_PROJECT_ACTION,
   type ProjectMcpMixinOptions,
   type ProjectMcpServers
 } from "../src/index";
+import {
+  defineProjectBlocks
+} from "@flow-state-dev/projects";
 import type { WorkerManifest } from "../src/manifest";
 import { bootProjectsHost, ORG } from "./projects-harness";
 

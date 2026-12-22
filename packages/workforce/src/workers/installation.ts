@@ -62,12 +62,17 @@ import { delegateStateShape } from "../delegates/delegate-list";
 import { conversationBoardStateShape } from "../conversation-board/task-settled";
 import { criteriaOfState, deriveWorkerSessionId, isDerivedWorkerSessionId } from "./derive-session-id";
 import {
+  PROJECT_STATE_KEY,
+  PRIVATE_PROJECTS_RESOURCE,
+  PROJECTS_RESOURCE,
+  parseProjectRef
+} from "@flow-state-dev/projects";
+import {
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
-  PROJECT_STATE_KEY,
   STANDARD_WORKERS_RESOURCE,
   TASK_CHAIN_STATE_KEY,
   TASK_FLOW_STATE_KEY,
@@ -79,11 +84,9 @@ import {
   WORK_PROJECT_STATE_KEY
 } from "./keys";
 import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
-import { PRIVATE_PROJECTS_RESOURCE, PROJECTS_RESOURCE } from "../projects/collections";
-import { parseProjectRef } from "../projects/project-ref";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
 import { isCopyOf, settingsOfCopy } from "./copy-settings";
-import { collectionAt } from "../declared-collection";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { composedInstructions, instructionsOf } from "./worker-instructions";
 import { defineWorkerCollection, parseWorkerResourceState, type WorkerResourceState } from "./worker-row";
 import { grantedAccessOf, markVerifiedWorker, type GrantedAccess } from "./verified-worker";

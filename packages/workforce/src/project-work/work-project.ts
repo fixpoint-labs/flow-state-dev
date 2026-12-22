@@ -23,17 +23,21 @@
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
+  PROJECT_STATE_KEY,
+  PRIVATE_PROJECTS_RESOURCE,
+  PROJECTS_RESOURCE,
+  projectAddressSchema,
+  projectResourceStateSchema,
+  projectRef
+} from "@flow-state-dev/projects";
+import { isMember, PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
+import {
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
-  PROJECT_STATE_KEY,
   TASK_ID_STATE_KEY,
   WORK_PROJECT_STATE_KEY,
   WORKER_ID_STATE_KEY
 } from "../workers/keys";
-import { PRIVATE_PROJECTS_RESOURCE, PROJECTS_RESOURCE, projectAddressSchema, projectResourceStateSchema } from "./collections";
-import { isMember } from "./membership-gate";
-import { PROJECT_ENTRY_RESOURCES } from "./project-address";
-import { projectRef } from "./project-ref";
 
 /**
  * What the action takes: the project, by visibility and id, and the worker
@@ -127,3 +131,18 @@ const setWorkProjectBlock = defineSetWorkProjectBlock();
 
 /** The action, as a worker flow declares it under `SET_WORK_PROJECT_ACTION`. */
 export const setWorkProjectAction = { inputSchema: setWorkProjectInputSchema, block: setWorkProjectBlock };
+
+/**
+ * The work-project action as a tool, `setWorkProject`: the worker pins the
+ * project its own conversation works in, the one it just created or picked,
+ * so the tasks it files there run in that project. The same block and the
+ * same refusals as the action (above): only in the user's own
+ * conversation with the worker, on a project they may work in.
+ */
+export const setWorkProjectTool = defineSetWorkProjectBlock().as({
+  name: "setWorkProject",
+  description:
+    "Set the project this conversation works in, by the project's address (`visibility` and `id`), " +
+    "after you created it or the user picked it. The coding tasks you file from here then run in it. " +
+    "Leave `worker` out."
+});

@@ -875,14 +875,14 @@ mechanisms:
     doc: packages/workforce/README.md
 
   - id: projects
-    job: Shared and private project entries, their files, and the workstream entries a project's progress is worked out from.
-    package: "@flow-state-dev/workforce"
+    job: Shared and private project entries, their files, and the writes and reads on them. Workforce runs a project's work on its own machinery and depends on this package, never the reverse.
+    package: "@flow-state-dev/projects"
     anchor: defineProjectsCollection
-    file: packages/workforce/src/projects/collections.ts
-    builtOn: [collection, workforce]
+    file: packages/projects/src/collections.ts
+    builtOn: [collection]
     overlaps: []
     status: unconfirmed
-    doc: packages/workforce/README.md
+    doc: apps/docs/docs/catalog/workforce/projects.md
 
   - id: source-read
     job: "Three reads of a workspace host's source (glob, read, grep) as a mixin, naming no project and installing no resources. projectSourceMixin is this body plus the project resources."

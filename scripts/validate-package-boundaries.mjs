@@ -4,7 +4,7 @@ import { compilerDeclarationErrors } from "./compiler-declarations.mjs";
 import { workspaceManifests } from "./workspace-members.mjs";
 
 const rootDir = process.cwd();
-const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "workforce", "app"];
+const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "projects", "workforce", "app"];
 
 const packageRules = {
   // The zero-dependency shared layer: imports no workspace package. Its
@@ -108,32 +108,39 @@ const packageRules = {
     typeOnly: new Set(["testing"]),
     deny: new Set(["engine", "client", "react", "workforce"])
   },
+  // Project entries, their files and the writes on them. Workforce runs a
+  // project's work on its own machinery and depends on this package, so it
+  // never imports workforce: that edge is the cycle the move took away. Its
+  // engine import is `engine/host` alone, the inbound transport contract for
+  // the connector keys route (`mcp-credentials.ts`), as workforce's is.
+  projects: {
+    allow: new Set(["contracts", "core", "client", "engine"]),
+    typeOnly: new Set([]),
+    deny: new Set(["react", "orchestration", "patterns", "workforce"]),
+    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host"]) }
+  },
   // Layer 2 on orchestration — may import orchestration, never patterns.
   // `client` is allowed for `createWorkforceClient`, which finds and starts a
   // worker's sessions over the session client (FIX-1788). The client is
   // isomorphic and imports only core and contracts, so this adds no cycle.
   //
-  // Two engine imports. Its Node-only `folder` subpath: the walk primitives
+  // One engine import, its Node-only `folder` subpath: the walk primitives
   // every reader of a kit's folder shares, which moved there from workforce's
   // loader so the kit system does not depend on one kit (FIX-2626); it imports
-  // only core types and node:fs, so it adds no edge. And `engine/host`, the
-  // inbound transport contract, for the connector keys route the project
-  // blocks serve (`projects/mcp-credentials.ts`, FIX-2775 D3): a route reads
-  // and writes a user's key through the host's stores, never an action. That
-  // one is the engine's runtime, so `engine` is allowed and counted as an
-  // edge; the engine never imports workforce, so it closes no cycle.
-  // `onlySpecifiers` holds it to `engine/host`: any other engine specifier
-  // from workforce (the root, `engine/internal`, ...) is an error.
+  // only core types and node:fs, so it adds no edge. Any other engine
+  // specifier from workforce (the root, `engine/host`, ...) is an error.
+  //
+  // `projects` is allowed: workforce runs a project's work on its own
+  // machinery, calling the projects package, which never imports it back.
   //
   // React is reached only from its `/react` entry (`src/react/`), the
   // components bound to its views (FIX-2627): React is an optional peer, so
   // the package root and every other entry stay free of it.
   workforce: {
-    allow: new Set(["contracts", "core", "orchestration", "client", "engine"]),
+    allow: new Set(["contracts", "core", "orchestration", "projects", "client"]),
     typeOnly: new Set([]),
     deny: new Set(["react", "patterns"]),
     allowSubpaths: new Set(["@flow-state-dev/engine/folder"]),
-    onlySpecifiers: { engine: new Set(["@flow-state-dev/engine/host"]) },
     allowUnder: { dir: "src/react", specifiers: new Set(["@flow-state-dev/react/internal"]) }
   }
 };

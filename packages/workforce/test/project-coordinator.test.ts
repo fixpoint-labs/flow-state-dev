@@ -11,7 +11,8 @@ import { createClient } from "@flow-state-dev/client";
 import { describe, expect, it } from "vitest";
 import { mockGenerator, type MockGeneratorInstance } from "@flow-state-dev/testing";
 import { createWorkforceClient, workerSessionsViewRef } from "../src/browser";
-import { COORDINATOR_FLOW, defineCoordinatorFlow, defineProjectBlocks, projectCoordinatorTools } from "../src/index";
+import { COORDINATOR_FLOW, defineCoordinatorFlow } from "../src/index";
+import { defineProjectBlocks, projectCoordinatorTools } from "@flow-state-dev/projects";
 import type { WorkerManifest } from "../src/manifest";
 import { bootProjectsHost, OTHER_ORG } from "./projects-harness";
 
