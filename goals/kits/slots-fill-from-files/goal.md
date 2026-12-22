@@ -20,7 +20,7 @@
 - `GOAL_CONTROL=no-required`: `required` is ignored, on a slot and on a plugin's files. Must fail `b:required-slot`, `b:required-fill` and `d:required`.
 - `GOAL_CONTROL=ignore-gate`: every folder scope is trusted and every plugin enabled. Must fail `c:untrusted`, `c:not-enabled` and `c:no-trust`.
 - `GOAL_CONTROL=unconfined-neighbour`: a neighbour is read wherever the reader points, listed or not. Must fail `c:escape`.
-- `GOAL_CONTROL=no-walk`: the host's folders never reach the kits, as on `main` before this change. Must fail `a:fills`.
+- `GOAL_CONTROL=no-walk`: the host's folders never reach the kits, as on `main` before this change. Must fail `a:fills`; with nothing filled, it also fails `a:report`, `b:required-fill`, `b:reject`, `c:not-enabled`, `c:untrusted`, `c:no-trust`, `c:escape`, `d:fills`, `d:report` and `d:required`.
 - `GOAL_CONTROL=no-hook-files`: a hooks slot is never filled from files, as after #6342. Must fail `d:fills`, `d:report` and `d:required`.
 
 ## Verdict log

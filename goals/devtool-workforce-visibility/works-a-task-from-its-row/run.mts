@@ -11,8 +11,8 @@
  * conversation's board over HTTP to make the subject rows; every change this
  * goal grades is made from a row on screen.
  *
- * Legs (every failure line is tagged with its leg, so a control can prove it
- * went red where it says it does and nowhere else):
+ * Legs, run as one goal-DSL leg since they share one page and one hire (every
+ * failure is tagged with its leg's name, so a red state shows where it went red):
  *
  *   read    collapsed, the held row's status and 40px of its reason (the
  *           question it waits on) are in view; opened, every field the ledger
@@ -30,11 +30,11 @@
  * Controls: none named; the red states are produced by hand (see goal.md).
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { taskToolSuffix, SERVER_ONLY_TASK_FIELDS } from "@flow-state-dev/orchestration/internal";
-import { REPO_ROOT, goalTmpDir, loadFixture, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { readLabTree, routesFor } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
 import { Scenario, serveLab, type BoardRow } from "../../multi-worker-collab/run-scenario.mts";
@@ -48,11 +48,6 @@ type Fixture = {
 };
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SHOTS = goalTmpDir("works-a-task-from-its-row");
-
-/** The legs each control must redden, and only those. None is named since the mailbox's board actions retired (goal.md). */
-const EXPECTED: Record<string, readonly string[]> = {};
 
 /** The conversation ledger's resource key, which names the board's task actions (`updateTask_tasks`). */
 const LEDGER_KEY = "tasks";
@@ -108,11 +103,6 @@ const SERVER_ONLY = new Set<string>(SERVER_ONLY_TASK_FIELDS);
 /** Where the driver found a row in the store (the session whose board holds it, and its owner), added to the row it reads; not fields of the row. */
 const STORE_PLACEMENT = new Set(["board", "userId"]);
 
-const failures: string[] = [];
-const notes: string[] = [];
-function fail(leg: string, line: string): void {
-  failures.push(`[${leg}] ${line}`);
-}
 
 // ---------------------------------------------------------------------------
 // The DevTool's own navigation
@@ -385,287 +375,274 @@ async function runFromRow(
 // The run
 // ---------------------------------------------------------------------------
 
-async function main(): Promise<{ failures: string[]; evidence: string }> {
-  if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) throw new Error(`unknown control "${CONTROL}"`);
-  // The bundle the shell serves, built here so a stale one cannot be graded.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], { cwd: REPO_ROOT, stdio: "inherit" });
+// No control is named since the mailbox's board actions retired (goal.md): the red states are produced by hand.
+await goal("devtool-workforce-visibility › it works a task from its row", { model: "n/a" })
+  .it("a task is read, answered, changed and refused from its row, without a reload", async ({ scratch: SHOTS, fail, evidence: record, say, defer }) => {
+    const notes: string[] = [];
+    const evidence: string[] = [];
+    // The bundle the shell serves, built here so a stale one cannot be graded.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], { cwd: REPO_ROOT, stdio: "inherit" });
 
-  const tree = await readLabTree();
-  const owners = Object.entries(tree.declaredDesks).filter(([, desk]) => desk === fixture.piece.desk);
-  if (owners.length !== 1) {
-    throw new Error(`the fixture's desk "${fixture.piece.desk}" must be answered for by exactly one worker; the tree declares ${JSON.stringify(tree.declaredDesks)}`);
-  }
-  const [owner] = owners[0]!;
-  const plannerFlow = tree.workerFlows[tree.plannerId]!;
-  const tool = `updateTask_${taskToolSuffix(LEDGER_KEY)}`;
-  // An answer is a message naming the question (FIX-2131), through the same action.
-  const answer = tool;
-
-  const served = await serveLab({ control: CONTROL, workDir: join(SHOTS, "server") });
-  // The app's own desk -> delegate map.
-  const lab = new Scenario(served, tree, routesFor(""));
-  let browser: Browser | undefined;
-  const evidence: string[] = [];
-  try {
-    await lab.open();
-
-    // ---- the subject: a row the hire holds on its question, on its own --------
-    const filed = await lab.file({ goal: fixture.piece.goal, desk: fixture.piece.desk, asks: fixture.piece.asks });
-    if (filed.status !== "completed" || filed.output?.ok !== true) {
-      throw new Error(`filing the piece ended ${filed.status ?? filed.refusal}: ${JSON.stringify(filed.output)}`);
+    const tree = await readLabTree();
+    const owners = Object.entries(tree.declaredDesks).filter(([, desk]) => desk === fixture.piece.desk);
+    if (owners.length !== 1) {
+      throw new Error(`the fixture's desk "${fixture.piece.desk}" must be answered for by exactly one worker; the tree declares ${JSON.stringify(tree.declaredDesks)}`);
     }
-    /** The row's open question: a row hold on a running row no steer answers yet. */
-    const openQuestion = (row: BoardRow | undefined) => {
-      const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
-      return (row?.status === "running" || row?.status === "waiting") ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
-    };
-    const parked = await lab.waitForRow((row) => row.goal === fixture.piece.goal && openQuestion(row) !== undefined);
-    const parkLine = lab.workLines().find((line) => line.taskId === parked?.id && line.event === "asked");
-    const question = openQuestion(parked);
-    // The positive record before anything on screen is judged: without a row
-    // held on a question, in a known run, there is nothing for the screen to
-    // show and blaming the view would blame it for the subject.
-    if (parked === undefined || parkLine === undefined || question === undefined || question.ask.prompt.length === 0) {
-      throw new Error(`the hire never held the row on a question (ledger: ${JSON.stringify(lab.rows().map((r) => [r.id, r.status]))})`);
-    }
-    const reason = question.ask.prompt;
-    const parkedId = String(parked.id);
-    // The board may write the row once more after the ask. Let that land
-    // before the page loads, so the open row is graded against the row as it
-    // stands rather than racing that write.
-    const stored = () => JSON.stringify(lab.rows().find((row) => row.id === parkedId));
-    let last = stored();
-    for (let still = 0, waited = 0; still < 1_000 && waited < SETTLE_MS; waited += 100) {
-      await new Promise((r) => setTimeout(r, 100));
-      const now = stored();
-      still = now === last ? still + 100 : 0;
-      last = now;
-    }
+    const [owner] = owners[0]!;
+    const plannerFlow = tree.workerFlows[tree.plannerId]!;
+    const tool = `updateTask_${taskToolSuffix(LEDGER_KEY)}`;
+    // An answer is a message naming the question (FIX-2131), through the same action.
+    const answer = tool;
 
-    browser = await launchChromium();
-    const page = await browser.newPage({ viewport: VIEWPORT });
-    let navigations = 0;
-    page.on("framenavigated", (frame) => {
-      if (frame === page.mainFrame()) navigations += 1;
-    });
-    await page.goto(served.origin, { waitUntil: "networkidle" });
+    const served = await serveLab({ control: "", workDir: join(SHOTS, "server") });
+    defer(() => served.stop());
+    // The app's own desk -> delegate map.
+    const lab = new Scenario(served, tree, routesFor(""));
+    {
+      await lab.open();
 
-    // ---- read: collapsed, then open, in the run the row asked in -------------
-    // The run is a task session the planner's board opened; the navigator
-    // lists it under the one copy of the worker flow (a copy's id is its kind).
-    await openSession(page, WORKER_FLOW, WORKER_FLOW, parkLine.session);
-    await openTasksTab(page);
-    const collapsed = await readCollapsed(page, parkedId, (read) => read.status === "waiting");
-    await page.screenshot({ path: join(SHOTS, "read-collapsed.png") });
-    if (collapsed === undefined) {
-      fail("read", `the run ${parkLine.session} never showed row ${parkedId} as running, found by its task id`);
-    } else {
-      if (collapsed.open) fail("read", `row ${parkedId} was already open when read collapsed`);
-      if (collapsed.reason === null) {
-        fail("read", `the collapsed row has no reason slot`);
-      } else if (collapsed.reason !== reason && collapsed.reasonTitle !== reason) {
-        fail("read", `the reason reads ${JSON.stringify(collapsed.reason)}; the ledger holds the row on ${JSON.stringify(reason)}`);
-      } else if (collapsed.reasonVisibleHeightPx < Math.min(MIN_VISIBLE_HEIGHT, collapsed.reasonHeightPx)) {
-        fail("read", `the reason is out of view vertically at ${VIEWPORT.width}x${VIEWPORT.height}`);
-      } else if (collapsed.reasonVisiblePx < MIN_VISIBLE_WIDTH) {
-        fail("read", `only ${Math.round(collapsed.reasonVisiblePx)}px of the reason is in view at ${VIEWPORT.width}px`);
-      } else if (collapsed.reasonTitle !== reason) {
-        fail("read", `the reason is clamped and its title reads ${JSON.stringify(collapsed.reasonTitle)}`);
+      // ---- the subject: a row the hire holds on its question, on its own --------
+      const filed = await lab.file({ goal: fixture.piece.goal, desk: fixture.piece.desk, asks: fixture.piece.asks });
+      if (filed.status !== "completed" || filed.output?.ok !== true) {
+        throw new Error(`filing the piece ended ${filed.status ?? filed.refusal}: ${JSON.stringify(filed.output)}`);
+      }
+      /** The row's open question: a row hold on a running row no steer answers yet. */
+      const openQuestion = (row: BoardRow | undefined) => {
+        const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
+        return (row?.status === "running" || row?.status === "waiting") ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
+      };
+      const parked = await lab.waitForRow((row) => row.goal === fixture.piece.goal && openQuestion(row) !== undefined);
+      const parkLine = lab.workLines().find((line) => line.taskId === parked?.id && line.event === "asked");
+      const question = openQuestion(parked);
+      // The positive record before anything on screen is judged: without a row
+      // held on a question, in a known run, there is nothing for the screen to
+      // show and blaming the view would blame it for the subject.
+      if (parked === undefined || parkLine === undefined || question === undefined || question.ask.prompt.length === 0) {
+        throw new Error(`the hire never held the row on a question (ledger: ${JSON.stringify(lab.rows().map((r) => [r.id, r.status]))})`);
+      }
+      const reason = question.ask.prompt;
+      const parkedId = String(parked.id);
+      // The board may write the row once more after the ask. Let that land
+      // before the page loads, so the open row is graded against the row as it
+      // stands rather than racing that write.
+      const stored = () => JSON.stringify(lab.rows().find((row) => row.id === parkedId));
+      let last = stored();
+      for (let still = 0, waited = 0; still < 1_000 && waited < SETTLE_MS; waited += 100) {
+        await new Promise((r) => setTimeout(r, 100));
+        const now = stored();
+        still = now === last ? still + 100 : 0;
+        last = now;
+      }
+
+      const browser: Browser = await launchChromium();
+      defer(() => browser.close().catch(() => {}));
+      const page = await browser.newPage({ viewport: VIEWPORT });
+      let navigations = 0;
+      page.on("framenavigated", (frame) => {
+        if (frame === page.mainFrame()) navigations += 1;
+      });
+      await page.goto(served.origin, { waitUntil: "networkidle" });
+
+      // ---- read: collapsed, then open, in the run the row asked in -------------
+      // The run is a task session the planner's board opened; the navigator
+      // lists it under the one copy of the worker flow (a copy's id is its kind).
+      await openSession(page, WORKER_FLOW, WORKER_FLOW, parkLine.session);
+      await openTasksTab(page);
+      const collapsed = await readCollapsed(page, parkedId, (read) => read.status === "waiting");
+      await page.screenshot({ path: join(SHOTS, "read-collapsed.png") });
+      if (collapsed === undefined) {
+        fail("read", `the run ${parkLine.session} never showed row ${parkedId} as running, found by its task id`);
       } else {
-        evidence.push(`read: row ${parkedId} collapsed shows "in_progress" and ${Math.round(collapsed.reasonVisiblePx)}px of the question it waits on at ${VIEWPORT.width}px`);
-      }
-    }
-
-    // Opened in the task session it was just read in. A Tasks tab is a fold
-    // over its session's own items, and the row's last write, the ask, was
-    // made by the turn that asked and emitted there, so this is the screen
-    // whose row is the ledger's row as it stands (FIX-2131: before it, a park
-    // wrote a notice on the planner's conversation last, and the open read was
-    // made there).
-    if (collapsed !== undefined && (await readCollapsed(page, parkedId)) === undefined) {
-      fail("read", `the task session ${parkLine.session} never showed row ${parkedId}`);
-    } else if (collapsed !== undefined && !(await openRow(page, parkedId))) {
-      fail("read", `row ${parkedId} does not open in place`);
-    } else if (collapsed !== undefined) {
-      const ledgerNow = lab.rows().find((row) => row.id === parkedId) ?? {};
-      const open = await readOpen(page, parkedId);
-      await page.screenshot({ path: join(SHOTS, "read-open.png") });
-      const missing: string[] = [];
-      const wrong: string[] = [];
-      const serverOnly: string[] = [];
-      let checked = 0;
-      for (const [key, value] of Object.entries(ledgerNow)) {
-        if (value === undefined || value === null || STORE_PLACEMENT.has(key)) continue;
-        if (SERVER_ONLY.has(key)) {
-          serverOnly.push(key);
-          continue;
-        }
-        // Every field the ledger carries is on the open row (BR-4): a listed
-        // one under its label, any other under its raw key.
-        const label = labelOf(key);
-        checked += 1;
-        const shown = open.fields[label];
-        if (shown === undefined) missing.push(`${key} (${label})`);
-        else if (!shows(key, shown, value)) wrong.push(`${label} reads ${JSON.stringify(shown.slice(0, 80))}, the ledger ${JSON.stringify(expectedText(key, value).slice(0, 80))}`);
-      }
-      if (missing.length > 0) fail("read", `the open row does not show ${missing.join(", ")}, which the ledger holds`);
-      if (wrong.length > 0) fail("read", `the open row disagrees with the ledger: ${wrong.join("; ")}`);
-      if (open.overflow.length > 0) fail("read", `the open row overflows the pane: ${open.overflow.join("; ")}`);
-      if (serverOnly.length > 0) notes.push(`server-only ledger fields no client is sent, so not graded on screen: ${serverOnly.join(", ")}`);
-      if (missing.length === 0 && wrong.length === 0 && open.overflow.length === 0) {
-        evidence.push(`read: open, all ${checked} ledger fields a client is sent shown and matching, nothing past the pane`);
-      }
-    }
-
-    // ---- answer: the board's own action, from the row on the planner's conversation --
-    await openSession(page, plannerFlow, plannerFlow, lab.conversation);
-    await openTasksTab(page);
-    const onBoard = await readCollapsed(page, parkedId);
-    if (onBoard === undefined) {
-      fail("answer", `the planner's conversation ${lab.conversation} never showed row ${parkedId}`);
-    } else if (!(await openRow(page, parkedId))) {
-      fail("answer", `row ${parkedId} on the planner's conversation does not open, so it offers no actions`);
-    } else {
-      const offered = await offeredActions(page, parkedId);
-      if (!offered.includes(answer)) {
-        fail("answer", `the held row offers [${offered.join(", ")}], not the board's "${answer}"`);
-      } else {
-        const ran = await runFromRow(page, parkedId, answer, { answers: question.id, message: fixture.answer });
-        await page.screenshot({ path: join(SHOTS, "answer.png") });
-        if (ran.problem !== undefined) {
-          fail("answer", ran.problem);
-        } else if (ran.outcome !== "ok") {
-          fail("answer", `the answer run from the row reports ${ran.outcome}: ${ran.text}`);
+        if (collapsed.open) fail("read", `row ${parkedId} was already open when read collapsed`);
+        if (collapsed.reason === null) {
+          fail("read", `the collapsed row has no reason slot`);
+        } else if (collapsed.reason !== reason && collapsed.reasonTitle !== reason) {
+          fail("read", `the reason reads ${JSON.stringify(collapsed.reason)}; the ledger holds the row on ${JSON.stringify(reason)}`);
+        } else if (collapsed.reasonVisibleHeightPx < Math.min(MIN_VISIBLE_HEIGHT, collapsed.reasonHeightPx)) {
+          fail("read", `the reason is out of view vertically at ${VIEWPORT.width}x${VIEWPORT.height}`);
+        } else if (collapsed.reasonVisiblePx < MIN_VISIBLE_WIDTH) {
+          fail("read", `only ${Math.round(collapsed.reasonVisiblePx)}px of the reason is in view at ${VIEWPORT.width}px`);
+        } else if (collapsed.reasonTitle !== reason) {
+          fail("read", `the reason is clamped and its title reads ${JSON.stringify(collapsed.reasonTitle)}`);
         } else {
-          const moved = await lab.waitForRow((row) => row.id === parkedId && openQuestion(row) === undefined, SETTLE_MS);
-          if (moved === undefined) {
-            fail("answer", `after the answer the ledger row still holds on its question`);
+          evidence.push(`read: row ${parkedId} collapsed shows "in_progress" and ${Math.round(collapsed.reasonVisiblePx)}px of the question it waits on at ${VIEWPORT.width}px`);
+        }
+      }
+
+      // Opened in the task session it was just read in. A Tasks tab is a fold
+      // over its session's own items, and the row's last write, the ask, was
+      // made by the turn that asked and emitted there, so this is the screen
+      // whose row is the ledger's row as it stands (FIX-2131: before it, a park
+      // wrote a notice on the planner's conversation last, and the open read was
+      // made there).
+      if (collapsed !== undefined && (await readCollapsed(page, parkedId)) === undefined) {
+        fail("read", `the task session ${parkLine.session} never showed row ${parkedId}`);
+      } else if (collapsed !== undefined && !(await openRow(page, parkedId))) {
+        fail("read", `row ${parkedId} does not open in place`);
+      } else if (collapsed !== undefined) {
+        const ledgerNow = lab.rows().find((row) => row.id === parkedId) ?? {};
+        const open = await readOpen(page, parkedId);
+        await page.screenshot({ path: join(SHOTS, "read-open.png") });
+        const missing: string[] = [];
+        const wrong: string[] = [];
+        const serverOnly: string[] = [];
+        let checked = 0;
+        for (const [key, value] of Object.entries(ledgerNow)) {
+          if (value === undefined || value === null || STORE_PLACEMENT.has(key)) continue;
+          if (SERVER_ONLY.has(key)) {
+            serverOnly.push(key);
+            continue;
+          }
+          // Every field the ledger carries is on the open row (BR-4): a listed
+          // one under its label, any other under its raw key.
+          const label = labelOf(key);
+          checked += 1;
+          const shown = open.fields[label];
+          if (shown === undefined) missing.push(`${key} (${label})`);
+          else if (!shows(key, shown, value)) wrong.push(`${label} reads ${JSON.stringify(shown.slice(0, 80))}, the ledger ${JSON.stringify(expectedText(key, value).slice(0, 80))}`);
+        }
+        if (missing.length > 0) fail("read", `the open row does not show ${missing.join(", ")}, which the ledger holds`);
+        if (wrong.length > 0) fail("read", `the open row disagrees with the ledger: ${wrong.join("; ")}`);
+        if (open.overflow.length > 0) fail("read", `the open row overflows the pane: ${open.overflow.join("; ")}`);
+        if (serverOnly.length > 0) notes.push(`server-only ledger fields no client is sent, so not graded on screen: ${serverOnly.join(", ")}`);
+        if (missing.length === 0 && wrong.length === 0 && open.overflow.length === 0) {
+          evidence.push(`read: open, all ${checked} ledger fields a client is sent shown and matching, nothing past the pane`);
+        }
+      }
+
+      // ---- answer: the board's own action, from the row on the planner's conversation --
+      await openSession(page, plannerFlow, plannerFlow, lab.conversation);
+      await openTasksTab(page);
+      const onBoard = await readCollapsed(page, parkedId);
+      if (onBoard === undefined) {
+        fail("answer", `the planner's conversation ${lab.conversation} never showed row ${parkedId}`);
+      } else if (!(await openRow(page, parkedId))) {
+        fail("answer", `row ${parkedId} on the planner's conversation does not open, so it offers no actions`);
+      } else {
+        const offered = await offeredActions(page, parkedId);
+        if (!offered.includes(answer)) {
+          fail("answer", `the held row offers [${offered.join(", ")}], not the board's "${answer}"`);
+        } else {
+          const ran = await runFromRow(page, parkedId, answer, { answers: question.id, message: fixture.answer });
+          await page.screenshot({ path: join(SHOTS, "answer.png") });
+          if (ran.problem !== undefined) {
+            fail("answer", ran.problem);
+          } else if (ran.outcome !== "ok") {
+            fail("answer", `the answer run from the row reports ${ran.outcome}: ${ran.text}`);
           } else {
-            // The answer owes the row one more turn, which runs in the task
-            // session the row asked in. So the row here shows the board's own
-            // moves, and the finish shows in that session, which a reader
-            // reopens from the navigator (the row's run link decodes only a
-            // mailbox board's session key; see goal.md).
-            const here = await readCollapsed(page, parkedId, (read) => read.status !== "waiting", SETTLE_MS);
-            const final = (await lab.waitForRow((row) => row.id === parkedId && row.status === "done", SETTLE_MS)) ?? moved;
-            if (here === undefined) {
-              fail("answer", `the ledger row is now "${final.status}"; the row on screen still reads "in_progress"`);
-            } else if (here.status === final.status) {
-              evidence.push(`answer: "${answer}" run from the row with ${parkedId} locked in; ledger and row both "${final.status}"`);
+            const moved = await lab.waitForRow((row) => row.id === parkedId && openQuestion(row) === undefined, SETTLE_MS);
+            if (moved === undefined) {
+              fail("answer", `after the answer the ledger row still holds on its question`);
             } else {
-              await openSession(page, WORKER_FLOW, WORKER_FLOW, parkLine.session);
-              await openTasksTab(page);
-              const there = await readCollapsed(page, parkedId, (read) => read.status === final.status, SETTLE_MS);
-              await page.screenshot({ path: join(SHOTS, "answer-run.png") });
-              if (there === undefined) {
-                fail("answer", `the row reads "${here.status}"; the task session it ran in never showed the ledger's "${final.status}"`);
+              // The answer owes the row one more turn, which runs in the task
+              // session the row asked in. So the row here shows the board's own
+              // moves, and the finish shows in that session, which a reader
+              // reopens from the navigator (the row's run link decodes only a
+              // mailbox board's session key; see goal.md).
+              const here = await readCollapsed(page, parkedId, (read) => read.status !== "waiting", SETTLE_MS);
+              const final = (await lab.waitForRow((row) => row.id === parkedId && row.status === "done", SETTLE_MS)) ?? moved;
+              if (here === undefined) {
+                fail("answer", `the ledger row is now "${final.status}"; the row on screen still reads "in_progress"`);
+              } else if (here.status === final.status) {
+                evidence.push(`answer: "${answer}" run from the row with ${parkedId} locked in; ledger and row both "${final.status}"`);
               } else {
-                evidence.push(
-                  `answer: "${answer}" run from the row with ${parkedId} locked in; the row moved on ("${here.status}" on the planner's conversation) ` +
-                    `and the task session it ran in shows the ledger's "${final.status}"`,
-                );
+                await openSession(page, WORKER_FLOW, WORKER_FLOW, parkLine.session);
+                await openTasksTab(page);
+                const there = await readCollapsed(page, parkedId, (read) => read.status === final.status, SETTLE_MS);
+                await page.screenshot({ path: join(SHOTS, "answer-run.png") });
+                if (there === undefined) {
+                  fail("answer", `the row reads "${here.status}"; the task session it ran in never showed the ledger's "${final.status}"`);
+                } else {
+                  evidence.push(
+                    `answer: "${answer}" run from the row with ${parkedId} locked in; the row moved on ("${here.status}" on the planner's conversation) ` +
+                      `and the task session it ran in shows the ledger's "${final.status}"`,
+                  );
+                }
               }
             }
           }
         }
       }
-    }
 
-    // ---- tool: a board task tool, from a row on the planner's conversation --------
-    // The spare row is filed for nobody, so the board keeps it waiting for an
-    // assignee and nothing runs it: it stays open for the tool to settle.
-    const spare = await lab.onConversation("createTask_tasks", { held: true, goal: fixture.spare.goal });
-    const spareId = typeof spare.output?.taskId === "string" ? (spare.output.taskId as string) : undefined;
-    if (spare.status !== "completed" || spareId === undefined) {
-      throw new Error(`filing the spare row on the planner's conversation ended ${spare.status ?? spare.refusal}: ${JSON.stringify(spare.output)}`);
-    }
-    await openSession(page, plannerFlow, plannerFlow, lab.conversation);
-    await openTasksTab(page);
-    let settled: Record<string, unknown> | undefined;
-    let toolRowOpen = false;
-    if ((await readCollapsed(page, spareId)) === undefined) {
-      fail("tool", `the planner's conversation never showed row ${spareId}, found by its task id`);
-    } else if (!(await openRow(page, spareId))) {
-      fail("tool", `row ${spareId} does not open, so it offers no actions`);
-    } else {
-      toolRowOpen = true;
-      const offered = await offeredActions(page, spareId);
-      if (!offered.includes(tool)) {
-        fail("tool", `the planner's row offers [${offered.join(", ")}], not the board's "${tool}"`);
+      // ---- tool: a board task tool, from a row on the planner's conversation --------
+      // The spare row is filed for nobody, so the board keeps it waiting for an
+      // assignee and nothing runs it: it stays open for the tool to settle.
+      const spare = await lab.onConversation("createTask_tasks", { held: true, goal: fixture.spare.goal });
+      const spareId = typeof spare.output?.taskId === "string" ? (spare.output.taskId as string) : undefined;
+      if (spare.status !== "completed" || spareId === undefined) {
+        throw new Error(`filing the spare row on the planner's conversation ended ${spare.status ?? spare.refusal}: ${JSON.stringify(spare.output)}`);
+      }
+      await openSession(page, plannerFlow, plannerFlow, lab.conversation);
+      await openTasksTab(page);
+      let settled: Record<string, unknown> | undefined;
+      let toolRowOpen = false;
+      if ((await readCollapsed(page, spareId)) === undefined) {
+        fail("tool", `the planner's conversation never showed row ${spareId}, found by its task id`);
+      } else if (!(await openRow(page, spareId))) {
+        fail("tool", `row ${spareId} does not open, so it offers no actions`);
       } else {
-        const ran = await runFromRow(page, spareId, tool, { status: "cancelled" });
-        await page.screenshot({ path: join(SHOTS, "tool.png") });
-        if (ran.problem !== undefined) {
-          fail("tool", ran.problem);
-        } else if (ran.outcome !== "ok") {
-          fail("tool", `"${tool}" run from the row reports ${ran.outcome}: ${ran.text}`);
+        toolRowOpen = true;
+        const offered = await offeredActions(page, spareId);
+        if (!offered.includes(tool)) {
+          fail("tool", `the planner's row offers [${offered.join(", ")}], not the board's "${tool}"`);
         } else {
-          settled = await lab.waitForRow((row) => row.id === spareId && row.status === "cancelled", SETTLE_MS);
-          if (settled === undefined) {
-            fail("tool", `after "${tool}" the ledger row is "${lab.rows().find((row) => row.id === spareId)?.status}", not cancelled`);
-          } else if ((await readCollapsed(page, spareId, (read) => read.status === "cancelled", SETTLE_MS)) === undefined) {
-            fail("tool", `the ledger row is cancelled; the row on screen still reads "${(await readCollapsed(page, spareId))?.status}"`);
+          const ran = await runFromRow(page, spareId, tool, { status: "cancelled" });
+          await page.screenshot({ path: join(SHOTS, "tool.png") });
+          if (ran.problem !== undefined) {
+            fail("tool", ran.problem);
+          } else if (ran.outcome !== "ok") {
+            fail("tool", `"${tool}" run from the row reports ${ran.outcome}: ${ran.text}`);
           } else {
-            evidence.push(`tool: "${tool}" run from the planner's row; ledger and row both "cancelled"`);
+            settled = await lab.waitForRow((row) => row.id === spareId && row.status === "cancelled", SETTLE_MS);
+            if (settled === undefined) {
+              fail("tool", `after "${tool}" the ledger row is "${lab.rows().find((row) => row.id === spareId)?.status}", not cancelled`);
+            } else if ((await readCollapsed(page, spareId, (read) => read.status === "cancelled", SETTLE_MS)) === undefined) {
+              fail("tool", `the ledger row is cancelled; the row on screen still reads "${(await readCollapsed(page, spareId))?.status}"`);
+            } else {
+              evidence.push(`tool: "${tool}" run from the planner's row; ledger and row both "cancelled"`);
+            }
           }
         }
       }
-    }
 
-    // ---- refuse: the same tool on the row it just settled --------------------
-    if (!toolRowOpen) {
-      notes.push("refuse not graded: the planner's row never opened, which is the tool leg's failure");
-    } else {
-      const before = JSON.stringify(lab.rows().find((row) => row.id === spareId));
-      const offered = await offeredActions(page, spareId);
-      if (!offered.includes(tool)) {
-        fail("refuse", `the planner's row offers [${offered.join(", ")}], so "${tool}" cannot be tried on it`);
-      } else if (settled === undefined) {
-        fail("refuse", `the row never settled, so there is no settled row to refuse on`);
+      // ---- refuse: the same tool on the row it just settled --------------------
+      if (!toolRowOpen) {
+        notes.push("refuse not graded: the planner's row never opened, which is the tool leg's failure");
       } else {
-        const ran = await runFromRow(page, spareId, tool, { status: "cancelled" });
-        await page.screenshot({ path: join(SHOTS, "refuse.png") });
-        await page.waitForTimeout(500);
-        const after = JSON.stringify(lab.rows().find((row) => row.id === spareId));
-        if (ran.problem !== undefined) {
-          fail("refuse", ran.problem);
-        } else if (ran.outcome !== "refused") {
-          fail("refuse", `"${tool}" on the settled row reports ${ran.outcome} (${ran.text}), not a refusal`);
-        } else if (after !== before) {
-          fail("refuse", `the refusal changed the ledger row: ${before} -> ${after}`);
+        const before = JSON.stringify(lab.rows().find((row) => row.id === spareId));
+        const offered = await offeredActions(page, spareId);
+        if (!offered.includes(tool)) {
+          fail("refuse", `the planner's row offers [${offered.join(", ")}], so "${tool}" cannot be tried on it`);
+        } else if (settled === undefined) {
+          fail("refuse", `the row never settled, so there is no settled row to refuse on`);
         } else {
-          evidence.push(`refuse: "${tool}" again on the cancelled row shows "${(ran.text ?? "").trim()}", ledger unchanged`);
+          const ran = await runFromRow(page, spareId, tool, { status: "cancelled" });
+          await page.screenshot({ path: join(SHOTS, "refuse.png") });
+          await page.waitForTimeout(500);
+          const after = JSON.stringify(lab.rows().find((row) => row.id === spareId));
+          if (ran.problem !== undefined) {
+            fail("refuse", ran.problem);
+          } else if (ran.outcome !== "refused") {
+            fail("refuse", `"${tool}" on the settled row reports ${ran.outcome} (${ran.text}), not a refusal`);
+          } else if (after !== before) {
+            fail("refuse", `the refusal changed the ledger row: ${before} -> ${after}`);
+          } else {
+            evidence.push(`refuse: "${tool}" again on the cancelled row shows "${(ran.text ?? "").trim()}", ledger unchanged`);
+          }
         }
       }
+
+      // One load, at the start. A reload anywhere would let a stale screen pass.
+      if (navigations !== 1) fail("reload", `the page navigated ${navigations} times; the check allows the one initial load`);
     }
 
-    // One load, at the start. A reload anywhere would let a stale screen pass.
-    if (navigations !== 1) fail("reload", `the page navigated ${navigations} times; the check allows the one initial load`);
-  } finally {
-    await browser?.close().catch(() => {});
-    served.stop();
-  }
-
-  // ---- the controls grade themselves --------------------------------------------
-  if (CONTROL !== "") {
-    const expected = EXPECTED[CONTROL]!;
-    const graded = [...failures];
-    const offLeg = graded.filter((line) => !expected.some((leg) => line.startsWith(`[${leg}]`)));
-    const missing = expected.filter((leg) => !graded.some((line) => line.startsWith(`[${leg}]`)));
-    if (missing.length > 0 || offLeg.length > 0) {
-      failures.push(
-        `the ${CONTROL} control must redden ${expected.join(" and ")} and nothing else` +
-          (missing.length > 0 ? `; never reddened: ${missing.join(", ")}` : "") +
-          (offLeg.length > 0 ? `; reddened elsewhere: ${offLeg.join(" | ")}` : ""),
-      );
+    notes.push(`screenshots: ${SHOTS}`);
+    // Notes are never failures. On a green verdict they ride with the evidence;
+    // a red one prints them on stderr, so a failure is read with them.
+    for (const line of evidence) record(line);
+    for (const note of notes) {
+      say(`(note) ${note}`);
+      record(note);
     }
-  }
-
-  notes.push(`screenshots: ${SHOTS}`);
-  return failures.length > 0
-    ? { failures: [...failures, ...notes.map((note) => `(note) ${note}`)], evidence: "" }
-    : { failures, evidence: [...evidence, ...notes].join("; ") };
-}
-
-mkdirSync(SHOTS, { recursive: true });
-void runGoal(main);
+  })
+  .run();
