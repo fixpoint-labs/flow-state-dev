@@ -555,7 +555,8 @@ await goal("teammates-desktop › it opens on a clean machine", { model: "script
   .control("leave-host", { mustFail: ["e:no-process", "e:port-closed"] })
   // The upload is refused, so nothing is staged and nothing can be approved.
   .control("no-secret-header", { mustFail: ["d:preview-opened", "d:staged"], alsoRed: ["d:enabled"] })
-  .control("trust-healthz", { mustFail: ["a:never-the-stand-in"] })
+  // The window shows the stand-in's page, so Approve never restarts it.
+  .control("trust-healthz", { mustFail: ["a:never-the-stand-in"], alsoRed: ["d:enabled"] })
   .setup(async ({ control, defer }) => {
     CONTROL = control;
     EXECUTABLE = packagedApp();

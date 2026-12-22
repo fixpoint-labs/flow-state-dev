@@ -111,7 +111,10 @@ jobs:
             code=${PIPESTATUS[0]}
             set -e
             echo "::endgroup::"
-            test "$code" = 1 || { echo "control $control exited $code, not 1"; exit 1; }
+            # The goal grades its own control: it exits 0 with CONTROL HELD only when the
+            # control failed its whole set and nothing outside it.
+            test "$code" = 0 || { echo "control $control exited $code, not 0"; exit 1; }
+            grep -q "CONTROL HELD" "$RUNNER_TEMP/control-$control.log" || { echo "control $control did not hold"; exit 1; }
             grep -q "$signal" "$RUNNER_TEMP/control-$control.log" || { echo "control $control didn't fail $signal"; exit 1; }
           done
       - name: Self-check (the packaged app)
