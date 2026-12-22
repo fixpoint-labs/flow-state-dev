@@ -10,6 +10,8 @@
  *   are its brief's, for every run). Failures are `sm:task-run` and
  *   `sm:re-run`.
  *
+ * All of it is one goal-DSL leg tagged `sm`.
+ *
  * Not walked here: deleting the task (its file's read 404, a sibling's files
  * kept). Nothing deletes a task; the sweeps name it as blocked.
  *
@@ -20,15 +22,20 @@
  *          (the default blob folder) on the same store; the page reopens the
  *          conversation at the new origin.
  *   Model: the Shift Coordinator's own (its `WORKER.md`), the Coder on Claude
- *          Code's own sign-in. Not run, and a FAIL, when either can't run here.
+ *          Code's own sign-in. Not run, and a FAIL at `sm:host`, when either
+ *          can't run here.
+ *
+ * Control: `GOAL_CONTROL=strip-file-parts`, planted by the run itself, must
+ * fail `names-both`, `code-word`, `task-run` and `re-run`.
  *
  * Run:  PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/closure/shift-manager/run.mts
  *       GOAL_CONTROL=strip-file-parts
  */
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import type { Browser, Locator, Page } from "playwright";
-import { goalTmpDir, runGoal, sleep } from "../../../lib/index.mts";
+import type { Locator, Page } from "playwright";
+import { sleep } from "../../../lib/index.mts";
+import { goal } from "../../../lib/goal.mts";
 import { launchChromium } from "../../../lib/playwright.mts";
 import {
   SHIFT_MANAGER,
@@ -38,16 +45,12 @@ import {
   startShiftManager,
   type ServedShiftManager,
 } from "../../../lib/shift-manager.mts";
-import { controlName, draw, drawWords, harnessReadiness, missingModel, paste, pick, plantControl, readUntilNamed, refuseStubs, sendLine, TURN_MS, walkSurface, type Surface } from "../legs.mts";
+import { STRIP_FILE_PARTS, draw, drawWords, harnessReadiness, missingModel, paste, pick, plantControl, readUntilNamed, refuseStubs, sendLine, stripFileParts, TURN_MS, walkSurface, type Surface } from "../legs.mts";
 import { wordPng } from "../../reach-the-model/png.mts";
 
 refuseStubs();
-const CONTROL = controlName();
-const SCRATCH = goalTmpDir(`attachments-closure-shift-manager-${Date.now()}`);
 const CONFIG = join(SHIFT_MANAGER, "teams", "devteam", "fsdev.config.mts");
-const ENV = { DEVTEAM_STORE: join(SCRATCH, "devteam.sqlite"), DEVFORCE_LAB_HARNESS: "claude-code" };
 
-const say = (s: string) => console.error(`[closure shift-manager ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const box = (page: Page) => page.locator('[data-testid$="-composer-input"]:visible').first();
 
 /** How often `word` occurs in `text`. */
@@ -64,18 +67,21 @@ async function readUntilAdded(scope: Locator, words: readonly string[], before: 
   return added;
 }
 
-const putBack = plantControl(CONTROL);
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const blocked = [missingModel(devteamShiftCoordinatorModel()), (await harnessReadiness())["claude-code"]].filter((r): r is string => r !== undefined);
-  if (blocked.length > 0) return { failures: blocked.map((r) => `[sm:host] not run: ${r}`), evidence: "" };
-  const d = draw();
-  const pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
-  let served: ServedShiftManager = await startShiftManager({ scratch: SCRATCH, label: "devteam", config: CONFIG, pages, env: ENV });
-  const workDir = served.workDir;
-  let browser: Browser | undefined;
-  try {
-    browser = await launchChromium();
+await goal("attachments › closure › it walks Shift Manager", { model: devteamShiftCoordinatorModel(), issue: "FIX-2565" })
+  .control(STRIP_FILE_PARTS, { mustFail: stripFileParts("sm", "task-run", "re-run") })
+  .leg("sm", "the Shift Coordinator takes images and a PDF, and a task filed with two images runs, and re-runs, on them", async (ctx) => {
+    const { control, scratch, fail, over, evidence, defer, say } = ctx;
+    const blocked = [missingModel(devteamShiftCoordinatorModel()), (await harnessReadiness())["claude-code"]].filter((r): r is string => r !== undefined);
+    if (blocked.length > 0) return void blocked.forEach((r) => fail("host", `not run: ${r}`));
+    defer(plantControl(control));
+    const ENV = { DEVTEAM_STORE: join(scratch, "devteam.sqlite"), DEVFORCE_LAB_HARNESS: "claude-code" };
+    const d = draw();
+    const pages = await buildShiftManagerPages(join(scratch, "pages"));
+    let served: ServedShiftManager = await startShiftManager({ scratch, label: "devteam", config: CONFIG, pages, env: ENV });
+    defer(() => served.stop());
+    const workDir = served.workDir;
+    const browser = await launchChromium();
+    defer(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
     const surface: Surface = {
       tag: "sm",
@@ -89,11 +95,11 @@ await runGoal(async (failures, tell) => {
       },
       async restart() {
         await served.stop();
-        served = await startShiftManager({ scratch: SCRATCH, label: "devteam", config: CONFIG, pages, env: ENV, workDir });
+        served = await startShiftManager({ scratch, label: "devteam", config: CONFIG, pages, env: ENV, workDir });
       },
     };
     say("the Shift Coordinator: legs a, b, c");
-    await walkSurface(page, surface, d, failures, tell, evidence);
+    await walkSurface(page, surface, d, ctx);
 
     // ---- a task filed with two images: its run names both. A second task is cancelled mid-run and Retried:
     // the board offers Retry only on a failed or cancelled task, so that is the re-run a person has.
@@ -126,43 +132,38 @@ await runGoal(async (failures, tell) => {
     const words = drawWords(d.words);
     const marker = `closure-${randomBytes(3).toString("hex")}`;
     const leakedFirst = (await fileTask(marker, words)) ? await briefNames(words) : undefined;
-    if (leakedFirst === undefined) failures.push(`[sm:task-run] no task "${marker}" was filed from the line`);
-    else if (leakedFirst.length > 0) failures.push(`[sm:task-run] the brief itself names ${leakedFirst.join(", ")}: its run can't show it read the images`);
+    if (leakedFirst === undefined) fail("task-run", `no task "${marker}" was filed from the line`);
+    else if (leakedFirst.length > 0) fail("task-run", `the brief itself names ${leakedFirst.join(", ")}: its run can't show it read the images`);
     else {
       const first = await readUntilNamed(session, words);
-      const named = tell.over("sm:task-run", words).filter((w) => first.includes(w));
-      if (named.length !== 2) failures.push(`[sm:task-run] the task's run names ${named.length} of ${words.join(", ")}: ${JSON.stringify(first.slice(-300))}`);
-      evidence.push(`sm:task ${marker} ${words.join("/")}`);
+      const named = over("task-run", words).filter((w) => first.includes(w));
+      if (named.length !== 2) fail("task-run", `the task's run names ${named.length} of ${words.join(", ")}: ${JSON.stringify(first.slice(-300))}`);
+      evidence(`task ${marker} ${words.join("/")}`);
     }
 
     const again = drawWords(d.words);
     const second = `closure-${randomBytes(3).toString("hex")}`;
     const leakedAgain = (await fileTask(second, again)) ? await briefNames(again) : undefined;
-    if (leakedAgain === undefined) failures.push(`[sm:re-run] no task "${second}" was filed from the line`);
-    else if (leakedAgain.length > 0) failures.push(`[sm:re-run] the brief itself names ${leakedAgain.join(", ")}: its Retry can't show it read the images`);
-    else if (!(await reaches("in_progress", 300_000))) failures.push(`[sm:re-run] "${second}" never started running (status ${await status.getAttribute("data-status").catch(() => "none")})`);
+    if (leakedAgain === undefined) fail("re-run", `no task "${second}" was filed from the line`);
+    else if (leakedAgain.length > 0) fail("re-run", `the brief itself names ${leakedAgain.join(", ")}: its Retry can't show it read the images`);
+    else if (!(await reaches("in_progress", 300_000))) fail("re-run", `"${second}" never started running (status ${await status.getAttribute("data-status").catch(() => "none")})`);
     else {
       await page.getByTestId("task-action-cancel").click();
       await page.getByTestId("task-action-confirm-yes").click();
-      if (!(await reaches("cancelled", 60_000))) failures.push(`[sm:re-run] "${second}" didn't end as cancelled`);
+      if (!(await reaches("cancelled", 60_000))) fail("re-run", `"${second}" didn't end as cancelled`);
       else {
         // Each word must be drawn in the task's session more times than before Retry, so what the cancelled
         // run already wrote can't pass the re-run, wherever the page draws it.
         const before = (await session.innerText()).toUpperCase();
         await page.getByTestId("task-action-retry").click();
-        if (!(await reaches("in_progress", 60_000))) failures.push("[sm:re-run] Retry never started a second run");
+        if (!(await reaches("in_progress", 60_000))) fail("re-run", "Retry never started a second run");
         else {
           const added = await readUntilAdded(session, again, before);
-          const renamed = tell.over("sm:re-run", again).filter((w) => added.includes(w));
-          if (renamed.length !== 2) failures.push(`[sm:re-run] the Retry names ${renamed.length} of ${again.join(", ")}: its brief's images didn't reach it`);
+          const renamed = over("re-run", again).filter((w) => added.includes(w));
+          if (renamed.length !== 2) fail("re-run", `the Retry names ${renamed.length} of ${again.join(", ")}: its brief's images didn't reach it`);
         }
       }
-      evidence.push(`sm:re-run ${second} ${again.join("/")}`);
+      evidence(`re-run ${second} ${again.join("/")}`);
     }
-  } finally {
-    await browser?.close();
-    await served.stop();
-    putBack();
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  })
+  .run();

@@ -4,6 +4,10 @@
  * spec names), and the verdict rules read a sheet the way FIX-2541 D1 and the
  * owner's fold decision say. No app runs.
  *
+ * One goal-DSL leg: a probe's failure is tagged with what it probes
+ * (`recovery`, `parallel-trees`, `legacy-journal`, `signal`, `failed-start`,
+ * `coder-repo`), a grader case's or a rule's with its name.
+ *
  * Run: pnpm tsx goals/closure-smarter-agents/graders/run.mts
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { REPO_ROOT, runGoal, sleep } from "../../lib/index.mts";
+import { REPO_ROOT, sleep } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { ASK_MARKER_IGNORED } from "@flow-state-dev/harness-manager";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { defineFlow, handler } from "@flow-state-dev/core";
@@ -524,18 +529,20 @@ async function aFailedStartStopsItsServer(): Promise<string | undefined> {
 }
 const failedStart = await aFailedStartStopsItsServer();
 
-await runGoal((failures, tell) => {
-  if (recovery !== undefined) failures.push(`planting after a killed run: ${recovery}`);
-  if (parallelTrees !== undefined) failures.push(`two trees planted side by side: ${parallelTrees}`);
-  if (legacyJournal !== undefined) failures.push(`a journal left at the per-app path: ${legacyJournal}`);
-  if (signalled !== undefined) failures.push(`a signal mid-run: ${signalled}`);
-  if (failedStart !== undefined) failures.push(`a start that throws after serving: ${failedStart}`);
-  if (coderRepo !== undefined) failures.push(`the coder ask's repository: ${coderRepo}`);
-  for (const [name, graded, shouldPass] of tell.over("grader cases", cases)) {
-    if (shouldPass && graded.length > 0) failures.push(`${name}: should pass, got ${graded.join("; ")}`);
-    if (!shouldPass && graded.length === 0) failures.push(`${name}: a hollow turn passed`);
-  }
-  for (const [name, got, want] of tell.over("verdict rules", rules)) if (got !== want) failures.push(`${name}: got ${got}`);
-  for (const [name, got, want] of tell.over("model switch rules", modelRules)) if (got !== want) failures.push(`${name}: got ${got}`);
-  return { failures, evidence: `${cases.length} grader cases (${cases.filter((c) => !c[2]).length} hollow, each refused), ${rules.length} verdict rules, ${modelRules.length} model switch rules, planting after a killed run, two trees planted side by side, a journal left at the per-app path, a signal mid-run, a start that throws after serving, and the coder ask's repository accepted by a run's check` };
-});
+await goal("closure-smarter-agents › its graders", { model: "n/a" })
+  .it("each grader passes a correct turn and refuses each hollow one, and the verdict rules read a sheet as decided", ({ fail, over, evidence }) => {
+    if (recovery !== undefined) fail("recovery", `planting after a killed run: ${recovery}`);
+    if (parallelTrees !== undefined) fail("parallel-trees", `two trees planted side by side: ${parallelTrees}`);
+    if (legacyJournal !== undefined) fail("legacy-journal", `a journal left at the per-app path: ${legacyJournal}`);
+    if (signalled !== undefined) fail("signal", `a signal mid-run: ${signalled}`);
+    if (failedStart !== undefined) fail("failed-start", `a start that throws after serving: ${failedStart}`);
+    if (coderRepo !== undefined) fail("coder-repo", `the coder ask's repository: ${coderRepo}`);
+    for (const [name, graded, shouldPass] of over("grader cases", cases)) {
+      if (shouldPass && graded.length > 0) fail(name, `should pass, got ${graded.join("; ")}`);
+      if (!shouldPass && graded.length === 0) fail(name, "a hollow turn passed");
+    }
+    for (const [name, got, want] of over("verdict rules", rules)) if (got !== want) fail(name, `got ${got}`);
+    for (const [name, got, want] of over("model switch rules", modelRules)) if (got !== want) fail(name, `got ${got}`);
+    evidence(`${cases.length} grader cases (${cases.filter((c) => !c[2]).length} hollow, each refused), ${rules.length} verdict rules, ${modelRules.length} model switch rules, planting after a killed run, two trees planted side by side, a journal left at the per-app path, a signal mid-run, a start that throws after serving, and the coder ask's repository accepted by a run's check`);
+  })
+  .run();

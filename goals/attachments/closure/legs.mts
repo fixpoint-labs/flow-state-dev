@@ -14,8 +14,11 @@
  *   signed in").
  * - {@link plantControl}: `GOAL_CONTROL=strip-file-parts` planted into the
  *   checkout for the run and put back after: the model message build keeps a
- *   user line's text only, and every harness turn reads no file.
- * - {@link walkSurface}: legs a, b and c in one chat, read off the page.
+ *   user line's text only, and every harness turn reads no file. Each runner
+ *   declares it with the goal DSL (`goals/lib/goal.mts`) and plants it itself.
+ * - {@link walkSurface}: legs a, b and c in one chat, read off the page,
+ *   recorded through the DSL leg's `fail` and `over`: a runner's leg is named
+ *   by its surface's tag, so a failure reads `<tag>:<assertion>`.
  *
  * Every leg reads what the person sees: the composer, the reply on the page,
  * the line drawn after a reload and after a real restart. The wire and the
@@ -30,7 +33,8 @@ import { checkClaudeCodeReadiness } from "@flow-state-dev/claude-code";
 import { checkCodexReadiness } from "@flow-state-dev/codex";
 import { checkCursorReadiness } from "@flow-state-dev/cursor";
 import { makePdf } from "../../../packages/engine/test/blobs/pdf-fixture.ts";
-import { keysServing, repoPath, sleep, type Tell } from "../../lib/index.mts";
+import { keysServing, repoPath, sleep } from "../../lib/index.mts";
+import type { LegContext } from "../../lib/goal.mts";
 import { plant, type Plant } from "../../lib/plant.mts";
 import { wordPng } from "../reach-the-model/png.mts";
 
@@ -120,6 +124,7 @@ export async function harnessReadiness(): Promise<Record<Harness, string | undef
  * Legs a and b must FAIL on `names-both` and `code-word` in every surface;
  * leg c, the wire and the reloads are unchanged.
  */
+export const STRIP_FILE_PARTS = "strip-file-parts";
 const CONTROL_PLANTS: Record<string, Plant[]> = {
   "strip-file-parts": [
     { file: repoPath("packages", "engine", "src", "context", "history.ts"), from: "if (files.length > 0) {", to: "if (false && files.length > 0) {" },
@@ -131,17 +136,10 @@ const CONTROL_PLANTS: Record<string, Plant[]> = {
   ],
 };
 
-/** The control this run plants (`GOAL_CONTROL`), or "". Exits 2 on an unknown one. */
-export function controlName(): string {
-  const name = process.env.GOAL_CONTROL ?? "";
-  if (name !== "" && CONTROL_PLANTS[name] === undefined) {
-    console.error(`unknown GOAL_CONTROL "${name}"; known: ${Object.keys(CONTROL_PLANTS).join(", ")}`);
-    process.exit(2);
-  }
-  return name;
-}
+/** What `strip-file-parts` must turn red on a surface tagged `tag`: legs a and b, and any `more` of its own. */
+export const stripFileParts = (tag: string, ...more: string[]): string[] => ["names-both", "code-word", ...more].map((t) => `${tag}:${t}`);
 
-/** Plant the control into the checkout; the returned function puts every file back. Put back on exit too. */
+/** Plant the control (`ctx.control`, "" for none) into the checkout; the returned function puts every file back. Put back on exit too. */
 export function plantControl(name: string): () => void {
   const undo = plant(CONTROL_PLANTS, name);
   let done = false;
@@ -293,6 +291,9 @@ async function sessionReadText(page: Page, origin: string, sessionId: string): P
 
 const BASE64_RUN = /[A-Za-z0-9+/=]{1024,}/;
 
+/** What a walk records through: the DSL leg the surface is walked in, its tags `<surface tag>:<assertion>`. */
+export type Grade = Pick<LegContext, "fail" | "over" | "evidence">;
+
 /** What a surface's walk hands its runner. */
 export interface Walked {
   /** The reply text leg a read: a runner's later leg reads past it. */
@@ -300,12 +301,11 @@ export interface Walked {
 }
 
 /**
- * Legs a, b and c in one chat. Each failure is `<tag>:<assertion>`:
+ * Legs a, b and c in one chat, recorded in the leg `grade` belongs to. The tags:
  * a — `shown`, `wire`, `names-both`, `session-read`, `reload`, `restart`, `local-storage`;
  * b — `code-word`; c — `refused`.
  */
-export async function walkSurface(page: Page, surface: Surface, d: Draw, failures: string[], tell: Tell, evidence: string[]): Promise<Walked> {
-  const fail = (leg: string, message: string) => failures.push(`[${surface.tag}:${leg}] ${message}`);
+export async function walkSurface(page: Page, surface: Surface, d: Draw, { fail, over, evidence }: Grade): Promise<Walked> {
   const reply = (p: Page) => (surface.replyScope ?? ((q: Page) => q.locator("body")))(p);
   const [first, second] = d.words;
 
@@ -332,7 +332,7 @@ export async function walkSurface(page: Page, surface: Surface, d: Draw, failure
     if (BASE64_RUN.test(body)) fail("wire", "the send carries a base64 run of 1 KB or more");
 
     replyA = await readUntilNamed(reply(page), [first, second], PROMPT_IMAGES.slice(0, 30));
-    const named = tell.over(`${surface.tag}:names-both`, [first, second]).filter((w) => replyA.includes(w));
+    const named = over("names-both", [first, second]).filter((w) => replyA.includes(w));
     if (named.length !== 2) fail("names-both", `the reply names ${named.length} of ${first}, ${second}: ${JSON.stringify(replyA.slice(-400))}`);
 
     const sessionId = sessionOf(sent);
@@ -381,7 +381,7 @@ export async function walkSurface(page: Page, surface: Surface, d: Draw, failure
   if (sentB === null) fail("code-word", "no send request went out for leg b");
   else {
     const replyB = await readUntilNamed(reply(page), [d.codeWord], PROMPT_PDF.slice(0, 30));
-    if (!tell.over(`${surface.tag}:code-word`, [d.codeWord]).every((w) => replyB.includes(w))) fail("code-word", `the reply doesn't carry ${d.codeWord}: ${JSON.stringify(replyB.slice(-300))}`);
+    if (!over("code-word", [d.codeWord]).every((w) => replyB.includes(w))) fail("code-word", `the reply doesn't carry ${d.codeWord}: ${JSON.stringify(replyB.slice(-300))}`);
   }
 
   // ---- leg c: an 11th image, a 25 MB file and a HEIC, each refused by name, nothing sent
@@ -409,7 +409,7 @@ export async function walkSurface(page: Page, surface: Surface, d: Draw, failure
   }
   if (await page.getByRole("button", { name: /^Remove / }).first().isVisible().catch(() => false)) fail("refused", "the attached files couldn't be taken off the box after leg c");
 
-  evidence.push(`${surface.tag}: a ${JSON.stringify(replyA.slice(-60))}`);
+  evidence(`a ${JSON.stringify(replyA.slice(-60))}`);
   return { replyA };
 }
 
@@ -421,9 +421,9 @@ export const handOffLine = (worker: string) =>
  * A coding worker sees a line's images through the task its worker files
  * (FIX-2522): two fresh images, the hand-off line, and the coding task's own
  * view (opened by the surface's `openCodingTask`) naming both words.
- * Failures are `<tag>:coding`.
+ * Its tag is `coding`.
  */
-export async function walkCodingHandOff(page: Page, surface: Surface, worker: string, failures: string[], tell: Tell, avoid: readonly string[]): Promise<[string, string]> {
+export async function walkCodingHandOff(page: Page, surface: Surface, worker: string, { fail, over }: Grade, avoid: readonly string[]): Promise<[string, string]> {
   const words = drawWords(avoid);
   await surface.open(page);
   await paste(surface.box(page), "bug-1.png", "image/png", wordPng(words[0]));
@@ -431,24 +431,24 @@ export async function walkCodingHandOff(page: Page, surface: Surface, worker: st
   const line = handOffLine(worker);
   const sent = await sendLine(page, surface, line);
   if (sent === null) {
-    failures.push(`[${surface.tag}:coding] no send request went out`);
+    fail("coding", "no send request went out");
     return words;
   }
   // The coding run's own view, never the conversation: the worker that files the task sees the images itself.
   const view = surface.openCodingTask === undefined ? null : await surface.openCodingTask(page, TURN_MS);
   if (view === null) {
-    failures.push(`[${surface.tag}:coding] no coding task was filed from the line`);
+    fail("coding", "no coding task was filed from the line");
     return words;
   }
   // The filer saw the images: a word it copied into the brief proves nothing of the run.
   const brief = (await view.brief.allInnerTexts().catch(() => [])).join("\n").toUpperCase();
   const leaked = words.filter((w) => brief.includes(w));
   if (leaked.length > 0) {
-    failures.push(`[${surface.tag}:coding] the task's brief itself names ${leaked.join(", ")}: its run can't show it read the images`);
+    fail("coding", `the task's brief itself names ${leaked.join(", ")}: its run can't show it read the images`);
     return words;
   }
   const text = await readUntilNamed(view.work, words);
-  const named = tell.over(`${surface.tag}:coding`, words).filter((w) => text.includes(w));
-  if (named.length !== 2) failures.push(`[${surface.tag}:coding] the coding run's report names ${named.length} of ${words.join(", ")}: ${JSON.stringify(text.slice(-400))}`);
+  const named = over("coding", words).filter((w) => text.includes(w));
+  if (named.length !== 2) fail("coding", `the coding run's report names ${named.length} of ${words.join(", ")}: ${JSON.stringify(text.slice(-400))}`);
   return words;
 }

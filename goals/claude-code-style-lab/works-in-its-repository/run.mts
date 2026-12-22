@@ -11,10 +11,13 @@
  * task filed through the public client, as the page does; the verdict reads
  * git, never the lab's code.
  *
+ * One goal-DSL leg; its tags are bare (`second`, `first`, `lab`).
+ *
  * Control (`GOAL_CONTROL=<name>`, same command):
  *   - `first-repository`: the lab's run source answers the first registered
- *     repository, whatever the session's (`fsdev.config.mts` reads it). Must
- *     FAIL: the run's worktree is in the first repository.
+ *     repository, whatever the session's (`fsdev.config.mts` reads it, handed
+ *     the control by the run). Must FAIL `second` and `first`: the run's
+ *     worktree is in the first repository.
  *
  * Run: cd goals && env -u FSDEV_DEFAULT_MODEL pnpm tsx claude-code-style-lab/works-in-its-repository/run.mts
  */
@@ -24,13 +27,12 @@ import { createClient } from "@flow-state-dev/client";
 import { taskActionName } from "@flow-state-dev/orchestration/inbox";
 import { SET_SESSION_FIELDS_ACTION } from "@flow-state-dev/workforce/browser";
 import { NO_MODEL } from "../../lib/task-signals.mts";
-import { goalTmpDir, loadFixture, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { loadFixture, stopProcessGroup } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { git, labCheckout, makeRepository, startLab, until } from "../lab.mts";
 
 type Repository = { name: string; branch: string; dirty: Record<string, string> };
 const fixture = loadFixture<{ first: Repository; second: Repository; title: string; goal: string }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROL !== "first-repository") throw new Error(`setup: no control named ${CONTROL}`);
 const USER = "u_goal";
 /** The lab's threads-mode main worker, on the coordinator flow, and the coder its board hands a code change to. */
 const LEAD = { worker: "desk.lead", flow: "coordinator", coder: "desk.thread-coder" };
@@ -54,22 +56,23 @@ const runWorktrees = (dir: string, runs: string) =>
     .map((line) => line.slice("worktree ".length))
     .filter((path) => path.startsWith(runs));
 
-await runGoal(async (failures, tell) => {
-  const labBefore = labCheckout();
-  const scratch = goalTmpDir("claude-code-style-works-in-its-repository");
-  const first = dirtyRepository(join(scratch, fixture.first.name), fixture.first);
-  const second = dirtyRepository(join(scratch, fixture.second.name), fixture.second);
-  const before = { first: checkoutOf(first), second: checkoutOf(second) };
-  const data = join(scratch, "data");
-  let lab: Awaited<ReturnType<typeof startLab>> | undefined;
-  try {
-    lab = await startLab(data, USER, {
+await goal("claude-code-style-lab › it works in its repository", { model: "n/a" })
+  .control("first-repository", { mustFail: ["second", "first"] })
+  .it("a session's coding run works in its own repository, and no checkout moves", async ({ control, scratch, defer, check, fail, over, evidence }) => {
+    const labBefore = labCheckout();
+    defer(() => check("lab", labCheckout() === labBefore, "the lab's own checkout changed"));
+    const first = dirtyRepository(join(scratch, fixture.first.name), fixture.first);
+    const second = dirtyRepository(join(scratch, fixture.second.name), fixture.second);
+    const before = { first: checkoutOf(first), second: checkoutOf(second) };
+    const data = join(scratch, "data");
+    const lab = await startLab(data, USER, {
       CLAUDE_CODE_STYLE_HARNESS: "stub",
       CLAUDE_CODE_STYLE_HARNESS_STEP_MS: "500",
       CLAUDE_CODE_STYLE_REPOSITORIES: [first, second].join(":"),
-      GOAL_CONTROL: CONTROL,
+      GOAL_CONTROL: control,
       ...NO_MODEL,
     });
+    defer(() => stopProcessGroup(lab.child));
     const runs = realpathSync(data);
     const fsd = createClient({ userId: USER, baseUrl: lab.origin });
     const flow = fsd.flow(LEAD.flow);
@@ -95,18 +98,15 @@ await runGoal(async (failures, tell) => {
       return where.first.length + where.second.length > 0 ? where : undefined;
     }, 90_000);
     const where = found?.value ?? { first: [], second: [] };
-    const worktrees = tell.over("run worktrees · git worktree list of both repositories", [...where.first, ...where.second]);
-    if (where.second.length === 0) failures.push(`second: no run worktree in ${fixture.second.name}'s git worktree list (${worktrees.length} in all)`);
-    if (where.first.length > 0) failures.push(`first: the run's worktree is in ${fixture.first.name}'s git worktree list: ${where.first.join(", ")}`);
+    const worktrees = over("run worktrees · git worktree list of both repositories", [...where.first, ...where.second]);
+    check("second", where.second.length > 0, `no run worktree in ${fixture.second.name}'s git worktree list (${worktrees.length} in all)`);
+    check("first", where.first.length === 0, `the run's worktree is in ${fixture.first.name}'s git worktree list: ${where.first.join(", ")}`);
 
     // Neither person's own checkout moved: same branch, same uncommitted files.
     for (const key of ["first", "second"] as const) {
       const dir = key === "first" ? first : second;
-      if (checkoutOf(dir) !== before[key]) failures.push(`${key}: ${fixture[key].name}'s own checkout changed: ${JSON.stringify(checkoutOf(dir))}`);
+      if (checkoutOf(dir) !== before[key]) fail(key, `${fixture[key].name}'s own checkout changed: ${JSON.stringify(checkoutOf(dir))}`);
     }
-    return { failures, evidence: `task ${filed.taskId}; second: ${where.second.join(", ") || "none"}; first: ${where.first.join(", ") || "none"}` };
-  } finally {
-    if (lab !== undefined) stopProcessGroup(lab.child);
-    if (labCheckout() !== labBefore) failures.push("the lab's own checkout changed");
-  }
-});
+    evidence(`task ${filed.taskId}; second: ${where.second.join(", ") || "none"}; first: ${where.first.join(", ") || "none"}`);
+  })
+  .run();

@@ -23,7 +23,7 @@
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/kitchen-sink-chats/run.mts`
 
-**Dry run:** `GOAL_SCRIPTED=1` on the same command serves the scripted model and harnesses (test mode), so `shown`, `wire`, `reload` and `refused` run on any host. The scripted ones read no image, so `names-both` fails there by design, and the run always FAILs with a `[scripted]` line: never a verdict.
+**Dry run:** `GOAL_SCRIPTED=1` on the same command serves the scripted model and harnesses (test mode), so `shown`, `wire`, `reload` and `refused` run on any host. The scripted ones read no image, so `names-both` fails there by design, and the run always FAILs at `setup:scripted`: never a verdict.
 
 **Controls:** today's `main` before this change is the control. Its reproduction is `apps/kitchen-sink/test/flow-state-page-attachments.test.tsx` and `harness-session-attachments.test.tsx`, red there on *the request carries the image* (the composer had no uploader and the send no files). On this goal, `main` would fail `shown` on every page, each image refused as unavailable (expected from the unit control; this goal was not run on `main`).
 

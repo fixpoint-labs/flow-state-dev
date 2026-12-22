@@ -28,17 +28,27 @@
  *                   Shift Manager control, no board action).
  *   seam-steer      A steer with a file becomes the next turn (`seams.mts`).
  *
+ * Each sweep is a goal-DSL leg named by the sweep. A seam walk's finding is
+ * tagged by its own prefix (`seam-steer:next-turn`); any other finding is
+ * `<sweep>:finding`, and a sweep that throws is `<sweep>:threw`, with the
+ * next sweep still run.
+ *
+ * Controls: `brief-shares-reference` (only `seam-task-files` runs) must fail
+ * `brief` and `kept`; `steer-files` (only `seam-steer` runs) must fail
+ * `next-turn` and `not-steered`. Each is a load-time module patch.
+ *
  * Run:  pnpm tsx goals/attachments/closure/sweeps/run.mts
- *       GOAL_SWEEPS=er-1,er-6 (a subset) · PLAYWRIGHT_BROWSERS_PATH for fix-2518
+ *       GOAL_LEGS=er-1,er-6 (a subset) · PLAYWRIGHT_BROWSERS_PATH for fix-2518
  */
 import { spawnSync, execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { createFlowApiRouter, createFlowRegistry } from "@flow-state-dev/engine";
 import { createInMemoryStores, createLocalBlobStore } from "@flow-state-dev/engine/host";
 import { compareRegistryCopies, REGISTRY_SOURCE_DIR } from "../../../../packages/ui/scripts/registry-drift.ts";
 import { createVercelHandler } from "../../../../packages/vercel/src/index.ts";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, type ModulePatch } from "../../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir } from "../../../lib/index.mts";
+import { goal, type LegContext } from "../../../lib/goal.mts";
 import { wordPng } from "../../reach-the-model/png.mts";
 import { walkSteerWithFile, walkTaskFiles } from "./seams.mts";
 
@@ -50,53 +60,6 @@ const SCRATCH = goalTmpDir("attachments-closure-sweeps");
 
 const ALL = ["fix-824", "fix-2518", "kill-line-repo", "er-1", "er-6", "ephemeral-disk", "seam-task-files", "seam-task-delete", "seam-steer"] as const;
 type Sweep = (typeof ALL)[number];
-const asked = (process.env.GOAL_SWEEPS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-const unknown = asked.filter((s) => !(ALL as readonly string[]).includes(s));
-if (unknown.length > 0) {
-  console.error(`unknown GOAL_SWEEPS ${unknown.join(", ")}; known: ${ALL.join(", ")}`);
-  process.exit(2);
-}
-const selected: Sweep[] = asked.length === 0 ? [...ALL] : (asked as Sweep[]);
-
-/**
- * Controls for the two seam walks, each a scratch patch applied as this
- * process loads the module (`goals/lib/module-patch`), never written to the
- * checkout. Run with `GOAL_SWEEPS=<the seam>`; each must FAIL its seam.
- */
-const CONTROLS: Record<string, ModulePatch[]> = {
-  // The filing files the turn's own references, as no copy were kept: must FAIL seam-task-files on `brief` and `kept`.
-  "brief-shares-reference": [
-    {
-      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
-      from: String.raw`const init = kept\.files\.length === 0 \? checked\.init : \{ \.\.\.checked\.init, attachments: kept\.files \};`,
-      to: "const init = kept.files.length === 0 ? checked.init : { ...checked.init, attachments: [...(ctx.request?.attachments ?? [])] };",
-    },
-  ],
-  // A line with files steers like any other: must FAIL seam-steer on `next-turn` and `not-steered`.
-  "steer-files": [
-    {
-      module: "packages/react/src/hooks/useHarnessLines.ts",
-      from: String.raw`if \(files\.attachments !== undefined\) return \{ taken: false, live: false \};`,
-      to: "if (false) return { taken: false, live: false };",
-    },
-  ],
-};
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(CONTROLS[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, ...modulePatchEnv(CONTROLS[CONTROL]!, REPO_ROOT, mark) },
-  });
-  assertPatched(CONTROLS[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 const say = (s: string) => console.error(`[closure sweeps ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const git = (...args: string[]) => execFileSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8" }).trim();
@@ -310,29 +273,61 @@ function taskDelete(): Found {
 
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const steps: Record<Sweep, () => Found | Promise<Found>> = {
-    "fix-824": fix824,
-    "fix-2518": fix2518,
-    "kill-line-repo": () => killLineRepo(tell),
-    "er-1": () => er1(tell),
-    "er-6": () => er6(tell),
-    "ephemeral-disk": ephemeralDisk,
-    "seam-task-files": () => walkTaskFiles(join(SCRATCH, `task-files-${Date.now()}`)),
-    "seam-task-delete": taskDelete,
-    "seam-steer": () => walkSteerWithFile(join(SCRATCH, `steer-${Date.now()}`)),
-  };
-  for (const sweep of selected) {
-    say(sweep);
-    try {
-      const found = await steps[sweep]();
-      for (const f of found.failures) failures.push(`[${sweep}] ${f}`);
-      if (found.failures.length === 0) evidence.push(`${sweep}: ${found.evidence}`);
-      say(`${sweep}: ${found.failures.length === 0 ? "pass" : `${found.failures.length} finding(s)`}`);
-    } catch (error) {
-      failures.push(`[${sweep}] threw: ${error instanceof Error ? (error.stack ?? error.message).split("\n").slice(0, 3).join(" | ") : String(error)}`);
+type Tell = { over<T>(name: string, values: readonly T[], o?: { emptyIs?: string }): T[] };
+const steps: Record<Sweep, (tell: Tell) => Found | Promise<Found>> = {
+  "fix-824": fix824,
+  "fix-2518": fix2518,
+  "kill-line-repo": killLineRepo,
+  "er-1": er1,
+  "er-6": er6,
+  "ephemeral-disk": ephemeralDisk,
+  "seam-task-files": () => walkTaskFiles(join(SCRATCH, `task-files-${Date.now()}`)),
+  "seam-task-delete": taskDelete,
+  "seam-steer": () => walkSteerWithFile(join(SCRATCH, `steer-${Date.now()}`)),
+};
+
+/** One sweep as a leg: a seam's `<tag>: …` finding under its tag, any other under `finding`. */
+async function sweep(name: Sweep, { fail, over, evidence, say }: LegContext): Promise<void> {
+  // A sweep's tell names itself (`er-1 · …`); the leg names it again in front.
+  const tell: Tell = { over: (label, values, o) => over(label.replace(`${name} · `, ""), values, o) };
+  try {
+    const found = await steps[name](tell);
+    for (const f of found.failures) {
+      const tagged = /^([a-z][a-z-]*): ([\s\S]*)$/.exec(f);
+      if (tagged !== null) fail(tagged[1]!, tagged[2]!);
+      else fail("finding", f);
     }
+    if (found.failures.length === 0) evidence(found.evidence);
+    say(`${name}: ${found.failures.length === 0 ? "pass" : `${found.failures.length} finding(s)`}`);
+  } catch (error) {
+    fail("threw", error instanceof Error ? (error.stack ?? error.message).split("\n").slice(0, 3).join(" | ") : String(error));
   }
-  return { failures, evidence: evidence.join(" · ") };
-});
+}
+
+let built = goal("attachments › closure › it passes the model-free sweeps", { model: "n/a", issue: "FIX-2565" })
+  .control("brief-shares-reference", {
+    // The filing files the turn's own references, as no copy were kept.
+    patches: [
+      {
+        module: "packages/orchestration/src/skills/task-tools-mixin.ts",
+        from: String.raw`const init = kept\.files\.length === 0 \? checked\.init : \{ \.\.\.checked\.init, attachments: kept\.files \};`,
+        to: "const init = kept.files.length === 0 ? checked.init : { ...checked.init, attachments: [...(ctx.request?.attachments ?? [])] };",
+      },
+    ],
+    mustFail: ["seam-task-files:brief", "seam-task-files:kept"],
+    legs: ["seam-task-files"],
+  })
+  .control("steer-files", {
+    // A line with files steers like any other.
+    patches: [
+      {
+        module: "packages/react/src/hooks/useHarnessLines.ts",
+        from: String.raw`if \(files\.attachments !== undefined\) return \{ taken: false, live: false \};`,
+        to: "if (false) return { taken: false, live: false };",
+      },
+    ],
+    mustFail: ["seam-steer:next-turn", "seam-steer:not-steered"],
+    legs: ["seam-steer"],
+  });
+for (const name of ALL) built = built.leg(name, `the ${name} sweep finds nothing`, (ctx) => sweep(name, ctx));
+await built.run();
