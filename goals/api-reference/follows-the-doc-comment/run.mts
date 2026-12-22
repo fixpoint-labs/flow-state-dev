@@ -151,8 +151,14 @@ await goal("api-reference › it follows the doc comment", { model: "n/a", issue
     );
   })
   .leg("b", "a package that can't be read fails the build, by name", ({ fail, check, over, evidence }) => {
+    // Leg a's build writes the declaration; run alone, there is nothing to delete and the check would prove nothing.
+    const declaration = join(tree, fixture.unreadable.remove);
+    if (!existsSync(declaration)) {
+      fail("fails-naming-the-package", `${fixture.unreadable.remove} is not there to delete: leg a's build writes it, so run leg b with leg a`);
+      return;
+    }
     // Types are not rebuilt, so the deleted declaration stays deleted.
-    rmSync(join(tree, fixture.unreadable.remove), { force: true });
+    rmSync(declaration);
     const b = buildSite("b", { FSD_API_REFERENCE_SKIP_TYPES: "1" });
     over("build output lines", b.output.split("\n").filter((l) => l.trim() !== ""));
     if (b.code === 0) fail("fails-naming-the-package", `the build passed with ${fixture.unreadable.remove} deleted`);
