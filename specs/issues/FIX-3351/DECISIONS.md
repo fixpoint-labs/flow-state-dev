@@ -109,7 +109,7 @@ It comes down to what a person thinks when another coder runs: by the message bo
 
 2026-12-22 · watermark 2026-12-15 (FIX-2876 wrapped) · **Right approach, with changes.**
 
-1. **Reuse** — every *Adds* row extends an existing piece; no second mechanism. See
+1. **Reuse** — every *Adds* row extends an existing piece; no second way to pick an agent. See
    [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt).
 2. **Prior art** — [Claude Code](https://code.claude.com/docs/en/sub-agents.md) limits an agent to
    named subagents, has a deny list, and takes a model per call.
@@ -135,5 +135,11 @@ It comes down to what a person thinks when another coder runs: by the message bo
   declare `delegates`. Both meet this change in `harness-manager` and `built-in-team.ts`.
 - About fifteen goals set `TEAMMATES_HARNESS`, `codeWith` or `defaultHarness` and need editing.
 - The delegates view returns no agent, so the header joins it to the roster and the readiness rows.
+- "when the person names no coder, **apply `preferredCoder` (and "only one ready") on the server before
+  `createTask`**, so the board sees the same assignee the goal expects; keep the LLM for parsing explicit
+  names and for the true ambiguous multi-ready case." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6715#discussion_r5011729376))
+- "the reuse win is treating this as **roster expansion** (`all` ∖ except at delegate-resolution time), not
+  a second filing gate or parallel permission system" — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6715#discussion_r5011729382)). The exception
+  must also bind a conversation's own written list ([D1](#d1)), not only `all`.
 
 **Open: none.**
