@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D1, how apps learn who you can talk to. Chosen: the worker says it and the server holds it. Instead of: a hint for lists only. It comes down to a conversation nobody can use: the server refuses it, a hint only hides it. The price: an app can&#x27;t make an exception. Locks in the name conversations with one, many and none. Flips if one app must talk to a worker others treat as background."
+<svg viewBox="0 0 940 420" role="img" aria-label="D1, how apps learn who you can talk to. Chosen: the worker says it and the server holds it. Instead of: a hint for lists only. It comes down to a conversation nobody can use: the server refuses it, a hint only hides it. The price: an app can&#x27;t make an exception. Locks in the name userSession with ongoing, as-needed and none. Flips if one app must talk to a worker others treat as background."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -94,7 +94,7 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">The name “conversations”: one, many or none</text>
+    <text class="t-b" x="32" y="371">“userSession”: ongoing, as-needed or none</text>
     <text class="t-s" x="32" y="389">on every worker and every roster entry</text>
   </g>
 

@@ -1,4 +1,4 @@
-# FIX-3349 · A worker says how you talk to it: one conversation, several, or none
+# FIX-3349 · A worker says how you work with it: one ongoing session, one per piece of work, or none
 
 **Spec** · [Decisions](DECISIONS.md)
 
@@ -7,16 +7,16 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **opens Teammates** | Sees Plugin Builder in the list, though it takes work only from Plugin Manager | Sees only the workers they can talk to |
-| **writes an app with a worker list** | Leaves out the coder by testing for its flow, and any other background worker by hand | Reads `conversations` on the roster and leaves out `none` |
+| **writes an app with a worker list** | Leaves out the coder by testing for its flow, and any other background worker by hand | Reads `userSession` on the roster and leaves out `none` |
 | **starts a conversation with a coder from their own app** | It opens, then refuses every message: no task has started in it | Is refused when it opens, and told to give the worker a task |
 | **wants one ongoing conversation with a coordinator** | Any client can open a second one | A second one is refused in apps. `fsdev run` may still open one |
-| **wants several with a specialist** | Can open them, but no app can tell it is meant | The worker says `many`, or says nothing |
+| **wants several with a specialist** | Can open them, but no app can tell it is meant | The worker says `as-needed`, or says nothing |
 | **gives a background worker a task** | It runs in a session of its own | The same |
 
 ## The goal, and how we'll know it's met
 
-**A worker says once whether you hold one conversation with it, several, or none, and every app
-can list it and open it that way.**
+**A worker says once how you work with it: one ongoing session, a session for each piece of work, or
+none. Every app can list it and open it that way.**
 
 | Is it the right goal? | |
 |---|---|
@@ -27,7 +27,7 @@ can list it and open it that way.**
 
 ```mermaid
 flowchart LR
-  I["four workers: one, many, none, a coder"] --> S["a real Teammates server and page"]
+  I["four workers: ongoing, as-needed, none, a coder"] --> S["a real Teammates server and page"]
   S --> L["the list on the page"]
   S --> R["raw requests to open and to talk"]
   S --> T["a task for the none worker"]
@@ -41,14 +41,14 @@ The requests skip our own client, so a check that lives only there can't pass.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/lists-who-you-can-talk-to/` · real server and browser · a real model for the task, none elsewhere · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | The page lists `one` and `many` and neither other. The session store holds one conversation for `one` after an attempt at its own id and one at a new id, two for `many`, and none for `none` and the coder. The `none` worker's task ends done. Then its routine runs and files a task, which ends done too. Another worker messages it. A raw message to the session each of those opened is refused, and starts no model turn |
+| **Signal** | The page lists `ongoing` and `as-needed` and neither other. The session store holds one conversation for `ongoing` after an attempt at its own id and one at a new id, two for `as-needed`, and none for `none` and the coder. The `none` worker's task ends done. Then its routine runs and files a task, which ends done too. Another worker messages it. A raw message to the session each of those opened is refused, and starts no model turn |
 | **Input** | A fixture folder. Other ids, names and flows must pass too |
 | **Anti-game** | Don't assert on the roster's field or go through `startSession`. Both can pass while the server still opens the conversation |
-| **Control that must fail** | `GOAL_CONTROL=ignore-conversations`: the list, the store counts and the refused message must all FAIL. On today's `main`, the coder's conversation opens |
+| **Control that must fail** | `GOAL_CONTROL=ignore-user-session`: the list, the store counts and the refused message must all FAIL. On today's `main`, the coder's conversation opens |
 
 ## What changes
 
-![Today one list holds Chief of Staff, Researcher and Plugin Builder, and the coder is left out by a special test. After, the list holds the workers you can talk to, marked one or many, and Plugin Builder and the coders sit outside it, reached by tasks](figures/what-changes.svg)
+![Today one list holds Chief of Staff, Researcher and Plugin Builder, and the coder is left out by a special test. After, the list holds the workers you can talk to, marked ongoing or as-needed, and Plugin Builder and the coders sit outside it, reached by tasks](figures/what-changes.svg)
 
 Inside the green line is what an app lists. The worker decides which side it is on, not the app.
 
@@ -57,17 +57,23 @@ Inside the green line is what an app lists. The worker decides which side it is 
 ```diff
   name: Plugin Builder
   flow: plugins
-+ conversations: none    # one | many | none; many when left out
++ userSession: none    # ongoing | as-needed | none; as-needed when left out
 ```
+
+| Value | The use it names |
+|---|---|
+| `ongoing` | One long-lived session, like Chief of Staff's |
+| `as-needed` | A session for each piece of work, like a specialist's |
+| `none` | You open none. The server still opens its own, for tasks, routines and messages |
 
 **In an app that lists workers:**
 
 ```diff
 - const teammates = workers.filter((w) => w.flow !== "coder");
-+ const teammates = workers.filter((w) => w.conversations !== "none");
++ const teammates = workers.filter((w) => w.userSession !== "none");
 ```
 
-Teammates sets `none` on Plugin Builder and `one` on Chief of Staff. The kitchen-sink team panel offers
+Teammates sets `none` on Plugin Builder and `ongoing` on Chief of Staff. The kitchen-sink team panel offers
 *Talk* only where a conversation can open. Coders need no line: their flow
 already answers only inside a task, so they read as `none`.
 
@@ -78,7 +84,7 @@ No new page.
 
 ```mermaid
 flowchart LR
-  W["the worker's setting"] --> A["one answer: one, many or none"]
+  W["the worker's setting"] --> A["one answer: ongoing, as-needed or none"]
   F["its flow: answers only in tasks"] -->|"always none"| A
   A --> R["the roster apps read"]
   A --> C["the check when a session opens"]
@@ -91,7 +97,7 @@ flowchart LR
   about you and the worker only.
 - A `none` worker can still ask you something from a task. It shows in the Inbox.
 - Its routines still run. One opens a session under the worker, which you can read but not talk in.
-- Conversations that already exist stay readable. With a `one` or `many` worker they also take your messages.
+- Conversations that already exist stay readable. With an `ongoing` or `as-needed` worker they also take your messages.
 - Teammates still draws one conversation per teammate until FIX-3168.
 - The Hire and Edit forms gain no field.
 
@@ -109,8 +115,8 @@ flowchart LR
 
 | Adds | Existing piece considered | Why it doesn't fit, or how it is composed |
 |---|---|---|
-| `conversations`, a worker setting | `hears`, on a flow | Plugin Builder shares its flow with Plugin Manager, which you do talk to. A flow can't tell them apart |
-| `conversations` on a roster entry | `settings`, through `showSettings` | It would show only what the worker wrote, not the default or the coder's `none` |
+| `userSession`, a worker setting | `hears`, on a flow | Plugin Builder shares its flow with Plugin Manager, which you do talk to. A flow can't tell them apart |
+| `userSession` on a roster entry | `settings`, through `showSettings` | It would show only what the worker wrote, not the default or the coder's `none` |
 
 | The debt | |
 |---|---|
@@ -126,11 +132,11 @@ flowchart LR
 temporary workers. If wrong: Swarm waits longer for the half it needs.
 
 **[The debt](#whats-already-here-and-the-debt), net flat:** one setting added, one private test
-removed. If wrong: `conversations` and `hears` read as two names for one thing.
+removed. If wrong: `userSession` and `hears` read as two names for one thing.
 
 1. **[D1](DECISIONS.md#d1) · The worker says it, and the server holds it.** If wrong: an app with a good
    reason to open a conversation with a `none` worker has to change the worker.
-2. **[D2](DECISIONS.md#d2) · Left out, it means `many`.** If wrong: once FIX-3168 is built, every new
+2. **[D2](DECISIONS.md#d2) · Left out, it means `as-needed`.** If wrong: once FIX-3168 is built, every new
    teammate offers *New conversation*, wanted or not.
 3. **[D3](DECISIONS.md#d3) · Temporary workers wait for their first real use.** If wrong: workstreams and
    workgroups keep using roster workers until then.
