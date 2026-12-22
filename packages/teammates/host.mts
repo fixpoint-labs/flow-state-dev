@@ -116,8 +116,6 @@ export async function openTeammates(options: TeammatesOptions) {
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
-  // No implicit coding agent: the harness kit has a default only when the setting names one.
-  const harness = options.harness;
   const models = [...new Set([options.model, ...(options.models ?? [])])];
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
@@ -152,7 +150,7 @@ export async function openTeammates(options: TeammatesOptions) {
     }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
-      ...(harness === undefined ? {} : { defaultHarness: harness }),
+      ...(options.harness === undefined ? {} : { defaultHarness: options.harness }), // No implicit coding agent: a default only when the setting names one.
       review: true,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
