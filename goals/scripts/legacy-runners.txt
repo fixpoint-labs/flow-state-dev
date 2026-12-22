@@ -2,10 +2,6 @@
 # This list only shrinks: migrate a runner, then delete its line.
 # goals/scripts/check-goal-dsl.mjs reads it; FIX-3132 tracks emptying it.
 agent-discovery/an-orchestrator-routes-a-task-by-asking/run.mts
-app-kit/a-plugin-section-in-teammates/run.mts
-app-kit/a-plugin-settings-page/run.mts
-app-kit/a-ui-slot-fill-draws/run.mts
-app-kit/folder-keys-and-settings/run.mts
 attachments/closure/run.mts
 block-as/presents-a-block-under-a-new-name/run.mts
 cascading-router/fails-closed-on-a-real-evaluation-model/run.mts
@@ -19,9 +15,6 @@ closure-smarter-agents/teammates/run.mts
 coder-selection/runs-on-the-coder-that-was-picked/run.mts
 collection-indexes/find-rows-by-a-declared-field/run.mts
 context-supply/assembles-the-same-brief-every-pass/run.mts
-continue-interrupted-run/after-a-restart/run.mts
-continue-interrupted-run/continues-not-restarts/run.mts
-continue-interrupted-run/two-interrupted-requests-continue-independently/run.mts
 conversation-scroll/sent-line-rises-reply-stays/run.mts
 coordinator-boards/it-runs-a-row-a-file-declared-board-holds/run.mts
 coordinators/files-tasks-down-the-owners-chain/run.mts
@@ -30,9 +23,6 @@ coordinators/routes-each-message-as-a-task/run.mts
 design-system/labs-read-one-type-scale/run.mts
 design-system/skins-reused-components-from-one-token-set/run.mts
 devforce-lab/it-ships-an-artifact-a-user-can-open/reread/run.mts
-devtool-workforce-visibility/reads-a-row-actions-result/run.mts
-devtool-workforce-visibility/the-checklist-rows/run.mts
-devtool-workforce-visibility/works-a-task-from-its-row/run.mts
 dispatching-work/a-recorded-task-waits-for-dispatch/run.mts
 docs-pages/fail-what-the-standard-forbids/run.mts
 durable-by-default/a-local-stop-is-held-and-answered/run.mts
@@ -40,8 +30,6 @@ durable-claim-safety/two-executions-one-task/run.mts
 error-reporter/files-a-reproducible-issue/run.mts
 evaluator/holds-as-an-assembled-set/run.mts
 goal-seek-loop/replans-until-done/run.mts
-hand-offs/ask-survives-a-restart/run.mts
-hand-offs/result-reaches-the-running-turn/run.mts
 hand-offs/survives-a-restart-and-runs-once/run.mts
 harness-manager/a-settled-pull-request-turn-only-answers/run.mts
 hire-plane/refuses-a-board-drain-onto-a-worker-it-is-outside/run.mts
@@ -50,7 +38,6 @@ history-window/remembers-turns-past-the-window/run.mts
 internal-events/announce-once/run.mts
 kitchen-sink-talk/a-user-talks-to-a-worker-a-coordinator-and-back/run.mts
 kits/an-app-is-config-ui-and-small-flows/run.mts
-kits/slots-fill-from-files/run.mts
 kits/workforce-and-harnesses-install-as-kits/run.mts
 live-read/one-loop-every-watcher/run.mts
 memory-evaluator-seam/captures-without-an-evaluator/run.mts
@@ -79,27 +66,12 @@ skill-activator/follow-up-uses-recent-turns/run.mts
 skills-scoped-binding/no-cross-generator-bleed/run.mts
 standing-rules/a-note-outlives-its-session/run.mts
 standing-rules/the-rules-page-edits-what-the-worker-follows/run.mts
-suspension/generator-resumes-after-tool-approval/run.mts
-suspension/is-answered-from-react-in-a-task-run/run.mts
 task-run-link/it-names-the-run-working-each-task/run.mts
-task-tools/five-tools-one-rule-per-field/run.mts
-task-tools/steer-and-follow-up/run.mts
 teammates-lab/tells-a-stopped-task-from-a-working-one/run.mts
 user-suspensions/lists-only-what-waits-on-you/run.mts
-views/a-screen-watches-a-view/run.mts
-views/screens-read-sessions-live/run.mts
-vocabulary/one-glossary/retire-a-word-in-one-place/run.mts
-vocabulary/resource-names/a-consumer-meets-one-word/run.mts
 worker-contract/runs-workers-only-on-registered-flows/run.mts
 workers-as-resources/keeps-each-users-workers-their-own/run.mts
-workers/files-and-splits-down-the-chain/run.mts
-workers/roles-checked-at-hire/run.mts
-workforce-conventions/a-team-says-once-what-its-workers-are-told/run.mts
-workforce-conventions/code-comes-from-files-alone/run.mts
-workforce-conventions/mixins-come-from-files-alone/run.mts
 workforce-coordination/runs-on-one-task/run.mts
-workforce-coordinators/a-fresh-host-wakes-its-member-agents/run.mts
-workforce-coordinators/a-routed-post-gets-one-answer/run.mts
 workforce-packages/a-held-package-reaches-one-worker/run.mts
 workforce-privacy/two-users-share-a-project-and-nothing-else/run.mts
 workspace/one-access-setting/run.mts
