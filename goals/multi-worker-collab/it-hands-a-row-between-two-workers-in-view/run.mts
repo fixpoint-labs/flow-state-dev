@@ -204,7 +204,7 @@ async function main({ fail, defer, say, evidence }: Pick<LegContext, "fail" | "d
   /** What the run read beside its grades; said as found, so a failing run shows them too. */
   const notes: string[] = [];
   const note = (line: string) => {
-    note(line);
+    notes.push(line);
     say(`note: ${line}`);
   };
   const tree = await readLabTree();
