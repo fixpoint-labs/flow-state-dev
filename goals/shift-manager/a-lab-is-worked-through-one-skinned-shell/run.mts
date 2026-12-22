@@ -37,6 +37,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPO_ROOT, goalTmpDir, readTree, runGoal } from "../../lib/index.mts";
+import { controlHeld, onGoalDsl } from "../../lib/goal.mts";
 import { readShiftManagerTheme } from "../../lib/colour.mts";
 import { probeClaudeCodeAccount } from "@flow-state-dev/claude-code";
 import { claudeCodeEnv } from "../../../packages/shift-manager/teams/devteam/harness.mts";
@@ -415,6 +416,11 @@ async function controls(only: string[] | null, blockedA: string | null): Promise
 
 // ---- part 3: every child's check, by subprocess -----------------------------------
 
+/**
+ * One child check. `must` and `allowed` grade a control's `FAIL —` list for a
+ * child still on `runGoal`; a child on the goal DSL grades its own control
+ * (exit 0, `CONTROL HELD`) and its entry names neither.
+ */
 type Child = { id: string; run: string; control?: string; env?: Record<string, string>; must?: RegExp; allowed?: RegExp };
 
 const SM = (goal: string) => `goals/shift-manager/${goal}/run.mts`;
@@ -422,35 +428,33 @@ const CHILDREN: Child[] = [
   // P3.1: FIX-1655.
   { id: "P3.1 design-system", run: "goals/design-system/skins-reused-components-from-one-token-set/run.mts" },
   { id: "P3.1 design-system", run: "goals/design-system/skins-reused-components-from-one-token-set/run.mts", control: "hardcoded-accent", must: /b:themed[^\n]*tool:awaiting/, allowed: /tool:awaiting|b:themed summary — 1 components: tool\.tsx/ },
-  // P3.2: each child's merged goal check, with its controls.
+  // P3.2: each child's merged goal check, with its controls. These children are on the goal DSL, so
+  // each grades its own control: what it must fail, and what else may go red with it.
   { id: "P3.2 FIX-1662 it-opens-a-lab", run: SM("it-opens-a-lab") },
-  // Written-in seats leave multi-worker-collab's parked row with no seat, so its task composer finds no
-  // door: that follows from the names, as the goal records.
-  { id: "P3.2 FIX-1662 it-opens-a-lab", run: SM("it-opens-a-lab"), control: "static-names", must: /\[multi-worker-collab\] TEAMS equals the store's seats/, allowed: /\[multi-worker-collab\] (TEAMS equals the store's seats|Inbox equals the store's pending asks|the post appears on screen)/ },
-  { id: "P3.2 FIX-1662 it-opens-a-lab", run: SM("it-opens-a-lab"), control: "optimistic-post", must: /the post is in the stored transcript/, allowed: /the post is in the stored transcript/ },
-  { id: "P3.2 FIX-1662 it-opens-a-lab", run: SM("it-opens-a-lab"), control: "unanswerable-asks", must: /an answer lands in the store/, allowed: /an answer lands in the store/ },
+  { id: "P3.2 FIX-1662 it-opens-a-lab", run: SM("it-opens-a-lab"), control: "static-names" },
+  { id: "P3.2 FIX-1662 it-opens-a-lab", run: SM("it-opens-a-lab"), control: "optimistic-post" },
+  { id: "P3.2 FIX-1662 it-opens-a-lab", run: SM("it-opens-a-lab"), control: "unanswerable-asks" },
   { id: "P3.2 FIX-1664 it-shows-and-stops-a-task-run", run: SM("it-shows-and-stops-a-task-run") },
-  { id: "P3.2 FIX-1664 it-shows-and-stops-a-task-run", run: SM("it-shows-and-stops-a-task-run"), control: "worker-session", must: /items equal the run session's/, allowed: /items equal the run session's|\blive\b/ },
-  { id: "P3.2 FIX-1664 it-shows-and-stops-a-task-run", run: SM("it-shows-and-stops-a-task-run"), control: "optimistic-interrupt", must: /the request reads aborted first/, allowed: /the request reads aborted first/ },
-  { id: "P3.2 FIX-1664 it-shows-and-stops-a-task-run", run: SM("it-shows-and-stops-a-task-run"), control: "board-flow", must: /items equal the run session's/, allowed: /./ },
+  { id: "P3.2 FIX-1664 it-shows-and-stops-a-task-run", run: SM("it-shows-and-stops-a-task-run"), control: "worker-session" },
+  { id: "P3.2 FIX-1664 it-shows-and-stops-a-task-run", run: SM("it-shows-and-stops-a-task-run"), control: "optimistic-interrupt" },
+  { id: "P3.2 FIX-1664 it-shows-and-stops-a-task-run", run: SM("it-shows-and-stops-a-task-run"), control: "board-flow" },
   { id: "P3.2 FIX-1688/1689/1725 it-takes-its-look-from-the-design-system", run: SM("it-takes-its-look-from-the-design-system") },
-  { id: "P3.2 FIX-1688/1689/1725 it-takes-its-look-from-the-design-system", run: SM("it-takes-its-look-from-the-design-system"), control: "hardcoded-accent", must: /\] neutral .*tool:/, allowed: /\] neutral .*tool:/ },
-  { id: "P3.2 FIX-1688/1689/1725 it-takes-its-look-from-the-design-system", run: SM("it-takes-its-look-from-the-design-system"), control: "switch-ignored", must: /\] switch /, allowed: /\] switch / },
+  { id: "P3.2 FIX-1688/1689/1725 it-takes-its-look-from-the-design-system", run: SM("it-takes-its-look-from-the-design-system"), control: "hardcoded-accent" },
+  { id: "P3.2 FIX-1688/1689/1725 it-takes-its-look-from-the-design-system", run: SM("it-takes-its-look-from-the-design-system"), control: "switch-ignored" },
   { id: "P3.2 FIX-1690 it-sends-a-turn-into-a-worker-session", run: SM("it-sends-a-turn-into-a-worker-session") },
-  // Inbox's reply to the EM's ask goes through the same send path (FIX-1789's em door leg), so it goes red with delivered.
-  { id: "P3.2 FIX-1690 it-sends-a-turn-into-a-worker-session", run: SM("it-sends-a-turn-into-a-worker-session"), control: "optimistic-turn", must: /\] delivered:/, allowed: /\] (delivered|stopped|continued|standing|heard|em door):/ },
-  { id: "P3.2 FIX-1690 it-sends-a-turn-into-a-worker-session", run: SM("it-sends-a-turn-into-a-worker-session"), control: "fresh-session", must: /\] continued:/, allowed: /\] continued:/ },
+  { id: "P3.2 FIX-1690 it-sends-a-turn-into-a-worker-session", run: SM("it-sends-a-turn-into-a-worker-session"), control: "optimistic-turn" },
+  { id: "P3.2 FIX-1690 it-sends-a-turn-into-a-worker-session", run: SM("it-sends-a-turn-into-a-worker-session"), control: "fresh-session" },
   { id: "P3.2 FIX-1722 it-briefs-and-talks-with-the-shift-coordinator", run: SM("it-briefs-and-talks-with-the-shift-coordinator") },
-  { id: "P3.2 FIX-1722 it-briefs-and-talks-with-the-shift-coordinator", run: SM("it-briefs-and-talks-with-the-shift-coordinator"), control: "optimistic-reply", must: /\[desk\] talk/, allowed: /\[desk\] talk/ },
-  { id: "P3.2 FIX-1722 it-briefs-and-talks-with-the-shift-coordinator", run: SM("it-briefs-and-talks-with-the-shift-coordinator"), control: "static-brief", must: /\[desk\] inline/, allowed: /\[desk\] inline/ },
+  { id: "P3.2 FIX-1722 it-briefs-and-talks-with-the-shift-coordinator", run: SM("it-briefs-and-talks-with-the-shift-coordinator"), control: "optimistic-reply" },
+  { id: "P3.2 FIX-1722 it-briefs-and-talks-with-the-shift-coordinator", run: SM("it-briefs-and-talks-with-the-shift-coordinator"), control: "static-brief" },
   { id: "P3.2 FIX-1723 it-shows-who-is-on-shift", run: SM("it-shows-who-is-on-shift") },
-  { id: "P3.2 FIX-1723 it-shows-who-is-on-shift", run: SM("it-shows-who-is-on-shift"), control: "ignore-asks", must: /\] status/, allowed: /\] (status|summary|sidebar|TEAMS)/ },
-  { id: "P3.2 FIX-1723 it-shows-who-is-on-shift", run: SM("it-shows-who-is-on-shift"), control: "count-queued", must: /\] slots/, allowed: /\] (slots|holding)/ },
+  { id: "P3.2 FIX-1723 it-shows-who-is-on-shift", run: SM("it-shows-who-is-on-shift"), control: "ignore-asks" },
+  { id: "P3.2 FIX-1723 it-shows-who-is-on-shift", run: SM("it-shows-who-is-on-shift"), control: "count-queued" },
   { id: "P3.2 FIX-1717 it-hands-a-run-the-work-it-approved", run: SM("it-hands-a-run-the-work-it-approved") },
-  { id: "P3.2 FIX-1717 it-hands-a-run-the-work-it-approved", run: SM("it-hands-a-run-the-work-it-approved"), control: "drop-task", must: /does not carry the approved/, allowed: /does not carry the (approved|posted) goal|does not carry the goal's token/ },
+  { id: "P3.2 FIX-1717 it-hands-a-run-the-work-it-approved", run: SM("it-hands-a-run-the-work-it-approved"), control: "drop-task" },
   // D1's children.
   { id: "P3.2 FIX-1666 it-waits-for-a-person-before-it-files", run: "goals/devforce-lab/it-waits-for-a-person-before-it-files/run.mts" },
-  { id: "P3.2 FIX-1666 it-waits-for-a-person-before-it-files", run: "goals/devforce-lab/it-waits-for-a-person-before-it-files/run.mts", control: "no-gate", must: /a row existed before any approval/, allowed: /./ },
+  { id: "P3.2 FIX-1666 it-waits-for-a-person-before-it-files", run: "goals/devforce-lab/it-waits-for-a-person-before-it-files/run.mts", control: "no-gate" },
   // P3.3: the goal labs the set touched.
   { id: "P3.3 devforce-lab it-wakes-the-worker-a-file-declared", run: "goals/devforce-lab/it-wakes-the-worker-a-file-declared/run.mts" },
   { id: "P3.3 devforce-lab it-commits-from-the-workers-own-file", run: "goals/devforce-lab/it-commits-from-the-workers-own-file/run.mts" },
@@ -499,6 +503,10 @@ async function part3(): Promise<void> {
     const bullets = failBullets(out);
     if (child.control === undefined) {
       verdict(label, code === 0, code === 0 ? `PASS — ${verdictLine(out).slice(7, 400)}` : `FAIL (${bullets.length})`, [...bullets.slice(0, 12).map((b) => `✗ ${b}`), `log: ${log}`]);
+    } else if (onGoalDsl(child.run)) {
+      const ok = controlHeld(code, out);
+      const said = out.split("\n").find((l) => l.startsWith("CONTROL ")) ?? `exit ${code}, no control verdict`;
+      verdict(label, ok, ok ? `FAIL (expected) — ${said}` : `WRONG: ${said}`, [...bullets.slice(0, 8).map((b) => `✗ ${b}`), `log: ${log}`]);
     } else {
       const hit = bullets.some((b) => child.must!.test(b)) || child.must!.test(out.slice(out.lastIndexOf("FAIL —")));
       const strays = bullets.filter((b) => !child.allowed!.test(b));
@@ -528,32 +536,24 @@ async function part3(): Promise<void> {
 // ---- d: FIX-1737's v2 look, by subprocess -------------------------------------------
 
 const V2_LOOK = SM("it-draws-v2s-look");
-/** Each of the look check's controls, and the legs it must fail at (its `legs failing:` line), nothing else. */
-const V2_LOOK_CONTROLS: Array<{ control: string; legs: string[] }> = [
-  { control: "drift", legs: ["surface", "type"] },
-  { control: "unclassified", legs: ["totality"] },
-  { control: "missing", legs: ["totality"] },
-];
-const legsFailing = (out: string) => (/legs failing: ([^\n]*)/.exec(out.slice(out.lastIndexOf("FAIL —")))?.[1] ?? "").split(",").map((l) => l.trim()).filter(Boolean).sort();
+/** The look check's controls. It is on the goal DSL, so each grades itself: it holds when it fails at exactly the legs its goal.md names. */
+const V2_LOOK_CONTROLS = ["drift", "unclassified", "missing"];
 
 /**
  * d. The v2 look on this commit: `it-draws-v2s-look` passes, then each of its
- * controls fails at exactly the legs its goal.md names. Its own scratch,
- * build and DevTeam store are the child's, fresh per subprocess.
+ * controls holds (exit 0, `CONTROL HELD`). Its own scratch, build and DevTeam
+ * store are the child's, fresh per subprocess.
  */
 async function legD(): Promise<void> {
   const tsx = join(REPO_ROOT, "node_modules", ".bin", "tsx");
   const own = await runLogged("d it-draws-v2s-look", tsx, [V2_LOOK], { GOAL_CONTROL: undefined });
   const bullets = failBullets(own.out);
   verdict("leg d (it-draws-v2s-look)", own.code === 0, own.code === 0 ? `PASS — ${verdictLine(own.out).slice(7, 400)}` : `FAIL (${bullets.length})`, [...bullets.slice(0, 12).map((b) => `✗ [d] ${b}`), `log: ${own.log}`]);
-  for (const { control, legs } of V2_LOOK_CONTROLS) {
+  for (const control of V2_LOOK_CONTROLS) {
     const { code, out, log } = await runLogged(`d it-draws-v2s-look GOAL_CONTROL=${control}`, tsx, [V2_LOOK], { GOAL_CONTROL: control });
-    const red = legsFailing(out);
-    const ok = code !== 0 && JSON.stringify(red) === JSON.stringify([...legs].sort());
-    verdict(`control d:${control}`, ok, ok ? `FAIL (expected) at ${legs.join(" + ")} only` : `WRONG: exit ${code}, legs failing [${red.join(", ")}], expected [${legs.join(", ")}]`, [
-      ...failBullets(out).slice(1, 9).map((b) => `✗ ${b}`),
-      `log: ${log}`,
-    ]);
+    const ok = controlHeld(code, out);
+    const said = out.split("\n").find((l) => l.startsWith("CONTROL ")) ?? `exit ${code}, no control verdict`;
+    verdict(`control d:${control}`, ok, ok ? `FAIL (expected) — ${said}` : `WRONG: ${said}`, [...failBullets(out).slice(0, 8).map((b) => `✗ ${b}`), `log: ${log}`]);
   }
 }
 

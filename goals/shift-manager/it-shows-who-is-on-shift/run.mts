@@ -36,9 +36,10 @@
  * never fired):
  *
  *   ignore-asks   status reads board rows only. Must fail at "status" on the
- *                 worker whose only wait is an ask.
+ *                 worker whose only wait is an ask; summary, sidebar, TEAMS and
+ *                 one answer follow from it.
  *   count-queued  queued rows count as slots. Must fail at "slots" on the
- *                 worker with a queued row.
+ *                 worker with a queued row; holding follows from it.
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=<pool> pnpm tsx goals/shift-manager/it-shows-who-is-on-shift/run.mts
  * Control:  GOAL_CONTROL=ignore-asks pnpm tsx goals/shift-manager/it-shows-who-is-on-shift/run.mts
@@ -453,8 +454,10 @@ async function checkSpread(n: number, spread: Record<string, ShiftState[]>, page
 }
 
 await goal("shift-manager › it shows who is on shift", { model: "n/a" })
-  .control("ignore-asks", { mustFail: ["status"] })
-  .control("count-queued", { mustFail: ["slots"] })
+  // The ask-only worker drawn off shift moves every count drawn from status, and splits its square from its listed ask.
+  .control("ignore-asks", { mustFail: ["status"], alsoRed: ["summary", "sidebar", "TEAMS", "one answer"] })
+  // A queued row counted as held is also drawn as a HOLDING chip.
+  .control("count-queued", { mustFail: ["slots"], alsoRed: ["holding"] })
   .it("Roster shows every worker on shift or off as the Lab's records say, with what it holds and waits on", async ({ control: CONTROL, fail, evidence: said }) => {
   const pages = await buildShiftManager(CONTROL);
   const evidence: string[] = [];

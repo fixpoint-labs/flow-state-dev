@@ -26,7 +26,8 @@
  * their tags are recorded by name (`a:title`); the checkout's cleanup and the
  * store's return are deferred.
  *
- * Controls (`--list` prints them), each must FAIL `a:title`:
+ * Controls (`--list` prints them), each must FAIL `a:title`, and may also
+ * turn `a:linear-call` and `a:completed` red (no Linear call, a parked task):
  *   no-linear  FSD's MCP servers cleared through the projects flow before asking
  *   no-key     the Settings step skipped (and `LINEAR_MCP_API_KEY` is never set)
  * Today's `main` before the epic: `GOAL_CHECKOUT=<a checkout at that commit>`
@@ -131,8 +132,10 @@ async function startCommand(env: Record<string, string>) {
 }
 
 await goal("shift-manager › a fresh open works FSD and Shift Manager", { model: "n/a", issue: "FIX-1919", needs: ["LINEAR_API_KEY"] })
-  .control("no-linear", { mustFail: ["a:title"] })
-  .control("no-key", { mustFail: ["a:title"] })
+  // With no Linear tool in reach, a's run makes no Linear call, and may park on the missing tool rather than finish.
+  .control("no-linear", { mustFail: ["a:title"], alsoRed: ["a:linear-call", "a:completed"] })
+  // The same with the key never set: Linear's server is listed but can't be called.
+  .control("no-key", { mustFail: ["a:title"], alsoRed: ["a:linear-call", "a:completed"] })
   .it("a fresh open works an item on FSD and one on Shift Manager, each in a worktree of its checkout", async ({ control: CONTROL, scratch: SCRATCH, fail: note, evidence: said, defer }) => {
   const evidence: string[] = [];
 
