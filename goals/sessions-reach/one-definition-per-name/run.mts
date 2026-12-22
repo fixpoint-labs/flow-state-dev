@@ -24,9 +24,13 @@
  *           collection isolated to its flow, start, and each writes and reads
  *           a row of its own.
  *
- * Controls (`GOAL_CONTROL`):
+ * Built on the goal DSL: each leg is an `.it(...)` whose bare tag is its name
+ * above (`reach`, `clash`, `isolated`).
+ *
+ * Controls (`GOAL_CONTROL`, declared on the goal; `--list` prints them):
  *   skip-session-scope  the start-up check skips session scope. Must FAIL
- *     `clash` (the app starts), and nothing else.
+ *     `clash` (the app starts), and nothing else. The goal applies it itself in
+ *     setup, since the patch is to a registry prototype in this process.
  *
  * Run: pnpm tsx goals/sessions-reach/one-definition-per-name/run.mts
  * Fixture: GOAL_FIXTURE=<file in fixtures/> (default `default.json`)
@@ -39,14 +43,12 @@ import {
   handler
 } from "@flow-state-dev/core";
 import { createFlowRegistry, createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
-import { loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { goal } from "../../lib/goal.mts";
 
 // Model-free: an ambient model ladder would only make the host refuse to build its resolver.
 stripIntentOverrides();
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "skip-session-scope"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL ${JSON.stringify(CONTROL)}`);
 
 const fixture = z
   .object({
@@ -62,21 +64,6 @@ const USER = "u_one_definition";
 const OWNER_SESSION = "s_owner";
 const VISITOR_SESSION = "s_visitor";
 const DEF = fixture.definition;
-
-// ── the control ──────────────────────────────────────────────────────────────
-
-if (CONTROL === "skip-session-scope") {
-  // The registry's one comparison point, with session scope taken out.
-  const proto = Object.getPrototypeOf(createFlowRegistry()) as {
-    validateScope?: (scope: string, ...rest: unknown[]) => void;
-  };
-  const original = proto.validateScope;
-  if (typeof original !== "function") throw new Error("control: the registry has no validateScope to patch");
-  proto.validateScope = function (scope: string, ...rest: unknown[]) {
-    if (scope === "session") return;
-    return original.call(this, scope, ...rest);
-  };
-}
 
 // ── the declaring block, shared by both reaching flows ──────────────────────
 
@@ -195,35 +182,50 @@ function host(flows: unknown[]) {
   };
 }
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
+// ── the control ──────────────────────────────────────────────────────────────
 
-  // ── reach ──────────────────────────────────────────────────────────────────
-  {
+/** `skip-session-scope`: the registry's one comparison point, with session scope taken out. */
+function skipSessionScope(): void {
+  const proto = Object.getPrototypeOf(createFlowRegistry()) as {
+    validateScope?: (scope: string, ...rest: unknown[]) => void;
+  };
+  const original = proto.validateScope;
+  if (typeof original !== "function") throw new Error("control: the registry has no validateScope to patch");
+  proto.validateScope = function (scope: string, ...rest: unknown[]) {
+    if (scope === "session") return;
+    return original.call(this, scope, ...rest);
+  };
+}
+
+await goal("sessions-reach › it one definition per name", { model: "n/a", issue: "FIX-2943" })
+  .control("skip-session-scope", { mustFail: ["clash"] })
+  .setup(({ control }) => {
+    if (control === "skip-session-scope") skipSessionScope();
+    return {};
+  })
+  .it("reach: a flow reads and writes another flow's session entries of a collection both declare", async ({ fail, over, evidence }) => {
     const owner = reachingFlow(fixture.reachers.owner);
     const visitor = reachingFlow(fixture.reachers.visitor);
     try {
       const act = host([owner, visitor]);
       await act(owner, "entry", { op: "read" }, OWNER_SESSION);
       await act(visitor, "entry", { op: "write", session: OWNER_SESSION, key: "from-visitor", note: fixture.notes.fromVisitor }, VISITOR_SESSION);
-      const ownerSees = tell.over("reach · owner's session's entries after the visitor's write", (await act(owner, "entry", { op: "read" }, OWNER_SESSION)) as string[]);
-      if (!ownerSees.includes(fixture.notes.fromVisitor)) failures.push(`reach: the owner's session's entries lack the visitor's write (${JSON.stringify(ownerSees)})`);
+      const ownerSees = over("reach · owner's session's entries after the visitor's write", (await act(owner, "entry", { op: "read" }, OWNER_SESSION)) as string[]);
+      if (!ownerSees.includes(fixture.notes.fromVisitor)) fail("reach", `the owner's session's entries lack the visitor's write (${JSON.stringify(ownerSees)})`);
 
       await act(owner, "entry", { op: "write", key: "from-owner", note: fixture.notes.fromOwner }, OWNER_SESSION);
-      const visitorSees = tell.over("reach · owner's session's entries read by the visitor", (await act(visitor, "entry", { op: "read", session: OWNER_SESSION }, VISITOR_SESSION)) as string[]);
-      if (!visitorSees.includes(fixture.notes.fromOwner)) failures.push(`reach: the visitor did not read the owner's write (${JSON.stringify(visitorSees)})`);
+      const visitorSees = over("reach · owner's session's entries read by the visitor", (await act(visitor, "entry", { op: "read", session: OWNER_SESSION }, VISITOR_SESSION)) as string[]);
+      if (!visitorSees.includes(fixture.notes.fromOwner)) fail("reach", `the visitor did not read the owner's write (${JSON.stringify(visitorSees)})`);
 
       const visitorOwn = (await act(visitor, "entry", { op: "read" }, VISITOR_SESSION)) as string[];
-      tell.over("reach · visitor's own session's entries stay apart", visitorOwn.filter((n) => n === fixture.notes.fromVisitor), { emptyIs: "the claim: the write went to the owner's session" });
-      if (visitorOwn.includes(fixture.notes.fromVisitor)) failures.push("reach: the visitor's write landed in its own session's entries");
-      evidence.push(`reach: both ways through "${PATTERN}"`);
+      over("reach · visitor's own session's entries stay apart", visitorOwn.filter((n) => n === fixture.notes.fromVisitor), { emptyIs: "the claim: the write went to the owner's session" });
+      if (visitorOwn.includes(fixture.notes.fromVisitor)) fail("reach", "the visitor's write landed in its own session's entries");
+      evidence(`reach: both ways through "${PATTERN}"`);
     } catch (error) {
-      failures.push(`reach: ${errorText(error)}`);
+      fail("reach", errorText(error));
     }
-  }
-
-  // ── clash ──────────────────────────────────────────────────────────────────
-  {
+  })
+  .it("clash: two shapes under one session-scoped name refuse start, naming both flows and the name", async ({ fail, over, evidence }) => {
     const owner = reachingFlow(fixture.reachers.owner);
     const clashing = clashingFlow(fixture.clashing);
     let refusal: string | undefined;
@@ -233,19 +235,17 @@ await runGoal(async (failures, tell) => {
     } catch (error) {
       refusal = errorText(error);
     }
-    const named = tell.over("clash · start refusals", refusal === undefined ? [] : [refusal], { emptyIs: "only under a broken check" });
-    if (named.length === 0) failures.push(`clash: the app started with two shapes under session-scoped "${DEF}"`);
+    const named = over("clash · start refusals", refusal === undefined ? [] : [refusal], { emptyIs: "only under a broken check" });
+    if (named.length === 0) fail("clash", `the app started with two shapes under session-scoped "${DEF}"`);
     for (const text of named) {
       for (const flow of [fixture.reachers.owner, fixture.clashing]) {
-        if (!text.includes(`"${flow}"`)) failures.push(`clash: the refusal does not name flow "${flow}": ${text}`);
+        if (!text.includes(`"${flow}"`)) fail("clash", `the refusal does not name flow "${flow}": ${text}`);
       }
-      if (!new RegExp(`\\b${DEF}\\b`).test(text)) failures.push(`clash: the refusal does not name "${DEF}": ${text}`);
+      if (!new RegExp(`\\b${DEF}\\b`).test(text)) fail("clash", `the refusal does not name "${DEF}": ${text}`);
     }
-    if (named.length > 0) evidence.push("clash: start refused naming both flows and the name");
-  }
-
-  // ── isolated ───────────────────────────────────────────────────────────────
-  {
+    if (named.length > 0) evidence("clash: start refused naming both flows and the name");
+  })
+  .it("isolated: one index name at two versions, each isolated to its flow, never clashes", async ({ fail, over, evidence }) => {
     const one = isolatedIndexFlow("isolated-one", 1);
     const two = isolatedIndexFlow("isolated-two", 2);
     try {
@@ -254,13 +254,11 @@ await runGoal(async (failures, tell) => {
         (await act(one, "put", { key: "r1", owner: "one" }, "s_iso_1")) as string,
         (await act(two, "put", { key: "r1", owner: "two" }, "s_iso_2")) as string
       ];
-      tell.over("isolated · rows read back", read.filter((r) => r !== ""));
-      if (read[0] !== "one" || read[1] !== "two") failures.push(`isolated: each flow should read its own row, read ${JSON.stringify(read)}`);
-      else evidence.push(`isolated: "${fixture.index.name}" at versions 1 and 2 started, each flow kept its own row`);
+      over("isolated · rows read back", read.filter((r) => r !== ""));
+      if (read[0] !== "one" || read[1] !== "two") fail("isolated", `each flow should read its own row, read ${JSON.stringify(read)}`);
+      else evidence(`isolated: "${fixture.index.name}" at versions 1 and 2 started, each flow kept its own row`);
     } catch (error) {
-      failures.push(`isolated: ${errorText(error)}`);
+      fail("isolated", errorText(error));
     }
-  }
-
-  return { failures, evidence: evidence.join(" · ") };
-});
+  })
+  .run();

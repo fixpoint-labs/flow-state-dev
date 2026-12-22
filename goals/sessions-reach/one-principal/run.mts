@@ -16,13 +16,13 @@
  *
  * Run: pnpm tsx goals/sessions-reach/one-principal/run.mts
  * Fixture: GOAL_FIXTURE=<file in fixtures/> (default `default.json`)
- * Controls: GOAL_CONTROL=<name> (see CONTROLS and goal.md), applied as scratch
- *   patches to the engine's modules as this process loads them
- *   (`goals/lib/module-patch.mts`); nothing is written to the checkout.
+ * Controls: GOAL_CONTROL=<name> (see goal.md), declared on the goal with their
+ *   patches, which the goal DSL applies to the engine's modules as this process
+ *   loads them; nothing is written to the checkout.
+ *
+ * Built on the goal DSL: each row below is an `.it(...)` leg, its failures
+ * tagged as goal.md names them (`own-resolver:admit`, `absent:both-absent`, …).
  */
-import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, defineResourceCollection, handler, type ScheduleConfig } from "@flow-state-dev/core";
 import { latestScheduledTime } from "@flow-state-dev/core/internal";
@@ -46,19 +46,8 @@ import { admitNamedSession } from "../../../packages/engine/src/context/named-se
 import { claimRequestRecord, resolveCallerRequestId } from "../../../packages/engine/src/context/request-principal.ts";
 import { createInitialRequestRecord } from "../../../packages/engine/src/context/initial-request-record.ts";
 import { dispatchInternalAs } from "../../../packages/engine/src/durability/dispatch-internal.ts";
-import {
-  REPO_ROOT,
-  RUN_STAMP,
-  assertPatched,
-  describePatches,
-  goalTmpDir,
-  loadFixture,
-  modulePatchEnv,
-  runGoal,
-  silentLogger,
-  stripIntentOverrides,
-  type ModulePatch
-} from "../../lib/index.mts";
+import { loadFixture, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 // Model-free: an ambient model ladder would only make a host refuse to build its resolver.
 stripIntentOverrides();
@@ -99,23 +88,6 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     }
   ]
 };
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL ${JSON.stringify(CONTROL)}; known: ${Object.keys(CONTROLS).join(", ")}`);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const patches = CONTROLS[CONTROL]!;
-  const mark = join(goalTmpDir("one-principal"), `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(patches, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, ...modulePatchEnv(patches, REPO_ROOT, mark) }
-  });
-  assertPatched(patches, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 const fixture = z
   .object({
@@ -361,142 +333,149 @@ async function plantRequest(stores: StoreRegistry, id: string, sessionId: string
 
 // ── the rows ────────────────────────────────────────────────────────────────
 
-await runGoal(async (failures) => {
-  try {
-    const evidence: string[] = [];
-    const refused = (name: string, got: unknown, unknown: unknown) => {
-      if (answer(got) !== answer(unknown)) failures.push(`${name} · expected the unknown id's answer ${answer(unknown)}, got ${answer(got).slice(0, 200)}`);
-    };
+/** A refusal must be the unknown id's answer, byte for byte. */
+const refused = (fail: LegContext["fail"], name: string, got: unknown, unknown: unknown) => {
+  if (answer(got) !== answer(unknown)) fail(name, `expected the unknown id's answer ${answer(unknown)}, got ${answer(got).slice(0, 200)}`);
+};
 
+await goal("sessions-reach › it one principal", { model: "n/a", issue: "FIX-2942" })
+  .control("own-resolver-closed", { patches: CONTROLS["own-resolver-closed"]!, mustFail: ["own-resolver:admit"] })
+  .control("resolved-by-loose", { patches: CONTROLS["resolved-by-loose"]!, mustFail: ["absent:both-absent"] })
+  .control("schedule-person-unscoped", {
+    patches: CONTROLS["schedule-person-unscoped"]!,
+    mustFail: ["schedule:person-misses-own-resolver"],
+    alsoRed: ["absent:no-principal-resolver", "absent:both-absent"]
+  })
+  .control("owner-user-loose", { patches: CONTROLS["owner-user-loose"]!, mustFail: ["schedule:person-misses-gateway", "hosted:misses-other-owner"] })
+  .control("reach-own-session-only", {
+    patches: CONTROLS["reach-own-session-only"]!,
+    mustFail: ["hosted:reaches-owner", "gateway:shares-owner"],
+    alsoRed: ["own-resolver:admit", "schedule:person-reaches", "webhook:owner-without-origin"]
+  })
+  .control("webhook-unfenced", { patches: CONTROLS["webhook-unfenced"]!, mustFail: ["webhook:fenced"] })
+  .control("claim-owns-pre-org", { patches: CONTROLS["claim-owns-pre-org"]!, mustFail: ["pre-org:owner-refused"] })
+  .setup(({ defer }) => {
+    defer(() => Promise.all(routers.splice(0).map((router) => disposeFlowApiRouter(router))));
+    return {};
+  })
+  .it("own-resolver: a run whose principal the target's own resolver produced reaches that flow's other session", async ({ fail, evidence }) => {
     // own-resolver · a run whose principal the target's own resolver produced reaches that flow's other session.
-    {
-      const env = doorHost();
-      const from = await env.runAt("vault", "v1");
-      await env.runAt("vault", "v2");
-      if (from.principal.resolvedBy === undefined) failures.push("own-resolver:admit · the door set no resolvedBy");
-      const reached = await env.admit(from, "v2");
-      if (reached?.flowKind !== "vault") failures.push(`own-resolver:admit · v2 read as ${answer(reached).slice(0, 200)}`);
-      evidence.push(`own-resolver: resolvedBy ${JSON.stringify(from.principal.resolvedBy)} reached v2 (${reached?.flowKind ?? "missing"})`);
-    }
-
+    const env = doorHost();
+    const from = await env.runAt("vault", "v1");
+    await env.runAt("vault", "v2");
+    if (from.principal.resolvedBy === undefined) fail("own-resolver:admit", "the door set no resolvedBy");
+    const reached = await env.admit(from, "v2");
+    if (reached?.flowKind !== "vault") fail("own-resolver:admit", `v2 read as ${answer(reached).slice(0, 200)}`);
+    evidence(`own-resolver: resolvedBy ${JSON.stringify(from.principal.resolvedBy)} reached v2 (${reached?.flowKind ?? "missing"})`);
+  })
+  .it("absent: no resolvedBy on the principal, none on the target, or the same resolver under other settings reads as missing", async ({ fail, evidence }) => {
     // absent · no resolvedBy on the principal, none on the target, or the same resolver under other settings: missing.
-    {
-      const env = doorHost();
-      const from = await env.runAt("vault", "v1");
-      await env.runAt("vault", "v2");
-      const unknown = await env.admit(from, UNKNOWN);
-      const { resolvedBy: _resolvedBy, ...noResolver } = from.principal;
-      refused("absent:no-principal-resolver", await env.admit({ ...from, principal: noResolver }, "v2"), unknown);
-      refused("absent:no-target-resolver", await env.admit(from, "v2", false), unknown);
-      refused("absent:both-absent", await env.admit({ ...from, principal: noResolver }, "v2", false), unknown);
-      const lax = await env.runAt("vault-lax", "lax1");
-      if (lax.principal.resolvedBy === from.principal.resolvedBy) failures.push("absent:other-settings · two settings gave one resolvedBy");
-      refused("absent:other-settings", await env.admit(lax, "v2"), unknown);
-      evidence.push(`absent: four refusals compared with ${answer(unknown)}`);
-    }
-
+    const env = doorHost();
+    const from = await env.runAt("vault", "v1");
+    await env.runAt("vault", "v2");
+    const unknown = await env.admit(from, UNKNOWN);
+    const { resolvedBy: _resolvedBy, ...noResolver } = from.principal;
+    refused(fail, "absent:no-principal-resolver", await env.admit({ ...from, principal: noResolver }, "v2"), unknown);
+    refused(fail, "absent:no-target-resolver", await env.admit(from, "v2", false), unknown);
+    refused(fail, "absent:both-absent", await env.admit({ ...from, principal: noResolver }, "v2", false), unknown);
+    const lax = await env.runAt("vault-lax", "lax1");
+    if (lax.principal.resolvedBy === from.principal.resolvedBy) fail("absent:other-settings", "two settings gave one resolvedBy");
+    refused(fail, "absent:other-settings", await env.admit(lax, "v2"), unknown);
+    evidence(`absent: four refusals compared with ${answer(unknown)}`);
+  })
+  .it("schedule: a schedule naming a person reaches that person's host-rule targets, and misses own-resolver ones", async ({ fail, evidence }) => {
     // schedule · a schedule naming a person reaches that person's host-rule targets, and misses own-resolver ones.
-    {
-      const env = scheduleHost();
-      const first = await env.fire("named");
-      const second = await env.fire("named-two");
-      if (first.principal.userId !== SCHEDULED.userId) failures.push(`schedule:person-reaches · fired as ${first.principal.userId}`);
-      const reached = await env.admit(first, second.sessionId);
-      if (reached?.userId !== SCHEDULED.userId) failures.push(`schedule:person-reaches · the other schedule's session read as ${answer(reached).slice(0, 200)}`);
-      await plantSession(env.stores, "named-vault", Date.now(), { userId: SCHEDULED.userId, flow: "vault" });
-      refused("schedule:person-misses-own-resolver", await env.admit(first, "named-vault"), await env.admit(first, UNKNOWN));
+    const env = scheduleHost();
+    const first = await env.fire("named");
+    const second = await env.fire("named-two");
+    if (first.principal.userId !== SCHEDULED.userId) fail("schedule:person-reaches", `fired as ${first.principal.userId}`);
+    const reached = await env.admit(first, second.sessionId);
+    if (reached?.userId !== SCHEDULED.userId) fail("schedule:person-reaches", `the other schedule's session read as ${answer(reached).slice(0, 200)}`);
+    await plantSession(env.stores, "named-vault", Date.now(), { userId: SCHEDULED.userId, flow: "vault" });
+    refused(fail, "schedule:person-misses-own-resolver", await env.admit(first, "named-vault"), await env.admit(first, UNKNOWN));
 
-      // Another owner's session reads as missing: the gateway's, from the person a schedule names.
-      const fallback = await env.fire("fallback");
-      refused("schedule:person-misses-gateway", await env.admit(first, fallback.sessionId), await env.admit(first, UNKNOWN));
-      evidence.push(`schedule: ${first.principal.userId} reached ${second.sessionId}, and read the gateway's ${fallback.sessionId} as missing`);
-    }
-
+    // Another owner's session reads as missing: the gateway's, from the person a schedule names.
+    const fallback = await env.fire("fallback");
+    refused(fail, "schedule:person-misses-gateway", await env.admit(first, fallback.sessionId), await env.admit(first, UNKNOWN));
+    evidence(`schedule: ${first.principal.userId} reached ${second.sessionId}, and read the gateway's ${fallback.sessionId} as missing`);
+  })
+  .it("gateway: schedules that fall back to the gateway, or name it, run as one owner and reach each other's sessions", async ({ fail, evidence }) => {
     // gateway · schedules that fall back to the gateway, or name it, run as one owner and reach each other's sessions.
-    {
-      const env = scheduleHost();
-      const fallback = await env.fire("fallback");
-      const explicit = await env.fire("explicit");
-      if (fallback.principal.userId !== GATEWAY.userId || explicit.principal.userId !== GATEWAY.userId) {
-        failures.push(`gateway:shares-owner · fired as ${fallback.principal.userId} and ${explicit.principal.userId}`);
-      }
-      if ((await env.admit(fallback, explicit.sessionId))?.userId !== GATEWAY.userId) failures.push("gateway:shares-owner · the fallback read the explicit schedule's session as missing");
-      if ((await env.admit(explicit, fallback.sessionId))?.userId !== GATEWAY.userId) failures.push("gateway:shares-owner · the explicit schedule read the fallback's session as missing");
-      evidence.push(`gateway: ${fallback.sessionId} and ${explicit.sessionId} reach each other, one owner (${GATEWAY.userId})`);
+    const env = scheduleHost();
+    const fallback = await env.fire("fallback");
+    const explicit = await env.fire("explicit");
+    if (fallback.principal.userId !== GATEWAY.userId || explicit.principal.userId !== GATEWAY.userId) {
+      fail("gateway:shares-owner", `fired as ${fallback.principal.userId} and ${explicit.principal.userId}`);
     }
-
+    if ((await env.admit(fallback, explicit.sessionId))?.userId !== GATEWAY.userId) fail("gateway:shares-owner", "the fallback read the explicit schedule's session as missing");
+    if ((await env.admit(explicit, fallback.sessionId))?.userId !== GATEWAY.userId) fail("gateway:shares-owner", "the explicit schedule read the fallback's session as missing");
+    evidence(`gateway: ${fallback.sessionId} and ${explicit.sessionId} reach each other, one owner (${GATEWAY.userId})`);
+  })
+  .it("hosted: a run in a session the host opened reaches its owner's other sessions and reads another person's as missing", async ({ fail, evidence }) => {
     // hosted · a run in a session the host opened, no person's request among its runs, reaches its owner's other
     // sessions and reads another person's as missing.
-    {
-      const env = doorHost();
-      const own = await env.runAt("notes", "n-own");
-      // The organization the door gave the person (this host's resolver authenticates nobody).
-      const org = own.principal.orgId!;
-      const stores = env.stores;
-      const now = Date.now();
-      await ensureSessionRecord(
-        stores,
-        "hosted",
-        { flow: notes, sessionId: "hosted", principal: { userId: PERSON, orgId: org }, fromCaller: false, via: "action" },
-        () => ({ id: "hosted", flowKind: "notes", flowId: "notes", userId: PERSON, orgId: org, version: 0, createdAt: now, updatedAt: now, journal: [] })
-      );
-      await plantSession(stores, "other-owner", now, { userId: fixture.otherPerson, orgId: org });
-      const hosted: Caller = { principal: { userId: PERSON, orgId: org }, sessionId: "hosted" };
-      if ((await env.admit(hosted, own.sessionId))?.userId !== PERSON) failures.push(`hosted:reaches-owner · ${own.sessionId} read as missing from the hosted session`);
-      refused("hosted:misses-other-owner", await env.admit(hosted, "other-owner"), await env.admit(hosted, UNKNOWN));
-      evidence.push(`hosted: the host-opened session reached ${own.sessionId}; ${fixture.otherPerson}'s read as missing`);
-    }
-
+    const env = doorHost();
+    const own = await env.runAt("notes", "n-own");
+    // The organization the door gave the person (this host's resolver authenticates nobody).
+    const org = own.principal.orgId!;
+    const stores = env.stores;
+    const now = Date.now();
+    await ensureSessionRecord(
+      stores,
+      "hosted",
+      { flow: notes, sessionId: "hosted", principal: { userId: PERSON, orgId: org }, fromCaller: false, via: "action" },
+      () => ({ id: "hosted", flowKind: "notes", flowId: "notes", userId: PERSON, orgId: org, version: 0, createdAt: now, updatedAt: now, journal: [] })
+    );
+    await plantSession(stores, "other-owner", now, { userId: fixture.otherPerson, orgId: org });
+    const hosted: Caller = { principal: { userId: PERSON, orgId: org }, sessionId: "hosted" };
+    if ((await env.admit(hosted, own.sessionId))?.userId !== PERSON) fail("hosted:reaches-owner", `${own.sessionId} read as missing from the hosted session`);
+    refused(fail, "hosted:misses-other-owner", await env.admit(hosted, "other-owner"), await env.admit(hosted, UNKNOWN));
+    evidence(`hosted: the host-opened session reached ${own.sessionId}; ${fixture.otherPerson}'s read as missing`);
+  })
+  .it("webhook: a delivery's run is refused another of the person's sessions, naming the rule; without the origin it reaches it", async ({ fail, evidence }) => {
     // webhook · a run a delivery fired, in the person's own session, is refused another of their sessions by the
     // webhook guard, naming the rule; the same run without the delivery's origin reaches it.
-    {
-      const env = deskHost();
-      await env.seedAt("w-a", "mine");
-      await env.seedAt("w-b", "theirs");
-      const fenced = await env.probeFrom("w-a", "w-b", true);
-      if (!fenced.includes("UntrustedReachError")) failures.push(`webhook:fenced · the delivery's run naming w-b got ${fenced.slice(0, 200)}`);
-      if (fenced.includes("w-b")) failures.push("webhook:fenced · the refusal names the session");
-      const own = await env.probeFrom("w-a", "w-a", true);
-      if (own !== JSON.stringify({ ok: ["mine"] })) failures.push(`webhook:own-session · its own session listed ${own.slice(0, 200)}`);
-      const unfenced = await env.probeFrom("w-a", "w-b", false);
-      if (unfenced !== JSON.stringify({ ok: ["theirs"] })) failures.push(`webhook:owner-without-origin · the same run with no delivery origin got ${unfenced.slice(0, 200)}`);
-      evidence.push(`webhook: refused with ${fenced}; without the origin the run read ${unfenced}`);
-    }
-
+    const env = deskHost();
+    await env.seedAt("w-a", "mine");
+    await env.seedAt("w-b", "theirs");
+    const fenced = await env.probeFrom("w-a", "w-b", true);
+    if (!fenced.includes("UntrustedReachError")) fail("webhook:fenced", `the delivery's run naming w-b got ${fenced.slice(0, 200)}`);
+    if (fenced.includes("w-b")) fail("webhook:fenced", "the refusal names the session");
+    const own = await env.probeFrom("w-a", "w-a", true);
+    if (own !== JSON.stringify({ ok: ["mine"] })) fail("webhook:own-session", `its own session listed ${own.slice(0, 200)}`);
+    const unfenced = await env.probeFrom("w-a", "w-b", false);
+    if (unfenced !== JSON.stringify({ ok: ["theirs"] })) fail("webhook:owner-without-origin", `the same run with no delivery origin got ${unfenced.slice(0, 200)}`);
+    evidence(`webhook: refused with ${fenced}; without the origin the run read ${unfenced}`);
+  })
+  .it("pre-org: an owner retrying a pre-org request id is refused migration, never given the org; nobody else gets the id", async ({ fail, evidence }) => {
     // pre-org · an owner retrying a request id whose record predates orgs is told it needs
     // migrating, never given its session's org; nobody else gets the id.
-    {
-      const stores = createInMemoryStores();
-      await plantSession(stores, "s-old", Date.now());
-      await plantRequest(stores, "req-old", "s-old", Date.now(), { orgId: null });
-      const stored = JSON.stringify(await stores.request.get("req-old"));
-      const owner = { userId: PERSON, orgId: ORG };
-      const other = { userId: fixture.otherPerson, orgId: ORG };
-      const ownerId = await resolveCallerRequestId(stores, "req-old", owner);
-      if (ownerId !== "req-old") failures.push(`pre-org:owner-refused · the owner was given ${ownerId}, so the claim never refuses it`);
-      if ((await resolveCallerRequestId(stores, "req-old", other)) === "req-old") failures.push("pre-org:other-refused · another user was given the id");
-      const retry = createInitialRequestRecord(
-        { requestId: "req-old", flowKind: "notes", flowId: "notes", actionName: "run", ...owner, sessionId: "s-old" },
-        Date.now()
-      );
-      try {
-        const claimed = await claimRequestRecord(stores, notes, retry);
-        failures.push(`pre-org:owner-refused · the owner's claim took the record over (${claimed.orgId ?? "no org"})`);
-      } catch (error) {
-        if (!(error instanceof UnattributedOrgError)) failures.push(`pre-org:owner-refused · refused with ${String(error)}`);
-      }
-      if (JSON.stringify(await stores.request.get("req-old")) !== stored) failures.push("pre-org:owner-refused · the stored record changed");
-      try {
-        await claimRequestRecord(stores, notes, { ...retry, userId: other.userId });
-        failures.push("pre-org:other-refused · another user's claim was accepted");
-      } catch (error) {
-        if (!(error instanceof RequestOwnerMismatchError)) failures.push(`pre-org:other-refused · refused with ${String(error)}`);
-      }
-      evidence.push(`pre-org: the owner kept ${ownerId} and was refused migration-required at the claim`);
+    const stores = createInMemoryStores();
+    await plantSession(stores, "s-old", Date.now());
+    await plantRequest(stores, "req-old", "s-old", Date.now(), { orgId: null });
+    const stored = JSON.stringify(await stores.request.get("req-old"));
+    const owner = { userId: PERSON, orgId: ORG };
+    const other = { userId: fixture.otherPerson, orgId: ORG };
+    const ownerId = await resolveCallerRequestId(stores, "req-old", owner);
+    if (ownerId !== "req-old") fail("pre-org:owner-refused", `the owner was given ${ownerId}, so the claim never refuses it`);
+    if ((await resolveCallerRequestId(stores, "req-old", other)) === "req-old") fail("pre-org:other-refused", "another user was given the id");
+    const retry = createInitialRequestRecord(
+      { requestId: "req-old", flowKind: "notes", flowId: "notes", actionName: "run", ...owner, sessionId: "s-old" },
+      Date.now()
+    );
+    try {
+      const claimed = await claimRequestRecord(stores, notes, retry);
+      fail("pre-org:owner-refused", `the owner's claim took the record over (${claimed.orgId ?? "no org"})`);
+    } catch (error) {
+      if (!(error instanceof UnattributedOrgError)) fail("pre-org:owner-refused", `refused with ${String(error)}`);
     }
-
-    return { failures, evidence: evidence.join("\n") };
-  } finally {
-    await Promise.all(routers.splice(0).map((router) => disposeFlowApiRouter(router)));
-  }
-});
+    if (JSON.stringify(await stores.request.get("req-old")) !== stored) fail("pre-org:owner-refused", "the stored record changed");
+    try {
+      await claimRequestRecord(stores, notes, { ...retry, userId: other.userId });
+      fail("pre-org:other-refused", "another user's claim was accepted");
+    } catch (error) {
+      if (!(error instanceof RequestOwnerMismatchError)) fail("pre-org:other-refused", `refused with ${String(error)}`);
+    }
+    evidence(`pre-org: the owner kept ${ownerId} and was refused migration-required at the claim`);
+  })
+  .run();

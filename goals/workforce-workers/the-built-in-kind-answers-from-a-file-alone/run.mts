@@ -17,6 +17,11 @@
  * The harness owns the real path and reports raw observations; this file owns
  * every assertion. See goal.md for the contract and the anti-game.
  *
+ * Built on the goal DSL: leg 0 runs the harness only once the fixture and the
+ * installation check clean, and legs a, b and c grade what it reported, each
+ * under its own tags. The controls are harness perturbations, handed to the
+ * harness as `GOAL_CONTROL`.
+ *
  * Run: pnpm tsx goals/workforce-workers/the-built-in-kind-answers-from-a-file-alone/run.mts
  */
 import { readFileSync } from "node:fs";
@@ -28,16 +33,14 @@ import {
   goalAttempts,
   goalModel,
   loadFixture,
-  runGoal,
   runHarness,
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 // The harness builds its own gateway-bound resolver, so the id names the gateway.
 const MODEL = goalModel(gatewayModel());
 const ATTEMPTS = goalAttempts(3);
 
-/** Which harness perturbation to run, if any. Empty means the real check. */
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 
 interface Fixture {
   userId: string;
@@ -266,72 +269,78 @@ function carriesToken(reply: string, token: string): boolean {
   return norm(reply).includes(norm(token));
 }
 
-await runGoal((failures) => {
-  const evidence: string[] = [];
+/** What leg 0 hands the grading legs: the harness's observations, once leg 0 is clean. */
+const run: { o?: Observation } = {};
 
-  // ---- leg 0 -------------------------------------------------------------
-  const harnessSource = readFileSync(new URL("./harness.mts", import.meta.url), "utf8");
-  failures.push(
-    ...fixtureDrift(),
-    ...mixedRosterDrift(),
-    ...installationNamesNoFlows(harnessSource),
-    ...scanMissesReplacementAgents(harnessSource),
-  );
-  if (failures.length > 0) {
-    return { failures, evidence: "stopped at leg 0 — no model call was spent" };
-  }
-  evidence.push(
-    "leg 0: both fixture trees match input.json, and the installation names no worker flow",
-  );
+await goal("workforce-workers › it answers from a worker file alone", { model: MODEL })
+  .control("withhold-instructions", { mustFail: ["b:steered"] })
+  .control("cross-wire", { mustFail: ["b:steered"] })
+  .control("partial-hire", { mustFail: ["c:refused"] })
+  .leg("0", "the tree and input.json agree, and the installation names no worker flow, before any model call", ({ control, fail, evidence }) => {
+    const harnessSource = readFileSync(new URL("./harness.mts", import.meta.url), "utf8");
+    const drift: Array<[string, string[]]> = [
+      ["fixture", fixtureDrift()],
+      ["mixed-fixture", mixedRosterDrift()],
+      ["install", installationNamesNoFlows(harnessSource)],
+      ["self-test", scanMissesReplacementAgents(harnessSource)],
+    ];
+    for (const [tag, lines] of drift) for (const line of lines) fail(tag, line);
+    if (drift.some(([, lines]) => lines.length > 0)) {
+      evidence("stopped at leg 0 — no model call was spent");
+      return;
+    }
+    evidence("both fixture trees match input.json, and the installation names no worker flow");
 
-  const o = runHarness<Observation>({
-    app: KITCHEN_SINK,
-    harness: new URL("./harness.mts", import.meta.url),
-    env: {
-      FSD_ENV: "dev",
-      GOAL_MODEL: MODEL,
-      GOAL_ATTEMPTS: String(ATTEMPTS),
-      GOAL_CONTROL: CONTROL,
-      GOAL_USER_ID: fixture.userId,
-      GOAL_QUESTION: fixture.question,
-      // The harness stops asking once a pair comes back clean; it grades
-      // nothing. Every verdict below is reached here, over every attempt.
-      GOAL_TOKENS: JSON.stringify(Object.fromEntries(fixture.workers.map((w) => [w.id, w.token]))),
-      GOAL_WORKFORCE_DIR: fixturePath(import.meta.url, "workforce"),
-      GOAL_MIXED_DIR: fixturePath(import.meta.url, "mixed-roster/workforce"),
-      GOAL_MIXED_VALID_ID: fixture.mixedRoster.validId,
-    },
-  });
-
-  if (o.ok !== true) {
-    return { failures: ["the harness did not complete"], evidence: "" };
-  }
-
-  const expected = fixture.workers.map((w) => w.id).sort();
-
-  // ---- leg (a): C1 — hires from files alone, on the built-in --------------
-  {
+    const o = runHarness<Observation>({
+      app: KITCHEN_SINK,
+      harness: new URL("./harness.mts", import.meta.url),
+      env: {
+        FSD_ENV: "dev",
+        GOAL_MODEL: MODEL,
+        GOAL_ATTEMPTS: String(ATTEMPTS),
+        GOAL_CONTROL: control,
+        GOAL_USER_ID: fixture.userId,
+        GOAL_QUESTION: fixture.question,
+        // The harness stops asking once a pair comes back clean; it grades
+        // nothing. Every verdict below is reached here, over every attempt.
+        GOAL_TOKENS: JSON.stringify(Object.fromEntries(fixture.workers.map((w) => [w.id, w.token]))),
+        GOAL_WORKFORCE_DIR: fixturePath(import.meta.url, "workforce"),
+        GOAL_MIXED_DIR: fixturePath(import.meta.url, "mixed-roster/workforce"),
+        GOAL_MIXED_VALID_ID: fixture.mixedRoster.validId,
+      },
+    });
+    if (o.ok !== true) fail("harness", "the harness did not complete");
+    else run.o = o;
+  })
+  .leg("a", "C1: two worker files hire onto the built-in, from an installation given no worker flow", ({ fail, evidence }) => {
+    const o = run.o;
+    if (o === undefined) return;
+    const expected = fixture.workers.map((w) => w.id).sort();
     const { builtInKind } = fixture.mixedRoster;
+    let ok = true;
     const seats = o.seats.map((s) => s.id).sort();
     if (JSON.stringify(seats) !== JSON.stringify(expected)) {
-      failures.push(`hired ${JSON.stringify(seats)}, wanted ${JSON.stringify(expected)}`);
+      ok = false;
+      fail("hired", `hired ${JSON.stringify(seats)}, wanted ${JSON.stringify(expected)}`);
     }
     for (const seat of o.seats) {
-      if (seat.kind !== builtInKind) failures.push(`${seat.id} runs on "${seat.kind}", not the built-in "${builtInKind}"`);
+      if (seat.kind !== builtInKind) {
+        ok = false;
+        fail("built-in", `${seat.id} runs on "${seat.kind}", not the built-in "${builtInKind}"`);
+      }
     }
     // One copy of the built-in beside the roster flow: no worker flow of the harness's own was registered.
     const registered = [...o.registered].sort();
     const wanted = [builtInKind, ROSTER_FLOW].sort();
     if (JSON.stringify(registered) !== JSON.stringify(wanted)) {
-      failures.push(`registered ${JSON.stringify(registered)}, wanted ${JSON.stringify(wanted)}`);
+      ok = false;
+      fail("registered", `registered ${JSON.stringify(registered)}, wanted ${JSON.stringify(wanted)}`);
     }
-    if (failures.length === 0) {
-      evidence.push(`leg (a): ${seats.join(", ")} hired from files alone onto one registered copy of "${builtInKind}"`);
-    }
-  }
-
-  // ---- leg (b): C2 — each reply steered by its OWN body ------------------
-  {
+    if (ok) evidence(`${seats.join(", ")} hired from files alone onto one registered copy of "${builtInKind}"`);
+  })
+  .leg("b", "C2: each seat's reply is steered by its own body, not its neighbour's", ({ fail, evidence }) => {
+    const o = run.o;
+    if (o === undefined) return;
     // Graded as a PAIR: one shared prompt is always right for somebody, so a
     // reply carrying its own token is only meaningful beside a sibling that
     // does not carry it.
@@ -357,29 +366,33 @@ await runGoal((failures) => {
 
     const passing = attemptResults.findIndex((p) => p.length === 0);
     if (passing === -1) {
-      failures.push(
-        `leg (b): no attempt had both seats steered by their own body. ` +
-          attemptResults.map((p, i) => `attempt ${i + 1}: ${p.join("; ")}`).join(" | "),
+      fail(
+        "steered",
+        `no attempt had both seats steered by their own body. ` + attemptResults.map((p, i) => `attempt ${i + 1}: ${p.join("; ")}`).join(" | "),
       );
     } else {
       const replies = o.attempts[passing];
-      evidence.push(
-        `leg (b): on attempt ${passing + 1} of ${o.attempts.length}, ` +
-          fixture.workers
-            .map((w) => `${w.id} answered with ${w.token} and not its sibling's`)
-            .join("; ") +
+      evidence(
+        `on attempt ${passing + 1} of ${o.attempts.length}, ` +
+          fixture.workers.map((w) => `${w.id} answered with ${w.token} and not its sibling's`).join("; ") +
           ` (${fixture.workers.map((w) => JSON.stringify((replies[w.id] ?? "").slice(0, 80))).join(" / ")})`,
       );
     }
-  }
-
-  // ---- leg (c): C3 — mixed roster refuses, and nothing hires -------------
-  {
+  })
+  .leg("c", "C3: a mixed roster with one unregistered kind refuses, and nothing hires", ({ fail, evidence }) => {
+    const o = run.o;
+    if (o === undefined) return;
     const { validId, invalidId, invalidKind, builtInKind } = fixture.mixedRoster;
+    let ok = true;
+    const red = (tag: string, detail: string) => {
+      ok = false;
+      fail(tag, detail);
+    };
 
     if (!o.mixedRosterIds.includes(validId) || !o.mixedRosterIds.includes(invalidId)) {
-      failures.push(
-        `leg (c): the roster is not mixed — loaded ${JSON.stringify(o.mixedRosterIds)}, ` +
+      red(
+        "mixed",
+        `the roster is not mixed — loaded ${JSON.stringify(o.mixedRosterIds)}, ` +
           `needs both ${validId} (valid) and ${invalidId} (invalid). ` +
           `A single-bad-record roster cannot show atomicity.`,
       );
@@ -388,42 +401,32 @@ await runGoal((failures) => {
     // THE load-bearing assertion. A partial hire returns the copies the valid
     // worker runs on instead of throwing, and turns this red.
     if (!o.refusal.threw) {
-      failures.push(
-        `leg (c): the hire returned ${JSON.stringify(o.refusal.returnedCopyIds)} instead of refusing — ` +
-          `a refusal after a partial hire is not a refusal`,
-      );
+      red("refused", `the hire returned ${JSON.stringify(o.refusal.returnedCopyIds)} instead of refusing — a refusal after a partial hire is not a refusal`);
     } else {
       for (const name of [invalidId, invalidKind, builtInKind]) {
-        if (!o.refusal.message.includes(name)) {
-          failures.push(`leg (c): the refusal does not name "${name}": ${o.refusal.message}`);
-        }
+        if (!o.refusal.message.includes(name)) red("names", `the refusal does not name "${name}": ${o.refusal.message}`);
       }
       if (o.refusal.message.includes(validId) && validId !== invalidId) {
         // The valid worker should not appear as a problem.
-        const problemLines = o.refusal.message
-          .split("\n")
-          .filter((l) => l.includes(validId) && l.includes("—"));
-        if (problemLines.length > 0) {
-          failures.push(`leg (c): the valid worker ${validId} was reported as a problem: ${problemLines.join(" ")}`);
-        }
+        const problemLines = o.refusal.message.split("\n").filter((l) => l.includes(validId) && l.includes("—"));
+        if (problemLines.length > 0) red("valid-unflagged", `the valid worker ${validId} was reported as a problem: ${problemLines.join(" ")}`);
       }
     }
 
     // Secondary, and meaningful only because the roster is mixed.
     if (o.validWorkerStatusAfterRefusal !== 404) {
-      failures.push(
-        `leg (c): a session with the valid worker ${validId} on "${builtInKind}" answered ` +
+      red(
+        "nothing-registered",
+        `a session with the valid worker ${validId} on "${builtInKind}" answered ` +
           `${o.validWorkerStatusAfterRefusal} on a host built from what came back — a copy was registered anyway`,
       );
     }
 
-    if (o.refusal.threw && failures.length === 0) {
-      evidence.push(
-        `leg (c): a mixed roster (${validId} valid, ${invalidId} naming "${invalidKind}") refused by name, ` +
+    if (o.refusal.threw && ok) {
+      evidence(
+        `a mixed roster (${validId} valid, ${invalidId} naming "${invalidKind}") refused by name, ` +
           `listing "${builtInKind}", returning nothing — a session with the valid worker 404s`,
       );
     }
-  }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

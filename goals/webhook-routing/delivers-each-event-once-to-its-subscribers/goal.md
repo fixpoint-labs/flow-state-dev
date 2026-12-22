@@ -15,10 +15,10 @@
 **Model:** n/a (model-free: no generator or evaluator is on this path, and (c) asserts it)
 **Run:** `pnpm tsx goals/webhook-routing/delivers-each-event-once-to-its-subscribers/run.mts`
 **Controls:**
-- `GOAL_CONTROL=one-key` drops the session from a delivery's message id (`sub_<object>@<version>`). Must FAIL **(a)**: the second session on a PR hears nothing. It also reads CAN'T TELL on (d)'s floor for `b7`, which then has no deliveries at all (a co-failure of the same cause, not another assertion going red).
-- `GOAL_CONTROL=fail-open` makes the sender screen pass every outsider. Must FAIL **(e)**. (a) goes red with it, since (a) is an exact set and the outsiders' events are extra rows.
-- `GOAL_CONTROL=close-gated` drops the end-only runs, so a closing event ends only the subscriptions it reached. Must FAIL **(d)** for `a13`, `b10` and `a14`, and (a) with it (their late events are extra rows).
-- `GOAL_CONTROL=close-whole` ends every subscription a closing event reaches, the whole repository's too. Must FAIL **(d)** for `a12`, and (a) with it.
+- `GOAL_CONTROL=one-key` drops the session from a delivery's message id (`sub_<object>@<version>`). Must FAIL `a:set`: the second session on a PR hears nothing. `d:a12` goes red with it (the whole repository's session is one of the sessions short), and it reads CAN'T TELL on (d)'s floor for `b7`, which then has no deliveries at all (a co-failure of the same cause, not another assertion going red).
+- `GOAL_CONTROL=fail-open` makes the sender screen pass every outsider. Must FAIL `e:outsider`. `a:set` and `d:a12` go red with it, since both are exact counts and the outsiders' events are extra rows.
+- `GOAL_CONTROL=close-gated` drops the end-only runs, so a closing event ends only the subscriptions it reached. Must FAIL `d:a13`, `d:b10` and `d:a14`, and `a:set` with them (their late events are extra rows).
+- `GOAL_CONTROL=close-whole` ends every subscription a closing event reaches, the whole repository's too. Must FAIL `d:a12`, and `a:set` with it.
 - Today's `main` has none of the API this run imports, so it stops before grading; it was not run as a control.
 
 ## Verdict log

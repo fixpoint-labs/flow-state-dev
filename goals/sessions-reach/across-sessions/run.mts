@@ -18,10 +18,13 @@
  * Run: pnpm tsx goals/sessions-reach/across-sessions/run.mts
  * Fixture: GOAL_FIXTURE=<file in fixtures/> (default `default.json`)
  * Stores: GOAL_STORES=sqlite,postgres,filesystem (default all three)
- * Controls: GOAL_CONTROL=<name> (see CONTROLS and goal.md), applied as scratch
- *   patches to the modules as this process loads them (`goals/lib/module-patch.mts`).
+ * Controls: GOAL_CONTROL=<name> (see goal.md), declared on the goal with their
+ *   patches, which the goal DSL applies to the modules as this process loads them.
+ *
+ * Built on the goal DSL: three `.it(...)` legs (the screen per store, the same
+ * answer across stores, D1's gate). A failure's tag is `<assertion>:<store>`,
+ * as goal.md names them; `--list` prints each control's tags.
  */
-import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -38,20 +41,8 @@ import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
 import { createPostgresStores, type QueryExecutor } from "@flow-state-dev/store-postgres/host";
 import { startPostgres, type RunningPostgres } from "../../lib/postgres.mts";
-import {
-  REPO_ROOT,
-  RUN_STAMP,
-  assertPatched,
-  describePatches,
-  goalTmpDir,
-  loadFixture,
-  modulePatchEnv,
-  runGoal,
-  silentLogger,
-  sleep,
-  stripIntentOverrides,
-  type ModulePatch
-} from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, loadFixture, silentLogger, sleep, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 stripIntentOverrides();
 
@@ -81,22 +72,6 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   ]
 };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL ${JSON.stringify(CONTROL)}; known: ${Object.keys(CONTROLS).join(", ")}`);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const patches = CONTROLS[CONTROL]!;
-  const mark = join(goalTmpDir("across-sessions"), `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(patches, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, ...modulePatchEnv(patches, REPO_ROOT, mark) }
-  });
-  assertPatched(patches, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 const fixture = z
   .object({
@@ -502,11 +477,22 @@ const OTHERS: Array<[string, Who, string]> = [
   ["other-tenant", { userId: PERSON, orgId: ORG, tenant: fixture.tenant }, "other-tenant-conv"]
 ];
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const answers: Record<string, string[]> = {};
-  try {
-    for (const name of tell.over("stores", STORES)) {
+/** `<assertion>:<store>` for every store the default run covers. */
+const onEvery = (assertion: string, stores: readonly string[] = ["sqlite", "postgres", "filesystem"]) => stores.map((store) => `${assertion}:${store}`);
+
+await goal("sessions-reach › one read across an owner's sessions", { model: "n/a", issue: "FIX-2945" })
+  .control("topic-off", { patches: CONTROLS["topic-off"]!, mustFail: onEvery("late-row-appears") })
+  .control("owner-user-only", {
+    patches: CONTROLS["owner-user-only"]!,
+    mustFail: onEvery("other-org-never-appears"),
+    alsoRed: [...onEvery("rows-from-every-session"), ...onEvery("gate", ["sqlite", "postgres", "sqlite-unbuilt", "postgres-unbuilt"])]
+  })
+  .setup(({ defer }) => {
+    defer(() => postgres?.stop());
+    return { answers: {} as Record<string, string[]> };
+  })
+  .it("each store's screen lists the owner's rows from every session, in one query a page, hears a late row, and never another owner's", async ({ answers, fail, over, evidence }) => {
+    for (const name of over("stores", STORES)) {
       const leg = await openStores(name, "main");
       const env = await boot(leg);
       const tag = (assertion: string) => `${assertion}:${name}`;
@@ -527,12 +513,12 @@ await runGoal(async (failures, tell) => {
         if (name !== "filesystem") {
           sent.length = 0;
           const answer = (await env.client(ALICE).view(BOARD, {})).value as BoardAnswer;
-          const reads = tell.over(`one-query-per-page · ${name} · statements reading rows`, sent.filter((sql) => /\bresource_state\b/i.test(sql)));
-          if (reads.length !== answer.pages) failures.push(`${tag("one-query-per-page")} · ${answer.pages} pages took ${reads.length} statements on resource_state: ${reads.map((sql) => sql.replace(/\s+/g, " ").slice(0, 120)).join(" | ")}`);
-          if (!reads.every((sql) => /\bsessions\b/i.test(sql))) failures.push(`${tag("one-query-per-page")} · a row read did not join sessions`);
+          const reads = over(`one-query-per-page · ${name} · statements reading rows`, sent.filter((sql) => /\bresource_state\b/i.test(sql)));
+          if (reads.length !== answer.pages) fail(tag("one-query-per-page"), `${answer.pages} pages took ${reads.length} statements on resource_state: ${reads.map((sql) => sql.replace(/\s+/g, " ").slice(0, 120)).join(" | ")}`);
+          if (!reads.every((sql) => /\bsessions\b/i.test(sql))) fail(tag("one-query-per-page"), `a row read did not join sessions`);
           const sessionReads = sent.filter((sql) => /\bfrom\s+sessions\b/i.test(sql) && !/\bresource_state\b/i.test(sql));
-          if (sessionReads.length !== 0) failures.push(`${tag("one-query-per-page")} · ${sessionReads.length} session reads beside the page's query`);
-          evidence.push(`${name}: ${answer.pages} pages, ${reads.length} row statements, ${sessionReads.length} session reads`);
+          if (sessionReads.length !== 0) fail(tag("one-query-per-page"), `${sessionReads.length} session reads beside the page's query`);
+          evidence(`${name}: ${answer.pages} pages, ${reads.length} row statements, ${sessionReads.length} session reads`);
         }
 
         // The screen: the client's own watcher, poll off, over its own socket.
@@ -542,7 +528,7 @@ await runGoal(async (failures, tell) => {
         for (let i = 0; i < 500 && shown === undefined; i += 1) await sleep(10);
         if (shown === undefined) throw new Error(`setup: the screen never showed the board on ${name}`);
         const expected = ["conv-1 notes/1 first", "conv-1 notes/2 second", "conv-2 notes/1 third", "notebook-1 notes/1 fourth"];
-        if (JSON.stringify(shown.rows) !== JSON.stringify(expected)) failures.push(`${tag("rows-from-every-session")} · the screen showed ${JSON.stringify(shown.rows)}`);
+        if (JSON.stringify(shown.rows) !== JSON.stringify(expected)) fail(tag("rows-from-every-session"), `the screen showed ${JSON.stringify(shown.rows)}`);
         answers[name] = shown.rows;
 
         // Other owners write after the screen opened: no row, no notice.
@@ -550,8 +536,8 @@ await runGoal(async (failures, tell) => {
         for (const [, who, sessionId] of OTHERS) await env.fileIn("desk", sessionId, [{ key: "late", text: "late elsewhere" }], who);
         await sleep(1_000);
         const heardFromOthers = frames.slice(before).filter((f) => f.frame.type === "notice");
-        tell.over(`other-owners · ${name} · writes made`, OTHERS);
-        if (heardFromOthers.length !== 0) failures.push(`${tag("other-owners-no-notice")} · the screen heard ${heardFromOthers.map((f) => f.raw).join(" | ").slice(0, 300)}`);
+        over(`other-owners · ${name} · writes made`, OTHERS);
+        if (heardFromOthers.length !== 0) fail(tag("other-owners-no-notice"), `the screen heard ${heardFromOthers.map((f) => f.raw).join(" | ").slice(0, 300)}`);
 
         // A session made after the screen opened files a row: heard within 2 s, and shown.
         const filedAt = Date.now();
@@ -562,8 +548,8 @@ await runGoal(async (failures, tell) => {
           else await sleep(10);
         }
         if (lateAt === undefined || lateAt - filedAt > 2_000) {
-          failures.push(`${tag("late-row-appears")} · ${lateAt === undefined ? "never shown within 3 s" : `shown after ${lateAt - filedAt} ms`}; the screen shows ${JSON.stringify(shown.rows)}`);
-        } else evidence.push(`${name}: the late row shown ${lateAt - filedAt} ms after its write`);
+          fail(tag("late-row-appears"), `${lateAt === undefined ? "never shown within 3 s" : `shown after ${lateAt - filedAt} ms`}; the screen shows ${JSON.stringify(shown.rows)}`);
+        } else evidence(`${name}: the late row shown ${lateAt - filedAt} ms after its write`);
 
         // The custom-resolver flow writes the same definition: the screen may wake, but learns nothing.
         const beforeVault = frames.length;
@@ -572,13 +558,13 @@ await runGoal(async (failures, tell) => {
         const fresh = (await screen.view(BOARD, {})).value as BoardAnswer;
         const said = JSON.stringify(fresh) + frames.slice(0).map((f) => f.raw).join("");
         if (said.includes(VAULT_SESSION) || said.includes(SECRET)) {
-          failures.push(`${tag("custom-resolver-names-nothing")} · a page or a frame named ${said.includes(VAULT_SESSION) ? VAULT_SESSION : SECRET}`);
+          fail(tag("custom-resolver-names-nothing"), `a page or a frame named ${said.includes(VAULT_SESSION) ? VAULT_SESSION : SECRET}`);
         }
-        evidence.push(`${name}: vault's write woke ${frames.slice(beforeVault).filter((f) => f.frame.type === "notice").length} notice(s), and no page or frame named it`);
+        evidence(`${name}: vault's write woke ${frames.slice(beforeVault).filter((f) => f.frame.type === "notice").length} notice(s), and no page or frame named it`);
 
         // Every other owner's row is absent from a fresh answer.
-        for (const [who, , sessionId] of tell.over(`other-owners · ${name} · cases`, OTHERS)) {
-          if (fresh.rows.some((r) => r.startsWith(`${sessionId} `))) failures.push(`${tag(`${who}-never-appears`)} · the answer shows ${sessionId}'s rows`);
+        for (const [who, , sessionId] of over(`other-owners · ${name} · cases`, OTHERS)) {
+          if (fresh.rows.some((r) => r.startsWith(`${sessionId} `))) fail(tag(`${who}-never-appears`), `the answer shows ${sessionId}'s rows`);
         }
         stop();
       } finally {
@@ -586,13 +572,14 @@ await runGoal(async (failures, tell) => {
         await leg.close();
       }
     }
-
-    // The filesystem store answers what the SQL stores do, in the same order.
+  })
+  .it("the filesystem store answers what the SQL stores do, in the same order", ({ answers, fail }) => {
     const legs = Object.keys(answers);
     for (const name of legs) {
-      if (JSON.stringify(answers[name]) !== JSON.stringify(answers[legs[0]!])) failures.push(`same-answer:${name} · ${JSON.stringify(answers[name])} vs ${legs[0]} ${JSON.stringify(answers[legs[0]!])}`);
+      if (JSON.stringify(answers[name]) !== JSON.stringify(answers[legs[0]!])) fail(`same-answer:${name}`, `${JSON.stringify(answers[name])} vs ${legs[0]} ${JSON.stringify(answers[legs[0]!])}`);
     }
-
+  })
+  .it("D1's gate: the first page answers inside the budget on each SQL store, built and unbuilt", async ({ fail, evidence }) => {
     // D1's gate, on each SQL store.
     for (const name of STORES.filter((s): s is "sqlite" | "postgres" => s !== "filesystem")) {
       for (const built of [true, false]) {
@@ -600,7 +587,7 @@ await runGoal(async (failures, tell) => {
         const { sessions, rows, matching, page, budgetMs } = fixture.gate;
         const leg = `${name}${built ? "" : "-unbuilt"}`;
         const first = measured.firstListing;
-        evidence.push(
+        evidence(
           `gate ${leg}: ${sessions} sessions, ${rows} rows, ${matching} matching; ` +
             (first !== undefined
               ? `first request: first page ${first.firstMs.toFixed(1)} ms, whole listing ${first.ms.toFixed(0)} ms (${first.pages} pages, ${first.entries} entries); then `
@@ -608,17 +595,14 @@ await runGoal(async (failures, tell) => {
             `first page of ${page}: filtered p95 ${measured.filteredP95.toFixed(2)} ms (${measured.filteredRows} rows), whole p95 ${measured.wholeP95.toFixed(2)} ms; budget ${budgetMs} ms`
         );
         // With the sessions unbuilt, a first page holds the candidates it re-checked away: graded on time only.
-        if (built && measured.filteredRows !== page) failures.push(`gate:${leg} · the filtered first page held ${measured.filteredRows} rows, not ${page}`);
-        if (measured.filteredP95 >= budgetMs) failures.push(`gate:${leg} · filtered first page p95 ${measured.filteredP95.toFixed(2)} ms ≥ ${budgetMs} ms`);
-        if (measured.wholeP95 >= budgetMs) failures.push(`gate:${leg} · whole first page p95 ${measured.wholeP95.toFixed(2)} ms ≥ ${budgetMs} ms`);
+        if (built && measured.filteredRows !== page) fail(`gate:${leg}`, `the filtered first page held ${measured.filteredRows} rows, not ${page}`);
+        if (measured.filteredP95 >= budgetMs) fail(`gate:${leg}`, `filtered first page p95 ${measured.filteredP95.toFixed(2)} ms ≥ ${budgetMs} ms`);
+        if (measured.wholeP95 >= budgetMs) fail(`gate:${leg}`, `whole first page p95 ${measured.wholeP95.toFixed(2)} ms ≥ ${budgetMs} ms`);
         if (first !== undefined) {
-          if (first.entries !== matching) failures.push(`gate:${leg} · the first listing found ${first.entries} of ${matching} matching entries`);
-          if (first.firstMs >= budgetMs) failures.push(`gate:${leg} · the first page of the first request took ${first.firstMs.toFixed(1)} ms ≥ ${budgetMs} ms`);
+          if (first.entries !== matching) fail(`gate:${leg}`, `the first listing found ${first.entries} of ${matching} matching entries`);
+          if (first.firstMs >= budgetMs) fail(`gate:${leg}`, `the first page of the first request took ${first.firstMs.toFixed(1)} ms ≥ ${budgetMs} ms`);
         }
       }
     }
-    return { failures, evidence: evidence.join("\n") };
-  } finally {
-    await postgres?.stop();
-  }
-});
+  })
+  .run();
