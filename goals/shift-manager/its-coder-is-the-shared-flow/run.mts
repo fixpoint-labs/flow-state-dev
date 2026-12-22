@@ -13,27 +13,27 @@
  * the run's own session, never from a reply. The coordinator's judgment is
  * scripted (one `createTask` per message); no model.
  *
- * Control (`GOAL_CONTROL`): `default-ignored` patches the kit so a worker
- * naming no harness runs on the first one filled, whatever `defaultHarness`
- * says. Must fail `b:ran-on-default`.
+ * Control (`GOAL_CONTROL`; `--list` prints it): `default-ignored` patches the
+ * kit so a worker naming no harness runs on the first one filled, whatever
+ * `defaultHarness` says, a scratch patch the goal DSL applies in a child that
+ * loads it. Must fail `b:ran-on-default`.
  *
  * Run: pnpm tsx goals/shift-manager/its-coder-is-the-shared-flow/run.mts
  */
 process.env.FSDEV_TRACE_OBSERVABILITY = "0";
 delete process.env.FSDEV_DEFAULT_MODEL;
 
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { harnessStub, type HarnessStub } from "@flow-state-dev/harness-manager";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, runGoal, silentLogger, type ModulePatch } from "../../lib/index.mts";
+import { loadFixture, silentLogger, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { LAB_ORG_ID, LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
@@ -51,15 +51,16 @@ interface Fixture {
   message: string;
 }
 const fixture = loadFixture<Fixture>(import.meta.url);
-const SCRATCH = goalTmpDir("its-coder-is-the-shared-flow");
 const OWNER = LAB_USERS.owner;
 const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 
-// ---- control: a scratch patch, applied in a child that loads it ----------------
+// ---- control: a scratch patch the goal DSL applies in a child that loads it ------
 
-const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[] }> = {
+const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[]; alsoRed?: string[] }> = {
   "default-ignored": {
     must: ["b:ran-on-default"],
+    // The run then reports the harness it ran on, not the default.
+    alsoRed: ["b:coder-flow-run"],
     patches: [
       {
         module: "packages/harness-manager/src/kit/coder-flow.ts",
@@ -69,34 +70,6 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[] }> = {
     ],
   },
 };
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const { patches, must } = CONTROLS[CONTROL]!;
-  console.error(describePatches(patches, REPO_ROOT));
-  mkdirSync(SCRATCH, { recursive: true });
-  const mark = join(SCRATCH, `patched-${RUN_STAMP}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url)], {
-    stdio: ["inherit", "pipe", "pipe"],
-    env: { ...process.env, ...modulePatchEnv(patches, REPO_ROOT, mark) },
-    encoding: "utf8",
-  });
-  process.stdout.write(child.stdout ?? "");
-  process.stderr.write(child.stderr ?? "");
-  assertPatched(patches, REPO_ROOT, mark);
-  const out = `${child.stdout ?? ""}${child.stderr ?? ""}`;
-  const failedOn = must.filter((assertion) => /^FAIL/m.test(out) && out.includes(`${assertion} —`));
-  console.log(
-    failedOn.length > 0
-      ? `control ${CONTROL}: failed on ${failedOn.join(", ")}, as it must`
-      : `control ${CONTROL}: did NOT fail on any of ${must.join(", ")}, so the check can't see what the control removes`,
-  );
-  process.exit(failedOn.length > 0 ? 0 : 1);
-}
-
 /** The coordinator's judgment: the user's message is filed once, for `eng.coder`, with no harness named; every other step stops. */
 function filing(): ModelResolver {
   let filed = false;
@@ -157,8 +130,10 @@ async function within<T>(ms: number, check: () => Promise<T | undefined>): Promi
   return undefined;
 }
 
-await runGoal(async (failures, tell) => {
-  const fail = (assertion: string, why: string) => failures.push(`${assertion} — ${why}`);
+let declared = goal("shift-manager › its coder is the shared flow", { model: "n/a", issue: "FIX-2877" });
+for (const [name, control] of Object.entries(CONTROLS)) declared = declared.control(name, { patches: control.patches, mustFail: control.must, alsoRed: control.alsoRed });
+
+await declared.it("the coder that runs is the one the Lab's default names, on the kit's coder flow", async ({ fail, over, evidence: passed }) => {
   const evidence: string[] = [];
   for (const id of fixture.ids) {
     const stubs: Record<string, HarnessStub> = Object.fromEntries(fixture.ids.map((name) => [name, harnessStub({ finalMessage: `ran on ${name}` })]));
@@ -195,7 +170,7 @@ await runGoal(async (failures, tell) => {
         continue;
       }
       // The default ran the task, and no other harness did: each agent's own run log, and the stored answer.
-      const ran = tell.over(`b · ${id} · runs per harness`, Object.entries(stubs).filter(([, stub]) => stub.runs.length > 0).map(([name]) => name));
+      const ran = over(`b · ${id} · runs per harness`, Object.entries(stubs).filter(([, stub]) => stub.runs.length > 0).map(([name]) => name));
       if (task.status !== "done" || task.output?.answer !== `ran on ${id}` || ran.join() !== id) {
         fail("b:ran-on-default", `with defaultHarness "${id}" the task ${task.status}, answered ${JSON.stringify(task.output?.answer)}, and ran on [${ran.join(", ")}]`);
       } else {
@@ -229,5 +204,5 @@ await runGoal(async (failures, tell) => {
       await lab.dispose();
     }
   }
-  return { failures, evidence: evidence.join("; ") };
-});
+  passed(evidence.join("; "));
+}).run();

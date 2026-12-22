@@ -27,10 +27,10 @@
 
 **Controls:** each patches `packages/harness-manager/src/harness-usage.ts` as the Lab loads it (`controls.mts`).
 - `GOAL_CONTROL=ignore-age`: every reading is fresh and nothing rolls over. Must fail **d:rolled-over** and **e:age**.
-- `GOAL_CONTROL=unavailable-as-zero`: a harness with no number is stored as one window at 0%. Must fail **b:no-percent** and **c:no-percent**.
+- `GOAL_CONTROL=unavailable-as-zero`: a harness with no number is stored as one window at 0%. Must fail **b:no-percent** and **c:no-percent**. **h:no-earlier-percent** goes red with them: h's API-key reading keeps a 0% window too.
 - `GOAL_CONTROL=last-write-wins`: the writer takes any reading, however old. Must fail **a:leaves-the-stored-one**.
 - `GOAL_CONTROL=throttle-ignores-failures`: the minute is counted from the last good reading. Must fail **g:one-child**.
-- `GOAL_CONTROL=key-by-account`: each account gets its own row. Must fail **h:no-earlier-percent**.
+- `GOAL_CONTROL=key-by-account`: each account gets its own row. Must fail **h:no-earlier-percent**. **a:windows**, **a:checked-in-run**, **a:view**, **d:rolled-over** and **h:setup** go red with it: no signed-in reading is written to the `codex` row they read.
 
 The spec names *no vendor call* as where `ignore-age` fails leg e. Ignoring age makes no call, so it fails on the age itself (**e:age**); **e:no-vendor-call** stays as its own assertion.
 

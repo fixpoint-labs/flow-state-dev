@@ -29,11 +29,14 @@
  * command lines or environments, in no item, no request record, no session
  * and not in the task's row.
  *
- * Controls (`GOAL_CONTROL=list` prints them):
- *   no-linear   FSD's servers cleared on the project (`setMcpServers []`) before filing; FAILS on the title
- *   no-key      the filer's key cleared on the key route before filing; FAILS on the title
+ * On the goal DSL, as one `.it` with tags `title`, `linear-call`,
+ * `process-read`, `key-in-process` and `key-stored`.
+ *
+ * Controls (`--list` prints them):
+ *   no-linear   FSD's servers cleared on the project (`setMcpServers []`) before filing; FAILS `title`
+ *   no-key      the filer's key cleared on the key route before filing; FAILS `title`
  *   key-in-run  the key handed to the run's environment (on `NO_PROXY`, a name the
- *               run is passed); FAILS on the key in a Claude Code process's environment
+ *               run is passed); FAILS `key-in-process` (a Claude Code process's environment)
  *
  * Needs: LINEAR_API_KEY, a Claude Code Agent SDK that can run (signed in, or
  * ANTHROPIC_API_KEY), git. Spends Claude Code's model; the Shift
@@ -47,7 +50,8 @@ import { join } from "node:path";
 import { createModelResolver } from "@flow-state-dev/core";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
-import { fail, goalTmpDir, REPO_ROOT, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { REPO_ROOT, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal as declareGoal } from "../../lib/goal.mts";
 import { DEFAULT_RUN_CAP_MS } from "../../../packages/harness-manager/src/run-stops.ts";
 import { claudeCodeHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { CHECKOUTS } from "../../../packages/shift-manager/teams/devteam/fsd-checkouts.mts";
@@ -57,25 +61,10 @@ import { createScratchRepo } from "../../../packages/shift-manager/teams/devteam
 import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
 
 const SLUG = "a-projects-coding-run-reads-its-linear";
-const CONTROLS = ["no-linear", "no-key", "key-in-run"] as const;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
-
+/** The check reads the held-out issue from Linear's API with it and sets it as the filer's key (`needs` refuses a run without it). */
 const KEY = process.env.LINEAR_API_KEY ?? "";
-if (KEY === "") fail("LINEAR_API_KEY is not set: the check reads the held-out issue from Linear's API and sets it as the filer's key.");
 // No seed: the stored key is the one that must pass.
 delete process.env.LINEAR_MCP_API_KEY;
-if (CONTROL === "key-in-run") {
-  // A host name nothing resolves, so the run's proxying is unchanged; read when the Lab builds the harness.
-  process.env.NO_PROXY = [process.env.NO_PROXY, KEY].filter((part) => part !== undefined && part !== "").join(",");
-}
 
 const CODER = "eng.coder";
 const FSD = { visibility: "shared", id: "fsd" } as const;
@@ -180,8 +169,15 @@ function processesUnder(root: string): Map<number, ReadProcess> {
   return found;
 }
 
-await runGoal(async (failures) => {
-  const scratch = goalTmpDir(SLUG);
+await declareGoal("shift-manager › a project's coding run reads its Linear", { model: "n/a", issue: "FIX-1905", needs: ["LINEAR_API_KEY"] })
+  .control("no-linear", { mustFail: ["title"], alsoRed: ["linear-call"] })
+  .control("no-key", { mustFail: ["title"], alsoRed: ["linear-call"] })
+  .control("key-in-run", { mustFail: ["key-in-process"] })
+  .it("a project's coding run reads the Linear issue it was given, and the key never reaches the run", async ({ control: CONTROL, scratch, fail, evidence }) => {
+  if (CONTROL === "key-in-run") {
+    // A host name nothing resolves, so the run's proxying is unchanged; read when the Lab builds the harness.
+    process.env.NO_PROXY = [process.env.NO_PROXY, KEY].filter((part) => part !== undefined && part !== "").join(",");
+  }
   const { sourceRepo } = createScratchRepo(SLUG);
   const checkout = realpathSync(sourceRepo);
   const runsRoot = join(realpathSync(scratch), "runs");
@@ -260,29 +256,28 @@ await runGoal(async (failures) => {
     console.log(`mcp__linear__ calls: ${linearCalls.map((item) => item.toolCall.name).join(", ") || "none"}`);
 
     if (!normal(answer).includes(normal(issue.title))) {
-      failures.push(`the title: the task's answer does not carry ${issue.identifier}'s title as Linear's API gives it`);
+      fail("title", `the task's answer does not carry ${issue.identifier}'s title as Linear's API gives it`);
     }
-    if (linearCalls.length === 0) failures.push("the run's items hold no mcp__linear__ tool call");
+    if (linearCalls.length === 0) fail("linear-call", "the run's items hold no mcp__linear__ tool call");
     if (!runs.some(([, proc]) => isClaudeCode(proc))) {
-      failures.push("no Claude Code process was read in the run's places while it ran, so the key's absence from it is unchecked");
+      fail("process-read", "no Claude Code process was read in the run's places while it ran, so the key's absence from it is unchecked");
     }
     for (const [pid, proc] of runs) {
-      if (proc.cmdline.includes(KEY)) failures.push(`the key is in process ${pid}'s command line`);
-      if (proc.environ.includes(KEY)) failures.push(`the key is in process ${pid}'s environment`);
+      if (proc.cmdline.includes(KEY)) fail("key-in-process", `the key is in process ${pid}'s command line`);
+      if (proc.environ.includes(KEY)) fail("key-in-process", `the key is in process ${pid}'s environment`);
     }
     const sessions = await runtime.stores.session.list({ parentage: "all" } as never);
     for (const [name, value] of Object.entries({ items, requests, sessions, task, "run record": runRequest })) {
-      if (JSON.stringify(value ?? null).includes(KEY)) failures.push(`the key is in the ${name}`);
+      if (JSON.stringify(value ?? null).includes(KEY)) fail("key-stored", `the key is in the ${name}`);
     }
-    return {
-      failures,
-      evidence:
-        `${issue.identifier}'s title is in the run's answer after ${linearCalls.length} mcp__linear__ call(s); ` +
+    evidence(
+      `${issue.identifier}'s title is in the run's answer after ${linearCalls.length} mcp__linear__ call(s); ` +
         `the key is in none of the run's ${runs.length} process(es)' command line or environment, nor the items, requests, sessions or task`,
-    };
+    );
   } finally {
     await lab?.dispose();
     rmSync(scratch, { recursive: true, force: true });
     rmSync(checkout, { recursive: true, force: true });
   }
-});
+  })
+  .run();

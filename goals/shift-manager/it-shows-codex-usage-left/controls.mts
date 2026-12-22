@@ -11,6 +11,8 @@ export type ControlName = (typeof CONTROL_NAMES)[number];
 export interface Control {
   name: ControlName;
   assertions: string[];
+  /** Co-failures goal.md documents beside them. */
+  alsoRed?: string[];
   patches: ModulePatch[];
   does: string;
 }
@@ -31,6 +33,8 @@ export const CONTROLS: Record<ControlName, Control> = {
   "unavailable-as-zero": {
     name: "unavailable-as-zero",
     assertions: ["b:no-percent", "c:no-percent"],
+    // h's move to an API key is a reading with no number too, so it keeps a 0% window.
+    alsoRed: ["h:no-earlier-percent"],
     patches: [
       {
         module: USAGE,
@@ -67,6 +71,8 @@ export const CONTROLS: Record<ControlName, Control> = {
   "key-by-account": {
     name: "key-by-account",
     assertions: ["h:no-earlier-percent"],
+    // Every signed-in reading lands on its account's row, never on `codex`: a's, d's and h's first read find `codex` unwritten.
+    alsoRed: ["a:windows", "a:checked-in-run", "a:view", "d:rolled-over", "h:setup"],
     patches: [
       {
         module: USAGE,
