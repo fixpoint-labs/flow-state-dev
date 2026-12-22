@@ -1,15 +1,14 @@
 /**
  * Goal: Teammates runs from the folder it works in, through the app kit alone. The real `teammates`
  * command, a temp home, temp repositories, a scripted harness (`GOAL_HARNESS=stub`, which commits).
- * See goal.md for the legs and the control.
+ * See goal.md for the legs and the controls.
+ *
+ * Legs run in the order a, e (on leg a's server), b, c, d, f, g, h, i, j, k. Every run, a plain one
+ * too, re-runs this file with `COUNT_CHECKS` patched in; each control adds its own patches to it, and
+ * names its tags with `.control` (`--list`).
  *
  *   pnpm tsx goals/teammates-lab/runs-from-its-folder/run.mts
  *   GOAL_INPUT=setup …                       the held-out input: `setup` writes the marker, not `checks`
- *   GOAL_CONTROL=checks-from-raw-file …      must FAIL on b:no-marker
- *   GOAL_CONTROL=start-requires-git …        must FAIL on g:answers
- *   GOAL_CONTROL=checks-when-off …           must FAIL on i:no-checks
- *   GOAL_CONTROL=init-requires-git …         main's refusal: must FAIL on g:init
- *   GOAL_CONTROL=implicit-default …          Cursor as the unchosen default: must FAIL on j:files-nothing and j:asks
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
@@ -20,12 +19,12 @@ import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { codingBoardViewRef, harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { hashPassword } from "@flow-state-dev/node/sign-in";
-import { assertPatched, describePatches, goalTmpDir, intentFreeEnv, modulePatchEnv, REPO_ROOT, runGoal, sleep, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goalTmpDir, intentFreeEnv, REPO_ROOT, runPatchedGoal, sleep, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { ask, assistantText } from "../../lib/teammates-turn.mts";
 import { startStubModel, stubAnswer } from "../../teammates-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
 
 const BIN = join(REPO_ROOT, "packages/teammates/bin/teammates.mjs");
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const INPUT = process.env.GOAL_INPUT === "setup" ? "setup" : "checks";
 const USER = "u_goal";
 const FILER = "teammates.chief-of-staff";
@@ -34,7 +33,6 @@ const RESEARCHER = "teammates.researcher";
 const CREATE_TASK = "createTask_tasks";
 
 const CONTROLS: Record<string, ModulePatch[]> = {
-  "": [],
   // The bug the trust gate exists for: the command read from the folder's raw file, past trust.
   "checks-from-raw-file": [
     {
@@ -64,7 +62,6 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     { module: "packages/teammates/host.mts", from: String.raw`const harness = options\.harness;`, to: 'const harness = options.harness ?? "cursor";' },
   ],
 };
-if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
 /**
  * Goal-only counting and per-agent readiness, in every run: each scripted agent (`GOAL_HARNESS=stub`)
  * appends its id to the file `GOAL_READINESS_LOG` names each time its readiness is checked (leg a
@@ -78,15 +75,18 @@ const COUNT_CHECKS: ModulePatch = {
     `readiness: async () => ((await import("node:fs")).appendFileSync(process.env.GOAL_READINESS_LOG ?? "/dev/null", id + "\\n"), ` +
     `process.env.GOAL_READY_AGENTS === undefined || process.env.GOAL_READY_AGENTS.split(",").includes(id) ? { ready: true } : { ready: false, reason: id + " isn't signed in", remedy: "Run \`" + id + " login\`" })`,
 };
-const CONTROL_PATCHES = CONTROLS[CONTROL]!;
-const PATCHES = [COUNT_CHECKS, ...CONTROL_PATCHES];
+/** A control's patches, on top of {@link COUNT_CHECKS}. */
+const withCounting = (control: string) => [COUNT_CHECKS, ...CONTROLS[control]!];
+// A plain run re-runs this file with `COUNT_CHECKS` alone patched in; a control's run carries it in its own patches.
+if ((process.env.GOAL_CONTROL ?? "") === "" && process.env.GOAL_MODULE_PATCH === undefined && !process.argv.includes("--list")) {
+  process.exit(runPatchedGoal({ patches: [COUNT_CHECKS], scratch: goalTmpDir("teammates-runs-from-its-folder-counting"), label: "counting patch:", verify: "unless-usage-error" }).status);
+}
 
 const dir = goalTmpDir("teammates-runs-from-its-folder");
 const HOME = join(dir, "home");
 // Who the page acts as is the person's own setting: `user` is trustedOnly, so a folder's never counts untrusted.
 mkdirSync(join(HOME, ".flow-state"), { recursive: true });
 writeFileSync(join(HOME, ".flow-state", "settings.json"), `${JSON.stringify({ teammates: { user: "u_goal" } })}\n`);
-const mark = join(dir, "patched.txt");
 
 /** The committed file leg i's researcher reads, and words only it holds. */
 const NOTES = "NOTES.md";
@@ -124,13 +124,13 @@ const stub = await startStubModel((body) => {
 });
 const MODEL_KEY = "sk-goal-scripted";
 
+// The patch hook (`NODE_OPTIONS`, `GOAL_MODULE_PATCH`) is in this process's environment, so it reaches every `teammates` run.
 const ENV = intentFreeEnv(process.env, {
   HOME,
   NO_COLOR: "1",
   GOAL_CONTROL: "",
   GOAL_HARNESS: "stub",
   GOAL_HARNESS_STEP_MS: "200",
-  ...modulePatchEnv(PATCHES, REPO_ROOT, mark),
 });
 // No key of the runner's reaches the processes: their home is the goal's, and every model call is the
 // scripted model's (no gateway or other provider key to route around it).
@@ -274,235 +274,256 @@ const markedIn = async (origin: string, session: string) =>
 /** The roster's worker ids, as the page lists them. */
 const rosterOf = async (origin: string) => (await createWorkforceClient(createClient({ userId: USER, baseUrl: origin })).roster()).map((entry) => (entry as { id: string }).id);
 
-await runGoal(async (failures, tell) => {
-  if (CONTROL_PATCHES.length > 0) console.error(describePatches(CONTROL_PATCHES, REPO_ROOT));
-  const evidence: string[] = [];
+/** Leg a's folder and server: leg e uses the server, then stops it; leg f writes to the folder. */
+type Shared = { a?: string; serverA?: Awaited<ReturnType<typeof started>> };
 
-  // ---- a · trusted: the folder's command runs, the data is in the kit's data root ----------------
-  const markerA = join(dir, "marker-a");
-  const a = repository("trusted", markerA);
-  const initA = teammates(["init", a, "--trust"]);
-  if (initA.status !== 0) failures.push(`a:init: exited ${initA.status}: ${said(initA).slice(-400)}`);
-  const checksA = join(dir, "readiness-a.log");
-  const serverA = await started(a, { ...ENV, GOAL_READINESS_LOG: checksA });
-  try {
+await goal("teammates-lab › it runs from its folder", { model: "scripted (a stub model)", issue: "FIX-3169" })
+  .control("checks-from-raw-file", { patches: withCounting("checks-from-raw-file"), mustFail: ["b:no-marker"] })
+  // No server, so no answer: g:start goes red with g:answers, for both g inputs.
+  .control("start-requires-git", { patches: withCounting("start-requires-git"), mustFail: ["g:answers"], alsoRed: ["g:start"] })
+  .control("checks-when-off", { patches: withCounting("checks-when-off"), mustFail: ["i:no-checks"] })
+  // main's refusal: with no git, start fails too, and under the stub git h's refusals don't name git or the .git.
+  .control("init-requires-git", { patches: withCounting("init-requires-git"), mustFail: ["g:init"], alsoRed: ["g:start", "g:answers", "h:init", "h:start"] })
+  // Leg j makes Cursor ready too, so the restored default could run: j's context, mark and pick go red with it, and k files on Cursor.
+  .control("implicit-default", {
+    patches: withCounting("implicit-default"),
+    mustFail: ["j:files-nothing", "j:asks"],
+    alsoRed: ["j:context-unchosen", "j:mark-none", "j:frozen", "j:context", "j:mark", "j:no-question", "k:files-nothing", "k:asks"],
+  })
+  .setup(({ defer }) => {
+    defer(() => stub.close());
+    return { state: {} as Shared };
+  })
+  .leg("a", "trusted: the folder's command runs, the data is in the kit's data root", async ({ state, fail, over, evidence, defer }) => {
+    const markerA = join(dir, "marker-a");
+    const a = repository("trusted", markerA);
+    const initA = teammates(["init", a, "--trust"]);
+    if (initA.status !== 0) fail("init", `exited ${initA.status}: ${said(initA).slice(-400)}`);
+    const checksA = join(dir, "readiness-a.log");
+    const serverA = await started(a, { ...ENV, GOAL_READINESS_LOG: checksA });
+    state.a = a;
+    state.serverA = serverA;
+    defer(() => stopProcessGroup(serverA.child));
     const row = await codingTask(serverA.origin);
     // The counter leg i reads 0 from counts here, coding on: each scripted agent's check.
-    if (checksIn(checksA).length === 0) failures.push(`a:checks-counted: coding on, no scripted agent's readiness check was counted in ${checksA}`);
-    if (!settled(row)) failures.push(`a:settles: the task didn't settle: ${settledText(row)}`);
-    if (!existsSync(markerA)) failures.push(`a:marker: the trusted folder's ${INPUT} never ran (no ${markerA})`);
+    if (checksIn(checksA).length === 0) fail("checks-counted", `coding on, no scripted agent's readiness check was counted in ${checksA}`);
+    if (!settled(row)) fail("settles", `the task didn't settle: ${settledText(row)}`);
+    if (!existsSync(markerA)) fail("marker", `the trusted folder's ${INPUT} never ran (no ${markerA})`);
     const store = join(a, ".flow-state", "data", "teammates", "teammates.sqlite");
-    if (!existsSync(store)) failures.push(`a:store: no store at ${store}`);
-    tell.over("a: store and marker on disk", [store, markerA].filter(existsSync));
-    evidence.push(`a: task ${settledText(row)}, marker ${existsSync(markerA)}, store ${existsSync(store)}, ${checksIn(checksA).length} readiness check(s) counted`);
-
-    // ---- e · a key typed on Settings goes to the folder's key file (keys are per install), shown set, never its value
-    const value = `sk-goal-${randomInt(1e9)}`;
-    const put = await fetch(`${serverA.origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin: serverA.origin }, body: JSON.stringify({ keys: { OPENAI_API_KEY: value } }) });
-    const keyFile = join(a, ".flow-state", ".env");
-    const inFile = existsSync(keyFile) && readFileSync(keyFile, "utf8").includes(`OPENAI_API_KEY=${value}`);
-    if (!put.ok || !inFile) failures.push(`e:key-file: the key route answered ${put.status} and ${keyFile} ${inFile ? "holds" : "doesn't hold"} it`);
-    if (existsSync(join(HOME, ".flow-state", ".env"))) failures.push("e:not-home: a key landed in ~/.flow-state/.env, the personal layer");
-    const me = createClient({ userId: USER, baseUrl: serverA.origin });
-    const keys = (await me.view(viewRef("app-admin", "keys"), {})) as { value?: { keys: { name: string; from: string | null }[] } };
-    const listed = keys.value?.keys.find((k) => k.name === "OPENAI_API_KEY");
-    if (listed?.from !== "folder") failures.push(`e:shown-set: the keys view says ${JSON.stringify(listed)}`);
-    if (JSON.stringify(keys).includes(value)) failures.push("e:never-value: the keys view answered the key's value");
-    tell.over("e: key file line", inFile ? [keyFile] : []);
-    evidence.push(`e: key in ${keyFile}, view from=${listed?.from}`);
-  } finally {
-    stopProcessGroup(serverA.child);
-  }
-
-  // ---- b · untrusted: the same repository never trusted, so its command never runs -------------
-  const markerB = join(dir, "marker-b");
-  const b = repository("untrusted", markerB);
-  const initB = teammates(["init", b]);
-  if (initB.status !== 0) failures.push(`b:init: exited ${initB.status}: ${said(initB).slice(-400)}`);
-  const serverB = await started(b);
-  try {
-    const row = await codingTask(serverB.origin);
-    if (!settled(row)) failures.push(`b:settles: the task didn't settle: ${settledText(row)}`);
-    if (existsSync(markerB)) failures.push(`b:no-marker: the untrusted folder's ${INPUT} ran (${markerB} exists)`);
-    evidence.push(`b: task ${settledText(row)}, marker ${existsSync(markerB)}`);
-  } finally {
-    stopProcessGroup(serverB.child);
-  }
-  const doctorB = teammates(["doctor", b]);
-  if (!/not trusted/.test(said(doctorB))) failures.push(`b:doctor: doctor doesn't say the folder is untrusted: ${said(doctorB).slice(-400)}`);
-
-  // ---- c · a plain folder: init makes it a git repository, and a coding task runs in it --------
-  const c = join(dir, "plain");
-  mkdirSync(c, { recursive: true });
-  const initC = teammates(["init", c, "--trust"]);
-  if (initC.status !== 0 || !existsSync(join(c, ".git"))) {
-    failures.push(`c:repository: after init --trust, ${c} ${existsSync(join(c, ".git")) ? "is" : "is not"} a git repository (exit ${initC.status})`);
-  } else {
-    const serverC = await started(c);
+    if (!existsSync(store)) fail("store", `no store at ${store}`);
+    over("store and marker on disk", [store, markerA].filter(existsSync));
+    evidence(`task ${settledText(row)}, marker ${existsSync(markerA)}, store ${existsSync(store)}, ${checksIn(checksA).length} readiness check(s) counted`);
+  })
+  .leg("e", "a key typed on Settings goes to the folder's key file (keys are per install), shown set, never its value", async ({ state, fail, over, evidence }) => {
+    const serverA = state.serverA;
+    const a = state.a;
+    if (serverA === undefined || a === undefined) throw new Error("setup: leg e runs on leg a's server; run it with leg a");
     try {
-      const row = await codingTask(serverC.origin);
-      if (!settled(row)) failures.push(`c:settles: the task didn't settle in the new repository: ${settledText(row)}`);
-      evidence.push(`c: task ${settledText(row)}`);
+      const value = `sk-goal-${randomInt(1e9)}`;
+      const put = await fetch(`${serverA.origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin: serverA.origin }, body: JSON.stringify({ keys: { OPENAI_API_KEY: value } }) });
+      const keyFile = join(a, ".flow-state", ".env");
+      const inFile = existsSync(keyFile) && readFileSync(keyFile, "utf8").includes(`OPENAI_API_KEY=${value}`);
+      if (!put.ok || !inFile) fail("key-file", `the key route answered ${put.status} and ${keyFile} ${inFile ? "holds" : "doesn't hold"} it`);
+      if (existsSync(join(HOME, ".flow-state", ".env"))) fail("not-home", "a key landed in ~/.flow-state/.env, the personal layer");
+      const me = createClient({ userId: USER, baseUrl: serverA.origin });
+      const keys = (await me.view(viewRef("app-admin", "keys"), {})) as { value?: { keys: { name: string; from: string | null }[] } };
+      const listed = keys.value?.keys.find((k) => k.name === "OPENAI_API_KEY");
+      if (listed?.from !== "folder") fail("shown-set", `the keys view says ${JSON.stringify(listed)}`);
+      if (JSON.stringify(keys).includes(value)) fail("never-value", "the keys view answered the key's value");
+      over("key file line", inFile ? [keyFile] : []);
+      evidence(`key in ${keyFile}, view from=${listed?.from}`);
     } finally {
-      stopProcessGroup(serverC.child);
+      stopProcessGroup(serverA.child);
     }
-  }
-
-  // ---- d · the layout from before .flow-state/: refused by name, nothing written -------------------
-  for (const [name, files] of Object.entries({ "teammates.json": { "teammates.json": "{}" }, ".teammates": { ".teammates/teammates.sqlite": "" }, "kits/reviews/kit.json": { "kits/reviews/kit.json": "{}" } })) {
-    const d = join(dir, `old-${name.replace(/[/.]/g, "_")}`);
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(join(d, path, ".."), { recursive: true });
-      writeFileSync(join(d, path), text);
-    }
-    for (const command of [["init", d, "--trust"], ["start", d, "--no-open"], ["doctor", d]]) {
-      const run = teammates(command);
-      if (run.status === 0 || !said(run).includes(join(d, name))) failures.push(`d:${command[0]}: ${name}: exit ${run.status}, ${said(run).includes(join(d, name)) ? "names" : "doesn't name"} it`);
-    }
-    if (existsSync(join(d, ".flow-state"))) failures.push(`d:nothing-written: ${name}: .flow-state/ appeared`);
-  }
-  evidence.push("d: init, start and doctor refused each old path by name");
-
-  // ---- f · an opt-in in the trusted folder's key file never opts serve into plain HTTP -------------
-  writeFileSync(join(a, ".flow-state", ".env"), "TEAMMATES_ALLOW_HTTP=1\n");
-  const serve = teammates(["serve", a, "--host", "0.0.0.0", "--port", "0"], { ...ENV, TEAMMATES_PASSWORD_HASH: hashPassword("a long enough password") });
-  if (serve.status !== 2) failures.push(`f:refused: serve with TEAMMATES_ALLOW_HTTP only in a key file exited ${serve.status}: ${said(serve).slice(-300)}`);
-  evidence.push(`f: serve exited ${serve.status}`);
-
-  // ---- g · no git: init makes no repository, start answers, and the team talks with coding off -------
-  // Held-out: the same leg with a `git` that exits 1 as macOS's installer stub does.
-  for (const [variant, bin] of [["no git", NO_GIT], ["a git that exits 1", STUB_GIT]] as const) {
-    const env = { ...TALK_ENV, PATH: bin };
-    const g = join(dir, `team-${bin === NO_GIT ? "no-git" : "git-stub"}`);
-    const initG = teammates(["init", g, "--trust"], env);
-    if (initG.status !== 0) failures.push(`g:init: ${variant}: init exited ${initG.status}: ${said(initG).slice(-400)}`);
-    if (existsSync(join(g, ".git"))) failures.push(`g:no-repository: ${variant}: init wrote ${join(g, ".git")}`);
-    let server: Awaited<ReturnType<typeof started>> | undefined;
+  })
+  .leg("b", "untrusted: the same repository never trusted, so its command never runs", async ({ fail, evidence }) => {
+    const markerB = join(dir, "marker-b");
+    const b = repository("untrusted", markerB);
+    const initB = teammates(["init", b]);
+    if (initB.status !== 0) fail("init", `exited ${initB.status}: ${said(initB).slice(-400)}`);
+    const serverB = await started(b);
     try {
-      server = await started(g, env);
-    } catch (error) {
-      failures.push(`g:start: ${variant}: ${String(error).slice(-600)}`);
-      failures.push(`g:answers: ${variant}: no server answered, so Chief of Staff gave no answer`);
+      const row = await codingTask(serverB.origin);
+      if (!settled(row)) fail("settles", `the task didn't settle: ${settledText(row)}`);
+      if (existsSync(markerB)) fail("no-marker", `the untrusted folder's ${INPUT} ran (${markerB} exists)`);
+      evidence(`task ${settledText(row)}, marker ${existsSync(markerB)}`);
+    } finally {
+      stopProcessGroup(serverB.child);
     }
-    if (server !== undefined) {
+    const doctorB = teammates(["doctor", b]);
+    if (!/not trusted/.test(said(doctorB))) fail("doctor", `doctor doesn't say the folder is untrusted: ${said(doctorB).slice(-400)}`);
+  })
+  .leg("c", "a plain folder: init makes it a git repository, and a coding task runs in it", async ({ fail, evidence }) => {
+    const c = join(dir, "plain");
+    mkdirSync(c, { recursive: true });
+    const initC = teammates(["init", c, "--trust"]);
+    if (initC.status !== 0 || !existsSync(join(c, ".git"))) {
+      fail("repository", `after init --trust, ${c} ${existsSync(join(c, ".git")) ? "is" : "is not"} a git repository (exit ${initC.status})`);
+    } else {
+      const serverC = await started(c);
       try {
-        const from = stub.calls.length;
-        const reply = await ask(server.origin, "Hello. Who is on the team?", { userId: USER, worker: FILER });
-        const calls = tell.over(`g · ${variant} · scripted model calls for the turn`, modelCallsSince(from));
-        if (!reply.includes(stubAnswer(calls[0]?.model ?? "?"))) failures.push(`g:answers: ${variant}: Chief of Staff's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
-        const ids = tell.over(`g · ${variant} · roster`, await rosterOf(server.origin));
-        if (!ids.includes(FILER) || ids.includes(CODER)) failures.push(`g:no-coder: ${variant}: the roster is ${ids.join(", ")}`);
-        const context = await appContext(server.origin);
-        const coding = context?.coding;
-        if (coding?.on !== false || !/git isn't installed/.test(coding.reason)) failures.push(`g:reason: ${variant}: the app context says coding is ${JSON.stringify(coding)}`);
-        evidence.push(`g (${variant}): init exited ${initG.status} with no .git; Chief of Staff answered "${reply.trim().slice(0, 60)}" (${calls.length} scripted call(s)); roster ${ids.length} with no coder; context: ${coding?.on === false ? coding.reason : "on"}`);
+        const row = await codingTask(serverC.origin);
+        if (!settled(row)) fail("settles", `the task didn't settle in the new repository: ${settledText(row)}`);
+        evidence(`task ${settledText(row)}`);
       } finally {
-        stopProcessGroup(server.child);
+        stopProcessGroup(serverC.child);
       }
     }
-  }
-
-  // ---- h · no git, a .git above: init and start refuse, naming git, and write nothing ------------------
-  const above = join(dir, "dot-git-above");
-  const h = join(above, "team");
-  mkdirSync(join(above, ".git"), { recursive: true });
-  mkdirSync(h, { recursive: true });
-  for (const command of [["init", h, "--trust"], ["start", h, "--no-open", "--port", String(47_000 + randomInt(0, 8_000))]]) {
-    const run = teammates(command, { ...ENV, PATH: STUB_GIT });
-    const names = /\bgit\b/.test(said(run)) && said(run).includes(join(above, ".git"));
-    if (run.status === 0 || !names) failures.push(`h:${command[0]}: exit ${run.status}, ${names ? "names" : "doesn't name"} git and ${join(above, ".git")}: ${said(run).slice(-300)}`);
-  }
-  if (existsSync(join(h, ".flow-state"))) failures.push(`h:nothing-written: ${join(h, ".flow-state")} appeared`);
-  evidence.push("h: init and start refused under a .git with no git, naming it");
-
-  // ---- i · coding set off in a repository: the same answer, no agent check, and a committed file read -----
-  const i = committed("coding-off", { coding: false }, { [NOTES]: `# Notes\n\n${NOTED}\n` });
-  const initI = teammates(["init", i, "--trust"], TALK_ENV);
-  if (initI.status !== 0) failures.push(`i:init: exited ${initI.status}: ${said(initI).slice(-400)}`);
-  const checksI = join(dir, "readiness-i.log");
-  const serverI = await started(i, { ...TALK_ENV, GOAL_READINESS_LOG: checksI });
-  try {
-    const from = stub.calls.length;
-    const reply = await ask(serverI.origin, "Hello. Who is on the team?", { userId: USER, worker: FILER });
-    const calls = tell.over("i · scripted model calls for the turn", modelCallsSince(from));
-    if (!reply.includes(stubAnswer(calls[0]?.model ?? "?"))) failures.push(`i:answers: Chief of Staff's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
-    // The researcher's read tool's own output item, never its retelling.
-    await ask(serverI.origin, READ_ASK, { userId: USER, worker: RESEARCHER });
-    const fsd = createClient({ userId: USER, baseUrl: serverI.origin });
-    const session = await createWorkforceClient(fsd).findWorkerSession({ worker: RESEARCHER });
-    const page = session === undefined ? {} : ((await fsd.sessions.state(session.id, { includeItems: true, limit: 500 })) as { items?: { type: string; blockName?: string; output?: unknown }[] });
-    const reads = tell.over("i · readProjectSource outputs", (page.items ?? []).filter((item) => item.type === "tool_output" && item.blockName === "readProjectSource"));
-    if (!reads.some((item) => JSON.stringify(item.output).includes(NOTED))) failures.push(`i:reads-file: readProjectSource didn't return ${NOTES}'s committed text: ${JSON.stringify(reads.map((r) => r.output)).slice(0, 400)}`);
-    // Read last, after the server has served and taken turns: any check it ran by then is counted.
-    const checks = tell.over("i · agent readiness checks", checksIn(checksI), { emptyIs: "the claim: coding off checks no agent" });
-    if (checks.length !== 0) failures.push(`i:no-checks: coding off, ${checks.length} agent readiness check(s) ran: ${checks.join(", ")}`);
-    evidence.push(`i: Chief of Staff answered (${calls.length} scripted call(s)), readProjectSource returned ${NOTES}'s committed text, ${checks.length} readiness checks${session === undefined ? "" : `; researcher said ${JSON.stringify((await assistantText(fsd, session.id)).slice(-60))}`}`);
-  } finally {
-    stopProcessGroup(serverI.child);
-  }
-
-  // ---- j · no agent chosen, only Claude Code ready: the first coding ask files nothing and asks for a pick -----
-  // Under `implicit-default`, Cursor is ready too, so the restored default is an agent that could run.
-  const readyJ = CONTROL === "implicit-default" ? "claude-code,cursor" : "claude-code";
-  const j = committed("default-agent", {}, { "README.md": "# Teh team\n" });
-  const initJ = teammates(["init", j, "--trust"], TALK_ENV);
-  if (initJ.status !== 0) failures.push(`j:init: exited ${initJ.status}: ${said(initJ).slice(-400)}`);
-  const serverJ = await started(j, { ...TALK_ENV, GOAL_READY_AGENTS: readyJ });
-  try {
-    const asked = await codingTurn(serverJ.origin);
-    tell.over("j · createTask outputs before a pick", asked.filings);
-    const before = tell.over("j · the board before a pick", await boardOf(serverJ.origin, asked.session, asked.flow), { emptyIs: "the claim: nothing is filed before a pick" });
-    if (asked.filings.length === 0) failures.push("j:files-nothing: the scripted model's createTask never ran, so nothing was tested");
-    if (before.length !== 0 || asked.filings.some((filing) => filing.ok === true)) failures.push(`j:files-nothing: before any pick, a coding task was filed: ${JSON.stringify(before.map((task) => task.id))} ${JSON.stringify(asked.filings)}`);
-    const question = asked.filings.map((filing) => filing.error ?? "").join(" ");
-    if (!question.includes("Code with") || !question.includes("claude-code") || /\b(codex|cursor)\b/.test(question)) failures.push(`j:asks: Chief of Staff wasn't asked for a pick naming claude-code alone: ${JSON.stringify(question.slice(0, 300))}`);
-    if (!asked.sent.includes("No coding agent is chosen in this conversation: Claude Code (claude-code) is ready")) failures.push("j:context-unchosen: Chief of Staff's context didn't say no agent is chosen, naming Claude Code");
-    const markedBefore = await markedIn(serverJ.origin, asked.session);
-    if (markedBefore.length !== 0) failures.push(`j:mark-none: before a pick, the readiness view marks ${markedBefore.join(", ")}`);
-
-    // The pick, beside the next ask, as the composer sends it.
-    const picked = await codingTurn(serverJ.origin, "claude-code");
-    tell.over("j · createTask outputs with the pick", picked.filings);
-    const filed = picked.filings.find((filing) => filing.ok === true)?.taskId;
-    const frozen = filed === undefined ? undefined : await frozenHarness(serverJ.origin, picked.session, filed);
-    if (filed === undefined || frozen !== "claude-code") failures.push(`j:frozen: after the pick, the task ${filed ?? "(none filed)"} runs on ${JSON.stringify(frozen)}: ${JSON.stringify(picked.filings)}`);
-    if (!picked.sent.includes("Coding work in this conversation runs on Claude Code")) failures.push("j:context: after the pick, Chief of Staff's context doesn't name Claude Code");
-    const marked = await markedIn(serverJ.origin, picked.session);
-    if (marked.join() !== "claude-code") failures.push(`j:mark: after the pick, the readiness view marks ${JSON.stringify(marked)}`);
-    const again = await codingTurn(serverJ.origin, undefined, NEXT_ASK);
-    tell.over("j · createTask outputs on the next ask", again.filings);
-    const next = again.filings.find((filing) => filing.ok === true)?.taskId;
-    const nextOn = next === undefined ? undefined : await frozenHarness(serverJ.origin, again.session, next);
-    if (next === undefined || nextOn !== "claude-code") failures.push(`j:no-question: the next ask in the conversation filed ${next ?? "nothing"} on ${JSON.stringify(nextOn)}: ${JSON.stringify(again.filings)}`);
-    evidence.push(`j: before the pick ${asked.filings.length} filing(s), board ${before.length}, asked "${question.slice(0, 140)}"; after the pick ${filed} on ${frozen}, marked ${marked.join(",")}; next ${next} on ${nextOn}`);
-  } finally {
-    stopProcessGroup(serverJ.child);
-  }
-
-  // ---- k · held out: only Codex ready, then none ready: nothing filed, and the answer names codex or what to run --
-  for (const [variant, ready] of [["only codex ready", "codex"], ["no agent ready", ""]] as const) {
-    const k = committed(`default-agent-${ready === "" ? "none" : ready}`, {}, { "README.md": "# Teh team\n" });
-    const initK = teammates(["init", k, "--trust"], TALK_ENV);
-    if (initK.status !== 0) failures.push(`k:init: ${variant}: exited ${initK.status}: ${said(initK).slice(-400)}`);
-    const serverK = await started(k, { ...TALK_ENV, GOAL_READY_AGENTS: ready });
-    try {
-      const asked = await codingTurn(serverK.origin);
-      tell.over(`k · ${variant} · createTask outputs`, asked.filings);
-      const board = await boardOf(serverK.origin, asked.session, asked.flow);
-      if (asked.filings.length === 0 || board.length !== 0 || asked.filings.some((filing) => filing.ok === true)) failures.push(`k:files-nothing: ${variant}: board ${board.length}, filings ${JSON.stringify(asked.filings)}`);
-      const answer = asked.filings.map((filing) => filing.error ?? "").join(" ");
-      const named =
-        ready === "codex"
-          ? answer.includes("Code with") && answer.includes("codex") && !/\b(claude-code|cursor)\b/.test(answer)
-          : ["claude-code", "codex", "cursor"].every((id) => answer.includes(`Run \`${id} login\``));
-      if (!named) failures.push(`k:asks: ${variant}: the answer ${ready === "codex" ? "doesn't ask for a pick naming codex alone" : "doesn't name what to run for each agent"}: ${JSON.stringify(answer.slice(0, 300))}`);
-      evidence.push(`k (${variant}): ${board.length} filed, "${answer.slice(0, 160)}"`);
-    } finally {
-      stopProcessGroup(serverK.child);
+  })
+  .leg("d", "the layout from before .flow-state/: refused by name, nothing written", async ({ fail, evidence }) => {
+    for (const [name, files] of Object.entries({ "teammates.json": { "teammates.json": "{}" }, ".teammates": { ".teammates/teammates.sqlite": "" }, "kits/reviews/kit.json": { "kits/reviews/kit.json": "{}" } })) {
+      const d = join(dir, `old-${name.replace(/[/.]/g, "_")}`);
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(join(d, path, ".."), { recursive: true });
+        writeFileSync(join(d, path), text);
+      }
+      for (const command of [["init", d, "--trust"], ["start", d, "--no-open"], ["doctor", d]]) {
+        const run = teammates(command);
+        if (run.status === 0 || !said(run).includes(join(d, name))) fail(command[0]!, `${name}: exit ${run.status}, ${said(run).includes(join(d, name)) ? "names" : "doesn't name"} it`);
+      }
+      if (existsSync(join(d, ".flow-state"))) fail("nothing-written", `${name}: .flow-state/ appeared`);
     }
-  }
+    evidence("init, start and doctor refused each old path by name");
+  })
+  .leg("f", "an opt-in in the trusted folder's key file never opts serve into plain HTTP", async ({ state, fail, evidence }) => {
+    const a = state.a;
+    if (a === undefined) throw new Error("setup: leg f writes to leg a's folder; run it with leg a");
+    writeFileSync(join(a, ".flow-state", ".env"), "TEAMMATES_ALLOW_HTTP=1\n");
+    const serve = teammates(["serve", a, "--host", "0.0.0.0", "--port", "0"], { ...ENV, TEAMMATES_PASSWORD_HASH: hashPassword("a long enough password") });
+    if (serve.status !== 2) fail("refused", `serve with TEAMMATES_ALLOW_HTTP only in a key file exited ${serve.status}: ${said(serve).slice(-300)}`);
+    evidence(`serve exited ${serve.status}`);
+  })
+  .leg("g", "no git: init makes no repository, start answers, and the team talks with coding off", async ({ fail, over, evidence }) => {
+    // Held-out: the same leg with a `git` that exits 1 as macOS's installer stub does.
+    for (const [variant, bin] of [["no git", NO_GIT], ["a git that exits 1", STUB_GIT]] as const) {
+      const env = { ...TALK_ENV, PATH: bin };
+      const g = join(dir, `team-${bin === NO_GIT ? "no-git" : "git-stub"}`);
+      const initG = teammates(["init", g, "--trust"], env);
+      if (initG.status !== 0) fail("init", `${variant}: init exited ${initG.status}: ${said(initG).slice(-400)}`);
+      if (existsSync(join(g, ".git"))) fail("no-repository", `${variant}: init wrote ${join(g, ".git")}`);
+      let server: Awaited<ReturnType<typeof started>> | undefined;
+      try {
+        server = await started(g, env);
+      } catch (error) {
+        fail("start", `${variant}: ${String(error).slice(-600)}`);
+        fail("answers", `${variant}: no server answered, so Chief of Staff gave no answer`);
+      }
+      if (server !== undefined) {
+        try {
+          const from = stub.calls.length;
+          const reply = await ask(server.origin, "Hello. Who is on the team?", { userId: USER, worker: FILER });
+          const calls = over(`${variant} · scripted model calls for the turn`, modelCallsSince(from));
+          if (!reply.includes(stubAnswer(calls[0]?.model ?? "?"))) fail("answers", `${variant}: Chief of Staff's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
+          const ids = over(`${variant} · roster`, await rosterOf(server.origin));
+          if (!ids.includes(FILER) || ids.includes(CODER)) fail("no-coder", `${variant}: the roster is ${ids.join(", ")}`);
+          const context = await appContext(server.origin);
+          const coding = context?.coding;
+          if (coding?.on !== false || !/git isn't installed/.test(coding.reason)) fail("reason", `${variant}: the app context says coding is ${JSON.stringify(coding)}`);
+          evidence(`(${variant}): init exited ${initG.status} with no .git; Chief of Staff answered "${reply.trim().slice(0, 60)}" (${calls.length} scripted call(s)); roster ${ids.length} with no coder; context: ${coding?.on === false ? coding.reason : "on"}`);
+        } finally {
+          stopProcessGroup(server.child);
+        }
+      }
+    }
+  })
+  .leg("h", "no git, a .git above: init and start refuse, naming git, and write nothing", async ({ fail, evidence }) => {
+    const above = join(dir, "dot-git-above");
+    const h = join(above, "team");
+    mkdirSync(join(above, ".git"), { recursive: true });
+    mkdirSync(h, { recursive: true });
+    for (const command of [["init", h, "--trust"], ["start", h, "--no-open", "--port", String(47_000 + randomInt(0, 8_000))]]) {
+      const run = teammates(command, { ...ENV, PATH: STUB_GIT });
+      const names = /\bgit\b/.test(said(run)) && said(run).includes(join(above, ".git"));
+      if (run.status === 0 || !names) fail(command[0]!, `exit ${run.status}, ${names ? "names" : "doesn't name"} git and ${join(above, ".git")}: ${said(run).slice(-300)}`);
+    }
+    if (existsSync(join(h, ".flow-state"))) fail("nothing-written", `${join(h, ".flow-state")} appeared`);
+    evidence("init and start refused under a .git with no git, naming it");
+  })
+  .leg("i", "coding set off in a repository: the same answer, no agent check, and a committed file read", async ({ fail, over, evidence }) => {
+    const i = committed("coding-off", { coding: false }, { [NOTES]: `# Notes\n\n${NOTED}\n` });
+    const initI = teammates(["init", i, "--trust"], TALK_ENV);
+    if (initI.status !== 0) fail("init", `exited ${initI.status}: ${said(initI).slice(-400)}`);
+    const checksI = join(dir, "readiness-i.log");
+    const serverI = await started(i, { ...TALK_ENV, GOAL_READINESS_LOG: checksI });
+    try {
+      const from = stub.calls.length;
+      const reply = await ask(serverI.origin, "Hello. Who is on the team?", { userId: USER, worker: FILER });
+      const calls = over("scripted model calls for the turn", modelCallsSince(from));
+      if (!reply.includes(stubAnswer(calls[0]?.model ?? "?"))) fail("answers", `Chief of Staff's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
+      // The researcher's read tool's own output item, never its retelling.
+      await ask(serverI.origin, READ_ASK, { userId: USER, worker: RESEARCHER });
+      const fsd = createClient({ userId: USER, baseUrl: serverI.origin });
+      const session = await createWorkforceClient(fsd).findWorkerSession({ worker: RESEARCHER });
+      const page = session === undefined ? {} : ((await fsd.sessions.state(session.id, { includeItems: true, limit: 500 })) as { items?: { type: string; blockName?: string; output?: unknown }[] });
+      const reads = over("readProjectSource outputs", (page.items ?? []).filter((item) => item.type === "tool_output" && item.blockName === "readProjectSource"));
+      if (!reads.some((item) => JSON.stringify(item.output).includes(NOTED))) fail("reads-file", `readProjectSource didn't return ${NOTES}'s committed text: ${JSON.stringify(reads.map((r) => r.output)).slice(0, 400)}`);
+      // Read last, after the server has served and taken turns: any check it ran by then is counted.
+      const checks = over("agent readiness checks", checksIn(checksI), { emptyIs: "the claim: coding off checks no agent" });
+      if (checks.length !== 0) fail("no-checks", `coding off, ${checks.length} agent readiness check(s) ran: ${checks.join(", ")}`);
+      evidence(`Chief of Staff answered (${calls.length} scripted call(s)), readProjectSource returned ${NOTES}'s committed text, ${checks.length} readiness checks${session === undefined ? "" : `; researcher said ${JSON.stringify((await assistantText(fsd, session.id)).slice(-60))}`}`);
+    } finally {
+      stopProcessGroup(serverI.child);
+    }
+  })
+  .leg("j", "no agent chosen, only Claude Code ready: the first coding ask files nothing and asks for a pick", async ({ control, fail, over, evidence }) => {
+    // Under `implicit-default`, Cursor is ready too, so the restored default is an agent that could run.
+    const readyJ = control === "implicit-default" ? "claude-code,cursor" : "claude-code";
+    const j = committed("default-agent", {}, { "README.md": "# Teh team\n" });
+    const initJ = teammates(["init", j, "--trust"], TALK_ENV);
+    if (initJ.status !== 0) fail("init", `exited ${initJ.status}: ${said(initJ).slice(-400)}`);
+    const serverJ = await started(j, { ...TALK_ENV, GOAL_READY_AGENTS: readyJ });
+    try {
+      const asked = await codingTurn(serverJ.origin);
+      over("createTask outputs before a pick", asked.filings);
+      const before = over("the board before a pick", await boardOf(serverJ.origin, asked.session, asked.flow), { emptyIs: "the claim: nothing is filed before a pick" });
+      if (asked.filings.length === 0) fail("files-nothing", "the scripted model's createTask never ran, so nothing was tested");
+      if (before.length !== 0 || asked.filings.some((filing) => filing.ok === true)) fail("files-nothing", `before any pick, a coding task was filed: ${JSON.stringify(before.map((task) => task.id))} ${JSON.stringify(asked.filings)}`);
+      const question = asked.filings.map((filing) => filing.error ?? "").join(" ");
+      if (!question.includes("Code with") || !question.includes("claude-code") || /\b(codex|cursor)\b/.test(question)) fail("asks", `Chief of Staff wasn't asked for a pick naming claude-code alone: ${JSON.stringify(question.slice(0, 300))}`);
+      if (!asked.sent.includes("No coding agent is chosen in this conversation: Claude Code (claude-code) is ready")) fail("context-unchosen", "Chief of Staff's context didn't say no agent is chosen, naming Claude Code");
+      const markedBefore = await markedIn(serverJ.origin, asked.session);
+      if (markedBefore.length !== 0) fail("mark-none", `before a pick, the readiness view marks ${markedBefore.join(", ")}`);
 
-  assertPatched(PATCHES, REPO_ROOT, mark);
-  await stub.close();
-  return { failures, evidence: evidence.join("; ") };
-});
+      // The pick, beside the next ask, as the composer sends it.
+      const picked = await codingTurn(serverJ.origin, "claude-code");
+      over("createTask outputs with the pick", picked.filings);
+      const filed = picked.filings.find((filing) => filing.ok === true)?.taskId;
+      const frozen = filed === undefined ? undefined : await frozenHarness(serverJ.origin, picked.session, filed);
+      if (filed === undefined || frozen !== "claude-code") fail("frozen", `after the pick, the task ${filed ?? "(none filed)"} runs on ${JSON.stringify(frozen)}: ${JSON.stringify(picked.filings)}`);
+      if (!picked.sent.includes("Coding work in this conversation runs on Claude Code")) fail("context", "after the pick, Chief of Staff's context doesn't name Claude Code");
+      const marked = await markedIn(serverJ.origin, picked.session);
+      if (marked.join() !== "claude-code") fail("mark", `after the pick, the readiness view marks ${JSON.stringify(marked)}`);
+      const again = await codingTurn(serverJ.origin, undefined, NEXT_ASK);
+      over("createTask outputs on the next ask", again.filings);
+      const next = again.filings.find((filing) => filing.ok === true)?.taskId;
+      const nextOn = next === undefined ? undefined : await frozenHarness(serverJ.origin, again.session, next);
+      if (next === undefined || nextOn !== "claude-code") fail("no-question", `the next ask in the conversation filed ${next ?? "nothing"} on ${JSON.stringify(nextOn)}: ${JSON.stringify(again.filings)}`);
+      evidence(`before the pick ${asked.filings.length} filing(s), board ${before.length}, asked "${question.slice(0, 140)}"; after the pick ${filed} on ${frozen}, marked ${marked.join(",")}; next ${next} on ${nextOn}`);
+    } finally {
+      stopProcessGroup(serverJ.child);
+    }
+  })
+  .leg("k", "held out: only Codex ready, then none ready: nothing filed, and the answer names codex or what to run", async ({ fail, over, evidence }) => {
+    for (const [variant, ready] of [["only codex ready", "codex"], ["no agent ready", ""]] as const) {
+      const k = committed(`default-agent-${ready === "" ? "none" : ready}`, {}, { "README.md": "# Teh team\n" });
+      const initK = teammates(["init", k, "--trust"], TALK_ENV);
+      if (initK.status !== 0) fail("init", `${variant}: exited ${initK.status}: ${said(initK).slice(-400)}`);
+      const serverK = await started(k, { ...TALK_ENV, GOAL_READY_AGENTS: ready });
+      try {
+        const asked = await codingTurn(serverK.origin);
+        over(`${variant} · createTask outputs`, asked.filings);
+        const board = await boardOf(serverK.origin, asked.session, asked.flow);
+        if (asked.filings.length === 0 || board.length !== 0 || asked.filings.some((filing) => filing.ok === true)) fail("files-nothing", `${variant}: board ${board.length}, filings ${JSON.stringify(asked.filings)}`);
+        const answer = asked.filings.map((filing) => filing.error ?? "").join(" ");
+        const named =
+          ready === "codex"
+            ? answer.includes("Code with") && answer.includes("codex") && !/\b(claude-code|cursor)\b/.test(answer)
+            : ["claude-code", "codex", "cursor"].every((id) => answer.includes(`Run \`${id} login\``));
+        if (!named) fail("asks", `${variant}: the answer ${ready === "codex" ? "doesn't ask for a pick naming codex alone" : "doesn't name what to run for each agent"}: ${JSON.stringify(answer.slice(0, 300))}`);
+        evidence(`(${variant}): ${board.length} filed, "${answer.slice(0, 160)}"`);
+      } finally {
+        stopProcessGroup(serverK.child);
+      }
+    }
+  })
+  .run();

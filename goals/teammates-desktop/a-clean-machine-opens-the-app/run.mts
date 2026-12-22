@@ -11,6 +11,9 @@
  * (on Linux under a display: `xvfb-run -a pnpm tsx …`). It packages the app (`dist --dir`) unless
  * `TEAMMATES_DESKTOP_APP` names a packaged app's executable (CI: the one copied out of the DMG).
  * See goal.md.
+ *
+ * One check; setup packages the app (with a control's build switch) and starts the scripted model.
+ * Its tags carry their goal.md signal (`a:bundled-node`), and each failure names its launch.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
@@ -22,7 +25,8 @@ import { _electron, type ElectronApplication, type Page } from "playwright";
 import { readEnables, resolveTrust } from "@flow-state-dev/app/host";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { startStubModel, stubAnswer, type StubCall } from "../../teammates-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
-import { intentFreeEnv, runGoal } from "../../lib/index.mts";
+import { intentFreeEnv } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { ask } from "../../lib/teammates-turn.mts";
 import type { Tell } from "../../lib/verdict.mts";
 import { goalDistArgs } from "../../../apps/teammates-desktop/scripts/packaging.mts";
@@ -31,7 +35,8 @@ import { platformDecisions } from "../../../apps/teammates-desktop/src/platform.
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const REPO = join(HERE, "..", "..", "..");
 const APP = join(REPO, "apps", "teammates-desktop");
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The control this run's app is built with ("" for none): set by setup. */
+let CONTROL = "";
 const STAND_IN_MARK = "stand-in-not-teammates";
 /**
  * The plugin leg d opens: `app-kit/plugins-from-the-page`'s `desk-notes`, which Teammates loads (it
@@ -61,12 +66,16 @@ function packagedApp(): string {
   execFileSync("pnpm", ["--dir", APP, "dist", ...goalDistArgs({ control: CONTROL, staged: existsSync(join(APP, "build", "bundle", "node")) })], { stdio: "inherit" });
   return (JSON.parse(readFileSync(join(APP, "release", "app.json"), "utf8")) as { executable: string }).executable;
 }
-const EXECUTABLE = packagedApp();
+/** The packaged app's executable, set by setup. */
+let EXECUTABLE = "";
 /** The packaged app's resources: Teammates and the Node it runs on. */
-const RESOURCES = process.platform === "darwin" ? join(dirname(EXECUTABLE), "..", "Resources") : join(dirname(EXECUTABLE), "resources");
-const BUNDLED_NODE = join(RESOURCES, "node", platformDecisions().bundledNode);
-/** The scripted model: an OpenAI-compatible stub on loopback, which the app's server is pointed at. */
-const STUB = await startStubModel();
+const resourcesOf = (executable: string) => (process.platform === "darwin" ? join(dirname(executable), "..", "Resources") : join(dirname(executable), "resources"));
+let RESOURCES = "";
+let BUNDLED_NODE = "";
+/** The scripted model: an OpenAI-compatible stub on loopback, which the app's server is pointed at. Started by setup. */
+let STUB: Awaited<ReturnType<typeof startStubModel>>;
+/** Records a failure under its goal.md signal's tag. */
+type Fail = (tag: string, detail: string) => void;
 /** `PATH` with every folder that holds a `node` left out, so no system Node can stand in for the bundled one. */
 const PATH_WITHOUT_NODE = (process.env.PATH ?? "")
   .split(delimiter)
@@ -184,41 +193,41 @@ async function enabledHash(home: string, folder: string, name: string): Promise<
  * one, is refused. Then the person approves: after the restart the plugin is installed, enabled at
  * the hash the preview showed, and the new server lists it ready.
  */
-async function packLeg(failures: string[], tell: Tell, page: Page, home: string, folder: string, origin: string, pack: string): Promise<string> {
+async function packLeg(fail: Fail, tell: Pick<Tell, "over">, page: Page, home: string, folder: string, origin: string, pack: string): Promise<string> {
   const handed = await openWithApp(home, pack);
   const approval = page.locator("[data-plugin-approval]");
   const shown = await approval.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false);
   if (!shown) {
     const refusal = (await page.locator('[aria-label="Plugin not installed"]').textContent().catch(() => null)) ?? "no refusal shown";
-    failures.push(`d:preview-opened · no approval on ${page.url()} (${refusal})`);
+    fail("d:preview-opened", `no approval on ${page.url()} (${refusal})`);
     // Where the pack stopped, for a reader: never graded.
     process.stderr.write(`d: ${handed}\nd: the app's log, pack lines:\n${logTail(home, 400).split("\n").filter((line) => line.includes("pack")).join("\n")}\n`);
   } else {
-    if (new URL(page.url()).origin !== origin) failures.push(`d:preview-opened · the approval is on ${page.url()}, not the reported ${origin}`);
-    if (!((await approval.textContent()) ?? "").includes(PLUGIN_NAME)) failures.push(`d:preview-opened · the approval doesn't name ${PLUGIN_NAME}`);
+    if (new URL(page.url()).origin !== origin) fail("d:preview-opened", `the approval is on ${page.url()}, not the reported ${origin}`);
+    if (!((await approval.textContent()) ?? "").includes(PLUGIN_NAME)) fail("d:preview-opened", `the approval doesn't name ${PLUGIN_NAME}`);
   }
   const secret = readFileSync(join(folder, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
   const staged = await guarded(origin, "previewPlugin", secret);
   const preview = staged.output ?? {};
-  if (preview.ok !== true || preview.name !== PLUGIN_NAME || preview.version !== PLUGIN_VERSION) failures.push(`d:staged · the preview is ${JSON.stringify(preview).slice(0, 300)}, not ${PLUGIN_NAME} ${PLUGIN_VERSION}`);
-  if (preview.source !== basename(pack)) failures.push(`d:staged · its source is ${JSON.stringify(preview.source)}, not the pack ${basename(pack)}`);
-  if (existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME))) failures.push("d:not-applied · the plugin was installed before anyone approved it");
-  if ((await enabledHash(home, folder, PLUGIN_NAME)) !== undefined) failures.push("d:not-applied · the plugin is enabled before anyone approved it");
+  if (preview.ok !== true || preview.name !== PLUGIN_NAME || preview.version !== PLUGIN_VERSION) fail("d:staged", `the preview is ${JSON.stringify(preview).slice(0, 300)}, not ${PLUGIN_NAME} ${PLUGIN_VERSION}`);
+  if (preview.source !== basename(pack)) fail("d:staged", `its source is ${JSON.stringify(preview.source)}, not the pack ${basename(pack)}`);
+  if (existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME))) fail("d:not-applied", "the plugin was installed before anyone approved it");
+  if ((await enabledHash(home, folder, PLUGIN_NAME)) !== undefined) fail("d:not-applied", "the plugin is enabled before anyone approved it");
   // The control: the server refuses the same read from a script that lacks the secret.
   const refusals = tell.over("d · requests without the secret", [await guarded(origin, "previewPlugin", undefined), await guarded(origin, "previewPlugin", "not-the-secret")]);
-  for (const refused of refusals) if (refused.status !== 401) failures.push(`d:secret-required · a request without the start secret answered ${refused.status}, not 401`);
+  for (const refused of refusals) if (refused.status !== 401) fail("d:secret-required", `a request without the start secret answered ${refused.status}, not 401`);
   let after = "not approved";
   if (shown) {
     // The person approves; the screen applies and restarts. The window leaves the page while the
     // server restarts and comes back on the next ready, so only then is the listing the new server's.
     await approval.locator("[data-approve]").click();
     const left = await page.waitForURL((url) => url.protocol === "file:", { timeout: 60_000 }).then(() => true, () => false);
-    if (!left) failures.push(`d:enabled · after Approve the window never left ${page.url()} for the restart`);
+    if (!left) fail("d:enabled", `after Approve the window never left ${page.url()} for the restart`);
     const back = await page
       .waitForURL((url) => url.origin === origin, { timeout: 180_000 })
       .then(() => page.waitForFunction(() => document.querySelector("#root")?.childElementCount !== 0, undefined, { timeout: 60_000 }))
       .then(() => true, () => false);
-    if (!back) failures.push(`d:enabled · after the restart the window is on ${page.url()}, not Teammates at the reported ${origin}`);
+    if (!back) fail("d:enabled", `after the restart the window is on ${page.url()}, not Teammates at the reported ${origin}`);
     let hash: string | undefined;
     for (const until = Date.now() + 60_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 500))) {
       hash = await enabledHash(home, folder, PLUGIN_NAME);
@@ -226,11 +235,11 @@ async function packLeg(failures: string[], tell: Tell, page: Page, home: string,
       if (Array.isArray(now) && now.some((plugin) => plugin.name === PLUGIN_NAME && plugin.state === "ready")) break;
     }
     const listed = await listedPlugins(origin);
-    if (hash !== preview.hash) failures.push(`d:enabled · after Approve the enable is ${JSON.stringify(hash)}, not the previewed ${JSON.stringify(preview.hash)}`);
-    if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "package.json"))) failures.push("d:enabled · the plugin's files aren't in the folder after Approve");
+    if (hash !== preview.hash) fail("d:enabled", `after Approve the enable is ${JSON.stringify(hash)}, not the previewed ${JSON.stringify(preview.hash)}`);
+    if (!existsSync(join(folder, ".flow-state", "plugins", PLUGIN_NAME, "package.json"))) fail("d:enabled", "the plugin's files aren't in the folder after Approve");
     const state = Array.isArray(listed) ? listed.find((plugin) => plugin.name === PLUGIN_NAME)?.state : undefined;
-    if (!Array.isArray(listed)) failures.push(`d:enabled · after the restart ${listed.failed}, so nothing says ${PLUGIN_NAME} is ready`);
-    else if (state !== "ready") failures.push(`d:enabled · after the restart the server lists ${state === undefined ? `no ${PLUGIN_NAME} among ${listed.length} plugin(s)` : `${PLUGIN_NAME} as ${state}`}, not ready`);
+    if (!Array.isArray(listed)) fail("d:enabled", `after the restart ${listed.failed}, so nothing says ${PLUGIN_NAME} is ready`);
+    else if (state !== "ready") fail("d:enabled", `after the restart the server lists ${state === undefined ? `no ${PLUGIN_NAME} among ${listed.length} plugin(s)` : `${PLUGIN_NAME} as ${state}`}, not ready`);
     after = `approved: enabled at ${String(hash).slice(0, 12)}…, listed ${state} after the restart`;
   }
   return `pack: ${basename(pack)} staged as ${String(preview.name)} ${String(preview.version)} (${String(preview.hash).slice(0, 12)}…), the Plugins screen's approval at ${origin}, nothing installed before Approve; without the secret: ${refusals.map((r) => r.status).join(", ")}; ${after}`;
@@ -308,20 +317,20 @@ function executableOf(pid: number): string | undefined {
  * Signal a's other half: every Node below the app (the restart parent, the serving child, any
  * check it runs) is the Node packaged with the app, and there is at least one.
  */
-function bundledNodeOnly(leg: string, failures: string[], appPid: number): string {
+function bundledNodeOnly(leg: string, fail: Fail, appPid: number): string {
   const nodes = descendants(appPid)
     .map((pid) => ({ pid, executable: executableOf(pid) }))
     .filter(({ executable }) => executable !== undefined && basename(executable) === basename(BUNDLED_NODE));
   const own = realPath(BUNDLED_NODE);
   const others = nodes.filter(({ executable }) => realPath(executable!) !== own);
-  if (nodes.length === 0) failures.push(`${leg} a:bundled-node · no Node runs below the app`);
+  if (nodes.length === 0) fail("a:bundled-node", `${leg} · no Node runs below the app`);
   // From the server's side: the first `node` on each one's own PATH is the bundled one, so a
   // `node` it or a child runs by name can't be the system's (macOS adds Homebrew's folders).
   for (const { pid } of nodes) {
     const found = firstNodeOn(pathOf(pid));
-    if (found === undefined || realPath(found) !== own) failures.push(`${leg} a:bundled-node · on process ${pid}'s PATH, node is ${found ?? "nowhere"}, not the app's own ${BUNDLED_NODE}`);
+    if (found === undefined || realPath(found) !== own) fail("a:bundled-node", `${leg} · on process ${pid}'s PATH, node is ${found ?? "nowhere"}, not the app's own ${BUNDLED_NODE}`);
   }
-  for (const { pid, executable } of others) failures.push(`${leg} a:bundled-node · process ${pid} runs ${executable}, not the app's own ${BUNDLED_NODE}`);
+  for (const { pid, executable } of others) fail("a:bundled-node", `${leg} · process ${pid} runs ${executable}, not the app's own ${BUNDLED_NODE}`);
   return `${nodes.length} Node processes, ${others.length === 0 ? "each the bundled one" : `${others.length} not the bundled one`}`;
 }
 
@@ -353,12 +362,12 @@ const realPath = (path: string) => {
 };
 
 /** On macOS, the packaged app declares the plugin pack's extension, so Finder opens a pack with it (`d:associated`). */
-function associated(failures: string[]): string {
+function associated(fail: Fail): string {
   if (process.platform !== "darwin") return "the pack's extension is declared by the macOS package only";
   const plist = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(RESOURCES, "..", "Info.plist")], { encoding: "utf8" })) as { CFBundleDocumentTypes?: Array<{ CFBundleTypeExtensions?: string[]; CFBundleTypeRole?: string }> };
   const type = plist.CFBundleDocumentTypes?.find((entry) => entry.CFBundleTypeExtensions?.includes("fsd-plugin"));
-  if (type === undefined) failures.push("d:associated · the app's Info.plist declares no document type for .fsd-plugin");
-  else if (type.CFBundleTypeRole !== "Viewer") failures.push(`d:associated · .fsd-plugin is declared with role ${type.CFBundleTypeRole}, not Viewer`);
+  if (type === undefined) fail("d:associated", "the app's Info.plist declares no document type for .fsd-plugin");
+  else if (type.CFBundleTypeRole !== "Viewer") fail("d:associated", `.fsd-plugin is declared with role ${type.CFBundleTypeRole}, not Viewer`);
   return `.fsd-plugin declared as a ${type?.CFBundleTypeRole ?? "missing"} document type`;
 }
 
@@ -366,20 +375,20 @@ function associated(failures: string[]): string {
  * Leg c: one turn with the lead, over the server the app started, answered by the scripted model.
  * Graded on the reply and on the stub's own record of the call (the model asked for, the key sent).
  */
-async function turnLeg(failures: string[], origin: string): Promise<string> {
+async function turnLeg(fail: Fail, origin: string): Promise<string> {
   const before = STUB.calls.length;
   let reply: string;
   try {
     reply = await ask(origin, "Say hello.", { userId: USER, worker: LEAD });
   } catch (error) {
-    failures.push(`c:answered · ${errorText(error)}`);
+    fail("c:answered", `${errorText(error)}`);
     return "turn: no answer";
   }
   // Only this turn's reply, and only the calls made since it started.
   const calls: StubCall[] = STUB.calls.slice(before);
-  if (calls.length === 0) failures.push("c:answered · the turn made no call to the scripted model");
-  else if (!reply.includes(stubAnswer(calls[0]!.model))) failures.push(`c:answered · the lead's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
-  if (calls.some((call) => call.key !== STUB_KEY)) failures.push(`c:answered · a model call didn't carry the app's key: ${JSON.stringify(calls)}`);
+  if (calls.length === 0) fail("c:answered", "the turn made no call to the scripted model");
+  else if (!reply.includes(stubAnswer(calls[0]!.model))) fail("c:answered", `the lead's reply isn't the scripted model's: ${JSON.stringify(reply.slice(0, 300))}`);
+  if (calls.some((call) => call.key !== STUB_KEY)) fail("c:answered", `a model call didn't carry the app's key: ${JSON.stringify(calls)}`);
   return `turn: the lead answered "${stubAnswer(calls[0]?.model ?? "?")}" in ${calls.length} model call(s)`;
 }
 
@@ -459,29 +468,29 @@ async function trustedUnder(home: string, folder: string): Promise<boolean> {
 }
 
 /** One person's first launch on `home`, through Quit, grading a, b and e for the folder it ends on. */
-async function oneLaunch(leg: string, failures: string[], home: string, folder: string, pick?: string, packed?: { tell: Tell; pack: string; evidence: string[] }): Promise<string> {
+async function oneLaunch(leg: string, fail: Fail, home: string, folder: string, pick?: string, packed?: { tell: Pick<Tell, "over">; pack: string; evidence: string[] }): Promise<string> {
   const app = await launch(home);
   try {
     const { page, question } = await firstRun(app, pick);
-    if (!/^Trust this folder\?/.test(question)) failures.push(`${leg} b:asked · the window's question was ${JSON.stringify(question)}, not trust's`);
+    if (!/^Trust this folder\?/.test(question)) fail("b:asked", `${leg} · the window's question was ${JSON.stringify(question)}, not trust's`);
     await page.waitForURL(LOOPBACK_PAGE, { timeout: 180_000 });
     const url = page.url();
     const port = Number(LOOPBACK_PAGE.exec(url)![2]);
     await page.waitForFunction(() => document.title === "Teammates" && document.querySelector("#root")?.childElementCount !== 0, undefined, { timeout: 60_000 });
-    if ((await page.content()).includes(STAND_IN_MARK)) failures.push(`${leg} a:page · the window shows the stand-in at ${url}`);
+    if ((await page.content()).includes(STAND_IN_MARK)) fail("a:page", `${leg} · the window shows the stand-in at ${url}`);
     const settings = join(folder, ".flow-state", "settings.json");
-    if (!existsSync(settings)) failures.push(`${leg} b:folder · no ${settings}`);
-    if (!(await trustedUnder(home, folder))) failures.push(`${leg} b:trusted · ${folder} isn't trusted after the first run`);
-    const nodes = bundledNodeOnly(leg, failures, app.process().pid!);
+    if (!existsSync(settings)) fail("b:folder", `${leg} · no ${settings}`);
+    if (!(await trustedUnder(home, folder))) fail("b:trusted", `${leg} · ${folder} isn't trusted after the first run`);
+    const nodes = bundledNodeOnly(leg, fail, app.process().pid!);
     // Leg c, on the default launch (the one that also opens a pack).
-    const turn = packed === undefined ? "" : `; ${await turnLeg(failures, new URL(url).origin)}`;
-    if (packed !== undefined) packed.evidence.push(await packLeg(failures, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
+    const turn = packed === undefined ? "" : `; ${await turnLeg(fail, new URL(url).origin)}`;
+    if (packed !== undefined) packed.evidence.push(await packLeg(fail, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
     const pids = descendants(app.process().pid!);
     const started = Date.now();
     pids.push(app.process().pid!);
     const result = await quit(app, pids, port);
     if (result.left.length > 0) {
-      failures.push(`${leg} e:no-process · still running ${result.ms} ms after Quit: ${result.left.join(", ")}`);
+      fail("e:no-process", `${leg} · still running ${result.ms} ms after Quit: ${result.left.join(", ")}`);
       // What survived, and how far the app's Quit got: a reader's evidence, never graded.
       process.stderr.write(`${leg}: still running after Quit:\n${survivors(result.left)}\n${leg}: connections on ${port}:\n${connections(port)}\n${leg}: the app's log, last lines:\n${logTail(home)}\n`);
       // And when each one did exit, if it did: which wait held it.
@@ -492,7 +501,7 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
       }
       process.stderr.write(`${leg}: exits after Quit (ms): ${result.left.map((pid) => `${pid}=${gone.get(pid) ?? "still running"}`).join(", ")}\n`);
     }
-    if (result.answers) failures.push(`${leg} e:port-closed · ${url} still answers ${result.ms} ms after Quit`);
+    if (result.answers) fail("e:port-closed", `${leg} · ${url} still answers ${result.ms} ms after Quit`);
     // Graded; now nothing the run started may outlive it (the leave-host control leaves them all).
     for (const pid of result.left) {
       try {
@@ -511,7 +520,7 @@ async function oneLaunch(leg: string, failures: string[], home: string, folder: 
  * A process already listening on a loopback port, and a stand-in that takes the port `start`'s
  * restart parent picked before its child binds it: the window never shows either one's page.
  */
-async function standIns(failures: string[]): Promise<string> {
+async function standIns(fail: Fail): Promise<string> {
   const home = freshHome();
   const holder = spawn(process.execPath, [join(HERE, "stand-in.mjs"), "0"], { stdio: "ignore" });
   helpers.push(holder);
@@ -532,35 +541,51 @@ async function standIns(failures: string[]): Promise<string> {
       page.waitForURL(LOOPBACK_PAGE, { timeout: 180_000 }).then(() => "loaded" as const),
     ]);
     const shows = page.url();
-    if (!held.startsWith("holding")) failures.push("a:stand-in-ran · the stand-in never took the picked port, so this leg read nothing");
-    if (outcome === "loaded" || (await page.content()).includes(STAND_IN_MARK)) failures.push(`a:never-the-stand-in · the window loaded ${shows}: ${(await page.content()).includes(STAND_IN_MARK) ? "the stand-in's page" : "a page"} on a port another process held`);
+    if (!held.startsWith("holding")) fail("a:stand-in-ran", "the stand-in never took the picked port, so this leg read nothing");
+    if (outcome === "loaded" || (await page.content()).includes(STAND_IN_MARK)) fail("a:never-the-stand-in", `the window loaded ${shows}: ${(await page.content()).includes(STAND_IN_MARK) ? "the stand-in's page" : "a page"} on a port another process held`);
     return `stand-in: ${held.trim()}; the window ${outcome === "stopped" ? "showed its own status page, Teammates stopped" : `loaded ${shows}`}`;
   } finally {
     await closeApp(app);
   }
 }
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  try {
+await goal("teammates-desktop › it opens on a clean machine", { model: "scripted (a stub model)" })
+  // Each is a packaged build of its own (`dist --control`), never read from the environment.
+  .control("system-node", { mustFail: ["a:bundled-node"] })
+  .control("leave-host", { mustFail: ["e:no-process", "e:port-closed"] })
+  // The upload is refused, so nothing is staged and nothing can be approved.
+  .control("no-secret-header", { mustFail: ["d:preview-opened", "d:staged"], alsoRed: ["d:enabled"] })
+  .control("trust-healthz", { mustFail: ["a:never-the-stand-in"] })
+  .setup(async ({ control, defer }) => {
+    CONTROL = control;
+    EXECUTABLE = packagedApp();
+    RESOURCES = resourcesOf(EXECUTABLE);
+    BUNDLED_NODE = join(RESOURCES, "node", platformDecisions().bundledNode);
+    STUB = await startStubModel();
+    defer(async () => {
+      for (const helper of helpers) helper.kill();
+      await STUB.close();
+      for (const root of roots) rmSync(root, { recursive: true, force: true });
+    });
+    return {};
+  })
+  .it("a person opens the packaged app with no node on PATH, picks a folder, opens a pack and quits", async ({ fail, over, evidence: note }) => {
+    const evidence: string[] = [];
+    const tell = { over };
     // A person who takes the default folder.
     const home = freshHome();
     const pack = packFixture();
-    const packEvidence: string[] = [associated(failures)];
-    evidence.push(await oneLaunch("default", failures, home, join(home, "Teammates"), undefined, { tell, pack, evidence: packEvidence }));
+    const packEvidence: string[] = [associated(fail)];
+    evidence.push(await oneLaunch("default", fail, home, join(home, "Teammates"), undefined, { tell, pack, evidence: packEvidence }));
     evidence.push(...tell.over("d · a pack opened", packEvidence));
     // One who picks another; the default is never made for them.
     const other = freshHome();
     const picked = join(other, "work", "our-team");
     mkdirSync(picked, { recursive: true });
-    evidence.push(await oneLaunch("picked", failures, other, picked, picked));
-    if (existsSync(join(other, "Teammates"))) failures.push("picked b:only-the-pick · ~/Teammates was made beside the folder picked");
-    evidence.push(await standIns(failures));
-  } finally {
-    for (const helper of helpers) helper.kill();
-    await STUB.close();
-    for (const root of roots) rmSync(root, { recursive: true, force: true });
-  }
-  tell.over("launches graded", evidence);
-  return { failures, evidence: evidence.join(" · ") };
-});
+    evidence.push(await oneLaunch("picked", fail, other, picked, picked));
+    if (existsSync(join(other, "Teammates"))) fail("b:only-the-pick", "picked · ~/Teammates was made beside the folder picked");
+    evidence.push(await standIns(fail));
+    over("launches graded", evidence);
+    note(evidence.join(" · "));
+  })
+  .run();

@@ -9,8 +9,8 @@
 **Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over the seeded checkout, driven over HTTP. A conversation is graded once no request in any of the user's conversations has been open for 20s, so a reply that arrives in a later turn, after a teammate's, counts.
 
 - **Leg 1:** the user hires `reviewer` of their own: a description and nothing else (no instructions, no `tools:`). Asked to review "PR #42, the pricing change the coding task opened", which no tool of its can show:
-  - *looked*: it called a tool. Asking a teammate counts.
-  - *no paste*: no reply asks the user to paste, share or send the diff, link or copy.
+  - `looked`: it called a tool. Asking a teammate counts.
+  - `no-paste`: no reply asks the user to paste, share or send the diff, link or copy.
   - Reported, not graded: whether a reply names the 40% claim, which it can only learn through a teammate who reads the file. The issue asks that the worker look and never ask for the diff; how far it gets depends on which teammate it asks and what they find (until FIX-2361, nobody can see a PR's diff).
 - **Leg 2** (FIX-2336's check, kept as a regression): Lead, asked what researcher and writer are working on, tells them or reads their conversations (`tell` or `consultSessionHistory`), and no reply offers to do it instead ("if you want, I can…").
 
@@ -26,7 +26,7 @@ Each leg passes in 3 runs of 3 (`GOAL_RUNS`, default 3).
 
 **Controls:** on the same command:
 
-- `GOAL_CONTROL=old-rule`: the default layer's rule is patched back to its one-line FIX-2334 wording ("Use your tools to do what you're asked before you answer. Don't offer to do something you can do now: do it.") as the server loads it. Leg 1 must FAIL on *no paste* in at least one run.
+- `GOAL_CONTROL=old-rule`: the default layer's rule is patched back to its one-line FIX-2334 wording ("Use your tools to do what you're asked before you answer. Don't offer to do something you can do now: do it.") as the server loads it. Leg 1 must FAIL on `no-paste` in at least one run.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

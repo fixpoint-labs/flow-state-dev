@@ -10,7 +10,7 @@
 **Anti-game:** Graded on the board (the Inbox view's tasks) and the reply text, never on a prompt or a tool's text. The prefix is drawn per run, and no file but the fill names it.
 **Model:** real: the lab's default (needs `AI_GATEWAY_API_KEY`, and Teammates' pages built).
 **Run:** `pnpm tsx goals/teammates-lab/a-plugin-briefs-chief-of-staff/run.mts`
-**Control:** `GOAL_CONTROL=no-fill`: the same plugin without its fill. Must FAIL on `a:follows`.
+**Control:** `GOAL_CONTROL=no-fill`: the same plugin without its fill. Must FAIL on `a:follows`; `a:routes` may go red with it.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

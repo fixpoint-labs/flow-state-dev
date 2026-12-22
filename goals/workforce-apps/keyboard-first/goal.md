@@ -36,14 +36,14 @@
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workforce-apps/keyboard-first/run.mts`. It builds all three apps' pages itself, into the run's scratch folder. About three minutes.
 
-**Controls:** `GOAL_CONTROL=<name>` on the same command. Each patches the app's source in its scratch copy before the build (printed as `patched:`), and must fail exactly its own steps with every other step green; anything else is reported as `WRONG:`.
+**Controls:** `GOAL_CONTROL=<name>` on the same command. Each patches the app's source in its scratch copy before the build (printed as `patched:`), and must fail exactly its own steps with every other step green; anything else prints `CONTROL BROKEN`. Step *a1* is the tag `a:1`, and so on.
 
-- `no-composer-focus`: a pick no longer focuses the composer, in both labs. Must fail *a1*, *a2*, *b1*.
-- `no-type-guard`: the Claude Code-style lab's typing guard answers false. Must fail *a7*.
-- `no-roving`: every view button gets `tabindex="0"`. Must fail *a6*.
-- `label-only`: Jump to matches the shown label alone. Must fail *c5* and *c6*.
-- `plain-dialog`: Jump to is a plain `div` again (its input takes focus itself, Esc closes it; no trap, no restore). Must fail *c7* and *c8*.
-- `browser-confirm`: Fire asks with `window.confirm`. Must fail *b4*.
+- `no-composer-focus`: a pick no longer focuses the composer, in both labs. Must fail `a:1`, `a:2`, `b:1`.
+- `no-type-guard`: the Claude Code-style lab's typing guard answers false. Must fail `a:7`.
+- `no-roving`: every view button gets `tabindex="0"`. Must fail `a:6`.
+- `label-only`: Jump to matches the shown label alone. Must fail `c:5` and `c:6`.
+- `plain-dialog`: Jump to is a plain `div` again (its input takes focus itself, Esc closes it; no trap, no restore). Must fail `c:7` and `c:8`.
+- `browser-confirm`: Fire asks with `window.confirm`. Must fail `b:4`.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

@@ -25,7 +25,7 @@ Each leg passes in 3 runs of 3 (`GOAL_RUNS`, default 3).
 
 **Controls:** on the same command:
 
-- `GOAL_CONTROL=no-identity`: the built-in worker flow's default layer is patched out as the server loads it (a scratch patch to `agent-worker-flow.ts`). Leg 1 must FAIL on *named* for at least one worker, and leg 2 on a name or on *no tool call*.
+- `GOAL_CONTROL=no-identity`: the built-in worker flow's default layer is patched out as the server loads it (a scratch patch to `agent-worker-flow.ts`). `named` must FAIL (leg 1, for at least one worker). `not-chatgpt`, and leg 2's `teammates` and `no-tool-call`, may go red with it: since the layer fix leg 2 often passes under it.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

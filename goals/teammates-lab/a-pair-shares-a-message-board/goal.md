@@ -24,8 +24,8 @@ How each side reads the board (its own messages as `assistant`, the other's as `
 
 **Controls:** each on the same command, as scratch patches to the code under test:
 
-- `GOAL_CONTROL=sender-from-input`: the tool passes its input's `from` on and the send stamps it. Must FAIL step 3 on *refused by name* and *no row under the named sender*.
-- `GOAL_CONTROL=long-session`: a tell to a worker by name lands in that worker's long session, as before message boards. Must FAIL steps 1 and 2 (*one board*, a session on the board) and *neither long session gains the exchange*.
+- `GOAL_CONTROL=sender-from-input`: the tool passes its input's `from` on and the send stamps it. Must FAIL step 3 on `c:refused` (refused by name) and `c:no-row` (no row under the named sender).
+- `GOAL_CONTROL=long-session`: a tell to a worker by name lands in that worker's long session, as before message boards. Must FAIL steps 1 and 2 on `a:one-board` and `a:board-session` (a session on the board), and `b:long-session` (neither long session gains the exchange); `a:read-back` may go red with them.
 
 The spec named today's `main` as the landing control; the patch serves the same landing from this checkout, so no second built checkout is needed (FIX-3318 DECISIONS, *Changed in the build*).
 
