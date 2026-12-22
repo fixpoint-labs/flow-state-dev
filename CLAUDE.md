@@ -137,6 +137,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/bullmq`            | BullMQ host/runtime adapter — durable background jobs, native cron, full-flow worker dispatch |
 | `@flow-state-dev/mcp`               | MCP transport adapter                                                   |
 | `@flow-state-dev/scheduled`         | Schedule collections, resolver and schedule-index contract (the dispatch endpoint is the engine's) |
+| `@flow-state-dev/workstreams`       | Work that runs in milestones, as config of act and judge blocks; `defineWorkstream` refuses a bad config when defined (private until it can run one) |
 | `@flow-state-dev/voice-openai`      | OpenAI voice transport                                                  |
 | `@flow-state-dev/claude-code`       | Claude Code integration — run a Claude Code agent in-process as a harness block (Agent SDK) |
 | `@flow-state-dev/codex`             | Codex integration — run OpenAI's Codex agent as a block through the Codex SDK, returning core's neutral harness handle |
