@@ -22,6 +22,7 @@
  * read.
  */
 import { defineFlow, handler, router, sequencer, SuspensionTimeoutError } from "@flow-state-dev/core";
+import { deepEqual } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
@@ -116,12 +117,16 @@ const write = (ctx: BlockContext, patch: Partial<State>) => ctx.session.patchSta
 const progressOf = (ctx: BlockContext) =>
   (ctx.resources as unknown as { progress: ResourceCollectionRef<WorkstreamProgress> }).progress;
 
-/** Write the entry from the session's state. Only the owner's session can; the engine refuses anyone else. */
+/**
+ * Write the entry from the session's state. Only the owner's session can; the engine refuses anyone else.
+ * An entry the turn left unchanged isn't written, so its `updatedAt` stays the time of its last change.
+ */
 async function publish(ctx: BlockContext): Promise<void> {
   const s = read(ctx);
   const userId = ctx.session.identity.userId;
   if (userId === undefined) throw new Error("a workstream runs as a user, and this session has none");
-  const entry: WorkstreamProgress = {
+  const key = progressKey(userId, ctx.session.identity.id);
+  const progress: Omit<WorkstreamProgress, "updatedAt"> = {
     workstream: s.workstream!,
     key: s.key,
     title: s.title,
@@ -131,7 +136,13 @@ async function publish(ctx: BlockContext): Promise<void> {
     question: s.question,
     endedBecause: s.endedBecause,
   };
-  await progressOf(ctx).upsert(progressKey(userId, ctx.session.identity.id), entry, entry);
+  const was = (await progressOf(ctx).getOptional(key))?.state;
+  if (was !== undefined) {
+    const { updatedAt: _, ...unchanged } = was;
+    if (deepEqual(unchanged, progress)) return;
+  }
+  const entry: WorkstreamProgress = { ...progress, updatedAt: new Date().toISOString() };
+  await progressOf(ctx).upsert(key, entry, entry);
 }
 
 /** The history with `lines` appended, keeping the most recent {@link PROGRESS_HISTORY_KEPT}, as the entry does. */
