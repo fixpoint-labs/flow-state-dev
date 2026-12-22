@@ -62,19 +62,16 @@ import { startPostgres } from "../../lib/postgres.mts";
 import {
   RUN_STAMP,
   actingAs,
-  runPatchedGoal,
   goalTmpDir,
-  runGoal,
   silentLogger,
   sleep,
-  type ModulePatch,
   workforceTree,
   workforceFolders,
 } from "../../lib/index.mts";
 import { AppProvider as TeammatesProvider, useTaskDetail, useTasks } from "../../../packages/teammates/src/app/index.ts";
 import { watchMergedBoard } from "./merged-view.mts";
+import { goal } from "../../lib/goal.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("a-settled-task-reaches-the-board");
 const USER = "alice";
 const TOKEN = "tok-alice";
@@ -91,31 +88,6 @@ type ViewName = keyof typeof PACE;
 /** Where the Teammates lab's hooks hear a view's answer: `useView`'s shared watch, which keeps the answer's `hears`. */
 const VIEW_WATCH = "packages/client/src/view/view.ts";
 const MERGED_VIEW = "goals/task-board/a-settled-task-reaches-the-board/merged-view.mts";
-const PATCHES: Record<string, ModulePatch[]> = {
-  // The lab views hear every notice under the conversation's whole topic: the view's answer's `hears` is dropped.
-  "whole-topic": [
-    {
-      module: VIEW_WATCH,
-      from: String.raw`return \{ value: keepUnchangedEntries\(entry, result\), topics: result\.topics, \.\.\.\(result\.hears !== undefined \? \{ hears: result\.hears \} : \{\}\) \};`,
-      to: "return { value: keepUnchangedEntries(entry, result), topics: result.topics };"
-    },
-    { module: MERGED_VIEW, from: String.raw`, \.\.\.\(answer\.hears === undefined \? \{\} : \{ hears: answer\.hears \}\) \};`, to: " };" }
-  ]
-};
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH, GOAL_LEGS: process.env.GOAL_LEGS ?? "a" }
-  }).status);
-}
-const legs = new Set((process.env.GOAL_LEGS ?? "a,b,c").split(",").map((s) => s.trim()).filter(Boolean));
 
 
 // ---------------------------------------------------------------------------
@@ -452,174 +424,178 @@ const script = (fsd: Client, session: string, s: Script) => fsd.flow("desk").sen
 // The legs
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const closers: Array<() => unknown> = [];
-  try {
-    if (legs.has("a")) {
-      const on = await host("a", memory(crossingBus()), { serve: true });
-      closers.push(() => on.handle!.close());
-      const person = tab(on).client;
-      const conversation = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
-      const other = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
-      const store = storeWatch(on);
-      closers.push(store.stop);
+await goal("task-board › a settled task reaches the board", { model: "n/a", issue: "FIX-2429" })
+  // The lab views hear every notice under the conversation's whole topic: the view's answer's `hears` is dropped.
+  .control("whole-topic", {
+    patches: [
+      {
+        module: VIEW_WATCH,
+        from: String.raw`return \{ value: keepUnchangedEntries\(entry, result\), topics: result\.topics, \.\.\.\(result\.hears !== undefined \? \{ hears: result\.hears \} : \{\}\) \};`,
+        to: "return { value: keepUnchangedEntries(entry, result), topics: result.topics };"
+      },
+      { module: MERGED_VIEW, from: String.raw`, \.\.\.\(answer\.hears === undefined \? \{\} : \{ hears: answer\.hears \}\) \};`, to: " };" }
+    ],
+    mustFail: ["a:0-reads"],
+    legs: ["a"],
+  })
+  .leg("a", "on a bus that crosses: each view shows a settled task (and Teammates its run's link) within 1 s of the store, the merged view a self step within 1 s, and 0 board reads over a 10 s busy window", async ({ fail, over, evidence, defer }) => {
+    const on = await host("a", memory(crossingBus()), { serve: true });
+    defer(() => on.handle!.close());
+    const person = tab(on).client;
+    const conversation = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
+    const other = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
+    const store = storeWatch(on);
+    defer(store.stop);
 
-      // A task held open: the window below has a task open, and Teammates' popup open on it.
-      const held = `held-${RUN_STAMP}`;
-      const before = taps.length;
-      const views = viewsOn(on, conversation, held);
-      closers.push(() => views.forEach((v) => v.close()));
-      const crossed = await until(() => taps.slice(before).length >= views.length && taps.slice(before).every((t) => t.crossedAt !== undefined), 5_000);
-      if (!crossed) failures.push("a:crossing: the views' sockets never all said crosses: true within 5 s");
+    // A task held open: the window below has a task open, and Teammates' popup open on it.
+    const held = `held-${RUN_STAMP}`;
+    const before = taps.length;
+    const views = viewsOn(on, conversation, held);
+    defer(() => views.forEach((v) => v.close()));
+    const crossed = await until(() => taps.slice(before).length >= views.length && taps.slice(before).every((t) => t.crossedAt !== undefined), 5_000);
+    if (!crossed) fail("crossing", "the views' sockets never all said crosses: true within 5 s");
 
-      await script(person, conversation, { op: "file", tasks: [{ id: held, goal: "stays open", assignee: "eng.doer", held: true }] });
-      for (const view of views) {
-        if ((await shownAt(view, held, () => true, 5_000)) === undefined) failures.push(`a:setup: ${view.name} never showed the held task`);
-      }
-      await quiet(views);
-
-      // The window: a reply streams in the conversation, and the user's other
-      // conversation files a task its delegate settles.
-      const readsBefore = views.map((v) => v.reads());
-      const otherTask = `other-${RUN_STAMP}`;
-      store.watch("other:completed", otherTask, (row) => row.status === "done");
-      await sleep(1_000);
-      await script(person, conversation, { op: "chat", ms: 3_000 });
-      await script(person, other, { op: "file", tasks: [{ id: otherTask, goal: "in the other conversation", assignee: "eng.doer" }] });
-      await sleep(IDLE_WINDOW_MS - 1_000);
-      const otherSettled = await store.at("other:completed", 5_000);
-      tell.over("a:0-reads · the other conversation's task settled during the window", otherSettled === undefined ? [] : [otherSettled]);
-      const idle = views.map((v, i) => ({ name: v.name, reads: v.reads() - readsBefore[i]! }));
-      tell.over("a:0-reads · the views' reads before the window", readsBefore.filter((n) => n > 0));
-      const busy = idle.filter((v) => v.reads !== 0);
-      if (busy.length > 0) failures.push(`a:0-reads: ${busy.map((v) => `${v.name} made ${v.reads} board reads`).join(", ")} in ${IDLE_WINDOW_MS / 1000} s with no change to this board`);
-      else evidence.push(`a: 0 board reads in ${IDLE_WINDOW_MS / 1000} s on each of ${views.length} views (a reply streaming, another conversation's task settled)`);
-
-      // A task settled in its own task session, with its run's link.
-      const task = `task-${RUN_STAMP}`;
-      store.watch("task:linked", task, (row) => row.run?.sessionId !== undefined);
-      store.watch("task:completed", task, (row) => row.status === "done");
-      await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settles in its own session", assignee: "eng.doer" }] });
-      const linkedAt = await store.at("task:linked", 10_000);
-      const completedAt = await store.at("task:completed", 10_000);
-      tell.over("a:within-1s · the task's link and ending in the store", [linkedAt, completedAt].filter((t) => t !== undefined));
-      const latencies: string[] = [];
-      for (const view of views) {
-        if (completedAt !== undefined) {
-          const shown = await shownAt(view, task, (row) => row.status === "done", 4_000);
-          if (shown === undefined || shown - completedAt >= 1_000) failures.push(`a:within-1s: ${view.name} showed the task completed ${shown === undefined ? "never (4 s)" : `${shown - completedAt} ms`} after the store (bound 1000)`);
-          else latencies.push(`${view.name} ${shown - completedAt} ms`);
-        }
-      }
-      const teammates = views.find((v) => v.name === "teammates")!;
-      if (linkedAt !== undefined) {
-        const shown = await shownAt(teammates, task, (row) => row.run !== undefined, 4_000);
-        if (shown === undefined || shown - linkedAt >= 1_000) failures.push(`a:within-1s: teammates showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
-        else latencies.push(`teammates link ${shown - linkedAt} ms`);
-      }
-      if (latencies.length > 0) evidence.push(`a: task shown ${latencies.join(", ")}`);
-
-      // A step the conversation's worker files for itself.
-      const step = `step-${RUN_STAMP}`;
-      store.watch("step:completed", step, (row) => row.status === "done");
-      await sleep(1_000);
-      await script(person, conversation, { op: "step", id: step, goal: STEP });
-      const stepAt = await store.at("step:completed", 15_000);
-      tell.over("a:self-step · the step's ending in the store", stepAt === undefined ? [] : [stepAt]);
-      const merged = views.find((v) => v.name === "merged-view")!;
-      if (stepAt !== undefined) {
-        const shown = await shownAt(merged, step, (row) => row.status === "done", 4_000);
-        if (shown === undefined || shown - stepAt >= 1_000) failures.push(`a:self-step: ${merged.name} showed the step completed ${shown === undefined ? "never (4 s)" : `${shown - stepAt} ms`} after the store (bound 1000)`);
-        else evidence.push(`a: self step shown ${shown - stepAt} ms after the store`);
-      }
-      views.forEach((v) => v.close());
+    await script(person, conversation, { op: "file", tasks: [{ id: held, goal: "stays open", assignee: "eng.doer", held: true }] });
+    for (const view of views) {
+      if ((await shownAt(view, held, () => true, 5_000)) === undefined) fail("setup", `${view.name} never showed the held task`);
     }
+    await quiet(views);
 
-    if (legs.has("b")) {
-      const db = await startPostgres({ slug: "board-notices" });
-      closers.push(() => db.stop());
-      const p1 = await host("p1", postgresStores({ connectionString: db.url }), { serve: true });
-      closers.push(() => p1.handle!.close());
-      const p2 = await host("p2", postgresStores({ connectionString: db.url }), { serve: false });
-      closers.push(() => p2.state.dispose?.());
-      const person = tab(p1).client;
-      const conversation = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
-      const store = storeWatch(p1);
-      closers.push(store.stop);
-      const task = `b-task-${RUN_STAMP}`;
-      await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settled on process 2", assignee: "eng.doer", held: true }] });
+    // The window: a reply streams in the conversation, and the user's other
+    // conversation files a task its delegate settles.
+    const readsBefore = views.map((v) => v.reads());
+    const otherTask = `other-${RUN_STAMP}`;
+    store.watch("other:completed", otherTask, (row) => row.status === "done");
+    await sleep(1_000);
+    await script(person, conversation, { op: "chat", ms: 3_000 });
+    await script(person, other, { op: "file", tasks: [{ id: otherTask, goal: "in the other conversation", assignee: "eng.doer" }] });
+    await sleep(IDLE_WINDOW_MS - 1_000);
+    const otherSettled = await store.at("other:completed", 5_000);
+    over("0-reads · the other conversation's task settled during the window", otherSettled === undefined ? [] : [otherSettled]);
+    const idle = views.map((v, i) => ({ name: v.name, reads: v.reads() - readsBefore[i]! }));
+    over("0-reads · the views' reads before the window", readsBefore.filter((n) => n > 0));
+    const busy = idle.filter((v) => v.reads !== 0);
+    if (busy.length > 0) fail("0-reads", `${busy.map((v) => `${v.name} made ${v.reads} board reads`).join(", ")} in ${IDLE_WINDOW_MS / 1000} s with no change to this board`);
+    else evidence(`0 board reads in ${IDLE_WINDOW_MS / 1000} s on each of ${views.length} views (a reply streaming, another conversation's task settled)`);
 
-      const before = taps.length;
-      const views = viewsOn(p1, conversation, task);
-      closers.push(() => views.forEach((v) => v.close()));
-      const crossed = await until(() => taps.slice(before).length >= views.length && taps.slice(before).every((t) => t.crossedAt !== undefined), 15_000);
-      if (!crossed) failures.push("b:crossing: the views' sockets never all said crosses: true within 15 s");
-      for (const view of views) await shownAt(view, task, () => true, 5_000);
-      // The window starts once the views have gone quiet: the opening burst (each connect's read, the
-      // filing's notice and the bus's resync) can still be finishing a read when the last socket crosses.
-      await quiet(views);
-      const readsBefore = views.map((v) => v.reads());
-      await sleep(IDLE_WINDOW_MS);
-      const busy = views.map((v, i) => ({ name: v.name, reads: v.reads() - readsBefore[i]! })).filter((v) => v.reads !== 0);
-      tell.over("b:0-reads · the views' reads before the window", readsBefore.filter((n) => n > 0));
-      if (busy.length > 0) failures.push(`b:0-reads: ${busy.map((v) => `${v.name} made ${v.reads} board reads`).join(", ")} in ${IDLE_WINDOW_MS / 1000} s idle`);
-      else evidence.push(`b: 0 board reads in ${IDLE_WINDOW_MS / 1000} s once quiet after each view's first crosses: true`);
-
-      // Released on process 2: its pass hands the row out, its doer runs it.
-      store.watch("b:linked", task, (row) => row.run?.sessionId !== undefined);
-      store.watch("b:completed", task, (row) => row.status === "done");
-      const ran = ranOn.length;
-      await personOn(p2.state).act("desk", conversation, "updateTask_tasks", { id: task, status: "queued" });
-      const linkedAt = await store.at("b:linked", 15_000);
-      const completedAt = await store.at("b:completed", 15_000);
-      const where = tell.over("b:within-1s · the hosts the doer ran on", ranOn.slice(ran));
-      if (where.some((r) => r.host !== "p2")) failures.push(`b:setup: the task ran on ${where.map((r) => r.host).join(", ")}, not process 2 alone`);
-      tell.over("b:within-1s · the task's link and ending in the store", [linkedAt, completedAt].filter((t) => t !== undefined));
-      const latencies: string[] = [];
-      for (const view of views) {
-        if (completedAt === undefined) continue;
+    // A task settled in its own task session, with its run's link.
+    const task = `task-${RUN_STAMP}`;
+    store.watch("task:linked", task, (row) => row.run?.sessionId !== undefined);
+    store.watch("task:completed", task, (row) => row.status === "done");
+    await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settles in its own session", assignee: "eng.doer" }] });
+    const linkedAt = await store.at("task:linked", 10_000);
+    const completedAt = await store.at("task:completed", 10_000);
+    over("within-1s · the task's link and ending in the store", [linkedAt, completedAt].filter((t) => t !== undefined));
+    const latencies: string[] = [];
+    for (const view of views) {
+      if (completedAt !== undefined) {
         const shown = await shownAt(view, task, (row) => row.status === "done", 4_000);
-        if (shown === undefined || shown - completedAt >= 1_000) failures.push(`b:within-1s: ${view.name} showed the task completed ${shown === undefined ? "never (4 s)" : `${shown - completedAt} ms`} after the store (bound 1000)`);
+        if (shown === undefined || shown - completedAt >= 1_000) fail("within-1s", `${view.name} showed the task completed ${shown === undefined ? "never (4 s)" : `${shown - completedAt} ms`} after the store (bound 1000)`);
         else latencies.push(`${view.name} ${shown - completedAt} ms`);
       }
-      if (linkedAt !== undefined) {
-        const shown = await shownAt(views[0]!, task, (row) => row.run !== undefined, 4_000);
-        if (shown === undefined || shown - linkedAt >= 1_000) failures.push(`b:within-1s: teammates showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
-        else latencies.push(`teammates link ${shown - linkedAt} ms`);
-      }
-      if (latencies.length > 0) evidence.push(`b: settled on p2 (${db.source}), shown ${latencies.join(", ")}`);
-      views.forEach((v) => v.close());
     }
+    const teammates = views.find((v) => v.name === "teammates")!;
+    if (linkedAt !== undefined) {
+      const shown = await shownAt(teammates, task, (row) => row.run !== undefined, 4_000);
+      if (shown === undefined || shown - linkedAt >= 1_000) fail("within-1s", `teammates showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
+      else latencies.push(`teammates link ${shown - linkedAt} ms`);
+    }
+    if (latencies.length > 0) evidence(`task shown ${latencies.join(", ")}`);
 
-    if (legs.has("c")) {
-      const on = await host("c", memory(), { serve: true, push: false });
-      closers.push(() => on.handle!.close());
-      const person = tab(on).client;
-      const conversation = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
-      const store = storeWatch(on);
-      closers.push(store.stop);
-      const task = `c-task-${RUN_STAMP}`;
-      const views = viewsOn(on, conversation, task);
-      closers.push(() => views.forEach((v) => v.close()));
-      await sleep(500);
-      store.watch("c:completed", task, (row) => row.status === "done");
-      await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settles with no push", assignee: "eng.doer" }] });
-      const completedAt = await store.at("c:completed", 15_000);
-      tell.over("c:within-a-poll · the task's ending in the store", completedAt === undefined ? [] : [completedAt]);
-      const latencies: string[] = [];
-      for (const view of views) {
-        if (completedAt === undefined) continue;
-        const bound = PACE[view.name] + 1_000;
-        const shown = await shownAt(view, task, (row) => row.status === "done", bound + 3_000);
-        if (shown === undefined || shown - completedAt >= bound) failures.push(`c:within-a-poll: ${view.name} showed the task completed ${shown === undefined ? "never" : `${shown - completedAt} ms`} after the store (bound ${bound})`);
-        else latencies.push(`${view.name} ${shown - completedAt} ms (bound ${bound})`);
-      }
-      if (latencies.length > 0) evidence.push(`c: no push, shown ${latencies.join(", ")}`);
-      views.forEach((v) => v.close());
+    // A step the conversation's worker files for itself.
+    const step = `step-${RUN_STAMP}`;
+    store.watch("step:completed", step, (row) => row.status === "done");
+    await sleep(1_000);
+    await script(person, conversation, { op: "step", id: step, goal: STEP });
+    const stepAt = await store.at("step:completed", 15_000);
+    over("self-step · the step's ending in the store", stepAt === undefined ? [] : [stepAt]);
+    const merged = views.find((v) => v.name === "merged-view")!;
+    if (stepAt !== undefined) {
+      const shown = await shownAt(merged, step, (row) => row.status === "done", 4_000);
+      if (shown === undefined || shown - stepAt >= 1_000) fail("self-step", `${merged.name} showed the step completed ${shown === undefined ? "never (4 s)" : `${shown - stepAt} ms`} after the store (bound 1000)`);
+      else evidence(`self step shown ${shown - stepAt} ms after the store`);
     }
-  } finally {
-    for (const close of closers.reverse()) await Promise.resolve(close()).catch(() => undefined);
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
+    views.forEach((v) => v.close());
+  })
+  .leg("b", "on two processes over one Postgres: the task settled on process 2 shows within 1 s, and 0 board reads over 10 s from each view's first crosses: true", async ({ fail, over, evidence, defer }) => {
+    const db = await startPostgres({ slug: "board-notices" });
+    defer(() => db.stop());
+    const p1 = await host("p1", postgresStores({ connectionString: db.url }), { serve: true });
+    defer(() => p1.handle!.close());
+    const p2 = await host("p2", postgresStores({ connectionString: db.url }), { serve: false });
+    defer(() => p2.state.dispose?.());
+    const person = tab(p1).client;
+    const conversation = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
+    const store = storeWatch(p1);
+    defer(store.stop);
+    const task = `b-task-${RUN_STAMP}`;
+    await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settled on process 2", assignee: "eng.doer", held: true }] });
+
+    const before = taps.length;
+    const views = viewsOn(p1, conversation, task);
+    defer(() => views.forEach((v) => v.close()));
+    const crossed = await until(() => taps.slice(before).length >= views.length && taps.slice(before).every((t) => t.crossedAt !== undefined), 15_000);
+    if (!crossed) fail("crossing", "the views' sockets never all said crosses: true within 15 s");
+    for (const view of views) await shownAt(view, task, () => true, 5_000);
+    // The window starts once the views have gone quiet: the opening burst (each connect's read, the
+    // filing's notice and the bus's resync) can still be finishing a read when the last socket crosses.
+    await quiet(views);
+    const readsBefore = views.map((v) => v.reads());
+    await sleep(IDLE_WINDOW_MS);
+    const busy = views.map((v, i) => ({ name: v.name, reads: v.reads() - readsBefore[i]! })).filter((v) => v.reads !== 0);
+    over("0-reads · the views' reads before the window", readsBefore.filter((n) => n > 0));
+    if (busy.length > 0) fail("0-reads", `${busy.map((v) => `${v.name} made ${v.reads} board reads`).join(", ")} in ${IDLE_WINDOW_MS / 1000} s idle`);
+    else evidence(`0 board reads in ${IDLE_WINDOW_MS / 1000} s once quiet after each view's first crosses: true`);
+
+    // Released on process 2: its pass hands the row out, its doer runs it.
+    store.watch("b:linked", task, (row) => row.run?.sessionId !== undefined);
+    store.watch("b:completed", task, (row) => row.status === "done");
+    const ran = ranOn.length;
+    await personOn(p2.state).act("desk", conversation, "updateTask_tasks", { id: task, status: "queued" });
+    const linkedAt = await store.at("b:linked", 15_000);
+    const completedAt = await store.at("b:completed", 15_000);
+    const where = over("within-1s · the hosts the doer ran on", ranOn.slice(ran));
+    if (where.some((r) => r.host !== "p2")) fail("setup", `the task ran on ${where.map((r) => r.host).join(", ")}, not process 2 alone`);
+    over("within-1s · the task's link and ending in the store", [linkedAt, completedAt].filter((t) => t !== undefined));
+    const latencies: string[] = [];
+    for (const view of views) {
+      if (completedAt === undefined) continue;
+      const shown = await shownAt(view, task, (row) => row.status === "done", 4_000);
+      if (shown === undefined || shown - completedAt >= 1_000) fail("within-1s", `${view.name} showed the task completed ${shown === undefined ? "never (4 s)" : `${shown - completedAt} ms`} after the store (bound 1000)`);
+      else latencies.push(`${view.name} ${shown - completedAt} ms`);
+    }
+    if (linkedAt !== undefined) {
+      const shown = await shownAt(views[0]!, task, (row) => row.run !== undefined, 4_000);
+      if (shown === undefined || shown - linkedAt >= 1_000) fail("within-1s", `teammates showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
+      else latencies.push(`teammates link ${shown - linkedAt} ms`);
+    }
+    if (latencies.length > 0) evidence(`settled on p2 (${db.source}), shown ${latencies.join(", ")}`);
+    views.forEach((v) => v.close());
+  })
+  .leg("c", "on a host with no push: each view shows the task completed within its own poll interval plus 1 s", async ({ fail, over, evidence, defer }) => {
+    const on = await host("c", memory(), { serve: true, push: false });
+    defer(() => on.handle!.close());
+    const person = tab(on).client;
+    const conversation = (await person.flow("desk").createSession({ state: { workerId: "lead" } })).id;
+    const store = storeWatch(on);
+    defer(store.stop);
+    const task = `c-task-${RUN_STAMP}`;
+    const views = viewsOn(on, conversation, task);
+    defer(() => views.forEach((v) => v.close()));
+    await sleep(500);
+    store.watch("c:completed", task, (row) => row.status === "done");
+    await script(person, conversation, { op: "file", tasks: [{ id: task, goal: "settles with no push", assignee: "eng.doer" }] });
+    const completedAt = await store.at("c:completed", 15_000);
+    over("within-a-poll · the task's ending in the store", completedAt === undefined ? [] : [completedAt]);
+    const latencies: string[] = [];
+    for (const view of views) {
+      if (completedAt === undefined) continue;
+      const bound = PACE[view.name] + 1_000;
+      const shown = await shownAt(view, task, (row) => row.status === "done", bound + 3_000);
+      if (shown === undefined || shown - completedAt >= bound) fail("within-a-poll", `${view.name} showed the task completed ${shown === undefined ? "never" : `${shown - completedAt} ms`} after the store (bound ${bound})`);
+      else latencies.push(`${view.name} ${shown - completedAt} ms (bound ${bound})`);
+    }
+    if (latencies.length > 0) evidence(`no push, shown ${latencies.join(", ")}`);
+    views.forEach((v) => v.close());
+  })
+  .run();

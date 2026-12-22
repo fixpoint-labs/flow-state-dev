@@ -22,44 +22,10 @@ import { createTaskToolsMixin, type AssigneeRoster } from "@flow-state-dev/orche
 import { taskView } from "@flow-state-dev/orchestration/inbox";
 import { getOrCreateTaskCollection, ticketForClaim, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { createMockModelResolver, type MockGeneratorInstance } from "@flow-state-dev/testing";
-import { durableStores, goalTmpDir, runGoal, runPatchedGoal, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { durableStores, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const BOARD = "tasks";
-const SCRATCH = goalTmpDir("a-waiting-task-says-why");
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS: Record<string, { patches: ModulePatch[]; assertion: string }> = {
-  // Before this change: a steer's turn parked the row open, no lease, with nothing to claim it.
-  "steer-left-open": {
-    assertion: "steer:claimed",
-    patches: [
-      {
-        module: "packages/orchestration/src/tasks/collection/internal.ts",
-        from: String.raw`return \{ status: "queued", holds: takenUp, leaseUntil: undefined, turnOwed: true, \.\.\.kept, \.\.\.untaken \};`,
-        to: `return { status: "running", holds: takenUp, leaseUntil: undefined, ...kept, ...untaken };`
-      }
-    ]
-  },
-  // Before this change: a release reads no roster, so an unassigned held task is queued for no one.
-  "release-ignores-roster": {
-    assertion: "release:refused",
-    patches: [
-      {
-        module: "packages/orchestration/src/skills/task-tools-mixin.ts",
-        from: String.raw`if \(input\.status === "queued" && input\.assignee === undefined && current\.assignee === undefined && !claimless\)`,
-        to: `if (false)`
-      }
-    ]
-  }
-};
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = CONTROL === "" ? undefined : CONTROLS[CONTROL]!;
-if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({ patches: control.patches, scratch: SCRATCH, label: `control ${CONTROL}:` }).status);
-}
 
 // This flow's generators are scripted; no intent ladder applies.
 stripIntentOverrides();
@@ -183,88 +149,109 @@ const flow = defineFlow({
 
 type ToolResult = { toolName: string; result: any };
 
-await runGoal(async (failures) => {
-  const { stores, runtimeConfig } = durableStores();
-  const sessionId = oneOffSessionId();
-  const act = async (actionName: string, input: unknown) => {
-    const result = await runAction({ sessionId, orgId: DEFAULT_ORG_ID, flow: flow as never, actionName, input, userId: "goal-user", stores, runtimeConfig: runtimeConfig as never });
-    const record = await stores.request.get(result.requestId!);
-    if (record?.status !== "completed") throw new Error(`setup: ${actionName} ended ${record?.status}: ${JSON.stringify(record?.result ?? null).slice(0, 400)}`);
-    return (record.result as { output?: unknown } | undefined)?.output;
-  };
-  const toolResults = (output: unknown): ToolResult[] => JSON.parse(String(output)) as ToolResult[];
-  const listed = async (): Promise<Task[]> => {
-    const [read] = toolResults(await act("list", {}));
-    if (read?.result?.ok !== true) throw new Error(`setup: listTasks answered ${JSON.stringify(read?.result)}`);
-    return read.result.tasks as Task[];
-  };
+await goal("task-board › a waiting task says why", { model: "n/a", issue: "FIX-3301" })
+  // Before this change: a steer's turn parked the row open, no lease, with nothing to claim it.
+  .control("steer-left-open", {
+    patches: [
+      {
+        module: "packages/orchestration/src/tasks/collection/internal.ts",
+        from: String.raw`return \{ status: "queued", holds: takenUp, leaseUntil: undefined, turnOwed: true, \.\.\.kept, \.\.\.untaken \};`,
+        to: `return { status: "running", holds: takenUp, leaseUntil: undefined, ...kept, ...untaken };`,
+      },
+    ],
+    mustFail: ["steer:claimed"],
+    alsoRed: ["steer:queued", "every-row-moves"],
+  })
+  // Before this change: a release reads no roster, so an unassigned held task is queued for no one.
+  .control("release-ignores-roster", {
+    patches: [
+      {
+        module: "packages/orchestration/src/skills/task-tools-mixin.ts",
+        from: String.raw`if \(input\.status === "queued" && input\.assignee === undefined && current\.assignee === undefined && !claimless\)`,
+        to: `if (false)`,
+      },
+    ],
+    mustFail: ["release:refused"],
+    // The unassigned row the release queued no longer waits on its release.
+    alsoRed: ["release:sole", "hold:board:release"],
+  })
+  .it("every row that isn't moving reads waiting on what it waits for, and every row ends where something moves it", async ({ fail, evidence }) => {
+    const { stores, runtimeConfig } = durableStores();
+    const sessionId = oneOffSessionId();
+    const act = async (actionName: string, input: unknown) => {
+      const result = await runAction({ sessionId, orgId: DEFAULT_ORG_ID, flow: flow as never, actionName, input, userId: "goal-user", stores, runtimeConfig: runtimeConfig as never });
+      const record = await stores.request.get(result.requestId!);
+      if (record?.status !== "completed") throw new Error(`setup: ${actionName} ended ${record?.status}: ${JSON.stringify(record?.result ?? null).slice(0, 400)}`);
+      return (record.result as { output?: unknown } | undefined)?.output;
+    };
+    const toolResults = (output: unknown): ToolResult[] => JSON.parse(String(output)) as ToolResult[];
+    const listed = async (): Promise<Task[]> => {
+      const [read] = toolResults(await act("list", {}));
+      if (read?.result?.ok !== true) throw new Error(`setup: listTasks answered ${JSON.stringify(read?.result)}`);
+      return read.result.tasks as Task[];
+    };
 
-  const parked = await act("work", { step: "park" });
-  const [noOne] = toolResults(await act("releaseToNoOne", {}));
-  const [sole] = toolResults(await act("releaseToSole", {}));
-  const before = await listed();
-  const { taken } = (await act("work", { step: "claim" })) as { taken: string[] };
-  const after = await listed();
-  const at = (rows: Task[], id: string) => rows.find((row) => row.id === id);
-  const kinds = (row: Task | undefined) => (row?.holds ?? []).map((hold) => `${hold.source.kind}:${hold.ask.kind}`);
+    const parked = await act("work", { step: "park" });
+    const [noOne] = toolResults(await act("releaseToNoOne", {}));
+    const [sole] = toolResults(await act("releaseToSole", {}));
+    const before = await listed();
+    const { taken } = (await act("work", { step: "claim" })) as { taken: string[] };
+    const after = await listed();
+    const at = (rows: Task[], id: string) => rows.find((row) => row.id === id);
+    const kinds = (row: Task | undefined) => (row?.holds ?? []).map((hold) => `${hold.source.kind}:${hold.ask.kind}`);
 
-  // Each hold kind's row reads waiting with that hold, and the claim leaves it.
-  for (const [id, want] of [
-    [ROWS.release, "board:release"],
-    [ROWS.children, "board:children"],
-    [ROWS.suspended, "board:suspended"],
-    [ROWS.person, "suspension:approval"],
-    [ROWS.refused, "board:release"],
-  ] as const) {
-    const row = at(before, id);
-    if (row?.status !== "waiting" || !kinds(row).includes(want)) {
-      failures.push(`hold:${want} — wanted ${id} waiting on ${want}; listTasks read ${row?.status} with ${JSON.stringify(kinds(row))}`);
+    // Each hold kind's row reads waiting with that hold, and the claim leaves it.
+    for (const [id, want] of [
+      [ROWS.release, "board:release"],
+      [ROWS.children, "board:children"],
+      [ROWS.suspended, "board:suspended"],
+      [ROWS.person, "suspension:approval"],
+      [ROWS.refused, "board:release"],
+    ] as const) {
+      const row = at(before, id);
+      if (row?.status !== "waiting" || !kinds(row).includes(want)) {
+        fail(`hold:${want}`, `wanted ${id} waiting on ${want}; listTasks read ${row?.status} with ${JSON.stringify(kinds(row))}`);
+      }
+      if (taken.includes(id)) fail("hold:not-claimed", `${id} waits on ${want}, and the claim took it`);
     }
-    if (taken.includes(id)) failures.push(`hold:not-claimed — ${id} waits on ${want}, and the claim took it`);
-  }
-  // "On you" is read from the holds: only the person's row is waiting on the user.
-  for (const row of before) {
-    const view = taskView({ ...row, board: BOARD } as never);
-    if (view.status !== row.status) failures.push(`view:status — ${row.id}'s view reads ${view.status}, stored ${row.status}`);
-    const onYou = view.hold !== null;
-    if (onYou !== (row.id === ROWS.person)) failures.push(`view:on-you — ${row.id} reads ${onYou ? "" : "not "}waiting on you`);
-  }
+    // "On you" is read from the holds: only the person's row is waiting on the user.
+    for (const row of before) {
+      const view = taskView({ ...row, board: BOARD } as never);
+      if (view.status !== row.status) fail("view:status", `${row.id}'s view reads ${view.status}, stored ${row.status}`);
+      const onYou = view.hold !== null;
+      if (onYou !== (row.id === ROWS.person)) fail("view:on-you", `${row.id} reads ${onYou ? "" : "not "}waiting on you`);
+    }
 
-  // FIX-2860: a steer's turn left the row queued for the turn it owes, and the claim took it.
-  const steered = at(before, ROWS.steer);
-  if (steered?.status !== "queued") failures.push(`steer:queued — wanted the steered row queued for its turn; it reads ${steered?.status}`);
-  if (!taken.includes(ROWS.steer) || at(after, ROWS.steer)?.status !== "running") {
-    failures.push(`steer:claimed — wanted the steered row claimed again and running; taken ${JSON.stringify(taken)}, it reads ${at(after, ROWS.steer)?.status}`);
-  }
+    // FIX-2860: a steer's turn left the row queued for the turn it owes, and the claim took it.
+    const steered = at(before, ROWS.steer);
+    if (steered?.status !== "queued") fail("steer:queued", `wanted the steered row queued for its turn; it reads ${steered?.status}`);
+    if (!taken.includes(ROWS.steer) || at(after, ROWS.steer)?.status !== "running") {
+      fail("steer:claimed", `wanted the steered row claimed again and running; taken ${JSON.stringify(taken)}, it reads ${at(after, ROWS.steer)?.status}`);
+    }
 
-  // FIX-3111: a release follows the filing rule for its assignee.
-  const refusedRow = at(before, ROWS.refused);
-  if (noOne?.result?.ok !== false || !/^no_taker: /.test(String(noOne?.result?.error)) || refusedRow?.status !== "waiting") {
-    failures.push(`release:refused — wanted the release refused by name with two workers to pick from, and the row left waiting; got ${JSON.stringify(noOne?.result)}, the row ${refusedRow?.status}`);
-  }
-  const soleRow = at(after, ROWS.sole);
-  if (sole?.result?.ok !== true || soleRow?.assignee !== WORKER || !taken.includes(ROWS.sole) || soleRow?.status !== "running") {
-    failures.push(`release:sole — wanted the release to go to ${WORKER}, the one worker, and run; got ${JSON.stringify(sole?.result)}, the row ${soleRow?.status} for ${soleRow?.assignee}`);
-  }
+    // FIX-3111: a release follows the filing rule for its assignee.
+    const refusedRow = at(before, ROWS.refused);
+    if (noOne?.result?.ok !== false || !/^no_taker: /.test(String(noOne?.result?.error)) || refusedRow?.status !== "waiting") {
+      fail("release:refused", `wanted the release refused by name with two workers to pick from, and the row left waiting; got ${JSON.stringify(noOne?.result)}, the row ${refusedRow?.status}`);
+    }
+    const soleRow = at(after, ROWS.sole);
+    if (sole?.result?.ok !== true || soleRow?.assignee !== WORKER || !taken.includes(ROWS.sole) || soleRow?.status !== "running") {
+      fail("release:sole", `wanted the release to go to ${WORKER}, the one worker, and run; got ${JSON.stringify(sole?.result)}, the row ${soleRow?.status} for ${soleRow?.assignee}`);
+    }
 
-  // Every row ends in a state something moves: queued for the claim, running in the hands of the
-  // claim that just took it, or waiting on an open hold that names what releases it.
-  for (const row of after) {
-    const open = (row.holds ?? []).length > 0;
-    const moves = row.status === "queued" || (row.status === "running" && taken.includes(row.id)) || (row.status === "waiting" && open);
-    if (!moves) failures.push(`every-row-moves — ${row.id} reads ${row.status}, holds ${JSON.stringify(kinds(row))}, ${taken.includes(row.id) ? "" : "not "}claimed: nothing moves it`);
-  }
+    // Every row ends in a state something moves: queued for the claim, running in the hands of the
+    // claim that just took it, or waiting on an open hold that names what releases it.
+    for (const row of after) {
+      const open = (row.holds ?? []).length > 0;
+      const moves = row.status === "queued" || (row.status === "running" && taken.includes(row.id)) || (row.status === "waiting" && open);
+      if (!moves) fail("every-row-moves", `${row.id} reads ${row.status}, holds ${JSON.stringify(kinds(row))}, ${taken.includes(row.id) ? "" : "not "}claimed: nothing moves it`);
+    }
 
-  if (control !== undefined) {
-    const named = failures.some((f) => f.startsWith(`${control.assertion} `));
-    failures.unshift(named ? `control ${CONTROL}: ${control.assertion} failed, as it must` : `control ${CONTROL}: ${control.assertion} did NOT fail, so the check can't see what the control removes`);
-  }
-  return {
-    failures,
-    evidence:
+    evidence(
       `workers ${WORKER}, ${OTHER}; parked ${JSON.stringify(parked)}; ` +
       `rows ${JSON.stringify(before.map((row) => [row.id.split("-")[0], row.status, kinds(row)]))}; ` +
       `claimed ${JSON.stringify(taken.map((id) => id.split("-")[0]))}; release to no one ${String(noOne?.result?.error ?? noOne?.result?.ok).slice(0, 60)}; ` +
       `release to the one worker ${soleRow?.assignee}, ${soleRow?.status}`,
-  };
-});
+    );
+  })
+  .run();

@@ -29,7 +29,7 @@
  *   no-sync-back   the host saves nothing back. Must FAIL at
  *                  `b:second-run-sees-file`.
  *
- * `GOAL_CONTROL=list` prints them.
+ * `--list` prints them. The controls are switches this file reads.
  *
  * Run: pnpm tsx goals/devforce-lab/it-codes-in-the-projects-repository/run.mts
  */
@@ -42,7 +42,8 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import { runAction } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { hashContent } from "@flow-state-dev/workspace";
-import { loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
+import { loadFixture, silentLogger } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type OpenLabOptions } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { openWorkerSession } from "../../../packages/shift-manager/teams/devteam/ask.mts";
@@ -51,16 +52,6 @@ import { BASE_REF, commitAll, createBareRemote, createScratchRepo } from "../../
 import { sleep } from "../../lib/time.mts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["fixed-source", "no-sync-back"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 interface Fixture {
   marker: { path: string };
@@ -192,43 +183,52 @@ async function storedFiles(lab: Lab): Promise<Record<string, string | null>> {
   return out;
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const note = (assertion: string, why: string): void => {
-    failures.push(`${CONTROL === "" ? "" : `[control ${CONTROL}] `}${assertion} — ${why}`);
-  };
+await goal("devforce-lab › it codes in the project's repository", { model: "n/a" })
+  // The manager on the lab's one fixed repository: every leg that needs a project's source goes red with it.
+  .control("fixed-source", {
+    mustFail: ["a:marker"],
+    alsoRed: ["a:note-saved", "b:first-ran", "b:file-saved", "b:second-run-sees-file", "b:other-project-sees-nothing", "c:not-run", "c:refused-by-name"],
+  })
+  .control("no-sync-back", { mustFail: ["b:second-run-sees-file"], alsoRed: ["a:note-saved", "b:file-saved"] })
+  .setup(async ({ control, defer }) => {
+    // ---- the input: a bare repository holding marker A ----------------------
+    const markerToken = `marker A ${globalThis.crypto.randomUUID()}\n`;
+    const remoteA = createBareRemote("projects-repo-a", { seed: { [fixture.marker.path]: markerToken } });
+    const root = mkdtempSync(join(tmpdir(), "devforce-lab-projects-repo-places-"));
+    // The control: the lab's one fixed repository, which holds no marker.
+    const fixed = control === "fixed-source" ? createScratchRepo("projects-repo-fixed") : undefined;
+    const workspace: OpenLabOptions["workspace"] =
+      fixed === undefined ? { root, remotes: { allow: ["file"] } } : { root: fixed.root, repo: fixed.sourceRepo, baseRef: BASE_REF };
 
-  // ---- the input: a bare repository holding marker A ----------------------
-  const markerToken = `marker A ${globalThis.crypto.randomUUID()}\n`;
-  const remoteA = createBareRemote("projects-repo-a", { seed: { [fixture.marker.path]: markerToken } });
-  const root = mkdtempSync(join(tmpdir(), "devforce-lab-projects-repo-places-"));
-  // The control: the lab's one fixed repository, which holds no marker.
-  const fixed = CONTROL === "fixed-source" ? createScratchRepo("projects-repo-fixed") : undefined;
-  const workspace: OpenLabOptions["workspace"] =
-    fixed === undefined ? { root, remotes: { allow: ["file"] } } : { root: fixed.root, repo: fixed.sourceRepo, baseRef: BASE_REF };
-
-  const stub = harnessStub({ duringRun });
-  const lab = await openLab({
-    stores: inMemoryStores(),
-    harnesses: [readyHarness(stub.slot)],
-    workspace,
-    coderWorkerId: CODER_SEAT,
-    logger: silentLogger,
-    inventory: true,
-    projects: [
-      { id: "storefront", title: "Storefront", repository: remoteA.url },
-      { id: "sandbox", title: "Sandbox" },
-      { id: "platform", title: "Platform" },
-    ],
-    ...(CONTROL === "no-sync-back" ? { saveNothing: true } : {}),
-  });
-
-  try {
+    const stub = harnessStub({ duringRun });
+    const lab = await openLab({
+      stores: inMemoryStores(),
+      harnesses: [readyHarness(stub.slot)],
+      workspace,
+      coderWorkerId: CODER_SEAT,
+      logger: silentLogger,
+      inventory: true,
+      projects: [
+        { id: "storefront", title: "Storefront", repository: remoteA.url },
+        { id: "sandbox", title: "Sandbox" },
+        { id: "platform", title: "Platform" },
+      ],
+      ...(control === "no-sync-back" ? { saveNothing: true } : {}),
+    });
+    defer(() => lab.dispose());
+    return { lab, root, markerToken };
+  })
+  .leg("a", "storefront's run is cut from its bare repository: marker A and the run's commit on its branch, its note in the project's files and not in git", async ({ lab, markerToken, fail, evidence }) => {
     // ---- (a) storefront: its repository, its notes ------------------------
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
     const a = await runRow(lab, "storefront", ISSUE.storefront);
     const aRun = seen.get(ISSUE.storefront);
     if (a?.status !== "done" || aRun === undefined) {
-      note("a:ran", `the storefront row ended ${a?.status ?? "unfiled"} and the harness ${aRun === undefined ? "never ran" : "ran"}`);
+      note("ran", `the storefront row ended ${a?.status ?? "unfiled"} and the harness ${aRun === undefined ? "never ran" : "ran"}`);
     } else {
       const branch = git(aRun.cwd, "rev-parse", "--abbrev-ref", "HEAD");
       let markerOnBranch = "";
@@ -238,93 +238,99 @@ await runGoal(async (failures) => {
         // Absent from the branch.
       }
       if (`${markerOnBranch}\n` !== markerToken) {
-        note("a:marker", `branch "${branch}" does not hold ${fixture.marker.path} with marker A: it was not cut from storefront's repository`);
+        note("marker", `branch "${branch}" does not hold ${fixture.marker.path} with marker A: it was not cut from storefront's repository`);
       }
       const subjects = git(aRun.cwd, "log", "--format=%s", branch);
       const tracked = git(aRun.cwd, "ls-tree", "-r", "--name-only", branch).split("\n");
       if (!subjects.includes("storefront run: add the greeting") || !tracked.includes(fixture.code.path)) {
-        note("a:commit", `branch "${branch}" does not carry the run's commit of ${fixture.code.path}`);
+        note("commit", `branch "${branch}" does not carry the run's commit of ${fixture.code.path}`);
       }
       const status = git(aRun.cwd, "status", "--porcelain", "--untracked-files=all");
       if (status !== "" || tracked.includes(fixture.note.path)) {
-        note("a:note-not-in-git", `the run's note shows in git (status: ${JSON.stringify(status)})`);
+        note("note-not-in-git", `the run's note shows in git (status: ${JSON.stringify(status)})`);
       }
       const stored = await storedFiles(lab);
       if (stored[`storefront/${fixture.note.path}`] !== hashContent(fixture.note.body)) {
-        note("a:note-saved", `project-files/storefront/${fixture.note.path} holds ${JSON.stringify(stored[`storefront/${fixture.note.path}`] ?? "nothing")}, not the note the run wrote`);
+        note("note-saved", `project-files/storefront/${fixture.note.path} holds ${JSON.stringify(stored[`storefront/${fixture.note.path}`] ?? "nothing")}, not the note the run wrote`);
       }
       const leaked = Object.keys(stored).filter((key) => key.endsWith(fixture.code.path));
-      if (leaked.length > 0) note("a:checkout-not-in-files", `the checkout's ${fixture.code.path} reached the project's files: ${leaked.join(", ")}`);
-      if (failures.length === 0) {
-        evidence.push(
-          `a: branch "${branch}" holds marker A and "storefront run: add the greeting"; the note is in ` +
+      if (leaked.length > 0) note("checkout-not-in-files", `the checkout's ${fixture.code.path} reached the project's files: ${leaked.join(", ")}`);
+      if (red === 0) {
+        evidence(
+          `branch "${branch}" holds marker A and "storefront run: add the greeting"; the note is in ` +
             `project-files/storefront/${fixture.note.path} and git status is clean`,
         );
       }
     }
-
+  })
+  .leg("b", "sandbox has no repository: its first run starts empty, its file is saved to the project, its second run sees it, a platform run does not", async ({ lab, fail, evidence }) => {
     // ---- (b) sandbox: no repository, the project's files ------------------
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
     const b1 = await runRow(lab, "sandbox", ISSUE.sandboxFirst);
     const b1Run = seen.get(ISSUE.sandboxFirst);
-    const before = failures.length;
     if (b1?.status !== "done" || b1Run === undefined) {
-      note("b:first-ran", `the first sandbox row ended ${b1?.status ?? "unfiled"}`);
+      note("first-ran", `the first sandbox row ended ${b1?.status ?? "unfiled"}`);
     } else if (Object.keys(b1Run.started).length !== 0) {
-      note("b:first-run-empty", `the first run started with ${Object.keys(b1Run.started).join(", ")}`);
+      note("first-run-empty", `the first run started with ${Object.keys(b1Run.started).join(", ")}`);
     }
     const afterFirst = await storedFiles(lab);
     if (afterFirst[`sandbox/${fixture.sandboxFile.path}`] !== hashContent(fixture.sandboxFile.body)) {
-      note("b:file-saved", `project-files/sandbox/${fixture.sandboxFile.path} holds ${JSON.stringify(afterFirst[`sandbox/${fixture.sandboxFile.path}`] ?? "nothing")}`);
+      note("file-saved", `project-files/sandbox/${fixture.sandboxFile.path} holds ${JSON.stringify(afterFirst[`sandbox/${fixture.sandboxFile.path}`] ?? "nothing")}`);
     }
     const b2 = await runRow(lab, "sandbox", ISSUE.sandboxSecond);
     const b2Run = seen.get(ISSUE.sandboxSecond);
     if (b2Run === undefined) {
-      note("b:second-ran", `the second sandbox row ended ${b2?.status ?? "unfiled"} before its harness ran`);
+      note("second-ran", `the second sandbox row ended ${b2?.status ?? "unfiled"} before its harness ran`);
     } else if (b2Run.started[fixture.sandboxFile.path] !== fixture.sandboxFile.body) {
-      note("b:second-run-sees-file", `the second run started with [${Object.keys(b2Run.started).join(", ")}], not the first run's ${fixture.sandboxFile.path}`);
+      note("second-run-sees-file", `the second run started with [${Object.keys(b2Run.started).join(", ")}], not the first run's ${fixture.sandboxFile.path}`);
     }
     await runRow(lab, "platform", ISSUE.platform);
     const pRun = seen.get(ISSUE.platform);
     if (pRun === undefined) {
-      note("b:other-project-ran", "the platform row's harness never ran");
+      note("other-project-ran", "the platform row's harness never ran");
     } else if (Object.keys(pRun.started).length !== 0) {
-      note("b:other-project-sees-nothing", `a run in platform started with ${Object.keys(pRun.started).join(", ")}`);
+      note("other-project-sees-nothing", `a run in platform started with ${Object.keys(pRun.started).join(", ")}`);
     }
-    if (failures.length === before) {
-      evidence.push(
-        `b: the first sandbox run started in an empty ${b1Run!.cwd.split("/").slice(-1)[0]}/, its ` +
+    if (red === 0) {
+      evidence(
+        `the first sandbox run started in an empty ${b1Run!.cwd.split("/").slice(-1)[0]}/, its ` +
           `${fixture.sandboxFile.path} is in project-files/sandbox/, the second run started with it, and a ` +
           `platform run started empty`,
       );
     }
-
+  })
+  .leg("c", "a remote the host does not allow: the row fails refused by name, the harness never runs, nothing is cloned", async ({ lab, root, fail, evidence }) => {
     // ---- (c) a remote the host does not allow -----------------------------
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
     const set = await lab.projectAct!("setRepository", { project: { visibility: "shared", id: "platform" }, repository: fixture.disallowedRemote });
     if (set.error !== undefined) throw new Error(`setRepository was refused — ${set.error}`);
-    const beforeC = failures.length;
     const clonesBefore = existsSync(join(root, ".clones")) ? readdirSync(join(root, ".clones")).filter((e) => e.endsWith(".git")) : [];
     const c = await runRow(lab, "platform", ISSUE.refused);
     const reason = JSON.stringify(c ?? {});
-    if (seen.has(ISSUE.refused)) note("c:not-run", "the harness ran for a remote the host does not allow");
+    if (seen.has(ISSUE.refused)) note("not-run", "the harness ran for a remote the host does not allow");
     // Named by host and path: a host shows a remote without its login, so `git@` may be left out.
     const remote = new URL(fixture.disallowedRemote);
     const named = reason.includes(remote.hostname) && reason.includes(remote.pathname);
     if (c?.status !== "failed" || !named || !reason.includes("remote-not-allowed")) {
-      note("c:refused-by-name", `the row ended ${c?.status ?? "unfiled"} without a refusal naming ${fixture.disallowedRemote}`);
+      note("refused-by-name", `the row ended ${c?.status ?? "unfiled"} without a refusal naming ${fixture.disallowedRemote}`);
     }
     const clonesAfter = existsSync(join(root, ".clones")) ? readdirSync(join(root, ".clones")).filter((e) => e.endsWith(".git")) : [];
     const newClones = clonesAfter.filter((e) => !clonesBefore.includes(e));
-    if (newClones.length > 0) note("c:nothing-cloned", `the host cloned ${newClones.join(", ")}`);
+    if (newClones.length > 0) note("nothing-cloned", `the host cloned ${newClones.join(", ")}`);
     const refusal = (c as { error?: unknown; reason?: unknown } | undefined) ?? {};
-    if (failures.length === beforeC) {
-      evidence.push(
-        `c: the row failed for good before its harness ran (${String(refusal.error ?? refusal.reason ?? "").slice(0, 160)}), ` +
+    if (red === 0) {
+      evidence(
+        `the row failed for good before its harness ran (${String(refusal.error ?? refusal.reason ?? "").slice(0, 160)}), ` +
           `and ${root}/.clones holds only [${clonesAfter.join(", ")}]`,
       );
     }
-
-    return { failures, evidence: evidence.join("; ") };
-  } finally {
-    await lab.dispose();
-  }
-});
+  })
+  .run();

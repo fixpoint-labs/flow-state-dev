@@ -50,7 +50,7 @@ resume route; rows are **enumerated**, never looked up by the id this check expe
 started" is graded on the dispatch record by `workerId` and on the stub being reached, not on the
 row's status alone.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them. A failure's tag is its leg's number.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|

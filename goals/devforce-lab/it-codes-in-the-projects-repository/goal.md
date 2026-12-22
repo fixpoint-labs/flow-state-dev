@@ -44,7 +44,7 @@ through `lab.stored`. The stub records the directory it was started in and what 
 wrote anything. Rows are filed through the EM worker's own `file` action in its own session
 and run by its drain there, as in the other checks.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|

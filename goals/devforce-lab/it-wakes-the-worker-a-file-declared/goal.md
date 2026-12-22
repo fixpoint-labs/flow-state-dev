@@ -68,7 +68,7 @@ Skill unions are graded by **set equality**, never presence and never sibling-ex
 seats share a team folder by design, so exclusion fails a correct run and presence passes a seat
 handed every skill in the tree.
 
-**Controls** — `GOAL_CONTROL=list` prints them; each must go red, and each names what it perturbed:
+**Controls** — `--list` prints them; each must go red, and each names what it perturbed:
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
