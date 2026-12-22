@@ -348,7 +348,7 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     check("member-reads-each-milestone", steps.every((step) => history.some((line) => line.startsWith(`entered ${step}`))) && ["checksGreen", "merged"].every((step) => readOpen.has(step)), `milestones read while open: ${[...readOpen].join(", ")}; history: ${JSON.stringify(history)}`);
 
     const accepts = [...ctx.asked].filter(([, id]) => id === main.task);
-    check("no-accept-asked", accepts.length === 0, `the task stopped for its owner's accept ${reviews.length} times, though its commits were on open pull requests`);
+    check("no-accept-asked", accepts.length === 0, `the task stopped for its owner's accept ${accepts.length} times, though its commits were on open pull requests`);
     const settled = await until(() => task(main.task), (row) => row.status === "done" || control === "never-merged", { ms: STEP_MS, every: 3_000 });
     check("task-done", settled.status === "done", `after both pull requests merged the task reads ${settled.status}: ${settled.error ?? ""}`);
     // The task heard the review and red CI from GitHub, once each, and the workstream sent it nothing.
