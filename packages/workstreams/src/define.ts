@@ -7,8 +7,10 @@
  * sequencer, a generator, a block that places hooks), and a judge is a block too, so it can be a
  * model call. `verdicts` maps each verdict a judge can return to where the workstream goes.
  *
- * Built in, never declared: `"next"` and `"done"` as moves; a judge's `"wait"` (the turn ends and a
- * later event judges again) and `"ask"` (the person's answer is the verdict). A milestone with no
+ * Built in, never declared: `"next"`, `"done"` and `"end"` (not done, with the judge's reason or
+ * the person's note) as moves; a judge's `"wait"` (the turn ends and a later event judges again)
+ * and `"ask"` (the person's answer is the verdict). A milestone's `answers` narrows what the person
+ * may answer its questions with. A milestone with no
  * judge moves on once its act has run; one with no act is judged straight away. The last milestone
  * must have a judge, so the workstream only ends on a verdict.
  *
@@ -18,7 +20,7 @@
  * move to a milestone that doesn't exist.
  */
 import { getZodObjectShape, getZodTypeName, getZodUnionOptions } from "@flow-state-dev/core/helpers";
-import type { BlockDefinition } from "@flow-state-dev/core/types";
+import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z, type ZodTypeAny } from "zod";
 
 /** What an act or judge block gets: everything it may read, so it runs anywhere, a test included. */
@@ -59,23 +61,57 @@ export type JudgeBlock = BlockDefinition<
 >;
 
 /**
- * Where a verdict goes: `"next"`, `"done"`, or `{ to }` a named milestone, forward or back. A move
- * to the milestone itself or one before it is a loop, and needs `maxRounds`: how many times the
- * target may run before the person is asked.
+ * Where a verdict goes: `"next"`, `"done"`, `"end"` (it ends not done, with the judge's reason, or
+ * the note the person answered with), or `{ to }` a named milestone, forward or back. A move to the
+ * milestone itself or one before it is a loop, and needs `maxRounds`: how many times the target
+ * may run before the person is asked.
  */
-export type VerdictMove = "next" | "done" | { to: string; maxRounds?: number };
+export type VerdictMove = "next" | "done" | "end" | { to: string; maxRounds?: number };
 
 /** One milestone: its work, its judge, and where each of the judge's verdicts goes. */
 export interface MilestoneConfig {
   act?: ActBlock;
   judge?: JudgeBlock;
   verdicts?: Record<string, VerdictMove>;
+  /**
+   * The verdicts the person may answer this milestone's questions with (a judge's `ask`, or a loop
+   * past its cap), each one of its `verdicts` or `next`. Absent: every one of its verdicts, and `next`.
+   */
+  answers?: readonly string[];
+}
+
+/** A question the workstream put to the person, as {@link WorkstreamConfig.onQuestion} reads it. */
+export interface WorkstreamQuestion {
+  readonly workstream: string;
+  readonly milestone: string;
+  /** What the workstream was opened with. */
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly prompt: string;
+  /** Set when a loop reached its cap: the milestone it would go back to, and its `maxRounds`. */
+  readonly cap?: { readonly to: string; readonly maxRounds: number };
+  /** The verdicts the person may answer with. */
+  readonly answers: readonly string[];
+}
+
+/** The person's answer, as {@link WorkstreamConfig.onAnswer} reads it. */
+export interface WorkstreamAnswer extends WorkstreamQuestion {
+  readonly verdict: string;
+  /** What the person wrote beside the verdict, or null. */
+  readonly note: string | null;
 }
 
 /** A workstream's config: its name and its milestones, in key order. */
 export interface WorkstreamConfig {
   name: string;
   milestones: Record<string, MilestoneConfig>;
+  /**
+   * Called in the workstream's session once the person is put a question, after the entry shows
+   * it: an app tells someone who isn't watching the Inbox. Keep it safe to run again: a stop that
+   * resumes may run it twice.
+   */
+  onQuestion?: (ctx: BlockContext, question: WorkstreamQuestion) => void | Promise<void>;
+  /** Called in the workstream's session with the person's answer, before it moves the workstream. Safe to run again, as above. */
+  onAnswer?: (ctx: BlockContext, answer: WorkstreamAnswer) => void | Promise<void>;
 }
 
 /** A checked workstream: its config, with the milestone order read once. */
@@ -147,6 +183,12 @@ export function defineWorkstream(config: WorkstreamConfig): DefinedWorkstream {
     const verdicts = Object.entries(milestone.verdicts ?? {});
     if (!milestone.judge && verdicts.length > 0) {
       problems.push(`${at} has verdicts but no judge to return them`);
+    }
+    if (milestone.answers !== undefined) {
+      if (milestone.answers.length === 0) problems.push(`${at} lists no answers: leave answers out to offer every verdict`);
+      for (const answer of milestone.answers) {
+        if (answer !== "next" && !Object.hasOwn(milestone.verdicts ?? {}, answer)) problems.push(`${at}'s answer "${answer}" isn't one of its verdicts`);
+      }
     }
 
     for (const [verdict, move] of verdicts) {

@@ -816,8 +816,8 @@ export const ENTRIES = [
   },
   {
     term: "Verdict",
-    means: "What a judge returns: a name the milestone's `verdicts` maps to where the workstream goes next (`next`, `done`, or another milestone), or the built-in `wait` and `ask`. The same word as `goalSeekLoop`'s judge returns.",
-    decision: "FIX-3309 (epic FIX-3307 ER-9)",
+    means: "What a judge returns: a name the milestone's `verdicts` maps to where the workstream goes next (`next`, `done`, `end`, or another milestone), or the built-in `wait` and `ask`. `end` ends it not done. The same word as `goalSeekLoop`'s judge returns.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9); `end`, FIX-3315",
     published: false,
     retires: [],
   },

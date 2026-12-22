@@ -192,6 +192,9 @@ export interface SubscribeWrite {
    * such field, and a later write that doesn't list the screen drops it.
    */
   readonly botsScreenedBy?: string;
+  // FIX-3315.
+  /** Every sender passes its `sender` and `own` screens (`anySender` on the row): a follow whose session reads the thread itself. */
+  readonly anySender?: true;
   /**
    * The task it is made for, when the session's own state names none (a coding run in a session
    * that works many tasks): that task's failure or cancel ends it. Wins over the session's.
@@ -309,6 +312,7 @@ export const indexEntryOf = (row: SubscriptionResourceState): IndexEntry => ({
   ...(row.botsScreenedBy === undefined ? {} : { botsScreenedBy: row.botsScreenedBy }),
   ...(row.followRev === undefined ? {} : { followRev: row.followRev }),
   ...(row.self === undefined ? {} : { self: row.self }),
+  ...(row.anySender === true ? { anySender: true as const } : {}),
   ...(row.unmatched === true ? { unmatched: true as const } : {}),
   ...(row.hearsClose === true ? { hearsClose: true as const } : {}),
   userId: row.userId,
@@ -476,6 +480,7 @@ async function writeSubscription(
     screens,
     ...(input.outsiders === true ? { outsiders: true as const } : {}),
     ...(write.botsScreenedBy === undefined ? {} : { botsScreenedBy: write.botsScreenedBy }),
+    ...(write.anySender === true ? { anySender: true as const } : {}),
     ...(self === undefined ? {} : { self }),
     ...(input.unmatched === true ? { unmatched: true as const } : {}),
     ...(input.everyMinutes === undefined ? {} : { everyMinutes: input.everyMinutes }),

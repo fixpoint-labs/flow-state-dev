@@ -209,6 +209,18 @@ describe("defineWorkstream: every mistake is refused when defined, by name", () 
     expect(() => defineWorkstream(config)).toThrow(message);
   });
 
+  it("refuses answers the milestone has no verdict for", () => {
+    const config: WorkstreamConfig = {
+      name: "asks",
+      milestones: {
+        only: { judge: judgeOf("j", ["ok", "stop"]), verdicts: { ok: "done", stop: "end" }, answers: ["stop", "skip"] },
+        empty: { judge: judgeOf("k", ["ok"]), verdicts: { ok: "done" }, answers: [] },
+      },
+    };
+    expect(() => defineWorkstream(config)).toThrow(/milestone "only"'s answer "skip" isn't one of its verdicts[\s\S]*milestone "empty" lists no answers/);
+    expect(() => defineWorkstream({ name: "ok", milestones: { only: { judge: judgeOf("j", ["ok", "stop"]), verdicts: { ok: "done", stop: "end" }, answers: ["stop", "next"] } } })).not.toThrow();
+  });
+
   it("reports every mistake at once, in one error", () => {
     const config: WorkstreamConfig = {
       name: "broken",

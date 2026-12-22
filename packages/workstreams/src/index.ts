@@ -17,7 +17,9 @@ export {
   type MilestoneConfig,
   type MilestoneInput,
   type VerdictMove,
+  type WorkstreamAnswer,
   type WorkstreamConfig,
+  type WorkstreamQuestion,
 } from "./define";
 export {
   WORKSTREAM_FLOW,

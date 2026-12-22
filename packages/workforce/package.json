@@ -115,6 +115,7 @@
     "@flow-state-dev/scheduled": "workspace:*",
     "@flow-state-dev/tools": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
+    "@flow-state-dev/workstreams": "workspace:*",
     "zod": "^3.24.1"
   },
   "peerDependencies": {

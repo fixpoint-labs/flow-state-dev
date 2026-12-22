@@ -133,11 +133,14 @@ export async function bootApp(defined: readonly DefinedWorkstream[], options: Pi
   };
 
   /** Answer the person's stop with `verdict`, through the answer route. */
-  const answer = async (user: string, stop: { requestId: string; suspensionId: string }, verdict: string) => {
+  const answer = (user: string, stop: { requestId: string; suspensionId: string }, verdict: string) => answerWith(user, stop, { verdict });
+
+  /** Answer the person's stop with `data` (a verdict, and a note beside it), through the answer route. */
+  const answerWith = async (user: string, stop: { requestId: string; suspensionId: string }, data: { verdict: string; note?: string }) => {
     const answered = await call("POST", user, `${WORKSTREAM_FLOW}/requests/${stop.requestId}/answer`, {
       suspensionId: stop.suspensionId,
       action: "submit",
-      data: { verdict },
+      data,
     });
     if (answered.status >= 400) throw new Error(`answer: ${answered.status} ${JSON.stringify(answered.json)}`);
     // The answer continues the stopped request: wait until it has moved on from the stop.
@@ -152,5 +155,5 @@ export async function bootApp(defined: readonly DefinedWorkstream[], options: Pi
     throw new Error(`the answered request ${stop.requestId} never moved on`);
   };
 
-  return { state, runtime, stores, call, act, session, workstreamSessions, entries, quiet, stopOf, answer, dispose: () => state.dispose() };
+  return { state, runtime, stores, call, act, session, workstreamSessions, entries, quiet, stopOf, answer, answerWith, dispose: () => state.dispose() };
 }
