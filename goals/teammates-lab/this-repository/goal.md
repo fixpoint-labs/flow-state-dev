@@ -21,7 +21,7 @@
 
 **Controls:**
 
-- `GOAL_CONTROL=no-folder`: deletes the clone's `.flow-state/settings.json`. Must FAIL on *a* (`start <clone>` refuses it) and *b*. Today's `main` fails *a* and *b*.
+- `GOAL_CONTROL=no-folder`: deletes the clone's `.flow-state/settings.json`. Must FAIL on `a:opens` (`start <clone>` refuses it) and `b:commands`; `a:clean` may go red with them (init writes the folder). Today's `main` fails *a* and *b*.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

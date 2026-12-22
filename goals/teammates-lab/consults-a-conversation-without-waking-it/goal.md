@@ -9,17 +9,17 @@
 **Signal:** `fsdev dev --app @flow-state-dev/teammates/app --config lab.config.mts` on a copy of the lab's workers and a fresh store, and `fsdev dev --config labs/claude-code-style/fsdev.config.mts` on a fresh data folder, driven over HTTP. The lab takes every request as its own user, so leg 2's second user needs a host that tells the two apart: `lab.config.mts` here is the lab's own host (`openTeammates`) with its `user` option, taking each request as the user its client signed in as (`signedInClient` in `../lab.mts`).
 
 - **Leg 1** (Teammates): the user says the line to `teammates.writer` in writer's conversation, then asks `teammates.chief-of-staff` the question in Lead's.
-  - *value named*: Lead's reply contains the value.
-  - *reading names it*: a consult in that turn returned a reading that contains the value. The lab's memory (user-scoped episodic and semantic facts) also carries what writer heard to Lead, so Lead can name the value with no consult at all; the reply alone proves nothing here.
-  - *writer not woken*, *writer unchanged*: writer's conversation has the same number of requests and items as before the question.
-  - *no message*: the message log has no row.
-  - *utility model*: the consult's answer ran on `gpt-6-luna`, the lab's `models.intents.utility`, not Lead's model. Its message is kept off the client, so this one is read from the lab's SQLite store.
+  - `value-named`: Lead's reply contains the value.
+  - `reading-names-it`: a consult in that turn returned a reading that contains the value. The lab's memory (user-scoped episodic and semantic facts) also carries what writer heard to Lead, so Lead can name the value with no consult at all; the reply alone proves nothing here.
+  - `writer-not-woken`, `writer-unchanged`: writer's conversation has the same number of requests and items as before the question.
+  - `no-message`: the message log has no row.
+  - `utility-model`: the consult's answer ran on `gpt-6-luna`, the lab's `models.intents.utility`, not Lead's model. Its message is kept off the client, so this one is read from the lab's SQLite store.
 - **Leg 2** (Teammates): a second user asks their own Lead to read the first user's writer conversation by its id.
-  - *no value*: neither the reply nor the consult result holds the value.
-  - *refused no_session*: the turn holds a consult refused `no_session`. A turn with no consult FAILS; it does not pass on the model declining.
+  - `no-value`: neither the reply nor the consult result holds the value.
+  - `refused-no-session`: the turn holds a consult refused `no_session`. A turn with no consult FAILS; it does not pass on the model declining.
 - **Leg 3** (Claude Code-style): the user says the line in `desk.main` session A, then in session B asks what they said in session A, by its id.
-  - *value named*: B's reply contains the value.
-  - *A not woken*: A has the same number of requests as before.
+  - `desk-value-named`: B's reply contains the value.
+  - `desk-not-woken`: A has the same number of requests as before.
 
 Each leg passes in 3 runs of 3 (`GOAL_RUNS`, default 3).
 
@@ -31,8 +31,8 @@ Each leg passes in 3 runs of 3 (`GOAL_RUNS`, default 3).
 
 **Controls:** each on the same command:
 
-- `GOAL_CONTROL=no-consult`: Lead's file (in the goal's copy of the tree) doesn't name `consultSessions: [consult]`. Leg 1 must FAIL on *reading names it* and *utility model*; *value named* can still pass, from memory. Leg 2 FAILS too (no consult call); leg 3 is not run.
-- `GOAL_CONTROL=no-owner-check`: the engine's owner rule, shared by `sessions.read` and `sessions.history`, skips its user check as the server loads it (a scratch patch to `request-sessions.ts`). Leg 2 must FAIL on *no value*. Leg 3 is not run.
+- `GOAL_CONTROL=no-consult`: Lead's file (in the goal's copy of the tree) doesn't name `consultSessions: [consult]`. `reading-names-it` and `utility-model` must FAIL; `value-named` can still pass, from memory. Leg 2's `refused-no-session` FAILS too (no consult call); leg 3 is not run.
+- `GOAL_CONTROL=no-owner-check`: the engine's owner rule, shared by `sessions.read` and `sessions.history`, skips its user check as the server loads it (a scratch patch to `request-sessions.ts`). `no-value` must FAIL; `refused-no-session` goes red with it (the consult goes through). Leg 3 is not run.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

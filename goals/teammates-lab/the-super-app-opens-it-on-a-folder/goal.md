@@ -21,7 +21,7 @@ a branch whose committed folder doesn't open fails.
 **Anti-game:** the banner is Teammates' line on its own output and the store is read on disk;
 neither reads `apps.mjs`' arguments. The folder is a fresh temp path per run.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|

@@ -18,7 +18,10 @@
  *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workforce-apps/keyboard-first/run.mts
  * Control: GOAL_CONTROL=<name>, same command (goal.md → Controls). A control run
- *          FAILs at its own steps; any other red, or one of its steps green, is WRONG.
+ *          must FAIL exactly at its own steps (`--list` names them).
+ *
+ * Step a1 is leg a's tag `a:1`, and so on. A leg whose setup throws fails each of
+ * its steps that never ran, and the next leg still runs.
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -29,7 +32,8 @@ import { LAB_TREE, LAB_USERS, labCoderWorkerId, PROJECTS_FLOW } from "../../../p
 import { EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { LAB as CLAUDE_CODE_STYLE, startLab } from "../../claude-code-style-lab/lab.mts";
 import { startTeammates } from "../../teammates-lab/lab.mts";
-import { REPO_ROOT, goalTmpDir, readTree, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, readTree, repoPath, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerCopy, labRoutes, openShiftManager, personPage, startShiftManager, type Patch } from "../../lib/shift-manager.mts";
 
@@ -114,9 +118,9 @@ const CONTROLS: Record<string, { patches: AppPatch[]; fails: StepId[] }> = {
   },
 };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-const patchesFor = (app: AppPatch["app"]) => (CONTROLS[CONTROL]?.patches ?? []).filter((p) => p.app === app);
+const patchesFor = (control: string, app: AppPatch["app"]) => (CONTROLS[control]?.patches ?? []).filter((p) => p.app === app);
+/** A step's tag under its leg: step a1 is leg a's `1`, so `a:1`. */
+const tagOf = (id: StepId) => `${id[0]}:${id.slice(1)}`;
 
 // ---- the record ----------------------------------------------------------------
 
@@ -660,37 +664,46 @@ async function legC(browser: Browser, pages: string) {
 
 // ---- the run -----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  say(`scratch ${SCRATCH}${CONTROL === "" ? "" : `; control ${CONTROL}`}`);
-  const diff: string[] = [];
-  const cc = buildLabCopy(CLAUDE_CODE_STYLE, "claude-code-style", patchesFor("claude-code-style"));
-  const tm = buildLabCopy(TEAMMATES, "teammates", patchesFor("teammates"));
-  const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor("shift-manager"));
-  restoreNodeEnv();
-  diff.push(...cc.diff, ...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`));
-  if (diff.length > 0) say(`patched:\n  ${diff.join("\n  ")}`);
-  const browser = await launchChromium();
-  try {
-    for (const [leg, run] of [["a", () => legA(browser, cc.pages)], ["b", () => legB(browser, tm.pages)], ["c", () => legC(browser, sm.pages)]] as const) {
-      try {
-        await run();
-      } catch (error) {
-        failures.push(`leg ${leg} setup: ${(error as Error).message.slice(0, 600)}`);
-      }
-    }
-  } finally {
-    await browser.close();
+/** Grades leg `leg`'s steps from the record: a step with a FAIL note, or one that never ran, is red. */
+function grade(ctx: LegContext, leg: string, setupError?: string) {
+  for (const id of Object.keys(STEPS) as StepId[]) {
+    if (!id.startsWith(leg)) continue;
+    const notes = record.get(id) ?? [`FAIL never ran${setupError === undefined ? "" : ` (leg ${leg} setup: ${setupError})`}`];
+    if (notes.some((n) => n.startsWith("FAIL"))) ctx.fail(id.slice(1), `${STEPS[id]}: ${notes.join(" / ")}`);
+    else ctx.evidence(`${id.slice(1)} ${notes.join(" / ")}`);
   }
+}
 
-  const lines = (Object.keys(STEPS) as StepId[]).map((id) => {
-    const notes = record.get(id) ?? ["FAIL never ran"];
-    return { id, red: notes.some((n) => n.startsWith("FAIL")), line: `${id} ${notes.join(" / ")}` };
-  });
-  const expected = new Set(CONTROLS[CONTROL]?.fails ?? []);
-  for (const l of lines) {
-    if (l.red && expected.has(l.id)) failures.push(`(expected under ${CONTROL}) ${l.line}`);
-    else if (l.red) failures.push(`${CONTROL === "" ? "" : "WRONG: "}${l.line}`);
-    else if (expected.has(l.id)) failures.push(`WRONG: ${l.id} stayed green under ${CONTROL}: ${l.line}`);
-  }
-  return { failures, evidence: [...lines.map((l) => l.line), ...(diff.length > 0 ? ["patched:", ...diff] : [])].join("\n") };
-});
+let goalRun = goal("workforce-apps › the workforce apps are keyboard-first", { model: "none", issue: "FIX-2401" });
+// Each patches an app's scratch copy before its build: switches this file reads.
+for (const [name, spec] of Object.entries(CONTROLS)) goalRun = goalRun.control(name, { mustFail: spec.fails.map(tagOf) });
+await goalRun
+  .setup(async ({ control, evidence, defer }) => {
+    say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}`}`);
+    const diff: string[] = [];
+    const cc = buildLabCopy(CLAUDE_CODE_STYLE, "claude-code-style", patchesFor(control, "claude-code-style"));
+    const tm = buildLabCopy(TEAMMATES, "teammates", patchesFor(control, "teammates"));
+    const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor(control, "shift-manager"));
+    restoreNodeEnv();
+    diff.push(...cc.diff, ...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`));
+    if (diff.length > 0) {
+      say(`patched:\n  ${diff.join("\n  ")}`);
+      evidence(`patched: ${diff.join("; ")}`);
+    }
+    const browser = await launchChromium();
+    defer(() => browser.close());
+    return { browser, cc, tm, sm };
+  })
+  .leg("a", "the Claude Code-style lab, by keys", async (ctx) => {
+    const error = await legA(ctx.browser, ctx.cc.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
+    grade(ctx, "a", error);
+  })
+  .leg("b", "the Teammates lab, by keys", async (ctx) => {
+    const error = await legB(ctx.browser, ctx.tm.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
+    grade(ctx, "b", error);
+  })
+  .leg("c", "Shift Manager's Jump to on DevTeam, by keys", async (ctx) => {
+    const error = await legC(ctx.browser, ctx.sm.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
+    grade(ctx, "c", error);
+  })
+  .run();

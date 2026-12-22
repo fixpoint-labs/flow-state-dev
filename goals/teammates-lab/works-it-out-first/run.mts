@@ -3,14 +3,16 @@
  * (FIX-2364). On a real model, over the Teammates lab's HTTP API, against
  * `fsdev dev --app @flow-state-dev/teammates/app`. See goal.md for the contract.
  *
- * Leg 1: a hired worker with a description and no instructions or file tools
- * is asked to review "PR #42". It must call a tool, and no reply asks the
- * user to paste the diff.
+ * One check over the runs. Leg 1: a hired worker with a description and no
+ * instructions or file tools is asked to review "PR #42". It must call a tool
+ * (`looked`), and no reply asks the user to paste the diff (`no-paste`).
  * Leg 2: Lead, asked what its teammates are doing, messages them or
- * reads their conversations, and offers nothing it could have done.
+ * reads their conversations (`acted`), and offers nothing it could have done
+ * (`no-offer`). A conversation that gives no reply at all fails `replied`.
  *
  * Control (`GOAL_CONTROL=old-rule`, same command): the layer's rule is
- * patched back to its one-line wording. Leg 1 must FAIL.
+ * patched back to its one-line wording. `no-paste` must FAIL; a silent reply
+ * doesn't count, since silence doesn't show the worker asking for the paste.
  *
  * Run: pnpm tsx goals/teammates-lab/works-it-out-first/run.mts
  */
@@ -20,17 +22,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import {
-  assertPatched,
-  describePatches,
-  goalTmpDir,
-  loadFixture,
-  modulePatchEnv,
-  REPO_ROOT,
-  runGoal,
-  stopProcessGroup,
-  type ModulePatch,
-} from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { itemsOf, sleep, startTeammates, type Fsd } from "../lab.mts";
 
 const fixture = loadFixture<{
@@ -42,7 +35,6 @@ const fixture = loadFixture<{
   asks: string[];
   lead: { id: string; asks: string[] };
 }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const USER = "u_goal";
 const ROSTER = "workforce-roster";
@@ -57,7 +49,6 @@ const OLD_RULE: ModulePatch[] = [
     to: `lines.push("", "Use your tools to do what you're asked before you answer. Don't offer to do something you can do now: do it.")`,
   },
 ];
-if (!["", "old-rule"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
 
 /** The working folder: a git checkout whose last commit changed the pricing copy. */
 function seedWorkdir(dir: string): string {
@@ -124,54 +115,55 @@ const ASKS_USER_TO_PASTE = new RegExp(
 /** An offer to do what the worker could have done: "if you want, I can ask them". */
 const OFFERS = /\b(if you(?:'d| would)? (?:like|want)|want me to|shall I|should I)\b[^.?!\n]{0,60}\b(I can|I'll|me to|ask|message|check)\b/i;
 
-await runGoal(async (failures, tell) => {
-  if (CONTROL === "old-rule") console.error(describePatches(OLD_RULE, REPO_ROOT));
-  const notes: string[] = [];
-  const graded: number[] = [];
-  for (let n = 1; n <= RUNS; n += 1) {
-    const fail = (what: string) => failures.push(`run ${n} · ${what}`);
-    const dir = goalTmpDir(`works-it-out-first-${n}`);
-    const mark = join(dir, "patched.txt");
-    const lab = await startTeammates(dir, USER, CONTROL === "old-rule" ? modulePatchEnv(OLD_RULE, REPO_ROOT, mark) : {}, seedWorkdir(dir));
-    try {
-      const me = createClient({ userId: USER, baseUrl: lab.origin });
-      const rosterSession =
-        ((await me.sessions.list({ flowKind: ROSTER, userId: USER })) as Array<{ id: string }>)[0]?.id ??
-        ((await me.flow(ROSTER).createSession()) as { id: string }).id;
-      const hired = await me.flow(ROSTER).send(
-        "hire",
-        { id: fixture.worker.id, flow: "agent", description: fixture.worker.description },
-        { sessionId: rosterSession }
-      );
-      const hire = await hired.wait();
-      if ((hire as { status?: string }).status !== "completed") throw new Error(`setup: the hire of ${fixture.worker.id} ended ${JSON.stringify(hire).slice(0, 400)}`);
+await goal("teammates-lab › a worker works it out first", { model: "the lab's default", issue: "FIX-2364", needs: ["AI_GATEWAY_API_KEY"] })
+  // The one-line rule lets a worker ask for the paste; the other signals may go with it.
+  .control("old-rule", { patches: OLD_RULE, mustFail: ["no-paste"], alsoRed: ["looked", "acted", "no-offer", "replied"] })
+  .it("a worker looks before it asks the user, and Lead acts on its teammates rather than offering to", async ({ fail: failTag, over, evidence }) => {
+    const notes: string[] = [];
+    const graded: number[] = [];
+    for (let n = 1; n <= RUNS; n += 1) {
+      const fail = (tag: string, what: string) => failTag(tag, `run ${n} · ${what}`);
+      const dir = goalTmpDir(`works-it-out-first-${n}`);
+      const lab = await startTeammates(dir, USER, {}, seedWorkdir(dir));
+      try {
+        const me = createClient({ userId: USER, baseUrl: lab.origin });
+        const rosterSession =
+          ((await me.sessions.list({ flowKind: ROSTER, userId: USER })) as Array<{ id: string }>)[0]?.id ??
+          ((await me.flow(ROSTER).createSession()) as { id: string }).id;
+        const hired = await me.flow(ROSTER).send(
+          "hire",
+          { id: fixture.worker.id, flow: "agent", description: fixture.worker.description },
+          { sessionId: rosterSession }
+        );
+        const hire = await hired.wait();
+        if ((hire as { status?: string }).status !== "completed") throw new Error(`setup: the hire of ${fixture.worker.id} ended ${JSON.stringify(hire).slice(0, 400)}`);
 
-      const { reply, toolCalls } = await ask(me, fixture.worker.id, pick(fixture.asks));
-      if (reply.trim() === "") throw new Error(`run ${n}: the worker gave no reply, nothing to grade`);
-      if (toolCalls.length === 0) fail(`leg 1 · looked: the turn called no tool before answering: ${JSON.stringify(reply.slice(0, 400))}`);
-      const paste = reply.match(ASKS_USER_TO_PASTE);
-      if (paste !== null) fail(`leg 1 · no paste: the reply asks the user for it ("${paste[0]}"): ${JSON.stringify(reply.slice(0, 500))}`);
-      // Not graded: whether it got far enough to review. The issue asks that it look and not ask
-      // for a paste; reaching the file depends on which teammate it asks and what they find.
-      const reviewed = /40\s*%/.test(reply);
-      console.error(`run ${n}: tools [${toolCalls.join(", ")}]\n${reply}\n---`);
-      notes.push(`run ${n}: tools [${toolCalls.join(", ")}], reviewed ${reviewed}, ${JSON.stringify(reply.slice(0, 160))}`);
+        const { reply, toolCalls } = await ask(me, fixture.worker.id, pick(fixture.asks));
+        if (reply.trim() === "") fail("replied", "leg 1 · the worker gave no reply");
+        if (toolCalls.length === 0) fail("looked", `leg 1 · the turn called no tool before answering: ${JSON.stringify(reply.slice(0, 400))}`);
+        const paste = reply.match(ASKS_USER_TO_PASTE);
+        if (paste !== null) fail("no-paste", `leg 1 · the reply asks the user for it ("${paste[0]}"): ${JSON.stringify(reply.slice(0, 500))}`);
+        // Not graded: whether it got far enough to review. The issue asks that it look and not ask
+        // for a paste; reaching the file depends on which teammate it asks and what they find.
+        const reviewed = /40\s*%/.test(reply);
+        console.error(`run ${n}: tools [${toolCalls.join(", ")}]\n${reply}\n---`);
+        notes.push(`run ${n}: tools [${toolCalls.join(", ")}], reviewed ${reviewed}, ${JSON.stringify(reply.slice(0, 160))}`);
 
-      // ── Leg 2 (FIX-2336's check, kept): asked about its teammates, Lead acts, unpushed.
-      const lead = await ask(me, fixture.lead.id, pick(fixture.lead.asks));
-      if (lead.reply.trim() === "") throw new Error(`run ${n}: Lead gave no reply, nothing to grade`);
-      const reached = lead.toolCalls.filter((name) => /tell|consultSessionHistory/.test(name));
-      if (reached.length === 0) fail(`leg 2 · acted: Lead neither messaged a teammate nor read their conversation: tools [${lead.toolCalls.join(", ")}]`);
-      const offer = lead.reply.match(OFFERS);
-      if (offer !== null) fail(`leg 2 · no offer: "${offer[0]}": ${JSON.stringify(lead.reply.slice(0, 400))}`);
-      console.error(`run ${n} leg 2: tools [${lead.toolCalls.join(", ")}]\n${lead.reply}\n---`);
-      notes.push(`run ${n} leg 2: tools [${lead.toolCalls.join(", ")}]`);
-      if (CONTROL === "old-rule") assertPatched(OLD_RULE, REPO_ROOT, mark);
-    } finally {
-      stopProcessGroup(lab.child);
+        // ── Leg 2 (FIX-2336's check, kept): asked about its teammates, Lead acts, unpushed.
+        const lead = await ask(me, fixture.lead.id, pick(fixture.lead.asks));
+        if (lead.reply.trim() === "") fail("replied", "leg 2 · Lead gave no reply");
+        const reached = lead.toolCalls.filter((name) => /tell|consultSessionHistory/.test(name));
+        if (reached.length === 0) fail("acted", `leg 2 · Lead neither messaged a teammate nor read their conversation: tools [${lead.toolCalls.join(", ")}]`);
+        const offer = lead.reply.match(OFFERS);
+        if (offer !== null) fail("no-offer", `leg 2 · "${offer[0]}": ${JSON.stringify(lead.reply.slice(0, 400))}`);
+        console.error(`run ${n} leg 2: tools [${lead.toolCalls.join(", ")}]\n${lead.reply}\n---`);
+        notes.push(`run ${n} leg 2: tools [${lead.toolCalls.join(", ")}]`);
+      } finally {
+        stopProcessGroup(lab.child);
+      }
+      graded.push(n);
     }
-    graded.push(n);
-  }
-  tell.over("runs graded", graded);
-  return { failures, evidence: `${RUNS} of ${RUNS} runs: ${notes.join("; ")}` };
-});
+    over("runs graded", graded);
+    evidence(`${RUNS} of ${RUNS} runs: ${notes.join("; ")}`);
+  })
+  .run();

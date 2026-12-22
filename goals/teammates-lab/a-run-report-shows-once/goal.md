@@ -63,9 +63,9 @@ coder writes the fixture's.
 **Controls:** on the same command, each a scratch patch printed at the start:
 
 - `GOAL_CONTROL=whole-session-feed`: the popup reads every item of the run session. Must FAIL
-  *shown-once*.
+  *shown-once*; *reachable* goes red too (the root popup draws two earlier-round lines).
 - `GOAL_CONTROL=split-by-request`: rounds split where the request changes, not at review stops.
-  Must FAIL *shown-once* (the revise runs in the same request, so round one is never its own round).
+  Must FAIL *shown-once* (the revise runs in the same request, so round one is never its own round); *reachable* goes red too (no earlier-round line).
 - `GOAL_CONTROL=head-cut`: a long answer is cut to its head, as before this change. Must FAIL
   *one-way*.
 

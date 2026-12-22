@@ -8,7 +8,7 @@
  * `.flow-state/` that opens is the one the branch commits, never trusted.
  * No model is called: the check reads the start, not a conversation.
  *
- * Assertions:
+ * Assertions (tags of the one check):
  *
  *   signed-out   GET /teammates/ with no cookie answers the sign-in redirect.
  *   page         Signed in, GET /teammates/ answers 200 with Teammates' page.
@@ -18,9 +18,10 @@
  * Controls:
  *
  *   no-folder-arg  the super app runs `teammates start` with no folder. The
- *                  banner is not `(named)`, so `banner` must FAIL.
+ *                  banner is not `(named)`, so `banner` must FAIL; `store` goes
+ *                  red with it.
  *
- * `GOAL_CONTROL=list` prints them.
+ * `--list` prints them.
  *
  * Run: pnpm tsx goals/teammates-lab/the-super-app-opens-it-on-a-folder/run.mts
  */
@@ -29,20 +30,10 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REPO_ROOT, runGoal } from "../../lib/index.mts";
-import { assertPatched, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { REPO_ROOT } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
+import type { ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["no-folder-arg"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 /** The control's one change: the folder argument dropped from the super app's `teammates start`. */
 const NO_FOLDER_ARG: ModulePatch[] = [{ module: "apps/super-app/apps.mjs", from: String.raw`"start", TEAMMATES_FOLDER, `, to: `"start", ` }];
@@ -64,42 +55,54 @@ async function freePort(): Promise<number> {
   });
 }
 
-await runGoal(async (failures, tell) => {
-  const note = (assertion: string, why: string): void => {
-    failures.push(`${CONTROL === "" ? "" : `[control ${CONTROL}] `}${assertion} — ${why}`);
-  };
-  const branch = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).stdout.trim();
-  if (branch === "" || branch === "HEAD") throw new Error("setup: this checkout is on no branch, so there is nothing to clone");
+await goal("teammates-lab › the super app opens it on a folder", { model: "none" })
+  // The folder is chosen by "this folder", not named, and nothing lands under the named one.
+  .control("no-folder-arg", { patches: NO_FOLDER_ARG, mustFail: ["banner"], alsoRed: ["store"] })
+  .it("the super app starts Teammates on the one folder it names, behind its sign-in", async ({ fail, over, evidence, defer }) => {
+    let red = false;
+    const note = (assertion: string, why: string): void => {
+      red = true;
+      fail(assertion, why);
+    };
+    const branch = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).stdout.trim();
+    if (branch === "" || branch === "HEAD") throw new Error("setup: this checkout is on no branch, so there is nothing to clone");
 
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "super-app-teammates-folder-")));
-  // Missing: the super app clones the branch into it, as on a fresh Railway volume.
-  const folder = join(scratch, "flow-state-dev");
-  const mark = join(scratch, "patch-mark");
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "super-app-teammates-folder-")));
+    // Missing: the super app clones the branch into it, as on a fresh Railway volume.
+    const folder = join(scratch, "flow-state-dev");
+    const port = await freePort();
+    const origin = `http://127.0.0.1:${port}`;
 
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith("TEAMMATES_") || key.startsWith("SUPER_APP_")) delete env[key];
-  Object.assign(env, {
-    PORT: String(port),
-    HOST: "127.0.0.1",
-    SUPER_APP_ONLY: "teammates",
-    SUPER_APP_USERNAME: USERNAME,
-    SUPER_APP_PASSWORD: PASSWORD,
-    SUPER_APP_TEAMMATES_FOLDER: folder,
-    SUPER_APP_TEAMMATES_REPO: REPO_ROOT,
-    SUPER_APP_TEAMMATES_BRANCH: branch,
-    ...(CONTROL === "no-folder-arg" ? modulePatchEnv(NO_FOLDER_ARG, REPO_ROOT, mark) : {}),
-  });
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of Object.keys(env)) if (key.startsWith("TEAMMATES_") || key.startsWith("SUPER_APP_")) delete env[key];
+    Object.assign(env, {
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      SUPER_APP_ONLY: "teammates",
+      SUPER_APP_USERNAME: USERNAME,
+      SUPER_APP_PASSWORD: PASSWORD,
+      SUPER_APP_TEAMMATES_FOLDER: folder,
+      SUPER_APP_TEAMMATES_REPO: REPO_ROOT,
+      SUPER_APP_TEAMMATES_BRANCH: branch,
+    });
 
-  let output = "";
-  const app = spawn(process.execPath, [join(REPO_ROOT, "apps/super-app/run.mjs"), "serve"], { cwd: REPO_ROOT, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-  app.stdout.on("data", (chunk) => (output += chunk));
-  app.stderr.on("data", (chunk) => (output += chunk));
-  let exited: number | null | undefined;
-  app.once("exit", (code) => (exited = code));
+    let output = "";
+    const app = spawn(process.execPath, [join(REPO_ROOT, "apps/super-app/run.mjs"), "serve"], { cwd: REPO_ROOT, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    app.stdout.on("data", (chunk) => (output += chunk));
+    app.stderr.on("data", (chunk) => (output += chunk));
+    let exited: number | null | undefined;
+    app.once("exit", (code) => (exited = code));
+    defer(async () => {
+      try {
+        process.kill(-app.pid!, "SIGTERM");
+      } catch {}
+      for (let i = 0; i < 50 && exited === undefined; i += 1) await sleep(100);
+      try {
+        process.kill(-app.pid!, "SIGKILL");
+      } catch {}
+      rmSync(scratch, { recursive: true, force: true });
+    });
 
-  try {
     // ---- signed in: wait for Teammates' page through the proxy
     const signIn = async (): Promise<string | undefined> => {
       const res = await fetch(`${origin}/sign-in`, {
@@ -132,7 +135,7 @@ await runGoal(async (failures, tell) => {
     }
 
     // ---- banner: Teammates' own line, read from its output, never apps.mjs' arguments
-    const banners = tell.over("banner", [...output.matchAll(/Folder: (.+?) {2}\(([^)]+)\)/g)].map((m) => ({ path: m[1]!, why: m[2]! })));
+    const banners = over("banner", [...output.matchAll(/Folder: (.+?) {2}\(([^)]+)\)/g)].map((m) => ({ path: m[1]!, why: m[2]! })));
     const named = banners.find((b) => b.path === folder && b.why === "named");
     if (named === undefined) {
       note("banner", `Teammates' banner reads ${banners.length === 0 ? "nothing" : banners.map((b) => `"${b.path} (${b.why})"`).join(", ")}, not "${folder} (named)"`);
@@ -140,23 +143,10 @@ await runGoal(async (failures, tell) => {
 
     // ---- store: on disk, under the named folder's .flow-state
     const store = join(folder, ".flow-state", "data", "teammates");
-    const stored = tell.over("store", existsSync(store) ? readdirSync(store) : [], { emptyIs: "graded below as a failure, not a blind read" });
+    const stored = over("store", existsSync(store) ? readdirSync(store) : [], { emptyIs: "graded below as a failure, not a blind read" });
     if (stored.length === 0) note("store", `nothing under ${store}`);
 
-    if (CONTROL !== "") assertPatched(NO_FOLDER_ARG, REPO_ROOT, mark);
-    if (failures.length > 0) console.error(`--- the super app's output ---\n${output.split("\n").slice(-60).join("\n")}`);
-    return {
-      failures,
-      evidence: `signed-in GET /teammates/ 200 "Teammates"; signed-out ${out?.status} -> ${location}; banner "Folder: ${named?.path}  (named)"; store ${store} holds ${stored.join(", ")}`,
-    };
-  } finally {
-    try {
-      process.kill(-app.pid!, "SIGTERM");
-    } catch {}
-    for (let i = 0; i < 50 && exited === undefined; i += 1) await sleep(100);
-    try {
-      process.kill(-app.pid!, "SIGKILL");
-    } catch {}
-    rmSync(scratch, { recursive: true, force: true });
-  }
-});
+    if (red) console.error(`--- the super app's output ---\n${output.split("\n").slice(-60).join("\n")}`);
+    evidence(`signed-in GET /teammates/ 200 "Teammates"; signed-out ${out?.status} -> ${location}; banner "Folder: ${named?.path}  (named)"; store ${store} holds ${stored.join(", ")}`);
+  })
+  .run();

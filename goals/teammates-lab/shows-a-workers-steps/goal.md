@@ -19,9 +19,9 @@ The check opens the worker's conversation and sends the question through the lab
 hands the screen. The follower reads the session through react's `useSessionFeed` and workforce's
 session turns view, so it is what the conversation draws.
 
-- *steps during the turn*: a view from before the answer landed holds a run of steps with a step
+- `steps-during`: a view from before the answer landed holds a run of steps with a step
   naming one of the working folder's files.
-- *folded after*: once the answer naming the value lands and the turn ends, the turn shows at least
+- `folded-after`: once the answer naming the value lands and the turn ends, the turn shows at least
   one run of steps, and every one reads done (or failed) and closed.
 
 Each signal passes in every one of `GOAL_RUNS` (3) fresh runs. A run whose answer never names the
@@ -41,7 +41,7 @@ and the lab's pages built: `pnpm --filter @flow-state-dev/teammates build`).
 
 - `GOAL_CONTROL=popup-only`: the conversation's entries draw no tool steps, as before this change
   (a scratch patch to `packages/teammates/src/lib/conversation.ts`, applied as this check's own process loads
-  it); the popup still does. *steps during the turn* must FAIL in every run.
+  it); the popup still does. `steps-during` must FAIL in every run; `folded-after` goes red with it (the ended turn draws no run).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
