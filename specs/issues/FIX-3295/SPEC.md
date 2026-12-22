@@ -1,36 +1,41 @@
-# FIX-3295 · Coding in Teammates as a plugin: a switch, and *Code with*
+# FIX-3295 · Choose which coders a teammate can hand work to
 
 **Spec** · [Decisions](DECISIONS.md)
 
-## Four people, before and after
+## Five people, before and after
 
 | Someone who… | Today | After |
 |---|---|---|
-| **wants Researcher to make code changes itself** | Can't, from the app. Only by editing worker files | Turns on **Can start coding tasks** in *Edit teammate*. From Researcher's next turn, a code change it is asked for starts a coding task, and its composer shows **Code with** ([D3](DECISIONS.md#d3)) |
-| **hires a teammate that should code** | The hire can't start coding tasks | Turns the switch on in *Hire a teammate*. Left alone, it is off |
-| **wants Chief of Staff to stop starting coding tasks** | Can't | Turns the switch off. Chief of Staff files no coding task and **Code with** goes from its composer |
-| **builds an app on Teammates without coding** | *Code with* and its warning are drawn by Teammates itself | Leaves the `coder` plugin out: no switch, no *Code with*, and Teammates' composer no longer imports `harness-manager` ([D1](DECISIONS.md#d1)) |
+| **wants Researcher to get code changed itself** | Can't, from the app. Only by editing worker files | Ticks **Coder** under **Can hand coding to** in *Edit teammate*. From Researcher's next turn, a code change it is asked for starts a coding task ([D1](DECISIONS.md#d1)) |
+| **hires a teammate that should code** | The hire can't start coding tasks | Ticks a coder in *Hire a teammate*. Left alone, none is ticked |
+| **wants Chief of Staff to stop using a coder** | Can't | Unticks it. The server refuses that coder in every conversation of Chief of Staff's, open ones too ([D3](DECISIONS.md#d3)) |
+| **hires someone after unticking a coder** | n/a | Chief of Staff can give the new hire tasks, as before |
+| **builds an app on Teammates without coding** | Nothing to leave out | Leaves the `coder` plugin out, and the forms have no coding section |
 
-Nobody's behaviour changes until the switch is flipped: Chief of Staff codes, the others don't.
+Nobody's behaviour changes until a tick does: Chief of Staff codes, the others don't. Today there is
+one coder to tick. [FIX-3351](../FIX-3351/SPEC.md), built after this, makes it one per coding agent, and
+the same list then shows each.
 
 ## The goal, and how we'll know it's met
 
-**Whether a teammate starts coding tasks is one per-worker setting, owned by a removable `coder`
-plugin; the switch, the teammate's next turn and *Code with* always agree.**
+**Which coders a teammate can hand work to is set on that teammate, in the app, and the ticks, its
+next turn and what the server allows always agree.**
 
 | Is it the right goal? | |
 |---|---|
-| **The real need** | "make it easy to configure a worker to delegate or not delegate to a coder when asked to do a coding task" (Jake, on [FIX-3295](https://linear.app/fixpoint-labs/issue/FIX-3295)), reshaped so coding is a plugin's decision, not Teammates core UI (product lead's mail, 2026-12-20, relayed as Jake's and the Architect's) |
-| **Smaller, and rejected** | The switch in Teammates core, writing the conversation's list (this spec's first draft). It works, but leaves *Code with* baked into core |
-| **Bigger, and not this issue's** | Moving the coder worker itself into the plugin; Settings-section slots; editing a teammate's whole delegate list |
-| **Not done if** | The switch shows on and the teammate's next turn files no coding task, or the other way round · *Code with* reads a different value than the switch · a conversation whose model already read its delegates ignores a flipped switch · without the `coder` plugin, Teammates still draws *Code with* or a harness warning |
+| **The real need** | "make it easy to configure a worker to delegate or not delegate to a coder when asked to do a coding task" (Jake, on [FIX-3295](https://linear.app/fixpoint-labs/issue/FIX-3295)); and, with a coder per agent, "if we don't want the worker to have access to a harness, we can remove it" (Jake, 2026-12-22) |
+| **Smaller, and rejected** | One on/off switch for all coding. FIX-3351 would replace it with a list as soon as it shipped |
+| **Bigger, and not this issue's** | One coder per agent, *Preferred coder*, removing *Code with*, and the header's list of coders: FIX-3351 |
+| **Not done if** | A tick is on and the teammate's next turn can't file, or the other way round · a conversation whose model already read its delegates ignores a new tick · an open conversation with its own list still reaches a coder that was unticked · unticking one coder stops later hires getting tasks · the teammate still names an unticked coder as one it can use |
 
 | How we verify | |
 |---|---|
-| **Screen tests** | `packages/teammates/test/`: with the plugin, the switch's default for Chief of Staff (on), Researcher and a hired teammate (off); a flip and Save writes `settings.delegates` and *Code with* follows; Hire with it on gives the new teammate the coder. **Without the plugin**: no switch, no *Code with*, no warning, and a send carries no harness field |
-| **Workforce test** | `packages/workforce/test/`: after a `listDelegates` read in a conversation, changing the worker's `settings.delegates` changes that conversation's task delegates on its next turn ([D3](DECISIONS.md#d3)). **Control:** on today's main the same test fails, the read having pinned the old list |
-| **Real host** | `packages/teammates/test/contract/`: on the lab's real host, an edit setting Researcher's `settings.delegates: [coder]` makes its delegates view list the coder as taking a task, and Chief of Staff's explicit list without the coder takes it off; a restart keeps both. **Control:** without the edit, Researcher's view has no delegate that takes a task |
-| **Screenshots** | `pnpm --filter @flow-state-dev/teammates screenshots`, before and after: the switch in *Edit teammate* and *Hire a teammate*, the composer with *Code with* shown and hidden |
+| **Workforce tests** | `packages/workforce/test/`: after a `listDelegates` read, a change to the worker's `delegates` reaches that conversation's next turn. With `delegates: all` and a coder in `delegatesExcept`, a filing to it is refused by name, a worker hired afterwards takes a task, and a conversation holding its own list is refused too. Removing the exception restores it. **Controls:** on today's `main` the first fails, the read having pinned the list; with the exception applied only while expanding `all`, the own-list case fails |
+| **Real host** | `packages/teammates/test/contract/`: ticking the coder for Researcher lets its conversation file to it; unticking it for Chief of Staff refuses the filing, and what the teammate is told no longer names it. A restart keeps both. **Control:** without the edit, Researcher's filing is refused |
+| **Screen tests** | `packages/teammates/test/`: each coder's default tick for Chief of Staff (on), Researcher and a hire (off); Save writes only what changed. **Without the plugin**: no coding section |
+| **Screenshots** | `pnpm --filter @flow-state-dev/teammates screenshots`, before and after: *Edit teammate* and *Hire a teammate* |
+
+No goal check: a model's choice doesn't decide any of this. FIX-3351's goal check covers a teammate using it.
 
 ## What changes
 
@@ -38,76 +43,75 @@ plugin; the switch, the teammate's next turn and *Code with* always agree.**
   Edit teammate — Researcher
     Name            [Researcher        ]
     Model           [gpt-6-luna      ▾]
-+   [ ] Can start coding tasks                 ← the coder plugin's workerSettings fill
-+       Starts coding tasks on the coder picked in Code with.
++   Can hand coding to                         ← the coder plugin's fill
++     [ ] Coder                                  one tick per coder on the roster
     Face / Color    …
-
-  Composer
--   [Attach] [Mention] [Code with • Cursor ▾]  ← drawn by Teammates
-+   [Attach] [Mention] {composerControls}       ← the coder plugin fills Code with here
 ```
 
-- **Two keyed UI slots on the `teammates` kit** (`kit.mts`), both `uiSlotValueWith({ order:
-  z.number().optional() })` and drawn with `inOrder`, as `sections` and `panelTabs` are
-  ([D1](DECISIONS.md#d1)):
-  - `workerSettings`, drawn in *Hire a teammate* and *Edit teammate* (`TeammateForms.tsx`).
-  - `composerControls`, drawn in `Composer.tsx`'s toolbar right after *Mention*, in place of the
-    hard-coded `HarnessPicker`.
-- **Fill props** in `src/components/fill-props.ts`, exported from the kit beside
-  `TeammatesPanelTabProps` ([D2](DECISIONS.md#d2)):
-  - `TeammatesWorkerSettingsProps`: `{ mode: "hire" | "edit"; workerId?: string; settings:
-    Readonly<Record<string, unknown>>; setSetting: (key: string, value: unknown) => void }`. A
-    fill stages a value; the form's one Save writes it with the rest.
-  - `TeammatesComposerControlProps`: `{ workerId: string; sessionId: string; settings:
-    Readonly<Record<string, unknown>>; replyModel?: string; setField: (name: string, value:
-    unknown) => void; setNotice: (node: ReactNode | null) => void }`. `setField` adds to the
-    fields `onSend(text, files, fields)` already carries; `setNotice` puts the fill's notice (its
-    "can't run here" warning) in the strip under the composer, one per fill key.
-- **A thin `coder` kit** in `packages/teammates` (not in `harness-manager`): it requires
-  `teammates` and `harnesses`, and the host installs it by default the way it installs
-  `teammatesSidebar()` (`options.coder ?? coder()`, so an app can leave it out). It fills both
-  slots:
-  - `workerSettings` → **Can start coding tasks**: on while the worker's `settings.delegates`
-    holds the coder, the roster worker on `CODER_FLOW`, or is `all`. On adds the coder; off
-    removes it, and turns `all` into the roster's ids without the coder, once.
-  - `composerControls` → *Code with*: the picker and its warning, moved out of `Composer.tsx` with
-    `lib/code-with.ts` and `lib/harness.ts`'s picker parts. Drawn only while the same reading of
-    `settings.delegates` is on.
-- **The roster shows `delegates`** (`host.mts` → `showSettings` gains `"delegates"`), so both fills
-  read one value for built-in and hired teammates alike. FIX-3294's read of the lab context's
-  declared map goes.
-- **A `listDelegates` read no longer pins the conversation's list** (`delegate-list.ts`
-  `readDelegates`, called by the action and the tool). Only a change, or the coordinator's
-  routing seed, writes it. So a conversation follows its worker's `settings.delegates` until the
-  conversation itself changes its list ([D3](DECISIONS.md#d3)).
+- **One UI slot on the `teammates` kit**, `workerSettings`, drawn in *Hire a teammate* and *Edit
+  teammate*, keyed and ordered as `sections` and `panelTabs` are ([D1](DECISIONS.md#d1)). Its fills get
+  the teammate and a way to stage a value; the form's one Save writes it ([D2](DECISIONS.md#d2)).
+- **A thin `coder` plugin** in `packages/teammates`, installed by default and removable
+  (`options.coder ?? coder()`, as `teammatesSidebar()` is). It fills that slot with a tick for every
+  worker on the coder flow, a coder the person hired included.
+- **`delegatesExcept`, a worker setting beside `delegates`**: workers this one can't hand tasks to,
+  whatever its list says. Unticking adds to it. Ticking removes from it, and adds the coder to
+  `delegates` when that is a written list ([D3](DECISIONS.md#d3)).
+- **One read of a teammate's effective delegates**, used wherever the list is worked out today
+  ([D3](DECISIONS.md#d3)).
+- **A `listDelegates` read no longer pins the conversation's list.** Only a change, or a coordinator's
+  routing, writes it.
 
-**Docs:** the Teammates page on teammates and settings gains a line on the switch, and the plugin
-page a line on the two slots. Written at release.
+**Docs:** the Teammates page gains a line on *Can hand coding to*, the plugin page one on the slot, and
+the workforce and `WORKER.md` references `delegatesExcept`. Written at release.
 
 ## What stays as it is
 
+- ***Code with*, where it is.** It stays in the composer until FIX-3351 removes it. It shows while the
+  teammate can hand work to a coder, now read from the effective list.
 - Who a teammate *messages*. Messaging any teammate is not delegation (FIX-1989).
-- *Code with* picks and how a pick reaches a task: the same fields on the send.
-- The built-in team's files: Chief of Staff keeps `delegates: all`. `built-in-team.ts`'s refusal of
-  `delegates` in a folder worker stays: the switch writes the user's settings, never a file.
-- The coder worker stays in the built-in team. The sidebar's Team / Experts split keeps reading
-  the declared map.
+- The built-in team's files: Chief of Staff keeps `delegates: all`. A tick writes the person's
+  settings, never a file. The coder worker stays in the built-in team.
+- With coding off (FIX-3258) there is no coder to tick, so the section isn't drawn.
 
 ## What's already here, and the debt
 
 | Already here | What this does with it |
 |---|---|
-| Per-worker `settings.delegates`: hire stores it (`hire-blocks.ts`); an edit of a standard worker makes a copy whose settings override its file's, `delegates` included (`copy-settings.ts`: only `mixins`, `tools` are locked) | **Is the switch.** One value per teammate, which every conversation of it reads as its defaults |
-| A conversation's delegate list (`delegate-list.ts`): `null` until written, read as the worker's defaults while `null`. The board files tasks from it (`worker-delegates.ts` `taskDelegates`) | **Kept**, with one change: a read stops writing it ([D3](DECISIONS.md#d3)) |
-| UI slots and props for fills: `panelTabs` and `TeammatesPanelTabProps` (FIX-3319), `inOrder` (`lib/plugin-fills.ts`), `UiSlot` / `UiFill` (`packages/app/src/react/ui-slot.ts`) | **Followed** for both new slots |
-| A default kit an app can replace: `options.sidebar ?? teammatesSidebar()` (`host.mts`) | **Followed** for `coder` |
-| *Code with* in `Composer.tsx` (`HarnessPicker`, the warning strip), gated by FIX-3294 on the declared map | **Moved** into the plugin; the gate reads `settings.delegates` |
+| Per-worker `settings.delegates`: hire stores it, and an edit of a standard worker makes a copy whose settings override its file's | **Builds on.** One value per teammate |
+| A conversation's own delegate list (`delegate-list.ts`): `null` until written, read as the worker's defaults while `null` | **Kept.** A read stops writing it |
+| `currentDelegates`, and at least five places that work the list out around it: the board, `listDelegates` and its view, coordinator routing, the line telling a teammate who it can use, the empty conversation | **Extends** into the one read |
+| Workforce's delegates view, and Shift Manager's `DelegatesPanel` on it | **Builds on.** The page reads through the view, which writes nothing |
+| UI slots with props (`panelTabs`, FIX-3319), and a default kit an app can replace (`teammatesSidebar()`) | **Followed** |
+| [FIX-3351](../FIX-3351/DECISIONS.md#d1): the delegate list is the permission | **Serves.** This builds the exception and the one read that decision rests on |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| `workerSettings`, `composerControls` | `sections`, `panelTabs` | Different places on screen, so their own slots (FIX-3272 D2: one slot per place) |
-| The `coder` kit | `harnesses` / `harness-manager` | `harness-manager` is app-neutral; the switch and the picker are Teammates screens |
-| A notice per fill (`setNotice`) | A third slot for warnings | One fill owns its picker and its warning; a second slot would split them |
+| `workerSettings` slot | `sections`, `panelTabs` | A different place on screen, so its own slot (FIX-3272 D2) |
+| The `coder` plugin | `harness-manager` | `harness-manager` is app-neutral; the ticks are a Teammates screen |
+| `delegatesExcept` | `delegates` as a written list | A written list drops every later hire, and a conversation holding its own list never sees the change |
 
-`kit.mts` is held to 50 lines: the two slots go on the `slots` map and the `coder` kit in its own
-file, so the kit file grows by two lines.
+| The debt | |
+|---|---|
+| **Removes** | Five separate workings-out of the delegate list; the page's own reading of the declared map for who can code; copy-on-read |
+| **Adds** | A second way to shape a delegate list. Permanent by design: `all` can't say "but not this one" |
+| **Leaves** | *Code with* and the server's choice of agent, which FIX-3351 removes. The coder worker in the built-in team, not the plugin |
+
+**Net: flat.** One setting and one slot come in; five readings of one list become one.
+
+## Sign off
+
+**The goal, at that size:** ticks, the next turn and the server agree. If wrong: a tick that says one
+thing while the teammate does another.
+
+**The debt, net flat:** one more list setting, one read instead of five. If wrong: people meet two
+settings where they expected one.
+
+1. **[D3](DECISIONS.md#d3) · Unticking is an exception the server checks on every filing.** If wrong: a
+   conversation changes under someone when they edit its teammate, which is the point of the tick.
+2. **[D1](DECISIONS.md#d1) · A list of coders in a removable plugin, not one switch.** If wrong: a list
+   of one until FIX-3351 lands.
+
+**Open: none.** D3 is the one to weigh.
+
+Feature · `teammates` + `workforce` · medium · epic FIX-3025 · built before FIX-3351

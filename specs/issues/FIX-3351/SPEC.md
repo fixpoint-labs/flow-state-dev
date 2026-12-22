@@ -120,7 +120,7 @@ The preference is advice to the teammate; the list is the rule. The header reads
 | [FIX-2878 D1](../FIX-2878/DECISIONS.md#d1): a run's settings freeze at first claim | **Amended.** Agent and mode hold for the chain; model freezes per task, in the same session |
 | [FIX-2878 D3](../FIX-2878/DECISIONS.md#d3): locks | **Superseded.** The agent needs no lock. A lock on `mode` or `model` goes too, and with it the one cap on a costly model |
 | [FIX-3258 D3](../FIX-3258/DECISIONS.md#d3): no agent runs unless chosen | **Superseded in part** by [D1](DECISIONS.md#d1). Never swapping an agent is kept |
-| [FIX-3295](https://linear.app/fixpoint-labs/issue/FIX-3295) (spec in review): the coding switch and *Code with* in a `coder` plugin | **Builds on** its `workerSettings` slot and its D3, so an edited list takes effect. Its one switch becomes the list of coders. **It is amended first**: it drops `composerControls`, the *Code with* move, and turning `all` into a written list |
+| [FIX-3295](https://linear.app/fixpoint-labs/issue/FIX-3295) (spec in review): the coding switch and *Code with* in a `coder` plugin | **Builds on** its `workerSettings` slot and its D3, so an edited list takes effect. Its one switch becomes the list of coders. **It is amended first**: it drops `composerControls`, the *Code with* move, and turning `all` into a written list. It also builds `delegatesExcept` and the one read below, since it ships first |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
