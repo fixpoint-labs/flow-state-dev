@@ -1,0 +1,14 @@
+# The scratch repository's one check: red while a file the goal pushed says so. It must be on
+# `main`, and `main`'s branch protection must require it by this job's name.
+name: goal-ci
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  goal-ci:
+    name: goal-ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No file says red
+        run: if grep -rqs '^ci: red$' goal-work; then exit 1; fi
