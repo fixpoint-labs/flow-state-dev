@@ -10,8 +10,8 @@ Check each rule, fix what breaks it, and read the file again:
 
 1. **Only the draft changed.** Every file you wrote is in the draft. A draft that changes an
    installed plugin carries that plugin's name; a separate copy carries a new one.
-2. **`plugin.json` is right.** Its `name` is the draft's; its `version` is raised if the plugin was
-   applied before; `config` matches `kit/index.ts`'s `configSchema` key for key, or is absent when
+2. **`package.json` is right.** Its `name` is the draft's; its `version` is raised if the plugin was
+   applied before; it has a `flowState` key; `flowState.config` matches `kit/index.ts`'s `configSchema` key for key, or is absent when
    the kit takes none.
 3. **No key or secret.** No API key, token or password in any file. A plugin that needs a key reads
    it from the environment, by name.
@@ -22,7 +22,7 @@ Check each rule, fix what breaks it, and read the file again:
    or Teammates provides.
 
 Then call `checkPluginDraft`. It runs what Teammates runs when the operator presses Show the change:
-the `plugin.json`, the kit's build, and the code check. When it answers a problem, fix the file and
+the `package.json`, the kit's build, and the code check. When it answers a problem, fix the file and
 line it names and call it again. Never end the task while it refuses: the operator would see the
 same refusal on the card. When it answers ok, its `reaches` is what the card will list: `network`,
 `machine` and `env` are what your summary must name, and `libraries` the host libraries it uses.

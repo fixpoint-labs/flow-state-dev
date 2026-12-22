@@ -989,8 +989,8 @@ export const ENTRIES = [
   },
   {
     term: "Plugin",
-    means: "A folder that fills an app's slots: a `plugin.json`, convention folders such as `workforce/`, and an optional bundled `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may carry one.",
-    decision: "Owner, 2026-12-10 (epic FIX-3166 ER-6, ER-8); FIX-3173",
+    means: "A folder that fills an app's slots: a `package.json` with a `flowState` key, convention folders such as `workforce/`, and an optional bundled `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may carry one.",
+    decision: "Owner, 2026-12-10 (epic FIX-3166 ER-6, ER-8); FIX-3173; FIX-3337 D1 (package.json is the one manifest)",
     // Retires no word: kit and plugin are two nouns (FIX-2837, renaming kits to plugins, stays canceled).
     retires: [],
   },

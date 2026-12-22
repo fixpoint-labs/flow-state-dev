@@ -16,11 +16,12 @@ import { gitHubAccountEnv, harnessEnv, type GitHubAccount } from "@flow-state-de
  * follow takes as its own), and `harnesses()` is Claude Code, Codex and
  * Cursor, each run committing, pushing and running `gh` as the account.
  * Every run is also handed the server's variables `pass` names (read now), the
- * account's winning a clash. Claude Code thinks at high effort unless the
+ * account's winning a clash. With `claudeUserSettings`, Claude Code runs also load the
+ * operator's own `~/.claude` settings, hooks still off. Claude Code thinks at high effort unless the
  * task's model names another, and prefers the machine's `claude` login over
  * the server's `ANTHROPIC_API_KEY` unless `FSD_CLAUDE_CODE_AUTH` says otherwise.
  */
-export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = []) {
+export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = [], claudeUserSettings = false) {
   const [{ claudeCodeHarness, claudeCodeStateRemover }, { codexHarness }, { cursorHarness, cursorStateRemover }] = await Promise.all([
     import("@flow-state-dev/claude-code"),
     import("@flow-state-dev/codex"),
@@ -31,6 +32,6 @@ export async function codingAgents(account: GitHubAccount | undefined, pass: rea
   return {
     workspace: { onRemoved: [cursorStateRemover(), claudeCodeStateRemover()], ...(account === undefined ? {} : { pullRequestsAs: { token: account.token } }) },
     github: account === undefined ? {} : { agentToken: account.token },
-    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], defaultAuth: "prefer-login", effort: "high", ...runAs }), codexHarness({ access: "contained", recordPlan: true, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...runAs })],
+    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], defaultAuth: "prefer-login", effort: "high", ...(claudeUserSettings ? { userSettings: true } : {}), ...runAs }), codexHarness({ access: "contained", recordPlan: true, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...runAs })],
   };
 }

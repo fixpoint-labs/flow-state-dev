@@ -8,7 +8,7 @@
 **Anti-game:** A hollow pass would grade the model's transcript, or the CLI's own claim about its identity. Neither proves where the conversation went. This check MUST read the conversation out of the store and must not treat `result.success` alone as proof. It must not reuse a fixed conversation id, or a record from an earlier run passes it.
 **Model:** real — kitchen-sink's configured model (no `--model` override)
 **Run:** `pnpm tsx goals/cli-principal/runs-in-the-apps-organization/run.mts` (sets `STORE_TYPE=filesystem` for the child `fsdev run`)
-**Controls:** none planted. The red is the placeholder ask: the CLI's question to the app replaced with the development default it gave before FIX-1551 (a hand mutation, recorded below). (a) and (c) must fail under it.
+**Controls:** none planted. The red is the placeholder ask: the CLI's question to the app replaced with the development default it gave before FIX-1551 (a hand mutation, recorded below). `a:principal` and `c:stored` must fail under it.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

@@ -156,7 +156,6 @@ import {
 
 /** The authored tree — the one path this code names. Everything else is walked. */
 export const LAB_TREE = fileURLToPath(new URL("./workforce", import.meta.url));
-export { workforceFolders };
 
 
 /** What each coding run's branch starts with, so a branch says Shift Manager cut it (the harness kit's `branchPrefix`). */
@@ -167,7 +166,7 @@ export const CODER_BRANCH_PREFIX = "shift-manager/";
 export { PROJECTS_FLOW };
 
 /** The session the lab's own project writes run in, as the owner. */
-export const PROJECTS_SESSION = "devforce-projects";
+const PROJECTS_SESSION = "devforce-projects";
 
 /**
  * The collection a session's board keeps its rows in: Workforce's
@@ -179,14 +178,14 @@ const SESSION_BOARD_COLLECTION = "tasks";
 const EVALUATION_MODEL = "typesafe-ai/jev";
 
 /** The flow the inventory's worker entries are written from: the lab's own, carrying the writer. */
-export const INVENTORY_WRITER_FLOW = "inventory-writer";
+const INVENTORY_WRITER_FLOW = "inventory-writer";
 
 /**
  * The standard worker every user's project coordinator runs as: the
  * installation names it, and each user's coordinator for a project is a
  * session of it (`org/workers/project-coordinator/`).
  */
-export const PROJECT_COORDINATOR = "project-coordinator";
+const PROJECT_COORDINATOR = "project-coordinator";
 
 /** Who the lab runs as, and the org every document read is bound to. */
 export const LAB_USER_ID = "u_devforce_lab";

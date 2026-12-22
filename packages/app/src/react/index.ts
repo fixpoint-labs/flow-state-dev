@@ -5,7 +5,7 @@
  * `UiRenderers` turns the renderers slot into the registry `FlowProvider`
  * takes, and `provideHostLibraries` adds a `@flow-state-dev/*` package to the
  * libraries the page supplies its fills. `PluginSettingsPage` draws one
- * plugin's settings page from its `plugin.json` → `config`, through the app
+ * plugin's settings page from its `package.json` → `flowState.config`, through the app
  * kit's admin flow; `useAppSettings` reads the plugins a Settings screen
  * shows a page for, and `SettingsStatus` whether a change waits for a
  * restart (with the app's own restart, given one) and the last failed start. The admin flow's names and the keys

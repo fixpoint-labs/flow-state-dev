@@ -12,7 +12,7 @@
 - `c:escape`: a reader asking for `../../outside.md`, and a link under the folder pointing at it, stop the app naming the path; the outside file's text reaches nothing.
 - `d:fills`: the repo's `hooks/stamp.json` and the enabled plugin's `hooks/plug.json` both fill `noted`, both run, and each fill names its file.
 - `d:report`: a fill for `quiet` (no flow declares it) and for `notd` (the slot doesn't take it) never run, and stderr lists each; the app starts.
-- `d:required`: the plugin's `plugin.json` requires `hooks/plug.json`, which fills only `quiet`: the app does not start, and stderr names the file and the point.
+- `d:required`: the plugin's `package.json` → `flowState` requires `hooks/plug.json`, which fills only `quiet`: the app does not start, and stderr names the file and the point.
 **Anti-game:** Assert on what the running app serves (read from the capture), its exit code and its stderr. Never on the walk's return value or a mocked file system. Every graded list is floored with `tell.over`, so an empty answer is CAN'T TELL. The enabled plugin must fill in the same run the copied one must not, so a gate that refuses every plugin fails `a:fills`.
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/kits/slots-fill-from-files/run.mts`

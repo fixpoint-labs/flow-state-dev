@@ -279,6 +279,56 @@ describe("the judgment turn's filing on a turn routing a message", () => {
     expect(row.metadata?.note).toBe("kept");
     expect(row.metadata?.filedAtHop).not.toEqual({ hop: 0 });
   });
+
+  /**
+   * A chief conversation whose saved list holds `{ eng.em, ws-billing }`, a
+   * record removed workstreams could leave: written to the store, since no
+   * action writes a target.
+   */
+  const savedTargetHost = async (args: Record<string, unknown>) => {
+    const judgment = mockGenerator({
+      script: [{ toolCalls: [{ toolCallId: "d1", toolName: "createTask", args }] }, { text: "Tried." }]
+    });
+    const host = bootHost({ judgment });
+    const id = await host.conversation("alice", "chief");
+    const store = (await host.state.getRuntime()).stores.session;
+    const stored = (await store.get(id))!;
+    await store.set(
+      id,
+      { ...stored, state: { ...stored.state, delegates: [{ worker: "eng.em", target: "ws-billing" }] }, version: stored.version + 1, updatedAt: Date.now() } as never,
+      "any"
+    );
+    await post(host, id, "Draft it: the word is amber-77");
+    const outputs = (await host.items(id)).all.filter((item: any) => item.type === "tool_output").map((item: any) => item.output);
+    return { host, id, outputs };
+  };
+
+  it("refuses a filing that names a target as target_unavailable, before the routing step runs", async () => {
+    // The saved record matches the target, so the routing step would take it,
+    // set the round's deadline and fail it as not_routed: target_unavailable
+    // is said only by the refusal ahead of that step.
+    const { host, outputs } = await savedTargetHost({
+      goal: "Draft it",
+      assignee: "eng.em",
+      target: "ws-billing",
+      resultTo: "conversation"
+    });
+    expect(outputs).toEqual([{ ok: false, error: expect.stringMatching(/^target_unavailable: target "ws-billing" names nothing/) }]);
+    expect(await host.routedRows("alice")).toEqual([]);
+    expect(host.heard).toEqual([]);
+  });
+
+  it("refuses handing work to a saved record that carries a target, by name, before anything is written", async () => {
+    // The record is an abandoned workstream delegate (BP-034): refused, never
+    // tolerated as an ordinary delegate. The refusal comes ahead of the
+    // routing step, so no task is filed and the worker hears nothing.
+    const { host, outputs } = await savedTargetHost({ goal: "Draft it", assignee: "eng.em", resultTo: "conversation" });
+    expect(outputs).toEqual([
+      { ok: false, error: expect.stringMatching(/^target_unavailable: the saved delegate "eng\.em \(ws-billing\)" is an abandoned workstream delegate/) }
+    ]);
+    expect(await host.routedRows("alice")).toEqual([]);
+    expect(host.heard).toEqual([]);
+  });
 });
 
 describe("a routed task that fails out", () => {
