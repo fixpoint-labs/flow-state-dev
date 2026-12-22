@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 330" role="img" aria-label="What changes for a model call. Today the generator calls the provider through the AI SDK and nothing watches the call: a provider that accepts and sends nothing holds the turn with no end. After, the generator's limits (its timeout or the defaults: 5 minutes to first output, 2 minutes between outputs, 10 minutes for an unstreamed call) go with the call. When one fires, the error names the limit, and the fallback list either moves to the next model, when nothing was sent, or fails the turn with the text so far kept, when output had started."
+<svg viewBox="0 0 940 330" role="img" aria-label="What changes for a model call. Today the generator calls the provider through the AI SDK and nothing watches the call: a provider that accepts and sends nothing holds the turn with no end. After, the generator's limits (its timeout or the default: no output for 4 minutes) go with the call. When one fires, the error names the limit, and the fallback list either moves to the next model, when nothing was sent, or fails the turn with the text so far kept, when output had started."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -42,7 +42,7 @@
     <rect class="new" x="16" y="150" width="180" height="70" rx="5"/>
     <text class="t-b" x="30" y="174">generator</text>
     <text class="t-s" x="30" y="192">timeout, or defaults</text>
-    <text class="t-s" x="30" y="208">5 min · 2 min · 10 min</text>
+    <text class="t-s" x="30" y="208">no output for 4 min</text>
     <path class="ln-a" d="M196 185 H 300"/>
     <rect class="new" x="300" y="150" width="180" height="70" rx="5"/>
     <text class="t-b" x="314" y="174">AI SDK call</text>

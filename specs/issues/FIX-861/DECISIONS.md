@@ -9,7 +9,7 @@ the sign-off surface. Everything else here is context for them.
 
 ```mermaid
 flowchart TD
-  I["FIX-861"] --> D1["D1 · limits on by default · 5 min first output · 2 min between · 10 min unstreamed"]
+  I["FIX-861"] --> D1["D1 · on by default · no output for 4 min ends the call"]
   D1 -.->|"rejected · nobody sets it, so the hang stays"| X1["off until a generator sets one"]
   I --> D2["D2 · skip a model that sent nothing · fail the turn mid-answer"]
   D2 -.->|"rejected · a second answer would start after half of the first"| X2["skip on any stall"]
@@ -19,21 +19,21 @@ flowchart TD
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 <a name="d1"></a>
-## D1 · Every generator gets limits by default: 5 minutes to first output, 2 minutes between outputs, 10 minutes for an unstreamed call
+## D1 · Every generator gets a limit by default: no output for 4 minutes ends the call
 
 | | |
 |---|---|
-| **Instead of** | No limit until an author sets `timeout` on a generator |
-| **Because** | The hang is today's default, and no generator can set a limit today: the option does not exist (POC `today.mts`). An opt-in leaves every existing app where it is. The values are wide on purpose: the SDK counts reasoning text as output, so a reasoning model that streams its thinking resets the clock; 5 minutes leaves room for one that thinks silently. FIX-861 asks for defaults "so the protection is on without per-flow configuration" |
-| **Locks in** | The option name `timeout` on the generator config, with the SDK's own keys `firstChunkMs`, `chunkMs`, `stepMs`, and `false` to turn all three off. Every app that upgrades gets the limits. A model that sends nothing for 5 minutes now fails where it used to finish late |
+| **Instead of** | No limit until an author sets `timeout` on a generator. And, inside "on by default", separate values (5 minutes to first output, 2 between outputs, 10 for an unstreamed call), the first draft |
+| **Because** | The hang is today's default, and no generator can set a limit: the option does not exist (POC `today.mts`). An opt-in leaves every existing app where it is. One value, 4 minutes, because review found two facts that rule out the first draft's numbers: Node's default `fetch` drops a call that is silent on the wire for 300 seconds (before headers or in the body), and the SDK then sends it again as a retryable network error, so any FSD limit at or above 300 seconds never fires and the stall goes unnamed. And `chunkMs` covers every silence after the first output, including hidden reasoning after a short preamble and a provider-run web search, so a shorter between-output value fails normal calls that are only quiet. FIX-861 asks for defaults "so the protection is on without per-flow configuration" |
+| **Locks in** | The option name `timeout` on the generator config, with the SDK's own keys `firstChunkMs`, `chunkMs`, `stepMs`, and `false` to turn all three off. Every app that upgrades gets the limit. A call silent for between 4 and 5 minutes, which finishes today on Node, now fails. A limit above 5 minutes works only with a provider built with its own `fetch` |
 
-![D1: whether a generator has limits when its author sets none. On by default, chosen, beside off until set. Decides it: a hung call today holds the turn forever and nobody sets a limit. Price: a model silent past 5 minutes fails until its generator raises the limit. Tie: an author can set any value either way. Flips if real models often go silent past 5 minutes before their first output](figures/d1-limits-on-by-default.svg)
+![D1: whether a generator has a limit when its author sets none. On by default, 4 minutes of no output, chosen, beside off until set. Decides it: a hung call today ends only at Node's 5-minute network limit, unnamed and retried, and no generator can set a limit. Price: a call silent for 4 to 5 minutes, which works today, fails until its generator raises the limit. Tie: past 5 minutes needs a custom fetch either way. Flips if supported models are often silent for more than 4 minutes](figures/d1-limits-on-by-default.svg)
 
-It comes down to the hang being the default: off-by-default leaves every app hanging.
+It comes down to the hang being the default: off by default leaves every app waiting for Node's unnamed, retried limit.
 
-**What would change my mind:** a model we support that routinely sends nothing for more than
-5 minutes before it answers (hidden reasoning at its highest effort). Then the first-output
-default rises to match it, and the other two stay.
+**What would change my mind:** a model we support that is often silent on the wire for more than
+4 minutes. Then the default rises toward Node's 300 seconds, and past that it needs a provider
+with its own `fetch`, which is a change for whoever builds the provider, not for FSD's default.
 
 <a name="d2"></a>
 ## D2 · A model that sends nothing in time is skipped for the next on the list; one that stops mid-answer fails the turn
@@ -69,11 +69,12 @@ next model starts (one answer shown, not two). Then a mid-answer stall moves on 
 - **The wait before the stream exists.** The SDK's first-output clock starts only once the
   provider has answered the request (POC `headers.mjs`), so the adapter bounds that wait itself,
   with the same `firstChunkMs` and the same `TimeoutError`, around the provider's stream call.
-- **The error.** The adapter recognises the SDK's `TimeoutError` by name in the cause chain and
-  puts the limit and its length on the top-level message, keeping the `TimeoutError` as the cause.
-  No new error class: the message and the cause are what a person and a handler read.
-- **No same-model retry for a stall.** A model that sent nothing for 5 minutes is not tried again
-  for another 5. The fallback list moves to the next model, and a list of one fails. So a stall is
+- **The error.** One core helper recognises a stall (the SDK's `TimeoutError`, by name, in the cause
+  chain). The adapter uses it to put the limit and its length on the top-level message, keeping the
+  `TimeoutError` as the cause. The engine's `classifyProviderError` uses it to give the turn the
+  existing `timeout_error` code, and the fallback guard uses it to move on. No new error class.
+- **No same-model retry for a stall.** A model that sent nothing for 4 minutes is not tried again
+  for another 4. The fallback list moves to the next model, and a list of one fails. So a stall is
   not made retryable in `isRetryableError`: the unstreamed path would retry the same model.
 - **A person's stop wins.** The SDK merges the request's signal with its own clocks; a stop
   still reads as a cancel (`isAbortLike` reads `AbortError`, the clocks raise `TimeoutError`).
@@ -99,6 +100,14 @@ next model starts (one answer shown, not two). Then a mid-answer stall moves on 
 **Open:** none.
 
 **Settled (POC `poc/stall-behaviour/`, 2026-12-22, `ai` 7.1.16):**
+
+- From review (second look, run by the reviewer on Node 22.24 with `@ai-sdk/openai-compatible`):
+  with `firstChunkMs: 900_000`, a server that sends headers and then nothing is ended by Node's
+  `fetch` at about 300s (`UND_ERR_BODY_TIMEOUT`, retryable), and one that never sends headers is
+  dropped at about 300s and sent again by the SDK. With `firstChunkMs: 300_000` the SDK's clock won
+  by 70ms. With `chunkMs: 500`, a short text preamble followed by hidden reasoning, and a
+  provider-run `web_search` that goes quiet, both fail on `chunkMs`. These set D1's single value
+  below 300 seconds.
 
 - `stall.mjs`: with `timeout: { firstChunkMs: 200, chunkMs: 200 }`, a stream that sends nothing
   emits `abort`, and its `finishReason` rejects with `TimeoutError: First chunk timeout of 200ms
@@ -145,3 +154,7 @@ Should it exist: yes; the hang is reproducible today (POC). Scope: FIX-861's `to
 - **Review fold** — the adapter bounds the wait before the stream exists with `firstChunkMs`,
   because a review showed, and `headers.mjs` confirmed, that the SDK's first-output clock starts
   only once the provider answers the request.
+- **Review fold** — the defaults became one value, 4 minutes, below Node's 300-second `fetch`
+  limits (above them FSD's limit never fires), and `chunkMs` matches the others because it also
+  covers silent reasoning and provider-run search. A stall now gets the existing `timeout_error`
+  code through one shared helper.
