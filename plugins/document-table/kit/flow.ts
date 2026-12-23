@@ -3,7 +3,7 @@ import { defineFlow, defineView, handler, sequencer } from "@flow-state-dev/core
 import { readHarnessAttachments } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { askedOf, type Cell, count, type Document, LONGEST, MOST, NO_CELL, oneLine, type Question, Refused, scansIn, stateOf, typed, unanswered } from "../ui/rules";
+import { askedOf, type Cell, count, type Document, LONGEST, MOST, oneLine, type Question, Refused, scansIn, stateOf, typed, unanswered } from "../ui/rules";
 import { readerName, whyFailed } from "./models";
 import { answersSchema, read, readingOf, readInput, suggest, suggestInput, suggestionsSchema } from "./reader";
 import { loadSample } from "./sample";
