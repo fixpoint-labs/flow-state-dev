@@ -1,11 +1,13 @@
 {
   "name": "game-design",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Turn an idea into a small playable prototype, tune its numbers while it runs, and compare versions side by side",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"
   },
-  "flowState": {}
+  "flowState": {
+    "icon": "icon.svg"
+  }
 }

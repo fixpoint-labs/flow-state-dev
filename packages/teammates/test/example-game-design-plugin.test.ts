@@ -148,13 +148,12 @@ describe("game-design plugin", () => {
     await expect(run(app.client(), "edit", { game: "g1", edits: [{ do: "land", id: "v1", turn: { conversation: "c1", request: "r" }, built: built(), dropped: [] }] })).rejects.toThrow();
   });
 
-  it("adds a sidebar row and a sheet that build", async () => {
+  it("adds a page with a tab on the rail, and no second way in", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/game-design"], ["sheets", "game-design/main"]] as const) {
-      const fill = (await app.fills(slot)).find((one) => one.key === key);
-      expect(fill).toBeDefined();
-      expect(fill!.error).toBeUndefined();
-    }
+    const page = (await app.fills("pages")).find((one) => one.key === "game-design");
+    expect(page).toMatchObject({ title: "Game Design", fields: { icon: "map-pin" } });
+    expect(page!.error).toBeUndefined();
+    for (const slot of ["sectionItems", "sheets"]) expect((await app.fills(slot)).filter((one) => one.key.includes("game-design"))).toEqual([]);
   });
 });
 
