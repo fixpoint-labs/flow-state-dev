@@ -11,7 +11,7 @@ import { defineKit, slot } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { z } from "zod";
 import { configSchema } from "./server/config-schema.ts";
-export type { TeammatesPanelTabProps, TeammatesReplyButtonProps, TeammatesSheetProps } from "./src/components/fill-props.ts";
+export type { TeammatesLinks, TeammatesPanelTabProps, TeammatesReplyButtonProps, TeammatesSheetProps } from "./src/components/fill-props.ts";
 
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`
