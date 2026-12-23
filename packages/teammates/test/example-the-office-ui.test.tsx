@@ -1,0 +1,240 @@
+/** The `the-office` example plugin's screens, built as the page builds them, over the real host. How it looks and what flies are tried in a browser. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
+import { FlowProvider } from "@flow-state-dev/react";
+import { callTool, closePlugins, loadScreen, openPlugin, say } from "./example-plugin-host";
+
+const SLUG = "the-office";
+const RESEARCHER = "teammates.researcher";
+const WRITER = "teammates.writer";
+const later = { timeout: 8_000 };
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => localStorage.clear());
+afterEach(async () => {
+  cleanup();
+  await closePlugins();
+});
+
+type Turn = { last: string; steps: number; all: string };
+/** A model that answers by what it was told, since a team's turns run side by side. */
+function teamModel(reply: (turn: Turn) => Promise<GeneratorModelResult> | GeneratorModelResult): ModelResolver {
+  const text = (content: unknown) => (typeof content === "string" ? content : JSON.stringify(content));
+  const step: NonNullable<GeneratorModel["generateStep"]> = async ({ messages, tools }) => {
+    if ((tools ?? []).length === 0) return say('{"items":[]}');
+    const said = messages as readonly { role: string; content?: unknown }[];
+    const from = said.map((message) => message.role).lastIndexOf("user");
+    return reply({ last: text(said[from]?.content), steps: said.length - from - 1, all: said.map((message) => text(message.content)).join("\n") });
+  };
+  const model: GeneratorModel = { modelId: "scripted/office", generate: step, generateStep: step };
+  return Object.assign(() => model, { resolveId: (id: string) => id });
+}
+/** A promise to hold a teammate at work until the test lets it finish. */
+function gate() {
+  let open!: () => void;
+  const passed = new Promise<void>((resolve) => (open = resolve));
+  return { passed, open };
+}
+const hand = (tasks: readonly [assignee: string, title: string, goal: string][]): GeneratorModelResult =>
+  ({ finishReason: "tool-calls", toolCalls: tasks.map(([assignee, title, goal], i) => ({ toolCallId: `call-${i}`, toolName: "createTask", args: { assignee, title, goal } })) }) as GeneratorModelResult;
+
+const open = async (model?: ModelResolver) => {
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model }), loadScreen(SLUG, "office-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <Launch />
+        <Sheet {...links} />
+      </FlowProvider>,
+    );
+  return { app, show };
+};
+/** A desk by what it says. By label: the drawing has no size here, so its buttons count as hidden. */
+const desk = (says: RegExp) => screen.findByLabelText(says, {}, later);
+const request = async (text: string) => {
+  fireEvent.change(await screen.findByLabelText(/^Hand the team something big/), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Hand it over" }));
+};
+
+describe("the-office screens", () => {
+  it("comes alive desk by desk from one big request, goes quiet, and opens the answer", async () => {
+    const facts = gate();
+    const post = gate();
+    const { app, show } = await open(
+      teamModel(async ({ last, steps, all }) => {
+        if (last.includes("Find what rivals charge")) return await facts.passed, say("Rivals charge **$20**.");
+        if (last.includes("Write the post")) return await post.passed, say("Meet the launch.");
+        if (last.includes("Launch week") && steps === 0) return hand([[RESEARCHER, "Size up rivals", "Find what rivals charge"], [WRITER, "Draft the post", "Write the post"]]);
+        return say(all.includes("Meet the launch") || steps > 4 ? "Launch week is ready." : "I handed it out.");
+      }),
+    );
+    show();
+    await desk(/^Researcher\. Free/);
+    expect(screen.getByRole("heading", { name: "All quiet" })).toBeTruthy();
+    expect(screen.getByText("See your team at work")).toBeTruthy();
+
+    await request("Launch week");
+    await desk(/^Researcher\. At work: Size up rivals/);
+    await desk(/^Writer\. At work: Draft the post/);
+    await desk(/^Chief of Staff\. Waiting for 2 others/);
+    expect(screen.getByRole("heading", { name: "2 at work" })).toBeTruthy();
+    // Nobody lights up who has nothing to do.
+    expect(screen.getByLabelText(/^Plugin Builder\. Free/)).toBeTruthy();
+    expect(await screen.findByText("2 tasks under way", {}, later)).toBeTruthy();
+
+    facts.open();
+    await desk(/^Researcher\. Just finished/);
+    expect(screen.getByLabelText(/^Writer\. At work/)).toBeTruthy();
+    post.open();
+    await desk(/^Writer\. Just finished/);
+    // It opens by itself, on the desk the request went to.
+    const chief = await screen.findByRole("region", { name: "Chief of Staff's desk" }, later);
+    expect(await within(chief).findByText("Launch week is ready.", {}, later)).toBeTruthy();
+
+    // What a desk finished can be read there.
+    fireEvent.click(screen.getByLabelText(/^Researcher\. Just finished/));
+    const researcher = screen.getByRole("region", { name: "Researcher's desk" });
+    fireEvent.click(within(researcher).getByRole("button", { name: "Read the result of Size up rivals" }));
+    expect(await within(researcher).findByText("Rivals charge $20.", {}, later)).toBeTruthy();
+
+    // The office keeps nothing, so a restart has nothing to lose, and nobody else sees it.
+    cleanup();
+    const again = await app.restart();
+    show(again.fetcher);
+    fireEvent.click(await desk(/^Researcher\. (Just finished|Free)/));
+    expect(await screen.findByRole("button", { name: "Read the result of Size up rivals" })).toBeTruthy();
+  }, 40_000);
+
+  it("takes an answer at the desk that asked, and the work goes on", async () => {
+    const { show } = await open(
+      teamModel(({ last, steps, all }) => {
+        if (all.includes("Pick a color") && all.includes("Teal, please")) return say("Painted it teal.");
+        if (last.includes("Pick a color")) return steps === 0 ? callTool("askUser", { questions: [{ kind: "question", prompt: "Green or blue?" }] }) : say("Waiting for you.");
+        if (last.includes("Paint it") && steps === 0) return hand([[WRITER, "Paint the banner", "Pick a color"]]);
+        return say("On it.");
+      }),
+    );
+    show();
+    await request("Paint it");
+    fireEvent.click(await desk(/^Writer\. Has a question/));
+    expect(screen.getByRole("heading", { name: /^Writer needs you/ })).toBeTruthy();
+    expect(await screen.findByText("1 thing needs you", {}, later)).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText("Green or blue?"), { target: { value: "Teal, please" } });
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    await desk(/^Writer\. Just finished/);
+    fireEvent.click(await screen.findByRole("button", { name: "Read the result of Paint the banner" }));
+    expect(await screen.findByText("Painted it teal.", {}, later)).toBeTruthy();
+  }, 40_000);
+
+  it("says before you press that a No cancels the task, and it does", async () => {
+    const { show } = await open(
+      teamModel(({ last, steps }) =>
+        last.includes("Publish") && steps === 0
+          ? callTool("createTask", { assignee: WRITER, title: "Publish the post", goal: "Send it out", askUser: [{ kind: "approval", prompt: "Publish it today?" }] })
+          : say("On it."),
+      ),
+    );
+    show();
+    await request("Publish");
+    // Asked when it was filed, so it is on the desk that filed it. The writer hasn't started.
+    fireEvent.click(await desk(/^Chief of Staff\. Needs your OK/));
+    await desk(/^Writer\. Task on hold/);
+    fireEvent.click(await screen.findByRole("button", { name: "No, cancel the task" }));
+    fireEvent.click(await desk(/^Writer\. Free/));
+    expect(await screen.findByText(/^Cancelled /)).toBeTruthy();
+  }, 40_000);
+
+  it("takes a Yes to something a teammate stopped to ask, and the work goes on", async () => {
+    const { show } = await open(
+      teamModel(({ last, steps }) => {
+        if (last.includes("Send it out")) return steps === 0 ? callTool("askUser", { questions: [{ kind: "approval", prompt: "Publish it today?" }] }) : say("Published.");
+        if (last.includes("Publish") && steps === 0) return hand([[WRITER, "Publish the post", "Send it out"]]);
+        return say("On it.");
+      }),
+    );
+    show();
+    await request("Publish");
+    fireEvent.click(await desk(/^Writer\. Needs your OK/));
+    expect(await screen.findByText("A No usually cancels the task.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, go ahead" }));
+    await desk(/^Writer\. Just finished/);
+  }, 40_000);
+
+  it("shows a failed task as stuck, says why, and hands it back in one press", async () => {
+    const heard: string[] = [];
+    const { show } = await open(
+      teamModel(({ last, steps }) => {
+        heard.push(last);
+        if (last.includes("Open the sheet")) throw new Error("The sheet is locked.");
+        if (last.includes("Count") && steps === 0 && !last.includes("failed")) return hand([[WRITER, "Count sign-ups", "Open the sheet"]]);
+        return say("Noted.");
+      }),
+    );
+    show();
+    await request("Count");
+    // It is tried twice before it counts as failed.
+    fireEvent.click(await screen.findByLabelText(/^Writer\. Last task failed/, {}, { timeout: 20_000 }));
+    const panel = screen.getByRole("region", { name: "Writer's desk" });
+    expect(within(panel).getByText("The sheet is locked.")).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Ask Chief of Staff to sort it out" }));
+    expect(await within(panel).findByText("Chief of Staff has it.", {}, later)).toBeTruthy();
+    await waitFor(() => expect(heard.some((last) => last.includes("“Count sign-ups” failed: The sheet is locked."))).toBe(true), later);
+  }, 60_000);
+
+  it("plays a labelled sample with an invented team, and one press brings yours back", async () => {
+    const { show } = await open();
+    show();
+    await desk(/^Researcher\. Free/);
+    fireEvent.click(screen.getByRole("button", { name: "Watch a sample" }));
+    expect(screen.getByText("Sample.")).toBeTruthy();
+    await desk(/^Milo\. At work: Size up three rivals/);
+    // Yours is out of sight, and nothing here can be sent.
+    expect(screen.queryByLabelText(/^Researcher\./)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hand it over" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove sample" }));
+    await desk(/^Researcher\. Free/);
+    expect(screen.queryByLabelText(/^Milo\./)).toBeNull();
+    expect(screen.getByRole("heading", { name: "All quiet" })).toBeTruthy();
+  }, 20_000);
+
+  it("opens a conversation where Teammates offers it, and does without where it doesn't", async () => {
+    const { app, show } = await open();
+    show();
+    fireEvent.click(await desk(/^Writer\. Free/));
+    expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
+    expect(screen.getByLabelText("Message Writer")).toBeTruthy();
+    cleanup();
+    const openTeammate = vi.fn();
+    show(app.fetcher, { openTeammate });
+    fireEvent.click(await desk(/^Writer\. Free/));
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+    expect(openTeammate).toHaveBeenCalledWith(WRITER);
+  }, 20_000);
+
+  it("keeps the request when it couldn't be handed over, and says so", async () => {
+    const { app, show } = await open();
+    let down = false;
+    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    await desk(/^Researcher\. Free/);
+    down = true;
+    await request("Launch week");
+    expect(await screen.findByText(/^Chief of Staff didn't get that/, {}, later)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/).value).toBe("Launch week");
+    // A reload keeps it too.
+    cleanup();
+    show();
+    expect((await screen.findByLabelText<HTMLInputElement>(/^Hand the team something big/)).value).toBe("Launch week");
+  }, 20_000);
+
+  it("says when the office can't be read, with a way to try again", async () => {
+    const { app, show } = await open();
+    let down = true;
+    show((input, init) => (down ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    expect(await screen.findByText("The office didn't load.", {}, later)).toBeTruthy();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await desk(/^Researcher\. Free/);
+  }, 20_000);
+});

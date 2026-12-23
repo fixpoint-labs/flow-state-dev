@@ -1,0 +1,11 @@
+{
+  "name": "the-office",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A drawn office where every teammate has a desk. See who is working, who is stuck, and work passing between them.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

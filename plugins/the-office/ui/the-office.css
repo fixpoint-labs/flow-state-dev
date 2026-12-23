@@ -1,0 +1,792 @@
+/* The office. Every class starts with "of-". The drawing has colours of its own, by day (Paper) and by night (Night). */
+.of-root {
+  --of-ground: #d6cdbb;
+  --of-plank: #1b1a1512;
+  --of-slab: #b5a990;
+  --of-wall: #e9e2d3;
+  --of-wall-left: #ddd4c2;
+  --of-skirting: #c3b8a2;
+  --of-frame: #fffdf8;
+  --of-sky: #bcd9e6;
+  --of-tower: #92b4c4;
+  --of-tower-light: #e6f1f5;
+  --of-sun: #fff3b8;
+  --of-wood: #c99f6d;
+  --of-chair: #5d5a52;
+  --of-metal: #3d3a32;
+  --of-line: #1b1a15;
+  --of-paper: #fffdf8;
+  --of-pool: #fff0b8;
+  --of-pool-strength: 0.95;
+  --of-glow: #ffd766;
+  --of-screen: #7fb4ff;
+  --of-trail: #2c4f8c;
+  --of-leaf: #6f9f6a;
+  --of-pot: #c77f5f;
+  --of-sofa: #7d93a1;
+}
+:root[data-theme="night"] .of-root {
+  --of-ground: #221e1a;
+  --of-plank: #ece7da0d;
+  --of-slab: #14110f;
+  --of-wall: #2b2621;
+  --of-wall-left: #241f1b;
+  --of-skirting: #3a332b;
+  --of-frame: #4a423a;
+  --of-sky: #131b30;
+  --of-tower: #0b1020;
+  --of-tower-light: #e8c777;
+  --of-sun: #f4eed8;
+  --of-wood: #7a5a3a;
+  --of-chair: #4b463e;
+  --of-metal: #8d8777;
+  --of-line: #0f0d0b;
+  --of-paper: #ddd6c6;
+  --of-pool: #f2a94a;
+  --of-pool-strength: 0.5;
+  --of-glow: #ffc766;
+  --of-screen: #9cc4ff;
+  --of-trail: #8fabe2;
+  --of-leaf: #47704a;
+  --of-pot: #7d4c39;
+  --of-sofa: #43525d;
+}
+.of-root h4 {
+  margin: 0;
+}
+
+/* On top: what is going on, and the request box */
+.of-office,
+.of-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+.of-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.of-top h2 {
+  flex: 1 1 200px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.of-request {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s2);
+}
+.of-request label {
+  grid-column: 1 / -1;
+  color: var(--ink2);
+}
+.of-request .of-field {
+  min-height: 40px;
+}
+.of-request .of-btn {
+  min-height: 40px;
+}
+.of-request[data-sample] {
+  display: block;
+}
+.of-quiet,
+.of-elsewhere {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.of-quiet[data-bad] {
+  color: var(--red);
+}
+@container of (max-width: 519px) {
+  .of-wide-only {
+    display: none;
+  }
+}
+.of-main {
+  container: of / inline-size;
+}
+
+/* The drawing */
+.of-stage {
+  position: relative;
+  display: grid;
+  gap: var(--s3);
+}
+.of-storey {
+  position: relative;
+  width: 100%;
+}
+.of-floor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.of-slab {
+  fill: var(--of-slab);
+}
+.of-ground {
+  fill: var(--of-ground);
+}
+.of-board-line {
+  fill: none;
+  stroke: var(--of-plank);
+}
+.of-wall {
+  fill: var(--of-wall);
+}
+.of-wall[data-side="left"] {
+  fill: var(--of-wall-left);
+}
+.of-skirting {
+  fill: none;
+  stroke: var(--of-skirting);
+  stroke-width: 3;
+}
+.of-sky {
+  fill: var(--of-sky);
+}
+.of-tower {
+  fill: var(--of-tower);
+}
+.of-tower-light {
+  fill: var(--of-tower-light);
+}
+.of-sun {
+  fill: var(--of-sun);
+}
+.of-frame {
+  fill: none;
+  stroke: var(--of-frame);
+  stroke-width: 3;
+}
+.of-clock,
+.of-board {
+  fill: var(--of-paper);
+  stroke: var(--of-metal);
+  stroke-width: 2;
+}
+.of-hand,
+.of-tally {
+  fill: none;
+  stroke: #3d3a32;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+.of-board-words {
+  fill: #3d3a32;
+  font: 500 9.5px var(--font-sans);
+}
+
+.of-box {
+  --c: var(--of-wood);
+}
+.of-box[data-kind="chair"] {
+  --c: var(--of-chair);
+}
+.of-box[data-kind="pot"] {
+  --c: var(--of-pot);
+}
+.of-box[data-kind="sofa"] {
+  --c: var(--of-sofa);
+}
+.of-box[data-kind="books"] {
+  --c: var(--tile);
+}
+.of-box polygon {
+  fill: color-mix(in srgb, var(--c) 86%, #000);
+}
+.of-box polygon:nth-child(2) {
+  fill: color-mix(in srgb, var(--c) 72%, #000);
+}
+.of-box polygon:nth-child(3) {
+  fill: var(--c);
+}
+.of-leaves path {
+  fill: var(--of-leaf);
+}
+.of-leaves path:nth-child(2) {
+  fill: color-mix(in srgb, var(--of-leaf) 84%, #000);
+}
+.of-leaves path:nth-child(3) {
+  fill: color-mix(in srgb, var(--of-leaf) 86%, #fff);
+}
+
+/* A desk: dark and asleep, or lit */
+.of-pool {
+  fill: url(#of-pool);
+  opacity: 0;
+}
+.of-pool-in {
+  stop-color: var(--of-pool);
+  stop-opacity: var(--of-pool-strength);
+}
+.of-pool-out {
+  stop-color: var(--of-pool);
+  stop-opacity: 0;
+}
+.of-rug {
+  fill: color-mix(in srgb, var(--rug) 45%, var(--of-ground));
+}
+.of-shine-in {
+  stop-color: var(--of-glow);
+}
+.of-shine-out {
+  stop-color: var(--of-glow);
+  stop-opacity: 0;
+}
+.of-spill {
+  fill: url(#of-shine);
+  opacity: 0;
+}
+.of-halo {
+  fill: url(#of-shine);
+  opacity: 0;
+}
+.of-beam {
+  fill: var(--of-screen);
+  opacity: 0;
+}
+.of-pool,
+.of-spill,
+.of-halo,
+.of-beam,
+.of-rug,
+.of-shade,
+.of-screen,
+.of-bot {
+  transition: opacity var(--settle) var(--ease), fill var(--settle) var(--ease), filter var(--settle) var(--ease);
+}
+.of-lamp ellipse {
+  fill: var(--of-metal);
+}
+.of-lamp-arm {
+  fill: none;
+  stroke: var(--of-metal);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.of-shade {
+  fill: color-mix(in srgb, var(--tile) 60%, var(--of-metal));
+  stroke: var(--of-line);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.of-screen {
+  opacity: 1;
+}
+.of-screen rect {
+  fill: #4a4c50;
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+.of-screen circle {
+  fill: #ffffff55;
+}
+.of-keys {
+  fill: #6b6d70;
+}
+.of-paper {
+  fill: var(--of-paper);
+  stroke: #1b1a1540;
+  stroke-width: 0.8;
+}
+.of-mug {
+  fill: var(--tile);
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+.of-mug-top {
+  fill: #5b3a24;
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+.of-leaf {
+  fill: var(--of-leaf);
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+
+.of-bot {
+  fill: var(--tile);
+  stroke: #1b1a15;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.of-bot-eyes {
+  fill: #1b1a15;
+  stroke: none;
+}
+.of-desk[data-state="free"] .of-bot[data-mood="asleep"],
+.of-desk[data-state="stuck"] .of-bot,
+.of-desk[data-state="silent"] .of-bot {
+  filter: saturate(0.45) brightness(0.88);
+}
+.of-desk[data-lit] .of-pool {
+  opacity: 1;
+}
+.of-desk[data-lit] .of-rug {
+  fill: var(--rug);
+}
+.of-desk[data-lit] .of-spill {
+  opacity: 0.9;
+}
+.of-desk[data-lit] .of-halo {
+  opacity: 0.8;
+}
+.of-desk[data-lit] .of-shade {
+  fill: var(--of-glow);
+}
+.of-desk[data-state="working"] .of-beam {
+  opacity: 0.32;
+}
+.of-desk[data-state="working"] .of-bot-head {
+  animation: of-type 900ms var(--ease) infinite alternate;
+}
+.of-desk[data-state="working"] .of-screen rect {
+  fill: #5d6f8d;
+}
+@keyframes of-type {
+  to {
+    transform: translateY(1.8px);
+  }
+}
+.of-mark {
+  animation: of-pop var(--move) var(--spring);
+}
+.of-mark path:first-child {
+  fill: var(--card);
+  stroke: #1b1a15;
+  stroke-width: 1.6;
+}
+.of-mark text {
+  fill: var(--ink);
+  font: 700 21px var(--font-sans);
+}
+.of-mark[data-kind="needs"] path:first-child {
+  fill: var(--hl);
+}
+.of-mark[data-kind="needs"] text {
+  fill: var(--onhl);
+}
+.of-mark[data-kind="stuck"] path:first-child {
+  fill: var(--red);
+}
+.of-mark[data-kind="stuck"] text {
+  fill: var(--bg);
+}
+.of-mark-sign {
+  fill: none;
+  stroke: var(--done);
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@keyframes of-pop {
+  from {
+    opacity: 0;
+    transform: translateX(-6px) scale(0.6);
+  }
+}
+.of-trail {
+  fill: none;
+  stroke: var(--of-trail);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-dasharray: 7 7;
+  opacity: 0.75;
+  animation: of-walk 1.2s linear infinite;
+}
+@keyframes of-walk {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+/* Names and buttons over the drawing */
+.of-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.of-seat {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.of-plate {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  padding: 3px 9px 4px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: 0 1px 3px #1b1a1522;
+  line-height: 1.25;
+  text-align: center;
+  transition: transform var(--quick), border-color var(--quick);
+}
+.of-plate span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.of-plate-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.of-plate-line {
+  font-size: 12px;
+  color: var(--ink3);
+}
+.of-seat:hover .of-plate {
+  border-color: var(--line3);
+  transform: translateY(-1px);
+}
+.of-seat[aria-pressed="true"] .of-plate {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+/* The same desks as a list, where the drawing would be too small to read */
+.of-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.of-list li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.of-list .of-seat {
+  position: static;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 56px;
+  padding: 6px;
+  border: 1px solid var(--line2);
+  background: var(--card);
+}
+.of-list .of-seat[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+.of-list .of-plate {
+  align-items: flex-start;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.of-list .of-seat[aria-pressed="true"] .of-plate {
+  box-shadow: none;
+}
+.of-list .of-plate-line {
+  max-width: 100%;
+}
+.of-list .of-seat[data-state="needs"] .of-plate-line {
+  margin: 1px 0 0;
+}
+/* The one that was pressed is right above, face and all. */
+.of-list .of-panel .of-face {
+  display: none;
+}
+.of-list .of-panel header {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.of-list .of-panel header > .of-pill {
+  grid-row: 2;
+  grid-column: 1;
+  justify-self: start;
+}
+.of-list .of-question form,
+.of-list .of-talk {
+  grid-template-columns: 1fr;
+}
+.of-seat .of-face {
+  flex: none;
+  transition: background var(--settle) var(--ease), box-shadow var(--settle) var(--ease);
+}
+.of-seat .of-face[data-lit] {
+  background: color-mix(in srgb, var(--of-glow) 55%, var(--card));
+  box-shadow: 0 0 12px var(--of-glow);
+}
+.of-seat[data-state="working"] .of-plate-line {
+  color: var(--blue);
+}
+.of-seat[data-state="stuck"] .of-plate-line,
+.of-seat[data-state="silent"] .of-plate-line {
+  color: var(--red);
+}
+.of-seat[data-state="needs"] .of-plate-line {
+  margin: 1px -5px 0;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--hl);
+  color: var(--onhl);
+}
+
+.of-flight {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.of-flight svg {
+  display: block;
+  fill: #fffdf8;
+  stroke: #1b1a15;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 6px 5px #00000040);
+}
+.of-flight-ink {
+  fill: none;
+  stroke: #5f5b50;
+  stroke-linecap: round;
+}
+.of-flight[data-kind="done"] .of-flight-ink {
+  stroke: #3d6b3a;
+  stroke-width: 3;
+}
+.of-flight span {
+  max-width: 190px;
+  overflow: hidden;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A desk, opened */
+.of-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  animation: of-appear var(--move) var(--ease);
+}
+.of-panel header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s3);
+}
+.of-panel h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.of-panel header p {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--ink3);
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.of-face {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tile) 40%, var(--card));
+}
+.of-pill {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--wash2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.of-pill[data-state="working"] {
+  background: var(--bluebg);
+  color: var(--blue);
+}
+.of-pill[data-state="needs"] {
+  background: var(--hl);
+  color: var(--onhl);
+}
+.of-pill[data-state="stuck"],
+.of-pill[data-state="silent"] {
+  background: var(--redbg);
+  color: var(--red);
+}
+.of-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.of-part h4 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink3);
+}
+.of-part ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.of-task {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.of-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.of-link:hover {
+  text-decoration: underline;
+}
+.of-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+}
+.of-ended .of-task {
+  flex: 0 1 auto;
+}
+.of-ended .of-btn {
+  margin-left: auto;
+}
+.of-said {
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.of-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.of-question {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--hlbg);
+}
+.of-question[data-bad] {
+  background: var(--redbg);
+}
+.of-question label,
+.of-question .of-asked {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.of-question form,
+.of-talk {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s2);
+}
+.of-talk .of-note {
+  grid-column: 1 / -1;
+}
+.of-panel .of-open {
+  align-self: flex-start;
+}
+
+/* Over the whole window: the office on the left, the open desk beside it */
+.of-office[data-full] {
+  flex: 1;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s5);
+}
+.of-office[data-full] .of-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.of-office[data-full] .of-stage[data-many] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr));
+}
+.of-office[data-full] .of-stage:not([data-many]) .of-storey {
+  max-width: calc((100vh - 200px) * 1.12);
+  margin: 0 auto;
+}
+.of-office[data-full] .of-panel {
+  position: sticky;
+  top: 0;
+  flex: 0 0 360px;
+  max-height: calc(100vh - 90px);
+  overflow: auto;
+}
+.of-office[data-full] .of-panel header {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+.of-office[data-full] .of-panel header > .of-pill {
+  grid-row: 2;
+  grid-column: 2;
+  justify-self: start;
+}
+@media (max-width: 900px) {
+  .of-office[data-full] {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .of-office[data-full] .of-panel {
+    position: static;
+    flex: none;
+    max-height: none;
+  }
+}
+@media (max-width: 560px) {
+  .of-request {
+    grid-template-columns: 1fr;
+  }
+  .of-panel header {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+  .of-panel header > .of-pill {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: start;
+  }
+}

@@ -1,0 +1,136 @@
+/** The `the-office` example plugin: what is packed, what it adds to Teammates, and the rules its desks are drawn by. Its screens: `example-the-office-ui.test.tsx`. */
+import { afterEach, describe, expect, it } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import { type Ask, deskOf, type Facts, flights, headline, LEAD, seated, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/the-office/ui/rules";
+import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
+
+const SLUG = "the-office";
+afterEach(closePlugins);
+
+describe("the-office plugin", () => {
+  it("is packed as committed", async () => {
+    const { files, committed, built } = await packExample(SLUG);
+    expect(built).toEqual(committed);
+    expect(files).toContain("icon.svg");
+    expect(files).not.toContain("screenshot.png");
+  });
+
+  it("adds one row and one sheet, and no teammate", async () => {
+    const app = await openPlugin(SLUG);
+    const mine = async (slot: string) => (await app.fills(slot)).filter((fill) => fill.key.includes(SLUG));
+    expect(await mine("sectionItems")).toMatchObject([{ key: "workers/the-office", fields: { opens: "the-office/office" } }]);
+    expect(await mine("sheets")).toMatchObject([{ key: "the-office/office", title: "The Office" }]);
+    const team = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string }[];
+    expect(team.map((one) => one.id)).toContain(LEAD);
+    expect(team.filter((one) => one.id.includes(SLUG))).toEqual([]);
+  });
+});
+
+const NOW = 1_800_000_000_000;
+const mate = (id: string, name: string): Teammate => ({ id: `teammates.${id}`, name, face: "pip", color: "teal", about: "", talks: true });
+const CHIEF = mate("chief-of-staff", "Chief of Staff");
+const ANN = mate("ann", "Ann");
+const BO = mate("bo", "Bo");
+const task = (over: Partial<Task> & { id: string }): Task => ({
+  ownerSessionId: "s1",
+  owner: `@${LEAD}`,
+  title: `Task ${over.id}`,
+  status: "running",
+  assignee: ANN.id,
+  run: null,
+  error: null,
+  holds: [],
+  createdAt: NOW - 60_000,
+  updatedAt: NOW - 10_000,
+  startedAt: NOW - 60_000,
+  completedAt: null,
+  ...over,
+});
+const facts = (tasks: Task[], over: Partial<Facts> = {}): Facts => ({ team: [CHIEF, ANN, BO], tasks, waiting: [], replying: new Set(), ...over });
+const desk = (who: Teammate, tasks: Task[], over?: Partial<Facts>) => deskOf(who, facts(tasks, over), NOW);
+const ended = (status: string, ago: number, over: Partial<Task> = {}) => task({ id: "e", status, completedAt: NOW - ago, updatedAt: NOW - ago, ...over });
+const question = (over: Partial<Ask> = {}): Ask => ({ id: "h1", source: { kind: "task", flowId: "f", sessionId: "s1", taskId: "1" }, ask: { kind: "question", prompt: "Which one?" }, openedAt: NOW - 5_000, answerable: true, ...over });
+const hold = (midway: boolean) => ({ id: "h1", actor: "user", source: { kind: "task" }, ask: { kind: "question", prompt: "Which one?" }, midway });
+const on = (id: string, ask = question()) => [{ task: { board: "s1.tasks", taskId: id }, holds: [ask] }];
+
+describe("a desk", () => {
+  it("is at work while its task moves, and who handed it out waits for it", () => {
+    expect(desk(ANN, [task({ id: "1" })])).toMatchObject({ state: "working", line: "Task 1", since: NOW - 60_000 });
+    expect(desk(CHIEF, [task({ id: "1" })])).toMatchObject({ state: "waiting", line: "Waiting for Ann", waitsFor: [ANN.id] });
+    expect(desk(CHIEF, [task({ id: "1" }), task({ id: "2", assignee: BO.id })])).toMatchObject({ line: "Waiting for 2 others" });
+    expect(desk(BO, [task({ id: "1" })])).toMatchObject({ state: "free", line: "Free" });
+  });
+
+  it("isn't called at work once its task stopped moving", () => {
+    const dead = task({ id: "1", updatedAt: NOW - SILENT_AFTER });
+    expect(desk(ANN, [dead])).toMatchObject({ state: "silent", line: "Not responding" });
+    expect(desk(ANN, [{ ...dead, updatedAt: NOW - SILENT_AFTER + 1 }]).state).toBe("working");
+    // Another task of its still moves, or it is replying: somebody is there.
+    expect(desk(ANN, [dead, task({ id: "2", startedAt: NOW - 90_000 })]).line).toBe("Task 2");
+    expect(desk(ANN, [dead], { replying: new Set([ANN.id]) }).line).toBe("Thinking");
+  });
+
+  it("shows a question first, whatever else is going on", () => {
+    const asking = task({ id: "1", status: "waiting", holds: [hold(true)] });
+    expect(desk(ANN, [asking, task({ id: "2" })], { waiting: on("1") })).toMatchObject({ state: "needs", line: "Has a question", asks: [{ task: { id: "1" } }] });
+    // Task ids repeat between conversations: the one asked about is told apart by its board.
+    const other = task({ id: "1", ownerSessionId: "s2", assignee: BO.id });
+    expect(desk(BO, [other, asking], { waiting: on("1") }).asks).toEqual([]);
+  });
+
+  it("puts a question asked when the task was filed on the desk that filed it", () => {
+    const filed = task({ id: "1", status: "waiting", holds: [hold(false)] });
+    expect(desk(CHIEF, [filed], { waiting: on("1") }).state).toBe("needs");
+    expect(desk(ANN, [filed], { waiting: on("1") }).state).not.toBe("needs");
+  });
+
+  it("puts a question from nobody on the team on Chief of Staff's desk, so none goes unseen", () => {
+    const stray = [{ task: null, holds: [question({ detail: { workerId: "teammates.gone" } })] }];
+    expect(desk(CHIEF, [], { waiting: stray }).state).toBe("needs");
+    const own = [{ task: null, holds: [question({ detail: { workerId: BO.id } })] }];
+    expect(desk(BO, [], { waiting: own }).state).toBe("needs");
+    expect(desk(CHIEF, [], { waiting: own }).state).toBe("free");
+  });
+
+  it("is stuck after a failure, until it gets something new or a day goes by", () => {
+    const failed = ended("failed", 60_000);
+    expect(desk(ANN, [failed])).toMatchObject({ state: "stuck", line: "Last task failed" });
+    expect(desk(ANN, [failed, task({ id: "2", status: "queued" })])).toMatchObject({ state: "free", line: "1 task up next" });
+    expect(desk(ANN, [failed, { ...ended("done", 1_000), id: "later" }]).state).toBe("free");
+    expect(desk(ANN, [ended("failed", 25 * 3_600_000)]).state).toBe("free");
+  });
+
+  it("says it just finished, for two minutes", () => {
+    expect(desk(ANN, [ended("done", 60_000)]).line).toBe("Just finished");
+    expect(desk(ANN, [ended("done", 121_000)]).line).toBe("Free");
+  });
+});
+
+describe("papers", () => {
+  it("fly for a task handed over and back when it is done, and never for what was there before", () => {
+    const one = task({ id: "1" });
+    expect(flights(undefined, [one])).toEqual([]);
+    expect(flights([], [one])).toMatchObject([{ kind: "handout", from: LEAD, to: ANN.id }]);
+    expect(flights([one], [one])).toEqual([]);
+    expect(flights([one], [{ ...one, status: "done" }])).toMatchObject([{ kind: "done", from: ANN.id, to: LEAD }]);
+    expect(flights([one], [{ ...one, status: "failed" }])).toEqual([]);
+  });
+
+  it("don't fly for a task somebody filed for themselves", () => {
+    expect(flights([], [task({ id: "1", assignee: null }), task({ id: "2", assignee: LEAD })])).toEqual([]);
+  });
+});
+
+describe("the office", () => {
+  it("is summed up in one line that puts what needs you first", () => {
+    const line = (tasks: Task[], over?: Partial<Facts>) => headline([CHIEF, ANN, BO].map((who) => desk(who, tasks, over)));
+    expect(line([])).toBe("All quiet");
+    expect(line([task({ id: "1" })])).toBe("1 at work");
+    expect(line([task({ id: "1", status: "waiting", holds: [hold(true)] }), task({ id: "2", assignee: BO.id })], { waiting: on("1") })).toBe("Ann needs you, 1 at work");
+    expect(line([ended("failed", 1_000)])).toBe("1 stuck");
+  });
+
+  it("keeps Chief of Staff's desk first, and everyone else's where it was", () => {
+    expect(seated([ANN, CHIEF, BO]).map((one) => one.name)).toEqual(["Chief of Staff", "Ann", "Bo"]);
+  });
+});
