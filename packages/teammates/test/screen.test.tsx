@@ -449,7 +449,7 @@ describe("the teammates screen", () => {
     // A sheet, not a modal: it covers the conversation alone, so the panel beside it stays usable and shows which task is open.
     expect(sheet.getAttribute("aria-modal")).toBeNull();
     // The positioned area the sheet fills, from the layer it is drawn in.
-    const covered = sheet.closest(".absolute.inset-0")!.parentElement!;
+    const covered = sheet.closest(".pointer-events-none")!.parentElement!;
     expect(covered.contains(conversation())).toBe(true);
     expect(covered.contains(side)).toBe(false);
     expect(first.getAttribute("aria-current")).toBe("true");
