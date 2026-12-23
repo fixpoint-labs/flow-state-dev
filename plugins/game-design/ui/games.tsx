@@ -45,6 +45,11 @@ export function Games({ onOpen }: { onOpen: (id: string) => void }) {
           <section className="gd-new">
             <h2>New game</h2>
             <NewGame busy={shelf.busy} onStart={start} />
+            {games.some((game) => game.sample) ? null : (
+              <Button look="quiet" disabled={shelf.busy} onClick={() => void sample()}>
+                Open the sample game
+              </Button>
+            )}
           </section>
         </>
       )}

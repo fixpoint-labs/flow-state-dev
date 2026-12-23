@@ -81,6 +81,7 @@ export interface Held {
   readonly build: (from: string, ask: string) => Promise<boolean>;
   readonly retry: (version: Version) => void;
   readonly problem: string | undefined;
+  /** Put away what went wrong, or the offer to undo. */
   readonly dismiss: () => void;
 }
 /** What was thrown away, in words, and the edits that bring it back. */
@@ -228,7 +229,7 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
   );
 
   const now = useMemo(() => (game === undefined || moving === undefined ? game : over(game, [{ edits: [{ do: "tune", ...moving }], at: game.at }])), [game, moving]);
-  const dismiss = useCallback(() => setProblem(undefined), []);
+  const dismiss = useCallback(() => (setProblem(undefined), setUndo(undefined)), []);
   const held = useMemo(() => (now === undefined ? undefined : { game: now, clock, edit, undo, tune, build, retry, problem, dismiss }), [now, clock, edit, undo, tune, build, retry, problem, dismiss]);
   return { held, gone: value !== undefined && value.game === null, failed, refresh };
 }

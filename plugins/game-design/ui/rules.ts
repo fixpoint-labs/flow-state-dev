@@ -101,7 +101,7 @@ export interface Game {
 /** The most characters each text may have. A longer one is refused, never cut. `code` is a whole game's script. */
 export const LONGEST = { idea: 6_000, ask: 600, title: 48, controls: 140, section: 700, heading: 48, name: 28, note: 400, code: 18_000 } as const;
 /** The most of each that is kept: games per user; versions, notes and plays per game; sections and dials per version; `list` is the values in one dial. */
-export const MOST = { games: 24, versions: 30, sections: 8, dials: 14, list: 12, notes: 100, plays: 300 } as const;
+export const MOST = { games: 24, versions: 60, sections: 8, dials: 14, list: 12, notes: 100, plays: 300 } as const;
 /** How long a build may take before the screen offers to try again. */
 export const PATIENCE = 8 * 60_000;
 /** Numbers beyond this are a slip of the hand. */
@@ -162,19 +162,37 @@ function fits(text: string, what: string, most: number): string {
 }
 
 export const same = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((value, at) => value === b[at]);
+export const sameValues = (a: Values, b: Values): boolean => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, values]) => b[key] !== undefined && same(values, b[key]));
 export const isChanged = ({ changes }: Version): boolean => Object.keys(changes.values).length > 0 || changes.sections !== null;
 /** The finished version that was built with exactly the changes `version` has now, so nothing in them is waiting. */
 export const carriedBy = (game: Game, version: Version): Version | undefined =>
   isChanged(version) ? game.versions.find((one) => one.from === version.id && one.state === "ready" && JSON.stringify(one.brief) === JSON.stringify(version.changes)) : undefined;
+/** A build that is running from `from` as it is now, for `ask` or for its rewritten rules alone. */
+export const underway = (game: Game, from: Version, ask: string): Version | undefined =>
+  game.versions.find((one) => one.from === from.id && one.state === "building" && JSON.stringify(one.brief) === JSON.stringify(from.changes) && (one.ask === ask || (ask === "" && aheadOf(from).length > 0)));
+/** The notes a build from `version` answers: its own, and those of the versions it was saved from since the last build. */
+export function notesFor(game: Game, version: Version): readonly Note[] {
+  const line = new Set([version.id]);
+  for (let at: Version | undefined = version; at !== undefined && isSaved(at); ) {
+    const { from }: Version = at;
+    at = game.versions.find((one) => one.id === from && !line.has(one.id));
+    if (at !== undefined) line.add(at.id);
+  }
+  return game.notes.filter((note) => line.has(note.version));
+}
+/** The user saved it from another version, so nothing was built for it. */
+const isSaved = ({ from, ask, conversation }: Version): boolean => from !== null && ask === "" && conversation === "";
 /** A version's values with `values` laid over them. */
 export const valuesOf = (dial: Dial, values: Values): readonly number[] => values[dial.key] ?? dial.values;
-/** The document as it reads now. */
+/** `dial` set to `values`, with a range wide enough to hold them: the user may type a number beyond it. */
+export const holding = (dial: Dial, values: readonly number[]): Dial => ({ ...dial, values, min: Math.min(dial.min, ...values), max: Math.max(dial.max, ...values) });
 /** The numbers a round is played with: the changed ones, but one that waits for the next round as it was when this round began. */
 export const playedWith = ({ dials, changes }: Version, begun: Values): Values => {
   const waits = new Set(dials.filter((dial) => dial.round).map((dial) => dial.key));
   const of = (values: Values, waiting: boolean) => Object.entries(values).filter(([key]) => waits.has(key) === waiting);
   return Object.fromEntries([...of(changes.values, false), ...of(begun, true)]);
 };
+/** The document as it reads now. */
 export const sectionsOf = ({ sections, changes }: Version): readonly Section[] => changes.sections ?? sections;
 /** The rules whose words are ahead of the game. */
 export const aheadOf = (version: Version): readonly Section[] => sectionsOf(version).filter((one) => one.ahead);
@@ -204,6 +222,17 @@ export function pieces(text: string, dials: readonly Dial[]): readonly (string |
     at = match.index + match[0].length;
   }
   return [...out, text.slice(at)].filter((one) => one !== "");
+}
+/** `text` without a unit written after its number, which shows its unit itself: "{cost} water" is "{cost}". */
+export function unitless(text: string, dials: readonly Pick<Dial, "key" | "unit">[]): string {
+  const plain = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return dials.reduce((so, { key, unit }) => {
+    if (unit === "") return so;
+    const [of, per] = unit.split("/") as [string, string?];
+    const one = `${plain(of.replace(/(?<=\w\w)s$/, ""))}s?`;
+    const spelled = unit === "s" ? "s|sec(?:ond)?s?" : unit === "%" ? "%|percent" : per === undefined ? one : `${plain(unit)}|${one} (?:per|a|each) (?:second|${plain(per)})|${one}`;
+    return so.replace(new RegExp(`(\\{${key}\\})\\s*(?:${spelled})(?![\\w/])`, "gi"), "$1");
+  }, text);
 }
 /** The same text for a person to edit, with names people read in the braces, and back. */
 export const forEditing = (text: string, dials: readonly Dial[]): string => text.replace(TOKEN, (all, key: string) => (dials.some((one) => one.key === key) ? `{${dials.find((one) => one.key === key)!.name}}` : all));
@@ -249,13 +278,13 @@ function written(version: Version, sections: readonly Section[]): readonly Secti
   const out = sections.map((one): Section => {
     const was = version.sections.find((other) => other.id === one.id);
     const title = line(one.title, "The heading", LONGEST.heading);
-    const text = fits(one.text.trim(), "The text", LONGEST.section);
+    const text = fits(unitless(one.text.trim(), version.dials), "The text", LONGEST.section);
     return { id: one.id, title, text, gone: one.gone, ahead: one.gone || (one.ahead && (was === undefined || was.ahead || was.text !== text)) };
   });
   const untouched = out.length === version.sections.length && out.every((one, at) => version.sections[at]!.id === one.id && version.sections[at]!.title === one.title && version.sections[at]!.text === one.text && version.sections[at]!.ahead === one.ahead && version.sections[at]!.gone === one.gone);
   return untouched ? null : out;
 }
-const settled = (version: Version, values: Values): readonly Dial[] => version.dials.map((dial) => ({ ...dial, values: valuesOf(dial, values) }));
+const settled = (version: Version, values: Values): readonly Dial[] => version.dials.map((dial) => holding(dial, valuesOf(dial, values)));
 
 function one(game: Game, edit: Edit, now: number): Game {
   switch (edit.do) {
@@ -273,13 +302,17 @@ function one(game: Game, edit: Edit, now: number): Game {
       const title = edit.title.trim() === "" ? changedWords(version) : line(edit.title, "The name", LONGEST.title);
       const moved = version.dials.filter((dial) => !same(valuesOf(dial, version.changes.values), dial.values)).map((dial) => dial.key);
       const saved: Version = { ...version, byHand: [...new Set([...version.byHand, ...moved])], id: edit.id, number: next(game), from: version.id, ask: "", title, dials: settled(version, version.changes.values), sections: sectionsOf(version), changes: NOTHING, brief: NOTHING, trouble: "", conversation: "", since: now };
-      return add(swap(game, { ...version, changes: NOTHING }), saved);
+      const after = add(swap(game, { ...version, changes: NOTHING }), saved);
+      // Rounds played with these very numbers are rounds of the version they are now.
+      return moved.length === 0 ? after : { ...after, plays: after.plays.map((play) => (play.version === version.id && sameValues(play.values, version.changes.values) ? { ...play, version: saved.id, values: {} } : play)) };
     }
     case "build": {
       const from = edit.from === null ? undefined : finished(game, edit.from);
       if (from === undefined && game.versions.length > 0) throw new Refused("This game has a first version. Start from one of its versions.");
       const brief = from?.changes ?? NOTHING;
       const ask = edit.ask.trim() === "" ? "" : line(edit.ask, "What to change", LONGEST.ask);
+      const twin = from === undefined ? undefined : underway(game, from, ask);
+      if (twin !== undefined) throw new Refused(`Version ${twin.number} is being built from exactly that.`);
       if (from !== undefined && ask === "" && aheadOf(from).length === 0) throw new Refused("Say what to change.");
       return add(game, { id: edit.id, number: next(game), from: edit.from, ask, state: "building", title: "", code: "", controls: "", sections: [], dials: [], changes: NOTHING, brief, byHand: [], trouble: "", why: "", conversation: edit.conversation, since: now });
     }
@@ -335,7 +368,7 @@ function one(game: Game, edit: Edit, now: number): Game {
       // The numbers the user set hold, whatever the build brought, unless they asked for a change to one.
       const dials = built.dials.map((dial) => {
         const set = version.brief.values[dial.key];
-        return byHand.includes(dial.key) && set !== undefined && set.length === dial.values.length ? { ...dial, values: set } : dial;
+        return byHand.includes(dial.key) && set !== undefined && set.length === dial.values.length ? holding(dial, set) : dial;
       });
       const done: Version = {
         ...version,
@@ -346,7 +379,7 @@ function one(game: Game, edit: Edit, now: number): Game {
         code: built.code,
         dials,
         byHand,
-        sections: built.sections.map((section, at) => ({ id: `s${at + 1}`, title: line(section.title, "A heading", LONGEST.heading), text: fits(section.text.trim(), "A text", LONGEST.section), ahead: false, gone: false })),
+        sections: built.sections.map((section, at) => ({ id: `s${at + 1}`, title: line(section.title, "A heading", LONGEST.heading), text: fits(unitless(section.text.trim(), built.dials), "A text", LONGEST.section), ahead: false, gone: false })),
       };
       const titled = version.from === null ? { ...game, title: line(built.game, "The game's name", LONGEST.title) } : game;
       return swap(titled, done);
@@ -409,6 +442,14 @@ export const rewritten = (a: Side, b: Side): readonly { readonly title: string; 
     .filter((row) => row.a !== row.b);
 };
 
+/** What `version` changed since `from`, in one line. */
+export function changesSince(from: Version, version: Version): string {
+  const [a, b] = [from, version].map((one): Side => ({ version: one, values: {}, sections: one.sections })) as [Side, Side];
+  const numbers = differences(a, b).map(({ name, a: was, b: is }) => (was === undefined ? `${name} is new` : is === undefined ? `${name} is gone` : `${name} ${was} → ${is}`));
+  const rules = rewritten(a, b).map(({ title }) => title);
+  return [...numbers, ...(rules.length === 0 ? [] : [`Rules: ${rules.join(", ")}`])].join("; ") || (from.code === version.code ? "" : "Only how it works");
+}
+
 /** How the plays of a version went, with one set of numbers. */
 export interface Tally {
   readonly plays: number;
@@ -417,8 +458,7 @@ export interface Tally {
   readonly typical: number;
 }
 export function tallyOf(game: Game, version: string, values: Values = {}): Tally | undefined {
-  const keys = Object.keys(values);
-  const own = game.plays.filter((play) => play.version === version && Object.keys(play.values).length === keys.length && keys.every((key) => play.values[key] !== undefined && same(play.values[key]!, values[key]!)));
+  const own = game.plays.filter((play) => play.version === version && sameValues(play.values, values));
   if (own.length === 0) return undefined;
   const lengths = own.map((play) => play.seconds).sort((x, y) => x - y);
   const middle = lengths.length / 2;
@@ -427,8 +467,8 @@ export function tallyOf(game: Game, version: string, values: Values = {}): Tally
 export const seconds = (value: number): string => (value < 60 ? `${Math.round(value)} s` : `${Math.floor(Math.round(value) / 60)} min ${Math.round(value) % 60} s`);
 export const tallyWords = (tally: Tally | undefined): string => (tally === undefined ? "Not played yet" : `${tally.plays} ${tally.plays === 1 ? "play" : "plays"}, ${tally.plays === 1 ? "" : "typically "}${seconds(tally.typical)}, ${tally.won} won`);
 
-/** Why a build can't be taken, in words for its maker, or nothing. What the code does shows only when it runs. */
-export function wrongWith(built: Built, code: string): string | undefined {
+/** Why a build can't be taken, in words for its maker, or nothing. `unnamed` are the numbers the user took out of the document, which it needn't name. What the code does shows only when it runs. */
+export function wrongWith(built: Built, code: string, unnamed: readonly string[] = []): string | undefined {
   const { dials, sections } = built;
   if (code.length > LONGEST.code) return `The code can be ${LONGEST.code} characters at most. This has ${code.length}. Make the game simpler.`;
   if (!/\bgame\s*\.\s*start\s*\(/.test(code)) return "The code never calls game.start({ reset, update, draw }).";
@@ -464,9 +504,7 @@ export function wrongWith(built: Built, code: string): string | undefined {
   const named = new Set(sections.flatMap((section) => namedIn(section.text)));
   const stray = [...named].filter((key) => !keys.has(key));
   if (stray.length > 0) return `The document names {${stray.join("}, {")}}, which isn't in the numbers.`;
-  const doubled = dials.find(({ key, unit }) => unit !== "" && sections.some(({ text }) => text.toLowerCase().includes(`{${key}} ${unit.toLowerCase()}`)));
-  if (doubled !== undefined) return `The document says "{${doubled.key}} ${doubled.unit}", and the number already shows its unit. Leave the unit out of the sentence.`;
-  const missing = [...keys].filter((key) => !named.has(key));
+  const missing = [...keys].filter((key) => !named.has(key) && !unnamed.includes(key));
   if (missing.length > 0) return `The document never names {${missing.join("}, {")}}. Put each number's key in braces where a rule speaks of it.`;
   return undefined;
 }
@@ -489,18 +527,24 @@ export function headline(games: readonly Summary[]): string {
   return real === 0 ? "Design it while you play" : real === 1 ? "1 game" : `${real} games`;
 }
 
+/** Where a note was made: the version, how far into a round, and the numbers that weren't the version's own. */
+export function madeOn(game: Game, note: Note): string {
+  const of = game.versions.find((one) => one.id === note.version)!;
+  const set = of.dials.filter((dial) => note.values[dial.key] !== undefined);
+  return `Version ${of.number}${note.seconds === null ? "" : `, ${seconds(note.seconds)} in`}${set.length === 0 ? "" : `, with ${set.map((dial) => `${dial.name} ${inBrief(dial, note.values[dial.key]!)}`).join(", ")}`}`;
+}
 /** The design document as Markdown, with the numbers written in. */
 export function documentOf(game: Game, version: Version): string {
   const { values } = version.changes;
   const say = (text: string) => pieces(text, version.dials).map((part) => (typeof part === "string" ? part : inBrief(part, valuesOf(part, values)))).join("");
   const cell = (text: string) => text.replace(/\|/g, "\\|");
-  const notes = game.notes.filter((note) => note.version === version.id);
+  const notes = notesFor(game, version);
   return [
     `# ${game.title}`,
     `Version ${version.number}${isChanged(version) ? ", with unsaved changes" : ""}. ${version.controls}`,
     ...sectionsOf(version).filter((section) => !section.gone).map((section) => `## ${section.title}\n\n${section.ahead ? "_Not in the game yet._\n\n" : ""}${say(section.text)}`),
     `## Numbers\n\n| Number | Value | Range |\n| --- | --- | --- |\n${version.dials.map((dial) => `| ${cell(dial.name)} | ${dial.labels.length === 0 ? withUnit(dial, valuesOf(dial, values)[0]!) : dial.labels.map((label, at) => `${cell(label)}: ${shown(dial, valuesOf(dial, values)[at]!)}`).join(", ")} | ${shown(dial, dial.min)} to ${withUnit(dial, dial.max)} |`).join("\n")}`,
-    ...(notes.length === 0 ? [] : [`## Playtest notes\n\n${notes.map((note) => `- ${note.text.replace(/\n+/g, " ")}`).join("\n")}`]),
+    ...(notes.length === 0 ? [] : [`## Playtest notes\n\n${notes.map((note) => `- ${note.text.replace(/\n+/g, " ")} _(${madeOn(game, note)})_`).join("\n")}`]),
   ].join("\n\n") + "\n";
 }
 /** The numbers as JSON, by the names the code reads them by. */

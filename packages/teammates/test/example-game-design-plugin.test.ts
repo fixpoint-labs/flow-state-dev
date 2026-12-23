@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, SANDBOX, standalone } from "../../../plugins/game-design/ui/frame";
-import { aheadOf, apply, type Built, carriedBy, type Game, playedWith, Refused, tallyOf, wrongWith } from "../../../plugins/game-design/ui/rules";
+import { aheadOf, apply, type Built, carriedBy, type Game, notesFor, playedWith, Refused, tallyOf, unitless, wrongWith } from "../../../plugins/game-design/ui/rules";
 import { sample } from "../../../plugins/game-design/kit/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -70,6 +70,25 @@ describe("game-design plugin", () => {
     app = await app.restart();
     expect((await gameOf(app, "g1"))!.versions).toHaveLength(2);
     expect(await gameOf(app, "g1", "bob")).toBeNull();
+  });
+
+  it("builds from a version whose number the user set beyond its range", async () => {
+    const { resolver, calls } = scriptedModel([
+      callTool("readGameDesign", { game: "g1", version: "v1" }),
+      callTool("buildGameDesign", { game: "g1", version: "v1", ...handIn() }),
+      say("Done."),
+      callTool("readGameDesign", { game: "g1", version: "v3" }),
+      // The maker keeps the number and, wrongly, its old range.
+      callTool("buildGameDesign", { game: "g1", version: "v3", ...handIn({ numbers: [{ ...SPEED, values: [900] }] }) }),
+      say("Done."),
+    ]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
+    await ask(app, "c1", "Build version v1 of game g1.");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [900] } }, { do: "save", version: "v1", id: "v2", title: "" }, { do: "build", id: "v3", from: "v2", ask: "Add a jump", conversation: "c3" }] });
+    await ask(app, "c3", "Build version v3 of game g1.");
+    expect(calls.at(-1)!.prompt).toContain("is ready to play");
+    expect((await gameOf(app, "g1"))!.versions.at(-1)).toMatchObject({ state: "ready", dials: [{ values: [900], max: 900 }] });
   });
 
   it("asks for a number the user set when a build leaves it out, and keeps two builds handed in at once apart", async () => {
@@ -147,10 +166,13 @@ describe("what a build must be", () => {
     ["reaches for the page", {}, `${CODE} fetch("/api")`, `no "fetch"`],
     ["has a number the code ignores", {}, CODE.replace("tune.speed", "5"), "never reads tune.speed"],
     ["reads a number it doesn't have", {}, `${CODE} tune.gravity`, "tune.gravity"],
-    ["writes a unit twice", { sections: [{ title: "Goal", text: "Run at {speed} px/s." }] }, CODE, "already shows its unit"],
     ["leaves a number out of the document", { sections: [{ title: "Goal", text: "Run." }] }, CODE, "never names {speed}"],
   ])("is refused when it %s", (_what, over, code, said) => {
     expect(wrongWith(built(over), code)).toContain(said);
+  });
+  it("needn't name a number the user took out of the document", () => {
+    const over = { sections: [{ title: "Goal", text: "Run." }] };
+    expect(wrongWith(built(over), CODE, ["speed"])).toBeUndefined();
   });
   it("is taken when it holds together, the sample's versions included", () => {
     expect(wrongWith(built(), CODE)).toBeUndefined();
@@ -218,6 +240,35 @@ describe("versions", () => {
     const unreached = { do: "unreached", id: "next", conversation: "c" } as const;
     const read = apply(waiting, [{ do: "claim", id: "next", turn: { conversation: "c", request: "r" } }], 2);
     expect([waiting, read].map((now) => apply(now, [unreached], 3).versions.at(-1)!.state)).toEqual(["failed", "building"]);
+  });
+  it("takes a draft's rounds and its notes along when it is saved, and starts the notes afresh after a build", () => {
+    const key = last.dials[0]!.key;
+    const [turn, values] = [{ conversation: "c", request: "r" }, { [key]: [200] }];
+    const { title, controls, sections, dials, code } = last;
+    const play = { do: "play", version: last.id, seconds: 30, won: true, score: null } as const;
+    const saved = apply(game, [{ do: "tune", version: last.id, values }, { ...play, values }, { ...play, values: {} }, { do: "note", id: "n", version: last.id, text: "Too fast", values, seconds: 9 }, { do: "save", version: last.id, id: "mine", title: "" }], 1);
+    expect(["mine", last.id].map((id) => tallyOf(saved, id)?.plays)).toEqual([1, 1]);
+    const notes = (now: Game) => notesFor(now, now.versions.at(-1)!).map((one) => one.id);
+    const landed = apply(saved, [{ do: "build", id: "next", from: "mine", ask: "Bears", conversation: "c" }, { do: "land", id: "next", turn, built: { game: "", title, controls, sections, dials, code }, dropped: [] }], 2);
+    expect(notes(saved)).toContain("n");
+    expect(notes(landed)).toEqual([]);
+  });
+  it("won't build the same rewritten rules twice at once", () => {
+    const sections = last.sections.map((one, at) => (at === 0 ? { ...one, text: "Survive two nights.", ahead: true } : one));
+    const build = (id: string, ask: string) => ({ do: "build", id, from: last.id, ask, conversation: id }) as const;
+    const once = apply(game, [{ do: "write", version: last.id, sections }, build("a", "")], 1);
+    expect(() => apply(once, [build("b", "")], 2)).toThrow(/being built from exactly that/);
+    expect(apply(once, [build("b", "And bears")], 2).versions).toHaveLength(game.versions.length + 2);
+  });
+  it.each([
+    ["{towerCost} water each", "water", "{towerCost} each"],
+    ["{towerCost} px, then", "px/s", "{towerCost}, then"],
+    ["{towerCost} px per second", "px/s", "{towerCost}"],
+    ["{towerCost} seconds", "s", "{towerCost}"],
+    ["{towerCost} waterfalls", "water", "{towerCost} waterfalls"],
+    ["{towerCost} so", "s", "{towerCost} so"],
+  ])("writes a unit once: %s", (text, unit, said) => {
+    expect(unitless(text, [{ key: "towerCost", unit }])).toBe(said);
   });
   it("counts plays by the numbers they were played with", () => {
     const play = { do: "play", version: last.id, seconds: 30, won: true, score: null } as const;

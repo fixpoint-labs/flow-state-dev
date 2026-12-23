@@ -237,6 +237,60 @@ textarea.gd-field-text {
   font-style: normal;
   color: var(--blue);
 }
+/* In view however far the page is scrolled. */
+.gd-refused[data-tone] {
+  position: sticky;
+  background: color-mix(in srgb, var(--red) 12%, var(--card));
+  top: 0;
+  z-index: 6;
+}
+.gd-only {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.gd-history {
+  overflow-x: auto;
+}
+.gd-history table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.gd-history :is(th, td) {
+  padding: 8px var(--s4) 8px var(--s2);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+.gd-history thead th {
+  color: var(--ink3);
+  font-size: 12.5px;
+}
+.gd-history tbody th {
+  min-width: 150px;
+}
+.gd-history td:nth-child(2) {
+  min-width: 220px;
+  max-width: 70ch;
+}
+.gd-history .gd-link {
+  text-align: left;
+}
+.gd-history small {
+  display: block;
+  color: var(--ink3);
+}
+.gd-history td.gd-num,
+.gd-history td:last-child {
+  white-space: nowrap;
+}
+.gd-history tr[data-open] {
+  background: var(--wash2);
+}
 /* At the foot, so the game doesn't move under the player. */
 .gd-news {
   position: sticky;
@@ -897,6 +951,22 @@ button.gd-chip {
 }
 /* Narrow: the game stays on top while its numbers move beneath. */
 @container gd (max-width: 760px) {
+  .gd-history thead {
+    display: none;
+  }
+  .gd-history tr {
+    display: block;
+    padding: 8px var(--s2);
+    border-bottom: 1px solid var(--line);
+  }
+  .gd-history tr > :is(th, td) {
+    display: block;
+    padding: 1px 0;
+    border: 0;
+  }
+  .gd-history td:nth-child(4):not(:empty)::before {
+    content: "Notes: ";
+  }
   .gd-versions {
     flex-wrap: wrap;
   }

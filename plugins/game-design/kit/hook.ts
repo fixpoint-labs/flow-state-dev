@@ -15,7 +15,7 @@ export const turnEnded = handler({
     const conversation = conversationIn(ctx);
     // The build this turn had, and one opened for this conversation that the maker never read.
     const conversations = [turnOf({ conversation, request: input.requestId }), conversation];
-    const why = input.status === "completed" ? "Game Maker stopped without a working game." : "Game Maker couldn't finish.";
+    const why = input.status === "completed" ? "Game Maker stopped without a working game." : "Game Maker couldn't finish. If it keeps happening, check the model key in Settings.";
     for (const game of await readGames(ctx)) if (game.versions.some((one) => one.state === "building" && conversations.includes(one.conversation))) await editGame(ctx, game.id, () => [{ do: "fail", conversations, why }]);
     return {};
   },

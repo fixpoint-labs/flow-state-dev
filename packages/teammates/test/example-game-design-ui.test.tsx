@@ -67,6 +67,33 @@ describe("game-design page", () => {
     await waitFor(() => expect(document.querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-scripts"));
   });
 
+  it("keeps a half-written rule when another is opened, saves it with the draft, and lists what changed", async () => {
+    const { stored } = await openPage();
+    fireEvent.click(await button("Try a sample game first"));
+    const design = await screen.findByRole("region", { name: "Design" });
+    const edit = () => within(design).getAllByRole("button", { name: /^Edit/ });
+    const field = () => within(design).getAllByRole("textbox").at(-1) as HTMLTextAreaElement;
+    fireEvent.click(edit()[0]!);
+    const before = field().value;
+    fireEvent.change(field(), { target: { value: "Survive two nights." } });
+    fireEvent.blur(field());
+    fireEvent.click(edit()[0]!);
+    expect(field().value).not.toBe("Survive two nights.");
+    expect(await within(design).findByText("Survive two nights.")).toBeTruthy();
+    // Cancel puts back what stood there when the form opened, though it was kept meanwhile.
+    fireEvent.click(within(design).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(edit()[0]!);
+    fireEvent.change(field(), { target: { value: before } });
+    fireEvent.blur(field());
+    fireEvent.click(within(design).getByRole("button", { name: "Cancel" }));
+    expect(await within(design).findByText("Survive two nights.")).toBeTruthy();
+    fireEvent.click(await button(/^Save as version 4$/));
+    await waitFor(async () => expect((await stored()).versions.at(-1)!.sections[0]!.text).toBe("Survive two nights."), { timeout: 5_000 });
+    fireEvent.click(await button(/^All 4/));
+    expect(screen.getAllByRole("row")).toHaveLength(5);
+    expect(screen.getAllByRole("row")[1]!.textContent).toMatch(/Rules: /);
+  });
+
   it("keeps a note's words when saving it fails, and takes back a discarded draft", async () => {
     const { app } = await openPage();
     fireEvent.click(await button("Try a sample game first"));

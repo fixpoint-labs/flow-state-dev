@@ -5,7 +5,7 @@ A design document, a playable prototype and the numbers between them, on one scr
 ![A sample game being played between its design document and its numbers](screenshot.png)
 
 - **Numbers you can tune.** Every number that matters is a slider beside the game and a value in the document's sentences. Lists, such as health per wave, are bars you drag.
-- **Versions that stay.** Save the numbers you like as a new version, ask for a change in words, or rewrite a rule in the document and have it built. The version you started from stays as it was, and a number you set yourself survives the next build.
+- **Versions that stay.** Save the numbers you like as a new version, ask for a change in words, or rewrite a rule in the document and have it built. The version you started from stays as it was, and a number you set yourself survives the next build. **All** lists every version with what it changed and how it played, up to 60 in a game.
 - **Compare.** Play two versions one after the other with the same luck, or both at once with the same keys, and see every number and rule that differs.
 - **Playtest notes.** A note stays with the version it was made on, with the moment in the round and the numbers you had set. Game Maker reads them for the next version.
 - **Take it along.** Export the game as one web page, the design document as Markdown, or the numbers as JSON.

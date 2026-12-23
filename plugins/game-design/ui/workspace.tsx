@@ -1,7 +1,8 @@
 /** One game, everything about it: its versions on top, the document, the game and its numbers next to each other. Fills the space it is given. */
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { download, fileName, type Held, own, useCode, useGame, useTick } from "./api";
 import { Compare, type Pick } from "./compare";
+import { History } from "./history";
 import { type Dial, documentOf, type Game, isChanged, isLate, numbersOf, playedWith, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, LONGEST } from "./rules";
 import { Dials, type Tuning, useShown } from "./dials";
 import { Document } from "./document";
@@ -45,6 +46,7 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
   const { game } = held;
   const [picked, setPicked] = useState(() => first ?? newest(game).id);
   const [sides, setSides] = useState<readonly [Pick, Pick]>();
+  const [listed, setListed] = useState(false);
   const version = game.versions.find((one) => one.id === picked) ?? newest(game);
   const ready = game.versions.filter((one) => one.state === "ready");
 
@@ -62,15 +64,30 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
   const strip = useRef<HTMLOListElement>(null);
   // The strip scrolls sideways, so bring the open version into view.
   useEffect(() => {
-    strip.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    strip.current?.querySelector("[data-open]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [version.id]);
+  // Opened from the list, the button that was pressed is gone, and the keyboard would start over at the top of the page.
+  useEffect(() => {
+    if (document.activeElement === document.body) strip.current?.querySelector<HTMLElement>("[data-open]")?.focus({ preventScroll: true });
+  }, []);
+  /** One stop for the keyboard, however many versions there are. The arrows go along them. */
+  const along = (event: KeyboardEvent) => {
+    const all = [...strip.current!.querySelectorAll("button")];
+    const at = all.indexOf(event.target as HTMLButtonElement);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[event.key];
+    if (to === undefined || all[to] === undefined) return;
+    event.preventDefault();
+    all[to].focus();
+  };
 
   const open = useCallback((id: string) => {
     setPicked(id);
     setSides(undefined);
+    setListed(false);
     setLanded((now) => (now === id ? undefined : now));
   }, []);
   const compare = (a: string, b: string) => {
+    setListed(false);
     const changed = (id: string) => isChanged(game.versions.find((one) => one.id === id)!);
     // A version with changes is first compared with itself, before them.
     setSides(changed(version.id) ? [{ version: version.id, changed: false }, { version: version.id, changed: true }] : [{ version: a, changed: false }, { version: b, changed: false }]);
@@ -89,10 +106,10 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
         </header>
       )}
       <nav className="gd-versions" aria-label="Versions">
-        <ol ref={strip}>
+        <ol ref={strip} onKeyDown={along}>
           {game.versions.map((one) => (
             <li key={one.id}>
-              <button type="button" aria-current={sides === undefined && one.id === version.id ? "true" : undefined} data-state={one.state} onClick={() => open(one.id)} title={one.ask === "" ? undefined : one.ask}>
+              <button type="button" aria-current={sides === undefined && !listed && one.id === version.id ? "true" : undefined} data-open={one.id === version.id || undefined} tabIndex={one.id === version.id ? 0 : -1} data-state={one.state} onClick={() => open(one.id)} title={one.ask === "" ? undefined : one.ask}>
                 <b>{one.number}</b>
                 <span>
                   {one.state === "building" ? "Being built" : one.state === "failed" ? "Didn’t work" : one.title}
@@ -102,14 +119,20 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
             </li>
           ))}
         </ol>
+        {game.versions.length < 2 ? null : (
+          <Button aria-pressed={listed} onClick={() => (setListed(!listed), setSides(undefined))}>
+            All {game.versions.length}
+            <span className="gd-hidden"> versions</span>
+          </Button>
+        )}
         <Button aria-pressed={sides !== undefined} disabled={sides === undefined && (version.state !== "ready" || (other === undefined && !isChanged(version)))} onClick={() => (sides === undefined ? compare(other?.id ?? version.id, version.id) : setSides(undefined))}>
           Compare
         </Button>
         <More held={held} version={version} />
       </nav>
-      {sides !== undefined ? null : <About key={`about ${version.id}`} held={held} version={version} onOpen={open} />}
+      {sides !== undefined || listed ? null : <About key={`about ${version.id}`} held={held} version={version} onOpen={open} />}
       {held.problem === undefined ? null : (
-        <div role="alert" className="gd-note" data-tone="problem">
+        <div role="alert" className="gd-note gd-refused" data-tone="problem">
           <span>{held.problem}</span>
           <Button onClick={held.dismiss}>Close</Button>
         </div>
@@ -119,6 +142,9 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
         <div className="gd-note gd-news" role="status">
           <span>{held.undo.words}</span>
           <Button onClick={() => void held.edit(held.undo!.edits)}>Undo</Button>
+          <Button look="quiet" onClick={held.dismiss}>
+            Close
+          </Button>
         </div>
       )}
       {news === undefined ? null : (
@@ -130,6 +156,7 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
           {news.state === "ready" && version.state === "ready" ? (
             <Button
               onClick={() => {
+                setListed(false);
                 setSides([{ version: version.id, changed: isChanged(version) }, { version: news.id, changed: false }]);
                 setLanded(undefined);
               }}
@@ -137,9 +164,14 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
               Compare
             </Button>
           ) : null}
+          <Button look="quiet" onClick={() => setLanded(undefined)}>
+            Close
+          </Button>
         </div>
       )}
-      {sides !== undefined && ready.length > 0 ? (
+      {listed ? (
+        <History game={game} open={version} onOpen={open} onCompare={(id) => (setListed(false), setSides([{ version: version.id, changed: false }, { version: id, changed: false }]))} />
+      ) : sides !== undefined && ready.length > 0 ? (
         <Compare held={held} sides={sides} onSides={setSides} onPlayed={played} onBroken={broken} />
       ) : version.state === "ready" ? (
         <Bench key={version.id} held={held} version={version} onOpen={open} onPlayed={played} onBroken={broken} />
@@ -166,9 +198,10 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
   const settings = JSON.stringify(settingsOf(version, values));
   const stage = useRef<StageHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [mixed, setMixed] = useState(false);
   const table = useTable(
     useMemo(() => [{ id: version.id, settings: JSON.parse(settings) }], [version.id, settings]),
-    { onOver: (_, ending, tuned) => tuned || onPlayed(version, values, ending), onBroken: (_, error) => onBroken(version, error) },
+    { onOver: (_, ending, tuned) => (setMixed(tuned), tuned || onPlayed(version, values, ending)), onBroken: (_, error) => onBroken(version, error) },
   );
   const [tab, setTab] = useState<Tab>("numbers");
   const [large, setLarge] = useState(false);
@@ -234,6 +267,7 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
           <small className="gd-tally" title="Rounds in which no number moved">
             {isChanged(version) ? "Draft: " : ""}
             {tallyWords(tallyOf(game, version.id, values))}
+            {mixed && table.phases[0]!.at === "over" ? ". You moved a number, so this round isn’t counted" : ""}
           </small>
         </Controls>
         <Changes held={held} version={version} onOpen={onOpen} onNext={next} />
@@ -379,7 +413,7 @@ function More({ held, version }: { held: Held; version: Version }) {
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
   }, [open]);
-  const name = `${fileName(game.title)}-v${version.number}`;
+  const name = `${fileName(game.title)}-v${version.number}${isChanged(version) ? "-draft" : ""}`;
   const take = (work: () => void) => () => {
     work();
     close();
@@ -434,10 +468,10 @@ function About({ held, version, onOpen }: { held: Held; version: Version; onOpen
         }}
       >
         <label>
-          Game <input className="gd-field-text" required autoFocus maxLength={LONGEST.title} value={names.game} onChange={(event) => setNames({ ...names, game: event.target.value })} />
+          Version {version.number} <input className="gd-field-text" required autoFocus maxLength={LONGEST.title} value={names.version} onChange={(event) => setNames({ ...names, version: event.target.value })} />
         </label>
         <label>
-          Version {version.number} <input className="gd-field-text" required maxLength={LONGEST.title} value={names.version} onChange={(event) => setNames({ ...names, version: event.target.value })} />
+          Game <input className="gd-field-text" required maxLength={LONGEST.title} value={names.game} onChange={(event) => setNames({ ...names, game: event.target.value })} />
         </label>
         <Button type="submit">Save names</Button>
         <Button look="quiet" onClick={() => setDoing(undefined)}>
