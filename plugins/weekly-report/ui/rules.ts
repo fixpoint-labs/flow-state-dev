@@ -142,7 +142,15 @@ export function stretchOf(kept: readonly Kept[], week: string, now: number): { f
 // What happened -------------------------------------------------------------------------------
 
 const stateAt = (task: Task, at: number) => task.steps.filter((step) => step.at <= at).at(-1);
+/** How `task` last ended, by `at`. A failure stands while it is being tried again: a new try isn't a success. */
+function endOf(task: Task, at: number) {
+  const step = stateAt(task, at);
+  const last = task.steps.filter((one) => one.at <= at && ended(one.state)).at(-1);
+  return step === last || last?.state === "failed" ? last : undefined;
+}
 const plain = (title: string) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** Whether `next` is `task` filed again after it ended at `at`. The title alone won't do: two teammates can each have a "Send report". */
+const isRedo = (next: Task, task: Task, at: number) => next.sessionId === task.sessionId && next.steps[0]!.at >= at && plain(next.title) === plain(task.title);
 const place = (task: Task) => ({ sessionId: task.sessionId, taskId: task.id });
 
 function factOf(history: History, task: Task, state: State, at: number): Fact {
@@ -156,7 +164,7 @@ const openAt = (question: Question, at: number) => question.at <= at && (questio
 export function factsOf(history: History, from: number, until: number): readonly Fact[] {
   const byId = new Map(history.tasks.map((task) => [task.key, task]));
   const over = history.tasks.flatMap((task) => {
-    const step = stateAt(task, until);
+    const step = endOf(task, until);
     return step !== undefined && (step.state === "done" || step.state === "failed") && step.at > from ? [{ task, state: step.state, at: step.at }] : [];
   });
   const finished = new Set(over.filter((one) => one.state === "done").map((one) => one.task.key));
@@ -174,7 +182,7 @@ export function factsOf(history: History, from: number, until: number): readonly
     // A part that failed is still told: the whole can finish without it.
     if (state === "done" && isPart(task)) continue;
     // Filed again and finished: the failure is over.
-    if (state === "failed" && over.some((one) => one.state === "done" && one.at > at && plain(one.task.title) === plain(task.title))) continue;
+    if (state === "failed" && over.some((one) => one.state === "done" && isRedo(one.task, task, at))) continue;
     // The same work again and again, a routine say, is one line.
     const same = `${state}:${task.who ?? ""}:${plain(task.title)}`;
     const held = facts.get(same);
@@ -207,7 +215,7 @@ export function changedSince(history: History, fact: Fact, at: number): string |
   const step = task === undefined ? undefined : stateAt(task, at);
   if (step === undefined || step.state === fact.kind || step.at <= fact.at) return undefined;
   if (step.state === "done") return "Finished since this was written.";
-  return step.state === "failed" ? "Failed since this was written." : ended(step.state) ? "Stopped since this was written." : "Started again since this was written.";
+  return step.state === "failed" ? "Failed since this was written." : ended(step.state) ? "Stopped since this was written." : "It is being tried again.";
 }
 
 /** Work still open at `at`, newest first: what a promise can be tied to. */
@@ -228,15 +236,16 @@ export function outcomeOf(history: History | undefined, past: Past, until: numbe
   const first = own === undefined ? undefined : stateAt(own, until);
   if (own === undefined || first === undefined) return { outcome: past.outcome, fact: null };
   // Filed again and finished: that one keeps the promise.
-  const redone = first.state !== "failed" && first.state !== "stopped" ? undefined : history!.tasks.find((one) => { const step = stateAt(one, until); return step?.state === "done" && step.at > first.at && plain(one.title) === plain(own.title); });
+  const redone = first.state !== "failed" && first.state !== "stopped" ? undefined : history!.tasks.find((one) => stateAt(one, until)?.state === "done" && isRedo(one, own, first.at));
   const [task, step] = redone === undefined ? [own, first] : [redone, stateAt(redone, until)!];
   const says: Outcome = step.state === "done" ? "done" : step.state === "stopped" ? "dropped" : "not";
-  const fact = step.state === "done" || step.state === "failed" ? factOf(history!, task, step.state, step.at) : null;
+  const end = endOf(task, until);
+  const fact = end?.state === "done" || end?.state === "failed" ? factOf(history!, task, end.state, end.at) : null;
   const doubt = says === "done" ? checks.find((one) => one.key === fact!.key)?.quote : undefined;
   return { outcome: past.outcome ?? (doubt === undefined ? says : null), fact, state: step.state, ...(doubt === undefined ? {} : { doubt }) };
 }
 /** Whether `fact` is the end of the task that `one` promised, or of the same work filed again. */
-const keeps = (one: Tied, fact: Fact) => one.task !== null && (fact.key === `task:${one.task.taskId}` || (fact.kind === "done" && plain(fact.title) === plain(one.task.title)));
+const keeps = (one: Tied, fact: Fact) => one.task !== null && (fact.key === `task:${one.task.taskId}` || (fact.kind === "done" && fact.task?.sessionId === one.task.sessionId && plain(fact.title) === plain(one.task.title)));
 /** Why a promise isn't done, for the reader: the user's words, else the reason its task failed. */
 export const whyOf = (past: Past, { outcome, fact }: Settled): string => (outcome !== "not" && outcome !== "dropped" ? "" : (past.why ?? (fact?.kind === "failed" ? short(fact.words, 160) : "")));
 /** What the report promises for next time: what wasn't done yet, unless the user let it go, then what they added. */

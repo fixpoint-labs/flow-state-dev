@@ -31,7 +31,7 @@ var weeksBetween = (from, to) => Math.round((startOf(to) - startOf(from)) / (7 *
 var unfinished = (kept2, week) => kept2.find((one) => one.status === "draft" && one.week !== week);
 var before = (kept2, week) => kept2.filter((one) => one.status === "approved" && one.week < week).sort((a, b) => a.week < b.week ? 1 : -1)[0];
 var plain = (title) => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-var keeps = (one, fact) => one.task !== null && (fact.key === `task:${one.task.taskId}` || fact.kind === "done" && plain(fact.title) === plain(one.task.title));
+var keeps = (one, fact) => one.task !== null && (fact.key === `task:${one.task.taskId}` || fact.kind === "done" && fact.task?.sessionId === one.task.sessionId && plain(fact.title) === plain(one.task.title));
 function nextOf(report2, settled) {
   if (report2.status === "approved") return { carried: [], all: report2.next };
   const carried = report2.past.filter((one) => settled(one).outcome === "not" && one.again !== false);

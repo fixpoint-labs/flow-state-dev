@@ -40,9 +40,33 @@ describe("what a week holds", () => {
   });
 
   it("doesn't report a failure that was filed again and finished", () => {
-    expect(facts(over("a", "failed", MON + HOUR, { error: "x" }), over("b", "done", MON + 2 * HOUR, { title: "Write it." })).map((one) => one.key)).toEqual(["task:b"]);
+    expect(facts(over("a", "failed", MON + HOUR, { error: "x" }), over("b", "done", MON + 3 * HOUR, { title: "Write it.", createdAt: MON + 2 * HOUR })).map((one) => one.key)).toEqual(["task:b"]);
     // The other way round the last word is the failure, and both are told.
     expect(facts(over("a", "done", MON + HOUR), over("b", "failed", MON + 2 * HOUR, { error: "x" }))).toHaveLength(2);
+  });
+
+  it("doesn't take other work with the same title for a second try", () => {
+    const failed = over("a", "failed", MON + HOUR, { error: "x" });
+    const later = { assignee: "teammates.finance", createdAt: MON + 2 * HOUR };
+    const promise = promised();
+    // In another conversation, and in this one but filed before the failure.
+    const elsewhere = historyOf([recordsOf("home", [failed], true), recordsOf("finance", [over("b", "done", MON + 3 * HOUR, later)], true)]);
+    const beside = history(failed, over("b", "done", MON + 3 * HOUR, { ...later, createdAt: MON }));
+    for (const past of [elsewhere, beside]) {
+      expect(factsOf(past, MON, FRI).map((one) => one.kind)).toEqual(["done", "failed"]);
+      expect(outcomeOf(past, promise, FRI)).toMatchObject({ outcome: "not", fact: { key: "task:a" } });
+    }
+    expect(leftOut({ ...draftOf(), past: [promise] }, factsOf(elsewhere, MON, FRI)).map((one) => one.key)).toEqual(["task:b"]);
+  });
+
+  it("tells a failure until the next try has done it", () => {
+    const failed = over("a", "failed", MON + HOUR, { error: "No access." });
+    const trying = copy({ id: "a", status: "running", updatedAt: MON + 2 * HOUR, startedAt: MON + 2 * HOUR, attempts: 2 }, "r2");
+    expect(facts(failed, trying)).toMatchObject([{ key: "task:a", kind: "failed", at: MON + HOUR, words: "No access." }]);
+    expect(outcomeOf(history(failed, trying), promised(), FRI)).toMatchObject({ outcome: "not", fact: { words: "No access." } });
+    // Told in the week it failed, not again in each week it is still being tried.
+    expect(factsOf(history(failed, trying), MON + 90 * 60_000, FRI)).toEqual([]);
+    expect(facts(failed, trying, over("a", "done", MON + 3 * HOUR)).map((one) => one.kind)).toEqual(["done"]);
   });
 
   it("tells repeated work once, and leaves parts to the task they were part of", () => {
@@ -162,7 +186,7 @@ describe("a draft", () => {
 
   it("lets a promise be kept by the same work filed again, and tells it once", () => {
     const promise = promised();
-    const past = history(over("a", "failed", MON + HOUR, { error: "x" }), over("b", "done", MON + 2 * HOUR, { output: "Second try." }));
+    const past = history(over("a", "failed", MON + HOUR, { error: "x" }), over("b", "done", MON + 3 * HOUR, { createdAt: MON + 2 * HOUR, output: "Second try." }));
     expect(outcomeOf(past, promise, FRI)).toMatchObject({ outcome: "done", fact: { words: "Second try." } });
     const report = { ...draftOf(), past: [promise] };
     expect(leftOut(report, factsOf(past, MON, FRI))).toEqual([]);
