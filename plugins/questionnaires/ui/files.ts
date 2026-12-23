@@ -1,8 +1,10 @@
 /** Reads Excel and Word files in the page. Both are zip archives of XML; only text comes out, and nothing in them runs. */
-import { type Read, type Rows, TALLEST, WIDEST } from "./table";
+import type { Read, Rows } from "./table";
 
 /** No part of an archive may unpack to more than this, so a small file can't fill the memory. */
 const LARGEST = 60_000_000;
+/** Rows and columns past this are formatting, not a form. */
+const FARTHEST = 20_000;
 export class Unreadable extends Error {}
 
 /** The parts of a zip archive whose names `wanted` takes, unpacked as text. */
@@ -48,9 +50,9 @@ const attribute = (tag: string, name: string): string | undefined => {
   const found = new RegExp(`(?:^|\\s)(?:\\w+:)?${name}="([^"]*)"`).exec(tag);
   return found === null ? undefined : decode(found[1]!);
 };
-/** The elements `tag` of `xml`, whatever prefix it uses: attributes and inside. An empty one is left out. */
+/** The elements `tag` of `xml`, whatever prefix it uses: attributes and inside. */
 const elements = (xml: string, tag: string): { tag: string; inside: string }[] =>
-  [...xml.replace(new RegExp(`<(?:\\w+:)?${tag}(?:\\s[^>]*)?/>`, "g"), "").matchAll(new RegExp(`<(?:\\w+:)?${tag}(\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?${tag}>`, "g"))].map((found) => ({ tag: found[1] ?? "", inside: found[2]! }));
+  [...xml.replace(new RegExp(`<((?:\\w+:)?${tag})(\\s[^>]*)?/>`, "g"), "<$1$2></$1>").matchAll(new RegExp(`<(?:\\w+:)?${tag}(\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?${tag}>`, "g"))].map((found) => ({ tag: found[1] ?? "", inside: found[2]! }));
 const tags = (xml: string, tag: string): string[] => [...xml.matchAll(new RegExp(`<(?:\\w+:)?${tag}\\s([^>]*)>`, "g"))].map((found) => ` ${found[1]!}`);
 /** A cell's words. Reading aids for Japanese (`rPh`) aren't part of them. */
 const words = (xml: string): string => elements(xml.replace(/<(?:\w+:)?rPh[\s\S]*?<\/(?:\w+:)?rPh>/g, ""), "t").map((one) => decode(one.inside)).join("");
@@ -71,16 +73,21 @@ export async function readWorkbook(bytes: Uint8Array): Promise<Read[]> {
     const rows: Rows = [];
     for (const row of elements(parts.get(`xl/${target}`) ?? "", "row")) {
       const at = Number(attribute(row.tag, "r") ?? rows.length + 1) - 1;
-      if (!(at >= 0 && at < TALLEST)) continue;
+      if (!(at >= 0 && at < FARTHEST)) continue;
       while (rows.length <= at) rows.push([]);
+      let next = 0;
       for (const cell of elements(row.inside, "c")) {
-        const column = columnAt(attribute(cell.tag, "r") ?? "");
-        if (column < 0 || column >= WIDEST) continue;
+        const reference = attribute(cell.tag, "r");
+        const column = reference === undefined ? next : columnAt(reference);
+        if (column < 0 || column >= FARTHEST) continue;
+        next = column + 1;
         const type = attribute(cell.tag, "t");
         const value = decode(elements(cell.inside, "v")[0]?.inside ?? "");
+        const said = (type === "s" ? (shared[Number(value)] ?? "") : type === "inlineStr" ? words(cell.inside) : type === "b" ? (value === "1" ? "TRUE" : "FALSE") : type === "e" ? "" : value).trim();
+        if (said === "") continue;
         const line = rows[at]!;
         while (line.length <= column) line.push("");
-        line[column] = (type === "s" ? (shared[Number(value)] ?? "") : type === "inlineStr" ? words(cell.inside) : type === "b" ? (value === "1" ? "TRUE" : "FALSE") : type === "e" ? "" : value).trim();
+        line[column] = said;
       }
     }
     if (rows.some((row) => row.some((cell) => cell !== ""))) sheets.push({ name: attribute(tag, "name") ?? "Sheet", rows });

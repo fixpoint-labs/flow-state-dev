@@ -21,10 +21,11 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
   const [touched, setTouched] = useState(false);
   // What another window or a look writes shows here, unless the user is writing.
   useEffect(() => {
-    if (touched) return;
-    setChoice(item.choice);
-    setText(item.answer);
-  }, [item.choice, item.answer, touched]);
+    if (!touched) {
+      setChoice(item.choice);
+      setText(item.answer);
+    } else if (item.choice === choice && item.answer === text) setTouched(false); // Saved, and nothing typed since.
+  }, [item.choice, item.answer, touched, choice, text]);
 
   const same = known !== undefined && known.choice === choice && known.answer.trim() === text.trim();
   const [keepIt, setKeepIt] = useState<boolean>();
@@ -41,7 +42,6 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
     if (!touched || (choice === item.choice && text === item.answer)) return;
     void run("write", async () => {
       await act("write", { ...at, choice, answer: text, by: "user" });
-      setTouched(false);
       refresh();
     });
   };
@@ -51,6 +51,12 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
     leave.current = save;
   });
   useEffect(() => () => leave.current(), []);
+  // A pause saves too, so closing the tab costs a second of typing at most.
+  useEffect(() => {
+    if (!touched) return undefined;
+    const pause = setTimeout(() => leave.current(), 1_000);
+    return () => clearTimeout(pause);
+  }, [touched, choice, text]);
 
   const approve = () =>
     void run("approve", async () => {
@@ -72,7 +78,6 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
   useEffect(() => {
     if (!follow) return;
     section.current?.focus({ preventScroll: true });
-    section.current?.scrollIntoView?.({ block: "nearest" });
   }, [follow]);
   const busy = doing !== undefined && doing !== "write";
 
@@ -95,7 +100,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
   if (sent || now === "ready" || now === "changed") {
     const words = sent ? item.sent : item;
     return (
-      <section ref={section} tabIndex={-1} className="qn-answer" aria-label="Its answer">
+      <section ref={section} tabIndex={-1} className="qn-answer" aria-label={`Answer to: ${item.question}`}>
         <p className="qn-full-question">{item.question}</p>
         {words === null || isBlank(words) ? <p className="qn-quiet">Sent blank.</p> : <p className="qn-said">{joined(words)}</p>}
         {said}
@@ -117,7 +122,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
         <div className="qn-actions">
           {sent ? null : now === "changed" && known !== undefined && known.version !== item.from!.version ? (
             <>
-              <Button look="primary" disabled={busy} onClick={() => step("useNew", {}, onNext)}>
+              <Button look="primary" disabled={busy} onClick={() => step("useNew", { version: known.version }, onNext)}>
                 Use the new answer
               </Button>
               <Button disabled={busy} onClick={() => step("keepAsIs", { version: known.version }, onNext)}>
@@ -154,7 +159,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
       ref={section}
       tabIndex={-1}
       className="qn-answer"
-      aria-label="Its answer"
+      aria-label={`Answer to: ${item.question}`}
       onKeyDown={(event) => {
         if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || blank || busy || !isDay(until)) return;
         event.preventDefault();
@@ -169,7 +174,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
           <small>{[known.owner, review === "source" ? "its source words have left the document" : review === "date" ? `was due for review by ${dayText(known.reviewBy)}` : `review by ${dayText(known.reviewBy)}`].filter(Boolean).join(" · ")}</small>
         </div>
       ) : null}
-      {now === "gap" || now === "todo" ? <p className="qn-quiet">{now === "todo" ? "Nobody has looked for this one yet." : item.missing === null ? "Nothing in your library or documents clearly answers this." : `Nothing in your library or documents clearly answers this. To find out: ${item.missing}`}</p> : null}
+      {now === "gap" || now === "todo" ? <p className="qn-quiet">{now === "todo" && !one.running ? "Nobody has looked for this one yet." : one.running && now === "todo" ? "Looking for an answer." : item.missing === null || near !== undefined ? "Nothing in your library or documents clearly answers this." : `Nothing in your library or documents clearly answers this. To find out: ${item.missing}`}</p> : null}
       {now === "gap" && near !== undefined && !touched ? (
         <div className="qn-aside">
           <span className="qn-label">Nearest in your library</span>
@@ -219,9 +224,12 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
           </label>
         )}
         {keep ? (
-          <button type="button" className="qn-link" aria-expanded={more} onClick={() => setMore(!more)}>
-            {[owner ?? known?.owner ?? one.owner, `review by ${isDay(until) ? dayText(until) : "…"}`].filter(Boolean).join(", ")}
-          </button>
+          <span className="qn-quiet">
+            {[(owner ?? known?.owner ?? one.owner).trim() === "" ? "No owner" : `Owner: ${owner ?? known?.owner ?? one.owner}`, `review by ${isDay(until) ? dayText(until) : "…"}`].join(" · ")}{" "}
+            <button type="button" className="qn-link" aria-expanded={more} aria-label="Change the owner and review date" onClick={() => setMore(!more)}>
+              Change
+            </button>
+          </span>
         ) : null}
       </div>
       {keep && more ? (
@@ -231,8 +239,9 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
           {item.quotes.length > 0 ? null : <Field label="Where it comes from">{(id) => <input id={id} className="qn-field" maxLength={300} value={source ?? known?.source?.name ?? ""} placeholder="Asked Tom, 12 March" onChange={(event) => setSource(event.target.value)} />}</Field>}
         </div>
       ) : null}
+      {withChoice && choice === null && !blank ? <p className="qn-quiet">The form has a Yes/No column, and this leaves it empty.</p> : null}
       <div className="qn-actions">
-        <Button look="primary" disabled={blank || busy || (keep && !isDay(until))} onClick={approve} title="Ctrl or ⌘ and Enter">
+        <Button look="primary" disabled={blank || busy || (keep && !isDay(until))} onClick={approve}>
           {now === "match" && same ? (review === null ? "Same question, use it" : "Still right, use it") : "Approve"}
         </Button>
         {now === "match" ? (
@@ -251,6 +260,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
         <Twice disabled={busy} sure="Take it off the form" onSure={() => step("dropItem", {}, onGone)}>
           Not a question
         </Twice>
+        <small className="qn-keys">Ctrl or ⌘ and Enter approves</small>
       </div>
     </section>
   );

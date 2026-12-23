@@ -37,10 +37,8 @@ export interface Home {
 }
 export interface One {
   readonly today: string;
-  readonly sample: boolean;
   readonly owner: string;
   readonly months: number;
-  readonly hasDocuments: boolean;
   readonly questionnaire: Questionnaire | null;
   readonly running: boolean;
   readonly known: readonly Known[];

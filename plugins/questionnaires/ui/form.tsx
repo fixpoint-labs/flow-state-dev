@@ -6,7 +6,7 @@ import { Answer } from "./answer";
 import { Bar } from "./forms";
 import { GiveBack } from "./give-back";
 import type { Go } from "./places";
-import { isBlank, type Item, LONGEST, needsReview, type Questionnaire, type Standing, standing, tally } from "./rules";
+import { isBlank, type Item, LONGEST, needsReview, type Questionnaire, type Standing, standing, type Tally, tally } from "./rules";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { joined } from "./table";
 
@@ -52,6 +52,8 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
   const [panel, setPanel] = useState<"give" | "details">();
   /** The question the user was brought to, rather than pressed. */
   const [brought, setBrought] = useState<string>();
+  /** The last one was dealt with: say so, where the next would be. */
+  const [ended, setEnded] = useState(false);
   const [heard, setHeard] = useState("");
   const area = useRef<HTMLDivElement>(null);
   const wide = useWide(area, 860);
@@ -60,7 +62,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
   const count = tally(it.items, library, one.today);
   const sent = it.sentAt !== null;
   const items = it.items.filter((item) => item.id === chosen || inFilter(standings.get(item.id)!, shown));
-  const open = it.items.find((item) => item.id === chosen) ?? (wide ? items[0] : undefined);
+  const open = it.items.find((item) => item.id === chosen) ?? (wide && !ended ? items[0] : undefined);
   const failedLooks = it.items.filter((item) => item.failed && item.status === "todo").length;
   // Only what the user can see and that is still current: a yes to all is a yes to these.
   const matches = shown === "check" ? items.filter((item) => standings.get(item.id) === "match" && one.known.some((known) => known.id === item.from?.id && known.version === item.from.version && needsReview(known, one.today) === null)) : [];
@@ -80,23 +82,31 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
       await Promise.race([going.catch(() => undefined), new Promise((done) => setTimeout(done, 600))]);
       refresh();
     });
-  /** The next question that waits for the user, after `from`, then from the top. */
+  /** On to what waits: everything to check first, and questions with no answer only once the user is among them. */
   const next = (from: string) => {
     const at = it.items.findIndex((item) => item.id === from);
     const order = [...it.items.slice(at + 1), ...it.items.slice(0, at)];
-    const waits = order.find((item) => {
-      const now = standings.get(item.id)!;
-      return now !== "ready" && (shown === "all" || shown === "ready" || inFilter(now, shown));
-    });
+    const first = (which: Shown) => order.find((item) => inFilter(standings.get(item.id)!, which));
+    const amongGaps = shown === "gap" || (shown !== "check" && inFilter(standings.get(from)!, "gap"));
+    const waits = shown === "gap" ? first("gap") : (first("check") ?? (amongGaps ? first("gap") : undefined));
     setChosen(waits?.id);
     setBrought(waits?.id);
-    if (waits === undefined) setHeard(shown === "all" ? "That was the last one." : "That was the last of these.");
+    setEnded(waits === undefined);
   };
-  const choose = (which: string) => setChosen(!wide && which === chosen ? undefined : which);
+  const show = (which: Shown) => {
+    setShown(which);
+    setChosen(undefined);
+    setEnded(false);
+  };
+  const choose = (which: string) => {
+    setEnded(false);
+    setChosen(!wide && which === chosen ? undefined : which);
+  };
 
   const answer = open === undefined ? null : (
     <Answer key={open.id} follow={brought === open.id} item={open} one={one} it={it} library={home.library} now={standings.get(open.id)!} refresh={refresh} onNext={() => next(open.id)} go={go} onGone={() => setChosen(undefined)} onLook={look} />
   );
+  const end = ended ? <End count={count} onShow={show} onGive={() => setPanel("give")} /> : null;
   return (
     <>
       <Announce>{heard}</Announce>
@@ -125,7 +135,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
             </Button>
           ) : null}
           <Button look={count.ready === count.total && !sent ? "primary" : undefined} aria-expanded={panel === "give"} onClick={() => setPanel(panel === "give" ? undefined : "give")}>
-            {sent ? "Copy or download" : "Give it back"}
+            Copy or download
           </Button>
         </div>
       </div>
@@ -134,7 +144,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
       {panel === "give" ? <GiveBack it={it} count={count} standings={standings} refresh={refresh} /> : null}
       <div className="qn-progress">
         <Bar ready={count.ready} total={count.total} />
-        <span role="status">
+        <span role="status" data-plain={one.running || sent ? undefined : ""}>
           {one.running ? `Looking for answers. ${plural(count.todo, "question")} to go.` : sent ? `Sent with ${it.items.filter((item) => item.sent !== null).length} of ${plural(count.total, "answer")}.` : count.ready === count.total ? "Every answer is approved." : `${count.ready} of ${count.total} approved`}
         </span>
       </div>
@@ -155,14 +165,11 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
       <Chips
         label="Show"
         value={shown}
-        onChange={(value) => {
-          setShown(value);
-          setChosen(undefined);
-        }}
+        onChange={show}
         options={[
           { value: "all", label: "All", count: count.total },
           { value: "check", label: "To check", count: count.check },
-          { value: "gap", label: "No answer", count: count.gaps + count.todo },
+          { value: "gap", label: "No answer", count: count.gaps + (one.running ? 0 : count.todo) },
           { value: "ready", label: "Approved", count: count.ready },
         ]}
       />
@@ -174,18 +181,48 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
           </Button>
         </div>
       ) : null}
+      {wide ? null : end}
       <div ref={area} className="qn-work" data-wide={wide ? "" : undefined}>
-        <List items={items} it={it} standings={standings} chosen={open?.id} onChoose={choose} matches={shown === "check" ? library : undefined} running={one.running}>
+        <List items={items} it={it} standings={standings} chosen={open?.id} brought={brought} onChoose={choose} matches={shown === "check" ? library : undefined} running={one.running}>
           {wide ? null : answer}
         </List>
-        {wide ? <div className="qn-side">{answer}</div> : null}
+        {wide ? <div className="qn-side">{end ?? answer}</div> : null}
       </div>
     </>
   );
 }
 
-function List({ items, it, standings, chosen, onChoose, matches, running, children }: { items: readonly Item[]; it: Questionnaire; standings: ReadonlyMap<string, Standing>; chosen?: string; onChoose: (id: string) => void; matches?: { answers: One["known"] }; running: boolean; children: React.ReactNode }) {
+/** Nothing left of what the user was going through, and what is. */
+function End({ count, onShow, onGive }: { count: Tally; onShow: (which: Shown) => void; onGive: () => void }) {
+  const gaps = count.gaps + count.todo;
+  return (
+    <section className="qn-card" role="status">
+      <h3>{count.check > 0 ? `${count.check} still to check` : gaps > 0 ? "Nothing left to check" : "Every answer is approved"}</h3>
+      {count.check === 0 && gaps > 0 ? <p className="qn-quiet">{plural(gaps, "question")} {gaps === 1 ? "has" : "have"} no answer. You can write one, or leave it blank.</p> : null}
+      <div className="qn-actions">
+        {count.check > 0 ? (
+          <Button onClick={() => onShow("check")}>See {count.check === 1 ? "it" : "them"}</Button>
+        ) : gaps > 0 ? (
+          <Button look="primary" onClick={() => onShow("gap")}>
+            See {gaps === 1 ? "it" : `those ${gaps}`}
+          </Button>
+        ) : (
+          <Button look="primary" onClick={onGive}>
+            Copy or download
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function List({ items, it, standings, chosen, brought, onChoose, matches, running, children }: { items: readonly Item[]; it: Questionnaire; standings: ReadonlyMap<string, Standing>; chosen?: string; brought?: string; onChoose: (id: string) => void; matches?: { answers: One["known"] }; running: boolean; children: React.ReactNode }) {
   const list = useRef<HTMLUListElement>(null);
+  // The list follows the user from one question to the next.
+  useEffect(() => {
+    if (brought === undefined) return;
+    list.current?.querySelector('[aria-expanded="true"]')?.scrollIntoView?.({ block: "center" });
+  }, [brought]);
   if (items.length === 0) return <p className="qn-empty">None of these.</p>;
   const move = (event: React.KeyboardEvent, by: number) => {
     const all = [...list.current!.querySelectorAll<HTMLElement>(".qn-item")];
@@ -210,7 +247,7 @@ function List({ items, it, standings, chosen, onChoose, matches, running, childr
               <span className="qn-question">{item.question}</span>
               {/* Side by side with what it would say yes to, so a yes to several is read and not guessed. */}
               {known === undefined ? null : <span className="qn-known">Library: {known.wordings[0]!.says}</span>}
-              {isBlank(item) ? null : <span className="qn-preview">{joined(item)}</span>}
+              {isBlank(item) ? null : <span className="qn-preview" data-whole={known === undefined ? undefined : ""}>{joined(item)}</span>}
               <span className="qn-mark" data-standing={now}>
                 {now === "todo" && running ? "Looking" : now === "ready" && item.by === "library" && item.approvedAt === null ? "From library" : WORDS[now]}
               </span>

@@ -465,6 +465,17 @@
 .qn-side {
   position: sticky;
   top: 0;
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+}
+.qn-keys {
+  margin-left: auto;
+}
+.qn-work:not([data-wide]) .qn-keys {
+  display: none;
+}
+.qn-head-end {
+  justify-content: flex-end;
 }
 .qn-items > li {
   border-top: 1px solid var(--line);
@@ -506,8 +517,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.qn-known {
-  white-space: normal;
+.qn-known,
+.qn-preview[data-whole] {
+  white-space: pre-wrap;
 }
 .qn-mark {
   grid-row: 1;
@@ -651,6 +663,19 @@
   }
   .qn-form-count {
     grid-column: 1 / -1;
+  }
+  .qn-form-head > div:first-child {
+    flex-basis: 150px;
+  }
+  .qn-progress [data-plain] {
+    display: none;
+  }
+  .qn-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .qn-chips button {
+    flex: none;
   }
   .qn-moved {
     grid-template-columns: minmax(0, 1fr);

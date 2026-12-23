@@ -30,7 +30,8 @@ export function lookingModel(tell: (asked: Asked) => Told | Promise<Told>): { re
     const answers = [];
     for (const [, ref, body] of prompt.matchAll(/<question ref="(Q\d+)"[^>]*>([\s\S]*?)<\/question>/g)) {
       const told = await tell({ question: body!.trim().split("\n").at(-1)!, entry: (words) => refOf(prompt, "entry", words), passage: (words) => refOf(prompt, "passage", words) ?? "P0", prompt });
-      answers.push({ question: ref, nearest: null, covers: told.answer ? "all" : "none", kind: told.choice === undefined || told.choice === null ? "open" : "yes-or-no", same: null, choice: null, answer: null, quotes: [], missing: null, ...told });
+const { nearest, same, choice, answer, quotes, missing } = told;
+      answers.push({ question: ref, nearest: nearest ?? "", same: same ?? "", choice: choice ?? "None", covers: answer ? "all" : "none", answer: answer ?? "", quotes: quotes ?? [], missing: missing ?? "" });
     }
     return say(JSON.stringify({ answers })) as GeneratorModelResult;
   };

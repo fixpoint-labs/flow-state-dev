@@ -37,6 +37,8 @@ describe("which question it is", () => {
     const library = kept("Do you encrypt data at rest?");
     for (const same of ["1.2 Do you encrypt data at rest", "Q7: do you encrypt DATA at rest?", "a) Do you encrypt data at rest ?"]) expect(findKnown(library, wordingOf(same, null))?.id).toBe("a");
     for (const other of ["Do you encrypt data in transit?", "Do you not encrypt data at rest?", "Do you encrypt all data at rest?"]) expect(findKnown(library, wordingOf(other, null))).toBeUndefined();
+    // Symbols, marks and quarters are part of what is asked.
+    for (const [one, other] of [["Is cover at least $5 million?", "Is cover at least €5 million?"], ["Is uptime ≥ 99.9%?", "Is uptime ≤ 99.9%?"], ["Q1 2026 turnover for the group?", "Q2 2026 turnover for the group?"], ["क्या आप कल आए थे जी?", "क्या आप काल आए थे जी?"]] as const) expect(findKnown(kept(one), wordingOf(other, null))).toBeUndefined();
     // A number that belongs to the question isn't its numbering.
     expect(findKnown(kept("5 years of logs are kept?"), wordingOf("7 years of logs are kept?", null))).toBeUndefined();
   });
@@ -44,6 +46,11 @@ describe("which question it is", () => {
     const library = kept("If yes, please describe.", "Do you encrypt backups?");
     expect(findKnown(library, wordingOf("If yes, please describe.", "Do you encrypt backups?"))?.id).toBe("a");
     expect(findKnown(library, wordingOf("If yes, please describe.", "Have you had a breach?"))).toBeUndefined();
+    expect(findKnown(kept("How often is this reviewed?", "Do you have an access policy?"), wordingOf("How often is this reviewed?", "Do you have a firewall policy?"))).toBeUndefined();
+    // With nothing before it, it can still be kept, and is never taken for another's.
+    const alone = kept("Company name");
+    expect(alone.answers).toHaveLength(1);
+    expect(findKnown(alone, wordingOf("Company name", null))).toBeUndefined();
   });
   it("finds other words for one thing when not everything fits", () => {
     const entries = [...Array.from({ length: 30 }, (_, at) => `We hold office party number ${at} in June.`), "Everyone uses two-factor authentication."].map((text) => ({ text }));
@@ -56,6 +63,7 @@ describe("what an answer claims", () => {
   it("takes a quote only when it stands in the document", () => {
     expect(quoteFrom({ id: "d", name: "Policy", text }, "We test restoring from a backup twice a year.")?.words).toContain("restoring");
     expect(quoteFrom({ id: "d", name: "Policy", text }, "We test restoring from a backup every month.")).toBeUndefined();
+    expect(quoteFrom({ id: "d", name: "Policy", text: "Laptops are unencrypted at rest today." }, "encrypted at rest today.")).toBeUndefined();
   });
   it("names numbers and sweeping words the quote doesn't have", () => {
     const quotes = [quoteFrom({ id: "d", name: "Policy", text }, "Backups are kept for 35 days.")!];
@@ -93,6 +101,16 @@ describe("a customer's file", () => {
     expect(csv[0]!.slice(0, 3).every((cell) => !/^[=+@-]/.test(cell))).toBe(true);
     expect(csv[0]![3]).toBe("Plain, with \"quotes\"\nand a line");
   });
+  it("keeps a line break inside its cell", () => expect(toCsv([["Hello\r=1+1", "x"]])).toContain('"Hello\r=1+1",x'));
+  it("keeps every question, and what is said beside a Yes or No", () => {
+    const list = [["Control of visitors: do you log them?", "x"], ["Describe your incident response process", ""], ["Access", ""], ["Do you use SSO?", "No, planned for 2027"], ["Do you use MFA?", "Yes / No"]];
+    expect(questionsOf(list, { question: 0, choice: 1, answer: null }).map((one) => [one.section, one.question, one.choice, one.answer])).toEqual([
+      ["", "Control of visitors: do you log them?", null, "x"],
+      ["", "Describe your incident response process", null, ""],
+      ["Access", "Do you use SSO?", null, "No, planned for 2027"],
+      ["Access", "Do you use MFA?", null, ""],
+    ]);
+  });
   it("reads pasted lines and cells, and the ways people say yes", () => {
     expect(parsePasted("Do you?\nWill you?\n")).toEqual([["Do you?"], ["Will you?"]]);
     expect(parsePasted('Q\tA\n"Two\nlines"\tYes')).toEqual([["Q", "A"], ["Two\nlines", "Yes"]]);
@@ -103,13 +121,14 @@ describe("a customer's file", () => {
     const book = zip({
       "xl/workbook.xml": '<workbook><sheets><sheet name="Security &amp; more" sheetId="1" r:id="r1"/><sheet name="Lists" state="hidden" sheetId="2" r:id="r2"/></sheets></workbook>',
       "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/><Relationship Id="r2" Target="worksheets/sheet2.xml"/></Relationships>',
-      "xl/sharedStrings.xml": "<sst><si><r><t>Do you use </t></r><r><t>SSO?</t></r></si></sst>",
-      "xl/worksheets/sheet1.xml": sheet('<row r="2"><c r="B2" t="s"><v>0</v></c><c r="D2" t="inlineStr"><is><t>Yes &lt;all&gt;</t></is></c></row>'),
+      "xl/sharedStrings.xml": "<sst><si/><si><r><t>Do you use </t></r><r><t>SSO?</t></r></si></sst>",
+      "xl/worksheets/sheet1.xml": sheet('<row r="2"><c r="B2" t="s"><v>1</v></c><c r="D2" t="inlineStr"><is><t>Yes &lt;all&gt;</t></is></c></row><row><c t="inlineStr"><is><t>Unplaced</t></is></c><c t="s"><v>1</v></c></row>'),
       "xl/worksheets/sheet2.xml": sheet('<row r="1"><c r="A1" t="inlineStr"><is><t>Hidden</t></is></c></row>'),
     });
     const sheets = await readWorkbook(book);
     expect(sheets.map((one) => one.name)).toEqual(["Security & more"]);
     expect(sheets[0]!.rows[1]).toEqual(["", "Do you use SSO?", "", "Yes <all>"]);
+    expect(sheets[0]!.rows[2]).toEqual(["Unplaced", "Do you use SSO?"]);
     await expect(readWorkbook(new Uint8Array(40))).rejects.toThrow(/can't be opened/);
   });
   it("reads a Word document a paragraph at a time", async () => {

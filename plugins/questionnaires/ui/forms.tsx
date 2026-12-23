@@ -25,7 +25,7 @@ export function Forms({ home, refresh, go, first }: { home: Home; refresh: () =>
             </>
           }
         >
-          For security reviews, tenders and grant forms. Known questions fill themselves, the rest are drafted from your documents, and nothing counts until you approve it.
+          For security reviews, tenders and grant forms. Questions you’ve approved an answer to before fill themselves. The rest are drafted from your documents, for you to approve.
         </Welcome>
       </>
     );
@@ -33,8 +33,8 @@ export function Forms({ home, refresh, go, first }: { home: Home; refresh: () =>
   const sent = home.questionnaires.filter((one) => one.sentAt !== null);
   return (
     <>
-      <div className="qn-head">
-        <h2 className="qn-quiet">{[`${open.length} open`, sent.length === 0 ? "" : `${sent.length} sent`].filter(Boolean).join(", ")}</h2>
+      <div className="qn-head qn-head-end">
+        <h2 className="qn-hidden">Questionnaires</h2>
         <Button look="primary" onClick={() => go({ at: "load", into: "form" })}>
           Load a questionnaire
         </Button>

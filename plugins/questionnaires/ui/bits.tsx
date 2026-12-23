@@ -43,19 +43,18 @@ export function Twice({ children, sure, onSure, disabled }: { children: string; 
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => ReactNode }) {
+export function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
     <div className="qn-labelled">
       <label htmlFor={id}>{label}</label>
       {children(id)}
-      {hint === undefined ? null : <small>{hint}</small>}
     </div>
   );
 }
 
 /** A text box as tall as its words. */
-export function Words({ value, onChange, ...rest }: { value: string; onChange: (value: string) => void; id?: string; placeholder?: string; "aria-label"?: string; rows?: number; onBlur?: () => void; onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void }) {
+export function Words({ value, onChange, ...rest }: { value: string; onChange: (value: string) => void; id?: string; placeholder?: string; "aria-label"?: string; rows?: number }) {
   const box = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const node = box.current!;

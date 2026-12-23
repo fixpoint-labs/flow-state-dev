@@ -112,6 +112,51 @@ describe("questionnaires plugin", () => {
     expect(await ready()).toBe(1);
   });
 
+  it("keeps the library true when approvals cross with other changes", async () => {
+    const words = "Customer data is encrypted at rest with AES-256.";
+    const { resolver } = lookingModel(({ question, entry, passage }) => (question === "Is stored data encrypted?" ? { same: entry(REST) } : question === MFA ? { answer: "Data is encrypted at rest.", quotes: [{ passage: passage("Encryption."), words }] } : {}));
+    const client = (await openPlugin(SLUG, { model: resolver })).client();
+    const kept = { choice: null, keep: true, owner: "Priya", reviewBy: "2099-01-01", source: "" };
+    const home = () => read<Home>(client, "home");
+    const items = async (id: string) => (await read<One>(client, "one", { id })).questionnaire!.items;
+    await run(client, "putDocument", { id: "policy", name: "Policy.md", text: POLICY });
+
+    // A match read at version 1, and approved after the library moved on: it goes out in the old words, and says so.
+    await run(client, "saveAnswer", answer("rest", REST, "One."));
+    await run(client, "load", form("f1", ["Is stored data encrypted?", MFA]));
+    await run(client, "look", { questionnaire: "f1" });
+    await run(client, "saveAnswer", answer("rest", REST, "Two.", { version: 1 }));
+    expect(await run(client, "approve", { questionnaire: "f1", item: "q1", ...kept, answer: "One." })).toEqual({});
+    expect((await home()).library.answers.find((one) => one.id === "rest")).toMatchObject({ answer: "Two.", version: 2 });
+    expect((await items("f1"))[0]).toMatchObject({ status: "ready", answer: "One.", from: { id: "rest", version: 1 } });
+    expect((await run(client, "useNew", { questionnaire: "f1", item: "q1", version: 1 })).refused).toMatch(/changed again/);
+
+    // The sentence left the policy between the draft and the approval.
+    await run(client, "putDocument", { id: "policy", name: "Policy.md", text: "Nothing about that any more." });
+    await run(client, "approve", { questionnaire: "f1", item: "q2", ...kept, answer: "Data is encrypted at rest." });
+    const lost = (await home()).library.answers.find((one) => one.wordings[0]!.says === MFA)!;
+    expect(lost).toMatchObject({ lost: true });
+    // Still right, says the user, from the next form: it holds, on their word.
+    await run(client, "load", form("f2", [MFA]));
+    expect((await items("f2"))[0]!.status).toBe("match");
+    await run(client, "approve", { questionnaire: "f2", item: "q1", ...kept, answer: "Data is encrypted at rest.", source: lost.source!.name });
+    expect((await home()).library.answers.find((one) => one.id === lost.id)).toMatchObject({ lost: false, source: { doc: null, words: null } });
+    expect((await home()).questionnaires.find((one) => one.id === "f2")).toMatchObject({ ready: 1 });
+
+    // Two answers to one new question: the second doesn't replace the first unseen.
+    await run(client, "load", form("f3", [PEN]));
+    await run(client, "load", form("f4", [PEN]));
+    await run(client, "approve", { questionnaire: "f3", item: "q1", ...kept, answer: "In May." });
+    expect((await run(client, "approve", { questionnaire: "f4", item: "q1", ...kept, answer: "In June." })).refused).toMatch(/another answer/);
+    expect(await run(client, "approve", { questionnaire: "f4", item: "q1", ...kept, keep: false, answer: "In June." })).toEqual({});
+
+    // More ways of asking than one answer holds: the approval still lands.
+    const asked = Array.from({ length: 14 }, (_, at) => ({ says: `Is data encrypted, way ${at}?`, after: null }));
+    await run(client, "saveAnswer", { ...answer("many", "x", "Yes."), wordings: asked.slice(0, 12) });
+    await run(client, "load", form("f5", [asked[13]!.says, "Company name"]));
+    expect(await run(client, "approve", { questionnaire: "f5", item: "q2", ...kept, answer: "Acme" })).toEqual({});
+  });
+
   it("never writes over the user, survives a failed call, and refuses a second look or a stale edit", async () => {
     let release = () => {};
     const held = new Promise<void>((go) => (release = go));
@@ -127,6 +172,9 @@ describe("questionnaires plugin", () => {
     await expect.poll(async () => (await read<One>(client, "one", { id: "f1" })).running).toBe(true);
     expect(await run(client, "look", { questionnaire: "f1" })).toEqual({ refused: "Already looking for answers." });
     await run(client, "write", { questionnaire: "f1", item: "q1", choice: null, answer: "My own words.", by: "user" });
+    // A window that hasn't caught up can't put a reply over them, or turn them down.
+    expect((await run(client, "write", { questionnaire: "f1", item: "q1", choice: null, answer: "A reply.", by: "reply" })).refused).toBeDefined();
+    await run(client, "refuse", { questionnaire: "f1", item: "q1" });
     release();
     await looking;
     const { questionnaire, running } = await read<One>(client, "one", { id: "f1" });

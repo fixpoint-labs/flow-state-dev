@@ -6,8 +6,10 @@ export interface Read {
   readonly name: string;
   readonly rows: Rows;
 }
-export const WIDEST = 40;
+export const WIDEST = 100;
 export const TALLEST = 3_000;
+/** Whether any words stand past what one sheet may hold. Cutting them off would send a form back without them. */
+export const isTooLarge = (rows: Rows): boolean => rows.some((row, at) => (at >= TALLEST ? row : row.slice(WIDEST)).some((cell) => cell !== ""));
 
 /** Cells with `separator` between them, quoted where a cell holds a separator or a line break. */
 export function parseCells(text: string, separator: string): Rows {
@@ -51,7 +53,7 @@ const HEADER = {
   choice: /(yes|y)\s*[/|,]?\s*(or )?\s*(no|n)\b|^compl(iant|iance|y)\b|^(in place|met)\??$/i,
   answer: /^(vendor |supplier |bidder |tenderer |your |applicant |company )?(answer|response|reply|comment|explanation|detail|narrative|supporting|notes?)/i,
 };
-const headerAt = (rows: Rows): number => rows.slice(0, 20).findIndex((row) => row.length > 1 && row.some((cell) => cell.length < 80 && HEADER.question.test(cell)));
+const headerAt = (rows: Rows): number => rows.slice(0, 20).findIndex((row) => row.length > 1 && row.some((cell) => cell.length < 80 && !cell.endsWith("?") && HEADER.question.test(cell)));
 
 /** The question column by its heading, else the one that reads most like questions. Undefined when no column has any text. */
 export function findColumns(rows: Rows): Columns | undefined {
@@ -84,6 +86,10 @@ export function choiceOf(text: string): Choice {
   if (/^(partly|partial|partially|partially compliant)$/.test(word)) return "Partly";
   return /^(n\/?a|not applicable)$/.test(word) ? "N/A" : null;
 }
+/** How a question starts when it is told and not asked. */
+const TOLD = /^(please|describe|explain|list|provide|state|specify|detail|outline|give|name|confirm|attach|summari[sz]e|indicate|identify)\b/i;
+/** What a form prints in an empty Yes/No cell. */
+const PROMPT = /^(yes\s*\/\s*no.*|y\s*\/\s*n.*|(please )?(select|choose|pick)\b.*|[-–—.…]+)$/i;
 /** The questions of a table, in order. A row with one cell and no question mark heads the section below it. */
 export function questionsOf(rows: Rows, columns: Columns): Asked[] {
   const first = headerAt(rows) + 1;
@@ -101,14 +107,18 @@ export function questionsOf(rows: Rows, columns: Columns): Asked[] {
       if (filled.length === 1 && text !== undefined && text.length < 120) section = text;
       return;
     }
-    const heading = question.length < 80 && !/[?.:]$/.test(question);
+    const heading = question.length < 80 && !/[?.:]$/.test(question) && !TOLD.test(question);
     // A single short cell among fuller rows, or between numbered ones, is a heading and not a question.
     if (wide && filled.length === 1 && heading) {
       section = question;
       before = null;
       return;
     }
-    out.push({ row: at, section, question, before, choice: columns.choice === null ? null : choiceOf(row[columns.choice] ?? ""), answer: columns.answer === null ? "" : (row[columns.answer] ?? "") });
+    const said = columns.choice === null ? "" : (row[columns.choice] ?? "");
+    const choice = choiceOf(said);
+    // "No, planned for 2027" isn't one of the choices, and is still part of the answer.
+    const words = [choice === null && !PROMPT.test(said) ? said : "", columns.answer === null ? "" : (row[columns.answer] ?? "")];
+    out.push({ row: at, section, question, before, choice, answer: words.filter((one) => one !== "").join("\n") });
     before = question;
   });
   return out;
@@ -118,7 +128,7 @@ export function questionsOf(rows: Rows, columns: Columns): Asked[] {
 
 /** A cell that a spreadsheet would run as a formula gets the mark that makes it text. The words came from outside, or from a model. */
 const inert = (cell: string): string => (/^[=+\-@\t]/.test(cell) && !/^-?\d+([.,]\d+)?%?$/.test(cell) ? `'${cell}` : cell);
-const csvCell = (cell: string): string => (/[",\n;\t]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell);
+const csvCell = (cell: string): string => (/[",\r\n;\t]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell);
 export const toCsv = (rows: Rows): string => `\uFEFF${rows.map((row) => row.map((cell) => csvCell(inert(cell))).join(",")).join("\r\n")}\r\n`;
 
 export interface Out {

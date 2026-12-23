@@ -16,26 +16,29 @@ var MOST = { answers: 1e3, items: 600, questionnaires: 100, documents: 40, docum
 var DEAD = 3 * 6e4;
 var Refused = class extends Error {
 };
-var NUMBERING = new RegExp("^\\s*(?:[Qq](?:uestion)?\\s*\\d+[.:)]?(?=\\s)|\\d+(?:\\.\\d+)*[.:)](?=\\s)|\\d+(?:\\.\\d+)+(?=\\s+\\p{Lu})|\\(?[A-Za-z]\\)|\\(?[ivx]+\\))\\s*", "u");
-var plain = (text) => text.normalize("NFKC").replace(NUMBERING, "").replace(NUMBERING, "").toLowerCase().replace(/[^\p{L}\p{N}<>%+#]+/gu, " ").trim();
+var NUMBERING = new RegExp("^\\s*(?:[Qq](?:uestion)?\\s*\\d+[.:)](?=\\s)|\\d+(?:\\.\\d+)*[.:)](?=\\s)|\\d+(?:\\.\\d+)+(?=\\s+\\p{Lu})|\\(?[A-Za-z]\\)|\\(?[ivx]+\\))\\s*", "u");
+var plain = (text) => text.normalize("NFKC").replace(NUMBERING, "").replace(NUMBERING, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Sc}\p{Sm}%#]+/gu, " ").trim();
 function leans(question) {
   const words2 = plain(question).split(" ");
   const text = words2.join(" ");
   if (words2.length < 4 || /^if (yes|no|so|not|applicable|you answered)\b/.test(text) || /\b(the|as) above\b/.test(text)) return true;
+  if (words2.length <= 9 && /\b(this|these|those|they|them)\b/.test(text)) return true;
   return words2.length <= 9 && /^(please )?(describe|explain|provide|specify|attach|list|give|add|include)\b/.test(text) && /\b(details?|evidence|this|it|these|they|comments?|copy|reasons?|examples?|how|why)\b/.test(text);
 }
 var wordingOf = (question, before) => ({ says: question.trim(), after: leans(question) ? before?.trim() ?? "" : null });
-var sameWording = (a, b) => plain(a.says) === plain(b.says) && a.after === null === (b.after === null) && (a.after === null || plain(a.after) !== "" && plain(a.after) === plain(b.after));
+var repeats = (a, b) => plain(a.says) === plain(b.says) && a.after === null === (b.after === null) && plain(a.after ?? "") === plain(b.after ?? "");
+var sameWording = (a, b) => repeats(a, b) && (a.after === null || plain(a.after) !== "");
 var tidy = (text) => text.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
 var sameAnswer = (a, b) => a.choice === b.choice && tidy(a.answer) === tidy(b.answer);
 var isBlank = (it) => it.choice === null && tidy(it.answer) === "";
+var UNSPACED = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]/u;
 function findWords(text, words2) {
   const wanted = words2.trim().split(/\s+/).filter(Boolean);
   if (wanted.length === 0) return void 0;
   const pattern = wanted.map(
     (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/['‘’]/g, "['\u2018\u2019]").replace(/["“”]/g, '["\u201C\u201D]').replace(/[-‐‑–—]/g, "[-\u2010\u2011\u2013\u2014]")
   ).join("\\s+");
-  const found2 = new RegExp(pattern, "iu").exec(text);
+  const found2 = new RegExp(UNSPACED.test(words2) ? pattern : `(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu").exec(text);
   return found2 === null ? void 0 : { start: found2.index, end: found2.index + found2[0].length };
 }
 var SHORTEST = 12;
@@ -59,7 +62,7 @@ var findKnown = (library, wording2) => library.answers.find((known3) => known3.w
 var withKnown = (library, known3) => ({ ...library, answers: library.answers.some((one) => one.id === known3.id) ? library.answers.map((one) => one.id === known3.id ? known3 : one) : [known3, ...library.answers] });
 function keep(library, kept, now) {
   if (isBlank(kept)) throw new Refused("Write an answer first.");
-  const wordings = kept.wordings.filter((one, at2, all) => plain(one.says) !== "" && all.findIndex((other) => sameWording(other, one)) === at2);
+  const wordings = kept.wordings.filter((one, at2, all) => plain(one.says) !== "" && !all.slice(0, at2).some((other) => repeats(other, one)));
   if (wordings.length === 0) throw new Refused("Write the question first.");
   if (!isDay(kept.reviewBy)) throw new Refused("Choose a review date.");
   const taken = library.answers.find((known3) => known3.id !== kept.id && known3.wordings.some((one) => wordings.some((other) => sameWording(one, other))));
@@ -72,7 +75,8 @@ function keep(library, kept, now) {
   return {
     ...withKnown(library, {
       id: kept.id,
-      wordings: wordings.slice(0, LONGEST.wordings),
+      // Past the most it holds, the first and the latest stay.
+      wordings: [wordings[0], ...wordings.slice(1).slice(1 - LONGEST.wordings)],
       choice: kept.choice,
       answer,
       owner: kept.owner.trim(),
@@ -131,17 +135,18 @@ var change = (questionnaire, id2, next) => {
   return { ...questionnaire, items: questionnaire.items.map((item2) => item2.id === id2 ? next(item2) : item2) };
 };
 var write = (questionnaire, id2, words2, by = "user") => change(questionnaire, id2, (item2) => {
+  if (by === "reply" && item2.status !== "gap" && item2.status !== "todo") throw new Refused("That question has an answer now.");
   if (sameAnswer(item2, words2)) return item2;
   if (isBlank(words2)) return { ...item2, ...FRESH, status: "gap", not: item2.not, sent: item2.sent };
   return { ...item2, status: "draft", by, choice: words2.choice, answer: words2.answer, quotes: by === "reply" ? [] : item2.quotes, missing: null, failed: false, approvedAt: null };
 });
 var approve = (questionnaire, id2, words2, from, now) => change(questionnaire, id2, (item2) => {
   if (isBlank(words2)) throw new Refused("Write an answer first.");
-  return { ...item2, status: "ready", by: item2.by === "library" && sameAnswer(item2, words2) ? "library" : "user", choice: words2.choice, answer: tidy(words2.answer), from, missing: null, failed: false, approvedAt: now, seen: null };
+  return { ...item2, status: "ready", by: item2.by === "library" && sameAnswer(item2, words2) ? "library" : "user", choice: words2.choice, answer: tidy(words2.answer), from, missing: null, failed: false, approvedAt: now, seen: from?.id === item2.from?.id && from?.version === item2.from?.version ? item2.seen : null };
 });
 var keepAsIs = (questionnaire, id2, version) => change(questionnaire, id2, (item2) => ({ ...item2, by: "user", seen: version }));
 var reopen = (questionnaire, id2) => change(questionnaire, id2, (item2) => ({ ...item2, status: "draft", approvedAt: null }));
-var refuse = (questionnaire, id2) => change(questionnaire, id2, (item2) => ({ ...item2, ...FRESH, sent: item2.sent, not: item2.from === null ? item2.not : [.../* @__PURE__ */ new Set([...item2.not, item2.from.id])] }));
+var refuse = (questionnaire, id2) => change(questionnaire, id2, (item2) => item2.status !== "match" || item2.from === null ? item2 : { ...item2, ...FRESH, sent: item2.sent, not: [.../* @__PURE__ */ new Set([...item2.not, item2.from.id])] });
 var again = (questionnaire, id2) => change(questionnaire, id2, (item2) => item2.status === "gap" || item2.status === "draft" && item2.by === "model" ? { ...item2, ...FRESH, sent: item2.sent, not: item2.not } : item2);
 var drop = (questionnaire, id2) => {
   change(questionnaire, id2, (item2) => item2);
@@ -346,14 +351,13 @@ var found = z2.object({
   answers: z2.array(
     z2.object({
       question: z2.string().describe("The question's ref, such as Q3."),
-      nearest: z2.string().nullable().describe("The ref of the library entry nearest in subject, whether it fits or not. Null when none is near."),
-      same: z2.string().nullable().describe("That ref again when its answer answers this question. Null when it doesn't."),
-      kind: z2.enum(["yes-or-no", "open"]).describe("yes-or-no when it asks whether something is so, even if it then asks for details. open when it asks how, when, what, who or how often."),
-      choice: z2.enum(["Yes", "No", "Partly"]).nullable().describe("For a drafted answer to a yes-or-no question. Otherwise null."),
+      nearest: z2.string().describe('The ref of the library entry nearest in subject, whether it fits or not. "" when none is near.'),
+      same: z2.string().describe('That ref again when its answer answers this question. "" when it does not.'),
+      choice: z2.enum(["Yes", "No", "Partly", "None"]).describe("None for a question that asks how, when, what, who or how often, and wherever you draft no answer. The others for a drafted answer to a question that asks whether something is so, even if it then asks for details."),
       covers: z2.enum(["all", "part", "none"]).describe("How much of what the question asks the passages answer. none when they only touch its subject."),
-      answer: z2.string().nullable().describe("A drafted answer resting only on the passages. Null when a library entry fits or the passages don't answer it."),
+      answer: z2.string().describe('A drafted answer resting only on the passages. "" when a library entry fits or the passages do not answer it.'),
       quotes: z2.array(z2.object({ passage: z2.string().describe("The passage's ref, such as P7."), words: z2.string().describe("One or two sentences copied from it word for word.") })),
-      missing: z2.string().nullable().describe("What the question asks for that the passages don't say, in one short sentence. Null when they cover it.")
+      missing: z2.string().describe('What the question asks for that the passages do not say, in one short sentence. "" when they cover it.')
     })
   )
 });
@@ -417,9 +421,9 @@ var looker = generator({
 
 For each question, in this order:
 
-1. Library. Name the entry nearest in subject in "nearest". If its answer answers this question, return its ref in "same" and nothing else. The colleague sees both questions side by side and decides, so offer an entry whenever a customer asking this would be satisfied by its answer, however differently it was asked: "What is your backup schedule?" fits "How often do you back up?", and "Do you hold a current certificate for X?" fits "Are you X certified?". Don't offer one about another subject, scope or product: "Do you encrypt backups?" isn't "Do you encrypt data at rest?". Don't offer one that only mentions the subject in passing: how long deleted data stays in backups isn't how long backups are kept. Don't offer one that leaves a part of the question unanswered when the passages cover it all.
+1. Library. Name the entry nearest in subject in "nearest". If its answer answers this question, return its ref in "same" as well, and draft nothing. The colleague sees both questions side by side and decides, so offer an entry whenever a customer asking this would be satisfied by its answer, however differently it was asked: "What is your backup schedule?" fits "How often do you back up?", and "Do you hold a current certificate for X?" fits "Are you X certified?". Don't offer one about another subject, scope or product: "Do you encrypt backups?" isn't "Do you encrypt data at rest?". Don't offer one that only mentions the subject in passing: how long deleted data stays in backups isn't how long backups are kept. Don't offer one that leaves a part of the question unanswered when the passages cover it all.
 2. Documents. Otherwise, if the passages answer it, draft the answer: one to three plain sentences, as "we", in a form that can be sent as it is. State only what the passages state, and only what answers the question: a passage about something else is no answer. Don't add a standard, number, product, frequency or word like "all" or "always" that they don't contain. Copy each sentence you relied on into "quotes", word for word, with its passage's ref. If the passages cover only part, answer that part and name the rest in "missing".
-3. Gap. Otherwise leave "answer" null and say in "missing" what a colleague would need to find out, such as "How often backups are tested." Never guess, and don't answer "No" because the passages are silent.
+3. Gap. Otherwise leave "answer" empty and say in "missing" what a colleague would need to find out, such as "How often backups are tested." Never guess, and don't answer "No" because the passages are silent.
 
 Set "choice" on a draft for a yes-or-no question: "Yes" only if the passages show it is so in full, "Partly" when they show that some of it is so and some isn't or isn't said, never when they are silent on it, "No" only if they say it isn't. "choice" has a place of its own, so don't begin "answer" with it.
 Answer in the language the question is in.
@@ -456,7 +460,7 @@ async function settle(ctx, from, all) {
       results.set(item2, { kind: "match", known: known3 });
       continue;
     }
-    const missing = one.missing?.trim().slice(0, 300) || null;
+    const missing = one.missing.trim().slice(0, 300) || null;
     const quotes = [];
     for (const said2 of one.quotes.slice(0, 4)) {
       const passage = from.passages.find((entry) => entry.ref === said2.passage);
@@ -465,8 +469,8 @@ async function settle(ctx, from, all) {
       const quote2 = document && text !== void 0 ? quoteFrom({ id: document.id, name: document.name, text }, said2.words) : void 0;
       if (quote2 !== void 0) quotes.push(quote2);
     }
-    const choice2 = one.kind === "yes-or-no" ? one.choice : null;
-    const answer = (one.answer?.trim() ?? "").replace(choice2 === null ? /^$/ : new RegExp(`^${choice2}\\s*[.,:;\u2013\u2014-]\\s*(?=\\S)`), "").replace(new RegExp("^\\p{Ll}", "u"), (letter) => letter.toUpperCase());
+    const choice2 = one.choice === "None" ? null : one.choice;
+    const answer = one.answer.trim().replace(choice2 === null ? /^$/ : new RegExp(`^${choice2}\\s*[.,:;\u2013\u2014-]\\s*(?=\\S)`), "").replace(new RegExp("^\\p{Ll}", "u"), (letter) => letter.toUpperCase());
     results.set(item2, answer === "" || quotes.length === 0 || one.covers === "none" ? { kind: "gap", missing, near: from.library.find((entry) => entry.ref === one.nearest)?.id } : { kind: "draft", choice: choice2, answer: answer.slice(0, 6e3), quotes, missing });
   }
   await changeQuestionnaire(ctx, from.questionnaire, (now) => land(now, from.run, results, Date.now()));
@@ -644,7 +648,7 @@ async function clearSample(ctx) {
   for (const one of (await freshLibrary(ctx)).documents) await texts.delete(one.id);
   await changeLibrary(ctx, () => EMPTY);
 }
-var cells = z3.array(z3.array(z3.string().max(32767)).max(40)).max(3e3);
+var cells = z3.array(z3.array(z3.string().max(32767)).max(100)).max(3e3);
 var load = act(
   "load",
   z3.object({
@@ -717,31 +721,32 @@ var approve2 = act(
     const now = await freshQuestionnaire(ctx, input.questionnaire);
     const item2 = now.items.find((one) => one.id === input.item);
     approve(now, input.item, input, null, 0);
-    let from = null;
+    let from = item2.from;
+    const quote2 = item2.quotes[0];
+    const document = quote2 === void 0 ? void 0 : (await held(ctx).texts.getOptional(quote2.doc))?.state.text;
     if (input.keep) {
       const wording2 = wordingOf(item2.question, item2.before);
-      const library = await changeLibrary(ctx, (was) => {
-        const used = was.answers.find((one) => one.id === item2.from?.id) ?? findKnown(was, wording2);
-        const quote2 = item2.quotes[0];
-        return keep(
-          was,
-          {
-            id: used?.id ?? madeBy(input.questionnaire, input.item),
-            wordings: used === void 0 ? [wording2] : [...used.wordings, wording2],
-            choice: input.choice,
-            answer: input.answer,
-            owner: input.owner,
-            source: quote2 !== void 0 ? { doc: quote2.doc, name: quote2.name, words: quote2.words } : input.source.trim() === (used?.source?.name ?? "") ? used?.source ?? null : { doc: null, name: input.source.trim(), words: null },
-            reviewBy: input.reviewBy
-          },
-          Date.now()
-        );
+      from = await tellLibrary(ctx, (was) => {
+        const mine = was.answers.find((one) => one.id === (item2.from?.id ?? madeBy(input.questionnaire, input.item)));
+        const used = mine ?? findKnown(was, wording2);
+        const same = used !== void 0 && used.choice === input.choice && used.answer.trim() === input.answer.trim();
+        if (used !== void 0 && mine === void 0 && !same) throw new Refused("Your library now has another answer to this question. Untick \u201CKeep in the library\u201D to use these words here only.");
+        if (used !== void 0 && !same && item2.from !== null && item2.from.version !== used.version && item2.choice === input.choice && item2.answer.trim() === input.answer.trim()) return { state: was, result: item2.from };
+        const named = input.source.trim();
+        const kept = {
+          id: used?.id ?? madeBy(input.questionnaire, input.item),
+          wordings: used === void 0 ? [wording2] : [...used.wordings, wording2],
+          choice: input.choice,
+          answer: input.answer,
+          owner: input.owner,
+          // A yes to an answer whose source words are gone rests on the user, as "Still right" does.
+          source: quote2 !== void 0 ? { doc: quote2.doc, name: quote2.name, words: quote2.words } : used?.source && named === used.source.name && !used.lost ? used.source : named === "" ? null : { doc: null, name: named, words: null },
+          reviewBy: input.reviewBy
+        };
+        const next = keep(was, kept, Date.now());
+        const state = quote2 === void 0 ? next : recheck(next, quote2.doc, document);
+        return { state, result: { id: kept.id, version: state.answers.find((one) => one.id === kept.id).version } };
       });
-      const kept = findKnown(library, wording2);
-      from = { id: kept.id, version: kept.version };
-    } else if (item2.from !== null) {
-      const known3 = (await freshLibrary(ctx)).answers.find((one) => one.id === item2.from.id);
-      from = known3 === void 0 ? null : { id: known3.id, version: known3.version };
     }
     await changeQuestionnaire(ctx, input.questionnaire, (it) => approve(it, input.item, input, from, Date.now()));
     if (input.keep) {
@@ -783,11 +788,12 @@ var reopen2 = act("reopen", z3.object(at), async (input, ctx) => {
   const others = (await allQuestionnaires(ctx)).some((one) => one.items.some((item2) => item2.from?.id === made && !(one.id === input.questionnaire && item2.id === input.item)));
   if (from === made && !others) await changeLibrary(ctx, (was) => ({ ...was, answers: was.answers.filter((one) => one.id !== made || one.version > 1 || one.wordings.length > 1) }));
 });
-var useNew = act("useNew", z3.object(at), async (input, ctx) => {
+var useNew = act("useNew", z3.object({ ...at, version: z3.number().int() }), async (input, ctx) => {
   const library = await freshLibrary(ctx);
   await changeQuestionnaire(ctx, input.questionnaire, (it) => {
     const known3 = library.answers.find((one) => one.id === it.items.find((item2) => item2.id === input.item)?.from?.id);
     if (known3 === void 0) throw new Refused("That answer isn't in the library any more.");
+    if (known3.version !== input.version) throw new Refused("That answer changed again. Read it once more.");
     return approve(it, input.item, known3, { id: known3.id, version: known3.version }, Date.now());
   });
 });
@@ -826,8 +832,7 @@ var known2 = {
     });
   }),
   renew: act("renew", z3.object({ ids: z3.array(id).min(1).max(MOST.answers) }), async (input, ctx) => void await changeLibrary(ctx, (now) => renew(now, input.ids, today()))),
-  removeAnswer: act("removeAnswer", z3.object({ id }), async (input, ctx) => void await changeLibrary(ctx, (now) => ({ ...now, answers: now.answers.filter((one) => one.id !== input.id) }))),
-  months: act("months", z3.object({ months: z3.number().int().min(1).max(60) }), async (input, ctx) => void await changeLibrary(ctx, (now) => ({ ...now, months: input.months })))
+  removeAnswer: act("removeAnswer", z3.object({ id }), async (input, ctx) => void await changeLibrary(ctx, (now) => ({ ...now, answers: now.answers.filter((one) => one.id !== input.id) })))
 };
 async function saveDocument(ctx, input) {
   const text = input.text.replace(/\r\n?/g, "\n").trim();
@@ -907,11 +912,11 @@ var views = {
       };
     }
   ),
-  one: read("one", "One questionnaire, with the library answers it uses.", z3.object({ id }), z3.object({ today: z3.string(), sample: z3.boolean(), owner: z3.string(), months: z3.number(), hasDocuments: z3.boolean(), questionnaire: questionnaireSchema.nullable(), running: z3.boolean(), known: librarySchema.shape.answers }), async (input, ctx) => {
+  one: read("one", "One questionnaire, with the library answers it uses.", z3.object({ id }), z3.object({ today: z3.string(), owner: z3.string(), months: z3.number(), questionnaire: questionnaireSchema.nullable(), running: z3.boolean(), known: librarySchema.shape.answers }), async (input, ctx) => {
     const library = held(ctx).library.state;
     const it = (await held(ctx).questionnaires.getOptional(input.id))?.state ?? null;
     const used = new Set(it?.items.map((item2) => item2.from?.id));
-    return { today: today(), sample: library.sample, owner: library.owner, months: library.months, hasDocuments: library.documents.length > 0, questionnaire: it, running: it !== null && isRunning(it, Date.now()), known: library.answers.filter((one) => used.has(one.id)) };
+    return { today: today(), owner: library.owner, months: library.months, questionnaire: it, running: it !== null && isRunning(it, Date.now()), known: library.answers.filter((one) => used.has(one.id)) };
   }),
   waiting: read("waiting", "What waits on the user, in numbers.", z3.object({}), z3.object({ open: z3.array(z3.object({ id: z3.string(), name: z3.string(), customer: z3.string(), left: z3.number(), gaps: z3.number(), running: z3.boolean() })), moved: z3.number(), review: z3.number(), empty: z3.boolean() }), async (_input, ctx) => {
     const library = held(ctx).library.state;

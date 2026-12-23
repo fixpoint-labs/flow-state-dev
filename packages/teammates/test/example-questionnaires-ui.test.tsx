@@ -60,14 +60,16 @@ describe("questionnaires screens", () => {
     // The look starts on its own, and the page follows it.
     expect(await screen.findByText("1 of 3 approved", {}, { timeout: 8_000 })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /^How often do you test/ }, { timeout: 8_000 }));
-    const open = await screen.findByRole("region", { name: "Its answer" });
+    const open = await screen.findByRole("region", { name: /^Answer to: How often/ });
     expect(within(open).getByText("We test restoring from a backup twice a year.", { selector: "mark" })).toBeTruthy();
     fireEvent.keyDown(within(open).getByLabelText("Answer"), { key: "Enter", ctrlKey: true });
     expect(await screen.findByText("2 of 3 approved", {}, { timeout: 8_000 })).toBeTruthy();
-    // On to the next that waits, which says what to find out.
+    // Nothing else to check, and it says what is left.
+    fireEvent.click(await screen.findByRole("button", { name: "See it" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Do you hold cyber insurance/ }));
     expect(await screen.findByText(/To find out: The insurer and the limit\./)).toBeTruthy();
 
-    press("Give it back");
+    press("Copy or download");
     expect(screen.getByText("2 of 3 answers are approved")).toBeTruthy();
     press("Copy both columns");
     await waitFor(() => expect(copied).toHaveBeenCalled());
@@ -100,7 +102,12 @@ describe("questionnaires screens", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Who is your auditor/ }));
     fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Half a thought" } });
+    // Saved as typed, and typing on while it saves loses nothing.
+    await waitFor(async () => expect((await items())[1]!.answer).toBe("Half a thought"), { timeout: 8_000 });
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Half a thought, and the rest" } });
+    await new Promise((done) => setTimeout(done, 300));
+    expect((screen.getByLabelText("Answer") as HTMLTextAreaElement).value).toBe("Half a thought, and the rest");
     page.unmount();
-    await waitFor(async () => expect((await items())[1]).toMatchObject({ status: "draft", by: "user", answer: "Half a thought" }), { timeout: 8_000 });
+    await waitFor(async () => expect((await items())[1]).toMatchObject({ status: "draft", by: "user", answer: "Half a thought, and the rest" }), { timeout: 8_000 });
   }, 30_000);
 });

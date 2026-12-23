@@ -128,8 +128,8 @@ export class Refused extends Error {}
 
 // ── Words ───────────────────────────────────────────────────────────────────
 
-/** `Q12:`, `3.`, `1.2.3 Do`, `a)` and `(iv)` before a question say where it stands, not what it asks. A bare "5 years" stays. */
-const NUMBERING = /^\s*(?:[Qq](?:uestion)?\s*\d+[.:)]?(?=\s)|\d+(?:\.\d+)*[.:)](?=\s)|\d+(?:\.\d+)+(?=\s+\p{Lu})|\(?[A-Za-z]\)|\(?[ivx]+\))\s*/u;
+/** `Q12:`, `3.`, `1.2.3 Do`, `a)` and `(iv)` before a question say where it stands, not what it asks. A bare "5 years" or "Q1 2026" stays. */
+const NUMBERING = /^\s*(?:[Qq](?:uestion)?\s*\d+[.:)](?=\s)|\d+(?:\.\d+)*[.:)](?=\s)|\d+(?:\.\d+)+(?=\s+\p{Lu})|\(?[A-Za-z]\)|\(?[ivx]+\))\s*/u;
 /** A question without what doesn't change its meaning: numbering, case, spacing, punctuation. */
 export const plain = (text: string): string =>
   text
@@ -137,7 +137,7 @@ export const plain = (text: string): string =>
     .replace(NUMBERING, "")
     .replace(NUMBERING, "")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}<>%+#]+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\p{Sc}\p{Sm}%#]+/gu, " ")
     .trim();
 
 /** Whether a question can't be understood without the one before it. */
@@ -145,17 +145,22 @@ export function leans(question: string): boolean {
   const words = plain(question).split(" ");
   const text = words.join(" ");
   if (words.length < 4 || /^if (yes|no|so|not|applicable|you answered)\b/.test(text) || /\b(the|as) above\b/.test(text)) return true;
+  if (words.length <= 9 && /\b(this|these|those|they|them)\b/.test(text)) return true;
   return words.length <= 9 && /^(please )?(describe|explain|provide|specify|attach|list|give|add|include)\b/.test(text) && /\b(details?|evidence|this|it|these|they|comments?|copy|reasons?|examples?|how|why)\b/.test(text);
 }
 export const wordingOf = (question: string, before: string | null): Wording => ({ says: question.trim(), after: leans(question) ? (before?.trim() ?? "") : null });
-const sameWording = (a: Wording, b: Wording): boolean => plain(a.says) === plain(b.says) && (a.after === null) === (b.after === null) && (a.after === null || (plain(a.after) !== "" && plain(a.after) === plain(b.after!)));
+const repeats = (a: Wording, b: Wording): boolean => plain(a.says) === plain(b.says) && (a.after === null) === (b.after === null) && plain(a.after ?? "") === plain(b.after ?? "");
+/** One that leans on a question nobody knows is never the same as another. */
+const sameWording = (a: Wording, b: Wording): boolean => repeats(a, b) && (a.after === null || plain(a.after) !== "");
 
 /** Compares answers as a reader does: spacing at line ends isn't a change. */
 const tidy = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
 const sameAnswer = (a: { choice: Choice; answer: string }, b: { choice: Choice; answer: string }): boolean => a.choice === b.choice && tidy(a.answer) === tidy(b.answer);
 export const isBlank = (it: { choice: Choice; answer: string }): boolean => it.choice === null && tidy(it.answer) === "";
 
-/** Where `words` stand in `text`, letting spacing, quote marks and dashes differ. */
+/** Scripts that write words with nothing between them, where a sentence may start beside a letter. */
+const UNSPACED = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}]/u;
+/** Where `words` stand in `text` as whole words, letting spacing, quote marks and dashes differ. */
 export function findWords(text: string, words: string): { start: number; end: number } | undefined {
   const wanted = words.trim().split(/\s+/).filter(Boolean);
   if (wanted.length === 0) return undefined;
@@ -168,7 +173,7 @@ export function findWords(text: string, words: string): { start: number; end: nu
         .replace(/[-‐‑–—]/g, "[-‐‑–—]"),
     )
     .join("\\s+");
-  const found = new RegExp(pattern, "iu").exec(text);
+  const found = new RegExp(UNSPACED.test(words) ? pattern : `(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu").exec(text);
   return found === null ? undefined : { start: found.index, end: found.index + found[0].length };
 }
 /** Fewer words than this could stand in any document. */
@@ -224,7 +229,7 @@ export interface Kept {
 /** Keep an approved answer: a new one, or a change to the one with its id, which goes up a version when what it says changes. */
 export function keep(library: Library, kept: Kept, now: number): Library {
   if (isBlank(kept)) throw new Refused("Write an answer first.");
-  const wordings = kept.wordings.filter((one, at, all) => plain(one.says) !== "" && all.findIndex((other) => sameWording(other, one)) === at);
+  const wordings = kept.wordings.filter((one, at, all) => plain(one.says) !== "" && !all.slice(0, at).some((other) => repeats(other, one)));
   if (wordings.length === 0) throw new Refused("Write the question first.");
   if (!isDay(kept.reviewBy)) throw new Refused("Choose a review date.");
   const taken = library.answers.find((known) => known.id !== kept.id && known.wordings.some((one) => wordings.some((other) => sameWording(one, other))));
@@ -237,7 +242,8 @@ export function keep(library: Library, kept: Kept, now: number): Library {
   return {
     ...withKnown(library, {
       id: kept.id,
-      wordings: wordings.slice(0, LONGEST.wordings),
+      // Past the most it holds, the first and the latest stay.
+      wordings: [wordings[0]!, ...wordings.slice(1).slice(1 - LONGEST.wordings)],
       choice: kept.choice,
       answer,
       owner: kept.owner.trim(),
@@ -322,6 +328,7 @@ const change = (questionnaire: Questionnaire, id: string, next: (item: Item) => 
 /** Words of the user's own, not approved yet. Written over an approved answer, they need approving again. */
 export const write = (questionnaire: Questionnaire, id: string, words: { choice: Choice; answer: string }, by: "user" | "reply" = "user"): Questionnaire =>
   change(questionnaire, id, (item) => {
+    if (by === "reply" && item.status !== "gap" && item.status !== "todo") throw new Refused("That question has an answer now.");
     if (sameAnswer(item, words)) return item;
     if (isBlank(words)) return { ...item, ...FRESH, status: "gap", not: item.not, sent: item.sent };
     return { ...item, status: "draft", by, choice: words.choice, answer: words.answer, quotes: by === "reply" ? [] : item.quotes, missing: null, failed: false, approvedAt: null };
@@ -330,7 +337,7 @@ export const write = (questionnaire: Questionnaire, id: string, words: { choice:
 export const approve = (questionnaire: Questionnaire, id: string, words: { choice: Choice; answer: string }, from: Item["from"], now: number): Questionnaire =>
   change(questionnaire, id, (item) => {
     if (isBlank(words)) throw new Refused("Write an answer first.");
-    return { ...item, status: "ready", by: item.by === "library" && sameAnswer(item, words) ? "library" : "user", choice: words.choice, answer: tidy(words.answer), from, missing: null, failed: false, approvedAt: now, seen: null };
+    return { ...item, status: "ready", by: item.by === "library" && sameAnswer(item, words) ? "library" : "user", choice: words.choice, answer: tidy(words.answer), from, missing: null, failed: false, approvedAt: now, seen: from?.id === item.from?.id && from?.version === item.from?.version ? item.seen : null };
   });
 /** "Keep it as it is", when the library's answer moved on. */
 export const keepAsIs = (questionnaire: Questionnaire, id: string, version: number): Questionnaire => change(questionnaire, id, (item) => ({ ...item, by: "user", seen: version }));
@@ -338,7 +345,7 @@ export const keepAsIs = (questionnaire: Questionnaire, id: string, version: numb
 export const reopen = (questionnaire: Questionnaire, id: string): Questionnaire => change(questionnaire, id, (item) => ({ ...item, status: "draft", approvedAt: null }));
 /** "Not the same question": never offer that answer here again, and look once more. */
 export const refuse = (questionnaire: Questionnaire, id: string): Questionnaire =>
-  change(questionnaire, id, (item) => ({ ...item, ...FRESH, sent: item.sent, not: item.from === null ? item.not : [...new Set([...item.not, item.from.id])] }));
+  change(questionnaire, id, (item) => (item.status !== "match" || item.from === null ? item : { ...item, ...FRESH, sent: item.sent, not: [...new Set([...item.not, item.from.id])] }));
 /** Look again: only for one nobody has answered. */
 export const again = (questionnaire: Questionnaire, id: string): Questionnaire => change(questionnaire, id, (item) => (item.status === "gap" || (item.status === "draft" && item.by === "model") ? { ...item, ...FRESH, sent: item.sent, not: item.not } : item));
 export const drop = (questionnaire: Questionnaire, id: string): Questionnaire => {

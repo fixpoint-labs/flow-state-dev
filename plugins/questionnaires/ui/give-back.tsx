@@ -29,6 +29,7 @@ export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire;
         const copy = (what: string, cells: (one: (typeof out)[number]) => readonly string[]) => (
           <Button
             key={what}
+            look={copied === undefined && !sent ? "primary" : undefined}
             disabled={going === 0}
             onClick={() =>
               void run("copy", async () => {
@@ -49,7 +50,10 @@ export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire;
                 : beside
                   ? copy("both columns", (one) => [one.choice ?? "", one.answer])
                   : [copy("the Yes/No column", (one) => [one.choice ?? ""]), copy("the answers column", (one) => [one.answer])]}
-              <Button disabled={doing !== undefined || going === 0} onClick={() => void run("csv", async () => download(it.tabs.length > 1 ? `${it.name} ${tab.name}` : it.name, toCsv(fillRows((await original(it.id)).tabs[at] ?? [], tab.columns, out))))}>
+              <Button disabled={doing !== undefined || going === 0} onClick={() => void run("csv", async () => {
+                    download(it.tabs.length > 1 ? `${it.name} ${tab.name}` : it.name, toCsv(fillRows((await original(it.id)).tabs[at] ?? [], tab.columns, out)));
+                    setCopied(`${at}`);
+                  })}>
                 Download CSV
               </Button>
             </div>
@@ -59,7 +63,7 @@ export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire;
       })}
       {sent ? null : (
         <div className="qn-actions qn-send">
-          <Button look="primary" disabled={doing !== undefined || going === 0} onClick={() => void run("send", async () => (await act("send", { questionnaire: it.id }), refresh()))}>
+          <Button look={copied === undefined ? undefined : "primary"} disabled={doing !== undefined || going === 0} onClick={() => void run("send", async () => (await act("send", { questionnaire: it.id }), refresh()))}>
             Mark as sent
           </Button>
           <small>Keeps what you sent as it is, and tells you if a library answer in it changes later.</small>

@@ -7,7 +7,7 @@ import type { Go } from "./places";
 import { type Columns, isDay, later, LONGEST, MOST } from "./rules";
 import { Button } from "./shared/parts";
 import { newId } from "./shared/page";
-import { findColumns, parseCsv, parsePasted, questionsOf, type Read, type Rows, TALLEST } from "./table";
+import { findColumns, parseCsv, parsePasted, questionsOf, type Read, type Rows, isTooLarge, TALLEST, WIDEST } from "./table";
 
 interface Sheet extends Read {
   readonly columns: Columns;
@@ -17,7 +17,7 @@ const letter = (column: number): string => (column < 26 ? "" : String.fromCharCo
 /** A sheet is taken when it seems to hold questions; the user can take the others. */
 const toSheets = (read: readonly Read[]): Sheet[] =>
   read.flatMap((one) => {
-    const rows = one.rows.slice(0, TALLEST);
+    const rows = one.rows.slice(0, TALLEST).map((row) => row.slice(0, WIDEST));
     const columns = findColumns(rows);
     if (columns === undefined) return [];
     const asked = questionsOf(rows, columns);
@@ -38,6 +38,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
   const file = useId();
 
   const take = (read: readonly Read[], from: string) => {
+    if (read.some((one) => isTooLarge(one.rows))) return setProblem(`This has more than ${WIDEST} columns or ${TALLEST.toLocaleString()} rows. Copy the part with the questions, and paste it here.`);
     const next = toSheets(read);
     if (next.length === 0) return setProblem("There is no text in this.");
     if (!next.some((one) => one.on)) next[0] = { ...next[0]!, on: true };
@@ -165,8 +166,8 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
         ))}
       </section>
       {sample.length === 0 ? null : (
-        <section aria-label="The first of them">
-          <h3 className="qn-label">The first of them</h3>
+        <section aria-label="First questions">
+          <h3 className="qn-label">First questions</h3>
           <ol className="qn-plain qn-first">
             {sample.map((one, at) => (
               <li key={at}>
@@ -179,6 +180,15 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
       )}
       {tooLong ? <p className="qn-warn">One of these cells is too long for a question or an answer. Check the columns.</p> : count > MOST.items ? <p className="qn-warn">One load can hold {MOST.items}. Take fewer sheets at a time.</p> : null}
       {into === "form" && home.library.documents.length > 0 && !home.library.sample ? <p className="qn-quiet">What your library can’t answer goes to {home.model}, with your documents, for a draft.</p> : null}
+      {into === "form" && (home.library.sample || home.library.documents.length + home.library.answers.length === 0) ? (
+        <p className="qn-quiet">
+          You have no documents of your own yet, so nothing will be drafted.{" "}
+          <button type="button" className="qn-link" onClick={() => go({ at: "documents" })}>
+            Add your documents first
+          </button>
+          , or load this now and add them after.
+        </p>
+      ) : null}
       <div className="qn-actions">
         <Button look="primary" disabled={count === 0 || count > MOST.items || tooLong || doing !== undefined || (into === "library" && !isDay(reviewBy))} onClick={finish}>
           {doing === "load" ? "Loading" : into === "form" ? `Load ${plural(count, "question")}` : `Approve and add ${plural(count, "answer")}`}
