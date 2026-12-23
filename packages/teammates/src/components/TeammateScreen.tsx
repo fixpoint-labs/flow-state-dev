@@ -14,6 +14,7 @@ import { useStatus } from "../lib/status";
 import { cn } from "../lib/utils";
 import { useFillLinks } from "./fill-links";
 import type { TeammatesContentTabProps } from "./fill-props";
+import { useItemScroll } from "./use-item-scroll";
 
 /** The conversation's own tab. */
 export const CONVERSATION = "conversation";
@@ -48,6 +49,12 @@ export function useContentTabs(worker: RosterEntry | undefined): { settled: bool
 const ConversationOnScreen = createContext<ReactNode>(null);
 const DockedConversation = () => <>{useContext(ConversationOnScreen)}</>;
 
+/** The dot on the conversation's tab while it is behind another and waits on you; on screen, the conversation says so itself. */
+function NeedsYou({ worker, sessionId, nameOf, isCoding }: { worker: string; sessionId: string; nameOf: (id: string) => string; isCoding: (id: string) => boolean }) {
+  if (!useStatus(worker, sessionId, nameOf, isCoding).needsYou) return null;
+  return <span aria-label="needs you" data-needs-you className="block size-2 rounded-full bg-attention" />;
+}
+
 export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, nameOf, isCoding, children }: {
   worker: RosterEntry;
   sessionId: string;
@@ -62,13 +69,13 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
   /** The conversation, whole. */
   children: ReactNode;
 }) {
-  const needsYou = useStatus(worker.id, sessionId, nameOf, isCoding).needsYou;
   const links = useFillLinks();
   const props = useMemo(
     () => ({ ...links, workerId: worker.id, sessionId, Conversation: DockedConversation, ...(item === undefined ? {} : { item }) }) satisfies TeammatesContentTabProps,
     [links, worker.id, sessionId, item],
   );
   const shown = tabs.find((tab) => tab.key === open);
+  const scroll = useItemScroll(`${sessionId} ${open}`, item);
   // Arrow keys walk the tabs, as the right panel's do; the ends hold.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -86,7 +93,6 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
           <div role="tablist" aria-label={`${displayName(worker)}'s screens`} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto">
             {tabs.map((tab) => {
               const selected = tab.key === open;
-              const waits = tab.key === CONVERSATION && !selected && needsYou;
               return (
                 <button
                   key={tab.key}
@@ -103,7 +109,7 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
                   )}
                 >
                   {tab.title}
-                  {waits ? <span aria-label="needs you" data-needs-you className="block size-2 rounded-full bg-attention" /> : null}
+                  {tab.key === CONVERSATION && !selected ? <NeedsYou worker={worker.id} sessionId={sessionId} nameOf={nameOf} isCoding={isCoding} /> : null}
                 </button>
               );
             })}
@@ -120,7 +126,7 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
         {open === CONVERSATION ? (
           children
         ) : shown?.fill === undefined ? null : (
-          <section aria-label={shown.title} data-content-tab={shown.key} tabIndex={-1} className="h-full overflow-auto bg-background outline-none">
+          <section aria-label={shown.title} data-content-tab={shown.key} {...scroll} tabIndex={-1} className="h-full overflow-auto bg-background outline-none">
             <ConversationOnScreen.Provider value={children}>
               <UiFill key={`${sessionId} ${shown.key}`} fill={shown.fill} where={`${TEAMMATES_KIT}.contentTabs`} props={props} placeholder={<p className="px-6 py-5 text-sm text-text-3">Loading…</p>} />
             </ConversationOnScreen.Provider>

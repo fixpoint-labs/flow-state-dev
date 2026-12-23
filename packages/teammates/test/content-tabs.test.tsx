@@ -100,6 +100,24 @@ describe("a screen for a teammate's flow", () => {
     expect(await screen.findByText(`${WRITER} on t-3`)).toBeTruthy();
   });
 
+  it("opens an item that takes the list's place at its top, and brings the list back where it was", async () => {
+    const list = ({ workerId, item, openTeammate }: TeammatesContentTabProps) =>
+      item === undefined ? <button onClick={() => openTeammate(workerId, { tab: "board", item: "t-7" })}>Ticket 7</button> : <p>Reading {item}</p>;
+    setUiFills([board({ worker: WRITER, first: true }, list)]);
+    renderApp();
+    await pickTeammate("Writer");
+    const ticket = await screen.findByRole("button", { name: "Ticket 7" });
+    const box = screen.getByRole("region", { name: "Board" });
+    box.scrollTop = 900;
+    fireEvent.scroll(box);
+    fireEvent.click(ticket);
+    await screen.findByText("Reading t-7");
+    expect(box.scrollTop).toBe(0);
+    await pickTab("Board");
+    await screen.findByRole("button", { name: "Ticket 7" });
+    expect(box.scrollTop).toBe(900);
+  });
+
   it("draws the teammate's own conversation inside itself, composer and all, once", async () => {
     setUiFills([board({ worker: WRITER, first: true }, ({ Conversation }: TeammatesContentTabProps) => <><p>Tickets</p><Conversation /></>)]);
     renderApp();
@@ -116,6 +134,22 @@ describe("a screen for a teammate's flow", () => {
     renderApp();
     fireEvent.click((await screen.findAllByRole("button", { name: "On the board" }))[0]!);
     expect(await screen.findByText(`${WRITER} on from-lead`)).toBeTruthy();
+  });
+
+  // An approval arrives in the conversation, so a screen in front of it must not hide that one waits.
+  it("leaves a dot on the conversation's tab while it waits on you out of sight, and none while it shows", async () => {
+    setUiFills([board({ worker: WRITER })]);
+    renderApp();
+    await pickTeammate("Writer");
+    const box = await screen.findByLabelText("Message Writer");
+    fireEvent.change(box, { target: { value: "Publish the draft." } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    // The scripted turn runs on the clock, so a busy machine takes a while to reach its question.
+    await screen.findByText("Publish the draft to the team page?", {}, { timeout: 10_000 });
+    const dot = () => within(contentTabs("Writer")!).getByRole("tab", { name: /^Conversation/ }).querySelector("[data-needs-you]");
+    expect(dot()).toBeNull();
+    await pickTab("Board");
+    await waitFor(() => expect(dot()).toBeTruthy());
   });
 
   it("gives way to the conversation when a task's follow-up hands it words", async () => {
