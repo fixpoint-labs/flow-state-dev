@@ -595,12 +595,12 @@ describe("its files and its setting", () => {
     const page = readFileSync(fileURLToPath(new URL("../../app/src/react/host-libraries.ts", import.meta.url)), "utf8");
     const table = /table = \{([\s\S]*?)\};/.exec(page)?.[1];
     expect(table, "the page's host library table").toBeDefined();
-    // And what Teammates' own page adds; `teammates/sidebar` is only its built-in tabs'.
+    // And what Teammates' own page adds; `teammates/sidebar` and `teammates/coder` are only its built-in fills'.
     const added = /provideHostLibraries\(\{([\s\S]*?)\}\);/.exec(readFileSync(fileURLToPath(new URL("../src/main.tsx", import.meta.url)), "utf8"))?.[1];
     expect(added, "the libraries Teammates' page adds").toBeDefined();
     const supplied = [...`${table!}\n${added!}`.matchAll(/^\s*(?:"([^"]+)"|(\w+))\s*[:,]/gm)].map((m) => m[1] ?? m[2]!);
     // jsx-runtime is what the build emits for JSX, never written by hand.
-    const offered = supplied.filter((name) => name !== "react/jsx-runtime" && name !== "@flow-state-dev/teammates/sidebar");
+    const offered = supplied.filter((name) => !["react/jsx-runtime", "@flow-state-dev/teammates/sidebar", "@flow-state-dev/teammates/coder"].includes(name));
     const skill = skillText("plugin-ui");
     const section = /## What a component may import\n([\s\S]*?)\n## /.exec(skill)?.[1] ?? "";
     // Package names in the section's bullets; the hook names beside them are camelCase.

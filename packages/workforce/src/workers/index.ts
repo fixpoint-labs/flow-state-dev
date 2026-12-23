@@ -80,7 +80,7 @@ export { workerUsageView } from "./worker-usage-ref";
 export {
   workerFlow,
   WORKER_ENTRY_POINTS,
-  type SettingsOnSave,
+  type RetiredSetting,
   type WorkerEntryPoint,
   type WorkerFlowBuilder,
   type WorkerFlowEntryPoints,

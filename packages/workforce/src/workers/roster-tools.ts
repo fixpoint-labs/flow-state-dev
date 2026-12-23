@@ -15,7 +15,8 @@
  * - **Checks first.** Every check the write makes, and an id already on the
  *   roster (or one not there, for a fire), refuses with the reason.
  * - **Each waits for the user's approval**, a stock `user_approval`. A hire
- *   names its id, flow and tools: the user's own turn can hold text the worker
+ *   names its id, flow and tools, and what may run for it: its coding agent
+ *   (`harness:`) and the workers it can hand tasks to. The user's own turn can hold text the worker
  *   read (a fetched page, a file) that asks for one, so their message starting
  *   the turn is not enough. A fire can't be taken back. Reject throws out of
  *   the tool before the write. Without durable execution there is nobody to
@@ -33,6 +34,7 @@
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { ALL_DELEGATES } from "../delegates/delegate-keys";
 import { isUserTurn } from "../standing-rules/user-turn-read";
 import { createWorkerHireBlocks, checkedHire, type HireChecks } from "./hire-blocks";
 import type { WorkerInstallation } from "./installation";
@@ -46,6 +48,19 @@ function refuseUnasked(ctx: BlockContext, verb: string): void {
   if (!isUserTurn(ctx)) {
     throw new Error(`A worker is ${verb} only on a turn the user's own message started; this one can't. Nothing was written.`);
   }
+}
+
+/** What the user is asked before a hire: the worker as `settings` would make it, its coding agent and delegates included. */
+export function hireQuestion(id: string, flow: string, settings: Readonly<Record<string, unknown>>): string {
+  const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+  const except = list(settings.delegatesExcept);
+  const delegates =
+    settings.delegates === ALL_DELEGATES
+      ? `every worker${except.length === 0 ? "" : ` except ${except.join(", ")}`}`
+      : list(settings.delegates).filter((worker) => !except.includes(worker)).join(", ");
+  const harness = typeof settings.harness === "string" ? `, running ${settings.harness}` : "";
+  const tools = Array.isArray(settings.tools) ? ` with tools ${settings.tools.join(", ")}` : "";
+  return `Hire worker "${id}" on flow "${flow}"${harness}${tools}${delegates === "" ? "" : `, handing tasks to ${delegates}`}?`;
 }
 
 /**
@@ -72,12 +87,11 @@ export function hireWorkersMixin(installation: WorkerInstallation, checks: HireC
       if (ctx.suspend === undefined) {
         throw new Error("This server can't ask the user to approve, and a worker is hired only on their yes. Nothing was written.");
       }
-      const flow = worker.flow;
-      const tools = Array.isArray(worker.settings.tools) ? ` with tools ${worker.settings.tools.join(", ")}` : "";
+      const { flow, settings } = worker;
       await ctx.suspend({
         reason: "user_approval",
-        message: `Hire worker "${input.id}" on flow "${flow}"${tools}?`,
-        data: { worker: input.id, flow, tools: worker.settings.tools ?? null },
+        message: hireQuestion(input.id, flow, settings),
+        data: { worker: input.id, flow, tools: settings.tools ?? null, harness: settings.harness ?? null, delegates: settings.delegates ?? null, delegatesExcept: settings.delegatesExcept ?? null },
         allow: ["approve", "reject"]
       });
     }

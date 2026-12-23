@@ -2,11 +2,11 @@
 /**
  * A coding task's popup is where you stop, steer and re-run it, with no model
  * turn in between. Its buttons follow the row's board status: Cancel and a
- * Steer box while it runs, Retry and one Re-run per other harness once it
- * failed or was cancelled. A Re-run moves the conversation's *Code with* to
- * that harness first, since the server fills a task's coder from that pick. A failed task's reason shows as an error, never in
+ * Steer box while it runs, Retry and one Re-run per other coder the
+ * conversation can hand work to once it failed or was cancelled: the board
+ * takes no other. A failed task's reason shows as an error, never in
  * the Result box. Without these, the only way to stop a run going wrong, or
- * to try a failed task on another harness, is to type it to Lead
+ * to try a failed task on another coder, is to type it to Lead
  * and hope its turn does what you meant.
  *
  * Each button sends the board's own action on the conversation that filed
@@ -35,31 +35,25 @@ const BRIEF = "Only the first line. ".repeat(1_200);
 
 /** A coding task of Lead's conversation that runs on `harness`, with a long brief the board keeps whole. */
 const coding = (id: string, harness: string, fields: Partial<CodingBoardTask> = {}) =>
-  codingTask({ id, assignee: "teammates.coder", harness, title: "Fix the typo in the README's first line", goal: "Fix the typo in the README's first line.", status: "running", ...fields });
+  codingTask({ id, assignee: `teammates.${harness}`, harness, title: "Fix the typo in the README's first line", goal: "Fix the typo in the README's first line.", status: "running", ...fields });
 
 /** The board's action a POST sent, and its input. */
 const actionOf = (posted: Posted) => ({ action: posted.path.split("/").at(-1)!, input: posted.body.input as Record<string, any> });
 
 /** The lab on a stand-in board that holds `rows` and answers each action as the board would. */
 function onBoard(rows: CodingBoardTask[]) {
-  // The conversation's *Code with* pick, as the server holds it: a filed task runs on it.
-  let picked = "cursor";
   const server = stubServer({
     board: { [BOARD]: rows },
     answer: (posted) => {
       const { action, input } = actionOf(posted);
       const board = server.board[BOARD]!;
-      if (action === "setSessionFields") {
-        picked = input.fields.codeWith.harness;
-        return { fields: input.fields };
-      }
       const at = board.findIndex((task) => task.id === input.id);
       if (action === "getTask_tasks") return { ok: true, task: { ...board[at], context: BRIEF, labels: ["docs"], priority: 2 } };
       if (action === "updateTask_tasks" && input.status === "cancelled") board[at] = { ...board[at]!, status: "cancelled", completedAt: Date.now() };
       if (action === "createTask_tasks") {
         const same = board.find((task) => task.assignee === input.assignee && task.goal === input.goal && task.status === "running");
         if (same !== undefined) return { ok: false, error: `already_open: task "${same.title}" (${same.id}) is this same work for ${input.assignee}. Nothing was filed.` };
-        board.push(coding(`t${board.length + 1}`, picked));
+        board.push(coding(`t${board.length + 1}`, input.assignee.replace("teammates.", "")));
         return { ok: true, taskId: `t${board.length}` };
       }
       return { ok: true };
@@ -69,9 +63,9 @@ function onBoard(rows: CodingBoardTask[]) {
 }
 
 /** The task's popup, opened by its address over the stand-in board. */
-function openTask(server: ReturnType<typeof onBoard>, taskId = "t1") {
+function openTask(server: ReturnType<typeof onBoard>, taskId = "t1", lab = scriptedServer({ speed: 0.05 })) {
   window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}&task=${taskId}`);
-  render(<TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}><App /></TestProvider>);
+  render(<TestProvider server={lab} client={server.client}><App /></TestProvider>);
   return screen.findByRole("dialog", { name: TASK }, POPUP_READ);
 }
 
@@ -107,7 +101,7 @@ describe("a coding task's popup has its buttons", () => {
     expect(within(popup).queryByRole("group", { name: "Quick replies" })).toBeNull();
   });
 
-  it("while it runs: Abandon task… in the header's menu, and the Steer compose at the popup's foot; once cancelled: Retry and a Re-run on each other harness, never its own", async () => {
+  it("while it runs: Abandon task… in the header's menu, and the Steer compose at the popup's foot; once cancelled: Retry and a Re-run on each other coder, never its own", async () => {
     const server = onBoard([coding("t1", "cursor")]);
     const popup = await openTask(server);
     await within(popup).findByRole("button", { name: "More for this task" }, { timeout: 2000 });
@@ -144,7 +138,7 @@ describe("a coding task's popup has its buttons", () => {
     expect(ABANDON_CONFIRM).toMatch(/branch and any PR stay as they are.*Tasks waiting on it are cancelled too/);
     fireEvent.click(within(popup).getByRole("button", { name: "Abandon task" }));
     await waitFor(() => expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("cancelled"));
-    expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]);
+    await waitFor(() => expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]));
     // Retry and Re-run sit in the pinned foot, not the scrolling body; an ended task has no menu.
     expect(popup.querySelector('[data-testid="task-action-row"]')!.closest("footer")).not.toBeNull();
     expect(within(popup).queryByRole("button", { name: "More for this task" })).toBeNull();
@@ -173,36 +167,39 @@ describe("a coding task's popup has its buttons", () => {
     const error = await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
     expect(error.textContent).toMatch(/Cursor isn't set up on this machine/);
     expect(within(popup).queryByRole("region", { name: "Result" })).toBeNull();
-    expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]);
+    await waitFor(() => expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]));
   });
 
-  it("offers no Re-run for a failed task whose worker left the roster: nothing can be filed for it, so no pick moves", async () => {
-    // A task filed for a coding worker the lab no longer has: a re-run copies its assignee, and nothing runs for a worker that is gone.
-    const server = onBoard([coding("t1", "cursor", { assignee: "teammates.cursor", status: "failed", error: "Cursor isn't set up on this machine." })]);
+  it("offers no Re-run for a failed task whose worker left the roster: it is nobody's coding task any more", async () => {
+    const server = onBoard([coding("t1", "cursor", { assignee: "teammates.coder", status: "failed", error: "Cursor isn't set up on this machine." })]);
     window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}&task=t1`);
     render(<TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}><App /></TestProvider>);
     const popup = await screen.findByRole("dialog", undefined, POPUP_READ);
     await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
     expect(buttons(popup).filter((label) => label.startsWith("Re-run"))).toEqual([]);
-    expect(server.posts.map(actionOf).map((sent) => sent.action)).not.toContain("setSessionFields");
   });
 
-  it("Re-run moves the conversation's Code with to that harness, then files one new task with the brief whole, the old one unchanged; pressed again, the board's refusal shows", async () => {
+  it("offers a Re-run only on the coders the conversation can hand work to: one taken off its teammate has none", async () => {
+    const lab = scriptedServer({ speed: 0.05 });
+    await lab.client.resource({ scope: "user", pattern: "workers/*" }).send("edit", { id: LEAD, settingsPatch: { delegatesExcept: ["teammates.codex"] } });
+    const server = onBoard([coding("t1", "cursor", { status: "failed", error: "Cursor isn't set up on this machine." })]);
+    const popup = await openTask(server, "t1", lab);
+    await waitFor(() => expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code"]));
+  });
+
+  it("Re-run files one new task for that coder with the brief whole, the old one unchanged; pressed again, the board's refusal shows", async () => {
     const server = onBoard([coding("t1", "codex", { status: "failed", error: "Codex has no credential." })]);
     const popup = await openTask(server);
     await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
     const old = { ...server.board[BOARD]![0]! };
 
-    fireEvent.click(within(popup).getByRole("button", { name: "Re-run on Claude Code" }));
+    fireEvent.click(await within(popup).findByRole("button", { name: "Re-run on Claude Code" }));
     expect((await within(popup).findByTestId("task-action-outcome")).textContent).toBe("Filed again on Claude Code.");
     const sent = server.posts.map(actionOf);
-    // The brief is read whole first; the pick moves; then the task is filed again, a line naming the task it re-runs added.
-    expect(sent.map((s) => s.action)).toEqual(["getTask_tasks", "setSessionFields", "createTask_tasks"]);
-    expect(sent[1]!.input).toEqual({ fields: { codeWith: { harness: "claude-code" } } });
-    const filed = sent[2]!.input;
-    expect(filed).toMatchObject({ goal: old.goal, title: old.title, assignee: "teammates.coder", labels: ["docs"], priority: 2 });
-    // The conversation's own picker follows: its next coding task runs there too.
-    expect(await screen.findByRole("button", { name: "Code with Claude Code, ready" })).toBeTruthy();
+    // The brief is read whole first; then the task is filed again, a line naming the task it re-runs added.
+    expect(sent.map((s) => s.action)).toEqual(["getTask_tasks", "createTask_tasks"]);
+    const filed = sent[1]!.input;
+    expect(filed).toMatchObject({ goal: old.goal, title: old.title, assignee: "teammates.claude-code", labels: ["docs"], priority: 2 });
     expect(filed.context.startsWith(BRIEF)).toBe(true);
     expect(filed.context.slice(BRIEF.length)).toBe('\n\nThis re-runs the task "Fix the typo in the README\'s first line", which failed on Codex.');
     const [before, ...after] = server.board[BOARD]!;

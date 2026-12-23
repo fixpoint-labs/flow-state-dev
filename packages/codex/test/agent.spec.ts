@@ -855,6 +855,17 @@ describe("codexAgent — the model, per run", () => {
     }
   });
 
+  it("runs at the effort resolved for each run, on a fresh thread and a resumed one, over the thread's own", async () => {
+    const { resolve, rec } = scripted(OK_STREAM);
+    const efforts = ["high", undefined] as const;
+    let run = 0;
+    const block = codexAgent({ ...GATE_OFF, resolveCodexClient: resolve, resume: () => (run === 0 ? null : "thr_saved"), effort: () => efforts[run++], thread: { modelReasoningEffort: "low" } });
+    await testBlock(block, { input: { prompt: "go" } });
+    await testBlock(block, { input: { prompt: "go on" } });
+    expect(rec.started[0]).toMatchObject({ modelReasoningEffort: "high" });
+    expect(rec.resumed[0]).toMatchObject({ options: { modelReasoningEffort: "low" } });
+  });
+
   it("prices the run against the model it resolved", async () => {
     const { resolve } = scripted(OK_STREAM);
     const block = codexAgent({ ...GATE_OFF, resolveCodexClient: resolve, model: async () => "gpt-5.4-codex" });

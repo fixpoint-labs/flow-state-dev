@@ -27,7 +27,7 @@ const USER = "you";
 const HOME = "/home/node";
 const TEAM = `${HOME}/my-team`;
 /** The starter team, as the roster names it. */
-const STARTER = ["teammates.chief-of-staff", "teammates.coder", "teammates.researcher", "teammates.writer"];
+const STARTER = ["teammates.chief-of-staff", "teammates.claude-code", "teammates.codex", "teammates.cursor", "teammates.researcher", "teammates.writer"];
 const LEAD = "teammates.chief-of-staff";
 /** The worker the "your own team" leg adds, where FIX-3207's spec puts a folder's own workers. */
 const ADDED = "teammates.proofreader";
