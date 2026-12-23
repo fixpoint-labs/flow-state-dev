@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/night-shift/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/night-shift/ui/rules.ts
@@ -52,6 +52,7 @@ function changed(night, edit2) {
     case "hand": {
       const job2 = jobOf(edit2.id);
       if (night.startedAt === null) throw new Refused("The night hasn't started.");
+      if (edit2.turn !== job2.turn) throw new Refused("That job has moved on in another window. Read it again first.");
       if (isOpen(job2)) throw new Refused("That job is already under way.");
       if (isHanded(job2, edit2.at)) throw new Refused("That job is just being handed over.");
       return put({ ...job2, handedAt: edit2.at, refused: null });
@@ -59,7 +60,7 @@ function changed(night, edit2) {
     case "filed": {
       const job2 = jobOf(edit2.id);
       if (edit2.turn < job2.turn) return night;
-      if (edit2.turn === job2.turn && job2.ending !== null && job2.taskId !== edit2.taskId) return night;
+      if (edit2.turn === job2.turn && job2.taskId !== edit2.taskId) return night;
       if (edit2.turn === job2.turn) return put({ ...job2, taskId: edit2.taskId, handedAt: null, refused: null });
       return put({ ...job2, turn: edit2.turn, taskId: edit2.taskId, handedAt: null, refused: null, ending: null, signed: null });
     }
@@ -70,7 +71,7 @@ function changed(night, edit2) {
       return NO_NIGHT;
     case "ended": {
       const job2 = night.jobs.find((one) => one.id === edit2.id);
-      if (job2 === void 0 || edit2.turn < job2.turn) return night;
+      if (job2 === void 0 || edit2.turn < job2.turn || edit2.turn === job2.turn && edit2.taskId !== job2.taskId) return night;
       const { said } = edit2.ending;
       return put({ ...job2, turn: edit2.turn, taskId: edit2.taskId, handedAt: null, refused: null, ending: { ...edit2.ending, said: cut(said, LONGEST.said) }, signed: null });
     }
@@ -118,7 +119,7 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("add"), job }),
   z.object({ do: z.literal("drop"), id }),
   z.object({ do: z.literal("start") }),
-  z.object({ do: z.literal("hand"), id }),
+  z.object({ do: z.literal("hand"), id, turn: z.number().int().nonnegative() }),
   z.object({ do: z.literal("filed"), id, turn: z.number().int().positive(), taskId: id }),
   z.object({ do: z.literal("refused"), id, why: z.string() }),
   z.object({ do: z.literal("clear") })
@@ -129,7 +130,7 @@ var resources = {
 var refOf = (ctx) => ctx.resources.nightShift;
 var readNight = (ctx) => refOf(ctx).state;
 async function editNight(ctx, edit2) {
-  return await updateStateWith(refOf(ctx), (now) => {
+  return await retryOnConflict(() => updateStateWith(refOf(ctx), (now) => {
     try {
       const night = apply(now, edit2);
       return { state: night, result: { night } };
@@ -137,7 +138,7 @@ async function editNight(ctx, edit2) {
       if (!(error instanceof Refused)) throw error;
       return { state: now, result: { night: now, refused: error.message } };
     }
-  });
+  }));
 }
 
 // ../../plugins/night-shift/kit/flow.ts

@@ -54,8 +54,8 @@ export type Edit =
   /** Take a job off the card. Its task, if one runs, is cancelled by the screen first. */
   | { readonly do: "drop"; readonly id: string }
   | { readonly do: "start"; readonly at: number }
-  /** Take a job to hand it over: a new try, or the user's answer. */
-  | { readonly do: "hand"; readonly id: string; readonly at: number }
+  /** Take a job to hand it over again: a new try, or the user's answer to what turn `turn` ended with. */
+  | { readonly do: "hand"; readonly id: string; readonly turn: number; readonly at: number }
   | { readonly do: "filed"; readonly id: string; readonly turn: number; readonly taskId: string }
   | { readonly do: "refused"; readonly id: string; readonly why: string }
   | { readonly do: "clear" };
@@ -103,6 +103,7 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
     case "hand": {
       const job = jobOf(edit.id);
       if (night.startedAt === null) throw new Refused("The night hasn't started.");
+      if (edit.turn !== job.turn) throw new Refused("That job has moved on in another window. Read it again first.");
       if (isOpen(job)) throw new Refused("That job is already under way.");
       if (isHanded(job, edit.at)) throw new Refused("That job is just being handed over.");
       return put({ ...job, handedAt: edit.at, refused: null });
@@ -110,8 +111,8 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
     case "filed": {
       const job = jobOf(edit.id);
       if (edit.turn < job.turn) return night;
-      // Its ending may have been heard before this, when the task was quick. Never pair it with another task.
-      if (edit.turn === job.turn && job.ending !== null && job.taskId !== edit.taskId) return night;
+      // The first task of a turn is the job's. A window that filed a second one sees it isn't named here, and stops it.
+      if (edit.turn === job.turn && job.taskId !== edit.taskId) return night;
       if (edit.turn === job.turn) return put({ ...job, taskId: edit.taskId, handedAt: null, refused: null });
       return put({ ...job, turn: edit.turn, taskId: edit.taskId, handedAt: null, refused: null, ending: null, signed: null });
     }
@@ -122,7 +123,7 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
       return NO_NIGHT;
     case "ended": {
       const job = night.jobs.find((one) => one.id === edit.id);
-      if (job === undefined || edit.turn < job.turn) return night;
+      if (job === undefined || edit.turn < job.turn || (edit.turn === job.turn && edit.taskId !== job.taskId)) return night;
       const { said } = edit.ending;
       return put({ ...job, turn: edit.turn, taskId: edit.taskId, handedAt: null, refused: null, ending: { ...edit.ending, said: cut(said, LONGEST.said) }, signed: null });
     }

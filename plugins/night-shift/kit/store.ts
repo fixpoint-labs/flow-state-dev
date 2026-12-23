@@ -1,6 +1,6 @@
 /** Where the night lives: one record per user, shared by the screens, the hook that hears endings, and Owl's tools. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Edit, type Heard, type Night, NO_NIGHT, Refused } from "../ui/rules";
@@ -27,7 +27,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("add"), job }),
   z.object({ do: z.literal("drop"), id }),
   z.object({ do: z.literal("start") }),
-  z.object({ do: z.literal("hand"), id }),
+  z.object({ do: z.literal("hand"), id, turn: z.number().int().nonnegative() }),
   z.object({ do: z.literal("filed"), id, turn: z.number().int().positive(), taskId: id }),
   z.object({ do: z.literal("refused"), id, why: z.string() }),
   z.object({ do: z.literal("clear") }),
@@ -43,7 +43,8 @@ export const readNight = (ctx: BlockContext): Night => refOf(ctx).state;
 
 /** Make one edit on the night as it is now. A refusal comes back in words and changes nothing. */
 export async function editNight(ctx: BlockContext, edit: Edit | Heard): Promise<{ night: Night; refused?: string }> {
-  return (await updateStateWith(refOf(ctx) as never, (now: Night) => {
+  // Endings, Owl and the screens can write at once, and the write alone gives up after three tries.
+  return (await retryOnConflict(() => updateStateWith(refOf(ctx) as never, (now: Night) => {
     try {
       const night = apply(now, edit);
       return { state: night, result: { night } } as never;
@@ -51,5 +52,5 @@ export async function editNight(ctx: BlockContext, edit: Edit | Heard): Promise<
       if (!(error instanceof Refused)) throw error;
       return { state: now, result: { night: now, refused: error.message } } as never;
     }
-  })) as { night: Night; refused?: string };
+  }))) as { night: Night; refused?: string };
 }

@@ -26,10 +26,10 @@ describe("the rules of a night", () => {
   it("starts once, so two windows never hand the same jobs over", () => {
     const night = play(NO_NIGHT, add("a"), start);
     expect(() => apply(night, start)).toThrow("already started");
-    expect(() => apply(night, { do: "hand", id: "a", at: T + 1_000 })).toThrow("just being handed over");
+    expect(() => apply(night, { do: "hand", id: "a", turn: 0, at: T + 1_000 })).toThrow("just being handed over");
     // The window that took it went away: the job is offered again.
     expect(at(night, "a", undefined, T + HAND_OVER_MS + 1).is).toBe("unsent");
-    expect(apply(night, { do: "hand", id: "a", at: T + HAND_OVER_MS + 1 }).jobs).toHaveLength(1);
+    expect(apply(night, { do: "hand", id: "a", turn: 0, at: T + HAND_OVER_MS + 1 }).jobs).toHaveLength(1);
   });
 
   it("refuses what a card can't hold, in words", () => {
@@ -45,7 +45,7 @@ describe("the rules of a night", () => {
   it("keeps an ending that was heard before the hand-over came through, and drops a late one from an earlier turn", () => {
     const quick = play(NO_NIGHT, add("a"), start, ended("a"), filed("a"));
     expect(jobOf(quick, "a").ending?.said).toBe("The answer.");
-    const again = play(quick, sign("a", "blocked"), { do: "hand", id: "a", at: T }, filed("a", 2));
+    const again = play(quick, sign("a", "blocked"), { do: "hand", id: "a", turn: 1, at: T }, filed("a", 2));
     expect(jobOf(again, "a")).toMatchObject({ turn: 2, ending: null, signed: null });
     expect(apply(again, ended("a"))).toBe(again);
   });
@@ -53,6 +53,18 @@ describe("the rules of a night", () => {
   it("never pairs the ending of one task with another", () => {
     const night = play(NO_NIGHT, add("a"), start, ended("a"));
     expect(apply(night, { do: "filed", id: "a", turn: 1, taskId: "another" })).toBe(night);
+  });
+
+  it("keeps the first of two tasks filed for the same hand-over, and the ending of the other out", () => {
+    // A window that stalled for longer than its claim files after another one did. It must see it lost, so it stops its own.
+    const night = play(NO_NIGHT, add("a"), start, filed("a"));
+    expect(apply(night, { do: "filed", id: "a", turn: 1, taskId: "late" })).toBe(night);
+    expect(apply(night, { ...ended("a", "cancelled", ""), taskId: "late" } as Heard)).toBe(night);
+  });
+
+  it("refuses an answer to a question that was answered in another window", () => {
+    const moved = play(NO_NIGHT, add("a"), start, filed("a"), ended("a"), filed("a", 2), ended("a", "completed", "Again.", 2));
+    expect(() => apply(moved, { do: "hand", id: "a", turn: 1, at: T })).toThrow("moved on");
   });
 
   it("finds a job's task by its label when the save that named it was lost", () => {

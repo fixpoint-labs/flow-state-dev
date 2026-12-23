@@ -87,13 +87,11 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const tasksNow = async (client: Client): Promise<readonly BoardTask[]> => ((await client.view(viewRef(ROSTER, "inbox"), { done: true } as never)).value as Inbox).tasks;
 
-/** Hand-overs of this page go one by one: Coder's coding tool is set on Owl's conversation just before its task is filed. */
-let last: Promise<unknown> = Promise.resolve();
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const mine = last.then(work);
-  last = mine.catch(() => undefined);
-  return mine;
-}
+/**
+ * Hand-overs go one by one across this browser's windows: Coder's coding tool is set on Owl's conversation just before
+ * its task is filed. Needs what a teammate's conversation needs already: HTTPS, or the computer Teammates runs on.
+ */
+const inTurn = async <T,>(work: () => Promise<T>): Promise<T> => navigator.locks.request("night-shift", work);
 
 /** Hand `job` to its teammate: a task on Owl's board. Answers its id. */
 async function handOver(client: Client, job: Job, answer: string | undefined): Promise<string> {
@@ -116,20 +114,20 @@ async function handOver(client: Client, job: Job, answer: string | undefined): P
   });
 }
 
-/** Call off one task and the run it has going, which would otherwise work on to its end. One that ended in the meantime has nothing left to stop. */
+/**
+ * Call off one task. The run it has going is stopped first, as cancelling the task alone would let it work on to its
+ * end: when that fails the task is still open, and calling it off again tries again.
+ */
 async function stop(client: Client, task: Pick<BoardTask, "id" | "run">, worker: string): Promise<void> {
-  try {
-    await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" });
-  } catch (error) {
-    if (!/\b(done|failed|cancelled)\b/.test(errorText(error))) throw error;
-    return;
+  if (task.run != null) {
+    const { flow } = await teammateOf(client, worker);
+    await client.flow(flow).request(task.run.requestId).abort().catch((error: unknown) => {
+      if (!/terminal state/.test(errorText(error))) throw error; // It ended by itself.
+    });
   }
-  const { run } = task;
-  if (run === null || run === undefined) return;
-  // The task is off the list either way, so a run that can't be reached is no reason to say it failed.
-  await teammateOf(client, worker)
-    .then(({ flow }) => client.flow(flow).request(run.requestId).abort())
-    .catch(() => undefined);
+  await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" }).catch((error: unknown) => {
+    if (!/\b(done|failed|cancelled)\b/.test(errorText(error))) throw error; // Ended in the meantime, or with its run.
+  });
 }
 /** Call off whatever of `job` is still going, whether or not this window has heard of it. */
 async function stopJob(client: Client, job: Job): Promise<void> {
@@ -259,7 +257,7 @@ export function useNight(): Held {
     send: (job, answer) =>
       during(job.id, async () => {
         await caught(job);
-        return (await edit({ do: "hand", id: job.id })) !== undefined && (await hand(job, answer));
+        return (await edit({ do: "hand", id: job.id, turn: job.turn })) !== undefined && (await hand(job, answer));
       }),
     answer: (job, wait, answer) =>
       during(job.id, async () => {

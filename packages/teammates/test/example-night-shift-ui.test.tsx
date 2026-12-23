@@ -13,6 +13,10 @@ const SLUG = "night-shift";
 const SOON = { timeout: 15_000 };
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => localStorage.clear());
+// The test DOM has no locks. As the browser's: one holder at a time, across windows.
+let held: Promise<unknown> = Promise.resolve();
+const locks = { request: (_name: string, work: () => Promise<unknown>) => (held = held.catch(() => undefined).then(work)) };
+beforeAll(() => Object.defineProperty(navigator, "locks", { value: locks, configurable: true }));
 afterEach(async () => {
   cleanup();
   await closePlugins();
@@ -137,6 +141,28 @@ describe("night-shift screens", () => {
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Call off" }));
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
     await waitFor(() => expect(screen.queryByRole("listitem", { name: JOBS.slow })).toBeNull(), SOON);
+    expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]);
+  }, 60_000);
+
+  it("keeps a job on the card when its run couldn't be stopped, and stops it on the next press", async () => {
+    const model = nightModel();
+    const { app, show } = await open(model);
+    let down = true;
+    show({ ...app, fetcher: (input, init) => (down && String(input instanceof Request ? input.url : input).endsWith("/abort") ? Promise.reject(new Error("The connection dropped")) : app.fetcher(input, init)) });
+    await drop(JOBS.slow);
+    fireEvent.click(screen.getByRole("button", { name: "Start the night" }));
+    await waitFor(() => expect(entry(JOBS.slow).getByText("Researcher is working on it")).toBeTruthy(), SOON);
+    await waitFor(() => expect((entry(JOBS.slow).getByRole("button", { name: "Call off" }) as HTMLButtonElement).disabled).toBe(false), SOON);
+    fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Call off" }));
+    fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
+    expect(await screen.findByText(/That didn't go through/, undefined, SOON)).toBeTruthy();
+    expect(entry(JOBS.slow).getByText("Researcher is working on it")).toBeTruthy();
+    expect(model.stopped).toEqual([]);
+    // The question is still open, so one press tries again.
+    down = false;
+    fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: JOBS.slow })).toBeNull(), SOON);
+    await waitFor(() => expect(model.stopped).toEqual([JOBS.slow]), SOON);
     expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]);
   }, 60_000);
 
