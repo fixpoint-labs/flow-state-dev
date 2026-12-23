@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 248" role="img" aria-label="Two columns. Today the mechanism list says replyRequested and status held, mixins.md says ten tools, and Shift Manager counts workstreams. After, the list says tell and waiting, mixins.md says four tools, and Shift Manager counts sessions.">
+  <style>
+    text { font-family: ui-sans-serif, system-ui, sans-serif; fill: #1c1917; }
+    .h { font-size: 13px; font-weight: 650; }
+    .s { font-size: 11px; fill: #57534e; }
+    .box { fill: #fafaf9; stroke: #d6d3d1; }
+    .ok { fill: #f0fdf4; stroke: #bbf7d0; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #f5f5f4; }
+      .s { fill: #a8a29e; }
+      .box { fill: #1c1917; stroke: #44403c; }
+      .ok { fill: #14532d; stroke: #166534; }
+    }
+  </style>
+  <text class="h" x="16" y="22">Today</text>
+  <text class="h" x="380" y="22">After</text>
+  <rect class="box" x="16" y="36" width="320" height="52" rx="6"/>
+  <text class="s" x="28" y="56">mechanisms.yaml · replyRequested, wait,</text>
+  <text class="s" x="28" y="74">status held, holdTaskForUser</text>
+  <rect class="box" x="16" y="98" width="320" height="40" rx="6"/>
+  <text class="s" x="28" y="122">mixins.md · ten task-board tools</text>
+  <rect class="box" x="16" y="148" width="320" height="40" rx="6"/>
+  <text class="s" x="28" y="172">Shift Manager · N workstreams</text>
+  <text class="s" x="16" y="214">A reader copies the old names</text>
+  <rect class="ok" x="380" y="36" width="320" height="52" rx="6"/>
+  <text class="s" x="392" y="56">mechanisms.yaml · tell, askSession,</text>
+  <text class="s" x="392" y="74">waiting, holds</text>
+  <rect class="ok" x="380" y="98" width="320" height="40" rx="6"/>
+  <text class="s" x="392" y="122">mixins.md · four filer tools</text>
+  <rect class="ok" x="380" y="148" width="320" height="40" rx="6"/>
+  <text class="s" x="392" y="172">Shift Manager · N sessions</text>
+  <text class="s" x="380" y="214">The sentences match the code that shipped</text>
+</svg>
