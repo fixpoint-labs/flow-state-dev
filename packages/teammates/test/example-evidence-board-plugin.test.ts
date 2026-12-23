@@ -239,12 +239,12 @@ describe("evidence-board plugin", () => {
       { id: "1", aside: false, doubt: { by: "Analyst", why: "That is a guess." } },
       // The user's own reason stands.
       { id: "2", aside: true, doubt: { by: "You", why: "Never a must." } },
-      // The source's own whole sentence.
-      { text: "The queue was full", source: "logs/worker.txt", quote: "The queue was **full** from 9 to 11.", must: { quote: "- Must: answers within 5 seconds.", source: "logs/worker.txt" }, by: "Analyst", marks: { a: "out", b: "for" } },
+      // The source's own lines.
+      { text: "The queue was full", source: "logs/worker.txt", quote: "# Tuesday\nThe queue was **full**\nfrom 9 to 11. Then it drained.", must: { quote: "# Tuesday\nThe queue was **full**\nfrom 9 to 11. Then it drained.\n- Must: answers within 5 seconds.", source: "logs/worker.txt" }, by: "Analyst", marks: { a: "out", b: "for" } },
       { text: "It felt slow", quote: "", marks: { b: "for" } },
     ]);
     expect(missing(question!)).toContain("1 piece of evidence isn't confirmed: no words from the source back it up.");
-    expect(writeUp(question!)).toContain("  - The source says: “The queue was **full** from 9 to 11.”");
+    expect(writeUp(question!)).toContain("  - The source says: “# Tuesday / The queue was **full** / from 9 to 11. Then it drained.”");
     expect(writeUp(question!)).toContain("  - Not confirmed: no words from the source were found there.");
     // Another user of the same app has a board of their own.
     expect((await shown(app, "bob")).questions).toEqual([]);
@@ -269,14 +269,17 @@ describe("evidence-board plugin", () => {
     // By URL: this package's typecheck can't resolve what a plugin's kit imports.
     const kit: string = new URL("../../../plugins/evidence-board/kit/quote.ts", import.meta.url).href;
     const { findQuote } = (await import(/* @vite-ignore */ kit)) as { findQuote: (ctx: unknown, quote: string, source: string) => { quote: string } };
-    const content = ["# Trial", "", "Postway p95: < 10 seconds in all 5 runs", "", "No EU region is available today. It costs", "890 EUR a month.", "", "vendor,p95", "Northmail,14.8,97.2", "Postway,6.2,99.4", "", "> 12 vendors were asked", "", `${"Long ".repeat(100)}and it ends here.`].join("\n");
-    const files = {
-      "trial.md": content,
-      "needs.md": "# Must\n\n- EU data residency for all mail\n\nWe do not offer extras, incl. EU storage of logs. Postway lists its [sub-processors](https://postway.example/list) in Frankfurt.",
-      "deck.md": "Not included in any plan:\n\n- Webhooks\n- EU data residency for message logs\n\nWe never promise a price. We promise a price for a year.",
-      "wrapped.md": `We will not under any circumstances ${"at all ".repeat(60)}\nmove your data out of the region`,
+    const settings = ["mail:", "  retries: 3", ...Array.from({ length: 30 }, (_, at) => `  setting_${at}: value ${at} seconds`)].join("\n");
+    const files: Record<string, string> = {
+      "trial.md": "# Trial\n\nPostway p95: < 10 seconds in all 5 runs\n\nNo EU region is available today. It costs\n890 EUR a month.\n\nvendor,p95\nNorthmail,14.8,97.2\nPostway,6.2,99.4\n\n> 12 vendors were asked",
+      "needs.md": "# Must\n\n- EU data residency for all mail\n\n# Lists\nPostway lists its [sub-processors](https://postway.example/list) in Frankfurt.",
+      "deck.md": "# Plan\n\n**Not included in any plan:**\n\n- Webhooks\n- EU data residency for message logs,\n  and for backups\n- Later:\n  - EU region for mail\n\n## Starter\n- Support answers within 24 hours\n\n## Pro\n- Support answers within 24 hours\n\n## Before launch\n- [ ] Reset mail tested in the EU\n\nWe store data in the EU.\n\nWe store data in the EU only on Enterprise.",
+      "wrapped.md": `We will not under any circumstances\n${"at all or ever or in any way\n".repeat(20)}move your data out of the region`,
+      "one-line.md": `${"Long ".repeat(200)}and it says here so. ${"Long ".repeat(200)}`,
+      "settings.yaml": settings,
+      "app.log": Array.from({ length: 50 }, (_, at) => (at % 7 === 3 ? "ERROR queue is full" : `INFO worker-${at} started`)).join("\n"),
     };
-    const ctx = { session: { items: { selectForContext: () => Object.entries(files).map(([path, content]) => ({ status: "completed", payload: { kind: "read", path, status: "ok", content } })) } } };
+    const ctx = { session: { items: { selectForContext: () => Object.entries(files).map(([path, content]) => ({ status: "completed", payload: { kind: "read", path, status: "ok", startLine: 1, content } })).concat({ status: "completed", payload: { kind: "read", path: "trial.md", status: "ok", startLine: 2001, content: "The second part has the last word." } }) } } };
     const find = (quote: string, source = "trial.md") => {
       try {
         return findQuote(ctx, quote, source).quote;
@@ -284,22 +287,32 @@ describe("evidence-board plugin", () => {
         return (error as Error).message;
       }
     };
-    expect(find("Postway p95: > 10 seconds in all 5 runs")).toMatch(/isn't in “trial.md” as/);
-    expect(find("Postway p95: < 10 seconds")).toBe("Postway p95: < 10 seconds in all 5 runs");
-    expect(find("EU region is available today")).toBe("No EU region is available today.");
-    expect(find("it costs 890")).toBe("It costs 890 EUR a month.");
-    expect(find("Northmail,14.8,97.2")).toBe("vendor,p95 Northmail,14.8,97.2 Postway,6.2,99.4");
-    expect(find("< 12 vendors were asked")).toMatch(/isn't in “trial.md” as/);
+    const nowhere = /isn't in “trial.md” as/;
+    expect(find("Postway p95: > 10 seconds in all 5 runs")).toMatch(nowhere);
+    expect(find("< 12 vendors were asked")).toMatch(nowhere);
+    expect(find("Postway p95: < 10 seconds")).toBe("# Trial\nPostway p95: < 10 seconds in all 5 runs");
+    expect(find("EU region is available today")).toBe("# Trial\n…\nNo EU region is available today. It costs\n890 EUR a month.");
+    expect(find("Northmail,14.8,97.2")).toContain("vendor,p95\nNorthmail,14.8,97.2\nPostway,6.2,99.4");
+    // A file read in parts is in all of them.
+    expect(find("second part has the last word")).toBe("The second part has the last word.");
     // The named file's words, not another's: a seller's page must not pass for the user's own requirement.
-    expect(find("EU data residency", "needs.md")).toBe("Must: - EU data residency for all mail");
+    expect(find("EU data residency", "needs.md")).toBe("# Must\n- EU data residency for all mail");
     expect(find("for message logs", "needs.md")).toMatch(/isn't in “needs.md” but in deck.md\./);
-    expect(find("promise a price", "deck.md")).toMatch(/^deck.md has those words in 2 places/);
+    expect(find("lists its sub-processors in Frankfurt", "needs.md")).toBe("# Lists\nPostway lists its sub-processors in Frankfurt.");
     // What turns its meaning around stays with it.
-    expect(find("EU data residency for message logs", "deck.md")).toBe("Not included in any plan: - EU data residency for message logs");
-    expect(find("EU storage of logs", "needs.md")).toBe("We do not offer extras, incl. EU storage of logs.");
-    expect(find("move your data out", "wrapped.md")).toMatch(/^The sentence around/);
-    expect(find("lists its sub-processors in Frankfurt", "needs.md")).toBe("Postway lists its sub-processors in Frankfurt.");
-    expect(find("and it ends here")).toMatch(/^The sentence around/);
+    expect(find("EU data residency for message logs", "deck.md")).toBe("# Plan\n**Not included in any plan:**\n…\n- EU data residency for message logs,\nand for backups");
+    expect(find("and for backups", "deck.md")).toContain("**Not included in any plan:**");
+    expect(find("EU region for mail", "deck.md")).toContain("**Not included in any plan:**\n…\n- Later:\n- EU region for mail");
+    expect(find("Reset mail tested in the EU", "deck.md")).toContain("## Before launch\n- [ ] Reset mail tested in the EU");
+    expect(find("move your data out", "wrapped.md")).toMatch(/^We will not under any circumstances\n…\n.*\nmove your data out of the region$/);
+    expect(find("it says here so", "one-line.md")).toMatch(/^….*and it says here so\..*…$/);
+    // The same words under two headings are two facts, and the way out works.
+    expect(find("Support answers within 24 hours", "deck.md")).toMatch(/under more than one heading/);
+    expect(find("## Pro\n- Support answers within 24 hours", "deck.md")).toContain("## Pro\n- Support answers within 24 hours");
+    expect(find("We store data in the EU.", "deck.md")).toContain("We store data in the EU.");
+    // Settings and logs have no sentences.
+    expect(find("setting_7: value 7 seconds", "settings.yaml")).toBe("mail:\n…\nsetting_6: value 6 seconds\nsetting_7: value 7 seconds\nsetting_8: value 8 seconds\n…");
+    expect(find("ERROR queue is full", "app.log")).toContain("INFO worker-2 started\nERROR queue is full\nINFO worker-4 started\n…");
   });
 
   it("lets Analyst open no second question from the conversation of the first, whatever it calls it", async () => {
