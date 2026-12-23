@@ -11,7 +11,9 @@
  * Run:  PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/closure/run.mts
  *       --sweeps-only                  the model-free sweeps alone
  *       GOAL_APPS=kitchen-sink,teammates  a subset of the apps
- *       GOAL_CONTROL=strip-file-parts  legs a and b must FAIL on names-both and code-word in every app
+ *       GOAL_CONTROL=strip-file-parts  each app's run is graded as that control: it exits 0 with
+ *                                      CONTROL HELD when names-both and code-word went red in every
+ *                                      surface, so the closure passes when every app's control held
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";

@@ -9,11 +9,11 @@
 - **c** — with no `ANTHROPIC_API_KEY`, no `CLAUDE_CODE_OAUTH_TOKEN` and an empty home, as `start` runs it and as `dev` (`--dev`) runs it: the Lab listens; its start line names Claude Code, never the scripted run; its log has a not-ready Claude Code row naming `ANTHROPIC_API_KEY`; and the harness kit's `readiness` view (the `harnesses` flow), read as the page's user with no session, returns Claude Code not ready with a remedy naming `ANTHROPIC_API_KEY`.
 **Anti-game:** No assertion on the profile file or a mocked harness or probe: the projects are read through the routes a page reads, and leg c's row is Claude Code's own answer through the installed Agent SDK, read through the same route a page calls. The check sets only the store location, and in c takes credentials away.
 **Model:** real for leg b, the Shift Coordinator's model and Claude Code. Legs a and c make no model calls. Leg a needs a Claude credential to verify the coder named on startup.
-**Model-free run:** `GOAL_LEG=a,c`
-**Run:** `pnpm tsx goals/shift-manager/it-opens-on-fsd-and-shift-manager/run.mts` (`GOAL_LEG=a,c` for the model-free legs). Without a model, `packages/shift-manager/test/fsd-checkout.test.ts` covers leg b's mapping on a temp checkout; it is not leg b.
-**Controls:**
+**Model-free run:** `GOAL_LEGS=a,c`
+**Run:** `pnpm tsx goals/shift-manager/it-opens-on-fsd-and-shift-manager/run.mts` (`GOAL_LEGS=a,c` for the model-free legs). Without a model, `packages/shift-manager/test/fsd-checkout.test.ts` covers leg b's mapping on a temp checkout; it is not leg b.
+**Controls** (`--list` prints them; silent-stub runs leg c, no-checkout leg b):
 - `GOAL_CONTROL=silent-stub` — `harness.mts` is patched in the process under test (never in the checkout) to fall back to the scripted coder and log nothing about Claude Code. Leg c must FAIL on `c:coder-stays-claude-code` and `c:logs-what-to-set`, in both forms.
-- `GOAL_CONTROL=no-checkout` — `fsd.fsdev.config.mts` is patched in the process under test (never in the checkout) to open its Lab with no checkout mapping, its remotes unchanged. Leg b must FAIL on `b:worktrees-in-checkout`; the leg also grades that each run was refused by name (`remote-not-allowed`) and that nothing was cloned.
+- `GOAL_CONTROL=no-checkout` — `fsd.fsdev.config.mts` is patched in the process under test (never in the checkout) to open its Lab with no checkout mapping, its remotes unchanged. Leg b must FAIL on `b:worktrees-in-checkout` (each item's `completed` goes red with it); the leg also grades that each run was refused by name (`remote-not-allowed`) and that nothing was cloned.
 - DevTeam's profile in place of `fsd`'s, as the default was before this issue: leg a must FAIL on `a:exactly-fsd-and-shift-manager`. Run by hand, with `checkout.mts`'s default pointed at `teams/devteam/fsdev.config.mts`.
 
 ## Verdict log

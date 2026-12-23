@@ -11,7 +11,8 @@
  * this script's own requests, and from the file the harness writes each
  * attempt to. Never from Shift Manager's state.
  *
- * Legs (each failure is tagged `[<route>] <leg>`):
+ * Legs (each failure is tagged `<route>:<leg>`, the page's as `page:reach`;
+ * on the goal DSL as one `.it`):
  *
  *   delivered    the run session the task links to holds the line as a user
  *                item, the composer showed *delivered* only once it did, and
@@ -34,12 +35,13 @@
  *
  *   optimistic-turn  Shift Manager built with `src/lib/deliver.ts` swapped for
  *                    `controls/optimistic-turn.ts`: delivered without calling
- *                    the door. Must fail at "delivered".
+ *                    the door. Must fail at "delivered"; continued, em door
+ *                    and heard follow, since nothing reaches any session.
  *   fresh-session    the harness drops the resume id it is offered. Must fail
  *                    at "continued", naming the resume id.
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-sends-a-turn-into-a-worker-session/run.mts
- * Control:  GOAL_CONTROL=fresh-session … (same command)
+ * Control:  GOAL_CONTROL=fresh-session … (same command; `--list` prints each and what it must fail)
  * Before:   GOAL_PAGES=<pages built from another commit> … serves those pages instead of building.
  */
 import { randomBytes } from "node:crypto";
@@ -52,23 +54,13 @@ import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import { sessionIdOfFiling } from "@flow-state-dev/workforce/browser";
 import { LAB_ORG_ID, LAB_USER_ID } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { workerSessionId } from "../../../packages/shift-manager/teams/devteam/ask.mts";
-import { REPO_ROOT, goalTmpDir, readTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, readTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { ASKER_FLOW, heardLine } from "./lab/asker/asker.mts";
 import type { RecordedAttempt } from "./lab/recording-harness.mts";
 import { EM_ANSWER, ROWS, STORE_ENV } from "./lab/rows.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["optimistic-turn", "fresh-session"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SHIFT_MANAGER = join(REPO_ROOT, "packages", "shift-manager");
@@ -105,13 +97,13 @@ async function buildShiftManager(control: string): Promise<string> {
 
 // ---- serving a Lab -----------------------------------------------------------
 
-function startLab(name: LabName, pages: string): Promise<ServedShiftManager> {
+function startLab(name: LabName, pages: string, control: string): Promise<ServedShiftManager> {
   return startShiftManager({
     scratch: SCRATCH, label: name, config: LABS[name].config, pages, timeoutMs: 120_000,
     env: {
       TURN_GOAL_RUNS: RUNS_FILE,
       [STORE_ENV]: STORE_FILE,
-      TURN_GOAL_CONTROL: CONTROL === "fresh-session" ? CONTROL : ""
+      TURN_GOAL_CONTROL: control === "fresh-session" ? control : ""
     }
   });
 }
@@ -328,7 +320,11 @@ async function grade(
 
 // ---- the goal ----------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it sends a turn into a seat session", { model: "n/a" })
+  // Nothing is sent on any route: the coding run gets no next run, the EM's session no reply, and the seat's ask no reply to hear.
+  .control("optimistic-turn", { mustFail: ["task composer:delivered"], alsoRed: ["task composer:continued", "Inbox, EM door:em door", "Inbox reply:delivered", "Inbox reply:heard"] })
+  .control("fresh-session", { mustFail: ["task composer:continued"] })
+  .it("a line typed in Shift Manager is a turn in the worker's own session, and the run continues it", async ({ control: CONTROL, fail: record, evidence: said }) => {
   const devteam = await readTree(LABS.devteam.tree);
   const em = devteam.workers.find((w) => w.declared.flow === "em")!;
   // The rows are filed through the EM's own action, on its own session's board.
@@ -338,7 +334,7 @@ await runGoal(async (failures) => {
 
   const pages = process.env.GOAL_PAGES ?? (await buildShiftManager(CONTROL));
   const evidence: string[] = [];
-  const served = { devteam: await startLab("devteam", pages), asker: await startLab("asker", pages) };
+  const served = { devteam: await startLab("devteam", pages, CONTROL), asker: await startLab("asker", pages, CONTROL) };
   const browser = await launchChromium();
   try {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -357,7 +353,7 @@ await runGoal(async (failures) => {
     }
 
     const leg = async (route: string, run: (fail: (leg: string, why: string) => void) => Promise<void>) => {
-      const fail = (name: string, why: string) => failures.push(`[${route}] ${name}: ${why}`);
+      const fail = (name: string, why: string) => record(`${route}:${name}`, why);
       try {
         await run(fail);
       } catch (error) {
@@ -433,13 +429,13 @@ await runGoal(async (failures) => {
       evidence.push(`Inbox reply on ${asker.id}: ${sent.state}, in the ask's session, heard`);
     });
 
-    if (pageErrors.length > 0) failures.push(`[page] reach: the page threw: ${pageErrors.join(" | ")}`);
+    if (pageErrors.length > 0) record("page:reach", `the page threw: ${pageErrors.join(" | ")}`);
   } finally {
     await browser.close();
     await Promise.all(Object.values(served).map((lab) => lab.stop()));
   }
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager built with Vite and served by its command over DevTeam (recording harness) and the fixture asker; each line typed in Chromium and graded against the store and the harness's own record. ${evidence.join("; ")}`,
-  };
-});
+  said(
+    `Shift Manager built with Vite and served by its command over DevTeam (recording harness) and the fixture asker; each line typed in Chromium and graded against the store and the harness's own record. ${evidence.join("; ")}`,
+  );
+  })
+  .run();

@@ -27,10 +27,14 @@
  * Controls: GOAL_CONTROL=no-delivery    (support.help lists no delegate, so nobody runs: must FAIL at support.accounts, and nothing else)
  *           GOAL_CONTROL=no-route       (best fit read as `everyone`, so every delegate hears: must FAIL at others, and nothing else)
  *           GOAL_CONTROL=answers-go-on  (agent-replies-in-the-coordinator's control: must leave every leg here green)
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags, since they read one conversation in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import {
   buildKitchenSink,
   conversation,
@@ -63,7 +67,6 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 
 /** The legs each control must redden, and only those. */
 const EXPECTED: Record<string, string[]> = {
@@ -75,9 +78,6 @@ const EXPECTED: Record<string, string[]> = {
   // answers here carry no token, so here it must change nothing.
   "answers-go-on": [],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 type Conversation = { sessionId: string; runOf: string | null; messages: Array<{ role: string; text: string }> };
 
@@ -138,9 +138,11 @@ async function conversationsOf(page: Page, origin: string, seat: Seat): Promise<
 
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-talk › a post runs each member agent once", { model: "n/a" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("a post runs each member agent it reaches once, and no other", async (ctx) => {
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  const fail = ctx.fail;
   const run = randomUUID().replace(/-/g, "").slice(0, 10);
   const firstToken = `wake-token-a${run}`;
   const secondToken = `wake-token-b${run}`;
@@ -225,15 +227,5 @@ await runGoal(async (failures) => {
   }
 
   // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

@@ -659,6 +659,12 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
               open = false;
             },
           };
+          // The line sent comes first, before anything the turn writes, as the server's own response carries it.
+          const line = ofSession(sendOptions.sessionId).items.find((item) => item.requestId === t.id && item.type === "message" && item.role === "user");
+          if (line !== undefined) {
+            t.response.push("item.added", { item: line });
+            t.response.push("item.done", { item: line });
+          }
         },
       });
       return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });

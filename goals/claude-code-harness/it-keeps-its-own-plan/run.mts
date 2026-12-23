@@ -19,9 +19,14 @@
  * to-do tools were offered, which tools were called). Nothing is graded from
  * the stream.
  *
+ * Built on the goal DSL: leg `a` is the default arm, leg `b` the planning arm,
+ * one run of each per fixture job, and each tag names its job
+ * (`a:preset/<job>`). Both controls are switches the arms read as `control`.
+ *
  * Run:      pnpm tsx goals/claude-code-harness/it-keeps-its-own-plan/run.mts
  * Controls: GOAL_CONTROL=empty-prompt (the default arm passes `systemPrompt: ""`)
  *           GOAL_CONTROL=no-record   (the planning arm runs with `recordWork` off)
+ * `--list` prints the legs and controls.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,15 +40,10 @@ import {
   type ResolveClaudeCodeAgent,
   type ClaudeCodeAgentHandle,
 } from "@flow-state-dev/claude-code";
-import { actingAs, loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
+import { actingAs, loadFixture, silentLogger } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 type Job = { name: string; files: Record<string, string>; prompt: string };
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["empty-prompt", "no-record"];
-if (CONTROL !== "" && !CONTROLS.includes(CONTROL)) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-}
 
 const KIND = "it-keeps-its-own-plan";
 const USER_ID = "u_plan_goal";
@@ -124,10 +124,10 @@ function seedCheckout(job: Job): string {
 
 type Arm = "default" | "planning";
 
-function buildFlow(arm: Arm, checkout: string, seen: Seen) {
+function buildFlow(arm: Arm, checkout: string, seen: Seen, control: string) {
   const agent = claudeCodeAgent({
     resolveClaudeAgent: tappedResolver(seen),
-    recordWork: !(arm === "planning" && CONTROL === "no-record"),
+    recordWork: !(arm === "planning" && control === "no-record"),
     cwd: () => checkout,
     // Edits go through without a person to approve them. No settings files
     // are loaded, so nothing on the host that runs this (a user CLAUDE.md
@@ -138,7 +138,7 @@ function buildFlow(arm: Arm, checkout: string, seen: Seen) {
     ...(arm === "planning" ? { allowedTools: PLAN_TOOLS } : {}),
     // The default arm passes no prompt: that IS the default under test. The
     // control passes the blank start explicitly.
-    ...(arm === "default" && CONTROL === "empty-prompt" ? { systemPrompt: "" } : {}),
+    ...(arm === "default" && control === "empty-prompt" ? { systemPrompt: "" } : {}),
   });
   return defineFlow({
     kind: KIND,
@@ -149,11 +149,11 @@ function buildFlow(arm: Arm, checkout: string, seen: Seen) {
 type PlanRow = { topic: string; clientData?: { title?: string | null; status?: string | null } };
 
 /** One run: a fresh app, session and checkout; the plan rows its request wrote, read through the route. */
-async function attempt(arm: Arm, job: Job) {
+async function attempt(arm: Arm, job: Job, control: string) {
   const checkout = seedCheckout(job);
   const seen: Seen = { systemPromptSent: null, model: null, planToolsOffered: null, toolCalls: {} };
   const state = createFlowState({
-    flows: [buildFlow(arm, checkout, seen)],
+    flows: [buildFlow(arm, checkout, seen, control)],
     stores: { default: { primary: inMemoryStores() } },
     logger: silentLogger,
     resolvePrincipal: (context: any) => {
@@ -228,44 +228,42 @@ function describeRun(label: string, run: Run): string {
   }; tools called ${JSON.stringify(run.seen.toolCalls)}`;
 }
 
-function finished(label: string, run: Run, failures: string[]): void {
-  if (run.runError !== undefined || run.handle?.outcome !== "finished") {
-    failures.push(
-      `${label}: run:finished — the run did not finish (${run.runError !== undefined ? JSON.stringify(run.runError).slice(0, 300) : `outcome ${run.handle?.outcome ?? "none"}`})`,
-    );
-  }
+/** The run ended `finished`, under `run/<job>`. */
+function finished(run: Run, { check }: LegContext): void {
+  check(
+    `run/${run.job}`,
+    run.runError === undefined && run.handle?.outcome === "finished",
+    `the run did not finish (${run.runError !== undefined ? JSON.stringify(run.runError).slice(0, 300) : `outcome ${run.handle?.outcome ?? "none"}`})`,
+  );
 }
 
-await runGoal(async (failures) => {
-  const lines: string[] = [];
+await goal("claude-code-harness › it keeps its own plan", { model: "Claude Code default" })
+  // The default arm passes the blank start every run had before the change.
+  .control("empty-prompt", { mustFail: jobs.map((job) => `a:preset/${job.name}`) })
+  // The planning arm runs with `recordWork` off.
+  .control("no-record", { mustFail: jobs.flatMap((job) => [`b:rows/${job.name}`, `b:completed/${job.name}`]) })
   // One run of each arm per job, so both held-out inputs are covered.
-  for (const job of jobs) {
-    const label = `default/${job.name}`;
-    const run = await attempt("default", job);
-    lines.push(describeRun(label, run));
-    console.log(lines.at(-1));
-    finished(label, run, failures);
-    if (run.seen.systemPromptSent !== CLAUDE_CODE_PROMPT) {
-      failures.push(`${label}: prompt:preset — the SDK was handed ${run.seen.systemPromptSent}, not Claude Code's own prompt`);
+  .leg("a", "a host that gives no systemPrompt starts the run from Claude Code's own prompt", async (ctx) => {
+    for (const job of jobs) {
+      const run = await attempt("default", job, ctx.control);
+      ctx.say(describeRun(`default/${job.name}`, run));
+      ctx.evidence(describeRun(`default/${job.name}`, run));
+      finished(run, ctx);
+      ctx.check(`preset/${job.name}`, run.seen.systemPromptSent === CLAUDE_CODE_PROMPT, `the SDK was handed ${run.seen.systemPromptSent}, not Claude Code's own prompt`);
     }
-  }
-  for (const job of jobs) {
-    const label = `planning/${job.name}`;
-    const run = await attempt("planning", job);
-    lines.push(describeRun(label, run));
-    console.log(lines.at(-1));
-    finished(label, run, failures);
-    if (run.rows.length < 2) {
-      failures.push(
-        `${label}: plan:rows — ${run.recorded ? `${run.rows.length} plan rows` : "no plan record"}, need at least 2${run.seen.planToolsOffered === false ? " (the run was not offered TaskCreate/TaskUpdate)" : ""}`,
+  })
+  .leg("b", "when the agent keeps a to-do list, the list lands in the plan record", async (ctx) => {
+    for (const job of jobs) {
+      const run = await attempt("planning", job, ctx.control);
+      ctx.say(describeRun(`planning/${job.name}`, run));
+      ctx.evidence(describeRun(`planning/${job.name}`, run));
+      finished(run, ctx);
+      ctx.check(
+        `rows/${job.name}`,
+        run.rows.length >= 2,
+        `${run.recorded ? `${run.rows.length} plan rows` : "no plan record"}, need at least 2${run.seen.planToolsOffered === false ? " (the run was not offered TaskCreate/TaskUpdate)" : ""}`,
       );
+      ctx.check(`completed/${job.name}`, run.rows.some((row) => row.clientData?.status === "completed"), "no plan row reached completed");
     }
-    if (!run.rows.some((row) => row.clientData?.status === "completed")) {
-      failures.push(`${label}: plan:completed — no plan row reached completed`);
-    }
-  }
-  return {
-    failures,
-    evidence: `default runs started from Claude Code's own prompt, and planning runs left their plans in the record${CONTROL ? ` (control ${CONTROL})` : ""}:\n  ${lines.join("\n  ")}`,
-  };
-});
+  })
+  .run();

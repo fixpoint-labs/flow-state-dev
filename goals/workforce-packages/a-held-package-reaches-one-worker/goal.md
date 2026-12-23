@@ -26,8 +26,8 @@
 **Run:** `pnpm tsx goals/workforce-packages/a-held-package-reaches-one-worker/run.mts`
 
 **Controls:** Both must FAIL.
-- `GOAL_CONTROL=move-to-sibling` copies the tree to a scratch folder inside the goal, moves `iris`'s package into `otto`'s folder, re-runs the real `fsdev gen` there, and grades against the unchanged `input.json`. The legs must swap: leg (a) names both seats, and leg (b) shows `otto` saying the token and calling while `iris` does neither.
-- `GOAL_CONTROL=drop-tools-line` has the harness delete each seat's `tools` key before hiring. That is the shape of a kind that ignored a written `tools: []`. It must fail on `tess` alone, in leg (b), for calling.
+- `GOAL_CONTROL=move-to-sibling` copies the tree to a scratch folder inside the goal, moves `iris`'s package into `otto`'s folder, re-runs the real `fsdev gen` there, and grades against the unchanged `input.json`. The legs must swap, failing `a:holds` and `b:acts`: leg (a) names both seats, and leg (b) shows `otto` saying the token and calling while `iris` does neither.
+- `GOAL_CONTROL=drop-tools-line` has the harness delete each seat's `tools` key before hiring. That is the shape of a kind that ignored a written `tools: []`. It must fail `b:acts`, on `tess` alone, for calling.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

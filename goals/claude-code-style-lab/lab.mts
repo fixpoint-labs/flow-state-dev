@@ -3,7 +3,8 @@
  * own config on a fresh data folder, a `file://` project repository, the
  * clones a coding run leaves under the data folder, and, for the browser
  * checks, a control planted in the lab's source, the session's board read
- * through the public client, and a session opened on a new project.
+ * through the public client, and a session opened on a new project; and, for
+ * the model-driven checks, a graded attempt's failures recorded under their tags.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -150,4 +151,16 @@ export async function openSessionOn(page: Page, fsd: Client, user: string, name:
   const opened = await until(async () => (await fsd.sessions.list({ flowKind: MAIN_FLOW, userId: user })).find((s) => !known.has(s.id))?.id, 10_000);
   if (opened === undefined) throw new Error(`setup: no session opened on ${name}`);
   return opened.value;
+}
+
+/**
+ * Record a graded attempt's failures, each written `<tag>: <detail>`, under their tags. The
+ * model-driven checks keep an attempt's failures to themselves until it is graded: a retried
+ * attempt's are notes, never failures.
+ */
+export function failEach(failures: readonly string[], fail: (tag: string, detail: string) => void): void {
+  for (const failure of failures) {
+    const at = failure.indexOf(": ");
+    fail(failure.slice(0, at), failure.slice(at + 2));
+  }
 }

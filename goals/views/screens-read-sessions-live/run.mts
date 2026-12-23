@@ -17,21 +17,19 @@
  *        and alice's own write session answer nothing and name no topic of it.
  *   d  — no view run starts a request.
  *
- * Controls (run this file again with a patch applied as it loads):
+ * Controls (the goal DSL runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=unrecorded-session-reads  `list` records nothing: must FAIL a.
  *   GOAL_CONTROL=turns-deaf-to-request     turns hear no `request`: must FAIL b.
  *   GOAL_CONTROL=admit-by-input            the reads skip the owner rule: must FAIL c.
  *   GOAL_CONTROL=user-only-admission       the reads check the user id alone: must FAIL c.
  */
-import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import { defineFlow } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { watchView } from "@flow-state-dev/client/internal";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, type ModulePatch } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { bootBoardHost } from "../../../packages/workforce/test/conversation-board-harness.ts";
 import { codingBoardView } from "../../../packages/harness-manager/src/kit/coding-board.ts";
 import { codingModes } from "../../../packages/harness-manager/src/kit/coder-flow.ts";
@@ -41,8 +39,6 @@ import { filingSessionIdOf } from "../../../packages/workforce/src/conversation-
 import { encodeUserSegment } from "@flow-state-dev/core/types";
 import { sleep } from "../../lib/time.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("views-screens-read-sessions");
 const BOUND_MS = 1_000;
 const SESSIONS = "packages/engine/src/context/request-sessions.ts";
 
@@ -65,22 +61,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     { module: SESSIONS, from: String.raw`if \(isWriteRecord\(candidate\)\) continue;`, to: "" }
   ]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 type Call = { at: number; url: string };
 
@@ -121,16 +101,27 @@ const WORKER_SESSIONS = viewRef("workforce-roster", "workerSessions");
 const SESSION_TURNS = viewRef("workforce-roster", "sessionTurns");
 const CODING_BOARD = viewRef("harnesses", "codingBoard");
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const host = bootBoardHost({
-    plainFlowsOf: (installation) => ({
-      harnesses: defineFlow({ kind: "harnesses", views: { codingBoard: codingBoardView(installation, codingModes({})) } } as never)({ id: "harnesses" } as never) as unknown as FlowInstance
-    })
-  });
-  let handle: ServeHandle | undefined;
-  const stops: Array<() => void> = [];
-  try {
+/** What `equalsStore` grades through: leg a's own recorder. */
+type Recorder = Pick<LegContext, "fail" | "over" | "evidence">;
+
+await goal("views › screens read sessions live", { model: "n/a", issue: "FIX-2725" })
+  .control("unrecorded-session-reads", { patches: PATCHES["unrecorded-session-reads"]!, mustFail: ["a:equals-store"] })
+  .control("turns-deaf-to-request", { patches: PATCHES["turns-deaf-to-request"]!, mustFail: ["b:quiet"] })
+  .control("admit-by-input", { patches: PATCHES["admit-by-input"]!, mustFail: ["c:own-only"] })
+  .control("user-only-admission", { patches: PATCHES["user-only-admission"]!, mustFail: ["c:own-only"] })
+  .setup(async ({ defer }) => {
+    const host = bootBoardHost({
+      plainFlowsOf: (installation) => ({
+        harnesses: defineFlow({ kind: "harnesses", views: { codingBoard: codingBoardView(installation, codingModes({})) } } as never)({ id: "harnesses" } as never) as unknown as FlowInstance
+      })
+    });
+    let handle: ServeHandle | undefined;
+    const stops: Array<() => void> = [];
+    defer(async () => {
+      for (const stop of stops) stop();
+      await handle?.close();
+      await host.dispose();
+    });
     handle = await serve((await host.router()) as never, { port: 0, host: "127.0.0.1", handleSignals: false, shutdownGraceMs: 200 });
     const base = `http://127.0.0.1:${handle.port}`;
     const stores = (await host.state.getRuntime()).stores;
@@ -141,7 +132,7 @@ await runGoal(async (failures, tell) => {
     // ---------------------------------------------------------------- fresh reads of the store
     const storeSessions = async () =>
       (await stores.session.list({ flowKind: "coordinator", userId: "alice", tenantId: undefined }))
-        .filter((s) => (s.state as Record<string, unknown>).workerId === "lead" && Object.keys(s.state).every((key) => !["filingSessionId", "workstreamId", "projectId", "taskId"].includes(key)))
+        .filter((s) => (s.state as Record<string, unknown>).workerId === "lead" && Object.keys(s.state).every((key) => !["filingSessionId", "projectId", "taskId"].includes(key)))
         .map((s) => s.id)
         .sort();
     const storeRunning = async () =>
@@ -168,10 +159,9 @@ await runGoal(async (failures, tell) => {
     watch(CODING_BOARD, { sessionId: conversation }, board);
     await sleep(1_500);
     await quiet([alice.views]);
-    if (sessions.length === 0 || turns.length === 0 || board.length === 0) failures.push("a:equals-store: a watch never answered at start");
 
     const last = <T,>(seen: Seen<T>) => seen[seen.length - 1]?.value;
-    const equalsStore = async (step: string, from: number) => {
+    const equalsStore = async ({ fail, over, evidence }: Recorder, step: string, from: number) => {
       const checks: Array<[string, () => Promise<boolean>]> = [
         ["sessions", async () => JSON.stringify((last(sessions) ?? []).map((s) => s.id).sort()) === JSON.stringify(await storeSessions())],
         [
@@ -188,35 +178,36 @@ await runGoal(async (failures, tell) => {
       // Each screen on its own clock from the step's start, so one late screen doesn't delay another's.
       const measured = await Promise.all(checks.map(async ([what, check]) => [what, await within(check, from)] as const));
       for (const [what, ms] of measured) {
-        if (ms === undefined) failures.push(`a:equals-store: after ${step}, the ${what} screen never equalled the store within 3 s`);
-        else if (ms >= BOUND_MS) failures.push(`a:equals-store: after ${step}, the ${what} screen equalled the store ${ms} ms after (bound ${BOUND_MS})`);
+        if (ms === undefined) fail("equals-store", `after ${step}, the ${what} screen never equalled the store within 3 s`);
+        else if (ms >= BOUND_MS) fail("equals-store", `after ${step}, the ${what} screen equalled the store ${ms} ms after (bound ${BOUND_MS})`);
         else times.push(ms);
       }
-      tell.over(`a:equals-store · ${step}`, times);
-      if (times.length === checks.length) evidence.push(`${step} ${Math.max(...times)} ms`);
+      over(`equals-store · ${step}`, times);
+      if (times.length === checks.length) evidence(`${step} ${Math.max(...times)} ms`);
     };
 
-    // ---------------------------------------------------------------- a
-    {
+    return { host, stores, alice, writer, bob, conversation, sessions, turns, board, last, equalsStore, storeSessions };
+  })
+  .leg("a", "after each step, each screen equals a fresh read of the store within 1 s", async ({ host, writer, conversation, sessions, turns, board, last, equalsStore, ...ctx }) => {
+    const { fail } = ctx;
+    if (sessions.length === 0 || turns.length === 0 || board.length === 0) fail("equals-store", "a watch never answered at start");
       // A second session opened from another tab.
       let from = Date.now();
       const second = await host.create("alice", "coordinator", { state: { workerId: "lead" } });
-      if (second.status !== 201) failures.push(`setup: a second session failed (${second.status})`);
-      await equalsStore("a second session opened in another tab", from);
+      if (second.status !== 201) fail("setup", `a second session failed (${second.status})`);
+      await equalsStore(ctx, "a second session opened in another tab", from);
       // A first task filed on an empty board.
       from = Date.now();
       await (await writer.flow("coordinator").send("createTask_tasks", { goal: "Audit licenses", assignee: "eng.tasker", held: true }, { sessionId: conversation })).wait();
-      await equalsStore("a first task filed on an empty board", from);
+      await equalsStore(ctx, "a first task filed on an empty board", from);
       // The watched conversation deleted, then recreated under its id: the board shows the new one's (none).
       from = Date.now();
       await writer.sessions.delete(conversation);
       await host.conversation("alice", "lead", conversation);
-      await equalsStore("the conversation deleted and recreated under its id", from);
-      if ((last(board) ?? []).length !== 0) failures.push("a:equals-store: the board still shows the deleted conversation's tasks");
-    }
-
-    // ---------------------------------------------------------------- b
-    {
+      await equalsStore(ctx, "the conversation deleted and recreated under its id", from);
+      if ((last(board) ?? []).length !== 0) fail("equals-store", "the board still shows the deleted conversation's tasks");
+  })
+  .leg("b", "during one reply, each view runs a bounded number of times, the same at 40 and at 120 chunks", async ({ stores, alice, conversation, sessions, turns, last, fail, over, evidence }) => {
       // One reply: a turn in progress whose `chunks` items land one batch at a time, 25 ms apart.
       // Answers the view calls each screen made over it.
       const reply = async (chunks: number): Promise<Record<"sessions" | "turns" | "board", number>> => {
@@ -235,7 +226,7 @@ await runGoal(async (failures, tell) => {
           async () => (last(sessions) ?? []).some((s) => s.id === conversation && s.running) && (last(turns) ?? []).some((t) => t.id === requestId && t.status === "in_progress"),
           Date.now()
         );
-        if (shownRunning === undefined) failures.push(`b:quiet: the ${chunks}-chunk reply never showed as a running turn of a running session within 3 s`);
+        if (shownRunning === undefined) fail("quiet", `the ${chunks}-chunk reply never showed as a running turn of a running session within 3 s`);
         for (let chunk = 0; chunk < chunks; chunk += 1) {
           await (stores.request as unknown as { persistItems(id: string, items: unknown[]): Promise<unknown> }).persistItems(requestId, [
             { id: `${requestId}_${chunk}`, type: "message", role: "assistant", status: "in_progress", requestId, itemIndex: chunk, ts: Date.now(), content: [{ type: "output_text", text: `chunk ${chunk} ` }] }
@@ -248,8 +239,8 @@ await runGoal(async (failures, tell) => {
           async () => (last(turns) ?? []).some((t) => t.id === requestId && t.status === "completed") && (last(sessions) ?? []).some((s) => s.id === conversation && !s.running),
           Date.now()
         );
-        if (shownDone === undefined) failures.push(`b:quiet: the ${chunks}-chunk reply's turn never showed completed, and its session no longer running, within 3 s`);
-        else evidence.push(`b: the ${chunks}-chunk reply showed running ${shownRunning} ms after it started and completed ${shownDone} ms after it ended`);
+        if (shownDone === undefined) fail("quiet", `the ${chunks}-chunk reply's turn never showed completed, and its session no longer running, within 3 s`);
+        else evidence(`the ${chunks}-chunk reply showed running ${shownRunning} ms after it started and completed ${shownDone} ms after it ended`);
         await quiet([alice.views]);
         const calls = alice.views.slice(callsBefore);
         return {
@@ -265,21 +256,20 @@ await runGoal(async (failures, tell) => {
       const BOUND = { sessions: 4, turns: 3, board: 3 } as const;
       const short = await reply(40);
       const long = await reply(120);
-      tell.over("b:quiet · view calls during a 40-chunk reply", Object.values(short));
-      tell.over("b:quiet · view calls during a 120-chunk reply", Object.values(long));
+      over("quiet · view calls during a 40-chunk reply", Object.values(short));
+      over("quiet · view calls during a 120-chunk reply", Object.values(long));
       for (const [counts, chunks] of [[short, 40], [long, 120]] as const) {
         for (const view of ["sessions", "turns", "board"] as const) {
-          if (counts[view] > BOUND[view]) failures.push(`b:quiet: the ${view} view ran ${counts[view]} times during a ${chunks}-chunk reply (bound ${BOUND[view]}, 2 per lifecycle edge for sessions)`);
+          if (counts[view] > BOUND[view]) fail("quiet", `the ${view} view ran ${counts[view]} times during a ${chunks}-chunk reply (bound ${BOUND[view]}, 2 per lifecycle edge for sessions)`);
         }
       }
       const grew = (["sessions", "turns", "board"] as const).filter((view) => long[view] !== short[view]);
-      if (grew.length > 0) failures.push(`b:quiet: the run count changed with the reply's length: ${grew.map((view) => `${view} ${short[view]} at 40 chunks, ${long[view]} at 120`).join("; ")}`);
+      if (grew.length > 0) fail("quiet", `the run count changed with the reply's length: ${grew.map((view) => `${view} ${short[view]} at 40 chunks, ${long[view]} at 120`).join("; ")}`);
       if (grew.length === 0 && (["sessions", "turns", "board"] as const).every((view) => short[view] <= BOUND[view])) {
-        evidence.push(`b: sessions ${short.sessions}, turns ${short.turns}, board ${short.board} view runs at 40 chunks and the same at 120`);
+        evidence(`sessions ${short.sessions}, turns ${short.turns}, board ${short.board} view runs at 40 chunks and the same at 120`);
       }
-    }
-    // ---------------------------------------------------------------- c
-    {
+  })
+  .leg("c", "another user's, another org's and a write session's reads answer nothing and name no topic of it", async ({ stores, alice, writer, bob, conversation, fail, over, evidence }) => {
       const names = (topics: unknown, id: string) => JSON.stringify(topics).includes(`"${id}"`);
       const cases: Array<[string, Client, ReturnType<typeof viewRef>, unknown, string]> = [];
       cases.push(["bob's board with alice's session", bob.client, CODING_BOARD, { sessionId: conversation }, conversation]);
@@ -294,7 +284,7 @@ await runGoal(async (failures, tell) => {
       await createWorkforceClient(writer).hire({ id: "scribe", flow: "tasker" });
       const write = (await stores.session.list({ userId: "alice", parentage: "all" } as never)).find((s) => s.id.includes("fsd-write."));
       if (write !== undefined) cases.push(["alice's turns with her write session", alice.client, SESSION_TURNS, { sessionId: write.id }, write.id]);
-      else failures.push("setup: alice has no write session to ask for");
+      else fail("setup", "alice has no write session to ask for");
       const leaks: string[] = [];
       for (const [what, client, ref, input, id] of cases) {
         const answer = await client.view(ref as never, input as never);
@@ -304,27 +294,18 @@ await runGoal(async (failures, tell) => {
       // Bob's own list of Lead holds none of alice's.
       const bobs = (await bob.client.view(WORKER_SESSIONS as never, { worker: "lead" } as never)).value as Array<{ id: string }>;
       if (bobs.some((s) => s.id === conversation)) leaks.push("bob's sessions list holds alice's conversation");
-      tell.over("c:own-only · leaks", leaks, { emptyIs: "the claim: nothing of another's session answered or named" });
-      if (leaks.length > 0) failures.push(`c:own-only: ${leaks.join(" | ")}`);
-      else evidence.push(`c: ${cases.length + 1} cases answered nothing and named no topic`);
-    }
-
-    // ---------------------------------------------------------------- d
-    {
+      over("own-only · leaks", leaks, { emptyIs: "the claim: nothing of another's session answered or named" });
+      if (leaks.length > 0) fail("own-only", `${leaks.join(" | ")}`);
+      else evidence(`${cases.length + 1} cases answered nothing and named no topic`);
+  })
+  .leg("d", "no view run starts a request", async ({ stores, alice, conversation, fail, over, evidence }) => {
       const before = (await stores.request.list({})).length;
       for (const [ref, input] of [[WORKER_SESSIONS, { worker: "lead" }], [SESSION_TURNS, { sessionId: conversation }], [CODING_BOARD, { sessionId: conversation }]] as const) {
         await alice.client.view(ref as never, input as never);
       }
       const after = (await stores.request.list({})).length;
-      tell.over("d:no-actions · requests started by view runs", [after - before]);
-      if (after !== before) failures.push(`d:no-actions: view runs started ${after - before} requests`);
-      else evidence.push("d: three view runs started no request");
-    }
-  } finally {
-    for (const stop of stops) stop();
-    await handle?.close();
-    await host.dispose();
-  }
-  console.error(`evidence: ${evidence.join(" · ")}`);
-  return { failures, evidence: evidence.join(" · ") };
-});
+      over("no-actions · requests started by view runs", [after - before]);
+      if (after !== before) fail("no-actions", `view runs started ${after - before} requests`);
+      else evidence("three view runs started no request");
+  })
+  .run();

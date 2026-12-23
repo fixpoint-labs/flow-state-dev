@@ -4,12 +4,11 @@
  * legs, the controls and what each must fail are in goal.md.
  *
  * Run: pnpm tsx goals/workforce/a-task-fits-its-flow/run.mts
- * Controls: GOAL_CONTROL=hide-shape
+ * Controls: GOAL_CONTROL=hide-shape (runs the discover leg only; `--list` names its tag)
  * Legs: GOAL_LEGS=discover,scripted (default: both)
  */
 import { spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -28,18 +27,15 @@ import {
   type WorkerTaskBlockInput
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { goal } from "../../lib/goal.mts";
 import {
   REPO_ROOT,
   RUN_STAMP,
   actingAs,
-  assertPatched,
-  describePatches,
   gatewayModel,
   goalModel,
   goalTmpDir,
   keysServing,
-  modulePatchEnv,
-  runGoal,
   silentLogger,
   type ModulePatch,
   workforceFolders,
@@ -51,7 +47,6 @@ const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_task_fits";
 const ORG_ID = "org_task_fits";
 const SCRATCH = goalTmpDir("a-task-fits-its-flow");
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const MODEL = gatewayModel(goalModel());
 /** How many filings the Discover leg runs, and how many must be accepted first time. */
 const RUNS = Number(process.env.GOAL_RUNS ?? 5);
@@ -64,10 +59,10 @@ const DESK = "ops.desk";
 
 // ---- controls ---------------------------------------------------------------------
 
-const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; assertions: string[] }> = {
+const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; mustFail: string[] }> = {
   "hide-shape": {
     legs: ["discover"],
-    assertions: ["discover:first-filing-fits"],
+    mustFail: ["discover:first-filing-fits"],
     patches: [
       {
         // listDelegates shows no delegate's input schema: a model files from a guess.
@@ -79,27 +74,6 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; asserti
   }
 };
 
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = CONTROL === "" ? undefined : CONTROLS[CONTROL]!;
-
-// A control runs this same file again with its patch applied as it loads, and
-// checks the patch reached the code it names.
-if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(control.patches, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_LEGS: process.env.GOAL_LEGS ?? control.legs.join(","), ...modulePatchEnv(control.patches, REPO_ROOT, mark) }
-  });
-  assertPatched(control.patches, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
-
-const legs = new Set((process.env.GOAL_LEGS ?? "discover,scripted").split(",").map((s) => s.trim()).filter(Boolean));
 const say = (s: string) => console.error(`[a-task-fits-its-flow ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 600);
 
@@ -216,15 +190,14 @@ async function quiet(host: Host): Promise<boolean> {
 
 // ---- the run ----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  const notes: string[] = [];
-
-  // ---- discover ----------------------------------------------------------------
-  if (legs.has("discover")) {
+const hideShape = CONTROLS["hide-shape"]!;
+await goal("workforce › a task fits its flow", { model: MODEL, issue: "FIX-2894" })
+  .control("hide-shape", { patches: hideShape.patches, mustFail: hideShape.mustFail, legs: hideShape.legs })
+  .leg("discover", "the lead's first filing for the triager fits its flow", async ({ control, fail, evidence }) => {
     const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
-    if (key === undefined) return { failures: [`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`], evidence: "" };
-    const db = join(SCRATCH, `${RUN_STAMP}-${CONTROL || "plain"}.sqlite`);
-    say(`store ${db}; model ${MODEL}${control === undefined ? "" : `; control ${CONTROL}`}`);
+    if (key === undefined) throw new Error(`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`);
+    const db = join(SCRATCH, `${RUN_STAMP}-${control || "plain"}.sqlite`);
+    say(`store ${db}; model ${MODEL}${control === "" ? "" : `; control ${control}`}`);
     const host = startHost(db);
     try {
       const http = actingAs((await host.getRouter()) as any, USER_ID);
@@ -261,40 +234,29 @@ await runGoal(async (failures) => {
           acceptedFirst !== -1 &&
           (refusedFirst === -1 || refusedFirst > acceptedFirst);
         if (fits) accepted += 1;
-        notes.push(
+        evidence(
           `run ${run}: ${fits ? "first filing fit" : "did not"}; stored ${show(piece?.input)}; handed ${show(got?.input)}; createTask calls ${calls.length} (first refused at ${refusedFirst}, accepted at ${acceptedFirst}); first call ${show({ input: calls[0]?.toolCall?.input ?? calls[0]?.toolCall?.args, output: calls[0]?.output ?? calls[0]?.result })}`
         );
       }
       if (accepted < MUST_PASS) {
-        failures.push(`discover:first-filing-fits — wanted the lead's first filing for ${TRIAGER} accepted in at least ${MUST_PASS} of ${RUNS} runs; ${accepted} were`);
+        fail("first-filing-fits", `wanted the lead's first filing for ${TRIAGER} accepted in at least ${MUST_PASS} of ${RUNS} runs; ${accepted} were`);
       }
-      notes.push(`discover: ${accepted} of ${RUNS} first filings fit`);
+      evidence(`${accepted} of ${RUNS} first filings fit`);
     } finally {
       await host.dispose();
     }
-  }
-
-  // ---- scripted ------------------------------------------------------------------
+  })
   // Refuse, Own, Stamp, Race, Round trip, Move, Claim, Open and Project, on the
   // real engine and board, graded on the stored row and what the worker block
   // received: the workforce suite for this issue, run here once.
-  if (legs.has("scripted")) {
+  .leg("scripted", "the workforce suite for this issue passes", async ({ fail, evidence }) => {
     const run = spawnSync("pnpm", ["exec", "vitest", "run", "test/task-input.test.ts", "test/task-input-race.test.ts", "test/task-input-sources.test.ts"], {
       cwd: join(REPO_ROOT, "packages/workforce"),
       encoding: "utf8"
     });
     const text = `${run.stdout}\n${run.stderr}`;
     const failed = text.split("\n").filter((line) => line.trim().startsWith("×"));
-    if (run.status !== 0) failures.push(`scripted:suite — wanted every signal's test to pass; ${failed.length} failed: ${show(failed.map((l) => l.trim()))}`);
-    notes.push(`scripted: ${/Tests\s+[^\n]+/.exec(text)?.[0] ?? "no summary"}`);
-  }
-
-  for (const note of notes) say(note);
-  if (control !== undefined) {
-    for (const assertion of control.assertions) {
-      const named = failures.some((f) => f.startsWith(`${assertion} `));
-      failures.unshift(named ? `control ${CONTROL}: ${assertion} failed, as it must` : `control ${CONTROL}: ${assertion} did NOT fail, so the check can't see what the control removes`);
-    }
-  }
-  return { failures, evidence: `legs ${[...legs].join(", ")} on ${MODEL}; ${notes.join(" | ")}` };
-});
+    if (run.status !== 0) fail("suite", `wanted every signal's test to pass; ${failed.length} failed: ${show(failed.map((l) => l.trim()))}`);
+    evidence(`${/Tests\s+[^\n]+/.exec(text)?.[0] ?? "no summary"}`);
+  })
+  .run();

@@ -14,7 +14,7 @@
  */
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { linkedSessionOf } from "../projects/work-project";
+import { linkedSessionOf } from "../project-work/work-project";
 import { FILING_SESSION_STATE_KEY } from "../workers/keys";
 import { filingSessionIdOf, sessionIdOfFiling } from "./filing-session";
 
@@ -27,7 +27,7 @@ export type ConversationTrace =
    * when the session is the conversation.
    */
   | { readonly kind: "conversation"; readonly state: Readonly<Record<string, unknown>>; readonly through: readonly Readonly<Record<string, unknown>>[] }
-  /** A session born with no filing link: a workstream lead's or a project coordinator's. */
+  /** A session that isn't a user's own conversation, with no filing link up to one. */
   | { readonly kind: "unlinked"; readonly through: readonly Readonly<Record<string, unknown>>[] }
   /** A filing link that no longer reaches its conversation, and why. */
   | { readonly kind: "unresolved"; readonly why: string };

@@ -7,19 +7,22 @@
  *           cut from a scratch checkout. Outside a dry run nothing is in test
  *           mode: Flow State's model and every harness are the real ones.
  *   Input:  two PNGs, a random word drawn on each; the prompt names neither.
- *   Legs:   per mode, host · shown · wire · names-both · reload · refused.
+ *   Legs:   one goal-DSL leg per mode, named by its tag (fs, cc, cx, cu):
+ *           host · shown · wire · names-both · reload · refused, so a
+ *           failure reads `fs:names-both`.
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/kitchen-sink-chats/run.mts
- * Dry run:  GOAL_SCRIPTED=1 (scripted model and harnesses; always FAILs with a [scripted] line)
+ * Dry run:  GOAL_SCRIPTED=1 (scripted model and harnesses; always FAILs at `setup:scripted`)
  */
 import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Browser, Page, Request } from "playwright";
-import { KITCHEN_SINK, goalTmpDir, runGoal } from "../../lib/index.mts";
+import type { Page, Request } from "playwright";
+import { KITCHEN_SINK, goalTmpDir } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { startHost, type Host } from "../../lib/server.mts";
+import type { Host, StartHostOptions } from "../../lib/server.mts";
 import { wordPng } from "../reach-the-model/png.mts";
 
 const PORT = 3054;
@@ -51,8 +54,6 @@ const MODES: Mode[] = [
   { id: "cursor", tag: "cu", label: "Cursor", action: "turn" },
 ];
 
-const say = (s: string) => console.error(`[kitchen-sink-chats ${new Date().toISOString().slice(11, 19)}] ${s}`);
-
 /** The checkout a harness session's worktree is cut from: one commit, never this repository. */
 function scratchCheckout(): string {
   const repo = join(SCRATCH, "repo");
@@ -66,7 +67,7 @@ function scratchCheckout(): string {
   return repo;
 }
 
-function startDev(): Promise<Host> {
+function startDev(host: (options: StartHostOptions) => Promise<Host>): Promise<Host> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: "development",
@@ -79,7 +80,7 @@ function startDev(): Promise<Host> {
   delete env.GOAL_CONTROL;
   if (SCRIPTED) Object.assign(env, { KITCHEN_SINK_TEST_MODE: "1", NEXT_PUBLIC_KITCHEN_SINK_TEST_MODE: "1" });
   else Object.assign(env, { KITCHEN_SINK_REAL_HARNESS: "1" });
-  return startHost({
+  return host({
     name: "next dev",
     command: "pnpm",
     args: ["exec", "next", "dev", "--port", String(PORT)],
@@ -151,42 +152,40 @@ async function replyText(page: Page): Promise<string> {
   return texts.join("\n");
 }
 
-await runGoal(async (failures, tell) => {
-  const fail = (leg: string, message: string) => failures.push(`[${leg}] ${message}`);
-  if (SCRIPTED) failures.push("[scripted] GOAL_SCRIPTED=1 walked the scripted model and harnesses: a dry run, not a verdict");
+let built = goal("attachments › kitchen sink chats take images", { model: "Flow State's own; each harness's default", issue: "FIX-2521" }).setup(async ({ fail, say, defer, host }) => {
+  if (SCRIPTED) fail("scripted", "GOAL_SCRIPTED=1 walked the scripted model and harnesses: a dry run, not a verdict");
   const first = WORDS[randomInt(WORDS.length)]!;
   let second = first;
   while (second === first) second = WORDS[randomInt(WORDS.length)]!;
   say(`words ${first}, ${second}`);
-  const evidence: string[] = [];
 
-  const server = await startDev();
-  let browser: Browser | undefined;
-  try {
-    browser = await launchChromium();
-    // ---- host: the picker's answer for each mode, and Flow State's model key
-    const picker = await browser.newPage();
-    await picker.goto(`${ORIGIN}/`, { timeout: 300_000 });
-    const walked: Mode[] = [];
-    for (const mode of MODES) {
-      const card = picker.locator(`[data-mode-id="${mode.id}"]`);
-      await card.waitFor({ timeout: 60_000 });
-      if ((await card.getAttribute("data-available")) !== "true") {
-        const reason = await card.getByTestId("mode-reason").textContent().catch(() => null);
-        fail(`${mode.tag}:host`, `blocked: ${mode.label} mode is unavailable here: ${reason ?? "(no reason drawn)"}`);
-        continue;
-      }
-      if (mode.id === "flow-state" && !SCRIPTED && !process.env.AI_GATEWAY_API_KEY) {
-        fail(`${mode.tag}:host`, "blocked: no AI_GATEWAY_API_KEY, so Flow State's model can't run");
-        continue;
-      }
-      walked.push(mode);
+  await startDev(host);
+  const browser = await launchChromium();
+  defer(() => browser.close());
+  // ---- host: the picker's answer for each mode, and Flow State's model key
+  const picker = await browser.newPage();
+  await picker.goto(`${ORIGIN}/`, { timeout: 300_000 });
+  const blocked = new Map<Mode["id"], string>();
+  for (const mode of MODES) {
+    const card = picker.locator(`[data-mode-id="${mode.id}"]`);
+    await card.waitFor({ timeout: 60_000 });
+    if ((await card.getAttribute("data-available")) !== "true") {
+      const reason = await card.getByTestId("mode-reason").textContent().catch(() => null);
+      blocked.set(mode.id, `blocked: ${mode.label} mode is unavailable here: ${reason ?? "(no reason drawn)"}`);
+    } else if (mode.id === "flow-state" && !SCRIPTED && !process.env.AI_GATEWAY_API_KEY) {
+      blocked.set(mode.id, "blocked: no AI_GATEWAY_API_KEY, so Flow State's model can't run");
     }
-    await picker.close();
+  }
+  await picker.close();
+  return { first, second, browser, blocked };
+});
 
-    for (const mode of walked) {
-      const page = await browser.newPage();
-      say(`${mode.label}`);
+for (const mode of MODES) {
+  built = built.leg(mode.tag, `${mode.label}: a pasted and a picked image reach it, and show after a reload`, async ({ first, second, browser, blocked, fail, check, over, evidence }) => {
+    const why = blocked.get(mode.id);
+    if (why !== undefined) return void fail("host", why);
+    const page = await browser.newPage();
+    try {
       // ---- refused: an 11th image, a file over 20 MB and a HEIC, and no send
       await open(page, mode);
       let sends = 0;
@@ -199,56 +198,46 @@ await runGoal(async (failures, tell) => {
         await attach();
         const notices = shown(page, '[aria-label="Attachment notices"]').first();
         const said = await notices.filter({ hasText: line }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
-        if (!said) fail(`${mode.tag}:refused`, `the composer's notices don't say "${line}": ${JSON.stringify(await notices.textContent().catch(() => ""))}`);
+        if (!said) fail("refused", `the composer's notices don't say "${line}": ${JSON.stringify(await notices.textContent().catch(() => ""))}`);
       };
       await pick(page, Array.from({ length: 10 }, (_, i) => small(i)));
       await refusedWith("Only 10 images per message", () => pick(page, [small(10)]));
       await refusedWith("huge.png is over 20 MB", () => pick(page, [{ name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(25 * 1024 * 1024) }]));
       await refusedWith("photo.heic isn't supported", () => paste(page, "photo.heic", "image/heic", new Uint8Array(64)));
-      if (sends !== 0) fail(`${mode.tag}:refused`, `${sends} turn request(s) went out while attaching`);
+      check("refused", sends === 0, `${sends} turn request(s) went out while attaching`);
 
       // ---- shown, wire: a fresh page, one image pasted and one picked
       await open(page, mode);
       await paste(page, "first.png", "image/png", wordPng(first));
       await pick(page, [{ name: "second.png", mimeType: "image/png", buffer: Buffer.from(wordPng(second)) }]);
       for (const name of ["first.png", "second.png"]) {
-        if (!(await drawn(page, "form", name))) fail(`${mode.tag}:shown`, `${name} is not drawn in the composer before Send`);
+        if (!(await drawn(page, "form", name))) fail("shown", `${name} is not drawn in the composer before Send`);
       }
       await shown(page, '[aria-label="Uploading"]').first().waitFor({ state: "detached", timeout: 60_000 }).catch(() => undefined);
       const sent = page.waitForRequest(isTurn(mode), { timeout: 30_000 }).catch(() => null);
       await box(page).fill(PROMPT);
       await box(page).press("Enter");
       const request = await sent;
-      if (request === null) {
-        fail(`${mode.tag}:wire`, "no turn request went out");
-        await page.close();
-        continue;
-      }
+      if (request === null) return void fail("wire", "no turn request went out");
       const body = request.postData() ?? "";
       const refs = (JSON.parse(body) as { attachments?: { data?: string }[] }).attachments?.map((f) => f.data ?? "") ?? [];
-      if (refs.length !== 2 || !refs.every((ref) => ref.startsWith("fsd-blob:"))) {
-        fail(`${mode.tag}:wire`, `the request's attachments are ${JSON.stringify(refs)}, not two fsd-blob: references`);
-      }
-      if (/[A-Za-z0-9+/]{1024}/.test(body)) fail(`${mode.tag}:wire`, "the request carries a base64 run of 1 KB or more");
+      check("wire", refs.length === 2 && refs.every((ref) => ref.startsWith("fsd-blob:")), `the request's attachments are ${JSON.stringify(refs)}, not two fsd-blob: references`);
+      if (/[A-Za-z0-9+/]{1024}/.test(body)) fail("wire", "the request carries a base64 run of 1 KB or more");
 
       // ---- names-both
       const reply = (await replyText(page)).toUpperCase();
-      const named = tell.over(`${mode.tag}:names-both`, [first, second]).filter((word) => reply.includes(word));
-      if (named.length !== 2) fail(`${mode.tag}:names-both`, `the reply names ${named.length} of ${first}, ${second}: ${JSON.stringify(reply.slice(0, 400))}`);
+      const named = over("names-both", [first, second]).filter((word) => reply.includes(word));
+      check("names-both", named.length === 2, `the reply names ${named.length} of ${first}, ${second}: ${JSON.stringify(reply.slice(0, 400))}`);
 
       // ---- reload
       await page.reload();
       for (const name of ["first.png", "second.png"]) {
-        if (!(await drawn(page, '[data-testid="conversation"] [aria-label="Attached files"]', name))) {
-          fail(`${mode.tag}:reload`, `${name} is not drawn on the user line after a reload`);
-        }
+        if (!(await drawn(page, '[data-testid="conversation"] [aria-label="Attached files"]', name))) fail("reload", `${name} is not drawn on the user line after a reload`);
       }
-      evidence.push(`${mode.tag}: reply ${JSON.stringify(reply.slice(0, 80))}`);
+      evidence(`reply ${JSON.stringify(reply.slice(0, 80))}`);
+    } finally {
       await page.close();
     }
-  } finally {
-    await browser?.close();
-    server.stop();
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  });
+}
+await built.run();

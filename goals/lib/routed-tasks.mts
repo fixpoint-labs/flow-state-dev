@@ -7,7 +7,6 @@
  * brief carries the message, its round, and the delegate it was routed to. The
  * task is the record of that hand-off. Goals that grade hand-offs
  * (`routes-each-message-as-a-task`, `hands-each-post-to-its-delegates`,
- * `a-shared-project-has-one-owner-per-workstream`,
  * `two-users-share-a-project-and-nothing-else`) read the tasks through this
  * and give each one the same shape: the message and its round, the delegate,
  * where it was worked, and how it went. A row stored before FIX-2083 as a

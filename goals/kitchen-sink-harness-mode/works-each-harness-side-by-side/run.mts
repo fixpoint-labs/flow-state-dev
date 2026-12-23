@@ -34,10 +34,15 @@
  *
  * GOAL_SCRIPTED=1 walks the scripted harnesses and model instead: a dry run of
  * the walk's own mechanics on any host, never a verdict on the epic.
+ *
+ * Built on the goal DSL as one `.it`: the modes are walked interleaved, so
+ * `<mode>:<leg>` are its tags, not DSL legs. A mode this host can't run
+ * (`<mode>:host`) may go red under any control. `--list` prints the controls.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Page, Route } from "playwright";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { startKitchenSinkDev } from "../../lib/kitchen-sink.mts";
 
@@ -52,7 +57,8 @@ interface ModeFixture {
 
 const fixture = loadFixture<{ port: number; codexPlan: "none" | "rows"; modes: ModeFixture[] }>(import.meta.url);
 const ORIGIN = `http://127.0.0.1:${fixture.port}`;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before the server starts. */
+let CONTROL = "";
 /** How long one real turn may take. */
 const TURN_MS = 240_000;
 
@@ -62,11 +68,8 @@ const EXPECTED: Record<string, { must: string[]; may: string[] }> = {
   "no-record": { must: ["cc:p", "cu:p"], may: ["cc:kept", "cu:kept"] },
   "new-conversation": { must: ["fs:c"], may: ["fs:r"] },
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 /** A control the server reads: it needs test mode, where Flow State's model is scripted. */
-const SERVER_CONTROL = CONTROL === "no-resume" || CONTROL === "no-record";
+let SERVER_CONTROL = false;
 /** A dry run on the scripted harnesses and model (`GOAL_SCRIPTED=1`). */
 const SCRIPTED = process.env.GOAL_SCRIPTED === "1";
 
@@ -239,9 +242,16 @@ async function startOverOnce(walk: Walk): Promise<() => Promise<void>> {
   };
 }
 
-await runGoal(async (failures, tell) => {
+const declared = goal("kitchen-sink-harness-mode › it works each harness side by side", { model: "each mode's real model", issue: "FIX-1918" });
+// A mode this host can't run is named at `<mode>:host` whatever the control.
+const HOSTS = fixture.modes.map((mode) => `${mode.tag}:host`);
+for (const [name, { must, may }] of Object.entries(EXPECTED)) declared.control(name, { mustFail: must, alsoRed: [...may, ...HOSTS] });
+await declared.it("the four modes, worked side by side, each continue their conversation and keep their plan", async (ctx) => {
+  const { fail } = ctx;
+  CONTROL = ctx.control;
+  SERVER_CONTROL = CONTROL === "no-resume" || CONTROL === "no-record";
+  const tell = { over: ctx.over };
   const evidence: string[] = [];
-  const fail = (leg: string, message: string) => failures.push(`[${leg}] ${message}`);
   /** A turn still running at its deadline fails its leg: nothing it drew so far counts as its answer. */
   const walkTurn = async (walk: Walk, leg: string, prompt: string) => {
     const result = await turn(walk, prompt);
@@ -250,7 +260,7 @@ await runGoal(async (failures, tell) => {
   };
   const modes = fixture.modes.filter((m) => !SERVER_CONTROL || m.id !== "flow-state");
   if (SERVER_CONTROL) evidence.push(`GOAL_CONTROL=${CONTROL} runs in test mode, where Flow State is scripted: fs not walked`);
-  if (SCRIPTED) failures.push("[scripted] GOAL_SCRIPTED=1 walked the scripted harnesses and model: a dry run, not a verdict");
+  if (SCRIPTED) fail("scripted", "GOAL_SCRIPTED=1 walked the scripted harnesses and model: a dry run, not a verdict");
 
   const server = await startDev();
   // The server runs in its own process group, so a browser that never starts must not leave it holding the port.
@@ -424,17 +434,5 @@ await runGoal(async (failures, tell) => {
     await browser.close();
   }
 
-  if (CONTROL !== "") {
-    const { must, may } = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of must) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left ${leg} green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!must.includes(leg) && !may.includes(leg) && leg !== "control" && !leg.endsWith(":host")) {
-        failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened ${leg}`);
-      }
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

@@ -23,13 +23,9 @@
  *   Inbox     Inbox equals the stored pending asks and open questions, or says nothing needs you
  *             with the runs still going
  *   reach     every level, tab and panel opens, and each empty one is named
- *   entry     (DevTeam) a workstream the person opens in a project is listed
- *             on its Workstreams tab, and the project Board's lane for its
- *             session draws exactly the rows its lead keeps on that board
  *   post      a composer post is drawn, and is in the stored transcript: the
- *             workstream entry's conversation with its lead, or, in a Lab
- *             with no workstream, the task composer's on an open row, into
- *             the session it ran in
+ *             person's conversation with the EM, or, in a Lab with no EM,
+ *             the task composer's on an open row, into the session it ran in
  *   answer    an ask approved from Inbox is no longer pending in the store,
  *             and Inbox no longer lists it
  *
@@ -50,30 +46,22 @@
  *
  * Run:      pnpm tsx goals/shift-manager/it-opens-a-lab/run.mts
  * Control:  GOAL_CONTROL=static-names pnpm tsx goals/shift-manager/it-opens-a-lab/run.mts
+ *           (`--list` prints each and the assertions it must fail)
+ *
+ * On the goal DSL as one `.it`; each failure is tagged `<lab>:<assertion>`.
  * Needs:    PLAYWRIGHT_BROWSERS_PATH pointing at a Chromium pool, or Playwright's own.
  */
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, loadFixture, readTree as readKitTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, loadFixture, readTree as readKitTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { labApi, startShiftManager, type LabApi, type ServedShiftManager, buildShiftManagerPages } from "../../lib/shift-manager.mts";
 import { Scenario, type ServedLab } from "../../multi-worker-collab/run-scenario.mts";
 import { readLabTree, routesFor } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
-import { PROJECTS_FLOW as PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { EM_FLOW as EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { PHASE } from "../../../packages/shift-manager/teams/devteam/phase.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["static-names", "optimistic-post", "unanswerable-asks", "queued-shown"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 const fixture = loadFixture<{
   line: string;
@@ -84,8 +72,6 @@ const fixture = loadFixture<{
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SHIFT_MANAGER = join(REPO_ROOT, "packages", "shift-manager");
 const SCRATCH = goalTmpDir("shift-manager");
-/** The id of the workstream this check opens in a DevTeam project, as its owner. */
-const WORKSTREAM = "feature";
 
 const LABS = {
   devteam: {
@@ -227,7 +213,7 @@ async function topLevelSessions(api: LabApi, userId: string): Promise<string[]> 
   return ((listing.sessions ?? []) as Array<Record<string, any>>).filter((s) => s.parentSessionId == null).map((s) => String(s.id));
 }
 
-/** Every session of the person's, those another session opened (a workstream's) included. */
+/** Every session of the person's, those another session opened included. */
 async function allSessions(api: LabApi, userId: string): Promise<Array<Record<string, any>>> {
   const listing = await api.get(`/sessions?userId=${encodeURIComponent(userId)}&include=dispatch-runs&limit=500`);
   return (listing.sessions ?? []) as Array<Record<string, any>>;
@@ -235,7 +221,7 @@ async function allSessions(api: LabApi, userId: string): Promise<Array<Record<st
 
 /**
  * Every conversation's board, by conversation. Each conversation keeps its own
- * board, so each session of the person's (a workstream's included) whose flow
+ * board, so each session of the person's whose flow
  * lets a browser read the ledger is read on its own, its rows kept under it.
  */
 async function conversationRows(api: LabApi, userId: string): Promise<Store["rows"]> {
@@ -376,8 +362,8 @@ async function visible(page: Page, testId: string, timeout = 10_000): Promise<bo
 
 // ---- one Lab -----------------------------------------------------------------
 
-async function checkLab(name: LabName, pages: string, failures: string[], evidence: string[]): Promise<void> {
-  const fail = (leg: string, why: string) => failures.push(`[${name}] ${leg}: ${why}`);
+async function checkLab(name: LabName, pages: string, record: (tag: string, why: string) => void, evidence: string[]): Promise<void> {
+  const fail = (leg: string, why: string) => record(`${name}:${leg}`, why);
   const tree = await readTree(LABS[name].tree);
   const outbox = join(SCRATCH, `${name}-work.ndjson`);
   const served = await startLab(
@@ -415,7 +401,7 @@ async function checkLab(name: LabName, pages: string, failures: string[], eviden
     };
 
     // Put a row on the board, through the Lab's own actions.
-    let workstream: { project: string; id: string; session: string; lead: string } | undefined;
+    let conversation: { project: string; session: string; lead: string } | undefined;
     if (name === "multi-worker-collab") {
       const labTree = await readLabTree();
       const scenario = new Scenario(
@@ -432,23 +418,18 @@ async function checkLab(name: LabName, pages: string, failures: string[], eviden
       // The planner's board hands the row to its worker at once, and the worker holds it on its question.
       if (!(await waitForRow(api, (r) => r.questions.length > 0, userId))) throw new Error(`${name}: the filed row never held on its question`);
     } else {
-      // The person opens a workstream in the organization's first project, led
-      // by the tree's EM, through the projects flow Shift Manager opens one
-      // with; then files one feature on that workstream session's board through
-      // the EM's own `file` door, where it runs at once; then a follow-up waiting on it, queued.
+      // The person opens a conversation with the tree's EM, then files one feature
+      // on its board through the EM's own `file` door, in the organization's first
+      // project, where it runs at once; then a follow-up waiting on it, queued.
       const roster = await readKitTree(LABS.devteam.tree);
       const lead = roster.workers.find((w) => w.declared.flow === EM_FLOW)?.id;
-      if (lead === undefined) throw new Error(`${name}: the tree declares no worker on the "${EM_FLOW}" flow to lead a workstream`);
+      if (lead === undefined) throw new Error(`${name}: the tree declares no worker on the "${EM_FLOW}" flow`);
       const project = (await readStore(api, userId)).projects[0]?.id;
-      if (project === undefined) throw new Error(`${name}: the Lab holds no project to open a workstream in`);
-      const projects = await api.call("POST", `/${PROJECTS_FLOW}/sessions`, { userId });
-      if (projects.status !== 201) throw new Error(`${name}: no ${PROJECTS_FLOW} session: ${projects.status} ${JSON.stringify(projects.body)}`);
-      const address = { visibility: "shared", id: project };
-      const openedStatus = await act(api, PROJECTS_FLOW, String(projects.body.session.id), "openWorkstream", { project: address, id: WORKSTREAM, title: "Feature", lead }, userId);
-      if (openedStatus !== "completed") throw new Error(`${name}: opening ${project}'s ${WORKSTREAM} ended ${openedStatus}`);
-      const session = (await api.get(`/sessions?userId=${encodeURIComponent(userId)}&include=dispatch-runs&flowKind=${encodeURIComponent(EM_FLOW)}&state.workstreamId=${encodeURIComponent(`shared/${project}/${WORKSTREAM}`)}`)).sessions?.[0]?.id;
-      if (typeof session !== "string") throw new Error(`${name}: opening ${project}'s ${WORKSTREAM} made no workstream session of ${userId}'s`);
-      const status = await act(api, EM_FLOW, session, "file", { issue: fixture.devteam.issue, goal: fixture.devteam.text }, userId);
+      if (project === undefined) throw new Error(`${name}: the Lab holds no project to file in`);
+      const opened = await api.call("POST", `/${EM_FLOW}/sessions`, { userId, state: { workerId: lead } });
+      const session = opened.body?.session?.id;
+      if (typeof session !== "string") throw new Error(`${name}: opening a conversation with ${lead} answered ${opened.status} ${JSON.stringify(opened.body)}`);
+      const status = await act(api, EM_FLOW, session, "file", { issue: fixture.devteam.issue, goal: fixture.devteam.text, project: { visibility: "shared", id: project } }, userId);
       if (status !== "completed") throw new Error(`${name}: the filing ended ${status}`);
       if (!(await waitForRow(api, () => true, userId))) throw new Error(`${name}: the filing put no row on a board`);
       // A second piece that waits on the first, dispatched through the board's own task door:
@@ -470,7 +451,7 @@ async function checkLab(name: LabName, pages: string, failures: string[], eviden
       );
       if (followUp !== "completed") throw new Error(`${name}: filing the follow-up ended ${followUp}`);
       if (!(await waitForRow(api, (r) => r.status === "queued" || r.status === "waiting", userId))) throw new Error(`${name}: the follow-up is not queued on the board`);
-      workstream = { project, id: WORKSTREAM, session, lead };
+      conversation = { project, session, lead };
     }
 
     const store = await readStore(api, userId);
@@ -551,55 +532,32 @@ async function checkLab(name: LabName, pages: string, failures: string[], eviden
       await reachTaskFrame(first, "Tasks equals the store's open rows");
     }
 
-    // ---- a workstream the person opened: its entry, and its lead's board ------
-    if (workstream !== undefined) {
-      const { project, id, session } = workstream;
-      await open(page, served.origin, `/p/${encodeURIComponent(project)}/workstreams`);
-      const entry = page.locator(`[data-testid=project-entry][data-owner="${userId}"][data-workstream-id="${id}"]`);
-      if (!(await entry.first().waitFor({ timeout: 15_000 }).then(() => true, () => false))) {
-        const drawn = await page.locator("[data-testid=project-entry]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-owner")}/${e.getAttribute("data-workstream-id")}`));
-        fail("a workstream shows its entry", `${project}'s Workstreams lists [${drawn.join(", ")}], not ${userId}/${id}`);
-      }
-      await open(page, served.origin, `/p/${encodeURIComponent(project)}/board`);
-      const lane = page.locator(`[data-testid=project-lane][data-session-id="${session}"]`);
-      const filed = store.rows[session] ?? [];
-      if (filed.length === 0) fail("its owner sees the lead's board", `the store holds no row on ${id}'s session ${session}`);
-      if (!(await lane.first().waitFor({ timeout: 15_000 }).then(() => true, () => false))) {
-        fail("its owner sees the lead's board", `${project}'s Board draws no lane for ${id}'s session ${session}`);
-      } else {
-        await lane.locator("[data-testid=shift-coordinator-task], [data-testid=shift-coordinator-tasks-empty], [data-testid=shift-coordinator-tasks-failure]").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
-        const drawn = await lane.locator("[data-testid=shift-coordinator-task]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-task-id")}:${e.getAttribute("data-status")}`));
-        const want = filed.map((r) => `${r.id}:${r.status}`);
-        if (!same(drawn, want)) fail("its owner sees the lead's board", `${id}'s lane: ${diff(want, drawn)}`);
-      }
-    }
-
-    // ---- post: the composer, on the workstream entry or an open row ---------
+    // ---- post: the composer, in the EM conversation or on an open row ------
     const line = `${fixture.line} (${name} ${RUN_STAMP})`;
     let kept: number;
-    if (workstream !== undefined) {
-      // A workstream the person opened: its page is the conversation with its
-      // lead, in its session, sent through the lead's door. The composer's line
-      // is drawn, and the session holds it once, across a reload.
-      const path = `/p/${encodeURIComponent(workstream.project)}/workstreams?owner=${encodeURIComponent(userId)}&ws=${encodeURIComponent(workstream.id)}`;
+    if (conversation !== undefined) {
+      // The conversation the person opened with the EM: its page is the
+      // session, sent through the EM's door. The composer's line is drawn, and
+      // the session holds it once, across a reload.
+      const path = `/s/${encodeURIComponent(conversation.session)}`;
       await open(page, served.origin, path);
-      const input = page.getByTestId("project-entry-composer-input");
+      const input = page.getByTestId("session-composer-input");
       await input.waitFor({ timeout: 15_000 });
       await input.fill(line);
-      await page.getByTestId("project-entry-composer-send").click();
-      const drawn = page.locator("[data-testid=project-entry-item][data-role=user]").filter({ hasText: line });
+      await page.getByTestId("session-composer-send").click();
+      const drawn = page.locator("[data-testid=session-item][data-role=user]").filter({ hasText: line });
       try {
         await drawn.first().waitFor({ timeout: 30_000 });
       } catch {
-        fail("the post appears on screen", `"${line}" was never drawn (${(await page.getByTestId("project-entry-composer-status").textContent().catch(() => null)) ?? ""})`);
+        fail("the post appears on screen", `"${line}" was never drawn (${(await page.getByTestId("session-composer-status").textContent().catch(() => null)) ?? ""})`);
       }
-      kept = (await api.items(workstream.session, ["message"])).filter((i) => i.role === "user" && JSON.stringify(i.content ?? i.text ?? i).includes(line)).length;
-      if (kept !== 1) fail("the post is in the stored transcript", `the workstream session ${workstream.session} holds ${kept} copies of "${line}"`);
+      kept = (await api.items(conversation.session, ["message"])).filter((i) => i.role === "user" && JSON.stringify(i.content ?? i.text ?? i).includes(line)).length;
+      if (kept !== 1) fail("the post is in the stored transcript", `the EM conversation ${conversation.session} holds ${kept} copies of "${line}"`);
       await open(page, served.origin, path);
-      await page.getByTestId("project-entry-item").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
+      await page.getByTestId("session-item").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
       if ((await drawn.count()) !== 1) fail("the post is in the stored transcript", `after a reload "${line}" is drawn ${await drawn.count()} times`);
     } else {
-      // A tree with no workstream has no workstream composer: the post goes
+      // A tree with no EM has no EM conversation: the post goes
       // through the task composer on a conversation's open row, into the
       // session the row names as its run. The composer saying *delivered* is
       // what is drawn; one user line in that session is what is stored.
@@ -675,14 +633,27 @@ async function checkLab(name: LabName, pages: string, failures: string[], eviden
   }
 }
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it opens a lab", { model: "n/a" })
+  // The held row's worker is no longer a seat, so no worker is on call and the task composer finds no door.
+  .control("static-names", {
+    mustFail: ["multi-worker-collab:TEAMS equals the store's seats"],
+    alsoRed: ["multi-worker-collab:Inbox equals the store's pending asks", "multi-worker-collab:the post appears on screen"],
+  })
+  // On DevTeam a line never sent is never drawn.
+  .control("optimistic-post", {
+    mustFail: ["devteam:the post is in the stored transcript", "multi-worker-collab:the post is in the stored transcript"],
+    alsoRed: ["devteam:the post appears on screen"],
+  })
+  .control("unanswerable-asks", { mustFail: ["devteam:an answer lands in the store"] })
+  .control("queued-shown", { mustFail: ["devteam:Tasks equals the store's open rows"] })
+  .it("Shift Manager opens a Lab and every level agrees with its tree and its store", async ({ control: CONTROL, fail, evidence: said }) => {
   const pages = await buildShiftManager(CONTROL);
   const evidence: string[] = [];
   for (const name of Object.keys(LABS) as LabName[]) {
-    await checkLab(name, pages, failures, evidence);
+    await checkLab(name, pages, fail, evidence);
   }
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager built with Vite and served by its command over both goal Labs; every level walked in Chromium and graded against each tree on disk and each store read through the Lab's routes. ${evidence.join("; ")}`,
-  };
-});
+  said(
+    `Shift Manager built with Vite and served by its command over both goal Labs; every level walked in Chromium and graded against each tree on disk and each store read through the Lab's routes. ${evidence.join("; ")}`,
+  );
+  })
+  .run();

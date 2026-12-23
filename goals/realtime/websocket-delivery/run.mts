@@ -21,6 +21,10 @@
  *   GOAL_CONTROL=no-socket        the host never serves the upgrade: a must FAIL.
  *   GOAL_CONTROL=skip-check       the mint grants every topic: b's "C never hears" must FAIL.
  *   GOAL_CONTROL=ignore-crossing  the client treats every open socket as covering: c's second process must FAIL.
+ *
+ * Built on the goal DSL as one `.it`: the legs run in turn on shared hosts, and
+ * each assertion keeps its tag (`a:within-1s`, …); a control must redden exactly
+ * its own. `--list` prints the controls.
  */
 import type { Duplex } from "node:stream";
 import { z } from "zod";
@@ -39,15 +43,9 @@ import { type ChangeBus } from "@flow-state-dev/engine/host";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { createPostgresStores, type QueryExecutor } from "@flow-state-dev/store-postgres/host";
 import { crossingBus } from "../../lib/crossing-bus.mts";
-import {
-  runPatchedGoal,
-  goalTmpDir,
-  runGoal,
-  type ModulePatch
-} from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-websocket");
 const POLL_MS = 2_000;
 const IDLE_WINDOW_MS = 10_000;
 
@@ -78,18 +76,13 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ]
 };
 
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
+/** The assertions each control must redden, and the co-failures it may also turn red. */
+const CONTROLS: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
+  // With no socket nothing says it crosses, and B hears nothing of its own.
+  "no-socket": { mustFail: ["a:within-1s", "a:no-read-between"], alsoRed: ["a:crossing", "b:control"] },
+  "skip-check": { mustFail: ["b:c-never-hears"] },
+  "ignore-crossing": { mustFail: ["c:second-process"] }
+};
 
 // ---------------------------------------------------------------------------
 // Observing the sockets (taps only: nothing here changes what a client does)
@@ -273,7 +266,10 @@ function memory(bus?: ChangeBus): StoreRegistry {
 // The legs
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
+const declared = goal("realtime › it delivers over a WebSocket", { model: "n/a" });
+for (const [name, grade] of Object.entries(CONTROLS)) declared.control(name, { patches: PATCHES[name]!, ...grade });
+await declared.it("a change is delivered over a WebSocket, to the topics the caller may hear", async (ctx) => {
+  const { fail, over } = ctx;
   const evidence: string[] = [];
   const hosts: Host[] = [];
   const watches: Watch[] = [];
@@ -291,7 +287,7 @@ await runGoal(async (failures, tell) => {
       const view = watch(tab2, s, POLL_MS);
       watches.push(view);
       const crossed = await until(() => taps.slice(before).some((tp) => tp.frames.some((f) => f.type === "crossing" && f.crosses === true)), 3_000);
-      if (!crossed) failures.push("a:crossing: tab 2's socket never said crosses: true within 3 s");
+      if (!crossed) fail("a:crossing", "tab 2's socket never said crosses: true within 3 s");
       await delay(300);
 
       const readsBefore = view.reads.length;
@@ -299,8 +295,8 @@ await runGoal(async (failures, tell) => {
       await replyIn(tab1, on, t, "a reply in T, which tab 2 doesn't watch");
       await delay(IDLE_WINDOW_MS / 2);
       const idleReads = view.reads.length - readsBefore;
-      tell.over("a:no-read-between · tab 2's reads before the window", view.reads.slice(0, readsBefore));
-      if (idleReads !== 0) failures.push(`a:no-read-between: tab 2 made ${idleReads} reads in ${IDLE_WINDOW_MS / 1000} s with no change in S`);
+      over("a:no-read-between · tab 2's reads before the window", view.reads.slice(0, readsBefore));
+      if (idleReads !== 0) fail("a:no-read-between", `tab 2 made ${idleReads} reads in ${IDLE_WINDOW_MS / 1000} s with no change in S`);
       else evidence.push(`a: 0 reads in ${IDLE_WINDOW_MS / 1000} s idle, a reply in T included`);
 
       const latencies: number[] = [];
@@ -308,13 +304,13 @@ await runGoal(async (failures, tell) => {
         const text = `reply ${n} in S`;
         const saved = await replyIn(tab1, on, s, text);
         const shown = await shownAt(view, text, 3_000);
-        if (shown === undefined) failures.push(`a:within-1s: tab 2's read never showed "${text}" within 3 s`);
+        if (shown === undefined) fail("a:within-1s", `tab 2's read never showed "${text}" within 3 s`);
         else latencies.push(shown - saved);
         await delay(700);
       }
-      const graded = tell.over("a:within-1s · tab 2's reads showing a reply", latencies);
+      const graded = over("a:within-1s · tab 2's reads showing a reply", latencies);
       const slow = graded.filter((ms) => ms >= 1_000);
-      if (slow.length > 0) failures.push(`a:within-1s: tab 2 showed replies ${graded.join(", ")} ms after saved (bound 1000)`);
+      if (slow.length > 0) fail("a:within-1s", `tab 2 showed replies ${graded.join(", ")} ms after saved (bound 1000)`);
       else if (graded.length > 0) evidence.push(`a: replies shown ${graded.join(", ")} ms after saved`);
       view.close();
     }
@@ -338,17 +334,17 @@ await runGoal(async (failures, tell) => {
 
       const saved = await replyIn(bobElsewhere, on, s, "B's first reply");
       const bShown = await shownAt(bView, "B's first reply", 3_000);
-      const bHeard = tell.over("b:control · B's reads showing its own reply", bShown === undefined ? [] : [bShown - saved]);
-      if (bHeard.length === 0) failures.push("b:control: B never read its own reply, so this leg can't tell C's silence from no delivery");
+      const bHeard = over("b:control · B's reads showing its own reply", bShown === undefined ? [] : [bShown - saved]);
+      if (bHeard.length === 0) fail("b:control", "B never read its own reply, so this leg can't tell C's silence from no delivery");
       await delay(500);
-      const cCalls = tell.over("b:c-never-hears · C's handler calls", cView.notices, { emptyIs: "the claim: C's handler never runs" });
-      if (cCalls.length !== 0) failures.push(`b:c-never-hears: C's handler ran ${cCalls.length} times for B's session`);
+      const cCalls = over("b:c-never-hears · C's handler calls", cView.notices, { emptyIs: "the claim: C's handler never runs" });
+      if (cCalls.length !== 0) fail("b:c-never-hears", `C's handler ran ${cCalls.length} times for B's session`);
       else evidence.push(`b: C's handler never ran; B read its reply ${bHeard[0] ?? "?"} ms after saved`);
 
       // Revoke B's token, and drop B's socket the way a network does.
       tokens.delete("tok-b");
       const bSockets = on.raw.filter((r) => r.url.includes("/users/bob/stream"));
-      tell.over("b:revoked · B's sockets dropped", bSockets);
+      over("b:revoked · B's sockets dropped", bSockets);
       for (const r of bSockets) r.socket.destroy();
       await delay(4_000);
       const heardBefore = bView.notices.length;
@@ -356,9 +352,9 @@ await runGoal(async (failures, tell) => {
       await replyIn(bobElsewhere, on, s, "B's reply after revoking");
       await delay(3_000);
       const after = bView.notices.slice(heardBefore);
-      tell.over("b:revoked · B's handler calls after the reconnect", after, { emptyIs: "the claim: B hears nothing more" });
+      over("b:revoked · B's handler calls after the reconnect", after, { emptyIs: "the claim: B hears nothing more" });
       if (after.length !== 0 || bView.reads.slice(readsBefore).some((r) => r.texts.includes("B's reply after revoking"))) {
-        failures.push(`b:revoked: B heard ${after.length} more after its token was revoked`);
+        fail("b:revoked", `B heard ${after.length} more after its token was revoked`);
       } else evidence.push("b: B heard nothing after revocation");
       bView.close();
       cView.close();
@@ -377,9 +373,9 @@ await runGoal(async (failures, tell) => {
       await delay(500);
       const saved1 = await replyIn(writer, noPush, s1, "a reply with no push");
       const shown1 = await shownAt(view1, "a reply with no push", POLL_MS + 3_000);
-      const c1 = tell.over("c:no-push · tab 2's reads showing the reply", shown1 === undefined ? [] : [shown1 - saved1]);
-      if (c1.length === 0) failures.push("c:no-push: tab 2 never showed the reply");
-      else if (c1[0]! >= POLL_MS + 1_000) failures.push(`c:no-push: shown ${c1[0]} ms after saved (bound ${POLL_MS + 1_000})`);
+      const c1 = over("c:no-push · tab 2's reads showing the reply", shown1 === undefined ? [] : [shown1 - saved1]);
+      if (c1.length === 0) fail("c:no-push", "tab 2 never showed the reply");
+      else if (c1[0]! >= POLL_MS + 1_000) fail("c:no-push", `shown ${c1[0]} ms after saved (bound ${POLL_MS + 1_000})`);
       else evidence.push(`c: no push, shown ${c1[0]} ms after saved`);
       view1.close();
 
@@ -395,13 +391,13 @@ await runGoal(async (failures, tell) => {
       watches.push(view2);
       await until(() => taps.slice(before).some((tp) => tp.frames.some((f) => f.type === "crossing")), 3_000);
       const crossing = taps.slice(before).flatMap((tp) => tp.frames.filter((f) => f.type === "crossing"));
-      tell.over("c:second-process · tab 2's crossing frames", crossing);
+      over("c:second-process · tab 2's crossing frames", crossing);
       await delay(500);
       const saved2 = await replyIn(tab1, first, s2, "a reply from the first process");
       const shown2 = await shownAt(view2, "a reply from the first process", POLL_MS + 3_000);
-      const c2 = tell.over("c:second-process · tab 2's reads showing the reply", shown2 === undefined ? [] : [shown2 - saved2]);
-      if (c2.length === 0) failures.push("c:second-process: tab 2 never showed the reply from the first process");
-      else if (c2[0]! >= POLL_MS + 1_000) failures.push(`c:second-process: shown ${c2[0]} ms after saved (bound ${POLL_MS + 1_000})`);
+      const c2 = over("c:second-process · tab 2's reads showing the reply", shown2 === undefined ? [] : [shown2 - saved2]);
+      if (c2.length === 0) fail("c:second-process", "tab 2 never showed the reply from the first process");
+      else if (c2[0]! >= POLL_MS + 1_000) fail("c:second-process", `shown ${c2[0]} ms after saved (bound ${POLL_MS + 1_000})`);
       else evidence.push(`c: second process (crosses: ${crossing[0]?.crosses}), shown ${c2[0]} ms after saved`);
       view2.close();
     }
@@ -409,5 +405,5 @@ await runGoal(async (failures, tell) => {
     for (const w of watches) w.close();
     await Promise.all(hosts.map((h) => h.handle.close()));
   }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  ctx.evidence(evidence.join(" · "));
+}).run();

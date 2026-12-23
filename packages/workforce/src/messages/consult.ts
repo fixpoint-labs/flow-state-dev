@@ -87,13 +87,12 @@ async function resolveOf(
   }
   // A worker naming itself reads its conversation with the user: from a task or
   // delegate session that is another session, and core refuses only the running one.
-  const { state } = ctx.session;
   const worker = await installation.rosterWorker(ctx, of);
   if (worker === undefined) return { ok: false, error: `no_worker: no worker "${of}" on your roster.` };
   if (messageHearingOf(installation.workerFlows()[worker.flow]?.flow) === "task-sessions") {
     return { ok: false, error: `no_conversation: "${of}" has no conversation with the user; read one of its tasks with of: { task: id }.` };
   }
-  const address = await conversationAddress(ctx, installation, worker.id, worker.flow, state);
+  const address = await conversationAddress(ctx, worker.id, worker.flow);
   // Read, never opened: a worker the user never spoke to has no session, and the read answers none.
   if ((await requestHostOf(ctx)?.sessions?.read(address.sessionId)) === undefined) {
     return { ok: false, error: `no_conversation: the user has no conversation with "${of}" yet.` };

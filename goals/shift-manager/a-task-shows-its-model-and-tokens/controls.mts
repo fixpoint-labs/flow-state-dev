@@ -13,6 +13,8 @@ export type ControlName = (typeof CONTROL_NAMES)[number];
 export interface Control {
   name: ControlName;
   assertions: string[];
+  /** Co-failures goal.md documents beside them. */
+  alsoRed?: string[];
   patches: ModulePatch[];
   does: string;
 }
@@ -26,12 +28,16 @@ export const CONTROLS: Record<ControlName, Control> = {
   "end-only": {
     name: "end-only",
     assertions: ["b:rising"],
+    // With no live write the row has no spend at all mid-run, so b's read before any message and c's mid-turn reads are empty too.
+    alsoRed: ["b:model", "b:null-before", "c:model", "c:null"],
     patches: [{ module: TASK_REQUEST, from: String.raw`export const SPEND_TICK_MS = 2_000;`, to: "export const SPEND_TICK_MS = 3_600_000;" }],
     does: "no spend is written while a run works: the row moves only at a request's end",
   },
   "zero-unreported": {
     name: "zero-unreported",
     assertions: ["c:null"],
+    // b's read before any message is unreported tokens too, so it reads 0 + 0.
+    alsoRed: ["b:null-before"],
     patches: [
       { module: SPEND, from: String.raw`inputTokens: reportedAny \? input : null,`, to: "inputTokens: input," },
       { module: SPEND, from: String.raw`outputTokens: reportedAny \? output : null,`, to: "outputTokens: output," },
@@ -41,12 +47,16 @@ export const CONTROLS: Record<ControlName, Control> = {
   "last-attempt-only": {
     name: "last-attempt-only",
     assertions: ["d:1500"],
+    // Worker usage still counts every attempt, so it no longer equals the row.
+    alsoRed: ["f:equal"],
     patches: [{ module: SPEND, from: String.raw`for \(const entry of requests\) \{`, to: "for (const entry of requests.slice(-1)) {" }],
     does: "a task counts only its latest request, as a run link names only the latest attempt",
   },
   "config-model": {
     name: "config-model",
     assertions: ["b:model"],
+    // The configured model is also what the row's exact read compares against.
+    alsoRed: ["b:exact"],
     patches: [
       {
         module: CLAUDE_CODE,
@@ -71,6 +81,8 @@ export const CONTROLS: Record<ControlName, Control> = {
   "add-result": {
     name: "add-result",
     assertions: ["b:exact", "f:equal"],
+    // g's two rows each wrote a live part before they settled, so both read more than their own.
+    alsoRed: ["g:own-only"],
     patches: [
       {
         module: SPEND,

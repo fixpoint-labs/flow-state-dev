@@ -28,10 +28,14 @@
  * Controls: GOAL_CONTROL=drop-coordinator-post  (must FAIL at the coordinator leg only)
  *           GOAL_CONTROL=drop-user-message      (must FAIL at the seat leg only)
  * Held-out: GOAL_SEAT=<another specialist>
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags, since they read one conversation in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import {
   buildKitchenSink,
   conversation,
@@ -60,16 +64,14 @@ const ORIGIN = `http://127.0.0.1:${fixture.port}`;
 // The roster has one coordinator, so only the seat has a held-out override.
 const COORDINATOR = fixture.coordinator.id;
 const SEAT = process.env.GOAL_SEAT ?? fixture.seat.id;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before anything reads it. */
+let CONTROL = "";
 
 /** The one leg each control must redden, and only that one. */
 const EXPECTED: Record<string, string> = {
   "drop-coordinator-post": "coordinator",
   "drop-user-message": "seat",
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 /** The flow whose sessions each control strips the person's messages from. */
 const STRIPPED_FLOW: Record<string, string> = {
@@ -102,7 +104,7 @@ const STRIPPED_FLOW: Record<string, string> = {
  * Plain JavaScript in a string: a function handed to Playwright is compiled by
  * tsx first, which adds helpers the page does not have.
  */
-const STRIP_ITEMS = `(() => {
+const stripItems = () => `(() => {
   const flow = ${JSON.stringify(STRIPPED_FLOW[CONTROL] ?? "")};
   const stripped = (item) => item != null && item.type === "message" && item.role === "user";
   const original = window.fetch.bind(window);
@@ -162,10 +164,10 @@ const STRIP_ITEMS = `(() => {
   };
 })();`;
 
-/** Under a control, filter what the page is served (`STRIP_ITEMS`). With no control nothing is added. */
+/** Under a control, filter what the page is served (`stripItems`). With no control nothing is added. */
 async function applyControl(page: Page): Promise<void> {
   if (CONTROL === "") return;
-  await page.addInitScript({ content: STRIP_ITEMS });
+  await page.addInitScript({ content: stripItems() });
 }
 
 // ---------------------------------------------------------------------------
@@ -187,9 +189,12 @@ const transcript = (page: Page) =>
 
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-talk › it keeps both sides across a reload", { model: "n/a" });
+for (const [name, leg] of Object.entries(EXPECTED)) declared.control(name, { mustFail: [leg] });
+await declared.it("the coordinator post and the seat message both survive a reload", async (ctx) => {
+  CONTROL = ctx.control;
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  const fail = ctx.fail;
   const run = randomUUID().slice(0, 8);
   const line = `goal line ${run}`;
   const message = `${fixture.seat.marker} goal message ${run}`;
@@ -264,13 +269,5 @@ await runGoal(async (failures) => {
   }
 
   // A control must redden its own leg, and only that one.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[(\w+)\]/.exec(f)?.[1]));
-    if (!legs.has(want)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${want} leg green, so that leg cannot fail`);
-    for (const leg of legs) {
-      if (leg !== want && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

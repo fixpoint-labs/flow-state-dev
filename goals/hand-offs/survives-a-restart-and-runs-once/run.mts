@@ -23,7 +23,8 @@
  * the tags its FAIL verdict lists are exactly the tags it must fail plus the
  * co-failures its check documents, no more and no fewer: a missing co-failure,
  * a setup failure, a throw or any other red tag is a finding (QR-12). A check
- * that cannot start (blocked) stops the run.
+ * that cannot start (blocked) stops the run. A child on the goal DSL grades its
+ * own control too (`CONTROL HELD`, exit 0); its FAIL tags are still graded here.
  * It writes nothing to any store, and each check's full output is kept in a
  * log file it names.
  *
@@ -154,8 +155,10 @@ await runGoal(async (failures) => {
       const expected = new Set([...check.mustFail, ...check.alsoRed]);
       const missed = [...expected].filter((tag) => !failed.tags.includes(tag));
       const unexpected = [...failed.tags.filter((tag) => !expected.has(tag)), ...failed.untagged.map((u) => u.slice(0, 120))];
+      // A goal-DSL child grades its own control: it prints the FAIL tags, then `CONTROL HELD`, and exits 0.
+      const held = code === 0 && /^CONTROL HELD/m.test(output);
       const problems = [
-        code === 0 ? "it passed" : "",
+        code === 0 && !held ? "it passed" : "",
         missed.length > 0 ? `expected red but green: ${missed.join(", ")}` : "",
         unexpected.length > 0 ? `red outside its expected set: ${unexpected.join(", ")}` : "",
       ].filter((p) => p !== "");

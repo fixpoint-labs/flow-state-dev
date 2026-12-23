@@ -9,7 +9,7 @@
  *   running owner's sessions only). Every check a board's gate runs (row, attempt, identity,
  *   status, assignee, lease, run link) runs on the ledger the hand-over names.
  *   A session takes tasks only from the conversation it was opened for, and a
- *   workstream's session the routed tasks filed for it there.
+ *   session a task targets by id (`targetSessionId`) that task.
  * - **A routed task**. Its turn reads the message it hands on, as
  *   written (`../coordinator/routed-brief`), and its model is shown the
  *   conversation's recent lines for that turn when the flow's generator reads
@@ -59,7 +59,7 @@ import {
   type TaskWorkerInput
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
-import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
+import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY } from "../workers/keys";
 import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
@@ -72,9 +72,8 @@ import { markConversationTaskDoor, markTaskEntryName, markTaskInput } from "../w
 import { isTaskInputSchema, notObjectMessage, unstableMessage, type TaskInputSchema, type TaskInputRecord } from "../task-input/declaration";
 import { assertClaimAuthority, claimInput } from "../task-input/filing-check";
 import { checkedLedger, flowOfDoor, noteSourceOfDoor } from "../task-input/checked-ledger";
-import { filingWorkstreamOf } from "./filing-session";
 import { filedProjectOf, filingProjectStampOf } from "./held-task";
-import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
+import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { noteRoutedLines } from "../coordinator/routed-brief";
 import { taskMessage } from "./task-message";
@@ -154,8 +153,7 @@ export type WorkerTaskEntryOptions = {
  * conversation board of session `session`, when it is the conversation the
  * running session was opened for; or, for another
  * conversation's board, only when the row it names was filed for this very
- * session (a routed task for a workstream, whose filing resolved its session:
- * `Task.targetSessionId`, server-written). `undefined` for any other ledger,
+ * session (`Task.targetSessionId`, server-written). `undefined` for any other ledger,
  * a missing session, or any other conversation's row.
  *
  * @param ledgerId The ledger the claim names.
@@ -177,7 +175,7 @@ export async function conversationLedgers(
   if (filing !== undefined && sessionIdOfFiling(filing) === session) {
     return checkedHandle(ctx, await conversationLedgerAt(ctx, session));
   }
-  // A workstream's session works the routed tasks filed for it, and no other row there.
+  // A session a row targets by id works that row, and no other row there.
   if (taskId === undefined) return undefined;
   const ref = await conversationLedgerAt(ctx, session);
   const row = ref?.get(taskId);
@@ -197,9 +195,8 @@ function checkedHandle(ctx: BlockContext, ref: TaskCollectionRef | undefined): T
     // The stored task the write is about counts first (the task an edit changes, a follow-up's root), as the
     // guarded board reads it; only a write about none reads this session's own project.
     has: async (input: TaskInputRecord, anchor?: Task) => {
-      if (anchor?.target !== undefined) return true;
       if (anchor !== undefined) return filedProjectOf(anchor) !== undefined || namesProject(input);
-      return filingWorkstreamOf(ctx.session.state) !== undefined || (await filingProjectStampOf(ctx)) !== null || namesProject(input);
+      return (await filingProjectStampOf(ctx)) !== null || namesProject(input);
     },
     refusal: (assignee: string) =>
       `"${assignee}" works in a project's files, and this conversation has no project for it to work in. Nothing was filed. ${SET_THE_FILERS_PROJECT}`
@@ -207,7 +204,7 @@ function checkedHandle(ctx: BlockContext, ref: TaskCollectionRef | undefined): T
 }
 
 /**
- * In a session no conversation owns (a workstream's), name the conversation
+ * In a session no conversation owns (one a routed task targets by id), name the conversation
  * whose task the gate just let in, from the claim it verified, so the
  * requests that follow find that task on its board (`./birth-state-board`), and
  * record the task as the one this session works, so no other conversation's
@@ -368,7 +365,6 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     const facts = {
       runningFlow,
       ...(typeof recorded === "string" ? { recordedFlow: recorded } : {}),
-      workstream: typeof sessionState[WORKSTREAM_STATE_KEY] === "string",
       task: stored,
       worker: read === undefined ? undefined : { id: assignee, flow: read.flow, config: read.config, ...(read.fromFile === true ? { fromFile: true } : {}) }
     };

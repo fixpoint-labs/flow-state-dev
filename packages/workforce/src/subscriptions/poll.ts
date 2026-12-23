@@ -62,6 +62,18 @@ function pollCron(key: string, minutes: number): string {
 /** A thread's poll schedule key: the thread, as one path segment. */
 export const pollKeyOf = (thread: string) => indexKeyOf(thread);
 
+// FIX-3359.
+/**
+ * What of a poll's `etags` is kept while a delivery is owed: the provider's marks, its keys that
+ * start with `#` (GitHub's `#head`, the head it last read). They say what the poll has seen and make no
+ * request conditional, so they can't hide a retry; dropped, a push meanwhile would read as the first head seen.
+ * `undefined` when there are none.
+ */
+export function pollMarksOf(etags: Readonly<Record<string, string>> | undefined): Record<string, string> | undefined {
+  const marks = Object.entries(etags ?? {}).filter(([key]) => key.startsWith("#"));
+  return marks.length === 0 ? undefined : Object.fromEntries(marks);
+}
+
 /** What a poll schedule's `input` holds: the thread, and the poll's own mark (D2). */
 export const pollScheduleInputSchema = z.object({
   /** The poll's own key, so its fire reads and writes the poll it was dispatched for. */
@@ -72,7 +84,7 @@ export const pollScheduleInputSchema = z.object({
   everyMinutes: z.number().int().positive(),
   /** Fetch from here next, in ms: the time of the oldest event any subscription still owes, else the last poll's end. */
   polledThrough: z.number().optional(),
-  /** The provider's validators from the last poll, sent only while no delivery is owed. */
+  /** The provider's validators and marks from the last poll; while a delivery is owed, its marks alone ({@link pollMarksOf}). */
   etags: z.record(z.string()).optional(),
   /** Deliveries the poll still owes, as `[subscription, object, version, polls, at]`: given up after {@link POLL_GIVE_UP_AFTER}. */
   owed: z.array(z.tuple([z.string(), z.string(), z.number(), z.number(), z.number()])).optional(),

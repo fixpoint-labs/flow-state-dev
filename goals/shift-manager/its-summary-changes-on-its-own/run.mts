@@ -28,7 +28,12 @@
  *         shows it and no other: no session list, manifest, identity or
  *         inventory read.
  *
- * Controls (each runs this file again with a scratch patch applied as it loads):
+ * On the goal DSL, one leg per letter above; `GOAL_LEGS=a,live` runs only
+ * those, and a, a2, b, c and retry share one host and provider, started by the
+ * first of them that runs.
+ *
+ * Controls (each runs this file again with a scratch patch applied as it loads;
+ * `--list` prints them):
  *   GOAL_CONTROL=no-subscribe           a view's watch hears no topic: a and live:routine must FAIL.
  *   GOAL_CONTROL=hear-run               the view lists the caller's sessions: c must FAIL.
  *   GOAL_CONTROL=no-poll                the view keeps no fallback timer: d must FAIL.
@@ -48,9 +53,9 @@ import { createFlowState, runAction as runOnServer, type FlowState, type StoreAd
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { TaskInit } from "@flow-state-dev/orchestration/tasks";
-import { PROJECTS_FLOW, ROUTINE_VERBS, SCHEDULES_PATTERN, projectsResource, routinesView } from "@flow-state-dev/workforce/browser";
+import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesView } from "@flow-state-dev/workforce/browser";
+import { PROJECTS_FLOW, projectsResource } from "@flow-state-dev/projects/browser";
 import {
-  defineProjectBlocks,
   defineWorkerInventoryCollection,
   inventoryWorkers,
   inventoryWriterActions,
@@ -60,10 +65,14 @@ import {
   workerTaskEntry,
   type WorkerInstallation,
   type WorkerTaskBoard,
-  type WorkerManifest,
+  type WorkerManifest
 } from "@flow-state-dev/workforce";
+import {
+  defineProjectBlocks
+} from "@flow-state-dev/projects";
 import { crossingBus } from "../../lib/crossing-bus.mts";
-import { RUN_STAMP, runPatchedGoal, goalTmpDir, installWorkers, runGoal, silentLogger, sleep, workforceTree, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, installWorkers, silentLogger, sleep, workforceTree, type ModulePatch } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { LabProvider, useLab } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
 import { useGate } from "../../../packages/shift-manager/src/lib/gate.ts";
 import { useInbox } from "../../../packages/shift-manager/src/lib/inbox.ts";
@@ -75,7 +84,6 @@ import { DirectoryProvider } from "../../../packages/shift-manager/src/lib/direc
 import { PageReadsProvider } from "../../../packages/shift-manager/src/lib/page-reads.tsx";
 import { GAPS } from "../../../packages/shift-manager/src/gaps.ts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("its-summary-changes-on-its-own");
 const USER = "alice";
 const TOKEN = "tok-alice";
@@ -94,18 +102,22 @@ const VIEW_WATCH = "packages/client/src/view/view.ts";
 const INBOX_VIEW = "packages/workforce/src/workers/inbox-view.ts";
 const RESOURCE_READ = "packages/react/src/hooks/useResource.ts";
 const DIRECTORY_READS = "packages/shift-manager/src/lib/directory-reads.ts";
-const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string; mustFail: string }> = {
+const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; mustFail: string[]; alsoRed?: string[] }> = {
   // A view's watch subscribes to no topic its answer names: the Inbox and Routines read only on mount and the person's own reads.
   "no-subscribe": {
     patches: [{ module: VIEW_WATCH, from: String.raw`return \{ value: keepUnchangedEntries\(entry, result\), topics: result\.topics,`, to: "return { value: keepUnchangedEntries(entry, result), topics: []," }],
-    legs: "a,live",
-    mustFail: "a:ask-within-1s, live:routine-within-2s",
+    legs: ["a", "live"],
+    mustFail: ["a:ask-within-1s", "live:routine-within-2s"],
+    // With no notice, the routine never shows through the Routines view's own read either.
+    alsoRed: ["live:own-reads"],
   },
   // A whole collection's live read subscribes to no topic: PROJECTS reads only on mount and the person's own reads.
   "resource-no-subscribe": {
     patches: [{ module: RESOURCE_READ, from: String.raw`\(topics, options\) => client\.subscribe\(topics, options\),`, to: "(_topics, options) => client.subscribe([], options)," }],
-    legs: "live",
-    mustFail: "live:project-within-2s",
+    legs: ["live"],
+    mustFail: ["live:project-within-2s"],
+    // With no notice, the project never shows through the projects read either.
+    alsoRed: ["live:own-reads"],
   },
   // The directory reads every one of its parts again on any notice under the user or the org, as one whole-Lab read would.
   "whole-read": {
@@ -116,38 +128,24 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string; mustFail:
         to: "const listing = useSessionList({ client, includeDispatchRuns: true, includeStatus: false }); const again = [inventory.refresh, shared.refresh, own.refresh, listing.refresh]; React.useEffect(() => { const held = client.subscribe([{ scope: \"user\" }, { scope: \"org\" }], { onChange: (notice) => { if (notice !== null) for (const read of again) read(); } }); return () => held.close(); }, [client]);",
       },
     ],
-    legs: "live",
-    mustFail: "live:own-reads",
+    legs: ["live"],
+    mustFail: ["live:own-reads"],
   },
   // The view finds an ask's worker through the session list, which is heard on every turn's
   // `run` on the user topic.
   "hear-run": {
     patches: [{ module: INBOX_VIEW, from: String.raw`const sessions = sessionsOf\(ctx\);`, to: "const sessions = sessionsOf(ctx); await sessions.list({ limit: 100 });" }],
-    legs: "c",
-    mustFail: "c:quiet",
+    legs: ["c"],
+    mustFail: ["c:quiet"],
   },
   // The view keeps no fallback timer: where push can miss a change, nothing reads.
   "no-poll": {
     patches: [{ module: INBOX, from: String.raw`pollIntervalMs: INBOX_POLL_MS,`, to: "pollIntervalMs: null," }],
-    legs: "d",
-    mustFail: "d:ask-within-poll",
+    legs: ["d"],
+    mustFail: ["d:ask-within-poll"],
   },
 };
 
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROLS[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const control = CONTROLS[CONTROL];
-  process.exit(runPatchedGoal({
-    patches: control.patches,
-    scratch: SCRATCH,
-    label: `control ${CONTROL} (must fail ${control.mustFail}):`,
-    env: { GOAL_SCRATCH: SCRATCH, GOAL_LEGS: process.env.GOAL_LEGS ?? control.legs }
-  }).status);
-}
-const legs = new Set((process.env.GOAL_LEGS ?? "a,a2,b,c,d,retry,live").split(",").map((s) => s.trim()).filter(Boolean));
 
 
 // ---------------------------------------------------------------------------
@@ -451,59 +449,67 @@ async function askLeg(
   provider: Provider,
   file: () => Promise<string | null>,
   boundMs: number,
-  failures: string[],
-  tell: Parameters<Parameters<typeof runGoal>[0]>[1],
+  { fail, over }: Pick<LegContext, "fail" | "over">,
 ): Promise<string | undefined> {
-  const tag = `${name}:ask-within-${boundMs === BOUND_MS ? "1s" : "poll"}`;
+  const tag = `ask-within-${boundMs === BOUND_MS ? "1s" : "poll"}`;
   const before = provider.shown.at(-1)?.needsYou ?? 0;
   const known = await suspendedNow(on);
   const conversation = await file();
   const suspended = await suspendedAt(on, known, 15_000);
   if (suspended === undefined) {
-    failures.push(`${tag}: setup: the delegate's run never read suspended`);
+    fail(tag, "setup: the delegate's run never read suspended");
     return undefined;
   }
   const shownAt = await needsYouAt(provider, before + 1, suspended.at - 2_000, boundMs + 2_000);
   const ms = shownAt === undefined ? undefined : shownAt - suspended.at;
-  tell.over(`${tag} · the provider's Inbox count after the ask`, ms === undefined ? [] : [ms]);
-  if (ms === undefined) failures.push(`${tag}: the provider's Inbox count never went ${before} → ${before + 1} within ${boundMs + 2_000} ms of the run reading suspended`);
-  else if (ms >= boundMs) failures.push(`${tag}: the Inbox count went ${before} → ${before + 1} ${ms} ms after the run read suspended (bound ${boundMs})`);
-  else return `${name}: Inbox ${before} → ${before + 1} ${Math.max(0, ms)} ms after the run read suspended, ${conversation === null ? "filed by a server run" : "on a conversation opened after the view first ran"}`;
+  over(`${tag} · the provider's Inbox count after the ask`, ms === undefined ? [] : [ms]);
+  if (ms === undefined) fail(tag, `the provider's Inbox count never went ${before} → ${before + 1} within ${boundMs + 2_000} ms of the run reading suspended`);
+  else if (ms >= boundMs) fail(tag, `the Inbox count went ${before} → ${before + 1} ${ms} ms after the run read suspended (bound ${boundMs})`);
+  else return `Inbox ${before} → ${before + 1} ${Math.max(0, ms)} ms after the run read suspended, ${conversation === null ? "filed by a server run" : "on a conversation opened after the view first ran"}`;
   return undefined;
 }
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const closers: Array<() => void> = [];
-  const hosts: Host[] = [];
-  try {
-    if (legs.has("a") || legs.has("a2") || legs.has("b") || legs.has("c") || legs.has("retry")) {
-      const on = await host(stores("lab"));
-      hosts.push(on);
-      const writer = writerOn(on);
-      // A conversation listed at start, for leg c's replies.
-      const chat = (await writer.flow("desk").createSession({ state: { workerId: "lead" } })).id;
-      await (await say(writer, chat, { op: "chat", count: 1, ms: 10 })).wait();
-      const provider = mountProvider(on);
-      closers.push(provider.close);
-      await sleep(1_500);
-      await quiet(provider);
-      if (provider.shown.length === 0) throw new Error("setup: the inbox view never pushed a value");
+let declared = goal("shift-manager › its summary changes on its own", { model: "n/a", issue: "FIX-2409" });
+for (const [name, control] of Object.entries(CONTROLS)) declared = declared.control(name, { patches: control.patches, mustFail: control.mustFail, alsoRed: control.alsoRed, legs: control.legs });
 
-      // a · another client opens a conversation and files a task whose run asks.
-      if (legs.has("a")) {
+await declared
+  // The one Lab legs a, a2, b, c and retry share: started by the first of them that runs.
+  .setup(({ defer }) => {
+    let started: Promise<{ on: Host; writer: ReturnType<typeof writerOn>; chat: string; provider: Provider }> | undefined;
+    const lab = () =>
+      (started ??= (async () => {
+        const on = await host(stores("lab"));
+        defer(() => on.handle.close());
+        const writer = writerOn(on);
+        // A conversation listed at start, for leg c's replies.
+        const chat = (await writer.flow("desk").createSession({ state: { workerId: "lead" } })).id;
+        await (await say(writer, chat, { op: "chat", count: 1, ms: 10 })).wait();
+        const provider = mountProvider(on);
+        defer(provider.close);
+        await sleep(1_500);
+        await quiet(provider);
+        if (provider.shown.length === 0) throw new Error("setup: the inbox view never pushed a value");
+        return { on, writer, chat, provider };
+      })());
+    return { lab };
+  })
+
+  // a · another client opens a conversation and files a task whose run asks.
+  .leg("a", "another client files a task whose run asks: the Inbox count shows it within 1 s", async ({ lab, fail, over, evidence }) => {
+        const { on, writer, provider } = await lab();
         const line = await askLeg("a", on, provider, async () => {
           const conversation = (await writer.flow("desk").createSession({ state: { workerId: "lead" } })).id;
           await say(writer, conversation, { op: "file", tasks: [{ goal: `${ASK} review the draft ${RUN_STAMP}`, assignee: "eng.doer" }] });
           return conversation;
-        }, BOUND_MS, failures, tell);
-        if (line !== undefined) evidence.push(line);
+        }, BOUND_MS, { fail, over });
+        if (line !== undefined) evidence(line);
         await quiet(provider);
-      }
+  })
 
-      // a2 · the same, filed on a conversation already listed by a run on the server that no client
-      // sent, as a scheduled fire files on the board it names.
-      if (legs.has("a2")) {
+  // a2 · the same, filed on a conversation already listed by a run on the server that no client
+  // sent, as a scheduled fire files on the board it names.
+  .leg("a2", "the same, filed by a run on the server that no client sent", async ({ lab, fail, over, evidence }) => {
+        const { on, chat, provider } = await lab();
         const line = await askLeg("a2", on, provider, async () => {
           const runtime = await on.state.getRuntime();
           void (
@@ -519,16 +525,17 @@ await runGoal(async (failures, tell) => {
               runtimeConfig: runtime.runtimeConfig,
             } as never) as Promise<{ error?: unknown }>
           ).then((result) => {
-            if (result?.error !== undefined) failures.push(`a2:ask-within-1s: setup: the server's filing failed: ${String((result.error as Error).message ?? result.error)}`);
+            if (result?.error !== undefined) fail("ask-within-1s", `setup: the server's filing failed: ${String((result.error as Error).message ?? result.error)}`);
           });
           return null;
-        }, BOUND_MS, failures, tell);
-        if (line !== undefined) evidence.push(line);
+        }, BOUND_MS, { fail, over });
+        if (line !== undefined) evidence(line);
         await quiet(provider);
-      }
+  })
 
-      // b · idle: the Routines view and Usage's Re-check and view run after each value.
-      if (legs.has("b")) {
+  // b · idle: the Routines view and Usage's Re-check and view run after each value.
+  .leg("b", "10 s idle runs the inbox view 0 times", async ({ lab, fail, over, evidence }) => {
+        const { provider } = await lab();
         // Let the runs the setup brought settle.
         await sleep(3_000);
         await quiet(provider, 2_000);
@@ -536,14 +543,15 @@ await runGoal(async (failures, tell) => {
         const shownFrom = provider.shown.length;
         await sleep(IDLE_MS);
         const idle = provider.runs().length - from;
-        tell.over("b:idle-0-reads · values the view pushed before the window", provider.shown.slice(0, shownFrom));
-        if (idle > 0) failures.push(`b:idle-0-reads: ${idle} inbox view runs over ${IDLE_MS / 1000} s idle`);
-        else evidence.push(`b: 0 inbox view runs over ${IDLE_MS / 1000} s idle, the Routines view and Usage's Re-check and view run after each of ${shownFrom} values`);
-      }
+        over("idle-0-reads · values the view pushed before the window", provider.shown.slice(0, shownFrom));
+        if (idle > 0) fail("idle-0-reads", `${idle} inbox view runs over ${IDLE_MS / 1000} s idle`);
+        else evidence(`0 inbox view runs over ${IDLE_MS / 1000} s idle, the Routines view and Usage's Re-check and view run after each of ${shownFrom} values`);
+  })
 
-      // c · a 200-item reply in a worker conversation with no task and no ask, and a turn in a
-      // worker session with no task and no ask: neither is anything the view read.
-      if (legs.has("c")) {
+  // c · a 200-item reply in a worker conversation with no task and no ask, and a turn in a
+  // worker session with no task and no ask: neither is anything the view read.
+  .leg("c", "a long reply and a turn holding no task and no ask run the inbox view 0 times", async ({ lab, fail, over, evidence }) => {
+        const { writer, provider } = await lab();
         const quietChat = (await writer.flow("desk").createSession({ state: { workerId: "lead" } })).id;
         const doerSession = (await writer.flow("doer").createSession({ state: { workerId: "eng.doer" } })).id;
         const during = async (go: () => Promise<{ wait: () => Promise<unknown> }>): Promise<number> => {
@@ -555,44 +563,44 @@ await runGoal(async (failures, tell) => {
         };
         const reply = await during(() => say(writer, quietChat, { op: "chat", count: 200, ms: 3_000 }));
         const turn = await during(() => writer.flow("doer").send("respond", { message: "Say hello." }, { sessionId: doerSession }));
-        tell.over("c:quiet · inbox view runs during the reply and the turn", [reply, turn]);
-        if (reply > 0 || turn > 0) failures.push(`c:quiet: ${reply} inbox view runs during a 200-item reply in a conversation with no task and no ask, ${turn} during a turn in a worker session with neither`);
-        else evidence.push(`c: 0 inbox view runs during a 200-item reply and during a worker session's turn, neither holding a task or an ask`);
-      }
+        over("quiet · inbox view runs during the reply and the turn", [reply, turn]);
+        if (reply > 0 || turn > 0) fail("quiet", `${reply} inbox view runs during a 200-item reply in a conversation with no task and no ask, ${turn} during a turn in a worker session with neither`);
+        else evidence(`0 inbox view runs during a 200-item reply and during a worker session's turn, neither holding a task or an ask`);
+  })
 
-      // retry · the view's read refused once: the Inbox says why, and its Retry runs it again.
-      if (legs.has("retry")) {
+  // retry · the view's read refused once: the Inbox says why, and its Retry runs it again.
+  .leg("retry", "a refused read says the server's reason, and Retry lists the ask", async ({ lab, fail, evidence, defer }) => {
+        const { on, writer, provider } = await lab();
         if ((provider.shown.at(-1)?.needsYou ?? 0) === 0) {
           // Something to list once the read lands.
           const known = await suspendedNow(on);
           const conversation = (await writer.flow("desk").createSession({ state: { workerId: "lead" } })).id;
           await say(writer, conversation, { op: "file", tasks: [{ goal: `${ASK} review it again ${RUN_STAMP}`, assignee: "eng.doer" }] });
-          if ((await suspendedAt(on, known, 15_000)) === undefined) failures.push("retry:shows-reason: setup: the delegate's run never read suspended");
+          if ((await suspendedAt(on, known, 15_000)) === undefined) fail("shows-reason", "setup: the delegate's run never read suspended");
         }
         refuseNextView = true;
         const second = mountProvider(on);
-        closers.push(second.close);
+        defer(second.close);
         const failure = await until(() => second.container.querySelector('[data-testid="section-failure"]')?.textContent ?? null, (text) => text !== null, 10_000);
-        if (failure === null || !failure.includes(REFUSAL)) failures.push(`retry:shows-reason: the Inbox says ${JSON.stringify(failure)}, not the server's reason`);
-        else evidence.push("retry: the Inbox showed the server's reason for the refused read");
+        if (failure === null || !failure.includes(REFUSAL)) fail("shows-reason", `the Inbox says ${JSON.stringify(failure)}, not the server's reason`);
+        else evidence("the Inbox showed the server's reason for the refused read");
         const retry = ([...second.container.querySelectorAll("button")] as unknown as HTMLButtonElement[]).find((button) => button.textContent === "Retry");
-        if (retry === undefined) failures.push("retry:lists-ask: the failed Inbox offers no Retry");
+        if (retry === undefined) fail("lists-ask", "the failed Inbox offers no Retry");
         else {
           const runsBefore = second.runs().length;
           retry.click();
           const listed = await until(() => second.container.querySelectorAll('[data-testid="inbox-item"]').length, (n) => n > 0, 10_000);
-          if (second.runs().length === runsBefore) failures.push("retry:lists-ask: Retry didn't run the inbox view");
-          else if (listed === 0) failures.push("retry:lists-ask: after Retry the Inbox lists nothing");
-          else evidence.push(`retry: Retry ran the view again, and the Inbox lists ${listed} item(s)`);
+          if (second.runs().length === runsBefore) fail("lists-ask", "Retry didn't run the inbox view");
+          else if (listed === 0) fail("lists-ask", "after Retry the Inbox lists nothing");
+          else evidence(`Retry ran the view again, and the Inbox lists ${listed} item(s)`);
         }
-      }
-    }
+  })
 
-    // live · from another client of the same user, a routine paused and a project added show on the
-    // drawn page within 2 s, each through its own screen's read and no whole-Lab read.
-    if (legs.has("live")) {
+  // live · from another client of the same user, a routine paused and a project added show on the
+  // drawn page within 2 s, each through its own screen's read and no whole-Lab read.
+  .leg("live", "a routine paused and a project added elsewhere show within 2 s, each through its own screen's read", async ({ fail, over, evidence, defer }) => {
       const on = await host(stores("live"));
-      hosts.push(on);
+      defer(() => on.handle.close());
       const writer = writerOn(on);
       const routine = `standup-${RUN_STAMP}`;
       // A routine on a working schedule, saved as the user from another session: weekdays at 9, on the lead's board.
@@ -605,7 +613,7 @@ await runGoal(async (failures, tell) => {
       const seeded = `seeded-${RUN_STAMP}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
       await writer.resource(projectsResource).send("createProject", { id: seeded, title: `Seeded ${RUN_STAMP}` });
       const page = mountDirectory(on);
-      closers.push(page.close);
+      defer(page.close);
       const drawn = () => page.container.querySelector(`[data-testid="routine"][data-id="clock:${routine}"]`);
       if ((await until(drawn, (el) => el !== null, 15_000)) === null) throw new Error("setup: the Routines screen never drew the routine");
       if ((await until(() => page.container.querySelector(`[data-testid="nav-project-${seeded}"]`), (el) => el !== null, 15_000)) === null) {
@@ -632,9 +640,9 @@ await runGoal(async (failures, tell) => {
         () => writer.resource({ scope: "user", pattern: SCHEDULES_PATTERN }).send(ROUTINE_VERBS.pause, { id: `clock:${routine}`, paused: true }),
         () => drawn()?.getAttribute("data-paused") === "true",
       );
-      tell.over("live:routine-within-2s · ms from the pause to the drawn Routines screen", paused.ms === undefined ? [] : [paused.ms]);
-      if (paused.ms === undefined || paused.ms >= 2_000) failures.push(`live:routine-within-2s: the paused routine ${paused.ms === undefined ? "never showed paused within 5 s" : `showed paused ${paused.ms} ms after the pause`} (bound 2000)`);
-      else evidence.push(`live: Routines drew the routine paused ${paused.ms} ms after another session paused it`);
+      over("routine-within-2s · ms from the pause to the drawn Routines screen", paused.ms === undefined ? [] : [paused.ms]);
+      if (paused.ms === undefined || paused.ms >= 2_000) fail("routine-within-2s", `the paused routine ${paused.ms === undefined ? "never showed paused within 5 s" : `showed paused ${paused.ms} ms after the pause`} (bound 2000)`);
+      else evidence(`Routines drew the routine paused ${paused.ms} ms after another session paused it`);
 
       const project = `apollo-${RUN_STAMP}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
       const added = await change(
@@ -642,56 +650,52 @@ await runGoal(async (failures, tell) => {
         () => writer.resource(projectsResource).send("createProject", { id: project, title: `Apollo ${RUN_STAMP}` }),
         () => page.container.querySelector(`[data-testid="nav-project-${project}"]`) !== null,
       );
-      tell.over("live:project-within-2s · ms from the add to PROJECTS", added.ms === undefined ? [] : [added.ms]);
-      if (added.ms === undefined || added.ms >= 2_000) failures.push(`live:project-within-2s: the added project ${added.ms === undefined ? "never showed in PROJECTS within 5 s" : `showed in PROJECTS ${added.ms} ms after it was added`} (bound 2000)`);
-      else evidence.push(`live: PROJECTS listed the project ${added.ms} ms after another session added it`);
+      over("project-within-2s · ms from the add to PROJECTS", added.ms === undefined ? [] : [added.ms]);
+      if (added.ms === undefined || added.ms >= 2_000) fail("project-within-2s", `the added project ${added.ms === undefined ? "never showed in PROJECTS within 5 s" : `showed in PROJECTS ${added.ms} ms after it was added`} (bound 2000)`);
+      else evidence(`PROJECTS listed the project ${added.ms} ms after another session added it`);
 
       // Each change reads what shows it, and nothing a whole-Lab read reads.
       const made = [...paused.made, ...added.made];
-      tell.over("live:own-reads · the page's requests while each change showed", made.map((r) => `${r.method} ${r.path}`));
+      over("own-reads · the page's requests while each change showed", made.map((r) => `${r.method} ${r.path}`));
       const whole = made.filter((r) => WHOLE_LAB_READ.some((pattern) => pattern.test(r.path)));
       const routinesRead = paused.made.some((r) => r.path.endsWith("/views/routines"));
       const projectsRead = added.made.some((r) => /\/resources\/(org|user)\/projects\//.test(r.path));
       const listings = whole.filter((r) => /\/sessions\?/.test(r.path));
       if (whole.length > 0) {
-        failures.push(
-          `live:own-reads: ${whole.length} whole-Lab read(s) while the changes showed: ${whole.map((r) => `${r.method} ${r.path}`).join(", ")}` +
+        fail(
+          "own-reads",
+          `${whole.length} whole-Lab read(s) while the changes showed: ${whole.map((r) => `${r.method} ${r.path}`).join(", ")}` +
             (listings.length === whole.length
               ? " (owed by FIX-2864: every one is the session list, read again on each write's run notice, which names no session; this signal stays red until it lands)"
               : ""),
         );
       }
-      else if (!routinesRead || !projectsRead) failures.push(`live:own-reads: the changes showed without the screens' own reads (routines view ${routinesRead}, projects read ${projectsRead})`);
-      else evidence.push(`live: ${made.length} request(s) while the changes showed, the routines view and the projects read among them, no session list, manifest, identity or inventory read`);
-    }
+      else if (!routinesRead || !projectsRead) fail("own-reads", `the changes showed without the screens' own reads (routines view ${routinesRead}, projects read ${projectsRead})`);
+      else evidence(`${made.length} request(s) while the changes showed, the routines view and the projects read among them, no session list, manifest, identity or inventory read`);
+  })
 
-    // d · a bus that doesn't cross: two hosts over one SQLite file, each on its own bus that says
-    // so. The provider is on the first; the task is filed, and its run asks, on the second, so no
-    // notice reaches the provider's socket and only its fallback pace can find the ask.
-    if (legs.has("d")) {
+  // d · a bus that doesn't cross: two hosts over one SQLite file, each on its own bus that says
+  // so. The provider is on the first; the task is filed, and its run asks, on the second, so no
+  // notice reaches the provider's socket and only its fallback pace can find the ask.
+  .leg("d", "on a bus that doesn't cross, the ask shows within the fallback pace", async ({ fail, over, evidence, defer }) => {
       const busOne = crossingBus();
       busOne.setCrossing(false);
       const busTwo = crossingBus();
       busTwo.setCrossing(false);
       const on = await host(stores("two-processes", busOne));
-      hosts.push(on);
+      defer(() => on.handle.close());
       const other = await host(stores("two-processes", busTwo, { fresh: false }), { openInventory: false });
-      hosts.push(other);
+      defer(() => other.handle.close());
       const writer = writerOn(other);
       const provider = mountProvider(on);
-      closers.push(provider.close);
+      defer(provider.close);
       await sleep(1_500);
       await quiet(provider);
       const line = await askLeg("d", on, provider, async () => {
         const conversation = (await writer.flow("desk").createSession({ state: { workerId: "lead" } })).id;
         await say(writer, conversation, { op: "file", tasks: [{ goal: `${ASK} review on another process ${RUN_STAMP}`, assignee: "eng.doer" }] });
         return conversation;
-      }, POLL_MS + BOUND_MS, failures, tell);
-      if (line !== undefined) evidence.push(line.replace("d:", "d (no crossing bus):"));
-    }
-  } finally {
-    for (const close of closers) close();
-    for (const h of hosts) await h.handle.close();
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
+      }, POLL_MS + BOUND_MS, { fail, over });
+      if (line !== undefined) evidence(`(no crossing bus) ${line}`);
+  })
+  .run();

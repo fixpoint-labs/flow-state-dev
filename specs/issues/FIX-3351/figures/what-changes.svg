@@ -1,0 +1,100 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="Today, on the left: five sources, Code with, the harness setting, a worker's harness line, a lock and settings from earlier tasks, feed a server step that picks an agent for one Coder. After, on the right: Chief of Staff hands a task to one of the coders on its delegate list, Claude Code, preferred, or Codex. Cursor sits outside the list and is refused. Each coder is one agent."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+      .gone   { fill:var(--surface); stroke:var(--gone); stroke-width:1.3; stroke-dasharray:5 4; }
+    .n-box  { fill:var(--surface); stroke:var(--rule); stroke-width:1.3; }
+    .n-off  { fill:var(--surface-2); stroke:var(--rule); stroke-width:1.3; stroke-dasharray:3 3; }
+    .edge   { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .fence  { fill:none; stroke:var(--code); stroke-width:1.6; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+  <line class="row" x1="470" y1="20" x2="470" y2="380"/>
+  <text class="t-lbl" x="24" y="32">TODAY · THE SERVER PICKS THE AGENT</text>
+  <text class="t-lbl" x="494" y="32">AFTER · HANDING IT OUT IS THE PICK</text>
+
+  <g id="today">
+    <rect class="gone" x="24" y="52" width="176" height="36" rx="5"/>
+    <text class="t-b" x="36" y="74">Code with</text>
+    <path class="edge" d="M200 70 L232 170"/>
+    <rect class="gone" x="24" y="102" width="176" height="36" rx="5"/>
+    <text class="t-b" x="36" y="124">harness setting</text>
+    <path class="edge" d="M200 120 L232 170"/>
+    <rect class="gone" x="24" y="152" width="176" height="36" rx="5"/>
+    <text class="t-b" x="36" y="174">worker’s harness line</text>
+    <path class="edge" d="M200 170 L232 170"/>
+    <rect class="gone" x="24" y="202" width="176" height="36" rx="5"/>
+    <text class="t-b" x="36" y="224">lock</text>
+    <path class="edge" d="M200 220 L232 170"/>
+    <rect class="gone" x="24" y="252" width="176" height="36" rx="5"/>
+    <text class="t-b" x="36" y="274">carried from earlier tasks</text>
+    <path class="edge" d="M200 270 L232 170"/>
+    <rect class="gone" x="232" y="140" width="96" height="60" rx="5"/>
+    <text class="t-b" x="244" y="168">Server</text>
+    <text class="t-s" x="244" y="184">ranks five</text>
+    <path class="edge" d="M328 170 H352"/>
+    <rect class="gone" x="352" y="146" width="96" height="48" rx="5"/>
+    <text class="t-b" x="364" y="168">Coder</text>
+    <text class="t-s" x="364" y="184">one worker</text>
+    <rect class="n-box" x="352" y="262" width="96" height="30" rx="5"/>
+    <text class="t-b" x="364" y="281">Claude Code</text>
+    <rect class="n-box" x="352" y="300" width="96" height="30" rx="5"/>
+    <text class="t-b" x="364" y="319">Codex</text>
+    <rect class="n-box" x="352" y="338" width="96" height="30" rx="5"/>
+    <text class="t-b" x="364" y="357">Cursor</text>
+    <path class="edge" d="M400 194 V262"/>
+    <text class="t-s" x="24" y="330">Dashed red goes.</text>
+    <text class="t-s" x="24" y="348">“Have Codex do this” is not an input.</text>
+  </g>
+
+  <g id="after">
+    <rect class="n-box" x="494" y="134" width="140" height="56" rx="5"/>
+    <text class="t-b" x="506" y="160">Chief of Staff</text>
+    <text class="t-s" x="506" y="176">names the coder</text>
+    <rect class="fence" x="692" y="52" width="224" height="220" rx="8"/>
+    <text class="t-tag c-code" x="706" y="72">ITS DELEGATE LIST</text>
+    <rect class="chosen" x="706" y="88" width="196" height="68" rx="5"/>
+    <text class="t-b" x="718" y="120">Claude Code</text>
+    <text class="t-s" x="718" y="136">preferred · one agent</text>
+    <rect class="chosen" x="706" y="180" width="196" height="68" rx="5"/>
+    <text class="t-b" x="718" y="212">Codex</text>
+    <text class="t-s" x="718" y="228">one agent</text>
+    <rect class="n-off" x="706" y="308" width="196" height="56" rx="5"/>
+    <text class="t-b" x="718" y="334">Cursor</text>
+    <text class="t-s" x="718" y="350">off the list</text>
+    <path class="edge" d="M634 152 L706 122"/>
+    <path class="edge" d="M634 172 L706 214"/>
+    <path class="edge" d="M590 190 V336 H706" stroke-dasharray="5 4"/>
+    <text class="t-s" x="602" y="328">refused</text>
+    <text class="t-s" x="494" y="378">The header shows this list.</text>
+  </g>
+</svg>

@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
-import type { ProjectCheckout } from "@flow-state-dev/workforce";
+import type { ProjectCheckout } from "@flow-state-dev/projects";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { LIST_TASKS_ACTION } from "../src/lib/conversation-tasks";
 import { commitScriptedWork, readyHarness } from "../teams/devteam/harness.mts";

@@ -18,7 +18,10 @@
  *   leg is an instance, which the activator uses as given.
  *
  * Run: pnpm tsx goals/skill-activator/evaluator-picks-a-skill/run.mts
- * Control: GOAL_CONTROL=fail-closed (must FAIL on leg b)
+ * Built on the goal DSL: one leg per model, each tagging `targeted`,
+ * `confidence` and `small-talk`.
+ *
+ * Control: GOAL_CONTROL=fail-closed (must FAIL b:targeted)
  */
 import { createOpenAI } from "@ai-sdk/openai";
 import {
@@ -40,7 +43,8 @@ import {
   skillEvaluator,
 } from "@flow-state-dev/orchestration";
 import { z } from "zod";
-import { fail, loadFixture, runGoal, stripIntentOverrides } from "../../lib/index.mts";
+import { fail as abort, loadFixture, stripIntentOverrides } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 type Fixture = {
   skills: Array<{ name: string; description: string; whenToUse: string; keywords: string[] }>;
@@ -54,12 +58,6 @@ stripIntentOverrides();
 const JEV = "typesafe-ai/jev";
 const ADAPTER_ID = "openai/gpt-5.4-mini";
 const CONTROL = process.env.GOAL_CONTROL;
-if (CONTROL !== undefined && CONTROL !== "fail-closed") {
-  fail(`unknown GOAL_CONTROL "${CONTROL}" (known: fail-closed)`);
-}
-if (!process.env.AI_GATEWAY_API_KEY) {
-  fail("AI_GATEWAY_API_KEY is not set: this goal needs Vercel's AI Gateway to reach Jev");
-}
 
 const initialSkills: InitialSkill[] = fx.skills.map((s) => ({
   name: s.name,
@@ -79,7 +77,7 @@ const catalogNames = new Set(fx.skills.map((s) => s.name));
 for (const message of [...fx.targeted.map((t) => t.message), fx.smallTalk]) {
   const lower = message.toLowerCase();
   if (lower.startsWith("/") || fx.skills.some((s) => s.keywords.some((k) => lower.includes(k)))) {
-    fail(`fixture message would resolve before tier 3: ${JSON.stringify(message)}`);
+    abort(`fixture message would resolve before tier 3: ${JSON.stringify(message)}`);
   }
 }
 
@@ -174,44 +172,42 @@ async function turn(model: string | EvaluationModel, message: string) {
 const label = (model: string | EvaluationModel) =>
   typeof model === "string" ? model : `${model.provider}/${model.modelId}`;
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-
-  for (const [leg, model, reportsConfidence] of [
-    ["a", JEV, true],
-    ["b", ADAPTER, false],
-  ] as const) {
-    for (const { message, expect } of fx.targeted) {
-      const t = await turn(model, message);
-      const tag = `${leg}: ${label(model)} on "${message.slice(0, 32)}…"`;
-      if (t.error !== undefined) {
-        failures.push(`${tag}: the activator failed: ${t.error}`);
-        continue;
-      }
-      if (!t.ranTier3) failures.push(`${tag}: no evaluator row, so tier 3 never ran`);
-      const names = t.matches.map((m) => String(m.name));
-      // Anti-game: one catalog skill, and the one the message is about.
-      if (names.length !== 1 || !catalogNames.has(names[0]!) || names[0] !== expect) {
-        failures.push(`${tag}: activated ${JSON.stringify(names)} (evaluator answered ${String(t.answered)}), expected ["${expect}"]`);
-        continue;
-      }
-      const match = t.matches[0]!;
-      if (reportsConfidence) {
-        const c = match.confidence;
-        if (typeof c !== "number" || c < 0 || c > 1) failures.push(`${tag}: no reported confidence on the match: ${JSON.stringify(match)}`);
-      } else if ("confidence" in match) {
-        failures.push(`${tag}: the match carries a confidence the model never reported: ${JSON.stringify(match)}`);
-      }
-      evidence.push(`${leg} ${names[0]}${"confidence" in match ? ` (${String(match.confidence)})` : " (no confidence)"}`);
+/** One model's leg: the targeted messages activate their skills, small talk activates nothing. */
+async function leg(model: string | EvaluationModel, reportsConfidence: boolean, { fail, evidence }: LegContext) {
+  for (const { message, expect } of fx.targeted) {
+    const t = await turn(model, message);
+    const on = `${label(model)} on "${message.slice(0, 32)}…"`;
+    if (t.error !== undefined) {
+      fail("targeted", `${on}: the activator failed: ${t.error}`);
+      continue;
     }
-
-    const chat = await turn(model, fx.smallTalk);
-    const tag = `${leg}: ${label(model)} on small talk`;
-    if (chat.error !== undefined) failures.push(`${tag}: the activator failed: ${chat.error}`);
-    else if (!chat.ranTier3) failures.push(`${tag}: no evaluator row, so tier 3 never ran`);
-    else if (chat.matches.length !== 0) failures.push(`${tag}: activated ${JSON.stringify(chat.matches.map((m) => m.name))}, expected nothing`);
-    else evidence.push(`${leg} small talk -> ${String(chat.answered)}, nothing activated`);
+    if (!t.ranTier3) fail("targeted", `${on}: no evaluator row, so tier 3 never ran`);
+    const names = t.matches.map((m) => String(m.name));
+    // Anti-game: one catalog skill, and the one the message is about.
+    if (names.length !== 1 || !catalogNames.has(names[0]!) || names[0] !== expect) {
+      fail("targeted", `${on}: activated ${JSON.stringify(names)} (evaluator answered ${String(t.answered)}), expected ["${expect}"]`);
+      continue;
+    }
+    const match = t.matches[0]!;
+    if (reportsConfidence) {
+      const c = match.confidence;
+      if (typeof c !== "number" || c < 0 || c > 1) fail("confidence", `${on}: no reported confidence on the match: ${JSON.stringify(match)}`);
+    } else if ("confidence" in match) {
+      fail("confidence", `${on}: the match carries a confidence the model never reported: ${JSON.stringify(match)}`);
+    }
+    evidence(`${names[0]}${"confidence" in match ? ` (${String(match.confidence)})` : " (no confidence)"}`);
   }
 
-  return { failures, evidence: evidence.join("; ") };
-});
+  const chat = await turn(model, fx.smallTalk);
+  const on = `${label(model)} on small talk`;
+  if (chat.error !== undefined) fail("small-talk", `${on}: the activator failed: ${chat.error}`);
+  else if (!chat.ranTier3) fail("small-talk", `${on}: no evaluator row, so tier 3 never ran`);
+  else if (chat.matches.length !== 0) fail("small-talk", `${on}: activated ${JSON.stringify(chat.matches.map((m) => m.name))}, expected nothing`);
+  else evidence(`small talk -> ${String(chat.answered)}, nothing activated`);
+}
+
+await goal("skill-activator › it picks a skill on an evaluation model", { model: `${JEV}, ${ADAPTER_ID}`, issue: "FIX-1559", needs: ["AI_GATEWAY_API_KEY"] })
+  .control("fail-closed", { mustFail: ["b:targeted"] })
+  .leg("a", "Jev, which reports confidence, activates the targeted skill with a confidence and nothing on small talk", (ctx) => leg(JEV, true, ctx))
+  .leg("b", "an OpenAI evaluation model, which reports none, activates the same way with no confidence on the match", (ctx) => leg(ADAPTER, false, ctx))
+  .run();

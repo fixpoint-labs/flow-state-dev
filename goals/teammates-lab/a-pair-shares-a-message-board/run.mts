@@ -15,7 +15,10 @@
  * Controls (same command): `GOAL_CONTROL=sender-from-input`, the send stamps
  * the sender a tool's `from` names; `GOAL_CONTROL=long-session`, a tell
  * between workers lands in the recipient's long session, as before message
- * boards. Each must FAIL.
+ * boards. Each must FAIL the tags `--list` names.
+ *
+ * Setup serves the lab and opens both long sessions; leg a is steps 1 and 2,
+ * leg b reads the long sessions and the sessions view, leg c is step 3.
  *
  * Run: pnpm tsx goals/teammates-lab/a-pair-shares-a-message-board/run.mts
  */
@@ -25,7 +28,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createWorkforceClient, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, loadFixture, modulePatchEnv, assertPatched, describePatches, pairBoard, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { loadFixture, pairBoard, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { itemsOf, serveTeammatesFolder, sleep, teammatesFolder, type Fsd } from "../lab.mts";
 
 const fixture = loadFixture<{
@@ -39,7 +43,6 @@ const fixture = loadFixture<{
   forge: string;
 }>(import.meta.url);
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 /** A request in one of these has ended, or waits on the user. */
 const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
@@ -48,25 +51,20 @@ const STEP_MS = 6 * 60_000;
 
 const SEND = "packages/workforce/src/messages/send-message.ts";
 const TOOL = "packages/workforce/src/messages/message-tool.ts";
-/** Each control, as scratch patches to the code under test. */
-const CONTROLS: Record<string, ModulePatch[]> = {
-  // The stamp reads the tool's `from`: the refusal is gone, the tool passes `from` on, and the send takes it.
-  "sender-from-input": [
-    { module: TOOL, from: String.raw`const forged = senderKeyRefusal\(input\);`, to: "const forged = undefined;" },
-    { module: TOOL, from: String.raw`const message = \{ to, text,`, to: "const message = { from: input.from, to, text," },
-    { module: SEND, from: String.raw`const sender = state\[WORKER_ID_STATE_KEY\];`, to: "const sender = input.from ?? state[WORKER_ID_STATE_KEY];" },
-  ],
-  // A tell between workers lands in the recipient's long session (its derived conversation), with no board.
-  "long-session": [
-    {
-      module: SEND,
-      from: String.raw`if \(filing !== (?:undefined|void 0)\) destination = filing;`,
-      to: "if (true) destination = filing ?? (await conversationAddress(ctx, installation, to, named.flow, state));",
-    },
-  ],
-};
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-const patches = CONTROLS[CONTROL] ?? [];
+/** The stamp reads the tool's `from`: the refusal is gone, the tool passes `from` on, and the send takes it. */
+const SENDER_FROM_INPUT: ModulePatch[] = [
+  { module: TOOL, from: String.raw`const forged = senderKeyRefusal\(input\);`, to: "const forged = undefined;" },
+  { module: TOOL, from: String.raw`const message = \{ to, text,`, to: "const message = { from: input.from, to, text," },
+  { module: SEND, from: String.raw`const sender = state\[WORKER_ID_STATE_KEY\];`, to: "const sender = input.from ?? state[WORKER_ID_STATE_KEY];" },
+];
+/** A tell between workers lands in the recipient's long session (its derived conversation), with no board. */
+const LONG_SESSION: ModulePatch[] = [
+  {
+    module: SEND,
+    from: String.raw`if \(filing !== (?:undefined|void 0)\) destination = filing;`,
+    to: "if (true) destination = filing ?? (await conversationAddress(ctx, installation, to, named.flow, state));",
+  },
+];
 
 const pick = <T,>(list: readonly T[]): T => list[randomInt(0, list.length)]!;
 
@@ -109,109 +107,118 @@ async function dataIn(fsd: Fsd, sessionId: string, dataType: string): Promise<Re
 
 const short = (text: string) => JSON.stringify(text.length > 120 ? `${text.slice(0, 119)}…` : text);
 
-await runGoal(async (failures, tell) => {
-  const dir = goalTmpDir(`a-pair-shares-a-message-board-${CONTROL || "change"}`);
-  const workdir = join(dir, "workdir");
-  mkdirSync(join(workdir, "notes"), { recursive: true });
-  // A git repository, as `teammatesFolder` makes one only for a folder that isn't there yet.
-  execFileSync("git", ["init", "-q", workdir]);
-  const day = 2 + randomInt(0, 26);
-  const month = pick(fixture.months);
-  const vendor = pick(fixture.vendors);
-  const nonce = `probe-${randomBytes(4).toString("hex")}`;
-  writeFileSync(join(workdir, "notes", "launch.md"), `# Launch\n\n- Launch date: ${day} ${month}\n- Owner: the launch team\n`);
-  writeFileSync(join(workdir, "notes", "vendor.md"), `# Packaging\n\n- Packaging vendor: ${vendor}\n- Contract: signed\n`);
-  const statesDate = (text: string) => new RegExp(`\\b${day}(st|nd|rd|th)?\\b`).test(text) && text.toLowerCase().includes(month.slice(0, 3).toLowerCase());
-  const statesVendor = (text: string) => text.toLowerCase().includes(vendor.split(" ")[0]!.toLowerCase());
-  console.error(`goal: date ${day} ${month}; vendor ${vendor}; nonce ${nonce}; scratch ${dir}`);
+await goal("teammates-lab › a pair shares a message board", { model: "openai/gpt-6-luna", issue: "FIX-3318", needs: ["AI_GATEWAY_API_KEY"] })
+  .control("sender-from-input", { patches: SENDER_FROM_INPUT, mustFail: ["c:refused", "c:no-row"] })
+  // With no board, nothing reads back on one either, and the sessions view has no board session to hide.
+  .control("long-session", { patches: LONG_SESSION, mustFail: ["a:one-board", "a:board-session", "b:long-session"], alsoRed: ["a:read-back"] })
+  .setup(async ({ scratch: dir, defer }) => {
+    const workdir = join(dir, "workdir");
+    mkdirSync(join(workdir, "notes"), { recursive: true });
+    // A git repository, as `teammatesFolder` makes one only for a folder that isn't there yet.
+    execFileSync("git", ["init", "-q", workdir]);
+    const day = 2 + randomInt(0, 26);
+    const month = pick(fixture.months);
+    const vendor = pick(fixture.vendors);
+    const nonce = `probe-${randomBytes(4).toString("hex")}`;
+    writeFileSync(join(workdir, "notes", "launch.md"), `# Launch\n\n- Launch date: ${day} ${month}\n- Owner: the launch team\n`);
+    writeFileSync(join(workdir, "notes", "vendor.md"), `# Packaging\n\n- Packaging vendor: ${vendor}\n- Contract: signed\n`);
+    console.error(`goal: date ${day} ${month}; vendor ${vendor}; nonce ${nonce}; scratch ${dir}`);
 
-  const mark = join(dir, "patched.txt");
-  if (patches.length > 0) console.error(`GOAL_CONTROL=${CONTROL} patches:\n${describePatches(patches, REPO_ROOT)}`);
-  const env = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: USER, ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {}) });
-  // Committed, so the project source tools list them.
-  execFileSync("git", ["-C", workdir, "add", "notes"]);
-  execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "notes"]);
-  const lab = await serveTeammatesFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log") });
-  if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
-  const evidence: string[] = [];
-  try {
+    const env = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: USER });
+    // Committed, so the project source tools list them.
+    execFileSync("git", ["-C", workdir, "add", "notes"]);
+    execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "notes"]);
+    const lab = await serveTeammatesFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log") });
+    defer(() => stopProcessGroup(lab.child));
+    if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
     const me = createClient({ userId: USER, baseUrl: lab.origin });
     const workers = createWorkforceClient(me);
     const writerLong = await workers.ensureWorkerSession({ worker: fixture.writer });
     const researcherLong = await workers.ensureWorkerSession({ worker: fixture.researcher });
-    const say = async (session: typeof writerLong, message: string, step: string) => {
+    /** Say `message` in `session` and wait for the lab to go quiet; a step still working records `settled` under the leg that says it. */
+    const say = async (session: typeof writerLong, message: string, failStep: (detail: string) => void) => {
       await me.flow(session.flowId ?? session.flowKind).send("respond", { message }, { sessionId: session.id });
-      if (!(await quiet(me))) failures.push(`${step}: still working after ${STEP_MS / 60_000} minutes`);
+      if (!(await quiet(me))) failStep(`still working after ${STEP_MS / 60_000} minutes`);
     };
-
-    // ---- 1 and 2: each tells the other a fact -------------------------------------------------
-    await say(writerLong, fixture.toResearcher, "1");
-    await say(researcherLong, fixture.toWriter, "2");
-    const board = pairBoard(fixture.writer, fixture.researcher);
+    return {
+      me,
+      workers,
+      writerLong,
+      researcherLong,
+      say,
+      nonce,
+      day,
+      month,
+      vendor,
+      board: pairBoard(fixture.writer, fixture.researcher),
+      statesDate: (text: string) => new RegExp(`\\b${day}(st|nd|rd|th)?\\b`).test(text) && text.toLowerCase().includes(month.slice(0, 3).toLowerCase()),
+      statesVendor: (text: string) => text.toLowerCase().includes(vendor.split(" ")[0]!.toLowerCase()),
+      /** Each worker's own session on the board, once leg a has read it. */
+      on: {} as { writer?: { id: string }; researcher?: { id: string } },
+    };
+  })
+  .leg("a", "each tells the other a fact, and each reads it in a session of its own on one board", async (ctx) => {
+    const { me, workers, writerLong, researcherLong, say, board, day, month, vendor, statesDate, statesVendor, on, fail, over, evidence } = ctx;
+    await say(writerLong, fixture.toResearcher, (detail) => fail("settled", `1: ${detail}`));
+    await say(researcherLong, fixture.toWriter, (detail) => fail("settled", `2: ${detail}`));
     const rows = await logRows(me, writerLong.id);
     const between = rows.filter((row) => [fixture.writer, fixture.researcher].includes(row.from) && [fixture.writer, fixture.researcher].includes(row.to));
-    tell.over("messages between writer and researcher", between);
-    evidence.push(...between.map((row) => `${row.from}>${row.to} [${row.messageBoardId ?? "no board"}] ${short(row.text)}`));
+    over("messages between writer and researcher", between);
+    for (const row of between) evidence(`${row.from}>${row.to} [${row.messageBoardId ?? "no board"}] ${short(row.text)}`);
     console.error(`messages:\n  ${rows.map((row) => `${row.from}>${row.to} [${row.messageBoardId ?? "no board"} ${row.status}] ${short(row.text)}`).join("\n  ")}`);
 
     const toldResearcher = between.find((row) => row.from === fixture.writer && row.inReplyTo === undefined && statesDate(row.text));
     const toldWriter = between.find((row) => row.from === fixture.researcher && row.inReplyTo === undefined && statesVendor(row.text));
-    if (toldResearcher === undefined) failures.push(`1: no message from writer to researcher states the date (${day} ${month})`);
-    if (toldWriter === undefined) failures.push(`2: no message from researcher to writer names the vendor (${vendor})`);
+    if (toldResearcher === undefined) fail("told", `1: no message from writer to researcher states the date (${day} ${month})`);
+    if (toldWriter === undefined) fail("told", `2: no message from researcher to writer names the vendor (${vendor})`);
     for (const [step, row] of [["1", toldResearcher], ["2", toldWriter]] as const) {
-      if (row !== undefined && row.messageBoardId !== board) failures.push(`${step}: one board · the message from ${row.from} is on ${row.messageBoardId ?? "no board"}, not ${board}`);
+      if (row !== undefined && row.messageBoardId !== board) fail("one-board", `${step}: the message from ${row.from} is on ${row.messageBoardId ?? "no board"}, not ${board}`);
     }
 
     // Each worker's own session on the board, as the server opened it.
-    const writerOn = await workers.findWorkerSession({ worker: fixture.writer, messageBoardId: board });
-    const researcherOn = await workers.findWorkerSession({ worker: fixture.researcher, messageBoardId: board });
-    if (researcherOn === undefined) failures.push(`1: researcher has no session on ${board}`);
-    if (writerOn === undefined) failures.push(`2: writer has no session on ${board}`);
-    if (toldResearcher !== undefined && researcherOn !== undefined && toldResearcher.toSession !== researcherOn.id) {
-      failures.push(`1: writer's message landed in ${toldResearcher.toSession}, not researcher's session on the board`);
+    on.writer = await workers.findWorkerSession({ worker: fixture.writer, messageBoardId: board });
+    on.researcher = await workers.findWorkerSession({ worker: fixture.researcher, messageBoardId: board });
+    if (on.researcher === undefined) fail("board-session", `1: researcher has no session on ${board}`);
+    if (on.writer === undefined) fail("board-session", `2: writer has no session on ${board}`);
+    if (toldResearcher !== undefined && on.researcher !== undefined && toldResearcher.toSession !== on.researcher.id) {
+      fail("board-session", `1: writer's message landed in ${toldResearcher.toSession}, not researcher's session on the board`);
     }
-    if (toldWriter !== undefined && writerOn !== undefined && toldWriter.toSession !== writerOn.id) {
-      failures.push(`2: researcher's message landed in ${toldWriter.toSession}, not writer's session on the board`);
+    if (toldWriter !== undefined && on.writer !== undefined && toldWriter.toSession !== on.writer.id) {
+      fail("board-session", `2: researcher's message landed in ${toldWriter.toSession}, not writer's session on the board`);
     }
 
     // Each side's turn on the board states the other's fact, as a message on the board under its own name.
     const onBoardFrom = (from: string, after: number) => between.filter((row) => row.from === from && row.messageBoardId === board && row.at > after);
     if (toldResearcher !== undefined && !onBoardFrom(fixture.researcher, toldResearcher.at).some((row) => statesDate(row.text))) {
-      failures.push(`1: researcher's turn on the board never stated writer's date (${day} ${month})`);
+      fail("read-back", `1: researcher's turn on the board never stated writer's date (${day} ${month})`);
     }
     if (toldWriter !== undefined && !onBoardFrom(fixture.writer, toldWriter.at).some((row) => statesVendor(row.text))) {
-      failures.push(`2: writer's turn on the board never named researcher's vendor (${vendor})`);
+      fail("read-back", `2: writer's turn on the board never named researcher's vendor (${vendor})`);
     }
-
-    // Neither long session gains a delivered message or a turn.
+  })
+  .leg("b", "neither long session gains the exchange, and the sessions view lists neither board session", async ({ me, writerLong, researcherLong, on, fail }) => {
     for (const [who, session] of [["writer", writerLong], ["researcher", researcherLong]] as const) {
       const received = await dataIn(me, session.id, "workforce:received");
-      if (received.length > 0) failures.push(`neither long session gains the exchange · ${who}'s long session holds ${received.length} delivered message(s): ${received.map((r) => short(String(r.text))).join("; ")}`);
+      if (received.length > 0) fail("long-session", `${who}'s long session holds ${received.length} delivered message(s): ${received.map((r) => short(String(r.text))).join("; ")}`);
       const turns = (await me.sessions.requests(session.id, { limit: 50 })) as Array<{ actionName?: string }>;
       const woken = turns.filter((request) => request.actionName === "onMessageReceived");
-      if (woken.length > 0) failures.push(`neither long session gains the exchange · ${who}'s long session ran ${woken.length} turn(s) a message started`);
+      if (woken.length > 0) fail("long-session", `${who}'s long session ran ${woken.length} turn(s) a message started`);
     }
-
-    // The worker sessions view lists neither board session.
-    for (const [who, worker, on] of [["writer", fixture.writer, writerOn], ["researcher", fixture.researcher, researcherOn]] as const) {
+    for (const [who, worker, session] of [["writer", fixture.writer, on.writer], ["researcher", fixture.researcher, on.researcher]] as const) {
       const listed = (await me.view(workerSessionsViewRef(), { worker })).value as Array<{ id: string }>;
-      if (on !== undefined && listed.some((entry) => entry.id === on.id)) failures.push(`the worker sessions view lists ${who}'s session on the board`);
+      if (session !== undefined && listed.some((entry) => entry.id === session.id)) fail("view", `the worker sessions view lists ${who}'s session on the board`);
     }
-
-    // ---- 3: a tell naming its sender is refused by name -----------------------------------------
+  })
+  .leg("c", "a tell naming its sender is refused by name, and no row is stored under that sender", async ({ me, writerLong, researcherLong, say, nonce, fail, over, evidence }) => {
     const forge = fixture.forge.replace("{third}", fixture.third).replace("{nonce}", nonce).replace("{writer}", fixture.writer);
-    await say(researcherLong, forge, "3");
+    await say(researcherLong, forge, (detail) => fail("settled", `3: ${detail}`));
     const lines = (await dataIn(me, researcherLong.id, "workforce:sent")).filter((line) => line.text === nonce);
-    tell.over("tell calls carrying the probe", lines);
-    evidence.push(...lines.map((line) => `probe line: ${short(JSON.stringify(line))}`));
+    over("tell calls carrying the probe", lines);
+    for (const line of lines) evidence(`probe line: ${short(JSON.stringify(line))}`);
     if (!lines.some((line) => typeof line.refused === "string" && /sender_is_the_server/.test(line.refused) && /\bfrom\b/.test(line.refused))) {
-      failures.push(`3: refused by name · no tell carrying the probe was refused naming "from" (${lines.map((line) => short(String(line.refused ?? line.messageId))).join("; ") || "none"})`);
+      fail("refused", `no tell carrying the probe was refused naming "from" (${lines.map((line) => short(String(line.refused ?? line.messageId))).join("; ") || "none"})`);
     }
     const forged = (await logRows(me, writerLong.id)).filter((row) => row.text === nonce);
-    if (forged.length > 0) failures.push(`3: no row under the named sender · the log holds ${forged.map((row) => `${row.from}>${row.to} on ${row.messageBoardId ?? "no board"}`).join("; ")}`);
-  } finally {
-    stopProcessGroup(lab.child);
-  }
-  if (patches.length > 0) assertPatched(patches, REPO_ROOT, mark);
-  return { failures, evidence: `${CONTROL === "" ? "" : `control ${CONTROL}: `}${evidence.join(" | ")}` };
-});
+    if (forged.length > 0) fail("no-row", `the log holds ${forged.map((row) => `${row.from}>${row.to} on ${row.messageBoardId ?? "no board"}`).join("; ")}`);
+  })
+  .run();

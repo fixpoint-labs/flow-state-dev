@@ -14,6 +14,10 @@
  * each delegate's own conversations, and how it was routed from the
  * conversation's routing record. Only the wait reads the engine's stores.
  *
+ * Built on the goal DSL: one leg, `followup`, runs every thread in a fresh
+ * app per attempt until one attempt passes, and grades the last one. The run
+ * needs the AI Gateway's key: both models are reached through it.
+ *
  * Run:      pnpm tsx goals/coordinators/routes-a-follow-up-by-its-conversation/run.mts
  * Control:  GOAL_CONTROL=no-recent (best fit's evaluation handed the post without the conversation's lines)
  */
@@ -24,28 +28,21 @@ import type { EvaluationModel, ModelResolver } from "@flow-state-dev/core/types"
 import { createFlowState, createInProcessFetch, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import {
-  DEFAULT_MODEL,
   gatewayModel,
   goalAttempts,
-  keysServing,
   loadFixture,
   readTree,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
   workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { goal } from "../../lib/goal.mts";
 
 // A container's FSDEV_DEFAULT_MODEL / FSDEV_INTENT_* would swap the answers' model under the resolver.
 stripIntentOverrides();
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["no-recent"];
-if (CONTROL !== "" && !CONTROLS.includes(CONTROL)) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-}
 
 /** The person who talks to the desk, and the org the app runs as. */
 const OWNER = "u_followup";
@@ -79,8 +76,8 @@ async function gatewayResolver(apiKey: string): Promise<ModelResolver> {
  * coordinator had read no lines. Applied around the model, never inside a
  * package.
  */
-async function routeModelFor(resolver: ModelResolver): Promise<string | EvaluationModel> {
-  if (CONTROL !== "no-recent") return ROUTE_MODEL;
+async function routeModelFor(resolver: ModelResolver, control: string): Promise<string | EvaluationModel> {
+  if (control !== "no-recent") return ROUTE_MODEL;
   const model = await resolver.resolveEvaluationModel!(ROUTE_MODEL);
   return {
     ...model,
@@ -101,10 +98,10 @@ async function routeModelFor(resolver: ModelResolver): Promise<string | Evaluati
  * each worker flow, on fresh in-memory stores. The kit's start refuses a file
  * it can't load.
  */
-async function startApp(resolver: ModelResolver) {
+async function startApp(resolver: ModelResolver, control: string) {
   const { workers } = await readTree(TREE);
   const state: FlowState = createFlowState({
-    kits: [workforce({ coordinator: { routeModel: await routeModelFor(resolver) } })], folders: workforceFolders(TREE),
+    kits: [workforce({ coordinator: { routeModel: await routeModelFor(resolver, control) } })], folders: workforceFolders(TREE),
     stores: { default: { primary: inMemoryStores() } },
     resolvePrincipal: () => ({ userId: OWNER, orgId: ORG }),
     modelResolver: resolver
@@ -187,10 +184,10 @@ async function quiet(app: App, ms: number): Promise<void> {
 }
 
 /**
- * One thread in a conversation of its own. Pushes `followup:<assertion>`
- * failures; returns the evidence line.
+ * One thread in a conversation of its own. Reports each failed assertion by
+ * its tag; returns the evidence line.
  */
-async function runThread(app: App, thread: Thread, fail: (line: string) => void): Promise<string> {
+async function runThread(app: App, thread: Thread, fail: (tag: string, detail: string) => void): Promise<string> {
   const io = reader(app);
   const help = app.workers.find((w) => w.declared.flow === "coordinator" && w.declared.routing === "best-fit");
   if (help === undefined) throw new Error("the fixture needs one coordinator on best-fit");
@@ -212,7 +209,8 @@ async function runThread(app: App, thread: Thread, fail: (line: string) => void)
   const answers = await io.answersIn(conversation);
   if (openedBy.length !== 1 || openedBy[0] !== thread.on || answers.length !== 1 || answers[0]!.author !== thread.on) {
     fail(
-      `followup:opener — "${thread.opener}" was heard by [${openedBy.join(", ")}] and answered by ` +
+      "opener",
+      `"${thread.opener}" was heard by [${openedBy.join(", ")}] and answered by ` +
         `[${answers.map((a) => a.author).join(", ")}] (want ${thread.on}, once), so there is no thread to follow up`
     );
     return `"${thread.opener}" → [${openedBy.join(", ")}]`;
@@ -229,47 +227,44 @@ async function runThread(app: App, thread: Thread, fail: (line: string) => void)
     `"${thread.opener}" → ${thread.on}: "${answers[0]!.text}" · "${thread.followUp}" → [${followedBy.join(", ")}] ` +
     `by ${record?.by ?? "no record"} · ${after.map((a) => `${a.author}: "${a.text}"`).join(" | ")}`;
   if (followedBy.length !== 1 || followedBy[0] !== thread.on) {
-    fail(`followup:delegate — "${thread.followUp}" was heard by [${followedBy.join(", ")}] (want ${thread.on}, which answered "${thread.opener}")`);
+    fail("delegate", `"${thread.followUp}" was heard by [${followedBy.join(", ")}] (want ${thread.on}, which answered "${thread.opener}")`);
   }
   if (records.length !== 2 || record?.by !== "evaluated") {
-    fail(`followup:evaluated — the follow-up's routing record says by ${record?.by ?? "nothing"} (want evaluated: one evaluation placed it, nothing held it)`);
+    fail("evaluated", `the follow-up's routing record says by ${record?.by ?? "nothing"} (want evaluated: one evaluation placed it, nothing held it)`);
   }
   if (after.length !== 1 || after[0]!.author !== followedBy[0]) {
-    fail(`followup:answered — the follow-up got [${after.map((a) => a.author).join(", ")}] (want one answer, by the delegate that heard it)`);
+    fail("answered", `the follow-up got [${after.map((a) => a.author).join(", ")}] (want one answer, by the delegate that heard it)`);
   }
   return line;
 }
 
-await runGoal(async (failures) => {
-  // Each model the run calls needs a key that serves it here; the route model only the gateway serves.
-  for (const model of [ROUTE_MODEL.replace(/^vercel\//, ""), DEFAULT_MODEL]) {
-    const keys = keysServing(model);
-    if (!keys.some((key) => (process.env[key] ?? "") !== "")) {
-      return { failures: [`blocked: no key here serves ${model}; none of ${keys.join(", ")} is set`], evidence: "" };
-    }
-  }
-  const threads = loadFixture<Thread[]>(import.meta.url, "threads.json");
-  const resolver = await gatewayResolver(process.env.AI_GATEWAY_API_KEY ?? "");
-  // Retry until the first pass: a real model routes differently run to run. One attempt under a control.
-  const attempts = CONTROL === "" ? goalAttempts() : 1;
-  const evidence: string[] = [];
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const missed: string[] = [];
-    const app = await startApp(resolver);
-    try {
-      for (const thread of threads) {
-        const line = await runThread(app, thread, (failure) => missed.push(failure));
-        console.log(`  attempt ${attempt}  ${line}`);
-        evidence.push(`attempt ${attempt}: ${line}`);
+await goal("coordinators › it routes a follow-up by its conversation", { model: `${ROUTE_MODEL} (best fit), ${gatewayModel()} (answers)`, needs: ["AI_GATEWAY_API_KEY"] })
+  .control("no-recent", { mustFail: ["followup:delegate"] })
+  .leg("followup", "a follow-up reaches the specialist that answered, by best fit's one evaluation", async ({ control, fail, evidence }) => {
+    const threads = loadFixture<Thread[]>(import.meta.url, "threads.json");
+    const resolver = await gatewayResolver(process.env.AI_GATEWAY_API_KEY ?? "");
+    // Retry until the first pass: a real model routes differently run to run. One attempt under a control.
+    const attempts = control === "" ? goalAttempts() : 1;
+    const lines: string[] = [];
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const missed: Array<[string, string]> = [];
+      const app = await startApp(resolver, control);
+      try {
+        for (const thread of threads) {
+          const line = await runThread(app, thread, (tag, detail) => missed.push([tag, detail]));
+          console.log(`  attempt ${attempt}  ${line}`);
+          lines.push(`attempt ${attempt}: ${line}`);
+        }
+      } finally {
+        await app.state.dispose();
       }
-    } finally {
-      await app.state.dispose();
+      if (missed.length === 0) {
+        evidence(`passed on attempt ${attempt} of ${attempts}${control === "" ? "" : ` (control ${control})`}; ${lines.join(" ;; ")}`);
+        return;
+      }
+      console.log(`  attempt ${attempt} failed:\n    - ${missed.map(([tag, detail]) => `${tag} — ${detail}`).join("\n    - ")}`);
+      if (attempt === attempts) for (const [tag, detail] of missed) fail(tag, detail);
     }
-    if (missed.length === 0) {
-      return { failures, evidence: `passed on attempt ${attempt} of ${attempts}${CONTROL === "" ? "" : ` (control ${CONTROL})`}; ${evidence.join(" ;; ")}` };
-    }
-    console.log(`  attempt ${attempt} failed:\n    - ${missed.join("\n    - ")}`);
-    if (attempt === attempts) failures.push(...missed);
-  }
-  return { failures, evidence: evidence.join(" ;; ") };
-});
+    evidence(lines.join(" ;; "));
+  })
+  .run();

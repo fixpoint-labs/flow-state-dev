@@ -33,7 +33,7 @@ closure checks this decision is carried out.
 |---|---|
 | **Instead of** | Removing Projects, with Shift Manager's devteam team and the lab's Projects mode |
 | **Because** | Removal is right once Shift Manager goes, and that removal isn't filed. Moving costs the same size of change, breaks nothing, and leaves removal as one package to delete when its callers go |
-| **Locks in** | A package name, and that Projects never import Workforce. Shift Manager and the lab import from it. `projectSourceTools` stays in Workforce, since Teammates reads its folder with it and has no projects |
+| **Locks in** | A package name, and that Projects never import Workforce. Shift Manager and the lab import from it. ~~`projectSourceTools` stays in Workforce~~: it moves to Projects ([amendment](#amendment-2026-12-21)) |
 
 ![D1 trade-off: move Projects to their own package, chosen, beside remove them now; decided by what breaks today; the price is a package kept for apps on their way out](figures/d1-move.svg)
 
@@ -59,15 +59,36 @@ callers go, then delete. Removed wrongly: Shift Manager and a lab mode rebuilt f
 | **Which apps read it?** | Shift Manager's devteam host, the Claude Code style lab, `goals/projects` |
 | **What happens to values that exist today?** | Kept as they are: the storage patterns don't move, so nothing is abandoned |
 
+<a name="amendment-2026-12-21"></a>
+## Amendment · 2026-12-21 · Jake's calls after the move
+
+Made by the product owner in session, after D1's move was up for review. They change what the
+move carries, not that it moves.
+
+- **D2 · Cut the project coordinator.** It goes from Projects (`projectCoordinatorTools`,
+  `projectSetupView`, `linkedProjectOf`), from Workforce (the installation's `projectCoordinator`,
+  the session's `projectId` link) and from Shift Manager (the project's Stream tab, devteam's
+  `project-coordinator` worker). A worker in any conversation works in a project through
+  `setWorkProject`, so a project write now names its project. `projectCoordinator` is refused by
+  name; a session that held the old link is abandoned (BP-034).
+- **D3 · Drop a project's `screenshots`.** The record field, `setScreenshots` and the coder kit's
+  `project: true` path go. A stored row that still carries the field is refused by name. The coder
+  kit's own `screenshots` option stays. Screenshots as a plugin is FIX-3344.
+- **D4 · Move the run tools into Projects behind a lookup port.** `runProjectOf`,
+  `projectWorkspace` and its mixin, `projectMcpTools` and its mixin, `projectChecks` and
+  `projectSourceMixin`/`projectSourceTools` move to `@flow-state-dev/projects`. Each takes a
+  `RunProjectLookup`, the one place "which project is this run in" is answered. Projects declare
+  it; Workforce supplies `runProjectLookup` and keeps `setWorkProject` and the run's project record.
+  Projects still never import Workforce.
+
 ## Decided, not asked
 
 - **No alias.** Workforce's `export * from "./projects"` goes, and callers import the package
   (BP-034).
 - **The seams follow the teardown plan**, and the ones it didn't name the same way: Workforce
   passes in what Projects used to import. `declared-collection` goes where both can read it.
-- **The project coordinator splits on its imports.** Its project helpers and setup view move with
-  Projects; its delegate defaults, which use Workforce's delegates and workers, stay in Workforce
-  beside `run-project`. FIX-3310 has already taken its workstream half.
+- ~~**The project coordinator splits on its imports.**~~ Superseded by the
+  [amendment](#amendment-2026-12-21): the coordinator is cut.
 
 ## Considered and dropped
 
@@ -95,3 +116,4 @@ Recorded for the implementer, not folded into the design.
 ## How it got here
 
 - **2026-12-20** — drafted in the epic's spec set from the teardown plan's last section.
+- **2026-12-21** — amended with Jake's D2–D4, on a follow-up PR stacked on the move.

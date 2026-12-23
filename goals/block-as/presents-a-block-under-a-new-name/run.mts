@@ -14,7 +14,8 @@
  *
  * `GOAL_CONTROL=no-as` passes both blocks as they are, which is what an author
  * could do before `.as()`: leg a must fail on "a:calls-new-name" and leg b on
- * "b:flow-loads".
+ * "b:flow-loads". Built on the goal DSL: setup builds the real resolver, and
+ * the control is a switch the legs read.
  *
  * Run: pnpm tsx goals/block-as/presents-a-block-under-a-new-name/run.mts
  */
@@ -51,24 +52,19 @@ import {
   goalModel,
   loadFixture,
   registryFor,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
   installWorkers,
   workforceTree,
 } from "../../lib/index.mts";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 type Fixture = { note: string; user: string; org: string; worker: string; hire: string };
 
 const fixture = loadFixture<Fixture>(import.meta.url);
 const MODEL = goalModel(gatewayModel());
 const ATTEMPTS = goalAttempts(3);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROL !== "no-as") {
-  throw new Error(`Unknown GOAL_CONTROL "${CONTROL}". This goal understands: no-as.`);
-}
-const RENAME = CONTROL !== "no-as";
 
 /** The names the model must see, and the ones it must never see. */
 const NEW_NOTE_NAME = "saveNote";
@@ -126,7 +122,7 @@ interface LegAObservation {
   detail: string;
 }
 
-async function legAOnce(resolver: ModelResolver): Promise<LegAObservation> {
+async function legAOnce(resolver: ModelResolver, rename: boolean): Promise<LegAObservation> {
   // The store the tool writes to; its count is the side effect graded.
   const notes: string[] = [];
   const write = handler({
@@ -140,7 +136,7 @@ async function legAOnce(resolver: ModelResolver): Promise<LegAObservation> {
       return { saved: true };
     },
   });
-  const tool: BlockDefinition<any, any> = RENAME
+  const tool: BlockDefinition<any, any> = rename
     ? write.as({ name: NEW_NOTE_NAME, description: "Save a note for the person. Use it whenever they ask you to note or remember something." })
     : write;
 
@@ -210,36 +206,33 @@ async function legAOnce(resolver: ModelResolver): Promise<LegAObservation> {
   };
 }
 
-async function legA(resolver: ModelResolver, failures: string[], evidence: string[]): Promise<void> {
+async function legA(resolver: ModelResolver, rename: boolean, { fail, check, evidence }: LegContext): Promise<void> {
   let observation: LegAObservation | undefined;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    observation = await legAOnce(resolver);
+    observation = await legAOnce(resolver, rename);
     if (observation.calledNames.length > 0) break;
     console.error(`(retrying leg a) attempt ${attempt}: the model called no tool — ${observation.detail}`);
   }
   if (observation === undefined || observation.calledNames.length === 0) {
-    failures.push(`a:calls-new-name — the model called no tool in ${ATTEMPTS} attempts`);
+    fail("calls-new-name", `the model called no tool in ${ATTEMPTS} attempts`);
     return;
   }
   const o = observation;
-  if (!o.calledNames.includes(NEW_NOTE_NAME)) {
-    failures.push(`a:calls-new-name — the model called ${JSON.stringify(o.calledNames)}, never "${NEW_NOTE_NAME}"`);
-    return;
-  }
-  if (o.writesAtSuspend !== 0) failures.push(`a:suspends — the note was written before approval (${o.writesAtSuspend})`);
-  if (o.status !== "completed") failures.push(`a:resumes — the request ended "${o.status}" after approval`);
-  if (o.notes.length !== 1) failures.push(`a:once — the store holds ${o.notes.length} notes, want exactly 1`);
+  if (!check("calls-new-name", o.calledNames.includes(NEW_NOTE_NAME), `the model called ${JSON.stringify(o.calledNames)}, never "${NEW_NOTE_NAME}"`)) return;
+  check("suspends", o.writesAtSuspend === 0, `the note was written before approval (${o.writesAtSuspend})`);
+  check("resumes", o.status === "completed", `the request ended "${o.status}" after approval`);
+  check("once", o.notes.length === 1, `the store holds ${o.notes.length} notes, want exactly 1`);
   const saved = o.notes[0] ?? "";
   const keyWords = fixture.note.split(/\s+/).filter((word) => word.length > 4);
   const missing = keyWords.filter((word) => !saved.toLowerCase().includes(word.toLowerCase().replace(/[^a-z]/gi, "")));
   if (missing.length > keyWords.length / 2) {
-    failures.push(`a:once — the saved note ${JSON.stringify(saved)} lost most of the held-out note's words (${missing.join(", ")})`);
+    fail("once", `the saved note ${JSON.stringify(saved)} lost most of the held-out note's words (${missing.join(", ")})`);
   }
   const leaked = o.names.filter((name) => name === ORIGINAL_NOTE_NAME || name === "notes_write");
-  if (leaked.length > 0) failures.push(`a:one-name — the item log or the suspension names ${leaked.join(", ")}`);
-  if (!o.names.includes(NEW_NOTE_NAME)) failures.push(`a:one-name — nothing in the item log names "${NEW_NOTE_NAME}"`);
-  evidence.push(
-    `a: the model called ${JSON.stringify(o.calledNames)}; 0 notes at the suspension, ${o.notes.length} after approval ` +
+  check("one-name", leaked.length === 0, `the item log or the suspension names ${leaked.join(", ")}`);
+  check("one-name", o.names.includes(NEW_NOTE_NAME), `nothing in the item log names "${NEW_NOTE_NAME}"`);
+  evidence(
+    `the model called ${JSON.stringify(o.calledNames)}; 0 notes at the suspension, ${o.notes.length} after approval ` +
       `(${JSON.stringify(saved)}); names in items and suspension: ${o.names.sort().join(", ")}`,
   );
 }
@@ -249,7 +242,7 @@ async function legA(resolver: ModelResolver, failures: string[], evidence: strin
 // ---------------------------------------------------------------------------
 
 /** The app, from the workforce kit: the built-in worker flow with a one-entry catalog, and the kit's roster flow. */
-async function appFlows(): Promise<FlowInstance[]> {
+async function appFlows(rename: boolean): Promise<FlowInstance[]> {
   const worker: WorkerManifest = {
     id: fixture.worker,
     declared: { description: "Keeps the person's roster of workers.", tools: [NEW_HIRE_NAME] },
@@ -259,7 +252,7 @@ async function appFlows(): Promise<FlowInstance[]> {
   };
   const agent = workerFlow((installation) => {
     const blocks = createWorkerHireBlocks(installation);
-    const entry = RENAME
+    const entry = rename
       ? blocks.hire.as({ name: NEW_HIRE_NAME, description: "Hire a new worker onto the person's roster, by id." })
       : blocks.hire;
     return defineAgentWorkerFlow({ installation, catalog: { [NEW_HIRE_NAME]: entry } });
@@ -267,12 +260,12 @@ async function appFlows(): Promise<FlowInstance[]> {
   return (await installWorkers(workforceTree([worker]), { agent })).copies;
 }
 
-async function legB(resolver: ModelResolver, failures: string[], evidence: string[]): Promise<void> {
+async function legB(resolver: ModelResolver, rename: boolean, { fail, check, evidence }: LegContext): Promise<void> {
   let flows: FlowInstance[];
   try {
-    flows = await appFlows();
+    flows = await appFlows(rename);
   } catch (error) {
-    failures.push(`b:flow-loads — the agent worker flow refused its catalog: ${(error as Error).message.split("\n")[0]}`);
+    fail("flow-loads", `the agent worker flow refused its catalog: ${(error as Error).message.split("\n")[0]}`);
     return;
   }
 
@@ -300,7 +293,7 @@ async function legB(resolver: ModelResolver, failures: string[], evidence: strin
 
   const before = (await workforce.roster()).map((row) => row.id);
   if (before.includes(fixture.hire)) {
-    failures.push(`b:roster-row — "${fixture.hire}" is on the roster before the turn`);
+    fail("roster-row", `"${fixture.hire}" is on the roster before the turn`);
     return;
   }
 
@@ -331,20 +324,21 @@ async function legB(resolver: ModelResolver, failures: string[], evidence: strin
   }
 
   const added = after.filter((id) => !before.includes(id));
-  if (!added.includes(fixture.hire)) {
-    failures.push(`b:roster-row — no "${fixture.hire}" on the roster after the turn (added: ${JSON.stringify(added)})`);
-  }
-  if (added.length !== 1) failures.push(`b:roster-row — ${added.length} rows added, want exactly 1`);
-  evidence.push(
-    `b: the agent worker flow loaded with catalog { hire: <workforce-hire>.as({ name: "hire" }) }; ` +
+  check("roster-row", added.includes(fixture.hire), `no "${fixture.hire}" on the roster after the turn (added: ${JSON.stringify(added)})`);
+  check("roster-row", added.length === 1, `${added.length} rows added, want exactly 1`);
+  evidence(
+    `the agent worker flow loaded with catalog { hire: <workforce-hire>.as({ name: "hire" }) }; ` +
       `the worker called ${JSON.stringify(calledNames)} and the roster gained ${JSON.stringify(added)}`,
   );
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [`model ${MODEL}${CONTROL ? `, control ${CONTROL}` : ""}`];
-  const resolver = await realResolver();
-  await legA(resolver, failures, evidence);
-  await legB(resolver, failures, evidence);
-  return { failures, evidence: evidence.join(" | ") };
-});
+await goal("block-as › it presents a block under a new name", { model: MODEL, issue: "FIX-1811", needs: ["AI_GATEWAY_API_KEY"] })
+  // Both blocks passed as they are, as an author could before `.as()`.
+  .control("no-as", { mustFail: ["a:calls-new-name", "b:flow-loads"] })
+  .setup(async ({ control, say }) => {
+    say(`model ${MODEL}${control ? `, control ${control}` : ""}`);
+    return { resolver: await realResolver(), rename: control !== "no-as" };
+  })
+  .leg("a", "a renamed generator tool asks before it runs, under its new name only", (ctx) => legA(ctx.resolver, ctx.rename, ctx))
+  .leg("b", "Workforce's hire block, renamed to its catalog key, hires one worker", (ctx) => legB(ctx.resolver, ctx.rename, ctx))
+  .run();

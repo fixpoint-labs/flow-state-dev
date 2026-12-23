@@ -470,34 +470,6 @@ describe("who it files for, and which board (V2)", () => {
     }
   });
 
-  it("files from a workstream lead's session, and hears the ending there (BR-12)", async () => {
-    const h = host();
-    try {
-      const lead = await agentSession(h, "alice", "ana");
-      // A lead's workstream session, as a workstream's open leaves it: the
-      // session names its workstream in readonly state. Written to the store,
-      // since opening one needs a project; the board reads nothing of it.
-      const stored = await h.session(lead);
-      await (await h.state.getRuntime()).stores.session.set(
-        lead,
-        {
-          ...stored,
-          state: { ...stored.state, workstreamId: "private/launch/billing" },
-          version: stored.version + 1,
-          updatedAt: Date.now()
-        } as never,
-        "any"
-      );
-      expect((await file(h, "alice", lead, { goal: "Price the tiers", assignee: "eng.tasker" }, "agent")).ok).toBe(true);
-      await h.settled();
-      expect((await h.rows("alice")).map((row) => [row.goal, row.status])).toEqual([["Price the tiers", "done"]]);
-      const heard = (await h.requestsOf(lead)).filter((request) => request.actionName === "onTaskSettled");
-      expect(heard.map((request) => request.status)).toEqual(["completed"]);
-    } finally {
-      await h.dispose();
-    }
-  });
-
   it("files from a delegate's ongoing session onto that session's own board; the routed task waits for that work, and its answer lands after it (BR-12, FIX-2083)", async () => {
     const h = host({
       judgmentScript: [

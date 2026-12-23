@@ -6,11 +6,11 @@
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
+import { intentFreeEnv, refuseIfAnswering, REPO_ROOT, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
 
 /** The package whose `teammates` command, config and pages the lab serves. */
 export const TEAMMATES_PACKAGE = repoPath("packages", "teammates");
@@ -47,6 +47,42 @@ export function teammatesFolder(workdir: string, home: string, env: Record<strin
   const init = spawnSync(process.execPath, [bin, "init", workdir, "--trust"], { env: served, encoding: "utf8", timeout: 120_000 });
   if (init.status !== 0) throw new Error(`setup: teammates init ${workdir} --trust exited ${init.status}: ${`${init.stdout}${init.stderr}`.slice(-1000)}`);
   return served;
+}
+
+/** One edit a control makes to a copy of Teammates' source before its pages are built: the file, by its path in the package, and why. */
+export type PagePatch = { file: string; from: string; to: string; why: string };
+
+/** Teammates' pages, built from a copy of its source under `scratch` with a control's `patches` applied; each patch is printed with `say`. */
+export function buildTeammatesPages(scratch: string, patches: readonly PagePatch[] = [], say: (line: string) => void = () => undefined): string {
+  const root = join(scratch, "source");
+  cpSync(TEAMMATES_PACKAGE, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
+  symlinkSync(join(TEAMMATES_PACKAGE, "node_modules"), join(root, "node_modules"));
+  const tsconfig = join(root, "tsconfig.json");
+  writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
+  // The build config reads its build-inputs plugin, and the repository it records, from two folders up: the checkout's.
+  const viteConfig = join(root, "vite.config.ts");
+  writeFileSync(
+    viteConfig,
+    readFileSync(viteConfig, "utf8")
+      .replace('"../../scripts/build-inputs.mjs"', JSON.stringify(join(REPO_ROOT, "scripts/build-inputs.mjs")))
+      .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
+  );
+  for (const patch of patches) {
+    const path = join(root, patch.file);
+    const before = readFileSync(path, "utf8");
+    const after = before.replace(patch.from, patch.to);
+    if (after === before) throw new Error(`setup: ${patch.why}, but ${patch.file} has nothing to patch (looked for ${patch.from})`);
+    writeFileSync(path, after);
+    say(`control: ${patch.file}: ${patch.why}\n    - ${patch.from}\n    + ${patch.to}`);
+  }
+  const pages = join(scratch, "pages");
+  const built = spawnSync(join(TEAMMATES_PACKAGE, "node_modules", ".bin", "vite"), ["build", "--config", viteConfig, "--outDir", pages, "--emptyOutDir", "--logLevel", "error"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, NODE_ENV: "production" },
+  });
+  if (built.status !== 0) throw new Error(`setup: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
+  return pages;
 }
 
 /** Teammates served over a folder: its process, its address, its log so far, and its exit code if it exited before answering. */

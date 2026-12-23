@@ -29,6 +29,10 @@
  *   d  — a client built from main before this change (`OLD_CLIENT_REF`)
  *        against this host passes b.
  *
+ * Built on the goal DSL as one `.it` body: the steps share one host and one
+ * screen, and a step's screen check is graded under b wherever it runs, so the
+ * letters are tags (`a:one-row`) rather than DSL legs.
+ *
  * Controls (each runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=identity-only  the board's partial answer re-runs only the rows whose keys equal the ids: b must FAIL.
  *   GOAL_CONTROL=drop-ids       the publish queue drops every notice's ids: a must FAIL.
@@ -52,10 +56,10 @@ import { defineTaskCollection, getOrCreateTaskCollection, resolveResourceCollect
 import { taskToolViews } from "@flow-state-dev/orchestration/internal";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { FlowProvider, useResource, useView } from "@flow-state-dev/react";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, type ModulePatch } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("notices-one-row");
 /** Main before this change: the client every open tab ran. */
 const OLD_CLIENT_REF = process.env.GOAL_OLD_CLIENT_REF ?? "f246e64ca79732313463b725ca27f2013d5fc926";
@@ -84,22 +88,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     },
   ],
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) },
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 // The client checks each partial answer against a whole run in development
 // and tests, and shows the whole one: that would hide the identity-only
@@ -320,19 +308,19 @@ async function wholeRead(reader: Client) {
 }
 
 /** Where `shown` differs from a fresh whole read: a list of `what: why`. */
-async function diffFromStore(shown: Shown, reader: Client, step: string, failures: string[], graded: string[]): Promise<void> {
+async function diffFromStore(shown: Shown, reader: Client, step: string, fail: LegContext["fail"], graded: string[], tag = "b:equals-store"): Promise<void> {
   const store = await wholeRead(reader);
   for (const what of ["board", "byStatus", "projects"] as const) {
     const screen = shown[what];
     graded.push(`${step}/${what}`);
     if (!Array.isArray(screen) || screen.length === 0) {
-      failures.push(`b:equals-store: after ${step}, the ${what} screen shows nothing`);
+      fail(tag, `after ${step}, the ${what} screen shows nothing`);
       continue;
     }
     if (JSON.stringify(screen) !== JSON.stringify(store[what])) {
       const held = new Map((screen as Array<{ id?: string; storageKey?: string }>).map((e) => [e.id ?? e.storageKey, JSON.stringify(e)]));
       const stale = (store[what] as Array<{ id?: string; storageKey?: string }>).filter((e) => held.get(e.id ?? e.storageKey) !== JSON.stringify(e)).map((e) => e.id ?? e.storageKey);
-      failures.push(`b:equals-store: after ${step}, the ${what} screen differs from a whole read (${screen.length} shown, ${store[what].length} stored; differs at ${stale.slice(0, 5).join(", ") || "order"})`);
+      fail(tag, `after ${step}, the ${what} screen differs from a whole read (${screen.length} shown, ${store[what].length} stored; differs at ${stale.slice(0, 5).join(", ") || "order"})`);
     }
   }
 }
@@ -372,47 +360,54 @@ async function singleEdits(on: Host, writer: Client, screen: ReturnType<typeof m
   return { boardAnswers, entryAnswers };
 }
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const closers: Array<() => Promise<void> | void> = [];
-  try {
+await goal("notices › one change re-reads one row", { model: "n/a", issue: "FIX-2625" })
+  .control("identity-only", { patches: PATCHES["identity-only"], mustFail: ["b:equals-store"] })
+  // With no ids sent, the ids-on run hears none, so the off run proves nothing: `setup` goes red with it.
+  .control("drop-ids", { patches: PATCHES["drop-ids"], mustFail: ["a:one-row"], alsoRed: ["setup"] })
+  .it("one change re-reads one row, and every screen equals the store", async ({ fail, check, over, evidence, defer }) => {
+    let failed = false;
+    const red: LegContext["fail"] = (tag, detail) => {
+      failed ||= tag.startsWith("b:");
+      fail(tag, detail);
+    };
     // ------------------------------------------------------------ a, b (ids on)
     const on = await host();
-    closers.push(() => on.handle.close());
+    defer(() => on.handle.close());
     const writer = plainClient(on, "tok-writer");
     const reader = plainClient(on, "tok-reader");
     await writer.flow(FLOW).createSession({ sessionId: CONV } as never).catch(() => undefined);
     await send(writer, "seed", {});
     const screen = mountScreen(on, "tok-screen");
-    closers.push(screen.close);
+    defer(screen.close);
     await quiet(screen.recorded, 1_500);
     const equalsGraded: string[] = [];
 
     // a · one task's edit, one entry's edit.
     const single = await singleEdits(on, writer, screen);
-    const boardRows = tell.over("a:one-row · board view answers after one task's edit", single.boardAnswers);
+    const boardRows = over("a:one-row · board view answers after one task's edit", single.boardAnswers);
     const nonOne = boardRows.filter((a) => a.body?.partial === undefined || (a.body?.output as unknown[]).length !== 1);
     if (boardRows.length !== 1 || nonOne.length > 0) {
-      failures.push(
-        `a:one-row: one task's edit made the board view answer ${boardRows.map((a) => `${(a.body?.output as unknown[] | undefined)?.length} rows${a.body?.partial === undefined ? " (whole)" : ""}`).join(", ") || "nothing"}; expected one partial answer of 1 row`,
+      red(
+        "a:one-row",
+        `one task's edit made the board view answer ${boardRows.map((a) => `${(a.body?.output as unknown[] | undefined)?.length} rows${a.body?.partial === undefined ? " (whole)" : ""}`).join(", ") || "nothing"}; expected one partial answer of 1 row`,
       );
     } else {
-      evidence.push(`a: one task's edit → 1 board answer of ${(boardRows[0]!.body.output as unknown[]).length} row (partial)`);
+      evidence(`a: one task's edit → 1 board answer of ${(boardRows[0]!.body.output as unknown[]).length} row (partial)`);
     }
-    const entryReads = tell.over("a:one-row · collection reads after one entry's edit", single.entryAnswers);
+    const entryReads = over("a:one-row · collection reads after one entry's edit", single.entryAnswers);
     const lists = entryReads.filter((a) => /\/entries(\?|$)/.test(a.url) || !/\/entries\//.test(a.url));
     const singles = entryReads.filter((a) => /\/entries\/[^?]/.test(a.url));
     if (lists.length !== 0 || singles.length !== 1) {
-      failures.push(`a:one-row: one entry's edit made the collection read ${lists.length} list(s) and ${singles.length} entr(ies); expected 0 and 1`);
+      red("a:one-row", `one entry's edit made the collection read ${lists.length} list(s) and ${singles.length} entr(ies); expected 0 and 1`);
     } else {
-      evidence.push(`one entry's edit → ${singles.length} entry fetched, ${lists.length} lists`);
+      evidence(`one entry's edit → ${singles.length} entry fetched, ${lists.length} lists`);
     }
-    await diffFromStore(screen.shown, reader, "a single edit", failures, equalsGraded);
+    await diffFromStore(screen.shown, reader, "a single edit", red, equalsGraded);
 
     // b · a follow-up's ending: the root's row shows its chain's latest completed follow-up.
     await send(writer, "finish", { id: "f000" }, "writer-1");
     await quiet(screen.recorded);
-    await diffFromStore(screen.shown, reader, "a follow-up's ending", failures, equalsGraded);
+    await diffFromStore(screen.shown, reader, "a follow-up's ending", red, equalsGraded);
 
     // b · a burst of 300 writes: 150 holds from five other sessions at once, 150 new tasks, 100 entry renames.
     const holds = Array.from({ length: 150 }, (_, i) => taskId(43 + i));
@@ -422,23 +417,23 @@ await runGoal(async (failures, tell) => {
       send(writer, "file", { ids: filed }),
     ]);
     await quiet(screen.recorded);
-    await diffFromStore(screen.shown, reader, "a burst of 300 task writes", failures, equalsGraded);
+    await diffFromStore(screen.shown, reader, "a burst of 300 task writes", red, equalsGraded);
     await send(writer, "rename", { keys: Array.from({ length: 100 }, (_, i) => entryKey(i * 2)), name: "burst" }, "writer-9");
     await quiet(screen.recorded);
-    await diffFromStore(screen.shown, reader, "a burst of 100 entry writes", failures, equalsGraded);
+    await diffFromStore(screen.shown, reader, "a burst of 100 entry writes", red, equalsGraded);
 
     // b · a task cancelled (the board keeps no delete) and an entry deleted.
     await send(writer, "cancel", { id: taskId(7) }, "writer-10");
     await writer.resource(projects).entry(entryKey(7)).delete();
     await quiet(screen.recorded);
-    await diffFromStore(screen.shown, reader, "a cancelled task and a deleted entry", failures, equalsGraded);
-    const stepsGraded = tell.over("b:equals-store · screens compared with a whole read", equalsGraded);
+    await diffFromStore(screen.shown, reader, "a cancelled task and a deleted entry", red, equalsGraded);
+    const stepsGraded = over("b:equals-store · screens compared with a whole read", equalsGraded);
 
     // The socket heard ids with them on, so c's absence below means something.
     const idsHeard = frames.filter((f) => f.owner === "tok-screen" && f.frame.type === "notice" && Array.isArray(f.frame.ids));
-    tell.over("c · frames with ids, ids on", idsHeard);
+    over("c · frames with ids, ids on", idsHeard);
     const orgIdsOn = idsHeard.filter((f) => f.frame.topic?.scope === "org");
-    if (orgIdsOn.length === 0) failures.push("setup: with ids on, no org frame carried ids, so the off run proves nothing");
+    check("setup", orgIdsOn.length > 0, "with ids on, no org frame carried ids, so the off run proves nothing");
 
     // d · a client from main before this change, against this host: b.
     const old = await oldClientModule();
@@ -456,56 +451,52 @@ await runGoal(async (failures, tell) => {
       onValue: (v: unknown[]) => (oldShown.projects = v),
       pollIntervalMs: null,
     });
-    closers.push(() => {
+    defer(() => {
       stopOld();
       stopOldStatus();
       oldLive.close();
     });
     await sleep(1_500);
     const oldGraded: string[] = [];
-    const oldFailures: string[] = [];
+    let oldFailed = false;
     await send(writer, "hold", { ids: [taskId(1)] }, "writer-11");
     await writer.resource(projects).entry(entryKey(1)).set({ name: "old client sees this" });
     await send(writer, "finish", { id: taskId(2) }, "writer-12");
     await sleep(1_500);
     await quiet(screen.recorded);
-    await diffFromStore(oldShown, reader, "edits watched by main's client", oldFailures, oldGraded);
-    tell.over("d:old-client · main's screens compared with a whole read", oldGraded);
-    failures.push(...oldFailures.map((f) => f.replace("b:equals-store", "d:old-client")));
-    if (stepsGraded.length > 0 && failures.every((f) => !f.startsWith("b:"))) evidence.push(`b: ${stepsGraded.length} screens equal a whole read across 5 steps`);
-    if (oldFailures.length === 0 && oldGraded.length > 0) evidence.push(`d: main's client equals the store on ${oldGraded.length} screens`);
-    evidence.push(`ids on: ${orgIdsOn.length} org frames named ids`);
+    await diffFromStore(oldShown, reader, "edits watched by main's client", (tag, detail) => ((oldFailed = true), red(tag, detail)), oldGraded, "d:old-client");
+    over("d:old-client · main's screens compared with a whole read", oldGraded);
+    if (stepsGraded.length > 0 && !failed) evidence(`b: ${stepsGraded.length} screens equal a whole read across 5 steps`);
+    if (!oldFailed && oldGraded.length > 0) evidence(`d: main's client equals the store on ${oldGraded.length} screens`);
+    evidence(`ids on: ${orgIdsOn.length} org frames named ids`);
 
     // ------------------------------------------------------------ c (org ids off)
     const off = await host({ org: false });
-    closers.push(() => off.handle.close());
+    defer(() => off.handle.close());
     const offWriter = plainClient(off, "tok-writer");
     const offReader = plainClient(off, "tok-reader");
     await send(offWriter, "seed", {});
     const offScreen = mountScreen(off, "tok-off-screen");
-    closers.push(offScreen.close);
+    defer(offScreen.close);
     await quiet(offScreen.recorded, 1_500);
     const offGraded: string[] = [];
     await singleEdits(off, offWriter, offScreen);
-    await diffFromStore(offScreen.shown, offReader, "a single edit, org ids off", failures, offGraded);
+    await diffFromStore(offScreen.shown, offReader, "a single edit, org ids off", red, offGraded);
     await send(offWriter, "rename", { keys: Array.from({ length: 50 }, (_, i) => entryKey(i)), name: "off" }, "writer-9");
     await offWriter.resource(projects).entry(entryKey(9)).delete();
     await quiet(offScreen.recorded);
-    await diffFromStore(offScreen.shown, offReader, "entry writes, org ids off", failures, offGraded);
-    tell.over("c:ids-off · screens compared with a whole read", offGraded);
-    const offOrg = tell.over(
+    await diffFromStore(offScreen.shown, offReader, "entry writes, org ids off", red, offGraded);
+    over("c:ids-off · screens compared with a whole read", offGraded);
+    const offOrg = over(
       "c:ids-off · org frames the screen heard",
       frames.filter((f) => f.owner === "tok-off-screen" && f.frame.type === "notice" && f.frame.topic?.scope === "org"),
     );
     const named = offOrg.filter((f) => f.frame.ids !== undefined);
     const keyed = offOrg.filter((f) => (f.frame.topic?.resource ?? "").startsWith("projects/"));
-    if (named.length > 0) failures.push(`c:ids-off: ${named.length} org frames carried ids, e.g. ${JSON.stringify(named[0]!.frame)}`);
-    if (keyed.length > 0) failures.push(`c:ids-off: ${keyed.length} scope-wide org frames named an entry key, e.g. ${JSON.stringify(keyed[0]!.frame)}`);
+    check("c:ids-off", named.length === 0, `${named.length} org frames carried ids, e.g. ${JSON.stringify(named[0]?.frame)}`);
+    check("c:ids-off", keyed.length === 0, `${keyed.length} scope-wide org frames named an entry key, e.g. ${JSON.stringify(keyed[0]?.frame)}`);
     if (named.length === 0 && keyed.length === 0 && offOrg.length > 0) {
-      evidence.push(`c: org ids off, ${offOrg.length} org frames heard, none with ids or an entry key`);
+      evidence(`c: org ids off, ${offOrg.length} org frames heard, none with ids or an entry key`);
     }
-    return { failures, evidence: evidence.join(" · ") };
-  } finally {
-    for (const close of closers.reverse()) await close();
-  }
-});
+  })
+  .run();

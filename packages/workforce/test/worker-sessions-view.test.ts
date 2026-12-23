@@ -3,7 +3,6 @@
  * client's `listWorkerSessions` onto the roster flow's view) and the session
  * turns view. Real engine; the caller is a verified user. Reads the view and
  * where a request ran, never a stored key, and seeds nothing by hand.
- * Project-coordinator sessions are in `project-coordinator.test.ts`, the host that names one.
  */
 import { describe, expect, it, vi } from "vitest";
 import { pairBoardId } from "../src/messages/message-board";

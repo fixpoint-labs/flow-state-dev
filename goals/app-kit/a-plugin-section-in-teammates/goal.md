@@ -30,3 +30,5 @@
 | 2026-12-16 | claude/project-thread-vqh0xp-build (pre-push) | n/a | FAIL (expected) | `hand-drawn-built-ins`: b:withheld, "the withheld Contributors section is still drawn: [workers, usage, contributors]" |
 | 2026-12-17 | claude/project-thread-bf2qbp-s6 (pre-push) | n/a | PASS | a:panel-tab rail Routines 0, Log; a:panel-body Chief of Staff → "Log for teammates.chief-of-staff", Plugin Builder → "Log for teammates.plugin-builder"; a:panel-sheet opens "Panel log"; a:panel-kept Plugin Builder opens on Log after a reload; every earlier signal unchanged |
 | 2026-12-17 | claude/project-thread-bf2qbp-s6 (pre-push) | n/a | FAIL (expected) | `no-panel-tabs`: a:panel-tab, "the plugin's tab isn't on the panel's rail after Routines; Chief of Staff's rail reads []" |
+| 2026-12-22 | fix/FIX-3365 (pre-push) | n/a | PASS | after its page build moved to `goals/teammates-lab/lab.mts`; every signal unchanged |
+| 2026-12-22 | fix/FIX-3365 (pre-push) | n/a | FAIL (expected) | `no-panel-tabs`: a:panel-tab, "the plugin's tab isn't on the panel's rail after Routines; Chief of Staff's rail reads []" |

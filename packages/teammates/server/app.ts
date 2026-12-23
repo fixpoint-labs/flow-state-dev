@@ -41,6 +41,8 @@ export interface TeammatesAppOverrides {
   readonly moreHarnesses?: TeammatesOptions["moreHarnesses"];
   /** Every coding agent on the scripted harness, its steps this far apart (as `GOAL_HARNESS=stub` sets). */
   readonly scriptedHarnessStepMs?: number;
+  /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
+  readonly moreKits?: readonly KitInstance[];
 }
 
 /**
@@ -76,7 +78,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   }
   return openTeammates({
     folders,
-    kits: plugins,
+    kits: [...plugins, ...(overrides.moreKits ?? [])],
     flows: [...admin.flows],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
@@ -104,6 +106,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     github: readOperatorGitHubToken(),
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
     pass: settings.pass,
+    claudeUserSettings: settings.claudeUserSettings,
     // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
     utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),

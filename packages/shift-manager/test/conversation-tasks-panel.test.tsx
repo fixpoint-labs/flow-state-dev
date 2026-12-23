@@ -210,7 +210,7 @@ describe("the tasks panel (S11)", () => {
       expect(screen.getAllByTestId("shift-coordinator-task-group").map((el) => el.getAttribute("data-group"))).toEqual(["done"]);
     });
 
-    it("leaves a workstream's board whole: there every task is a subtask of the one piece of work", async () => {
+    it("draws a board whole when it isn't active-only", async () => {
       rows = mixed;
       render(<TasksPanel worker={shiftCoordinator} sessionId="s1" />);
       await settle();

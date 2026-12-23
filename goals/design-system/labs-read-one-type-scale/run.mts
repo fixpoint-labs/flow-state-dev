@@ -26,7 +26,10 @@
  * One server per lab serves both: the second build's pages are routed in by
  * the browser, so the store and the seeded sessions are the same.
  *
- * Signals (each failure names its lab):
+ * Built on the goal DSL: each lab is a leg, so a signal's tag names its lab
+ * (`teammates:c`).
+ *
+ * Signals:
  *   a  every feed body and every composer computes to the body step (16px)
  *   b  no visible text is below 12px, except the glyphs the lint lets through
  *      (an aria-hidden element at a size a reasoned
@@ -38,15 +41,15 @@
  *
  * Controls:
  *   GOAL_CONTROL=drop-import          Teammates' copy drops its type-file import:
- *                                     c must FAIL naming Teammates, and only it
+ *                                     must fail teammates:c, and only it
  *   GOAL_CONTROL=drop-import:<lab>    the same for `shift-manager`, `teammates`
- *                                     or `claude-code-style`
+ *                                     or `claude-code-style`: must fail <lab>:c
  *   GOAL_BASELINE=<git ref>           each lab's `src/` from that ref (one-time
  *                                     evidence: `main` before this change
  *                                     FAILS a and b in every lab)
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/design-system/labs-read-one-type-scale/run.mts
- *      GOAL_ONLY=<lab> reads one lab. Screenshots land in the scratch folder the run prints.
+ *      GOAL_LEGS=<lab> reads one lab. Screenshots land in the scratch folder the run prints.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -57,7 +60,8 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { boardOf, startLab as startClaudeCodeStyle } from "../../claude-code-style-lab/lab.mts";
 import { startTeammates } from "../../teammates-lab/lab.mts";
-import { goalTmpDir, modulePatchEnv, REPO_ROOT, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { goalTmpDir, modulePatchEnv, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { pickShift, startShiftManager } from "../../lib/shift-manager.mts";
 import { NO_MODEL } from "../../lib/task-signals.mts";
@@ -69,15 +73,10 @@ const LABS: Record<LabName, { name: string; dir: string }> = {
   "claude-code-style": { name: "Claude Code-style", dir: repoPath("labs", "claude-code-style") },
 };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const BASELINE = process.env.GOAL_BASELINE;
-const ONLY = process.env.GOAL_ONLY;
-const DROPPED: LabName | undefined =
-  CONTROL === "" ? undefined : CONTROL === "drop-import" ? "teammates" : (CONTROL.replace(/^drop-import:/, "") as LabName);
-if (CONTROL !== "" && (DROPPED === undefined || !(DROPPED in LABS) || !CONTROL.startsWith("drop-import"))) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: drop-import, ${Object.keys(LABS).map((l) => `drop-import:${l}`).join(", ")}`);
-  process.exit(2);
-}
+/** The lab whose copy a `drop-import` control drops the type file's import from. */
+const droppedBy = (control: string): LabName | undefined =>
+  control === "" ? undefined : control === "drop-import" ? "teammates" : (control.replace(/^drop-import:/, "") as LabName);
 
 const SCRATCH = goalTmpDir("labs-read-one-type-scale");
 const SHOTS = join(SCRATCH, "shots");
@@ -152,7 +151,7 @@ function modulesWithBody17(lab: string, into: string): void {
 }
 
 /** A lab's scratch copy, its `src/` from `GOAL_BASELINE` when set, with a control's patch applied; built twice. */
-function buildLab(lab: LabName): { pages: string; pages17: string; src: string; diff: string[] } {
+function buildLab(lab: LabName, dropped: LabName | undefined): { pages: string; pages17: string; src: string; diff: string[] } {
   const from = LABS[lab].dir;
   const root = join(SCRATCH, lab, "source");
   cpSync(from, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
@@ -174,7 +173,7 @@ function buildLab(lab: LabName): { pages: string; pages17: string; src: string; 
       .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
   );
   const diff: string[] = [];
-  if (DROPPED === lab) {
+  if (dropped === lab) {
     const styles = join(root, "src", "styles.css");
     const css = readFileSync(styles, "utf8");
     if (css.split(TYPE_IMPORT).length !== 2) throw new Error(`setup [${lab}]: the drop-import control has no "${TYPE_IMPORT.trim()}" line to remove in src/styles.css`);
@@ -319,7 +318,8 @@ async function settle(page: Page) {
 
 // ---- grading ---------------------------------------------------------------------
 
-type Graded = { failures: string[]; evidence: string[] };
+/** What a lab's leg grades with: its failures are tagged under the lab. */
+type Grader = Pick<LegContext, "fail" | "over" | "evidence">;
 
 /**
  * Every view in every variant: a and b on the pages as written, then c on the
@@ -331,8 +331,7 @@ async function gradeLab(
   built: { pages: string; pages17: string; src: string },
   views: View[],
   variants: Array<{ name: string; scheme: "light" | "dark"; prepare?: (page: Page) => Promise<void> }>,
-  out: Graded,
-  tell: { over<T>(name: string, values: readonly T[]): T[] },
+  { fail, over, evidence }: Grader,
   shots: string,
 ): Promise<void> {
   const name = LABS[lab].name;
@@ -370,22 +369,22 @@ async function gradeLab(
           if (want === 16) {
             mkdirSync(shots, { recursive: true });
             await page.screenshot({ path: join(shots, `${lab}-${view.name.replace(/\W+/g, "-")}-${variant.name}.png`) });
-            tell.over(`b · ${name} visible texts`, Array.from({ length: r.texts }));
-            for (const s of r.small) out.failures.push(`b [${where}]: ${s.el} "${s.text}" is ${s.size}px, below ${FLOOR}px`);
+            over(`b · ${name} visible texts`, Array.from({ length: r.texts }));
+            for (const s of r.small) fail("b", `[${where}]: ${s.el} "${s.text}" is ${s.size}px, below ${FLOOR}px`);
           }
           for (const b of r.bodies) {
             bodies.push(`${view.name}:${b.el}`);
-            if (b.dominant !== want) out.failures.push(`${want === 16 ? "a" : "c"} [${where}]: feed body ${b.el}'s words are ${b.dominant}px, not the body step's ${want}px`);
+            if (b.dominant !== want) fail(want === 16 ? "a" : "c", `[${where}]: feed body ${b.el}'s words are ${b.dominant}px, not the body step's ${want}px`);
           }
           for (const c of r.composers) {
             composers.push(`${view.name}:${c.el}`);
-            if (c.size !== want) out.failures.push(`${want === 16 ? "a" : "c"} [${where}]: composer ${c.el} is ${c.size}px, not the body step's ${want}px`);
+            if (c.size !== want) fail(want === 16 ? "a" : "c", `[${where}]: composer ${c.el} is ${c.size}px, not the body step's ${want}px`);
           }
           if (want === 16) glyphs.push(...r.allowed.map((a) => a.size));
           if (lab === "teammates") {
             for (const h of r.headings) {
               headings.push(`${view.name}:${h.text}`);
-              if (h.size > h.around) out.failures.push(`d [${where}${want === 17 ? " · 17px" : ""}]: heading "${h.text}" (${h.el}) is ${h.size}px over its text's ${h.around}px`);
+              if (h.size > h.around) fail("d", `[${where}${want === 17 ? " · 17px" : ""}]: heading "${h.text}" (${h.el}) is ${h.size}px over its text's ${h.around}px`);
             }
           }
         }
@@ -394,17 +393,17 @@ async function gradeLab(
       }
     }
     const leg = want === 16 ? "a" : "c";
-    tell.over(`${leg} · ${name} feed bodies`, bodies);
-    tell.over(`${leg} · ${name} composers`, composers);
-    if (lab === "teammates") tell.over(`d · ${name} Markdown headings (${pass})`, headings);
+    over(`${leg} · ${name} feed bodies`, bodies);
+    over(`${leg} · ${name} composers`, composers);
+    if (lab === "teammates") over(`d · ${name} Markdown headings (${pass})`, headings);
     const allowed = glyphs.length === 0 ? "" : `, ${glyphs.length} glyph(s) at ${[...new Set(glyphs)].join("/")}px let through by the lint's exceptions`;
-    out.evidence.push(`${name} ${pass}: ${bodies.length} feed bodies, ${composers.length} composers read${allowed}`);
+    evidence(`${name} ${pass}: ${bodies.length} feed bodies, ${composers.length} composers read${allowed}`);
   }
 }
 
 // ---- the labs ------------------------------------------------------------------------
 
-async function shiftManager(browser: Browser, built: ReturnType<typeof buildLab>, out: Graded, tell: Parameters<typeof gradeLab>[6]) {
+async function shiftManager(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
   const served = await startShiftManager({
     scratch: SCRATCH,
     label: "run-lab",
@@ -453,7 +452,7 @@ async function shiftManager(browser: Browser, built: ReturnType<typeof buildLab>
           await pickShift(page, "night");
         },
       },
-    ], out, tell, SHOTS);
+    ], grader, SHOTS);
   } finally {
     await served.stop();
   }
@@ -490,7 +489,7 @@ const task = (title: string, lead: string, changed: string) => ({ title, changed
 const DONE = task("Tidy the README", "The README is in order.", "The README's lines now read top to bottom.");
 const WAITING = task("Order the README sections", "The sections are in order.", "The README's sections now follow the install path.");
 
-async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, out: Graded, tell: Parameters<typeof gradeLab>[6]) {
+async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
   const dir = join(SCRATCH, "teammates", "data");
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
@@ -599,13 +598,13 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
       },
       { name: "second-teammate", open: conversation(second) },
     ];
-    await gradeLab(browser, "teammates", built, views, [{ name: "dark", scheme: "dark" }], out, tell, SHOTS);
+    await gradeLab(browser, "teammates", built, views, [{ name: "dark", scheme: "dark" }], grader, SHOTS);
   } finally {
     stopProcessGroup(lab.child);
   }
 }
 
-async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildLab>, out: Graded, tell: Parameters<typeof gradeLab>[6]) {
+async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
   const data = join(SCRATCH, "claude-code-style", "data");
   mkdirSync(data, { recursive: true });
   const repo = join(SCRATCH, "claude-code-style", "repo");
@@ -712,7 +711,7 @@ async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildL
     await gradeLab(browser, "claude-code-style", built, views, [
       { name: "light", scheme: "light" },
       { name: "dark", scheme: "dark" },
-    ], out, tell, SHOTS);
+    ], grader, SHOTS);
   } finally {
     stopProcessGroup(lab.child);
   }
@@ -720,33 +719,38 @@ async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildL
 
 // ---- the run ------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  const out: Graded = { failures, evidence: [] };
-  const run: Array<[LabName, typeof shiftManager]> = [
-    ["shift-manager", shiftManager],
-    ["teammates", teammates],
-    ["claude-code-style", claudeCodeStyle],
-  ];
-  say(`scratch ${SCRATCH}${CONTROL ? ` · control ${CONTROL}` : ""}${BASELINE ? ` · baseline ${BASELINE}` : ""}`);
+const DRIVES: Array<[LabName, typeof shiftManager]> = [
+  ["shift-manager", shiftManager],
+  ["teammates", teammates],
+  ["claude-code-style", claudeCodeStyle],
+];
+
+let declared = goal("design-system › the labs read one type scale", { model: "n/a" })
+  // Teammates' copy drops its type-file import: only the 17px pass can tell.
+  .control("drop-import", { mustFail: ["teammates:c"] });
+for (const lab of Object.keys(LABS) as LabName[]) declared = declared.control(`drop-import:${lab}`, { mustFail: [`${lab}:c`] });
+let built = declared.setup(async ({ control, defer, say: log }) => {
+  log(`scratch ${SCRATCH}${control ? ` · control ${control}` : ""}${BASELINE ? ` · baseline ${BASELINE}` : ""}`);
   const browser = await launchChromium();
-  try {
-    for (const [lab, drive] of run) {
-      if (ONLY !== undefined && ONLY !== lab) continue;
-      say(`${LABS[lab].name}: building`);
-      const built = buildLab(lab);
-      if (NODE_ENV_AT_LOAD === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = NODE_ENV_AT_LOAD;
-      out.evidence.push(...built.diff);
-      say(`${LABS[lab].name}: serving and reading`);
-      try {
-        await drive(browser, built, out, tell);
-      } catch (error) {
-        failures.push(`${LABS[lab].name}: ${(error as Error).message}`);
-      }
-    }
-  } finally {
+  defer(async () => {
     await browser.close();
-  }
-  say(`screenshots in ${SHOTS}`);
-  return { failures, evidence: out.evidence.join(" · ") };
+    say(`screenshots in ${SHOTS}`);
+  });
+  return { browser, dropped: droppedBy(control) };
 });
+for (const [lab, drive] of DRIVES) {
+  built = built.leg(lab, `${LABS[lab].name}: feed and composer at the body step, nothing under ${FLOOR}px, and the type file moves them`, async ({ browser, dropped, fail, over, evidence }) => {
+    say(`${LABS[lab].name}: building`);
+    const pages = buildLab(lab, dropped);
+    if (NODE_ENV_AT_LOAD === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = NODE_ENV_AT_LOAD;
+    for (const line of pages.diff) evidence(line);
+    say(`${LABS[lab].name}: serving and reading`);
+    try {
+      await drive(browser, pages, { fail, over, evidence });
+    } catch (error) {
+      fail("setup", (error as Error).message);
+    }
+  });
+}
+await built.run();

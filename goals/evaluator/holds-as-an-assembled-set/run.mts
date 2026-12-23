@@ -12,8 +12,9 @@
  * `checkFoundWithoutAModelCall`, (f) memory's `checkCapturesWithoutAnEvaluator`,
  * each on its own held-out fixture.
  *
- * Every failure line starts with its leg letter. The run is FAIL until every
- * leg is wired and green; this issue's bar is no `[a]` to `[d]` line.
+ * Built on the goal DSL as one `.it`, each leg letter a tag (`a` to `f`): the
+ * run is FAIL until every leg is wired and green; this issue's bar is no `a`
+ * to `d` failure.
  *
  * Nothing retries. A provider-unavailable error fails its leg as
  * `provider unavailable`, a refused credential as `blocked: credential
@@ -34,16 +35,15 @@ import { checkCapturesWithoutAnEvaluator } from "../../memory-evaluator-seam/cap
 import {
   DEFAULT_MODEL,
   ROUTING_WITH_EVALUATORS,
-  fail as bail,
   goalTmpDir,
   loadFixture,
   readCapture,
   runFsdev,
-  runGoal,
   stripIntentOverrides,
   type CapturedItem,
 } from "../../lib/index.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { goal } from "../../lib/goal.mts";
 
 type Fixture = {
   classifyTicket: string;
@@ -58,10 +58,6 @@ type Verdict = { level: string; on: string; edge?: string; confidence?: number; 
 type Answer = { type?: string; choice?: string; score?: number; probability?: number; confidence?: unknown };
 
 const fx = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL;
-if (CONTROL !== undefined && CONTROL !== "fake-confidence") {
-  bail(`unknown GOAL_CONTROL "${CONTROL}" (known: fake-confidence)`);
-}
 const CONTROL_CONFIG = fileURLToPath(new URL("./control.fsdev.config.ts", import.meta.url));
 const TMP = goalTmpDir("evaluator-assembled");
 const HAS_GATEWAY = Boolean(process.env.AI_GATEWAY_API_KEY);
@@ -148,9 +144,17 @@ const answersOf = (run: Run, block: string) =>
 
 const inUnit = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
 
-await runGoal(async (failures) => {
+await goal("evaluator › it holds as an assembled set", { model: DEFAULT_MODEL, issue: "FIX-1556" })
+  // `routeWithoutConfidence` through control.fsdev.config.ts, which gives every no-confidence answer a confidence of 1.
+  .control("fake-confidence", { mustFail: ["c"] })
+  .it("the evaluator epic's pieces hold together in the app a reader copies", async (ctx) => {
+  const CONTROL = ctx.control === "" ? undefined : ctx.control;
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  let red = 0;
+  const fail = (leg: string, line: string) => {
+    red += 1;
+    ctx.fail(leg, line);
+  };
   /** Name why a line failed: a refused credential, an unavailable provider, or `otherwise`. */
   const cause = (text: string, otherwise: string) =>
     CREDENTIAL_REJECTED.test(text) ? "blocked: credential rejected" : PROVIDER_UNAVAILABLE.test(text) ? "provider unavailable" : otherwise;
@@ -350,6 +354,7 @@ await runGoal(async (failures) => {
     }
   }
 
-  if (failures.length > 0) console.log(`Evidence: ${evidence.join("; ")}`);
-  return { failures, evidence: evidence.join("; ") };
-});
+  if (red > 0) console.log(`Evidence: ${evidence.join("; ")}`);
+  ctx.evidence(evidence.join("; "));
+  })
+  .run();

@@ -12,6 +12,8 @@ export type ControlName = (typeof CONTROL_NAMES)[number];
 export interface Control {
   name: ControlName;
   assertions: string[];
+  /** Co-failures goal.md documents beside them. */
+  alsoRed?: string[];
   patches: ModulePatch[];
   does: string;
 }
@@ -23,12 +25,16 @@ export const CONTROLS: Record<ControlName, Control> = {
   "no-scale": {
     name: "no-scale",
     assertions: ["b:91"],
+    // d's talk sends 0.5, which reads 0.5% too.
+    alsoRed: ["d:talk-writes-bob"],
     patches: [{ module: CLAUDE_USAGE, from: String.raw`Math\.round\(utilization \* 1000\) / 10`, to: "utilization" }],
     does: "Claude Code's fraction is stored as sent, not scaled to a percent",
   },
   "absent-as-zero": {
     name: "absent-as-zero",
     assertions: ["a:no-number"],
+    // Every other event with no percent reads 0% too: c's rejected one, and the allowed ones e's switch and f's order keep.
+    alsoRed: ["c:reached", "e:switch-clears", "f:newer-kept"],
     patches: [
       {
         module: CLAUDE_USAGE,

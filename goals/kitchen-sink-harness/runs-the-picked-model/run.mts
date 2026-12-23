@@ -4,6 +4,10 @@
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/kitchen-sink-harness/runs-the-picked-model/run.mts
  * Control:  GOAL_CONTROL=ignore-model (must FAIL at every <mode>.m and <mode>.x, and nothing else)
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags (`<mode>.m`, `<mode>.x`, …),
+ * since the modes are read in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -12,7 +16,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page } from "playwright";
-import { KITCHEN_SINK, REPO_ROOT, runGoal } from "../../lib/index.mts";
+import { KITCHEN_SINK, REPO_ROOT } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { boundId, startKitchenSinkHarness, stopButton } from "../../lib/kitchen-sink.mts";
 import { locateSessionWorktree } from "../../../apps/kitchen-sink/lib/harness-worktree.ts";
@@ -21,7 +26,8 @@ import { HARNESS_SESSION_FAILED_OUTCOME } from "@flow-state-dev/harness-manager"
 
 const PORT = 3051;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before the server starts. */
+let CONTROL = "";
 /** How long one real turn may take. */
 const TURN_MS = 240_000;
 const MODES = ["claude-code", "codex", "cursor"] as const;
@@ -35,9 +41,6 @@ const GRADED: ModeId[] = (process.env.GOAL_MODES ?? MODES.join(","))
 const EXPECTED: Record<string, string[]> = {
   "ignore-model": GRADED.flatMap((mode) => [`${mode}.m`, `${mode}.x`]),
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 const CLAUDE_HOME = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), ".codex");
@@ -163,9 +166,13 @@ async function openedSession(page: Page): Promise<string> {
   return (await page.getByTestId("stream").getAttribute("data-session-id"))!;
 }
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-harness › each harness runs the model its session picked", { model: "each harness's own" });
+// A mode this host can't run is named at `<mode>.host` whatever the control.
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs, alsoRed: GRADED.map((mode) => `${mode}.host`) });
+await declared.it("each harness runs the model its session picked", async (ctx) => {
+  CONTROL = ctx.control;
+  const { fail } = ctx;
   const evidence: string[] = [];
-  const fail = (leg: string, message: string) => failures.push(`[${leg}] ${message}`);
 
   const server = await startKitchenSinkHarness(PORT, CONTROL);
   const browser = await launchChromium(server.stop);
@@ -251,17 +258,5 @@ await runGoal(async (failures) => {
     await browser.close();
   }
 
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control" && !leg.endsWith(".host")) {
-        failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-      }
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

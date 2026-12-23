@@ -20,9 +20,11 @@
  *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workforce-apps/configured-lines/run.mts
  * Control: GOAL_CONTROL=no-line-context, same command: each app's line
- *          context provider is handed an empty value. It FAILs on Retry, the
- *          avatars and the click-through; any other red, or one of those
- *          green, is WRONG.
+ *          context provider is handed an empty value. It must FAIL exactly on
+ *          Retry, the avatars and the click-through (`--list` names the tags).
+ *
+ * A leg whose setup throws fails each of its checks it hadn't reached, and the
+ * other leg still runs.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
@@ -31,12 +33,12 @@ import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, Page } from "playwright";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, repoPath, runGoal, sleep, startHost, type Host } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, intentFreeEnv, repoPath, sleep, startHost, type Host } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerCopy, openShiftManager, startShiftManager, type Patch } from "../../lib/shift-manager.mts";
 import { ANSWER, ASK, CHIEF, CHIEF_NAME } from "./ids.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = goalTmpDir("configured-lines");
 const CONFIG = repoPath("goals", "workforce-apps", "configured-lines", "lab.config.mts");
 const TEAMMATES = repoPath("labs", "teammates");
@@ -79,11 +81,23 @@ const CONTROLS: Record<string, { patches: AppPatch[]; fails: CheckId[] }> = {
     fails: ["t:failed", "t:avatar", "t:opens-sent", "t:opens-result", "s:failed"],
   },
 };
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-const patchesFor = (app: AppPatch["app"]) => (CONTROLS[CONTROL]?.patches ?? []).filter((p) => p.app === app);
+const patchesFor = (control: string, app: AppPatch["app"]) => (CONTROLS[control]?.patches ?? []).filter((p) => p.app === app);
 
-const record = new Map<CheckId, string>();
-const check = (id: CheckId, ok: boolean, seen: string) => record.set(id, `${ok ? "PASS" : "FAIL"} ${CHECKS[id]}: ${seen}`);
+/** Grades one check under its leg's tag (`t:failed` is leg t's `failed`), and records the line it read. */
+type Check = (id: CheckId, ok: boolean, seen: string) => void;
+/** What a leg reached: a check it never got to fails with the leg's setup error. */
+function checker(ctx: LegContext): { check: Check; unreached: (leg: string, why: string) => void } {
+  const reached = new Set<CheckId>();
+  const check: Check = (id, ok, seen) => {
+    reached.add(id);
+    ctx.check(id.slice(2), ok, `${CHECKS[id]}: ${seen}`);
+    ctx.evidence(`${ok ? "PASS" : "FAIL"} ${id.slice(2)}: ${seen}`);
+  };
+  const unreached = (leg: string, why: string) => {
+    for (const id of Object.keys(CHECKS) as CheckId[]) if (id.startsWith(`${leg}:`) && !reached.has(id)) ctx.fail(id.slice(2), `${CHECKS[id]}: never ran (${why})`);
+  };
+  return { check, unreached };
+}
 
 // ---- the conversation, played through the public client ------------------------
 
@@ -218,7 +232,7 @@ async function opensPopup(page: Page, selector: string): Promise<string> {
   return opened ? `opened "${name}"` : "the click opened nothing";
 }
 
-async function legT(browser: Browser, pages: string) {
+async function legT(browser: Browser, pages: string, check: Check) {
   const lab = await startTeammatesLab(pages, labEnv("t"));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
@@ -253,7 +267,7 @@ async function legT(browser: Browser, pages: string) {
 
 // ---- leg s: Shift Manager ----------------------------------------------------------
 
-async function legS(browser: Browser, pages: string) {
+async function legS(browser: Browser, pages: string, check: Check) {
   const served = await startShiftManager({ scratch: SCRATCH, label: "s", config: CONFIG, pages, env: labEnv("s"), timeoutMs: 180_000 });
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   try {
@@ -280,35 +294,29 @@ async function legS(browser: Browser, pages: string) {
 
 // ---- the run -----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  say(`scratch ${SCRATCH}${CONTROL === "" ? "" : `; control ${CONTROL}`}`);
-  const tm = buildTeammatesCopy(patchesFor("teammates"));
-  const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor("shift-manager"));
-  restoreNodeEnv();
-  const diff = [...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`)];
-  if (diff.length > 0) say(`patched:\n  ${diff.join("\n  ")}`);
-  const browser = await launchChromium();
-  try {
-    for (const [leg, run] of [["t", () => legT(browser, tm.pages)], ["s", () => legS(browser, sm.pages)]] as const) {
-      try {
-        await run();
-      } catch (error) {
-        failures.push(`leg ${leg} setup: ${(error as Error).message.slice(0, 800)}`);
-      }
+await goal("workforce-apps › Teammates and Shift Manager draw configured lines", { model: "scripted" })
+  // The patches land in the scratch copies the pages are built from: switches this file reads.
+  .control("no-line-context", { mustFail: CONTROLS["no-line-context"]!.fails })
+  .setup(async ({ control, evidence, defer }) => {
+    say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}`}`);
+    const tm = buildTeammatesCopy(patchesFor(control, "teammates"));
+    const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor(control, "shift-manager"));
+    restoreNodeEnv();
+    const diff = [...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`)];
+    if (diff.length > 0) {
+      say(`patched:\n  ${diff.join("\n  ")}`);
+      evidence(`patched: ${diff.join("; ")}`);
     }
-  } finally {
-    await browser.close();
-  }
-
-  const lines = (Object.keys(CHECKS) as CheckId[]).map((id) => {
-    const note = record.get(id) ?? `FAIL ${CHECKS[id]}: never ran`;
-    return { id, red: note.startsWith("FAIL"), line: `${id} ${note}` };
-  });
-  const expected = new Set(CONTROLS[CONTROL]?.fails ?? []);
-  for (const l of lines) {
-    if (l.red && expected.has(l.id)) failures.push(`(expected under ${CONTROL}) ${l.line}`);
-    else if (l.red) failures.push(`${CONTROL === "" ? "" : "WRONG: "}${l.line}`);
-    else if (expected.has(l.id)) failures.push(`WRONG: ${l.id} stayed green under ${CONTROL}: ${l.line}`);
-  }
-  return { failures, evidence: [...lines.map((l) => l.line), ...(diff.length > 0 ? ["patched:", ...diff] : [])].join("\n") };
-});
+    const browser = await launchChromium();
+    defer(() => browser.close());
+    return { browser, tm, sm };
+  })
+  .leg("t", "Teammates draws each line, its avatars and its popups", async (ctx) => {
+    const { check, unreached } = checker(ctx);
+    await legT(ctx.browser, ctx.tm.pages, check).catch((error: Error) => unreached("t", `setup: ${error.message.slice(0, 800)}`));
+  })
+  .leg("s", "Shift Manager draws each line and its Messages link", async (ctx) => {
+    const { check, unreached } = checker(ctx);
+    await legS(ctx.browser, ctx.sm.pages, check).catch((error: Error) => unreached("s", `setup: ${error.message.slice(0, 800)}`));
+  })
+  .run();

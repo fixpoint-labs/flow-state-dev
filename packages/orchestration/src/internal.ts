@@ -44,7 +44,7 @@ export { hasStarted } from "./tasks/collection/field-rules";
 export { endsFiledWork } from "./tasks/collection/cascade";
 export { answerOf, attemptOpen, boardHoldOf, hasOpenHold, isBoardHold, isOwnHold, isSuspensionHold, newBoardHold, nextHoldDue, openOwnHolds } from "./tasks/collection/holds";
 export { MAX_QUESTION_PROMPT } from "./tasks/schema/hold";
-export { MAX_STEERS } from "./tasks/schema/steer";
+export { hasSteer, MAX_STEERS } from "./tasks/schema/steer";
 export {
   untakenSteers,
   steersTakenIn,

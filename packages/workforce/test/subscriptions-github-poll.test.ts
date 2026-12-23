@@ -214,6 +214,23 @@ describe("GitHub's poll", () => {
     });
   });
 
+  it("reports a new head as a push, once per head, and never the head it first read", async () => {
+    const [first, fix] = ["1".repeat(40), "2".repeat(40)];
+    const pull = (sha: string) => ({ "/repos/acme/api/pulls/412": { ...(API["/repos/acme/api/pulls/412"] as object), head: { sha, ref: "rename", repo: { full_name: "Acme/API" } }, updated_at: at(6) }, [`/repos/acme/api/commits/${sha}/check-runs`]: { check_runs: [] } });
+    const pushes = (result: Awaited<ReturnType<NonNullable<ReturnType<typeof fakeGitHub>["provider"]["poll"]>>>) =>
+      "unchanged" in result ? [] : result.events.filter((e) => e.kind === "push").map((e) => e.object.id);
+    // First sight of the pull request: its head is where the follow began, not a push.
+    const opened = await fakeGitHub(pull(first)).provider.poll!(PR, { since: SINCE }, ctx);
+    expect(pushes(opened)).toEqual([]);
+    const etags = "unchanged" in opened ? {} : opened.etags!;
+    // The fix lands: a push with no review or check after it is still heard.
+    const pushed = await fakeGitHub(pull(fix)).provider.poll!(PR, { since: SINCE, etags: { ...etags, "/repos/acme/api/pulls/412": "stale" } }, ctx);
+    expect(pushes(pushed)).toEqual([`push:${PR}:${fix}`]);
+    // The same head again: nothing new.
+    const again = await fakeGitHub(pull(fix)).provider.poll!(PR, { since: SINCE, etags: { ...("unchanged" in pushed ? {} : pushed.etags!), "/repos/acme/api/pulls/412": "stale" } }, ctx);
+    expect(pushes(again)).toEqual([]);
+  });
+
   it("answers unchanged when every conditional request comes back 304", async () => {
     const { provider, asked } = fakeGitHub();
     const first = await provider.poll!(PR, { since: SINCE }, ctx);

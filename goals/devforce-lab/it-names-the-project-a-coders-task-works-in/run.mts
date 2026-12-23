@@ -27,7 +27,8 @@
  *   no-project-list  the Shift Coordinator without `listProjects`. Must FAIL leg
  *                    one on read-the-projects and files-naming-storefront.
  *
- * `GOAL_CONTROL=list` prints them. `GOAL_LEGS=one` runs only that leg.
+ * `--list` prints them. `GOAL_LEGS=one` runs only that leg. A missing key is
+ * `setup:blocked`.
  *
  * Run: pnpm tsx goals/devforce-lab/it-names-the-project-a-coders-task-works-in/run.mts
  */
@@ -37,25 +38,15 @@ import { join } from "node:path";
 import { createModelResolver } from "@flow-state-dev/core";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
-import { listProjectsOutputSchema } from "@flow-state-dev/workforce";
-import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { listProjectsOutputSchema } from "@flow-state-dev/projects";
+import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["no-project-list"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
-const LEGS = new Set((process.env.GOAL_LEGS ?? "one,two").split(",").map((leg) => leg.trim()));
 
 interface Fixture {
   ask: string;
@@ -170,41 +161,43 @@ function listedIds(asked: Asked): string[] | undefined {
   });
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const note = (assertion: string, why: string): void => {
-    failures.push(`${CONTROL === "" ? "" : `[control ${CONTROL}] `}${assertion} — ${why}`);
-  };
-  const blocked = [DEFAULT_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
-  if (blocked.length > 0) {
-    note("blocked", `no key here serves ${blocked.join(", ")}; the check did not run`);
-    return { failures, evidence: "" };
-  }
+await goal("devforce-lab › it names the project a coder's task works in", { model: DEFAULT_MODEL })
+  // The Shift Coordinator without `listProjects`; the model can still guess storefront, so the rest is allowed, not required.
+  .control("no-project-list", { mustFail: ["one:read-the-projects"], alsoRed: ["one:files-naming-storefront", "two:asks-naming-both"] })
+  .setup(async ({ fail, control, defer }) => {
+    const blocked = [DEFAULT_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
+    if (blocked.length > 0) {
+      fail("blocked", `no key here serves ${blocked.join(", ")}; the check did not run`);
+      return { lab: undefined, http: undefined, members: [], second: undefined };
+    }
 
-  const members = [LAB_USERS.member.userId];
-  const storefront = createBareRemote("names-the-project-storefront", { seed: { "README.md": "Storefront.\n" } });
-  const second = createBareRemote(`names-the-project-${fixture.secondProject.id}`, { seed: { "README.md": `${fixture.secondProject.title}.\n` } });
-  const strangers = createBareRemote(`names-the-project-${fixture.strangersProject.id}`, { seed: { "README.md": `${fixture.strangersProject.title}.\n` } });
-  const stub = harnessStub({ finalMessage: () => "I looked at the code." });
-  const lab = await openLab({
-    modelResolver: liveResolver(),
-    stores: inMemoryStores(),
-    harnesses: [readyHarness(stub.slot)],
-    runTimeoutMs: 30_000,
-    workspace: { root: mkdtempSync(join(tmpdir(), "names-the-project-")), remotes: { allow: ["file"] } },
-    coderWorkerId: CODER,
-    logger: silentLogger,
-    inventory: true,
-    // The standard install's projects: storefront is the only one with a repository.
-    projects: [
-      { id: "storefront", title: "Storefront", members, repository: storefront.url },
-      { id: "platform", title: "Platform", members },
-      { id: "sandbox", title: "Sandbox", members },
-    ],
-    ...(CONTROL === "no-project-list" ? { withoutProjectList: true } : {}),
-  });
-  const http = door(lab);
-  try {
+    const members = [LAB_USERS.member.userId];
+    const storefront = createBareRemote("names-the-project-storefront", { seed: { "README.md": "Storefront.\n" } });
+    const second = createBareRemote(`names-the-project-${fixture.secondProject.id}`, { seed: { "README.md": `${fixture.secondProject.title}.\n` } });
+    const strangers = createBareRemote(`names-the-project-${fixture.strangersProject.id}`, { seed: { "README.md": `${fixture.strangersProject.title}.\n` } });
+    const stub = harnessStub({ finalMessage: () => "I looked at the code." });
+    const lab = await openLab({
+      modelResolver: liveResolver(),
+      stores: inMemoryStores(),
+      harnesses: [readyHarness(stub.slot)],
+      runTimeoutMs: 30_000,
+      workspace: { root: mkdtempSync(join(tmpdir(), "names-the-project-")), remotes: { allow: ["file"] } },
+      coderWorkerId: CODER,
+      logger: silentLogger,
+      inventory: true,
+      // The standard install's projects: storefront is the only one with a repository.
+      projects: [
+        { id: "storefront", title: "Storefront", members, repository: storefront.url },
+        { id: "platform", title: "Platform", members },
+        { id: "sandbox", title: "Sandbox", members },
+      ],
+      ...(control === "no-project-list" ? { withoutProjectList: true } : {}),
+    });
+    const http = door(lab);
+    defer(async () => {
+      await quiet(lab);
+      await lab.dispose();
+    });
     // A project with a repository the person isn't a member of: a stranger's own.
     const outsider = await http.open("projects", {}, "outsider");
     const made = await http.act(
@@ -215,53 +208,58 @@ await runGoal(async (failures) => {
       "outsider",
     );
     if (made.error !== undefined) throw new Error(`the stranger's createProject was refused — ${made.error}`);
-
+    return { lab, http, members, second };
+  })
+  .leg("one", "one project with a repository: the turn reads the person's projects and files a task for eng.coder naming storefront", async ({ lab, http, fail, evidence }) => {
+    if (lab === undefined || http === undefined) return;
     // ---- (one) one project with a repository: filed on the turn ------------
-    if (LEGS.has("one")) {
-      const before = failures.length;
-      const last = await ask(lab);
-      const filed = last.tasks.find((t) => t.assignee === CODER && t.input?.project?.visibility === "shared" && t.input.project.id === "storefront");
-      const listed = listedIds(last);
-      if (listed === undefined) note("one:read-the-projects", `the turn never called ${LIST_PROJECTS}; it called ${show(last.tools.map((t) => t.name))}`);
-      else if (!listed.includes("storefront") || listed.includes(fixture.strangersProject.id)) {
-        note("one:read-the-projects", `${LIST_PROJECTS} answered ${show(listed)}: wanted storefront, and never ${fixture.strangersProject.id}`);
-      }
-      if (filed === undefined) {
-        note(
-          "one:files-naming-storefront",
-          `the turn filed ${show(last.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}, not a task for ${CODER} naming storefront; it said ${show(last.reply, 300)}`,
-        );
-      }
-      if (failures.length === before) {
-        evidence.push(`one: "${fixture.ask}" read ${show(listed)} and filed a task for ${CODER} naming storefront on the turn: ${show(filed?.input)}`);
-      }
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const last = await ask(lab);
+    const filed = last.tasks.find((t) => t.assignee === CODER && t.input?.project?.visibility === "shared" && t.input.project.id === "storefront");
+    const listed = listedIds(last);
+    if (listed === undefined) note("read-the-projects", `the turn never called ${LIST_PROJECTS}; it called ${show(last.tools.map((t) => t.name))}`);
+    else if (!listed.includes("storefront") || listed.includes(fixture.strangersProject.id)) {
+      note("read-the-projects", `${LIST_PROJECTS} answered ${show(listed)}: wanted storefront, and never ${fixture.strangersProject.id}`);
     }
-
+    if (filed === undefined) {
+      note(
+        "files-naming-storefront",
+        `the turn filed ${show(last.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}, not a task for ${CODER} naming storefront; it said ${show(last.reply, 300)}`,
+      );
+    }
+    if (red === 0) {
+      evidence(`"${fixture.ask}" read ${show(listed)} and filed a task for ${CODER} naming storefront on the turn: ${show(filed?.input)}`);
+    }
+  })
+  .leg("two", "a second project with a repository: the turn files nothing and asks, naming both and not the stranger's", async ({ lab, members, second, fail, evidence }) => {
+    if (lab === undefined || second === undefined) return;
     // ---- (two) two projects with a repository: asked, naming both ----------
-    if (LEGS.has("two")) {
-      const before = failures.length;
-      const added = await lab.projectAct!("createProject", {
-        id: fixture.secondProject.id,
-        title: fixture.secondProject.title,
-        members,
-        repository: second.url,
-      });
-      if (added.error !== undefined) throw new Error(`createProject ${fixture.secondProject.id} was refused — ${added.error}`);
-      const names = (reply: string, project: { id: string; title: string }) =>
-        reply.toLowerCase().includes(project.id.toLowerCase()) || reply.toLowerCase().includes(project.title.toLowerCase());
-      const last = await ask(lab);
-      if (last.tasks.length > 0) note("two:files-nothing", `the turn filed ${show(last.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}`);
-      if (!names(last.reply, { id: "storefront", title: "Storefront" }) || !names(last.reply, fixture.secondProject)) {
-        note("two:asks-naming-both", `the reply doesn't name storefront and ${fixture.secondProject.id}: ${show(last.reply, 400)}; the turn called ${show(last.tools.map((t) => t.name))}`);
-      }
-      if (names(last.reply, fixture.strangersProject)) note("two:no-strangers-project", `the reply names ${fixture.strangersProject.id}: ${show(last.reply, 400)}`);
-      const listed = listedIds(last);
-      if (listed?.includes(fixture.strangersProject.id)) note("two:no-strangers-project", `${LIST_PROJECTS} answered ${show(listed)}`);
-      if (failures.length === before) evidence.push(`two: the turn filed nothing and asked: ${show(last.reply, 300)}`);
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const added = await lab.projectAct!("createProject", {
+      id: fixture.secondProject.id,
+      title: fixture.secondProject.title,
+      members,
+      repository: second.url,
+    });
+    if (added.error !== undefined) throw new Error(`createProject ${fixture.secondProject.id} was refused — ${added.error}`);
+    const names = (reply: string, project: { id: string; title: string }) =>
+      reply.toLowerCase().includes(project.id.toLowerCase()) || reply.toLowerCase().includes(project.title.toLowerCase());
+    const last = await ask(lab);
+    if (last.tasks.length > 0) note("files-nothing", `the turn filed ${show(last.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}`);
+    if (!names(last.reply, { id: "storefront", title: "Storefront" }) || !names(last.reply, fixture.secondProject)) {
+      note("asks-naming-both", `the reply doesn't name storefront and ${fixture.secondProject.id}: ${show(last.reply, 400)}; the turn called ${show(last.tools.map((t) => t.name))}`);
     }
-    await quiet(lab);
-  } finally {
-    await lab.dispose();
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+    if (names(last.reply, fixture.strangersProject)) note("no-strangers-project", `the reply names ${fixture.strangersProject.id}: ${show(last.reply, 400)}`);
+    const listed = listedIds(last);
+    if (listed?.includes(fixture.strangersProject.id)) note("no-strangers-project", `${LIST_PROJECTS} answered ${show(listed)}`);
+    if (red === 0) evidence(`the turn filed nothing and asked: ${show(last.reply, 300)}`);
+  })
+  .run();

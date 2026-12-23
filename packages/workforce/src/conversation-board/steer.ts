@@ -44,7 +44,7 @@ const STEERED_AFTER_ANSWER =
  * it; else the latest open one, still waiting to start. `undefined` outside
  * a task session, and once every task in the chain has finished.
  */
-async function sessionOpenTask(ctx: BlockContext): Promise<{ ledger: TaskCollectionRef; row: Task } | undefined> {
+export async function sessionOpenTask(ctx: BlockContext): Promise<{ ledger: TaskCollectionRef; row: Task } | undefined> {
   const taskId = sessionTaskOf(ctx);
   if (taskId === undefined) return undefined;
   const ledger = await ledgerFromBirthState(ctx);

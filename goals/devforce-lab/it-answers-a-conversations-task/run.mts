@@ -19,7 +19,7 @@
  *       storefront; one completed line under eng.coder carries the marker, its
  *       run worked in a checkout of its own, and storefront's branches are as
  *       they were.
- *   b   a workstream's conversation in a second project files a task that
+ *   b   a conversation set to work in a second project files a task that
  *       names nothing: the run works in that project's repository. Then in
  *       sandbox, which has no repository, on the project's files.
  *   c   a task naming no project, one naming a project the person isn't a
@@ -37,7 +37,7 @@
  *   no-filing-project  the hand-over drops the project the conversation works
  *                      in. Must FAIL leg b on carrying the marker.
  *
- * `GOAL_CONTROL=list` prints them. `GOAL_LEGS=a,b` runs only those legs.
+ * `--list` prints them. `GOAL_LEGS=a,b` runs only those legs.
  *
  * Run: pnpm tsx goals/devforce-lab/it-answers-a-conversations-task/run.mts
  */
@@ -48,29 +48,20 @@ import { dirname, join } from "node:path";
 import { createModelResolver } from "@flow-state-dev/core";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
-import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
+import { SET_WORK_PROJECT_ACTION } from "@flow-state-dev/workforce";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["no-filing-project"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
-const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,d").split(",").map((leg) => leg.trim()));
 
 interface Fixture {
   markerFile: string;
   secondProject: { id: string; title: string };
-  workstream: { id: string; title: string };
   strangersProject: { id: string; title: string };
   ask: string;
   notFound: string;
@@ -82,9 +73,9 @@ const ROUTE_MODEL = "typesafe-ai/jev";
 /** The worker a coordinator files the coder's tasks for, and the Shift Coordinator. */
 const CODER = "eng.coder";
 const SHIFT_COORDINATOR = "shift-coordinator";
-/** A worker of the person's own on `agent`, hired to lead workstreams: it files the coder's tasks. */
-const WORKSTREAM_LEAD = "workstream-lead";
-/** The flows a conversation runs on: the Shift Coordinator's, and a workstream lead's. */
+/** A worker of the person's own on `agent`, hired to work in a project: it files the coder's tasks. */
+const PROJECT_WORKER = "project-worker";
+/** The flows a conversation runs on: the Shift Coordinator's, and the project worker's. */
 const COORDINATOR_FLOW = "coordinator";
 const AGENT_FLOW = "agent";
 const LIST_TASKS = "listTasks_tasks";
@@ -236,8 +227,8 @@ function liveResolver(): ModelResolver {
 // ---- the control that drops the project at the hand-over ------------------
 
 /**
- * `no-filing-project`: the stores, with the workstream and project a
- * conversation's hand-over writes onto a task session taken off before the
+ * `no-filing-project`: the stores, with the project a conversation's
+ * hand-over writes onto a task session taken off before the
  * session is stored. Applied around the lab, never inside a package.
  */
 function droppingFilingProject<T>(stores: T): T {
@@ -250,7 +241,7 @@ function droppingFilingProject<T>(stores: T): T {
       const set = session.set.bind(session);
       session.set = (id: string, value: { state?: Record<string, unknown> }, expected: unknown) => {
         if (value?.state?.filingSessionId !== undefined) {
-          const { filingProjectId: _p, filingWorkstreamId: _w, ...state } = value.state;
+          const { filingProjectId: _p, ...state } = value.state;
           value = { ...value, state };
         }
         return set(id, value, expected);
@@ -406,19 +397,19 @@ async function storedTask(lab: Lab, taskId: string): Promise<Record<string, any>
   return Object.entries(rows).find(([key]) => key.endsWith(`/${taskId}`))?.[1] as Record<string, any> | undefined;
 }
 
-/** The checks every leg that should be answered with the marker shares. */
-function gradeAnswered(leg: string, filed: Filed, marker: string, note: (assertion: string, why: string) => void): void {
-  if (filed.error !== undefined) note(`${leg}:turn-returns`, `the filing turn was refused: ${filed.error}`);
+/** The checks every leg that should be answered with the marker shares; `prefix` leads each tag (`""`, or `sandbox:`). */
+function gradeAnswered(prefix: string, filed: Filed, marker: string, note: (assertion: string, why: string) => void): void {
+  if (filed.error !== undefined) note(`${prefix}turn-returns`, `the filing turn was refused: ${filed.error}`);
   else if (filed.turnMs - filed.modelMs > TURN_BUDGET_MS) {
-    note(`${leg}:turn-returns`, `the filing turn took ${filed.turnMs} ms, ${filed.turnMs - filed.modelMs} ms of it outside the model's calls, over ${TURN_BUDGET_MS} ms`);
+    note(`${prefix}turn-returns`, `the filing turn took ${filed.turnMs} ms, ${filed.turnMs - filed.modelMs} ms of it outside the model's calls, over ${TURN_BUDGET_MS} ms`);
   }
   // A turn that waits on the task hears its ending as a tool result, not a line.
-  if (filed.row?.wait != null) note(`${leg}:turn-did-not-wait`, `the coordinator dispatched the task with wait, so its turn waited for the run`);
+  if (filed.row?.wait != null) note(`${prefix}turn-did-not-wait`, `the coordinator dispatched the task with wait, so its turn waited for the run`);
   // One line from the worker the row names: a retry or a second delivery would make two.
   const fromWorker = filed.named.filter((line) => line.agentName === filed.task?.assignee);
   if (filed.task?.assignee !== CODER || fromWorker.length !== 1) {
     note(
-      `${leg}:one-line-under-${CODER}`,
+      `${prefix}one-line-under-${CODER}`,
       `the task is ${show(filed.task && { status: filed.task.status, assignee: filed.task.assignee, attempts: filed.task.attempts })}; ` +
         `the conversation's lines naming it: ${show(filed.named, 600)}` +
         (filed.named.length === 0 ? `; its lines under any worker: ${show(filed.all.filter((l) => l.agentName !== undefined).slice(-3), 900)}` : ""),
@@ -427,41 +418,45 @@ function gradeAnswered(leg: string, filed: Filed, marker: string, note: (asserti
   }
   const line = fromWorker[0]!.text;
   if (!line.includes("completed by") || !line.includes(marker)) {
-    note(`${leg}:carrying-the-marker`, `the line is ${show(line, 400)}, not a completed answer carrying the marker the project holds`);
+    note(`${prefix}carrying-the-marker`, `the line is ${show(line, 400)}, not a completed answer carrying the marker the project holds`);
   }
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const note = (assertion: string, why: string): void => {
-    failures.push(`${CONTROL === "" ? "" : `[control ${CONTROL}] `}${assertion} — ${why}`);
-  };
-  const stores = () => (CONTROL === "no-filing-project" ? droppingFilingProject(inMemoryStores()) : inMemoryStores());
-  const members = [LAB_USERS.member.userId];
+await goal("devforce-lab › it answers a conversation's task", { model: `scripted for a-c; ${DEFAULT_MODEL} and ${ROUTE_MODEL} for d` })
+  // The stores drop the project a hand-over writes onto a task session.
+  .control("no-filing-project", {
+    mustFail: ["b:carrying-the-marker", "b:sandbox:carrying-the-marker"],
+    // The sandbox run fails with no project to work in, so its note is never kept.
+    alsoRed: ["b:sandbox-note-kept"],
+  })
+  .setup(({ control, defer }) => {
+    const stores = () => (control === "no-filing-project" ? droppingFilingProject(inMemoryStores()) : inMemoryStores());
+    const members = [LAB_USERS.member.userId];
 
-  // ======================= legs a to c: scripted ==========================
-  if (LEGS.has("a") || LEGS.has("b") || LEGS.has("c")) {
-    const storefront = createBareRemote("conversation-task-storefront", { seed: { "README.md": "Storefront.\n" } });
-    const second = createBareRemote(`conversation-task-${fixture.secondProject.id}`, { seed: { "README.md": `${fixture.secondProject.title}.\n` } });
-    const root = mkdtempSync(join(tmpdir(), "conversation-task-places-"));
-    const lab = await openLab({
-      modelResolver: scriptedResolver(),
-      stores: stores(),
-      harnesses: [readyHarness(stub.slot)],
-      runTimeoutMs: 30_000,
-      workspace: { root, remotes: { allow: ["file"] } },
-      coderWorkerId: CODER,
-      logger: silentLogger,
-      inventory: true,
-      projects: [
-        { id: "storefront", title: "Storefront", members, repository: storefront.url },
-        { id: "platform", title: "Platform", members },
-        { id: "sandbox", title: "Sandbox", members },
-        { id: fixture.secondProject.id, title: fixture.secondProject.title, members, repository: second.url },
-      ],
-    });
-    const http = door(lab);
-    try {
+    /** Legs a to c's lab, with its coordinator scripted: opened by the first of them that runs. */
+    let opened: ReturnType<typeof openScripted> | undefined;
+    const openScripted = async () => {
+      const storefront = createBareRemote("conversation-task-storefront", { seed: { "README.md": "Storefront.\n" } });
+      const second = createBareRemote(`conversation-task-${fixture.secondProject.id}`, { seed: { "README.md": `${fixture.secondProject.title}.\n` } });
+      const root = mkdtempSync(join(tmpdir(), "conversation-task-places-"));
+      const lab = await openLab({
+        modelResolver: scriptedResolver(),
+        stores: stores(),
+        harnesses: [readyHarness(stub.slot)],
+        runTimeoutMs: 30_000,
+        workspace: { root, remotes: { allow: ["file"] } },
+        coderWorkerId: CODER,
+        logger: silentLogger,
+        inventory: true,
+        projects: [
+          { id: "storefront", title: "Storefront", members, repository: storefront.url },
+          { id: "platform", title: "Platform", members },
+          { id: "sandbox", title: "Sandbox", members },
+          { id: fixture.secondProject.id, title: fixture.secondProject.title, members, repository: second.url },
+        ],
+      });
+      const http = door(lab);
+      defer(() => lab.dispose());
       // The markers, committed to each repository after the lab opened.
       const markerA = `marker-a-${globalThis.crypto.randomUUID()}`;
       const markerB = `marker-b-${globalThis.crypto.randomUUID()}`;
@@ -473,144 +468,161 @@ await runGoal(async (failures) => {
         toolName: "createTask",
         args: { goal, assignee: CODER, ...(input === undefined ? {} : { input }) },
       });
-
-      // ---- (a) the shift coordinator, naming the project ------------------
-      if (LEGS.has("a")) {
-        const before = failures.length;
-        const branchesBefore = git(storefront.path, "branch", "--list");
-        mode = { kind: "read" };
-        script.coordinator = [fileForCoder("Take a look at our repo and tell me what it holds.", { project: { visibility: "shared", id: "storefront" } })];
-        const a = await fileFrom(lab, COORDINATOR_FLOW, await shiftCoordinator(), fixture.ask);
-        gradeAnswered("a", a, markerA, note);
-        const cwd = a.record?.workspacePath as string | undefined;
-        if (failures.length === before) {
-          if (cwd === undefined || cwd.startsWith(storefront.path) || !existsSync(join(cwd, ".git"))) {
-            note("a:own-checkout", `the run record names ${show(cwd)} as the run's folder, not a checkout of its own`);
-          }
-          if (a.record?.remote !== storefront.url) note("a:own-checkout", `the run was cut from ${show(a.record?.remote)}, not storefront's repository`);
-          if (git(storefront.path, "branch", "--list") !== branchesBefore) note("a:branches-unchanged", "storefront's repository has a branch it didn't have");
-        }
-        if (failures.length === before) {
-          evidence.push(`a: one completed line under ${CODER} carrying storefront's marker, the turn returned in ${a.turnMs} ms, the run worked in ${cwd}`);
-        }
+      return { lab, http, storefront, second, markerA, markerB, shiftCoordinator, fileForCoder };
+    };
+    const scripted = () => (opened ??= openScripted());
+    return { stores, members, scripted };
+  })
+  .leg("a", "the shift coordinator files a task naming storefront: one completed line under eng.coder carries its marker, from a checkout of its own", async ({ scripted, fail, evidence }) => {
+    const { lab, storefront, markerA, shiftCoordinator, fileForCoder } = await scripted();
+    // ---- (a) the shift coordinator, naming the project ------------------
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const branchesBefore = git(storefront.path, "branch", "--list");
+    mode = { kind: "read" };
+    script.coordinator = [fileForCoder("Take a look at our repo and tell me what it holds.", { project: { visibility: "shared", id: "storefront" } })];
+    const a = await fileFrom(lab, COORDINATOR_FLOW, await shiftCoordinator(), fixture.ask);
+    gradeAnswered("", a, markerA, note);
+    const cwd = a.record?.workspacePath as string | undefined;
+    if (red === 0) {
+      if (cwd === undefined || cwd.startsWith(storefront.path) || !existsSync(join(cwd, ".git"))) {
+        note("own-checkout", `the run record names ${show(cwd)} as the run's folder, not a checkout of its own`);
       }
-
-      // ---- (b) a workstream's conversation, naming nothing -----------------
-      if (LEGS.has("b")) {
-        const before = failures.length;
-        const roster = await http.open("workforce-roster", {});
-        // One lead of the person's own, on `agent`, whose delegate takes the coder's tasks. It leads
-        // both workstreams below, one session each.
-        const hired = await http.act("workforce-roster", roster, "hire", {
-          id: WORKSTREAM_LEAD,
-          flow: AGENT_FLOW,
-          description: "Leads a workstream: files its work as tasks for the coder.",
-          settings: { delegates: [CODER] },
-        });
-        if (hired.error !== undefined) throw new Error(`hiring ${WORKSTREAM_LEAD} was refused — ${hired.error}`);
-        /** Open a workstream in `project`, led by the hired lead, over HTTP; its session. */
-        const openWorkstream = async (project: string, id: string, title: string) => {
-          const opened = await lab.projectAct!("openWorkstream", { project: { visibility: "shared", id: project }, id, title, lead: WORKSTREAM_LEAD });
-          if (opened.error !== undefined) throw new Error(`openWorkstream ${project}/${id} was refused — ${opened.error}`);
-          return (opened.output as { workstream: { sessionId: string } }).workstream.sessionId;
-        };
-
-        mode = { kind: "read" };
-        const inSecond = await openWorkstream(fixture.secondProject.id, fixture.workstream.id, fixture.workstream.title);
-        script.agent = [fileForCoder("Take a look at our repo and tell me what it holds.")];
-        const b = await fileFrom(lab, AGENT_FLOW, inSecond, fixture.ask);
-        gradeAnswered("b", b, markerB, note);
-        if (failures.length === before && b.record?.remote !== second.url) {
-          note("b:in-its-project", `the run was cut from ${show(b.record?.remote)}, not ${fixture.secondProject.id}'s repository`);
-        }
-
-        // Sandbox has no repository: a run there works on the project's files.
-        const markerS = `marker-s-${globalThis.crypto.randomUUID()}`;
-        const inSandbox = await openWorkstream("sandbox", fixture.workstream.id, fixture.workstream.title);
-        mode = { kind: "plant", body: `${markerS}\n` };
-        script.agent = [fileForCoder("Keep a note in the project's files.")];
-        const planted = await fileFrom(lab, AGENT_FLOW, inSandbox, "keep a note for later");
-        if (planted.task?.status !== "done") note("b:sandbox-note-kept", `the note's task ended ${show(planted.task?.status)}`);
-        mode = { kind: "read" };
-        script.agent = [fileForCoder("Take a look at our files and tell me what they hold.")];
-        const s = await fileFrom(lab, AGENT_FLOW, inSandbox, fixture.ask);
-        gradeAnswered("b-sandbox", s, markerS, note);
-        if (failures.length === before) {
-          evidence.push(
-            `b: from ${fixture.secondProject.id}'s workstream conversation, one completed line carrying its marker, cut from ${second.url}; ` +
-              `from sandbox's, one carrying the marker a run left in its files, worked in ${s.record?.workspacePath}`,
-          );
-        }
-      }
-
-      // ---- (c) tasks that can't be done, heard failing ---------------------
-      if (LEGS.has("c")) {
-        const before = failures.length;
-        const errored: Array<{ sessionId: string; taskId: string }> = [];
-        /** One errored line naming the task, carrying `carries`, after `attempts` attempts. */
-        const gradeErrored = (sub: string, filed: Filed, carries: string, attempts: number, ran: number) => {
-          const failed = filed.named.filter((line) => line.agentName === CODER && line.text.includes("failed for good"));
-          if (filed.task?.status !== "failed" || filed.task.attempts !== attempts) {
-            note(`c:${sub}:errored`, `the task ended ${show(filed.task && { status: filed.task.status, attempts: filed.task.attempts })}, wanted errored after ${attempts}`);
-          }
-          if (failed.length !== 1 || !failed[0]!.text.includes(carries)) {
-            note(`c:${sub}:one-line-saying-why`, `wanted one failed line carrying ${show(carries)}; the lines naming it: ${show(filed.named, 600)}`);
-          }
-          if (filed.runs.length !== ran) note(`c:${sub}:runs`, `the harness ran ${filed.runs.length} times, wanted ${ran}`);
-        };
-
-        // No project named.
-        mode = { kind: "read" };
-        let sessionId = await shiftCoordinator();
-        script.coordinator = [fileForCoder("Take a look at our repo.")];
-        const none = await fileFrom(lab, COORDINATOR_FLOW, sessionId, fixture.ask);
-        gradeErrored("no-project", none, "input.project", 1, 0);
-        if (none.task !== undefined) errored.push({ sessionId, taskId: none.task.id });
-
-        // A project the person isn't a member of: a stranger's own.
-        const strangers = await http.open("projects", {}, "outsider");
-        const made = await http.act("projects", strangers, "createProject", { id: fixture.strangersProject.id, title: fixture.strangersProject.title }, "outsider");
-        if (made.error !== undefined) throw new Error(`the stranger's createProject was refused — ${made.error}`);
-        sessionId = await shiftCoordinator();
-        script.coordinator = [fileForCoder("Take a look at their repo.", { project: { visibility: "shared", id: fixture.strangersProject.id } })];
-        const stranger = await fileFrom(lab, COORDINATOR_FLOW, sessionId, fixture.ask);
-        gradeErrored("not-a-member", stranger, "not a member", 1, 0);
-        if (stranger.task !== undefined) errored.push({ sessionId, taskId: stranger.task.id });
-
-        // A run that throws, twice.
-        const boom = `boom-${globalThis.crypto.randomUUID()}`;
-        mode = { kind: "throw", message: boom };
-        sessionId = await shiftCoordinator();
-        script.coordinator = [fileForCoder("Take a look at our repo.", { project: { visibility: "shared", id: "storefront" } })];
-        const thrown = await fileFrom(lab, COORDINATOR_FLOW, sessionId, fixture.ask);
-        gradeErrored("throws", thrown, boom, 2, 2);
-        if (thrown.task !== undefined) errored.push({ sessionId, taskId: thrown.task.id });
-
-        // Five seconds on, every one still errored: none running, none cancelled.
-        await sleep(5_000);
-        for (const { sessionId: id, taskId } of errored) {
-          const listed = await http.act(COORDINATOR_FLOW, id, LIST_TASKS, {});
-          const row = (listed.output?.tasks ?? []).find((t: { id: string }) => t.id === taskId);
-          if (row?.status !== "failed") note("c:stays-errored", `task ${taskId} reads ${show(row?.status)} five seconds on`);
-        }
-        if (failures.length === before) {
-          evidence.push(
-            `c: no project, a stranger's project, and a run throwing ${boom} twice: ` +
-              `each one errored line saying why, every row still errored 5 s on`,
-          );
-        }
-      }
-    } finally {
-      await lab.dispose();
+      if (a.record?.remote !== storefront.url) note("own-checkout", `the run was cut from ${show(a.record?.remote)}, not storefront's repository`);
+      if (git(storefront.path, "branch", "--list") !== branchesBefore) note("branches-unchanged", "storefront's repository has a branch it didn't have");
     }
-  }
+    if (red === 0) {
+      evidence(`one completed line under ${CODER} carrying storefront's marker, the turn returned in ${a.turnMs} ms, the run worked in ${cwd}`);
+    }
+  })
+  .leg("b", "a conversation set to work in a project files a task naming nothing: the run works in that project's repository, and in sandbox on the project's files", async ({ scripted, fail, evidence }) => {
+    const { lab, http, second, markerB, fileForCoder } = await scripted();
+    // ---- (b) a conversation set to work in a project, naming nothing -----
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const roster = await http.open("workforce-roster", {});
+    // One worker of the person's own, on `agent`, whose delegate takes the coder's tasks. It
+    // works in each project below, one conversation each.
+    const hired = await http.act("workforce-roster", roster, "hire", {
+      id: PROJECT_WORKER,
+      flow: AGENT_FLOW,
+      description: "Works in a project: files its work as tasks for the coder.",
+      settings: { delegates: [CODER] },
+    });
+    if (hired.error !== undefined) throw new Error(`hiring ${PROJECT_WORKER} was refused — ${hired.error}`);
+    /** A conversation with the hired worker, set to work in `project`, over HTTP; its session. */
+    const workIn = async (project: string) => {
+      const sessionId = await http.open(AGENT_FLOW, { workerId: PROJECT_WORKER });
+      const set = await http.act(AGENT_FLOW, sessionId, SET_WORK_PROJECT_ACTION, { project: { visibility: "shared", id: project } });
+      if (set.error !== undefined) throw new Error(`setting ${project} as the conversation's project was refused — ${set.error}`);
+      return sessionId;
+    };
 
-  // ======================== leg d: a real model ==========================
-  if (LEGS.has("d")) {
+    mode = { kind: "read" };
+    const inSecond = await workIn(fixture.secondProject.id);
+    script.agent = [fileForCoder("Take a look at our repo and tell me what it holds.")];
+    const b = await fileFrom(lab, AGENT_FLOW, inSecond, fixture.ask);
+    gradeAnswered("", b, markerB, note);
+    if (red === 0 && b.record?.remote !== second.url) {
+      note("in-its-project", `the run was cut from ${show(b.record?.remote)}, not ${fixture.secondProject.id}'s repository`);
+    }
+
+    // Sandbox has no repository: a run there works on the project's files.
+    const markerS = `marker-s-${globalThis.crypto.randomUUID()}`;
+    const inSandbox = await workIn("sandbox");
+    mode = { kind: "plant", body: `${markerS}\n` };
+    script.agent = [fileForCoder("Keep a note in the project's files.")];
+    const planted = await fileFrom(lab, AGENT_FLOW, inSandbox, "keep a note for later");
+    if (planted.task?.status !== "done") note("sandbox-note-kept", `the note's task ended ${show(planted.task?.status)}`);
+    mode = { kind: "read" };
+    script.agent = [fileForCoder("Take a look at our files and tell me what they hold.")];
+    const s = await fileFrom(lab, AGENT_FLOW, inSandbox, fixture.ask);
+    gradeAnswered("sandbox:", s, markerS, note);
+    if (red === 0) {
+      evidence(
+        `from a conversation working in ${fixture.secondProject.id}, one completed line carrying its marker, cut from ${second.url}; ` +
+          `from sandbox's, one carrying the marker a run left in its files, worked in ${s.record?.workspacePath}`,
+      );
+    }
+  })
+  .leg("c", "a task with no project, one in a stranger's project and a run that throws twice: each one errored line saying why, no row left running", async ({ scripted, fail, evidence }) => {
+    const { lab, http, shiftCoordinator, fileForCoder } = await scripted();
+    // ---- (c) tasks that can't be done, heard failing ---------------------
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const errored: Array<{ sessionId: string; taskId: string }> = [];
+    /** One errored line naming the task, carrying `carries`, after `attempts` attempts. */
+    const gradeErrored = (sub: string, filed: Filed, carries: string, attempts: number, ran: number) => {
+      const failed = filed.named.filter((line) => line.agentName === CODER && line.text.includes("failed for good"));
+      if (filed.task?.status !== "failed" || filed.task.attempts !== attempts) {
+        note(`${sub}:errored`, `the task ended ${show(filed.task && { status: filed.task.status, attempts: filed.task.attempts })}, wanted errored after ${attempts}`);
+      }
+      if (failed.length !== 1 || !failed[0]!.text.includes(carries)) {
+        note(`${sub}:one-line-saying-why`, `wanted one failed line carrying ${show(carries)}; the lines naming it: ${show(filed.named, 600)}`);
+      }
+      if (filed.runs.length !== ran) note(`${sub}:runs`, `the harness ran ${filed.runs.length} times, wanted ${ran}`);
+    };
+
+    // No project named.
+    mode = { kind: "read" };
+    let sessionId = await shiftCoordinator();
+    script.coordinator = [fileForCoder("Take a look at our repo.")];
+    const none = await fileFrom(lab, COORDINATOR_FLOW, sessionId, fixture.ask);
+    gradeErrored("no-project", none, "input.project", 1, 0);
+    if (none.task !== undefined) errored.push({ sessionId, taskId: none.task.id });
+
+    // A project the person isn't a member of: a stranger's own.
+    const strangers = await http.open("projects", {}, "outsider");
+    const made = await http.act("projects", strangers, "createProject", { id: fixture.strangersProject.id, title: fixture.strangersProject.title }, "outsider");
+    if (made.error !== undefined) throw new Error(`the stranger's createProject was refused — ${made.error}`);
+    sessionId = await shiftCoordinator();
+    script.coordinator = [fileForCoder("Take a look at their repo.", { project: { visibility: "shared", id: fixture.strangersProject.id } })];
+    const stranger = await fileFrom(lab, COORDINATOR_FLOW, sessionId, fixture.ask);
+    gradeErrored("not-a-member", stranger, "not a member", 1, 0);
+    if (stranger.task !== undefined) errored.push({ sessionId, taskId: stranger.task.id });
+
+    // A run that throws, twice.
+    const boom = `boom-${globalThis.crypto.randomUUID()}`;
+    mode = { kind: "throw", message: boom };
+    sessionId = await shiftCoordinator();
+    script.coordinator = [fileForCoder("Take a look at our repo.", { project: { visibility: "shared", id: "storefront" } })];
+    const thrown = await fileFrom(lab, COORDINATOR_FLOW, sessionId, fixture.ask);
+    gradeErrored("throws", thrown, boom, 2, 2);
+    if (thrown.task !== undefined) errored.push({ sessionId, taskId: thrown.task.id });
+
+    // Five seconds on, every one still errored: none running, none cancelled.
+    await sleep(5_000);
+    for (const { sessionId: id, taskId } of errored) {
+      const listed = await http.act(COORDINATOR_FLOW, id, LIST_TASKS, {});
+      const row = (listed.output?.tasks ?? []).find((t: { id: string }) => t.id === taskId);
+      if (row?.status !== "failed") note("stays-errored", `task ${taskId} reads ${show(row?.status)} five seconds on`);
+    }
+    if (red === 0) {
+      evidence(
+        `no project, a stranger's project, and a run throwing ${boom} twice: ` +
+          `each one errored line saying why, every row still errored 5 s on`,
+      );
+    }
+  })
+  .leg("d", "a real model as the coordinator: the ask files a task naming storefront, and the line carries the marker", async ({ stores, members, fail, evidence, defer }) => {
     const blocked = [DEFAULT_MODEL, ROUTE_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
     if (blocked.length > 0) {
-      note("d:blocked", `no key here serves ${blocked.join(", ")} (${keysServing(ROUTE_MODEL).join(" / ")}); leg d did not run`);
+      fail("blocked", `no key here serves ${blocked.join(", ")} (${keysServing(ROUTE_MODEL).join(" / ")}); leg d did not run`);
     } else {
+      let red = 0;
+      const note = (tag: string, why: string): void => {
+        red += 1;
+        fail(tag, why);
+      };
       const storefront = createBareRemote("conversation-task-live", { seed: { "README.md": "Storefront.\n" } });
       const lab = await openLab({
         modelResolver: liveResolver(),
@@ -629,45 +641,39 @@ await runGoal(async (failures) => {
         ],
       });
       const http = door(lab);
-      try {
-        const marker = `marker-d-${globalThis.crypto.randomUUID()}`;
-        commitToRemote(storefront.path, fixture.markerFile, `${marker}\n`);
+      defer(() => lab.dispose());
+      const marker = `marker-d-${globalThis.crypto.randomUUID()}`;
+      commitToRemote(storefront.path, fixture.markerFile, `${marker}\n`);
 
-        /**
-         * The ask, in a new conversation, once: the coordinator must file a
-         * task naming storefront on this one turn. Never retried, under a
-         * control too.
-         */
-        const fileLive = async (leg: string): Promise<Filed | undefined> => {
-          const filed = await fileFrom(lab, COORDINATOR_FLOW, await http.open(COORDINATOR_FLOW, { workerId: SHIFT_COORDINATOR }), fixture.ask);
-          const row = filed.task === undefined ? undefined : await storedTask(lab, filed.task.id);
-          if (row?.assignee === CODER && row.input?.project?.visibility === "shared" && row.input.project.id === "storefront") return filed;
-          note(
-            `${leg}:names-storefront`,
-            `the coordinator filed ${show(row && { assignee: row.assignee, input: row.input })}, not a task for ${CODER} naming storefront; ` +
-              `it said ${show(filed.all.at(-1)?.text, 200)}`,
+      /**
+       * The ask, in a new conversation, once: the coordinator must file a
+       * task naming storefront on this one turn. Never retried, under a
+       * control too.
+       */
+      const fileLive = async (): Promise<Filed | undefined> => {
+        const filed = await fileFrom(lab, COORDINATOR_FLOW, await http.open(COORDINATOR_FLOW, { workerId: SHIFT_COORDINATOR }), fixture.ask);
+        const row = filed.task === undefined ? undefined : await storedTask(lab, filed.task.id);
+        if (row?.assignee === CODER && row.input?.project?.visibility === "shared" && row.input.project.id === "storefront") return filed;
+        note(
+          "names-storefront",
+          `the coordinator filed ${show(row && { assignee: row.assignee, input: row.input })}, not a task for ${CODER} naming storefront; ` +
+            `it said ${show(filed.all.at(-1)?.text, 200)}`,
+        );
+        return undefined;
+      };
+
+      mode = { kind: "read" };
+      const d = await fileLive();
+      if (d !== undefined) {
+        gradeAnswered("", d, marker, note);
+        if (red === 0) {
+          evidence(
+            `"${fixture.ask}" filed a task for ${CODER} naming storefront on the first turn ` +
+              `(${d.turnMs} ms, ${d.turnMs - d.modelMs} ms of it outside the model's calls), ` +
+              `and one completed line carries its marker`,
           );
-          return undefined;
-        };
-
-        const before = failures.length;
-        mode = { kind: "read" };
-        const d = await fileLive("d");
-        if (d !== undefined) {
-          gradeAnswered("d", d, marker, note);
-          if (failures.length === before) {
-            evidence.push(
-              `d: "${fixture.ask}" filed a task for ${CODER} naming storefront on the first turn ` +
-                `(${d.turnMs} ms, ${d.turnMs - d.modelMs} ms of it outside the model's calls), ` +
-                `and one completed line carries its marker`,
-            );
-          }
         }
-      } finally {
-        await lab.dispose();
       }
     }
-  }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

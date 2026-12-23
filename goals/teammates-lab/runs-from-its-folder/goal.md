@@ -32,7 +32,7 @@
 
 **Controls:** patches the module as the code loads (`goals/lib/module-patch`), nothing written to the checkout.
 
-- `GOAL_CONTROL=checks-from-raw-file`: `server/app.ts` reads `checks` from the folder's raw `settings.json`, past trust. Must FAIL on *b* (marker written untrusted).
+- `GOAL_CONTROL=checks-from-raw-file`: `server/app.ts` reads `checks` from the folder's raw `settings.json`, past trust. Must FAIL on `b:no-marker` (marker written untrusted).
 - `GOAL_CONTROL=start-requires-git`: `server/app.ts` throws "not in a git repository" when no repository holds the folder (`start` only). Must FAIL on *g:answers*; *g:start* goes red with it (no server, no answer), for both g inputs.
 - `GOAL_CONTROL=checks-when-off`: `host.mts` loads the agents and hands the harness kit its workspace with coding off. Must FAIL on *i:no-checks*.
 - `GOAL_CONTROL=implicit-default`: Cursor put back as the agent when nothing is chosen (`?? "cursor"` in `server/kit.ts` and `host.mts`), with Claude Code and Cursor both ready in leg j, so the restored default is an agent that could run. Must FAIL on *j:files-nothing* and *j:asks*; j's context and mark go red with it, *j:frozen* (the pick's ask is refused as the task already filed), and *k* (the default files on Cursor).

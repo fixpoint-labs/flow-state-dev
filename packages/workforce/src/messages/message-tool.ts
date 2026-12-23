@@ -1,4 +1,4 @@
-// FIX-1989; FIX-2160; FIX-3299; FIX-3300.
+// FIX-1989; FIX-2160; FIX-3299; FIX-3300; FIX-3311.
 /**
  * `tell`: the tool a worker's model lets another worker know something
  * with, as one mixin a worker turn composes. News, not work and not a
@@ -15,8 +15,8 @@
  * by id and description.
  *
  * The same mixin carries `askSession` (`./session-question`), a question to
- * another worker whose answer comes back in the turn, off a turn on a message
- * board.
+ * another worker whose answer comes back in the turn, off a turn on a pair's
+ * message board and off one answering a waited question.
  */
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import { canHoldWait } from "@flow-state-dev/core/internal";
@@ -24,16 +24,16 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "../workers/installation";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
-import { messageTurnStateSchema, RECEIVED_MESSAGE_ID_STATE } from "./hop";
+import { messageTurnStateSchema } from "./hop";
 import { SENDS_MESSAGES_MARK, TELL_TOOL } from "./keys";
 import { writeSentLine } from "./line-values";
-import { MAX_MESSAGE_CHARS, messageLogOf, workerMessagesResources } from "./message-log";
+import { onPairMessageBoard } from "./message-board";
+import { answersWaitedQuestion, MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import { sendMessage, type ChainPause } from "./send-message";
 import { defineLoopCheck, loopCheckDue } from "./loop-check";
 import { messageLimitsOf } from "./message-limits";
 import { workerRecipients } from "./recipients";
-import { onMessageBoard } from "./message-board";
 import { defineSessionQuestionTool, SESSION_QUESTION_DESCRIPTION } from "./session-question";
 
 /** The longest description the list quotes for one worker. */
@@ -129,18 +129,11 @@ async function recipientsList(ctx: BlockContext, installation: WorkerInstallatio
   return listed.length === 0 ? undefined : listed.join("\n");
 }
 
-/** Whether the running turn is on a message board, answering a message its sender waits on. */
-async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
-  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
-  if (!onMessageBoard(ctx) || typeof heard !== "string") return false;
-  return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
-}
-
 /**
  * The mixin: `tell` on every turn of a session that runs a
  * worker but one answering a question its sender waits on, and `askSession`
- * beside it on every turn but one on a message board, where the host can hold
- * a wait. `controlTools`, so a worker's `tools:` line doesn't fence it out.
+ * beside it on every such turn but one on a pair's message board, where the
+ * host can hold a wait. `controlTools`, so a worker's `tools:` line doesn't fence it out.
  *
  * @param flowKind The flow the sessions run on: where an answer comes back. Read per call.
  * @param refuses Why the running turn sends nothing, or `undefined` when it may:
@@ -212,9 +205,11 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: () =
             tool = toolWith(description);
             built.set(description, tool);
           }
-          // A turn on a message board answers; it puts no question to anyone. A host that can't hold a
-          // wait would refuse every question `wait_unavailable`, so it isn't offered there (FIX-3300).
-          if (list === undefined || onMessageBoard(ctx) || !canHoldWait(ctx)) return [tool];
+          // A turn on a pair's board answers; it puts no question to anyone. In a workgroup's session only
+          // a turn answering a waited question is held to that, and it was left with no tools above
+          // (FIX-3311). A host that can't hold a wait would refuse every question `wait_unavailable`, so
+          // it isn't offered there (FIX-3300).
+          if (list === undefined || onPairMessageBoard(ctx) || !canHoldWait(ctx)) return [tool];
           const questionText = `${SESSION_QUESTION_DESCRIPTION}\n\nWorkers you can put a question to:\n${list}`;
           let question = questions.get(questionText);
           if (question === undefined) {

@@ -19,7 +19,7 @@ Whatever waits on the user is then answered from the Inbox ("Whatever you think 
 
 **Run:** `pnpm tsx goals/teammates-lab/files-work-a-teammate-can-do/run.mts` (needs `AI_GATEWAY_API_KEY`, and the lab's pages built: `pnpm --filter @flow-state-dev/teammates build`).
 
-**Control:** `GOAL_CONTROL=main GOAL_MAIN_CHECKOUT=<dir>`, on the same command: the same requests against `main`'s Teammates, served by the `teammates` command of a checkout of `main` at `<dir>` (installed, and Teammates built with its dependencies). Must FAIL on *no tell carries it*: `main`'s chief of staff messages researcher for the fact.
+**Control:** `GOAL_CONTROL=main GOAL_MAIN_CHECKOUT=<dir>`, on the same command: the same requests against `main`'s Teammates, served by the `teammates` command of a checkout of `main` at `<dir>` (installed, and Teammates built with its dependencies). Must FAIL on `no-tell` (no tell carries it): `main`'s chief of staff messages researcher for the fact.
 
 ## The closure's run (FIX-3317, leg a)
 
@@ -30,7 +30,7 @@ The epic's closure runs this check on its own pool and on an installed release:
 - **`GOAL_INSTALL=packed`**: every published package packed with `pnpm pack` and npm-installed into a scratch project outside the workspace, and Teammates served by that install's `teammates` bin. The run refuses an install whose packages link back into the repo. `GOAL_PREBUILT=1` packs the current build instead of running `pnpm release:build` first (turbo can't run in a git worktree). The control doesn't combine with it: `main`'s Teammates is served from its checkout.
 - The working folder is a git repository with `notes/` committed, since the project tools list a repository's files.
 
-Run: `GOAL_POOL=closure-3 GOAL_INSTALL=packed pnpm tsx goals/teammates-lab/files-work-a-teammate-can-do/run.mts`. Control: `GOAL_POOL=closure-3 GOAL_CONTROL=main GOAL_MAIN_CHECKOUT=<dir>`; it must FAIL on the quick facts (`main` has no message board, so a question isn't on one) and on *no tell carries it*.
+Run: `GOAL_POOL=closure-3 GOAL_INSTALL=packed pnpm tsx goals/teammates-lab/files-work-a-teammate-can-do/run.mts`. Control: `GOAL_POOL=closure-3 GOAL_CONTROL=main GOAL_MAIN_CHECKOUT=<dir>`; it must FAIL on the quick facts (`main` has no message board, so a question isn't on one) and on `no-tell` (no tell carries it).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

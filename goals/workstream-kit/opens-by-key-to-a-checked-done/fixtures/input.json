@@ -1,0 +1,10 @@
+{
+  "workstream": "pull-request",
+  "milestones": ["drafted", "reviewed", "merged"],
+  "maxRounds": 1,
+  "doneEvent": "merged",
+  "answer": "clean",
+  "key": "acme/app#42",
+  "title": "PR 42",
+  "head": "3f9c2e1"
+}

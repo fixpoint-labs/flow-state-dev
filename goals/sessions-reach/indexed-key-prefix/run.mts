@@ -13,6 +13,10 @@
  * - the rows it returned, against the seed's own `startsWith`, and, for a
  *   corpus of awkward keys, against the filesystem store's rows.
  *
+ * Built on the goal DSL as one `.it(...)`: each failure's tag is its kind
+ * (`plan`, `rows`, `same-as-filesystem`, `collation`, `index`), its detail
+ * names the backend, table and prefix.
+ *
  * Run: pnpm tsx goals/sessions-reach/indexed-key-prefix/run.mts
  *      GOAL_FIXTURE=alternate.json pnpm tsx goals/sessions-reach/indexed-key-prefix/run.mts
  */
@@ -30,8 +34,12 @@ import {
   initializeSchema
 } from "@flow-state-dev/store-postgres/host";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
-import { goalTmpDir, loadFixture, runGoal, type Tell } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { flattenPlan, recordingExecutor, startPostgres, type PlanNode } from "../../lib/postgres.mts";
+
+/** What a grading helper records with: the leg's `fail` and `over`. */
+type Grade = Pick<LegContext, "fail" | "over">;
 
 type Fixture = {
   rows: number;
@@ -79,7 +87,7 @@ type Backend = {
   /** Grade the plan of the one statement the last `getByPrefix` sent; returns failures. */
   planOfLastRead(table: Table, returned: number): Promise<string[]>;
   /** Backend-specific checks on the schema the stores built. */
-  schemaChecks(failures: string[], tell: Tell): Promise<void>;
+  schemaChecks(ctx: Grade): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -155,7 +163,7 @@ async function postgresBackend(collationNote: string[]): Promise<Backend> {
       }
       return failures;
     },
-    async schemaChecks(failures, tell) {
+    async schemaChecks({ fail, over }) {
       // (d) The key column keeps the database's collation on every resource
       // table, so no `ORDER BY resource_key` and no join on the key changes;
       // the byte-order indexes are built and valid; the scope indexes are gone.
@@ -165,8 +173,8 @@ async function postgresBackend(collationNote: string[]): Promise<Backend> {
          LEFT JOIN pg_collation co ON co.oid = a.attcollation
          WHERE c.relname IN ('resource_state', 'resource_content', 'resource_index') AND a.attname = 'resource_key'`
       );
-      for (const col of tell.over("collation · resource_key columns", columns.rows)) {
-        if (col.collation !== "default") failures.push(`collation:${col.table}: resource_key is ${col.collation}, want the database default`);
+      for (const col of over("collation · resource_key columns", columns.rows)) {
+        if (col.collation !== "default") fail("collation", `${col.table}: resource_key is ${col.collation}, want the database default`);
       }
       const indexes = await pool.query<{ name: string; valid: boolean }>(
         `SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
@@ -174,10 +182,10 @@ async function postgresBackend(collationNote: string[]): Promise<Backend> {
       );
       const byName = new Map(indexes.rows.map((r) => [r.name, r.valid]));
       for (const name of ["idx_resource_state_key", "idx_resource_content_key"]) {
-        if (byName.get(name) !== true) failures.push(`index:${name}: ${byName.has(name) ? "invalid" : "missing"}`);
+        if (byName.get(name) !== true) fail("index", `${name}: ${byName.has(name) ? "invalid" : "missing"}`);
       }
       for (const name of ["idx_resource_state_scope", "idx_resource_content_scope"]) {
-        if (byName.has(name)) failures.push(`index:${name}: still present`);
+        if (byName.has(name)) fail("index", `${name}: still present`);
       }
     },
     async close() {
@@ -265,11 +273,11 @@ async function seedSpecials(state: ResourceStateStore, content: ContentStore): P
   }
 }
 
-async function gradeBackend(backend: Backend, failures: string[], tell: Tell): Promise<number> {
+async function gradeBackend(backend: Backend, { fail, over }: Grade): Promise<number> {
   let reads = 0;
   // (a) every collection's read is an index range on the key, on its own rows.
   for (const table of TABLES) {
-    const graded = tell.over(
+    const graded = over(
       `plan:${backend.name}:${table} · collections read`,
       Array.from({ length: fixture.collections }, (_, n) => n)
     );
@@ -279,62 +287,61 @@ async function gradeBackend(backend: Backend, failures: string[], tell: Tell): P
       reads++;
       const want = seededUnder(n);
       if (keys.length !== want || keys.some((k) => !k.startsWith(prefix))) {
-        failures.push(`rows:${backend.name}:${table}:${prefix}: ${keys.length} rows, want ${want} all under the prefix`);
+        fail("rows", `${backend.name}:${table}:${prefix}: ${keys.length} rows, want ${want} all under the prefix`);
       }
       for (const f of await backend.planOfLastRead(table, keys.length)) {
-        failures.push(`plan:${backend.name}:${table}:${prefix}: ${f}`);
+        fail("plan", `${backend.name}:${table}:${prefix}: ${f}`);
       }
     }
   }
   // (b) awkward keys: the rows a prefix returns are exactly the keys starting with it.
   await seedSpecials(backend.state, backend.content);
   for (const table of TABLES) {
-    for (const prefix of tell.over(`rows:${backend.name}:${table} · awkward prefixes`, fixture.specialPrefixes)) {
+    for (const prefix of over(`rows:${backend.name}:${table} · awkward prefixes`, fixture.specialPrefixes)) {
       const keys = await readKeys(backend, table, SPECIALS, prefix);
       const want = expectedSpecials(prefix);
       if (JSON.stringify(keys) !== JSON.stringify(want)) {
-        failures.push(`rows:${backend.name}:${table}:${JSON.stringify(prefix)}: got ${JSON.stringify(keys)}, want ${JSON.stringify(want)}`);
+        fail("rows", `${backend.name}:${table}:${JSON.stringify(prefix)}: got ${JSON.stringify(keys)}, want ${JSON.stringify(want)}`);
       }
     }
   }
   return reads;
 }
 
-await runGoal(async (failures, tell) => {
-  const dir = goalTmpDir("indexed-key-prefix");
-  const notes: string[] = [];
+await goal("sessions-reach › it reads every collection from an index range on its key", { model: "n/a" })
+  .it("every prefix read in both SQL stores is an index range on the key, on the rows the filesystem store returns", async ({ fail, over, evidence }) => {
+    const dir = goalTmpDir("indexed-key-prefix");
+    const notes: string[] = [];
 
-  // (c) the filesystem store's rows for the awkward corpus: what the SQL stores must match.
-  const fsState = createFilesystemResourceStateStore(join(dir, "fs"));
-  const fsContent = createFilesystemContentStore(join(dir, "fs"));
-  await seedSpecials(fsState, fsContent);
-  const filesystem: Record<string, string[]> = {};
-  for (const prefix of fixture.specialPrefixes) {
-    filesystem[`resource_state:${prefix}`] = Object.keys(await fsState.getByPrefix("user", SPECIALS, prefix)).sort();
-    filesystem[`resource_content:${prefix}`] = Object.keys(await fsContent.getByPrefix("user", SPECIALS, prefix)).sort();
-  }
+    // (c) the filesystem store's rows for the awkward corpus: what the SQL stores must match.
+    const fsState = createFilesystemResourceStateStore(join(dir, "fs"));
+    const fsContent = createFilesystemContentStore(join(dir, "fs"));
+    await seedSpecials(fsState, fsContent);
+    const filesystem: Record<string, string[]> = {};
+    for (const prefix of fixture.specialPrefixes) {
+      filesystem[`resource_state:${prefix}`] = Object.keys(await fsState.getByPrefix("user", SPECIALS, prefix)).sort();
+      filesystem[`resource_content:${prefix}`] = Object.keys(await fsContent.getByPrefix("user", SPECIALS, prefix)).sort();
+    }
 
-  let reads = 0;
-  for (const make of [() => postgresBackend(notes), () => sqliteBackend(dir)]) {
-    const backend = await make();
-    try {
-      reads += await gradeBackend(backend, failures, tell);
-      for (const table of TABLES) {
-        for (const prefix of fixture.specialPrefixes) {
-          const keys = await readKeys(backend, table, SPECIALS, prefix);
-          if (JSON.stringify(keys) !== JSON.stringify(filesystem[`${table}:${prefix}`])) {
-            failures.push(`same-as-filesystem:${backend.name}:${table}:${JSON.stringify(prefix)}: got ${JSON.stringify(keys)}, filesystem ${JSON.stringify(filesystem[`${table}:${prefix}`])}`);
+    let reads = 0;
+    for (const make of [() => postgresBackend(notes), () => sqliteBackend(dir)]) {
+      const backend = await make();
+      try {
+        reads += await gradeBackend(backend, { fail, over });
+        for (const table of TABLES) {
+          for (const prefix of fixture.specialPrefixes) {
+            const keys = await readKeys(backend, table, SPECIALS, prefix);
+            if (JSON.stringify(keys) !== JSON.stringify(filesystem[`${table}:${prefix}`])) {
+              fail("same-as-filesystem", `${backend.name}:${table}:${JSON.stringify(prefix)}: got ${JSON.stringify(keys)}, filesystem ${JSON.stringify(filesystem[`${table}:${prefix}`])}`);
+            }
           }
         }
+        await backend.schemaChecks({ fail, over });
+      } finally {
+        await backend.close();
       }
-      await backend.schemaChecks(failures, tell);
-    } finally {
-      await backend.close();
     }
-  }
 
-  return {
-    failures,
-    evidence: `${reads} collection reads over ${fixture.rows} rows × ${fixture.collections} prefixes per table, each an index range on the key with no row of the scope discarded; awkward prefixes match the filesystem store on both SQL stores; ${notes.join("; ")}`
-  };
-});
+    evidence(`${reads} collection reads over ${fixture.rows} rows × ${fixture.collections} prefixes per table, each an index range on the key with no row of the scope discarded; awkward prefixes match the filesystem store on both SQL stores; ${notes.join("; ")}`);
+  })
+  .run();

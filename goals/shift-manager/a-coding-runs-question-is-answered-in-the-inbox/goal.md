@@ -24,8 +24,10 @@
 
 **Controls:** scratch patches applied as the code loads, printed by the run, refused when they never reached the code.
 
-- `GOAL_CONTROL=new-attempt`: both ways an owed turn starts (the board's claim, and the admission that takes it) count it as a new attempt. Must FAIL **`b:same-attempt`**, and on the stub legs **`b2:same-attempt`**, **`r1:same-attempt`**.
-- `GOAL_CONTROL=fresh-session`: the manager's resume feed answers no session. Must FAIL **`b:same-session`**, and on the stub legs **`b2:same-session`**, **`r1:same-session`**.
+Each runs legs a, b, b2 and r1. Leg b needs a Claude Code account; without one its tag can't go red, so the stub legs' are the ones a control must fail.
+
+- `GOAL_CONTROL=new-attempt`: both ways an owed turn starts (the board's claim, and the admission that takes it) count it as a new attempt. Must FAIL **`b2:same-attempt`**, **`r1:same-attempt`**, and **`b:same-attempt`** when leg b runs. A new attempt is a fresh run, so `b2:held` (when the second question never holds), `b2:same-session`, `b2:answers`, `r1:one-run-after`, `r1:same-session` and `r1:the-line` go red with it.
+- `GOAL_CONTROL=fresh-session`: the manager's resume feed answers no session. Must FAIL **`b2:same-session`**, **`r1:same-session`**, and **`b:same-session`** when leg b runs.
 
 `origin/main` before this change fails the sweep (`GOAL_SWEEP_REF=origin/main`: 8 of 9 names), and parks the run's question off the Inbox (leg a).
 

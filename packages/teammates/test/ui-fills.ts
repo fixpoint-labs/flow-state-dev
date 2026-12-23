@@ -14,7 +14,7 @@ import { BUILT_IN_SECTIONS } from "../kit.mts";
 
 /** One fill a test adds: its slot on the `teammates` kit (or `renderers`, the app kit's `item-renderers.renderers`), key, value fields and component. */
 export interface TestFill {
-  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets" | "panelTabs" | "renderers";
+  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets" | "panelTabs" | "replyButtons" | "renderers";
   readonly key: string;
   readonly title?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
