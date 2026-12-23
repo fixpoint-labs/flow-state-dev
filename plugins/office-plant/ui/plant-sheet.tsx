@@ -1,38 +1,39 @@
 /** The plant up close (`teammates.sheets`): why it looks as it does, and the questions that weigh on it. */
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type Given, useAnswer, useNames, usePlant } from "./api";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type Given, Unconfirmed, useAnswer, useDraft, useNames, usePlant } from "./api";
 import { Plant } from "./plant";
 import { type Look, lookOf, type Question, whyOf } from "./rules";
 import { errorText, type Links, useStartAtTop } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import "./office-plant.css";
 
+/** The keyboard was on something that is gone. */
+const nowhere = () => document.activeElement === null || document.activeElement === document.body;
+
 export default function PlantSheet({ openTeammate }: Links) {
-  // Taken answers, so a leaf opens as soon as Teammates has one, not on its next read.
-  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
-  const { look, questions, now, failed, refresh } = usePlant(answered);
+  const { look, questions, now, failed, refresh } = usePlant();
   const answer = useAnswer();
   const nameOf = useNames();
   const [trying, setTrying] = useState(false);
   const sheet = useRef<HTMLDivElement>(null);
+  // The questions answered from here, so the keyboard knows whose going it follows.
+  const mine = useRef(new Set<string>());
   const toTop = useStartAtTop();
   // A real question always takes the sample's place.
   const waits = questions.length > 0;
   useEffect(() => {
     if (waits) setTrying(false);
   }, [waits]);
-  // The sheet follows its end when it grows. New questions come in under the plant, not over it, unless you are writing.
-  const ids = questions.map((one) => one.id).join();
+  // The sheet follows its end when it grows. The first question comes in under the plant, not over it.
   useEffect(() => {
     if (!sheet.current?.contains(document.activeElement)) toTop(sheet.current);
-  }, [ids, look === undefined, toTop]);
-  const send = useCallback(
-    async (question: Question, given: Given) => {
-      await answer(question, given);
-      setAnswered((now) => new Set(now).add(question.id));
-    },
-    [answer],
-  );
+  }, [waits, look === undefined, toTop]);
+  // The sample takes its buttons with it. The keyboard goes on from the heading.
+  const tried = useRef(false);
+  useEffect(() => {
+    if (tried.current && !trying && nowhere()) sheet.current?.querySelector<HTMLElement>("[data-op-title]")?.focus();
+    tried.current = trying;
+  }, [trying]);
 
   return (
     <div className="op-root op-sheet" ref={sheet}>
@@ -50,12 +51,12 @@ export default function PlantSheet({ openTeammate }: Links) {
               </Button>
             )}
           </Scene>
-          <Waiting>
-            {questions.map((one, i) => (
-              <Card key={one.id} question={one} from={nameOf(one.from)} first={i === 0} onSend={(given) => send(one, given)} openTeammate={openTeammate} />
+          <Waiting ids={questions.map((one) => one.id)} mine={mine.current}>
+            {questions.map((one) => (
+              <Card key={one.id} question={one} from={nameOf(one.from)} holder={nameOf(one.holder)} onSend={(given) => (mine.current.add(one.id), answer(one, given))} onUnsure={refresh} openTeammate={openTeammate} />
             ))}
           </Waiting>
-          <Legend look={look} />
+          {waits ? null : <Legend look={look} />}
         </>
       )}
     </div>
@@ -63,12 +64,13 @@ export default function PlantSheet({ openTeammate }: Links) {
 }
 
 /** The plant on its sill, and beside it why it looks that way. */
-function Scene({ look, now, note, children }: { look: Look; now: number; note?: ReactNode; children?: ReactNode }) {
-  const { title, reason } = whyOf(look, now);
+function Scene({ look, now, title: own, note, children }: { look: Look; now: number; title?: string; note?: ReactNode; children?: ReactNode }) {
+  const { title: usual, reason } = whyOf(look, now);
+  const title = own ?? usual;
   return (
     <section className="op-scene" aria-label="The plant">
       <div className="op-sill">
-        <Plant look={look} width={168} />
+        <Plant look={look} width={144} />
       </div>
       <div className="op-words">
         {note}
@@ -78,24 +80,30 @@ function Scene({ look, now, note, children }: { look: Look; now: number; note?: 
         <p>{reason}</p>
         {children}
       </div>
-      <Announce>{`${title}. ${reason}`}</Announce>
+      <Announce>{title}</Announce>
     </section>
   );
 }
 
-/** The list of questions. When one goes, the keyboard goes on to the next, or back to the heading. */
-function Waiting({ children }: { children: readonly ReactNode[] }) {
+/**
+ * The list of questions. When one goes, the keyboard goes on to the next, or back to the heading. Only
+ * your own answer moves it into a field: what you were writing must never land in another question,
+ * and a second press must never say Yes to one.
+ */
+function Waiting({ ids, mine, children }: { ids: readonly string[]; mine?: ReadonlySet<string>; children: readonly ReactNode[] }) {
   const list = useRef<HTMLUListElement>(null);
-  const had = useRef(children.length);
+  const had = useRef(ids);
   const inside = useRef(false);
   useEffect(() => {
-    const lost = document.activeElement === null || document.activeElement === document.body;
-    if (children.length < had.current && inside.current && lost) {
-      const next = list.current?.querySelector<HTMLElement>("textarea, button") ?? document.querySelector<HTMLElement>("[data-op-title]");
-      next?.focus({ preventScroll: true });
+    const gone = had.current.filter((id) => !ids.includes(id));
+    had.current = ids;
+    if (gone.length > 0 && inside.current && nowhere()) {
+      const next = list.current?.querySelector<HTMLElement>(".op-card");
+      const field = gone.every((id) => mine?.has(id)) ? next?.querySelector<HTMLElement>("textarea") : undefined;
+      (field ?? next ?? document.querySelector<HTMLElement>("[data-op-title]"))?.focus();
     }
-    had.current = children.length;
-  }, [children.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ids`, by value.
+  }, [ids.join()]);
   if (children.length === 0) return null;
   return (
     <ul ref={list} className="op-waiting" aria-label="Waiting on you" onFocus={() => (inside.current = true)} onBlur={(event) => (inside.current = event.relatedTarget === null || event.currentTarget.contains(event.relatedTarget))}>
@@ -104,33 +112,24 @@ function Waiting({ children }: { children: readonly ReactNode[] }) {
   );
 }
 
-const draftKey = (id: string) => `office-plant.draft.${id}`;
+type CardProps = { question: Question; from: string | null; holder: string | null; onSend: (given: Given) => Promise<void>; onUnsure: () => void } & Links;
 
-function Card({ question, from, first, onSend, openTeammate }: { question: Question; from: string | null; first: boolean; onSend: (given: Given) => Promise<void> } & Links) {
-  const [text, setText] = useState(() => localStorage.getItem(draftKey(question.id)) ?? "");
+function Card({ question, from, holder, onSend, onUnsure, openTeammate }: CardProps) {
+  const [text, setText] = useDraft(question.id);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => void (here.current = false);
-  }, []);
-  const write = (next: string) => {
-    setText(next);
-    // A reload closes the sheet, so half an answer is kept.
-    if (next === "") localStorage.removeItem(draftKey(question.id));
-    else localStorage.setItem(draftKey(question.id), next);
-  };
   const send = async (given: Given) => {
     if (sending || ("text" in given && given.text === "")) return;
     setSending(true);
     setProblem(undefined);
     try {
       await onSend(given);
-      localStorage.removeItem(draftKey(question.id));
+      setText("");
     } catch (error) {
-      if (!here.current) return;
-      setProblem(errorText(error));
+      if (error instanceof Unconfirmed) {
+        setProblem("Your answer was sent, but Teammates didn’t confirm it. If the question stays here, send it again.");
+        onUnsure();
+      } else setProblem(`That answer didn’t go through. ${errorText(error)}`);
       setSending(false);
     }
   };
@@ -138,11 +137,12 @@ function Card({ question, from, first, onSend, openTeammate }: { question: Quest
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
+    if (event.repeat) return;
     words();
   };
   const { how, no } = question;
   return (
-    <li className="op-card">
+    <li className="op-card" tabIndex={-1}>
       <p className="op-from">
         {from ?? "A teammate"}
         {question.task === null ? null : <span>{question.task}</span>}
@@ -151,14 +151,14 @@ function Card({ question, from, first, onSend, openTeammate }: { question: Quest
       {how === "words" ? (
         <div className="op-reply">
           {/* Not disabled while it is sent: a disabled field drops the keyboard. */}
-          <textarea className="op-field" rows={1} aria-label={`Your answer to: ${question.prompt}`} placeholder="Your answer" value={text} readOnly={sending} onChange={(event) => write(event.target.value)} onKeyDown={onKey} />
-          <Button look={first ? "primary" : undefined} aria-disabled={sending || text.trim() === ""} onClick={words}>
+          <textarea className="op-field" rows={1} aria-label={`Your answer to: ${question.prompt}`} placeholder="Your answer" value={text} readOnly={sending} onChange={(event) => setText(event.target.value)} onKeyDown={onKey} />
+          <Button look={text.trim() === "" ? undefined : "primary"} aria-disabled={sending || text.trim() === ""} onClick={words}>
             {sending ? "Sending" : "Send"}
           </Button>
         </div>
       ) : how === "yesno" ? (
         <div className="op-reply">
-          <Button look={first ? "primary" : undefined} aria-disabled={sending} onClick={() => void send({ yes: true })}>
+          <Button aria-disabled={sending} onClick={() => void send({ yes: true })}>
             Yes
           </Button>
           <Button aria-disabled={sending} onClick={() => void send({ yes: false })}>
@@ -168,11 +168,11 @@ function Card({ question, from, first, onSend, openTeammate }: { question: Quest
         </div>
       ) : (
         <div className="op-reply">
-          <span className="op-hint">This one needs more than words. Answer it in {from === null ? "its conversation" : `your conversation with ${from}`}.</span>
-          {openTeammate === undefined || question.from === null ? null : <Button onClick={() => openTeammate(question.from!)}>Open conversation</Button>}
+          <span className="op-hint">This one needs more than words. Answer it in {holder === null ? "its conversation" : `your conversation with ${holder}`}.</span>
+          {openTeammate === undefined || question.holder === null ? null : <Button onClick={() => openTeammate(question.holder!)}>Open conversation</Button>}
         </div>
       )}
-      {problem === undefined ? null : <Problem>That answer didn’t go through. {problem}</Problem>}
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
     </li>
   );
 }
@@ -183,17 +183,15 @@ function Legend({ look }: { look: Look }) {
     <dl className="op-key">
       <div>
         <dt>Leaves</dt>
-        <dd>
-          {look.leaves} now, from {look.finished === 0 ? "no finished tasks yet" : look.finished === 1 ? "1 finished task" : `${look.finished} finished tasks`}. Only the conversations you still have count.
-        </dd>
+        <dd>{look.leaves} now. More grow as tasks finish.</dd>
       </div>
       <div>
         <dt>Flowers</dt>
-        <dd>One for each task finished today, up to five.</dd>
+        <dd>One for each task finished today, up to five. They close while questions wait.</dd>
       </div>
       <div>
         <dt>Drooping</dt>
-        <dd>Each question that waits on you curls a leaf. Answer it, here or in its conversation, and the leaf opens.</dd>
+        <dd>One leaf curls for each question that waits. Answer it and the leaf opens.</dd>
       </div>
     </dl>
   );
@@ -215,35 +213,41 @@ function Sample({ onEnd }: { onEnd: () => void }) {
     const timer = setTimeout(() => setLanded(true), 350);
     return () => clearTimeout(timer);
   }, []);
+  const cards = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (landed && nowhere()) cards.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [landed]);
   const waiting = landed ? left : [];
+  const over = left.length === 0;
   return (
     <>
       <Scene
         look={lookOf(waiting.map(() => ({ since: began })), 12, 1)}
         now={began}
+        title={over ? "Three answers, and it’s up again" : undefined}
         note={
           <p className="op-sample">
             <strong>Sample.</strong> None of this is real.
           </p>
         }
       >
-        <Button autoFocus look={left.length === 0 ? "primary" : undefined} onClick={onEnd}>
+        <Button look={over ? "primary" : "quiet"} onClick={onEnd}>
           End the sample
         </Button>
       </Scene>
-      <Waiting>
-        {TRIAL.filter((one) => waiting.includes(one.id)).map((one, i) => (
-          <li key={one.id} className="op-card">
-            <p className="op-from">{one.from}</p>
-            <p className="op-prompt">{one.prompt}</p>
-            <div className="op-reply">
-              <Button look={i === 0 ? "primary" : undefined} onClick={() => setLeft((now) => now.filter((id) => id !== one.id))}>
-                {one.say}
-              </Button>
-            </div>
-          </li>
-        ))}
-      </Waiting>
+      <div ref={cards}>
+        <Waiting ids={waiting}>
+          {TRIAL.filter((one) => waiting.includes(one.id)).map((one) => (
+            <li key={one.id} className="op-card" tabIndex={-1}>
+              <p className="op-from">{one.from}</p>
+              <p className="op-prompt">{one.prompt}</p>
+              <div className="op-reply">
+                <Button onClick={() => setLeft((now) => now.filter((id) => id !== one.id))}>{one.say}</Button>
+              </div>
+            </li>
+          ))}
+        </Waiting>
+      </div>
     </>
   );
 }

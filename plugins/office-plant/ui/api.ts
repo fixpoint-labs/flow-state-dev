@@ -25,11 +25,25 @@ export interface Plant {
   readonly refresh: () => void;
 }
 
-/** The plant as it is now. `answered` leaves out questions this page has had an answer taken for. */
-export function usePlant(answered?: ReadonlySet<string>): Plant {
+const TAKEN = "office-plant:taken";
+
+/** The questions this page has had an answer taken for. The row and the sheet are loaded apart, so the page's window tells both. */
+function useTaken(): ReadonlySet<string> {
+  const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const add = (event: Event) => setTaken((now) => new Set(now).add((event as CustomEvent<string>).detail));
+    window.addEventListener(TAKEN, add);
+    return () => window.removeEventListener(TAKEN, add);
+  }, []);
+  return taken;
+}
+
+/** The plant as it is now. A question goes as soon as its answer is taken, not on the next read. */
+export function usePlant(): Plant {
+  const answered = useTaken();
   const { value, failed, refresh } = useLive<Inbox>("workforce-roster", "inbox", { done: true });
   const now = useNow();
-  const questions = useMemo(() => questionsOf(value ?? NOTHING).filter((one) => answered?.has(one.id) !== true), [value, answered]);
+  const questions = useMemo(() => questionsOf(value ?? NOTHING).filter((one) => !answered.has(one.id)), [value, answered]);
   const look = useMemo(() => {
     if (value === undefined) return undefined;
     const { finished, today } = finishedOf(value, now);
@@ -53,6 +67,9 @@ function wordsOf(error: unknown): string {
   return (said ?? errorText(error)).replace(/^[a-z_]+: /, "");
 }
 
+/** The answer went out, and whether it was taken isn't known. */
+export class Unconfirmed extends Error {}
+
 /** Send `given` as the answer to `question`. Resolves once it was taken, and rejects with the reason when it wasn't. */
 async function send(client: Client, { id, route }: Question, given: Given): Promise<void> {
   if (route === null) throw new Error("This one is answered in its conversation.");
@@ -62,10 +79,13 @@ async function send(client: Client, { id, route }: Question, given: Given): Prom
     return;
   }
   const sent = await client.flow(route.flowId).send(route.action, { id: route.taskId, answers: id, ...("text" in given ? { message: given.text } : { done: given.yes }) }, { sessionId: route.sessionId });
-  const done = await sent.result({ pollMs: 100, timeoutMs: 30_000 });
+  const done = await sent.result({ pollMs: 100, timeoutMs: 30_000 }).catch(() => {
+    throw new Unconfirmed();
+  });
   if (done.status !== "completed") throw new Error(done.error?.message ?? "Teammates didn't take it.");
   const output = done.output as { ok?: boolean; error?: string } | undefined;
-  if (output?.ok !== true) throw new Error(output?.error ?? "Teammates didn't say whether it took it.");
+  if (output?.ok === false) throw new Error(output.error ?? "Teammates didn't take it.");
+  if (output?.ok !== true) throw new Unconfirmed();
 }
 
 export function useAnswer(): (question: Question, given: Given) => Promise<void> {
@@ -74,10 +94,38 @@ export function useAnswer(): (question: Question, given: Given) => Promise<void>
     async (question, given) => {
       try {
         await send(client, question, given);
+        window.dispatchEvent(new CustomEvent(TAKEN, { detail: question.id }));
       } catch (error) {
+        if (error instanceof Unconfirmed) throw error;
         throw new Error(wordsOf(error));
       }
     },
     [client],
   );
+}
+
+const draftKey = (id: string) => `office-plant.draft.${id}`;
+
+/** An answer being written, kept while this tab is open: a reload closes the sheet. Without storage it lives as long as the sheet. */
+export function useDraft(id: string): [string, (text: string) => void] {
+  const [text, setText] = useState(() => {
+    try {
+      return sessionStorage.getItem(draftKey(id)) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const write = useCallback(
+    (next: string) => {
+      setText(next);
+      try {
+        if (next === "") sessionStorage.removeItem(draftKey(id));
+        else sessionStorage.setItem(draftKey(id), next);
+      } catch {
+        // Blocked or full: the field still has it.
+      }
+    },
+    [id],
+  );
+  return [text, write];
 }

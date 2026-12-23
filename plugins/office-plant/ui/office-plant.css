@@ -2,8 +2,8 @@
 .op-plant {
   --op-leaf: #2f8f5b;
   --op-leaf-shade: #24774a;
-  --op-dull: #a89a5c;
-  --op-dull-shade: #8d8049;
+  --op-dull: #c98a1b;
+  --op-dull-shade: #a56a10;
   --op-rib: #a8d8bd;
   --op-stem: #4f7d4c;
   --op-pot: #e4573d;
@@ -18,8 +18,8 @@
 :root[data-theme="night"] .op-plant {
   --op-leaf: #4bb27a;
   --op-leaf-shade: #379563;
-  --op-dull: #968a58;
-  --op-dull-shade: #7b7146;
+  --op-dull: #e0b04a;
+  --op-dull-shade: #b98a2e;
   --op-rib: #1f5c3b;
   --op-stem: #6d9a68;
   --op-pot: #e0664e;
@@ -74,9 +74,10 @@
   align-items: flex-end;
 }
 .op-launch .op-plant {
-  margin-right: -10px;
+  margin: -6px -10px 0 1px;
 }
 .op-launch .op-launch-words {
+  gap: 2px;
   align-self: center;
 }
 
@@ -117,7 +118,7 @@
   /* The sheet's own padding counts as its edge. */
   top: calc(-1 * var(--s4));
   display: grid;
-  grid-template-columns: 232px 1fr;
+  grid-template-columns: 200px 1fr;
   align-items: center;
   gap: var(--s5);
   margin-top: calc(-1 * var(--s4));
@@ -174,6 +175,14 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.op-card:focus {
+  outline: none;
+}
+/* Clear of the plant above when the keyboard brings one into sight. */
+.op-card,
+.op-card * {
+  scroll-margin: 280px 0 var(--s4);
 }
 .op-card {
   display: flex;
@@ -288,6 +297,12 @@
 }
 /* A low window: a smaller plant, so the question under it can be seen too. */
 @media (max-height: 640px) and (min-width: 700px) {
+  .op-scene {
+    grid-template-columns: 160px 1fr;
+  }
+  .op-sill {
+    padding-top: var(--s3);
+  }
   .op-sill .op-plant {
     width: 96px;
     height: auto;

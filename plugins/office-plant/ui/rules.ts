@@ -15,6 +15,8 @@ export interface Question {
   readonly task: string | null;
   /** The id of the teammate it came from, when known. */
   readonly from: string | null;
+  /** The id of the teammate whose conversation shows it, which for a task is the one that filed it. */
+  readonly holder: string | null;
   readonly since: number;
   readonly how: How;
   /** What a No does to the task: ends it, may end it (Teammates doesn't say), or nothing. */
@@ -25,7 +27,7 @@ export interface Question {
 // The parts read of `workforce-roster`'s `inbox` view.
 type Source = { kind: "task" | "suspension"; flowId: string | null; sessionId: string | null; action?: string | null; taskId?: string; requestId?: string; suspensionId?: string };
 type Hold = { id: string; source: Source; ask: { kind: string; prompt: string }; openedAt: number; answerable: boolean; detail?: { shape?: string; workerId?: string | null } };
-type Task = { id: string; boardRef: string; status: string; completedAt: number | null; holds: readonly { id: string; ask: { onReject?: string } }[] };
+type Task = { id: string; boardRef: string; owner: string; status: string; completedAt: number | null; holds: readonly { id: string; ask: { onReject?: string } }[] };
 export interface Inbox {
   readonly items: readonly { task: { board: string; taskId: string; title: string; assignee: string | null } | null; holds: readonly Hold[] }[];
   readonly tasks: readonly Task[];
@@ -49,6 +51,8 @@ function howOf(hold: Hold): How {
 /** Everything that waits on the user, oldest first. Three questions on one task are three. */
 export function questionsOf(inbox: Inbox): Question[] {
   const rules = new Map(inbox.tasks.flatMap((task) => task.holds.map((hold) => [`${task.boardRef} ${task.id} ${hold.id}`, hold.ask.onReject] as const)));
+  // A board is called `@<teammate>`, or by its conversation when that names none.
+  const holders = new Map(inbox.tasks.map((task) => [task.boardRef, task.owner.startsWith("@") ? task.owner.slice(1) : null] as const));
   return inbox.items
     .flatMap(({ task, holds }) =>
       holds.map((hold): Question => {
@@ -58,6 +62,7 @@ export function questionsOf(inbox: Inbox): Question[] {
           prompt: hold.ask.prompt,
           task: task?.title ?? null,
           from: task?.assignee ?? hold.detail?.workerId ?? null,
+          holder: task === null ? (hold.detail?.workerId ?? null) : (holders.get(task.board) ?? null),
           since: hold.openedAt,
           how: howOf(hold),
           no: rule === undefined ? "may end" : rule === "continue" ? "goes on" : "ends",
@@ -136,7 +141,7 @@ export function whyOf(look: Look, now: number): { title: string; reason: string 
       reason: `That’s why it droops.${waited} ${one ? "Answer it" : "Answer them"} and it stands up again.`,
     };
   }
-  if (look.finished === 0) return { title: "A sprout, for now", reason: "It grows a leaf when your team finishes its first task." };
+  if (look.finished === 0) return { title: "A sprout, for now", reason: "It grows when your team finishes work, and droops when questions wait on you." };
   return {
     title: "Standing tall",
     reason: `Nothing waits on you. It has grown on ${count(look.finished, "finished task")}${look.today === 0 ? "" : `, ${look.today === look.finished ? (look.today === 1 ? "today" : "all today") : `${look.today} of them today`}`}.`,

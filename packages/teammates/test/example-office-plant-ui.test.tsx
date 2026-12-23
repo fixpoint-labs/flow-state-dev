@@ -7,12 +7,13 @@ import { FlowProvider } from "@flow-state-dev/react";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import type { Inbox } from "../../../plugins/office-plant/ui/rules";
+import { poseOf, shapesOf } from "../../../plugins/office-plant/ui/pose";
+import { type Inbox, lookOf } from "../../../plugins/office-plant/ui/rules";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
 
 const SLUG = "office-plant";
 beforeAll(() => provideHostLibraries({}));
-beforeEach(() => localStorage.clear());
+beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
   cleanup();
   await closePlugins();
@@ -22,7 +23,7 @@ const HEADLINE = "Which headline goes on the page?";
 const NUMBERS = "Can I leave out last year's numbers?";
 const DRAFT = "Who sees the draft first?";
 
-/** Chief of Staff files what the message says; Writer finishes a plain task at once, and stops on "LAUNCH" to put questions first. */
+/** A script for two teammates: one files the task a message names, the other finishes it, after putting `questions` to the user when it says LAUNCH. */
 function team(questions: object[]): { resolver: ModelResolver; prompts: string[] } {
   const prompts: string[] = [];
   const play: NonNullable<GeneratorModel["generateStep"]> = async (options): Promise<GeneratorModelResult> => {
@@ -35,6 +36,7 @@ function team(questions: object[]): { resolver: ModelResolver; prompts: string[]
     const file = (title: string, goal: string) => callTool("createTask", { title, goal, assignee: "teammates.writer" });
     if (called) return say("Done.");
     if (all.includes("PLEASE TIDY")) return file("Tidy the notes", "Tidy the notes");
+    if (all.includes("PLEASE WONDER")) return callTool("askUser", { questions });
     if (all.includes("PLEASE START")) return file("Write the page", "LAUNCH the page");
     if (all.includes("LAUNCH") && prompts.filter((one) => one.includes("LAUNCH") && !one.includes("PLEASE START")).length === 1) return callTool("askUser", { questions });
     return say("Done.");
@@ -68,6 +70,11 @@ const open = async (questions: object[] = []) => {
 };
 /** Every plant on the page, as counts: the row's, then the sheet's. */
 const plants = (counted: "curled" | "leaves" | "flowers") => [...document.querySelectorAll<SVGElement>(".op-plant")].map((one) => one.dataset[counted]);
+/** The stems as they are drawn, against how they are drawn under `questions` questions with `finished` tasks done. */
+const stands = (questions: number, finished: number) => {
+  const { stem } = shapesOf(poseOf(lookOf(Array.from({ length: questions }, () => ({ since: 0 })), finished, 0)));
+  return waitFor(() => expect([...document.querySelectorAll(".op-stem")].map((one) => one.getAttribute("d"))).toEqual([stem, stem]), later);
+};
 const title = (name: string) => screen.findByRole("heading", { name }, later);
 const answer = (prompt: string, text: string) => {
   const field = screen.getByLabelText(`Your answer to: ${prompt}`);
@@ -83,11 +90,13 @@ describe("office-plant screens", () => {
     await tell(app, "PLEASE START");
     await title("3 questions wait on you");
     await waitFor(() => expect(plants("curled")).toEqual(["3", "3"]), later);
+    await stands(3, 0);
 
     answer(HEADLINE, "The short one");
     await title("2 questions wait on you");
-    // The row reads for itself, and agrees.
-    await waitFor(() => expect(plants("curled")).toEqual(["2", "2"]), later);
+    // The row goes with it, at once.
+    expect(plants("curled")).toEqual(["2", "2"]);
+    await stands(2, 0);
     answer(NUMBERS, "Yes");
     await title("A question waits on you");
     answer(DRAFT, "Me");
@@ -96,6 +105,7 @@ describe("office-plant screens", () => {
     await done(app, 1);
     await title("Standing tall");
     await waitFor(() => expect([plants("leaves"), plants("flowers")]).toEqual([["4", "4"], ["1", "1"]]), later);
+    await stands(0, 1);
     expect(prompts.some((one) => one.includes("The short one") && one.includes("Me"))).toBe(true);
   });
 
@@ -135,6 +145,67 @@ describe("office-plant screens", () => {
     await title("Standing tall");
   });
 
+  it("cancels the task on a No, when Teammates says that is what it does", { timeout: 40_000 }, async () => {
+    const { app, show } = await open([{ kind: "approval", prompt: "Publish it?" }]);
+    await tell(app, "PLEASE START");
+    show();
+    await title("A question waits on you");
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    await waitFor(async () => expect((await inboxOf(app)).tasks.map((task) => task.status)).toEqual(["cancelled"]), later);
+    await title("A sprout, for now");
+  });
+
+  it("answers a question a teammate stopped on in conversation", { timeout: 40_000 }, async () => {
+    const { app, prompts, show } = await open([{ kind: "question", prompt: HEADLINE }]);
+    await tell(app, "PLEASE WONDER");
+    show();
+    await title("A question waits on you");
+    answer(HEADLINE, "The short one");
+    await title("A sprout, for now");
+    await waitFor(() => expect(prompts.at(-1)).toContain("The short one"), later);
+  });
+
+  it("never moves what you are writing into another question", { timeout: 40_000 }, async () => {
+    const { app, show } = await open([HEADLINE, NUMBERS].map((prompt) => ({ kind: "question", prompt })));
+    await tell(app, "PLEASE START");
+    const { unmount } = show();
+    await title("2 questions wait on you");
+    const field = screen.getByLabelText(`Your answer to: ${HEADLINE}`);
+    field.focus();
+    fireEvent.change(field, { target: { value: "Half an" } });
+    // A reload closes the sheet; the words are still there.
+    unmount();
+    show();
+    const again = (await screen.findByLabelText(`Your answer to: ${HEADLINE}`, {}, later)) as HTMLTextAreaElement;
+    expect(again.value).toBe("Half an");
+    again.focus();
+
+    // Answered in another window.
+    const hold = (await inboxOf(app)).items[0]!.holds.find((one) => one.ask.prompt === HEADLINE)!;
+    const { flowId, sessionId, action, taskId } = hold.source;
+    await app.client().flow(flowId!).send(action!, { id: taskId, answers: hold.id, message: "The long one" }, { sessionId: sessionId! });
+    await title("A question waits on you");
+    expect(document.activeElement?.tagName).toBe("LI");
+    expect((screen.getByLabelText(`Your answer to: ${NUMBERS}`) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("doesn't call an answer refused when only the reply to it was lost", { timeout: 40_000 }, async () => {
+    const { app, show } = await open([HEADLINE, NUMBERS].map((prompt) => ({ kind: "question", prompt })));
+    await tell(app, "PLEASE START");
+    let sent = false;
+    show(async (input, init) => {
+      const url = String(input);
+      if (sent && url.includes("/requests/")) throw new Error("network down");
+      if (url.includes("updateTask")) sent = true;
+      return app.fetcher(input, init);
+    });
+    await title("2 questions wait on you");
+    answer(HEADLINE, "The short one");
+    // It was stored, so the next read takes the question away; nothing says it failed.
+    await title("A question waits on you");
+    expect(screen.queryByText(/didn’t go through/)).toBeNull();
+  });
+
   it("shows a labelled sample that droops, stands up answer by answer, and ends in one press", { timeout: 20_000 }, async () => {
     const { app, show } = await open();
     show();
@@ -144,9 +215,9 @@ describe("office-plant screens", () => {
       await waitFor(() => expect(plants("curled")).toEqual(["0", left]));
       fireEvent.click(screen.getByRole("button", { name: say }));
     }
-    await title("Standing tall");
+    await title("Three answers, and it’s up again");
     fireEvent.click(screen.getByRole("button", { name: "End the sample" }));
-    await title("A sprout, for now");
+    expect(document.activeElement).toBe(await title("A sprout, for now"));
     expect(await inboxOf(app)).toEqual({ items: [], tasks: [] });
   });
 
@@ -173,9 +244,9 @@ describe("office-plant screens", () => {
     show();
     await title("A sprout, for now");
     const button = document.querySelector(".op-launch")!.closest("button")!;
-    await waitFor(() => expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("A sprout, for now. It grows a leaf when your team finishes its first task."));
+    await waitFor(() => expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("A sprout, for now. It grows when your team finishes work, and droops when questions wait on you."));
     fireEvent.pointerEnter(button);
-    expect((await screen.findByRole("tooltip")).textContent).toContain("It grows a leaf");
+    expect((await screen.findByRole("tooltip")).textContent).toContain("It grows when");
     fireEvent.pointerLeave(button);
     expect(screen.queryByRole("tooltip")).toBeNull();
   });

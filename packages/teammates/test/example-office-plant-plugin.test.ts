@@ -47,10 +47,15 @@ describe("what the plant looks like", () => {
     expect(leaves.every((count, i) => i === 0 || count >= leaves[i - 1]!)).toBe(true);
     expect(leaves.at(-1)).toBe(MOST_LEAVES);
     expect(lookOf([], 40, 12).flowers).toBe(MOST_FLOWERS);
+    // Every one of them can be seen: no two flowers sit on each other.
+    const { flowers } = shapesOf(poseOf(lookOf([], 40, 12)));
+    expect(flowers).toHaveLength(MOST_FLOWERS);
+    for (const a of flowers) for (const b of flowers) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(6);
+    expect(shapesOf(poseOf(lookOf(waiting(1), 40, 12))).flowers).toHaveLength(0);
   });
 
   it("counts done tasks only, and today from midnight here", () => {
-    const task = (status: string, completedAt: number | null) => ({ id: "t", boardRef: "b", status, completedAt, holds: [] });
+    const task = (status: string, completedAt: number | null) => ({ id: "t", boardRef: "b", owner: "@teammates.writer", status, completedAt, holds: [] });
     const midnight = new Date(NOON).setHours(0, 0, 0, 0);
     const inbox: Inbox = { items: [], tasks: [task("done", midnight), task("done", midnight - 1), task("done", null), task("cancelled", NOON), task("failed", NOON), task("running", null)] };
     expect(finishedOf(inbox, NOON)).toEqual({ finished: 3, today: 1 });
@@ -72,6 +77,7 @@ describe("what the plant looks like", () => {
     const heights = poses.map(top);
     expect(heights.every((y, i) => i === 0 || y > heights[i - 1]! + 3)).toBe(true);
 
+    // Whatever is on screen when things change again, the plant goes on from there.
     const [at, speed] = [[...poses[3]!], poses[3]!.map(() => 0)];
     let steps = 0;
     while (step(at, speed, poses[0]!, 1 / 120) && steps < 1_000) steps += 1;
@@ -85,13 +91,13 @@ describe("the questions", () => {
   const stop = { kind: "suspension" as const, flowId: "agent", sessionId: "s", requestId: "r", suspensionId: "p" };
   const hold = (id: string, kind: string, over: object = {}) => ({ id, source, ask: { kind, prompt: `${id}?` }, openedAt: NOON, answerable: true, ...over });
   const about = { board: "b", taskId: "t", title: "Write it", assignee: "teammates.writer" };
-  const read = (holds: ReturnType<typeof hold>[], rules: { id: string; ask: { onReject?: string } }[] = [], task: typeof about | null = about) =>
-    questionsOf({ items: [{ task, holds }], tasks: [{ id: "t", boardRef: "b", status: "waiting", completedAt: null, holds: rules }] });
+  const read = (holds: ReturnType<typeof hold>[], rules: Inbox["tasks"][number]["holds"] = [], task: typeof about | null = about) =>
+    questionsOf({ items: [{ task, holds }], tasks: [{ id: "t", boardRef: "b", owner: "@teammates.chief-of-staff", status: "waiting", completedAt: null, holds: rules }] });
 
   it("counts three questions on one task as three, oldest first", () => {
     const three = read([hold("b", "question"), hold("a", "question", { openedAt: NOON - 1 }), hold("c", "question")]);
     expect(three.map((one) => one.id)).toEqual(["a", "b", "c"]);
-    expect(three.every((one) => one.how === "words" && one.from === "teammates.writer")).toBe(true);
+    expect(three.every((one) => one.how === "words" && one.from === "teammates.writer" && one.holder === "teammates.chief-of-staff")).toBe(true);
   });
 
   it("knows when a No ends the task, and says so when it can't know", () => {

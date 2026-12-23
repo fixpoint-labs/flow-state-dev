@@ -11,13 +11,13 @@ const LEAF = 2;
 const FLOWER = LEAF + 3 * MOST_LEAVES;
 
 /** How far the stem bends for no, one, two, and three or more questions. The first one has to show. */
-const DROOP = [0, 0.42, 0.72, 1] as const;
+const DROOP = [0, 0.4, 0.8, 1.25] as const;
 
 export function poseOf(look: Pick<Look, "leaves" | "curled" | "flowers" | "questions">): Pose {
   const { leaves, curled } = look;
   const pose = [20 + 5.6 * leaves, DROOP[Math.min(3, look.questions)]!];
   for (let i = 0; i < MOST_LEAVES; i += 1) pose.push(i < leaves ? 1 : 0, i < leaves && i >= leaves - curled ? 1 : 0, i < leaves ? 0.26 + (0.74 * i) / (leaves - 1) : 1);
-  for (let i = 0; i < MOST_FLOWERS; i += 1) pose.push(i < look.flowers ? 1 : 0);
+  for (let i = 0; i < MOST_FLOWERS; i += 1) pose.push(i < look.flowers && look.questions === 0 ? 1 : 0);
   return pose;
 }
 
@@ -77,8 +77,8 @@ function leafShape(from: Point, tangent: number, side: 1 | -1, place: number, op
   const angle = mix(tangent + side * mix(1.12, 0.05, rise), side * mix(2.35, 2.7, rise), at);
   const bend = side * mix(0.5, 1.25, at);
   const length = mix(26, 22, place) * open * mix(1, 0.92, at);
-  const width = mix(8.6, 7.4, place) * open * mix(1, 0.55, at);
-  let point = along(from, angle, 2.5 * open);
+  const width = mix(8.6, 7.4, place) * open * mix(1, 0.75, at);
+  let point = along(from, angle, 1.4 * open);
   const rib: Point[] = [from, point];
   const left: Point[] = [point];
   const right: Point[] = [point];
@@ -96,7 +96,7 @@ function leafShape(from: Point, tangent: number, side: 1 | -1, place: number, op
     const start = back(home);
     return `${line(there)}L${round(start[0]![0])} ${round(start[0]![1])}${smooth(start)}Z`;
   };
-  return { blade: join(left, right), shade: join(side === 1 ? right : left, rib.slice(1)), rib: line(rib.slice(0, -1)), curl: clamp(curl, 0, 1) };
+  return { blade: join(left, right), shade: join(side === 1 ? right : left, rib.slice(1)), rib: line(rib.slice(1, -1)), curl: clamp(curl, 0, 1) };
 }
 
 export function shapesOf(pose: Pose): Shapes {
@@ -125,11 +125,10 @@ export function shapesOf(pose: Pose): Shapes {
   }
   const flowers = Array.from({ length: MOST_FLOWERS }, (_, i) => {
     const size = Math.max(0, pose[FLOWER + i]!);
-    const { point, tangent } = at([0.94, 0.72, 0.54, 0.83, 0.62][i]!);
+    const { point, tangent } = at([0.94, 0.72, 0.54, 0.83, 0.3][i]!);
     const side = i % 2 === 0 ? -1 : 1;
-    const end = along(point, mix(tangent + side * [0.75, 1, 1.15, 0.6, 1.3][i]!, 2.5, clamp(droop, 0, 1) * 0.75), [14, 15, 17, 16, 15][i]! * size * mix(1, 0.6, clamp(droop, 0, 1)));
-    // Bowed down, a flower half closes.
-    return { x: round(end[0]), y: round(end[1]), size: round(size * mix(1, 0.68, clamp(droop, 0, 1))), stalk: line([point, along(point, tangent + side * 0.4, 7 * size), end]) };
+    const end = along(point, tangent + side * [0.75, 1, 1.15, 0.6, 1.3][i]!, [14, 15, 17, 16, 15][i]! * size);
+    return { x: round(end[0]), y: round(end[1]), size: round(size), stalk: line([point, along(point, tangent + side * 0.4, 7 * size), end]) };
   }).filter((flower) => flower.size > 0.02);
   return { stem: line(stem), leaves, flowers };
 }
