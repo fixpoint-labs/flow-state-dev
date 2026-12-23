@@ -48,6 +48,12 @@ export function useContentTabs(worker: RosterEntry | undefined): { settled: bool
 const ConversationOnScreen = createContext<ReactNode>(null);
 const DockedConversation = () => <>{useContext(ConversationOnScreen)}</>;
 
+/** The dot on the conversation's tab while it is behind another and waits on you; on screen, the conversation says so itself. */
+function NeedsYou({ worker, sessionId, nameOf, isCoding }: { worker: string; sessionId: string; nameOf: (id: string) => string; isCoding: (id: string) => boolean }) {
+  if (!useStatus(worker, sessionId, nameOf, isCoding).needsYou) return null;
+  return <span aria-label="needs you" data-needs-you className="block size-2 rounded-full bg-attention" />;
+}
+
 export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, nameOf, isCoding, children }: {
   worker: RosterEntry;
   sessionId: string;
@@ -62,7 +68,6 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
   /** The conversation, whole. */
   children: ReactNode;
 }) {
-  const needsYou = useStatus(worker.id, sessionId, nameOf, isCoding).needsYou;
   const links = useFillLinks();
   const props = useMemo(
     () => ({ ...links, workerId: worker.id, sessionId, Conversation: DockedConversation, ...(item === undefined ? {} : { item }) }) satisfies TeammatesContentTabProps,
@@ -86,7 +91,6 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
           <div role="tablist" aria-label={`${displayName(worker)}'s screens`} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto">
             {tabs.map((tab) => {
               const selected = tab.key === open;
-              const waits = tab.key === CONVERSATION && !selected && needsYou;
               return (
                 <button
                   key={tab.key}
@@ -103,7 +107,7 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
                   )}
                 >
                   {tab.title}
-                  {waits ? <span aria-label="needs you" data-needs-you className="block size-2 rounded-full bg-attention" /> : null}
+                  {tab.key === CONVERSATION && !selected ? <NeedsYou worker={worker.id} sessionId={sessionId} nameOf={nameOf} isCoding={isCoding} /> : null}
                 </button>
               );
             })}
