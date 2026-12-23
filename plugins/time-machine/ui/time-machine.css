@@ -1,0 +1,516 @@
+/* The plugin's own styles. Every class starts with "tm-"; the shared parts are in shared/shared.css. */
+.tm-root {
+  /* A line that shows on the page's ground: the palette's teal is a fill, too pale for a line on Paper. */
+  --tm-line: #1f7f84;
+  --tm-hill: color-mix(in srgb, var(--accent) 45%, transparent);
+  container-type: inline-size;
+}
+:root[data-theme="night"] .tm-root {
+  --tm-line: #6cc9cc;
+  --tm-hill: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.tm-machine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.tm-root ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tm-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-reading {
+  animation: tm-appear var(--move) 600ms both;
+}
+.tm-when,
+.tm-clock,
+.tm-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.tm-when {
+  color: var(--ink3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The date is the screen's title, and what moves while the handle does. */
+.tm-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "date steps" "now now";
+  gap: var(--s1) var(--s3);
+  align-items: end;
+}
+.tm-head h2 {
+  display: flex;
+  flex-direction: column;
+  font-size: 34px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.tm-head h2 span {
+  color: var(--ink3);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.5;
+}
+.tm-now {
+  display: flex;
+  grid-area: now;
+  gap: var(--s2);
+  align-items: baseline;
+  min-width: 0;
+  color: var(--ink2);
+}
+.tm-now span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-clock {
+  white-space: nowrap;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-steps {
+  display: flex;
+  grid-area: steps;
+  gap: var(--s1);
+}
+
+/* The track */
+.tm-track {
+  position: relative;
+  margin: 0 calc(-1 * var(--s1));
+  border-radius: var(--radius-lg);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+.tm-track[data-dragging] {
+  cursor: grabbing;
+}
+.tm-track svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.tm-tick,
+.tm-floor {
+  stroke: var(--line3);
+}
+.tm-tick-words {
+  fill: var(--ink3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-anchor: middle;
+}
+.tm-tick-words[data-end="left"] {
+  text-anchor: start;
+}
+.tm-tick-words[data-end="right"] {
+  text-anchor: end;
+}
+.tm-hill {
+  fill: var(--tm-hill);
+}
+.tm-arc {
+  fill: none;
+  stroke: var(--ink4);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+}
+.tm-arc[data-followed] {
+  stroke: var(--tm-line);
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+}
+.tm-decided {
+  fill: var(--tm-line);
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+.tm-decided[data-followed] {
+  stroke: var(--card);
+  stroke-width: 2;
+}
+.tm-failed circle {
+  fill: var(--red);
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+.tm-failed path {
+  fill: none;
+  stroke: var(--card);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+/* What hasn't happened yet. */
+.tm-veil {
+  fill: var(--card);
+  opacity: 0.68;
+}
+.tm-hand {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.tm-grip {
+  fill: var(--ink);
+  stroke: var(--card);
+  stroke-width: 2;
+  transition: r var(--quick);
+}
+.tm-track:hover .tm-grip,
+.tm-track[data-dragging] .tm-grip {
+  r: 11px;
+}
+.tm-grip-lines {
+  stroke: var(--card);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* The latest failure, and the way back */
+.tm-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  align-items: center;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+}
+.tm-prompt p {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+}
+.tm-prompt span {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-trace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4) var(--s5);
+  border: 1px solid color-mix(in srgb, var(--tm-line) 45%, transparent);
+  border-radius: var(--radius-xl);
+  transition: background var(--move), border-color var(--move);
+}
+.tm-trace[data-arrived] {
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--card));
+}
+.tm-trace:not([data-arrived]) {
+  border-style: dashed;
+}
+.tm-root .tm-trace:focus {
+  outline: none;
+}
+@container (max-width: 460px) {
+  .tm-sample {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .tm-sample p {
+    flex: 1 0 200px;
+  }
+  .tm-head {
+    grid-template-areas: "date date" "now now" "steps steps";
+  }
+  .tm-head h2 {
+    font-size: 30px;
+  }
+  .tm-root .tm-trace {
+    padding: var(--s3) var(--s4);
+  }
+  .tm-trace blockquote {
+    font-size: 20px;
+  }
+  .tm-root .tm-trace-after {
+    grid-template-columns: 1fr;
+    padding: var(--s2) var(--s3);
+  }
+}
+/* While the handle travels the card holds its place, and its words land with it. */
+.tm-trace > * {
+  opacity: 0;
+}
+.tm-trace[data-arrived] > * {
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--settle) var(--ease), transform var(--settle) var(--ease);
+}
+.tm-trace:not([data-arrived]) > * {
+  transform: translateY(6px);
+}
+.tm-trace[data-arrived] > .tm-trace-after {
+  transition-delay: var(--move);
+}
+.tm-trace blockquote {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.tm-trace-context {
+  color: var(--ink2);
+}
+.tm-trace-after {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 var(--s3);
+  align-items: baseline;
+  margin-top: var(--s2);
+  padding: var(--s3) var(--s4);
+  border: 0;
+  border-left: 3px solid var(--red);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-trace-after span {
+  color: var(--red);
+  font-weight: 600;
+}
+.tm-trace-after strong {
+  font-weight: 600;
+}
+.tm-trace-after:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tm-trace-after em {
+  grid-column: 1 / -1;
+  color: var(--ink2);
+  font-size: 13px;
+  font-style: normal;
+}
+.tm-trace-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  align-items: center;
+  margin: 0 calc(-1 * var(--s3)) calc(-1 * var(--s1));
+  color: var(--ink2);
+  font-size: 13px;
+}
+.tm-trace-foot > span {
+  flex: 1 1 auto;
+  padding-left: var(--s3);
+}
+.tm-trace .tm-btn[data-look="quiet"] {
+  color: var(--ink2);
+}
+.tm-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  align-items: flex-start;
+}
+.tm-choices h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tm-choices ul {
+  width: 100%;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.tm-choices li + li {
+  border-top: 1px solid var(--line);
+}
+.tm-choices li button {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: var(--s2);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-choices li button:hover {
+  background: var(--wash2);
+}
+.tm-choices small {
+  display: block;
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+/* That day */
+.tm-day {
+  display: grid;
+  gap: var(--s5);
+}
+.tm-column {
+  display: grid;
+  gap: var(--s5);
+  align-content: start;
+}
+@container (min-width: 560px) {
+  .tm-day {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.tm-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+.tm-part h3 {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  font-size: 15px;
+  font-weight: 600;
+}
+.tm-count {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.tm-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.tm-card {
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  overflow-wrap: anywhere;
+  animation: tm-appear var(--move) var(--ease);
+}
+.tm-card-main {
+  font-weight: 500;
+}
+.tm-card-side {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-state {
+  color: var(--ink2);
+  font-weight: 500;
+}
+/* Cards come and go fast while the handle travels: no fade, or the list looks full of holes. */
+.tm-machine[data-gliding] .tm-card {
+  animation: none;
+}
+/* The highlighter means "act now", so a day gone by doesn't get it. */
+.tm-machine:not([data-past]) .tm-card[data-state="you"] .tm-state {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--hl);
+  color: var(--onhl);
+}
+.tm-card[data-state="working"] .tm-state {
+  color: var(--blue);
+}
+.tm-card[data-state="done"] .tm-state {
+  color: var(--done);
+}
+.tm-card[data-state="failed"] .tm-state {
+  color: var(--red);
+}
+.tm-card[data-state="failed"] {
+  border-left: 3px solid var(--red);
+}
+.tm-why {
+  margin-top: var(--s1);
+  font-size: 13px;
+}
+.tm-small {
+  margin-top: var(--s2);
+}
+.tm-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Known only from here, not then: the color of the handle's line. */
+.tm-later,
+.tm-after button {
+  color: var(--tm-line);
+  font-size: 13px;
+}
+.tm-after button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-after button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tm-more {
+  align-self: flex-start;
+}
+
+/* The sample's one line, and the last line of a real one */
+.tm-sample {
+  display: flex;
+  gap: var(--s3);
+  align-items: center;
+}
+.tm-sample p {
+  flex: 1;
+  text-wrap: pretty;
+}
+.tm-sample small {
+  display: block;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-foot {
+  display: flex;
+  gap: var(--s3);
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-foot {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+@media (pointer: coarse) {
+  .tm-link,
+  .tm-after button {
+    min-height: 32px;
+  }
+}

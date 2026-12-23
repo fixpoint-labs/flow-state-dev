@@ -1,0 +1,11 @@
+{
+  "name": "time-machine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Slide back through your month and see the work, decisions and open questions as they stood.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

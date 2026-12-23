@@ -1,0 +1,183 @@
+/** The past as the screens read it: every conversation that changed in the last month, the live task list, and the links the user made. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Client } from "@flow-state-dev/client";
+import { errorText, type Listed, ROSTER, useLive, usePageClient, useRun } from "./shared/page";
+import { type History, historyOf, type LinkEdit, type Links, MONTH, NO_LINKS, recordOfRow, type Records, recordsOf, tie } from "./rules";
+
+type Row = Record<string, unknown> & { id: string; ownerSessionId: string; owner: string; createdAt: number | null; run: { sessionId: string } | null };
+/** Every task the user's conversations hold, live, ended ones too. */
+const useRows = () => useLive<{ tasks: Row[] }>(ROSTER, "inbox", { done: true }, 10_000);
+
+/** The day the oldest task was filed, for the sidebar. `null` when there is none, `undefined` until read. */
+export function useOldest(): number | null | undefined {
+  const { value } = useRows();
+  if (value === undefined) return undefined;
+  const oldest = Math.min(...value.tasks.map((task) => task.createdAt ?? Infinity));
+  return oldest === Infinity ? null : oldest;
+}
+
+type Read = { readonly updatedAt: number; readonly records: Records };
+/** What was read of each conversation, by user, kept while the page is open so the sheet opens at once the next time. */
+const kept = new Map<string, Map<string, Read>>();
+const PAGE = 2_000;
+const AT_ONCE = 4;
+
+async function readConversation(client: Client, id: string, mine: boolean): Promise<Records> {
+  const items: unknown[] = [];
+  const itemTypes = ["data", "suspension", "suspension_resume", ...(mine ? ["message"] : [])];
+  for (let offset = 0; ; ) {
+    const page = await client.sessions.state(id, { includeItems: true, itemTypes, offset, limit: PAGE });
+    items.push(...(page.items ?? []));
+    if (page.pagination?.hasMore !== true || page.pagination.nextOffset <= offset) return recordsOf(id, items, mine);
+    offset = page.pagination.nextOffset;
+  }
+}
+
+/** The conversations and task runs that changed since `since`, newest first. */
+async function changedSince(client: Client, since: number) {
+  const found: Awaited<ReturnType<Client["sessions"]["list"]>> = [];
+  for (let offset = 0; offset < 5_000; offset += 200) {
+    const page = await client.sessions.list({ include: "dispatch-runs", limit: 200, offset });
+    found.push(...page.filter((session) => session.updatedAt >= since));
+    // Newest first, so an older one ends it. A page can be short without being the last.
+    if (page.length === 0 || page.some((session) => session.updatedAt < since)) break;
+  }
+  return found;
+}
+
+export interface Past {
+  /** `undefined` until everything was read once. */
+  readonly history: History | undefined;
+  /** How far the first read is. */
+  readonly progress: { readonly done: number; readonly of: number } | undefined;
+  /** How many conversations couldn't be read. */
+  readonly unread: number;
+  /** Why nothing, or nothing newer, can be shown. */
+  readonly failed: string | undefined;
+  readonly refresh: () => void;
+  /** A teammate's name by its id. */
+  readonly nameOf: (id: string | undefined) => string | undefined;
+}
+
+export function usePast(): Past {
+  const client = usePageClient();
+  const rows = useRows();
+  const team = useLive<Listed[]>(ROSTER, "roster", {}, 10_000);
+  const reads = useMemo(() => {
+    if (!kept.has(client.userId)) kept.set(client.userId, new Map());
+    return kept.get(client.userId)!;
+  }, [client]);
+  const [state, setState] = useState<{ version: number; whole: boolean; unread: number; failed?: string; progress?: Past["progress"] }>({ version: 0, whole: false, unread: 0 });
+  const flows = team.value === undefined ? undefined : [...new Set(team.value.map((one) => one.flow))].sort().join(" ");
+  const tasks = rows.value?.tasks;
+
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => void (live.current = false);
+  }, []);
+  const running = useRef<"no" | "yes" | "again">("no");
+  const read = useCallback(async () => {
+    if (flows === undefined) return;
+    if (running.current !== "no") return void (running.current = "again");
+    do {
+      running.current = "yes";
+      try {
+        const kinds = new Set(flows.split(" "));
+        // A plugin's own actions run in sessions too; only the team's conversations and what they started hold work.
+        const all = (await changedSince(client, Date.now() - MONTH)).filter((session) => kinds.has(session.flowKind) || session.parentSessionId != null);
+        const ids = new Set(all.map((session) => session.id));
+        for (const id of reads.keys()) if (!ids.has(id)) reads.delete(id);
+        const stale = all.filter((session) => reads.get(session.id)?.updatedAt !== session.updatedAt);
+        let done = 0;
+        let unread = 0;
+        const next = async (): Promise<void> => {
+          const session = stale.shift();
+          if (session === undefined || !live.current) return;
+          try {
+            reads.set(session.id, { updatedAt: session.updatedAt, records: await readConversation(client, session.id, session.parentSessionId == null) });
+          } catch {
+            unread += 1;
+          }
+          done += 1;
+          if (live.current) setState((now) => (now.whole ? now : { ...now, progress: { done, of } }));
+          return next();
+        };
+        const of = stale.length;
+        await Promise.all(Array.from({ length: AT_ONCE }, next));
+        if (live.current) setState((now) => ({ version: of === 0 && now.whole ? now.version : now.version + 1, whole: true, unread }));
+      } catch (error) {
+        if (live.current) setState((now) => ({ ...now, failed: errorText(error) }));
+      }
+    } while ((running.current as string) === "again" && live.current);
+    running.current = "no";
+  }, [client, flows, reads]);
+
+  // Now, whenever a task changes, and now and then for what no task tells.
+  useEffect(() => void read(), [read, tasks]);
+  useEffect(() => {
+    const timer = setInterval(() => void read(), 15_000);
+    return () => clearInterval(timer);
+  }, [read]);
+
+  const history = useMemo(() => {
+    if (!state.whole || tasks === undefined) return undefined;
+    const owners = new Map(tasks.filter((task) => task.owner.startsWith("@")).map((task) => [task.ownerSessionId, task.owner.slice(1)]));
+    const records = [...reads.values()].map(({ records: one }) => {
+      const who = owners.get(one.sessionId);
+      return who === undefined ? one : { ...one, who };
+    });
+    return historyOf([...records, ...tasks.map(recordOfRow)]);
+  }, [state.whole, state.version, tasks, reads]);
+
+  const names = useMemo(() => new Map(team.value?.map((one) => [one.id, one.name] as const)), [team.value]);
+  const nameOf = useCallback((id: string | undefined) => (id === undefined ? undefined : (names.get(id) ?? id.split(".").at(-1))), [names]);
+  const refresh = useCallback(() => {
+    rows.refresh();
+    team.refresh();
+    void read();
+  }, [rows, team, read]);
+  return { history, progress: state.progress, unread: state.unread, failed: rows.failed ?? team.failed ?? state.failed, refresh, nameOf };
+}
+
+export interface HeldLinks extends Links {
+  readonly link: (edit: LinkEdit) => void;
+  readonly problem: string | undefined;
+}
+
+/** Links that live in this page only, for the sample. */
+export function usePageLinks(): HeldLinks {
+  const [now, setNow] = useState(NO_LINKS);
+  return useMemo(() => ({ ...now, link: (edit) => setNow((held) => tie(held, edit)), problem: undefined }), [now]);
+}
+
+/** The user's stored links, with changes not yet answered on top. */
+export function useStoredLinks(): HeldLinks {
+  const { value, refresh } = useLive<Links>("time-machine", "show");
+  const run = useRun("time-machine");
+  const [answered, setAnswered] = useState<Links>();
+  const [waiting, setWaiting] = useState<readonly LinkEdit[]>([]);
+  const [problem, setProblem] = useState<string>();
+  const line = useRef<Promise<void>>(Promise.resolve());
+  // The newer of the last read and the last answer: a read that started before a change can land after it.
+  const base = (answered !== undefined && (value === undefined || answered.version > value.version) ? answered : value) ?? NO_LINKS;
+  const shown = useMemo(() => waiting.reduce(tie, base), [base, waiting]);
+  const link = useCallback(
+    (edit: LinkEdit) => {
+      setProblem(undefined);
+      setWaiting((now) => [...now, edit]);
+      line.current = line.current.then(async () => {
+        try {
+          setAnswered(await run<Links>("link", { ...edit }));
+        } catch (error) {
+          // It may have been stored and only the answer lost, so the next read decides.
+          setProblem(`Teammates didn't confirm that link. ${errorText(error)}`);
+          refresh();
+        }
+        setWaiting((now) => now.filter((one) => one !== edit));
+      });
+    },
+    [run, refresh],
+  );
+  return useMemo(() => ({ ...shown, link, problem }), [shown, link, problem]);
+}
