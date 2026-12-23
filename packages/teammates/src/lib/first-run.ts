@@ -29,6 +29,7 @@ function spoken(names: readonly string[]): string {
 export function emptyLine(worker: RosterEntry, delegates: readonly RosterEntry[]): string {
   if (delegates.length === 0) return `Say hello to ${displayName(worker)}. This is your one conversation with it.${worker.description ? ` ${worker.description}` : ""}`;
   const talkers = delegates.filter(isTeammate).map(displayName);
+  // A coder is off the list of teammates too, and has its own words below.
   const background = delegates.filter((w) => !isTeammate(w) && !takesTasks(w)).map(displayName);
   const coders = delegates.filter(takesTasks).map(displayName);
   const parts = [
