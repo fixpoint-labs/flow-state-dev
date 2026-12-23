@@ -33,7 +33,7 @@ const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : 
 
 /** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
-  name: { label: "Team name", hint: "In the page's title and the sidebar.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
+  name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
   models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: Saved) => listText(v.models), write: lines },
   harness: { label: "Coding agent", hint: "What a coding task runs on, unless the conversation picks another.", read: (v: Saved) => text(v.harness), write: (input: string) => input },

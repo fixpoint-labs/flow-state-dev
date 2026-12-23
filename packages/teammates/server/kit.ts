@@ -145,19 +145,20 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
 }
 
 /**
- * The team's name for `workingRoot`, as `start` resolves it: the kit's settings (the person's, then
- * the folder's), with `TEAMMATES_NAME` from `launchEnv` over them, as of when `serve` started.
- * Settings that don't read leave the variable, or the default: `start` refuses them, and says why,
- * right after.
+ * `workingRoot`'s settings as `start` resolves them: the kit's (the person's, then the folder's once
+ * trusted), with the `TEAMMATES_*` variables in `launchEnv` over them. For what runs before the
+ * server is built: the sign-in page's name, the start banner, `init` and `doctor`. Settings that
+ * don't read count as unset: `start` refuses them, and says why, on its own.
  *
  * @throws VariableError when a `TEAMMATES_*` variable in `launchEnv` isn't valid, as `start` refuses it.
  */
-export async function teamName(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<string> {
+export async function folderSettings(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<ResolvedSettings> {
+  let settings: TeammatesConfig = {};
   try {
-    const settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
-    return resolveSettings(settings, launchEnv).name;
+    settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
   } catch {
-    return resolveSettings({}, launchEnv).name;
+    // Unread: the defaults, under the variables.
   }
+  return resolveSettings(settings, launchEnv);
 }
 
