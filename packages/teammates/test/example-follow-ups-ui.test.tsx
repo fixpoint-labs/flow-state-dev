@@ -1,0 +1,106 @@
+/** The `follow-ups` example plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import type { ComponentType, ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { openedFollowUps, promised, reader, update } from "./example-follow-ups-reader";
+import { closePlugins, loadScreen } from "./example-plugin-host";
+
+const SLUG = "follow-ups";
+const LONG = { timeout: 8_000 };
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => localStorage.clear());
+afterEach(async () => {
+  cleanup();
+  await closePlugins();
+});
+
+const button = (name: string | RegExp) => screen.findByRole("button", { name }, LONG);
+const press = async (name: string | RegExp) => fireEvent.click(await button(name));
+async function open(model = reader([]), windows = 1) {
+  const [app, Sheet, Launch] = await Promise.all([openedFollowUps(model), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const views = Array.from({ length: windows }, () =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Launch />
+        <Sheet />
+      </FlowProvider>,
+    ),
+  );
+  return { app, views };
+}
+
+describe("follow-ups screens", () => {
+  it("takes notes in, has new promises confirmed, and closes one from later notes with one press", async () => {
+    const promise = "Dana: I'll send finance the Q3 numbers.";
+    const done = "Dana: the Q3 numbers went out.";
+    await open(reader([{ promises: [promised(promise, { who: "Dana", what: "send the Q3 numbers" })], updates: [] }, { promises: [], updates: [update("p1", "done", done)] }]));
+    fireEvent.change(await screen.findByLabelText("Meeting notes or transcript", {}, LONG), { target: { value: promise } });
+    await press("Find follow-ups");
+    // Whose promise "I" is depends on it, so it is asked for.
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Add your name/);
+    fireEvent.change(screen.getByLabelText("Your name in the notes"), { target: { value: "Alex" } });
+    await press("Find follow-ups");
+    await press("Add");
+    expect(await button(/^All open 1/)).toBeTruthy();
+
+    await press("Add notes");
+    fireEvent.change(screen.getByLabelText("Meeting notes or transcript"), { target: { value: done } });
+    await press("Find follow-ups");
+    expect(await screen.findByText("Looks done", {}, LONG)).toBeTruthy();
+    // Both sentences, side by side, before anything closes.
+    const card = screen.getByText("Looks done").closest("li")!;
+    expect(within(card).getByText(promise)).toBeTruthy();
+    expect(within(card).getByText(done)).toBeTruthy();
+    await press("Close it");
+    expect(await button(/^Closed 1/)).toBeTruthy();
+    await press("Undo");
+    expect(await button(/^All open 1/)).toBeTruthy();
+  }, 60_000);
+
+  it("shows a labelled sample, opens a sentence in its notes, and removes the sample in one press", async () => {
+    await open();
+    await press("Show me a sample");
+    expect(await screen.findByText("Sample.")).toBeTruthy();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Show in notes" }))[1]!);
+    expect((await screen.findByText(/the Q3 numbers went out to finance/, { selector: "mark" }, LONG)).tagName).toBe("MARK");
+    await press("Back");
+    await press("Remove sample");
+    expect(await screen.findByText(/Keep track of what people promised/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Promises from meetings")).toBeTruthy(), LONG);
+  }, 60_000);
+
+  it("writes one nudge for everything a person owes, and records it only when the user says it went out", async () => {
+    const { app } = await open();
+    await press("Show me a sample");
+    await press(/^Nudge Sam about/);
+    const text = (await screen.findByLabelText(/Nothing is sent from here/)) as HTMLTextAreaElement;
+    expect(text.value).toMatch(/^Hi Sam,[^]*Get the Brightline contract signed \(was due/);
+    expect((await app.show()).promises.find((one) => one.who === "Sam" && one.status === "open")!.nudged).toEqual([]);
+    await press("I sent it");
+    await waitFor(async () => expect((await app.show()).promises.find((one) => one.who === "Sam" && one.status === "open")!.nudged).toHaveLength(1), LONG);
+  }, 60_000);
+
+  it("keeps two windows in step", async () => {
+    const { views } = await open(reader([]), 2);
+    const [one, two] = views.map((view) => within(view.container));
+    fireEvent.click(await one!.findByRole("button", { name: "Show me a sample" }, LONG));
+    fireEvent.click(await two!.findByRole("button", { name: "Done: Book five usability sessions" }, LONG));
+    await waitFor(() => expect(one!.queryByRole("button", { name: "Done: Book five usability sessions" })).toBeNull(), LONG);
+  }, 60_000);
+
+  it("puts a teammate's reply below notes not sent yet, once, and opens the sheet", async () => {
+    type Props = { text: string; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; children: ReactNode }> };
+    const Find = await loadScreen<Props>(SLUG, "reply-button.tsx");
+    const opened: unknown[] = [];
+    const reply = "Summary of the call. ".repeat(6);
+    localStorage.setItem("follow-ups.draft", JSON.stringify({ text: "My own notes" }));
+    render(<Find text={reply} openSheet={(...to) => opened.push(to)} ReplyButton={({ onClick, children }) => <button onClick={onClick}>{children}</button>} />);
+    await press("Find follow-ups");
+    await press("Find follow-ups");
+    expect(JSON.parse(localStorage.getItem("follow-ups.draft")!).text).toBe(`My own notes\n\n${reply}`);
+    expect(opened[0]).toEqual(["follow-ups/main", "add"]);
+  });
+});

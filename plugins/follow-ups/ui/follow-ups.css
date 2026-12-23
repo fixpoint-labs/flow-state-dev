@@ -1,0 +1,465 @@
+/* Follow-ups' own styles. Every class starts with "fu-"; colours are Teammates' variables. */
+.fu-root h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.fu-root h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.fu-root ul,
+.fu-root ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fu-count {
+  color: var(--ink3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.fu-faint {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.fu-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  cursor: pointer;
+}
+.fu-link:hover {
+  text-decoration: underline;
+}
+.fu-actions,
+.fu-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.fu-head > h3,
+.fu-head > h2 {
+  flex: 1;
+}
+a.fu-btn {
+  text-decoration: none;
+}
+.fu-trouble {
+  color: var(--red);
+  font-size: 13px;
+}
+.fu-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.fu-empty {
+  padding: var(--s5) 0;
+  color: var(--ink3);
+}
+
+/* First screen */
+.fu-first {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+.fu-first h2 {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.fu-first > p {
+  max-width: 60ch;
+  color: var(--ink2);
+}
+.fu-first > form {
+  width: 100%;
+  margin-top: var(--s2);
+}
+
+/* Forms */
+.fu-paste,
+.fu-entry-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.fu-paste textarea,
+.fu-message textarea {
+  display: block;
+  line-height: 1.5;
+  resize: vertical;
+}
+.fu-fields {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1.3fr;
+  gap: var(--s3);
+}
+.fu-root label > span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.fu-entry-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.fu-wide,
+.fu-entry-form > .fu-actions {
+  grid-column: 1 / -1;
+}
+.fu-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s2);
+}
+.fu-rename label {
+  flex: 1 1 240px;
+}
+
+/* What waits for a yes */
+.fu-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.fu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  animation: fu-appear var(--move) var(--ease);
+}
+.fu-card > .fu-actions {
+  margin-top: 6px;
+}
+/* A new one is mostly read and added: its buttons stand beside it, so more fit on the screen. */
+.fu-card[data-fresh] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: var(--s4);
+}
+.fu-card[data-fresh] > * {
+  grid-column: 1;
+}
+.fu-card[data-fresh] > .fu-actions {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: start;
+  flex-wrap: nowrap;
+  gap: 0;
+  margin: 0;
+}
+.fu-says {
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--wash2);
+  color: var(--ink2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.fu-card[data-kind="done"] .fu-says {
+  background: var(--donebg);
+  color: var(--done);
+}
+.fu-what {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.fu-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s2);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.fu-meta > * + *::before {
+  content: "·";
+  margin-right: var(--s2);
+}
+.fu-owner {
+  color: var(--ink2);
+}
+.fu-owner[data-who="nobody"] {
+  color: var(--red);
+}
+.fu-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+  margin-top: 4px;
+}
+.fu-quote {
+  margin: 0;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--line3);
+  font-size: 13px;
+}
+.fu-pair .fu-quote:last-child:not(:first-child) {
+  border-color: var(--accent);
+}
+.fu-quote blockquote {
+  margin: 0;
+  color: var(--ink2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.fu-quote figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+/* The list */
+.fu-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding-top: var(--s2);
+}
+.fu-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.fu-tabs button {
+  margin-bottom: -1px;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fu-tabs button:hover {
+  color: var(--ink);
+}
+.fu-tabs button[aria-pressed="true"] {
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 500;
+}
+.fu-select {
+  width: auto;
+  max-width: 180px;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.fu-group[data-late] h3 {
+  color: var(--red);
+}
+.fu-list {
+  margin-top: 4px;
+}
+.fu-group + .fu-group {
+  margin-top: var(--s2);
+}
+.fu-entry {
+  border-bottom: 1px solid var(--line);
+}
+.fu-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.fu-tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1.5px solid var(--ink4);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.fu-tick svg {
+  width: 14px;
+  fill: none;
+  stroke: var(--done);
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity var(--quick);
+}
+.fu-tick:hover,
+.fu-tick:focus-visible {
+  border-color: var(--done);
+}
+.fu-tick:hover svg,
+.fu-tick:focus-visible svg {
+  opacity: 1;
+}
+.fu-mark {
+  flex: none;
+  width: 58px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.fu-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fu-main:hover .fu-what {
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+}
+.fu-due {
+  flex: none;
+  min-width: 84px;
+  color: var(--ink2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.fu-due[data-late] {
+  color: var(--red);
+  font-weight: 500;
+}
+.fu-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: 2px 0 var(--s4) 32px;
+}
+.fu-moves {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+/* Notes */
+.fu-library {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+.fu-library summary {
+  color: var(--ink3);
+  font-size: 13px;
+  cursor: pointer;
+}
+.fu-library > * + * {
+  margin-top: var(--s3);
+}
+.fu-notes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.fu-notes li > :first-child {
+  flex: 1;
+}
+.fu-source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.fu-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.fu-text mark {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* What just happened, and a way back */
+.fu-done {
+  /* Above the app's own button that scrolls to the end. */
+  position: sticky;
+  bottom: 56px;
+  z-index: 1;
+}
+.fu-done[data-shown] {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  font-size: 13px;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 12%, transparent);
+  animation: fu-appear var(--move) var(--ease);
+}
+.fu-done > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fu-reads:empty {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .fu-card[data-fresh] > .fu-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-top: 6px;
+  }
+  .fu-fields,
+  .fu-pair {
+    grid-template-columns: 1fr;
+  }
+  .fu-tabs {
+    gap: var(--s3);
+    overflow-x: auto;
+  }
+  .fu-line {
+    flex-wrap: wrap;
+    column-gap: var(--s3);
+    row-gap: 0;
+  }
+  .fu-main {
+    flex: 1 1 calc(100% - 40px);
+  }
+  .fu-nudge {
+    margin: 0 0 10px 32px;
+  }
+  .fu-due {
+    margin: 0 0 10px auto;
+  }
+  .fu-line > .fu-due:nth-child(3):empty {
+    display: none;
+  }
+}

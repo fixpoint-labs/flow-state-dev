@@ -1,0 +1,508 @@
+/**
+ * The rules of the record: what counts as a promise the notes really hold, what may change it, and how
+ * it is sorted and written out. Pure, and used on both sides: the server stores by them, the screens draw by them.
+ */
+
+/** The owner of what the user promised. `null` is an owner the notes don't name. */
+export const ME = "me";
+export type Status = "proposed" | "open" | "done" | "dropped" | "skipped";
+/** Words in the notes, on the day they were said. */
+export interface Said {
+  readonly note: string;
+  readonly day: string;
+  readonly quote: string;
+}
+export interface Move {
+  readonly from: string | null;
+  readonly to: string | null;
+  /** The words that moved it, or `null` when the user did. */
+  readonly said: Said | null;
+}
+export interface Promised {
+  readonly id: string;
+  readonly who: string | null;
+  readonly what: string;
+  /** Who it is for, when the notes say. */
+  readonly to: string | null;
+  readonly due: string | null;
+  /** The notes' own words for the date. */
+  readonly words: string | null;
+  readonly status: Status;
+  /** The day it was promised. */
+  readonly day: string;
+  /** Where it was said, first to last. Empty for one the user typed. */
+  readonly said: readonly Said[];
+  readonly moves: readonly Move[];
+  readonly closed: { readonly day: string; readonly said: Said | null } | null;
+  /** The days the user said they sent a nudge. */
+  readonly nudged: readonly string[];
+}
+export const CHANGES = ["done", "dropped", "moved"] as const;
+/** What later notes say about an open promise, until the user says yes or no. */
+export interface Change {
+  readonly id: string;
+  readonly promise: string;
+  readonly kind: (typeof CHANGES)[number];
+  readonly due: string | null;
+  readonly words: string | null;
+  readonly said: Said;
+}
+export interface Note {
+  readonly id: string;
+  readonly title: string;
+  /** The day of the meeting. */
+  readonly day: string;
+  /** When reading it began. */
+  readonly at: number;
+  readonly state: "reading" | "read" | "failed";
+  readonly found: Found | null;
+}
+/** What reading some notes came to. `left`: left out, because their words weren't in the notes. */
+export interface Found {
+  readonly fresh: number;
+  readonly changes: number;
+  readonly again: number;
+  readonly left: number;
+}
+export interface Book {
+  /** The user's name as notes write it, with other spellings. */
+  readonly me: readonly string[];
+  readonly notes: readonly Note[];
+  readonly promises: readonly Promised[];
+  readonly changes: readonly Change[];
+  /** All of it is the sample. */
+  readonly sample: boolean;
+  /** The last number given out as an id. */
+  readonly last: number;
+  readonly version: number;
+}
+export const EMPTY: Book = { me: [], notes: [], promises: [], changes: [], sample: false, last: 0, version: 0 };
+export const LONGEST = { text: 100_000, what: 160, who: 60, title: 80, quote: 600, words: 60, names: 5 } as const;
+export const MOST = { promises: 600, notes: 300 } as const;
+/** Reading that takes longer than this was cut off. */
+const TOO_LONG = 4 * 60_000;
+
+/** Said to the user as it is. */
+export class Refused extends Error {}
+
+// --- Days ----------------------------------------------------------------------------------------
+
+const DAY = 86_400_000;
+const at = (day: string) => Date.parse(`${day}T00:00:00Z`);
+const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
+/** A real day as `2026-12-23`, and within reach of anything a meeting plans. */
+export const isDay = (text: unknown): text is string => typeof text === "string" && /^20\d\d-\d\d-\d\d$/.test(text) && !Number.isNaN(at(text)) && iso(at(text)) === text;
+export const plusDays = (day: string, days: number): string => iso(at(day) + days * DAY);
+export const daysBetween = (from: string, to: string): number => Math.round((at(to) - at(from)) / DAY);
+/** The user's own day, not the server's. */
+export const dayOf = (time: Date): string => `${time.getFullYear()}-${String(time.getMonth() + 1).padStart(2, "0")}-${String(time.getDate()).padStart(2, "0")}`;
+const show = (day: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" }).format(at(day)).replace(",", "");
+/** `Fri 12 Dec`, with the year when it isn't `today`'s. */
+export const dayText = (day: string, today: string): string => show(day, { weekday: "short", day: "numeric", month: "short", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) });
+export const weekday = (day: string): string => show(day, { weekday: "long" });
+
+// --- Words in the notes --------------------------------------------------------------------------
+
+const SAME: Readonly<Record<string, string>> = { "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-" };
+/** `text` without what a model changes when it copies: case, spacing, curly quotes and Markdown marks. `from` maps each character back. */
+function bare(text: string): { words: string; from: number[] } {
+  let words = "";
+  const from: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]!;
+    if (/[*_`#]/.test(char)) continue;
+    const plain = /\s/.test(char) ? " " : (SAME[char] ?? char.toLowerCase());
+    if (plain === " " && (words === "" || words.endsWith(" "))) continue;
+    // One character can lower to two.
+    for (const part of plain) {
+      words += part;
+      from.push(i);
+    }
+  }
+  return { words: words.trimEnd(), from };
+}
+const isWord = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}]/u.test(char);
+
+/** Where `quote` stands in `text`, word for word. Its lines, and parts joined by "...", must follow one another closely. */
+export function locate(text: string, quote: string): { start: number; end: number } | undefined {
+  const hay = bare(text);
+  const parts = quote
+    .replace(/\[old\]/g, " ")
+    .split(/\s*(?:\.{3}|…|\n)\s*/)
+    .map((part) => bare(part.replace(/^[\s"“'‘]+|[\s"”'’]+$/g, "")).words)
+    .filter((part) => part !== "");
+  if (parts.join("").length < 3) return undefined;
+  let start: number | undefined;
+  let end = 0;
+  for (const part of parts) {
+    let found = hay.words.indexOf(part, end);
+    // Never half a word: "Sam" isn't in "same".
+    while (found !== -1 && ((isWord(part[0]) && isWord(hay.words[found - 1])) || (isWord(part.at(-1)) && isWord(hay.words[found + part.length])))) found = hay.words.indexOf(part, found + 1);
+    if (found === -1) return undefined;
+    start ??= found;
+    end = found + part.length;
+  }
+  if (end - start! > LONGEST.quote) return undefined;
+  return { start: hay.from[start!]!, end: hay.from[end - 1]! + 1 };
+}
+
+const lineOf = (line: string) => bare(line).words.trim();
+/**
+ * Which lines of `text` stood in `earlier` notes too, in runs of three or more: a document that grows
+ * from meeting to meeting is pasted whole each time.
+ */
+export function oldLines(text: string, earlier: readonly string[]): boolean[] {
+  const filled = (from: string) => from.split("\n").map(lineOf).flatMap((line, i) => (line === "" ? [] : [{ line, i }]));
+  const runs = new Set<string>();
+  for (const one of earlier) filled(one).forEach((_, i, all) => i + 2 < all.length && runs.add(`${all[i]!.line}\n${all[i + 1]!.line}\n${all[i + 2]!.line}`));
+  const old = text.split("\n").map((line) => lineOf(line) === "");
+  filled(text).forEach((_, i, all) => {
+    if (i + 2 < all.length && runs.has(`${all[i]!.line}\n${all[i + 1]!.line}\n${all[i + 2]!.line}`)) for (const { i: line } of all.slice(i, i + 3)) old[line] = true;
+  });
+  return old;
+}
+/** Whether any of `text` from `start` to `end` is on a line that is new. */
+function touchesNew(text: string, old: readonly boolean[], { start, end }: { start: number; end: number }): boolean {
+  const first = text.slice(0, start).split("\n").length - 1;
+  const last = first + text.slice(start, end).split("\n").length - 1;
+  return old.slice(first, last + 1).some((is) => !is);
+}
+
+/** A transcript file as notes: without cue numbers and times, and with each speaker's name in front. */
+export function plainTranscript(text: string): string {
+  const lines = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
+  const isTime = (at: number) => /^[\d:,.]+\s+-->\s+[\d:,.]+/.test(lines[at] ?? "");
+  if (!lines.some((_, at) => isTime(at))) return lines.join("\n");
+  return lines
+    .filter((one, at) => !isTime(at) && !(isTime(at + 1) && /^\S+$/.test(one)) && !/^WEBVTT/.test(one) && one.trim() !== "")
+    .map((one) => one.replace(/<v ([^>]+)>/g, "$1: ").replace(/<[^>]+>/g, ""))
+    .join("\n");
+}
+
+// --- What a reading comes to ---------------------------------------------------------------------
+
+/** What the model says it found. Nothing in it is believed until `weigh` has looked. */
+export interface Reading {
+  readonly promises: readonly { who: string | null; what: string; to: string | null; due_words: string | null; due: string | null; section_day: string | null; quote: string }[];
+  readonly updates: readonly { promise: string; change: "done" | "dropped" | "moved" | "mentioned"; due_words: string | null; due: string | null; section_day: string | null; quote: string }[];
+}
+export interface Weighed {
+  readonly fresh: readonly Omit<Promised, "id">[];
+  readonly changes: readonly Omit<Change, "id">[];
+  /** Said again, with nothing changed. */
+  readonly again: readonly { readonly promise: string; readonly said: Said }[];
+  readonly left: number;
+}
+
+const line = (text: string, most: number) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= most ? flat : `${flat.slice(0, most - 1).trimEnd()}…`;
+};
+const same = (a: string, b: string) => bare(a).words === bare(b).words;
+/** The day a promise was last heard of. */
+export const lastHeard = (one: Promised): string => [...one.said.map((said) => said.day), ...one.moves.flatMap((move) => move.said?.day ?? [])].reduce((a, b) => (a > b ? a : b), one.day);
+const isLive = (one: Promised) => one.status === "open" || one.status === "proposed";
+/** The promises that notes of `day` can say something about: made by then, and not heard of since. */
+export const openOn = (book: Book, day: string): Promised[] => book.promises.filter((one) => isLive(one) && lastHeard(one) <= day);
+
+/** `name` as the record already writes it, or `ME` for the user. */
+export function nameIn(book: Book, name: string | null): string | null {
+  const flat = line((name ?? "").replace(/^@/, ""), LONGEST.who);
+  if (flat === "") return null;
+  if ([ME, "you", "i", "myself", ...book.me].some((mine) => same(mine, flat))) return ME;
+  return people(book).find((known) => same(known, flat)) ?? flat;
+}
+
+/** Keep of `reading` only what the notes bear out. */
+export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, old: readonly boolean[], reading: Reading): Weighed {
+  let left = 0;
+  const said = (one: { quote: string; section_day: string | null }): Said | "old" | undefined => {
+    const place = locate(text, one.quote);
+    if (place === undefined) {
+      left += 1;
+      return undefined;
+    }
+    if (!touchesNew(text, old, place)) return "old";
+    return { note: note.id, day: isDay(one.section_day) && one.section_day <= note.day ? one.section_day : note.day, quote: text.slice(place.start, place.end) };
+  };
+  // A date needs words of its own in the notes, or it is the model's guess.
+  const date = (one: { due: string | null; due_words: string | null }) => {
+    const place = one.due_words === null ? undefined : locate(text, one.due_words);
+    return place === undefined || !isDay(one.due) ? { due: null, words: null } : { due: one.due, words: line(text.slice(place.start, place.end), LONGEST.words) };
+  };
+  const live = book.promises.filter(isLive);
+  const changes: Omit<Change, "id">[] = [];
+  const again: { promise: string; said: Said }[] = [];
+  for (const one of reading.updates) {
+    const promise = openOn(book, note.day).find((open) => open.id === one.promise);
+    const words = said(one);
+    if (promise === undefined || words === undefined || words === "old" || words.day < lastHeard(promise)) continue;
+    if (promise.said.some((before) => before.day === words.day && same(before.quote, words.quote))) continue;
+    if (changes.some((change) => change.promise === promise.id)) continue;
+    const { due, words: dueWords } = date(one);
+    if (one.change === "done" || one.change === "dropped") changes.push({ promise: promise.id, kind: one.change, due: null, words: null, said: words });
+    else if (one.change === "moved" && due !== null && due !== promise.due) changes.push({ promise: promise.id, kind: "moved", due, words: dueWords, said: words });
+    else again.push({ promise: promise.id, said: words });
+  }
+  const fresh: Omit<Promised, "id">[] = [];
+  for (const one of reading.promises) {
+    const words = said(one);
+    const what = line(one.what, LONGEST.what).replace(/\.$/, "");
+    if (words === undefined || words === "old" || what === "") continue;
+    const who = nameIn(book, one.who);
+    const twin = (other: Omit<Promised, "id">) => other.who === who && other.said.some((before) => same(before.quote, words.quote)) && (same(other.what, what) || !fresh.includes(other));
+    if (live.some(twin) || fresh.some(twin)) continue;
+    fresh.push({ who, what, to: nameIn(book, one.to), ...date(one), status: "proposed", day: words.day, said: [words], moves: [], closed: null, nudged: [] });
+  }
+  return { fresh, changes, again: again.filter((one) => !changes.some((change) => change.promise === one.promise)), left };
+}
+
+// --- What can be done to the record --------------------------------------------------------------
+
+export type Act =
+  | { readonly do: "read"; readonly id: string; readonly title: string; readonly day: string; readonly me: string }
+  | { readonly do: "again"; readonly id: string }
+  | { readonly do: "found"; readonly id: string; readonly at: number; readonly weighed: Weighed }
+  | { readonly do: "failed"; readonly id: string; readonly at: number }
+  | { readonly do: "forget"; readonly id: string }
+  | { readonly do: "add"; readonly who: string | null; readonly what: string; readonly due: string | null; readonly day: string }
+  | { readonly do: "edit"; readonly id: string; readonly who: string | null; readonly what: string; readonly due: string | null }
+  | { readonly do: "confirm"; readonly ids: readonly string[] }
+  | { readonly do: "skip"; readonly id: string }
+  | { readonly do: "accept"; readonly change: string }
+  | { readonly do: "dismiss"; readonly change: string }
+  | { readonly do: "close"; readonly id: string; readonly as: "done" | "dropped"; readonly day: string }
+  | { readonly do: "reopen"; readonly id: string }
+  | { readonly do: "unmove"; readonly id: string }
+  | { readonly do: "nudged"; readonly ids: readonly string[]; readonly day: string }
+  | { readonly do: "rename"; readonly from: string; readonly to: string }
+  | { readonly do: "sample"; readonly book: Book }
+  | { readonly do: "clear" };
+
+export const isReading = (note: Note, now: number): boolean => note.state === "reading" && now - note.at < TOO_LONG;
+/** Notes nobody finished reading: the model failed, or the app was closed meanwhile. */
+export const isStuck = (note: Note, now: number): boolean => note.state === "failed" || (note.state === "reading" && !isReading(note, now));
+
+/** `book` after `act`, or a `Refused` that says why not. */
+export function apply(book: Book, act: Act, now: number): Book {
+  const next = (part: Partial<Book>): Book => ({ ...book, ...part, version: book.version + 1 });
+  const real = book.sample ? { ...EMPTY, version: book.version } : book;
+  const promise = (id: string) => {
+    const found = book.promises.find((one) => one.id === id);
+    if (found === undefined) throw new Refused("That one isn't here any more.");
+    return found;
+  };
+  const put = (id: string, part: Partial<Promised>) => book.promises.map((one) => (one.id === id ? { ...one, ...part } : one));
+  const without = (id: string) => book.changes.filter((change) => change.promise !== id);
+  const note = (id: string) => {
+    const found = book.notes.find((one) => one.id === id);
+    if (found === undefined) throw new Refused("Those notes aren't here any more.");
+    return found;
+  };
+  const day = (text: string | null) => {
+    if (text !== null && !isDay(text)) throw new Refused("That isn't a date.");
+    return text;
+  };
+  const oneAtATime = (from: Book) => {
+    if (from.notes.some((one) => isReading(one, now))) throw new Refused("Other notes are still being read. Try again in a moment.");
+  };
+  const task = (text: string) => {
+    const flat = text.replace(/\s+/g, " ").trim();
+    if (flat === "") throw new Refused("Say what was promised.");
+    if (flat.length > LONGEST.what) throw new Refused(`Keep it to ${LONGEST.what} characters.`);
+    return flat;
+  };
+  // Reading may still be working for it, and what it finds is meant for this record.
+  const has = (from: Book, more: number) => {
+    if (from.promises.length + more > MOST.promises) throw new Refused(`Follow-ups holds ${MOST.promises} promises. Export and delete what you no longer need first.`);
+  };
+
+  switch (act.do) {
+    case "read": {
+      oneAtATime(real);
+      if (real.notes.length >= MOST.notes) throw new Refused(`Follow-ups holds ${MOST.notes} notes. Delete some first.`);
+      if (real.notes.some((one) => one.id === act.id)) throw new Refused("These notes are already here.");
+      day(act.day);
+      const me = act.me.split(",").map((name) => line(name, LONGEST.who)).filter((name) => name !== "").slice(0, LONGEST.names);
+      const fresh: Note = { id: act.id, title: line(act.title, LONGEST.title) || "Meeting notes", day: act.day, at: now, state: "reading", found: null };
+      return { ...real, me: me.length === 0 ? real.me : me, notes: [...real.notes, fresh], version: book.version + 1 };
+    }
+    case "again": {
+      if (!isStuck(note(act.id), now)) throw new Refused("Those notes have been read.");
+      oneAtATime(book);
+      return next({ notes: book.notes.map((one) => (one.id === act.id ? { ...one, state: "reading", at: now } : one)) });
+    }
+    case "found": {
+      const read = book.notes.find((one) => one.id === act.id);
+      // Deleted, or being read again, since this reading began.
+      if (read === undefined || read.state !== "reading" || read.at !== act.at) return book;
+      const { fresh, left } = act.weighed;
+      has(book, fresh.length);
+      // What the user did meanwhile stands.
+      const live = (id: string) => book.promises.some((one) => one.id === id && isLive(one));
+      const changes = act.weighed.changes.filter((one) => live(one.promise));
+      const again = act.weighed.again.filter((one) => live(one.promise));
+      let last = book.last;
+      const added = fresh.map((one) => ({ ...one, id: `p${(last += 1)}` }));
+      const kept = book.changes.filter((before) => !changes.some((one) => one.promise === before.promise));
+      return next({
+        promises: [...book.promises.map((one) => ({ ...one, said: [...one.said, ...again.filter((more) => more.promise === one.id).map((more) => more.said)] })), ...added],
+        changes: [...kept, ...changes.map((one) => ({ ...one, id: `c${(last += 1)}` }))],
+        notes: book.notes.map((one) => (one.id === act.id ? { ...one, state: "read", found: { fresh: added.length, changes: changes.length, again: again.length, left } } : one)),
+        last,
+      });
+    }
+    case "failed":
+      return next({ notes: book.notes.map((one) => (one.id === act.id && one.state === "reading" && one.at === act.at ? { ...one, state: "failed" } : one)) });
+    case "forget": {
+      note(act.id);
+      // What was confirmed stays, with its sentence. What waits for a yes goes with the notes.
+      const gone = new Set(book.promises.filter((one) => (one.status === "proposed" || one.status === "skipped") && one.said[0]?.note === act.id).map((one) => one.id));
+      return next({
+        notes: book.notes.filter((one) => one.id !== act.id),
+        promises: book.promises.filter((one) => !gone.has(one.id)),
+        changes: book.changes.filter((one) => one.said.note !== act.id && !gone.has(one.promise)),
+      });
+    }
+    case "add": {
+      has(real, 1);
+      const last = real.last + 1;
+      const added: Promised = { id: `p${last}`, who: nameIn(real, act.who), what: task(act.what), to: null, due: day(act.due), words: null, status: "open", day: day(act.day)!, said: [], moves: [], closed: null, nudged: [] };
+      return { ...real, promises: [...real.promises, added], last, version: book.version + 1 };
+    }
+    case "edit": {
+      const before = promise(act.id);
+      const due = day(act.due);
+      const moved = due !== before.due;
+      // A date set before the first yes corrects the reading; after it, the promise moved.
+      const moves = moved && before.status === "open" ? [...before.moves, { from: before.due, to: due, said: null }] : before.moves;
+      return next({ promises: put(act.id, { who: nameIn(book, act.who), what: task(act.what), due, words: moved ? null : before.words, moves }) });
+    }
+    case "confirm": {
+      const waiting = new Set(act.ids);
+      return next({ promises: book.promises.map((one) => (waiting.has(one.id) && one.status === "proposed" ? { ...one, status: "open" } : one)) });
+    }
+    case "skip":
+      if (promise(act.id).status !== "proposed") throw new Refused("That one is already on your list.");
+      return next({ promises: put(act.id, { status: "skipped" }), changes: without(act.id) });
+    case "accept": {
+      const change = book.changes.find((one) => one.id === act.change);
+      if (change === undefined) throw new Refused("That one is already settled.");
+      const before = promise(change.promise);
+      const { kind, due, words, said } = change;
+      const part: Partial<Promised> = kind === "moved" ? { status: "open", due, words, moves: [...before.moves, { from: before.due, to: due, said }] } : { status: kind, closed: { day: said.day, said } };
+      return next({ promises: put(before.id, part), changes: without(before.id) });
+    }
+    case "dismiss": {
+      const change = book.changes.find((one) => one.id === act.change);
+      if (change === undefined) throw new Refused("That one is already settled.");
+      // Heard all the same, so the same words aren't put forward again.
+      const before = promise(change.promise);
+      return next({ promises: put(before.id, { said: [...before.said, change.said] }), changes: book.changes.filter((one) => one.id !== act.change) });
+    }
+    case "close":
+      if (!isLive(promise(act.id))) throw new Refused("That one is already closed.");
+      return next({ promises: put(act.id, { status: act.as, closed: { day: day(act.day)!, said: null } }), changes: without(act.id) });
+    case "reopen": {
+      const before = promise(act.id);
+      if (isLive(before)) throw new Refused("That one is already open.");
+      return next({ promises: put(act.id, before.status === "skipped" ? { status: "proposed" } : { status: "open", closed: null, said: before.closed?.said == null ? before.said : [...before.said, before.closed.said] }) });
+    }
+    case "unmove": {
+      const before = promise(act.id);
+      const last = before.moves.at(-1);
+      if (last === undefined || last.to !== before.due) throw new Refused("Its date has changed since.");
+      return next({ promises: put(act.id, { due: last.from, words: null, moves: before.moves.slice(0, -1), said: last.said === null ? before.said : [...before.said, last.said] }) });
+    }
+    case "nudged": {
+      const sent = new Set(act.ids);
+      const on = day(act.day)!;
+      return next({ promises: book.promises.map((one) => (sent.has(one.id) && !one.nudged.includes(on) ? { ...one, nudged: [...one.nudged, on] } : one)) });
+    }
+    case "rename": {
+      const to = nameIn(book, act.to);
+      if (to === null) throw new Refused("Give them a name.");
+      const named = (who: string | null) => (who !== null && who !== ME && same(who, act.from) ? to : who);
+      return next({ promises: book.promises.map((one) => ({ ...one, who: named(one.who), to: named(one.to) })) });
+    }
+    case "sample":
+      if (book.notes.length > 0 || book.promises.length > 0) throw new Refused("The sample never goes over your own follow-ups.");
+      return { ...act.book, version: book.version + 1 };
+    case "clear":
+      return { ...EMPTY, version: book.version + 1 };
+  }
+}
+
+// --- What the screens show -----------------------------------------------------------------------
+
+/** Everyone in the record but the user, by name. */
+export const people = (book: Book): string[] => [...new Set(book.promises.filter((one) => one.status !== "skipped").flatMap((one) => [one.who, one.to]).filter((who): who is string => who !== null && who !== ME))].sort((a, b) => a.localeCompare(b));
+
+export type Whose = "all" | "mine" | "theirs" | { readonly person: string };
+export const isWhose = (one: Promised, whose: Whose): boolean =>
+  whose === "all" || (whose === "mine" ? one.who === ME : whose === "theirs" ? one.who !== ME : one.who === whose.person || one.to === whose.person);
+
+export const GROUPS = ["Late", "Next 7 days", "Later", "No date"] as const;
+export type Group = (typeof GROUPS)[number];
+export const groupOf = (one: Promised, today: string): Group => (one.due === null ? "No date" : one.due < today ? "Late" : one.due <= plusDays(today, 7) ? "Next 7 days" : "Later");
+/** The open promises of `whose`, grouped, the most pressing first. */
+export function listed(book: Book, whose: Whose, today: string): { group: Group; promises: Promised[] }[] {
+  const open = book.promises.filter((one) => one.status === "open" && isWhose(one, whose)).sort((a, b) => (a.due ?? a.day).localeCompare(b.due ?? b.day));
+  return GROUPS.map((group) => ({ group, promises: open.filter((one) => groupOf(one, today) === group) })).filter((one) => one.promises.length > 0);
+}
+export const closedOf = (book: Book, whose: Whose): Promised[] =>
+  book.promises.filter((one) => (one.status === "done" || one.status === "dropped") && isWhose(one, whose)).sort((a, b) => b.closed!.day.localeCompare(a.closed!.day));
+export const waiting = (book: Book): { changes: Change[]; fresh: Promised[] } => ({
+  changes: [...book.changes],
+  fresh: book.promises.filter((one) => one.status === "proposed" && !book.changes.some((change) => change.promise === one.id)),
+});
+
+/** How far off a due day is, in words. */
+export function dueText(due: string, today: string): string {
+  const days = daysBetween(today, due);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days === -1) return "1 day late";
+  return days < 0 ? `${-days} days late` : dayText(due, today);
+}
+/** The sidebar row's second line. */
+export function inShort(book: Book, now: number, today: string): string {
+  if (book.notes.some((note) => isReading(note, now))) return "Reading your notes";
+  const { changes, fresh } = waiting(book);
+  if (changes.length + fresh.length > 0) return `${changes.length + fresh.length} to confirm`;
+  const open = book.promises.filter((one) => one.status === "open");
+  const late = open.filter((one) => groupOf(one, today) === "Late").length;
+  const due = open.filter((one) => one.due === today).length;
+  if (late + due > 0) return [late > 0 ? `${late} late` : "", due > 0 ? `${due} due today` : ""].filter((part) => part !== "").join(", ");
+  return open.length === 0 ? "Nothing open" : `${open.length} open`;
+}
+
+// --- Writing it out ------------------------------------------------------------------------------
+
+/** What `who` owes the user that is worth a word now: late or due within the week, else all that is open. */
+export function toNudge(book: Book, who: string, today: string): Promised[] {
+  const open = listed(book, "theirs", today).flatMap((one) => one.promises).filter((one) => one.who === who);
+  const pressing = open.filter((one) => one.due !== null && one.due <= plusDays(today, 7));
+  return pressing.length > 0 ? pressing : open;
+}
+/** A message about `promises`, from the record's own words. No model writes it, so it says nothing that isn't recorded. */
+export function nudge(who: string, promises: readonly Promised[], today: string, from: string | undefined): string {
+  const when = (one: Promised) => (one.due === null ? "no date yet" : one.due < today ? `was due ${dayText(one.due, today)}` : `due ${dayText(one.due, today)}`);
+  const items = promises.map((one) => `- ${capital(one.what)} (${when(one)})`);
+  const many = promises.length > 1;
+  return [`Hi ${who.split(" ")[0]},`, "", `Checking in on ${many ? "a few things" : "one thing"} from our notes:`, "", ...items, "", many ? "Where are these? If a date needs to move, give me the new one and I'll note it." : "Where is this? If the date needs to move, give me the new one and I'll note it.", "", "Thanks", ...(from === undefined ? [] : [from])].join("\n");
+}
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const nameOf = (who: string | null): string => (who === null ? "No owner" : who === ME ? "You" : who);
+
+const COLUMNS = ["What", "Who", "Due", "Status", "Promised", "Closed", "Times moved", "Said"] as const;
+const cells = (one: Promised): string[] => [capital(one.what), nameOf(one.who), one.due ?? "", capital(one.status), one.day, one.closed?.day ?? "", String(one.moves.length), one.said[0]?.quote.replace(/\s+/g, " ") ?? ""];
+const kept = (book: Book) => book.promises.filter((one) => one.status === "open" || one.status === "done" || one.status === "dropped").sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
+/** A spreadsheet runs a cell that starts like a formula, and these words come from anywhere. */
+const cell = (text: string) => `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
+export const toCsv = (book: Book): string => [COLUMNS as readonly string[], ...kept(book).map(cells)].map((row) => row.map(cell).join(",")).join("\r\n");
+/** The open list of `whose` as Markdown, for a mail or an agenda. */
+export const toMarkdown = (book: Book, whose: Whose, today: string): string =>
+  listed(book, whose, today)
+    .map(({ group, promises }) => [`**${group}**`, "", ...promises.map((one) => `- ${nameOf(one.who)}: ${capital(one.what)}${one.due === null ? "" : ` (${dayText(one.due, today)})`}`)].join("\n"))
+    .join("\n\n");

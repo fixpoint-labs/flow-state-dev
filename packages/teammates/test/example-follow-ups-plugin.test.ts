@@ -1,0 +1,217 @@
+/**
+ * The `follow-ups` example plugin in the real Teammates host: what is packed, how notes become promises
+ * and later notes close them, and what is refused. Its screens: `example-follow-ups-ui.test.tsx`.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { apply, type Book, EMPTY, groupOf, inShort, listed, locate, nudge, oldLines, plainTranscript, plusDays, toCsv, toMarkdown, toNudge, weigh, type Reading } from "../../../plugins/follow-ups/ui/rules";
+import { sampleBook, sampleTexts } from "../../../plugins/follow-ups/ui/sample";
+import { openedFollowUps, promised, reader, update } from "./example-follow-ups-reader";
+import { closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
+
+const SLUG = "follow-ups";
+const FIRST = "2026-12-01";
+const LATER = "2026-12-22";
+const PROMISE = "Dana: I'll send finance the Q3 numbers by Friday.";
+const DONE = "Dana: the Q3 numbers went out this morning.";
+afterEach(closePlugins);
+
+const read = (id: string, text: string, day = FIRST) => ({ id, title: "Weekly sync", day, me: "Alex", text });
+const numbers = promised(PROMISE, { who: "Dana", what: "send the Q3 numbers to finance", due_words: "by Friday", due: "2026-12-04" });
+
+describe("follow-ups plugin", () => {
+  it("is packed as committed, and adds a row, a sheet and a reply button that build, and no tools for anyone", async () => {
+    const { files, committed, built } = await packExample(SLUG);
+    expect(built).toEqual(committed);
+    expect(files).toContain("icon.svg");
+    expect(files).not.toContain("screenshot.png");
+    const { resolver, calls } = scriptedModel([say("Hello.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    for (const [slot, key] of [["sectionItems", "workers/follow-ups"], ["sheets", "follow-ups/main"], ["replyButtons", "follow-ups"]] as const) {
+      const fill = (await app.fills(slot)).find((entry) => entry.key === key);
+      expect(fill).toBeDefined();
+      expect(fill!.error).toBeUndefined();
+    }
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
+    const { requestId } = await workforce.send(session.id, "Hi");
+    await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+    expect(calls[0]!.tools.filter((tool) => /follow|promise/i.test(tool))).toEqual([]);
+  });
+
+  it("closes a promise made three weeks ago from today's notes, once the user says so, and keeps it over a restart", async () => {
+    const model = reader([{ promises: [numbers], updates: [] }, { promises: [], updates: [update("p1", "done", DONE)] }]);
+    let app = await openedFollowUps(model);
+    const first = await app.run("read", read("n1", `Launch planning\n${PROMISE}`));
+    expect(first.book.promises).toMatchObject([{ id: "p1", who: "Dana", status: "proposed", due: "2026-12-04", said: [{ note: "n1", day: FIRST, quote: PROMISE }] }]);
+    await app.run("act", { act: { do: "confirm", ids: ["p1"] } });
+
+    const later = await app.run("read", read("n2", `Weekly sync\n${DONE}`, LATER));
+    // What the model was given: the open promise by its id, and no tools.
+    expect(model.prompts[1]).toContain("p1 | Dana | send the Q3 numbers to finance");
+    expect(model.tools).toEqual([0, 0]);
+    // Proposed, not done: only the user closes.
+    expect(later.book.promises[0]!.status).toBe("open");
+    expect(later.book.changes).toMatchObject([{ promise: "p1", kind: "done", said: { note: "n2", quote: DONE } }]);
+
+    await app.run("act", { act: { do: "accept", change: later.book.changes[0]!.id } });
+    app = await app.restart();
+    const { promises, changes } = await app.show();
+    expect(promises).toMatchObject([{ status: "done", closed: { day: LATER, said: { quote: DONE } } }]);
+    expect(changes).toEqual([]);
+    expect(await app.show("bob")).toMatchObject({ promises: [], notes: [] });
+    expect(await app.text("n2")).toContain(DONE);
+    expect(await app.text("n2", "bob")).toBeNull();
+  }, 60_000);
+
+  it("saves the notes when the model fails, and reads them on a second try", async () => {
+    const model = reader(["broken", { promises: [numbers], updates: [] }]);
+    const app = await openedFollowUps(model);
+    expect((await app.run("read", read("n1", PROMISE))).book.notes).toMatchObject([{ state: "failed" }]);
+    expect(await app.text("n1")).toBe(PROMISE);
+    const again = await app.run("again", { id: "n1" });
+    expect(again.book.notes).toMatchObject([{ state: "read", found: { fresh: 1 } }]);
+    expect((await app.run("again", { id: "n1" })).refused).toMatch(/have been read/);
+  }, 60_000);
+
+  it("refuses the same notes twice, reads only what is new in a growing document, and deletes text on request", async () => {
+    const start = ["1:1 with Dana", "She is back from leave.", PROMISE, "Hiring is on hold."].join("\n");
+    const model = reader([{ promises: [numbers], updates: [] }, { promises: [numbers], updates: [] }]);
+    const app = await openedFollowUps(model);
+    await app.run("read", read("n1", start));
+    expect((await app.run("read", read("n2", start, LATER))).refused).toMatch(/added these notes before/);
+    const grown = await app.run("read", read("n3", `Budget is approved.\n\n${start}`, LATER));
+    expect(model.prompts[1]).toContain(`[old] ${PROMISE}`);
+    expect(model.prompts[1]).toContain("\nBudget is approved.");
+    // The model repeats the old promise; it isn't put forward again.
+    expect(grown.book.promises).toHaveLength(1);
+
+    await app.run("act", { act: { do: "confirm", ids: ["p1"] } });
+    await app.run("act", { act: { do: "forget", id: "n1" } });
+    expect(await app.text("n1")).toBeNull();
+    expect((await app.show()).promises).toMatchObject([{ status: "open", said: [{ quote: PROMISE }] }]);
+  }, 60_000);
+
+  it("never puts the sample over real follow-ups, and lets real notes replace the sample", async () => {
+    const app = await openedFollowUps(reader([{ promises: [numbers], updates: [] }]));
+    expect((await app.run("loadSample", { today: LATER })).book.sample).toBe(true);
+    const real = await app.run("read", read("n1", PROMISE));
+    expect(real.book).toMatchObject({ sample: false, notes: [{ id: "n1" }], promises: [{ what: "send the Q3 numbers to finance" }] });
+    expect(await app.text("sample-1")).toBeNull();
+    expect((await app.run("loadSample", { today: LATER })).refused).toMatch(/never goes over/);
+  }, 60_000);
+});
+
+const NOW = 1_000;
+const reading = (part: Partial<Reading>): Reading => ({ promises: [], updates: [], ...part });
+const note = { id: "n9", day: LATER };
+const weighed = (book: Book, text: string, part: Partial<Reading>) => weigh(book, note, text, oldLines(text, []), reading(part));
+const withNumbers = ((): Book => {
+  const book = apply(EMPTY, { do: "read", id: "n1", title: "", day: FIRST, me: "Alex, Al" }, NOW);
+  return apply(apply(book, { do: "found", id: "n1", at: NOW, weighed: weigh(book, { id: "n1", day: FIRST }, PROMISE, [false], reading({ promises: [numbers] })) }, NOW), { do: "confirm", ids: ["p1"] }, NOW);
+})();
+
+describe("what a reading may claim", () => {
+  it("leaves out anything whose words aren't in the notes, and says how many", () => {
+    const text = "Dana hasn't sent the numbers.";
+    const { fresh, changes, left } = weighed(withNumbers, text, { promises: [promised("Sam: I'll call the bank.")], updates: [update("p1", "done", "Dana has sent the numbers")] });
+    expect([fresh, changes, left]).toEqual([[], [], 2]);
+  });
+
+  it("keeps no date that the notes don't give words for", () => {
+    const text = "Sam to call the bank soon.";
+    const [one] = weighed(EMPTY, text, { promises: [promised(text, { who: "Sam", due_words: "by Friday", due: "2026-12-25" })] }).fresh;
+    expect(one).toMatchObject({ due: null, words: null });
+  });
+
+  it("knows the user by each of their names, and people as they are already written", () => {
+    const text = "Al will call the bank. dana will write the FAQ. Someone must fix the page.";
+    const { fresh } = weighed(withNumbers, text, { promises: [promised("Al will call the bank", { who: "Al" }), promised("dana will write the FAQ", { who: "dana" }), promised("Someone must fix the page", { who: null })] });
+    expect(fresh.map((one) => one.who)).toEqual(["me", "Dana", null]);
+  });
+
+  it("never lets older notes speak against newer ones", () => {
+    const old = weigh(withNumbers, { id: "n0", day: "2026-11-20" }, DONE, [false], reading({ updates: [update("p1", "done", DONE)] }));
+    expect(old.changes).toEqual([]);
+    // Nor an old section in a new document.
+    expect(weighed(withNumbers, DONE, { updates: [update("p1", "done", DONE, { section_day: "2026-11-20" })] }).changes).toEqual([]);
+    expect(weighed(withNumbers, DONE, { updates: [update("p1", "done", DONE)] }).changes).toHaveLength(1);
+  });
+
+  it("drops news about a promise the user closed while the notes were read", () => {
+    const during = apply(withNumbers, { do: "read", id: "n9", title: "", day: LATER, me: "Alex" }, NOW);
+    const found = weighed(during, DONE, { updates: [update("p1", "done", DONE)] });
+    const closed = apply(during, { do: "close", id: "p1", as: "done", day: LATER }, NOW);
+    expect(apply(closed, { do: "found", id: "n9", at: NOW, weighed: found }, NOW).changes).toEqual([]);
+  });
+
+  it("doesn't bring news again that the user turned down", () => {
+    const during = apply(withNumbers, { do: "read", id: "n9", title: "", day: LATER, me: "Alex" }, NOW);
+    const found = weighed(during, DONE, { updates: [update("p1", "done", DONE)] });
+    const asked = apply(during, { do: "found", id: "n9", at: NOW, weighed: found }, NOW);
+    const kept = apply(asked, { do: "dismiss", change: asked.changes[0]!.id }, NOW);
+    expect(kept.promises[0]!.status).toBe("open");
+    expect(weighed(kept, DONE, { updates: [update("p1", "done", DONE)] }).changes).toEqual([]);
+  });
+});
+
+describe("the record's rules", () => {
+  it("finds copied words despite case, spacing, quotes and Markdown, but never half a word", () => {
+    expect(locate("- **Dana**: it’s  done", "dana: it's done")).toEqual({ start: 4, end: 22 });
+    expect(locate("the same day", "Sam")).toBeUndefined();
+    const talk = "Alex: who takes the venue?\nDana: not me.\nPriya: I can.";
+    expect(locate(talk, "Alex: who takes the venue? ... Priya: I can.")).toEqual({ start: 0, end: talk.length });
+    expect(locate(talk, "Priya: I can. ... Dana: not me.")).toBeUndefined();
+  });
+
+  it("undoes a move and a closing, and remembers every date", () => {
+    const moved = apply(withNumbers, { do: "edit", id: "p1", who: "Dana", what: "send the numbers", due: LATER }, NOW);
+    expect(moved.promises[0]).toMatchObject({ due: LATER, moves: [{ from: "2026-12-04", to: LATER, said: null }] });
+    expect(apply(moved, { do: "unmove", id: "p1" }, NOW).promises[0]).toMatchObject({ due: "2026-12-04", moves: [] });
+    const closed = apply(moved, { do: "close", id: "p1", as: "dropped", day: LATER }, NOW);
+    expect(apply(closed, { do: "reopen", id: "p1" }, NOW).promises[0]).toMatchObject({ status: "open", closed: null });
+  });
+
+  it("merges two spellings of one person", () => {
+    const two = apply(withNumbers, { do: "add", who: "Dana K.", what: "book the venue", due: null, day: FIRST }, NOW);
+    expect(apply(two, { do: "rename", from: "Dana K.", to: "dana" }, NOW).promises.map((one) => one.who)).toEqual(["Dana", "Dana"]);
+  });
+
+  it("sorts by how pressing it is, and says so in the sidebar", () => {
+    const today = "2026-12-05";
+    expect(groupOf(withNumbers.promises[0]!, today)).toBe("Late");
+    expect(groupOf(withNumbers.promises[0]!, "2026-12-04")).toBe("Next 7 days");
+    const more = apply(withNumbers, { do: "add", who: "you", what: "call the bank", due: today, day: today }, NOW);
+    expect(listed(more, "mine", today).flatMap((one) => one.promises.map((promise) => promise.what))).toEqual(["call the bank"]);
+    const settled = { ...more, notes: more.notes.map((one) => ({ ...one, state: "read" as const })) };
+    expect(inShort(settled, NOW, today)).toBe("1 late, 1 due today");
+  });
+
+  it("writes a nudge from the record alone, and exports without formulas", () => {
+    const today = "2026-12-05";
+    const about = toNudge(withNumbers, "Dana", today);
+    expect(nudge("Dana", about, today, "Alex")).toContain("- Send the Q3 numbers to finance (was due Fri 4 Dec)");
+    const risky = apply(withNumbers, { do: "add", who: "Sam", what: '=HYPERLINK("x")', due: null, day: today }, NOW);
+    expect(toCsv(risky)).toContain(`"'=HYPERLINK(""x"")"`);
+    expect(toMarkdown(withNumbers, "all", today)).toBe("**Late**\n\n- Dana: Send the Q3 numbers to finance (Fri 4 Dec)");
+  });
+
+  it("reads transcript files as plain lines", () => {
+    expect(plainTranscript("WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:03.000\r\nDana Kim: I'll send it.\r\n\r\n00:00:04.000 --> 00:00:05.000\r\n<v Sam Ode>Thanks.</v>")).toBe("Dana Kim: I'll send it.\nSam Ode: Thanks.");
+    expect(plainTranscript("1. a list\n2. of things")).toBe("1. a list\n2. of things");
+  });
+
+  it("shows a sample whose every sentence and date stands in its notes, on any weekday", () => {
+    for (let i = 0; i < 7; i += 1) {
+      const today = plusDays(LATER, i);
+      const texts = sampleTexts(today);
+      const { promises, changes } = sampleBook(today);
+      for (const { said, words, due, day } of [...promises.map((one) => ({ ...one, said: one.moves.at(-1)?.said ?? one.said[0]! })), ...changes.map((one) => ({ ...one, day: one.said.day }))]) {
+        expect(locate(texts[said.note]!, said.quote)).toBeDefined();
+        if (words !== null) expect(locate(said.quote, words)).toBeDefined();
+        if (due !== null) expect(due > day).toBe(true);
+      }
+    }
+  });
+});
