@@ -1,0 +1,5 @@
+{
+  // For `tsx --tsconfig`: Teammates' own config, applied to the shared UI files its screens draw too.
+  "extends": "../../packages/teammates/tsconfig.json",
+  "include": ["../../packages/teammates/src/**/*", "../../packages/ui/registry/**/*", "./**/*"]
+}

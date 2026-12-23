@@ -2,7 +2,7 @@
 
 **Issue:** FIX-2403 (epic FIX-2369), leg b
 
-**Outcome:** A person opening the Teammates lab sees, over the conversation, the folder the lab
+**Outcome:** A person opening the Teammates lab sees, in the conversation header's details, the folder the lab
 works in and the model the teammates answer on, as the lab was started. Chips say which coding harnesses can run on this machine, and what to run for one that
 can't; after the person does it and presses Re-check, the chip turns ready. An empty
 conversation offers lines to start with; a click puts one in the composer and sends nothing.
@@ -15,7 +15,7 @@ them.
 working folder, the pages built from a scratch copy of the lab's source. Cursor is ready on a
 `CURSOR_API_KEY`; Codex is not (no `CODEX_API_KEY`, `CODEX_HOME` an empty folder).
 
-- **strip**: the Working context region shows the folder and model the run set.
+- **strip**: with the header's details open, the Working context region shows the folder and model the run set.
 - **codex-chip**: the Codex chip reads not ready and names `codex login`. The run then logs Codex
   in through the SDK's own program into that `CODEX_HOME` and presses Re-check; the chip reads
   ready within 30s.
@@ -43,3 +43,4 @@ requests on the server, read through the public client, not the page.
 | 2026-11-04 | e2307a57 + this change, pre-commit | none | PASS | strip showed `folder …/site-1389`, `model openai/goal-model-3289`, `default harness Claude Code`; Codex chip `✗Codex: Run \`codex login\`, or set CODEX_API_KEY`, then ✓ after login and Re-check; "What can the team do for me?" in the composer, nothing sent |
 | 2026-11-04 | same | none | control `fixed-chips`: FAIL **codex-chip** as required | The Codex chip read `✓codex` before any login |
 | 2026-11-17 | FIX-2629 closure branch | n/a | PASS | The scratch copy's Vite config reads the checkout's build-inputs plugin (FIX-2643 moved it two folders up), and the lead is Chief of Staff |
+| 2026-12-23 | 1c5ea52281 (PR 6817) + this change | n/a | PASS | With the header's details open: the folder and the random model; Codex not ready, then ready after the login and Re-check; the starter line in the composer, nothing sent. Red before: the strip and the chips moved into the details |

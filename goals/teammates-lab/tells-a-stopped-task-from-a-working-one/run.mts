@@ -20,15 +20,16 @@ import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/i
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Page } from "playwright";
 import { goalTmpDir, REPO_ROOT, repoPath } from "../../lib/index.mts";
-import { NO_MODEL, runTaskSignals, STALE_THRESHOLD_MS, STEP_MS } from "../../lib/task-signals.mts";
+import { NO_MODEL, runTaskSignals } from "../../lib/task-signals.mts";
 import { goal } from "../../lib/goal.mts";
-import { startTeammates } from "../lab.mts";
+import { startTeammates, teammatesStore } from "../lab.mts";
 
 const USER = "u_goal";
 /** The teammate whose conversation files the tasks, its name in the list, and the coding worker they go to. */
 const FILER = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
 const CODER = "teammates.cursor";
 const BOARD = "tasks";
+const CONFIG = repoPath("goals", "teammates-lab", "tells-a-stopped-task-from-a-working-one", "lab.config.mts");
 
 // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.flow-state/data/`.
 const workdir = join(goalTmpDir("teammates-task-signals-workdir"), "workdir");
@@ -42,14 +43,15 @@ git("commit", "-q", "-m", "Start the README");
 
 await runTaskSignals(goal("teammates-lab › it tells a stopped task from a working one", { model: "n/a" }), {
   name: "teammates",
-  itemFile: repoPath("labs", "teammates", "src", "components", "flow-state", "task-signals.tsx"),
+  itemFile: repoPath("packages", "ui", "registry", "components", "task-signals.tsx"),
+  // The card's clock is the lab's own, so the run's start is read past here.
+  clock: { file: repoPath("packages", "teammates", "src", "lib", "task.ts"), from: "number | undefined => task.run?.startedAt ?? task.startedAt;", to: "number | undefined => task.startedAt;" },
   build: () => execFileSync("pnpm", ["--filter", "@flow-state-dev/teammates", "build"], { cwd: REPO_ROOT, stdio: "ignore" }),
   serve: async (data, port) => {
     mkdirSync(data, { recursive: true });
-    const env = { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS), GOAL_STALE_THRESHOLD_MS: String(STALE_THRESHOLD_MS), ...NO_MODEL };
-    return port === undefined ? startTeammates(data, USER, env, workdir) : startTeammates(data, USER, env, workdir, undefined, port);
+    return startTeammates(data, USER, NO_MODEL, workdir, undefined, port, CONFIG);
   },
-  store: (data) => join(data, "teammates.sqlite"),
+  store: () => teammatesStore(workdir),
   open: async (page: Page, origin: string) => {
     const fsd = createClient({ userId: USER, baseUrl: origin });
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: FILER.id });
@@ -82,12 +84,16 @@ await runTaskSignals(goal("teammates-lab › it tells a stopped task from a work
       act: (tool, input) => act(tool, input),
       words: async (title) => {
         const row = panel.locator("li button").filter({ hasText: title }).first();
-        return (await row.count()) === 0 ? undefined : ((await row.textContent()) ?? undefined);
+        if ((await row.count()) === 0) return undefined;
+        const text = async (mark: string) => ((await row.locator(mark).count()) === 0 ? undefined : ((await row.locator(mark).first().textContent()) ?? undefined));
+        // A running card says it works by its clock alone, and wears a chip once its run is quiet.
+        const [status, clock] = [await text("[data-status]"), await text("[data-elapsed]")];
+        return status ?? (clock === undefined ? "" : `working · ${clock}`);
       },
-      // The panel greys a row's words (the registry's STALE_CLASS) while its feed has lost the server.
+      // The panel greys a card (the registry's STALE_CLASS) while its feed has lost the server.
       stale: async (title) => {
-        const words = panel.locator("li button").filter({ hasText: title }).first().locator("[data-status]");
-        return (await words.count()) > 0 && /\bgrayscale\b/.test((await words.getAttribute("class")) ?? "");
+        const card = panel.locator("li button").filter({ hasText: title }).first();
+        return (await card.count()) > 0 && /\bgrayscale\b/.test((await card.getAttribute("class")) ?? "");
       },
     };
   },

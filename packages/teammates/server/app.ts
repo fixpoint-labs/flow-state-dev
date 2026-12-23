@@ -41,6 +41,8 @@ export interface TeammatesAppOverrides {
   readonly moreHarnesses?: TeammatesOptions["moreHarnesses"];
   /** Every coding agent on the scripted harness, its steps this far apart (as `GOAL_HARNESS=stub` sets). */
   readonly scriptedHarnessStepMs?: number;
+  /** How long a request's heartbeat may be silent before the server takes it as interrupted. */
+  readonly staleThresholdMs?: number;
   /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
   readonly moreKits?: readonly KitInstance[];
 }
@@ -84,6 +86,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),
     ...(overrides.moreHarnesses === undefined ? {} : { moreHarnesses: overrides.moreHarnesses }),
+    ...(overrides.staleThresholdMs === undefined ? {} : { staleThresholdMs: overrides.staleThresholdMs }),
     // Plugin Manager writes its drafts under this folder's data, and only once the folder is trusted.
     pluginManager: { on: settings.pluginManager, folder: { workingRoot: opened.workingRoot, trusted: opened.trust.trusted, scopes: resolveScopes(where) } },
     store: join(opened.dataRoot, "teammates.sqlite"),

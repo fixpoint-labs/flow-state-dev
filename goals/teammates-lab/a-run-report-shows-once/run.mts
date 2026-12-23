@@ -21,8 +21,8 @@
  *   GOAL_CONTROL=split-by-request    rounds split at the request, not the review stop; must FAIL shown-once (reachable red too)
  *   GOAL_CONTROL=head-cut            a long answer keeps its head, not its report; must FAIL one-way
  *
- * Run: pnpm tsx --tsconfig "$PWD/packages/teammates/tsconfig.json" goals/teammates-lab/a-run-report-shows-once/run.mts
- *      (the lab's tsconfig resolves its `@/` imports, by an absolute path the lab it starts inherits)
+ * Run: pnpm tsx --tsconfig "$PWD/goals/teammates-lab/tsconfig.screen.json" goals/teammates-lab/a-run-report-shows-once/run.mts
+ *      (it resolves the lab's `@/` imports, by an absolute path the lab it starts inherits)
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -82,9 +82,9 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   ],
   "split-by-request": [
     {
-      module: "packages/teammates/src/lib/task-rounds.ts",
-      from: String.raw`const endsRound = \(item(?:: OutputItem)?, _next(?:: OutputItem \| undefined)?\) => isStop\(item\);`,
-      to: "const endsRound = (item, _next) => _next !== undefined && _next.requestId !== item.requestId;",
+      module: "packages/harness-manager/src/review-rounds.ts",
+      from: String.raw`for \(const item of items\) \{\s*open\.push\(item\);\s*if \(isStop\(item\)\) \{\s*rounds\.push\(\{ items: open, stop: stopOf\(item\) \}\);`,
+      to: "for (const [i, item] of items.entries()) { open.push(item); if (items[i + 1] !== undefined && items[i + 1].requestId !== item.requestId) { rounds.push({ items: open, stop: isStop(item) ? stopOf(item) : null });",
     },
   ],
   "head-cut": [{ module: "packages/harness-manager/src/run-report.ts", from: String.raw`if \(at <= 0\) return message\.slice\(0, max\);`, to: "return message.slice(0, max);" }],
@@ -156,8 +156,8 @@ async function unfoldRounds(root: Element): Promise<number> {
 
 await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "FIX-3019" })
   .control("whole-session-feed", { patches: [...FIXTURE_PATCHES, ...CONTROLS["whole-session-feed"]!], mustFail: ["shown-once"], alsoRed: ["reachable"] })
-  .control("split-by-request", { patches: [...FIXTURE_PATCHES, ...CONTROLS["split-by-request"]!], mustFail: ["shown-once"], alsoRed: ["reachable"] })
-  .control("head-cut", { patches: [...FIXTURE_PATCHES, ...CONTROLS["head-cut"]!], mustFail: ["one-way"] })
+  .control("split-by-request", { patches: [...FIXTURE_PATCHES, ...CONTROLS["split-by-request"]!], mustFail: ["shown-once"], alsoRed: ["reachable", "one-way"] })
+  .control("head-cut", { patches: [...FIXTURE_PATCHES, ...CONTROLS["head-cut"]!], mustFail: ["one-way"], alsoRed: ["shown-once"] })
   .it("a run's report reads one way on every surface, and each popup shows its latest report once, on top", async ({ scratch: SCRATCH, fail, over, evidence }) => {
     const notes: string[] = [];
     /** Where the scripted coder reads its next last message. */
@@ -235,7 +235,7 @@ await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "
       const stops = (await itemsOf(fsd, runSession)).filter((i) => i.type === "suspension" && (i as { kind?: string }).kind === "review") as Array<{ requestId?: string; data?: Record<string, unknown> }>;
       notes.push(`root: 2 review stops in ${new Set(stops.map((s) => s.requestId)).size} request(s)`);
 
-      // ── Surfaces while round two waits on you: 1 the review popup, 4 the conversation's Needs you card, 6 the registry card.
+      // ── Surfaces while round two waits on you: 1 the review popup, 4 the conversation's review line, 6 the registry card.
       const two = partsOf(ANSWERS.two);
       const one = partsOf(ANSWERS.one);
       const grade = (surface: string, wrong: string[]) => {
@@ -254,9 +254,16 @@ await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "
       }
       {
         const task = await boardTask(rootId);
-        const view = draw(createElement(WaitingCard, { task, hold: await holdOf(second), sessionId: filer, who: "The coding task", answered: undefined, onAnswered: () => {}, onOpen: () => {} }));
-        const card = await until(() => view.root.querySelector("[data-run-report='compact']"));
-        grade("4 Needs you card", oneWay(card ?? null, two));
+        // A review in the conversation is one line, and its report is the popup's (FIX-3075).
+        let opens = 0;
+        const view = draw(createElement(WaitingCard, { task, hold: await holdOf(second), sessionId: filer, who: "The coding task", answered: undefined, onAnswered: () => {}, onOpen: () => void (opens += 1) }));
+        const line = await until(() => (view.root.querySelector("[data-review-loading]") === null ? view.root.querySelector("[data-review-line]") : null));
+        const text = line?.textContent ?? "";
+        over("4 the conversation's review line", text === "" ? [] : [text]);
+        if (!text.includes(`Review: ${fixture.task.title}`)) fail("one-line", `the conversation's review line reads ${JSON.stringify(text)}, not "Review: ${fixture.task.title}"`);
+        if (view.root.querySelector("[data-run-report]") !== null || count(view.root, changedOf(ANSWERS.two)) !== 0) fail("one-line", "the conversation's review line draws the report, which is the popup's");
+        [...view.root.querySelectorAll("button")].find((button) => button.textContent === "Open")?.click();
+        if (opens !== 1) fail("one-line", `pressing Open on the review line opened the review ${opens} times, not once`);
         view.close();
       }
       const registryCard = async (data: Record<string, unknown>, label: string, parts: Part[]) => {
@@ -275,7 +282,7 @@ await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "
 
       // ── Accept; the follow-up runs in the same session; Accept it.
       await inbox.answerOne(await holdOf(second), { value: { verdict: "accepted" } });
-      await settle(rootId, (r) => r.status === "completed");
+      await settle(rootId, (r) => r.status === "done");
       writeFileSync(FINAL, ANSWERS.followUp);
       const followed = await act(taskActionName("createTask", BOARD), { followUpOf: rootId, ...fixture.followUp });
       if (followed?.ok !== true) throw new Error(`setup: the follow-up was refused: ${JSON.stringify(followed)}`);
@@ -283,7 +290,7 @@ await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "
       const third = await settle(followId, (r) => reviewOf(r) !== undefined);
       if (third.run?.sessionId !== runSession) throw new Error(`setup: the follow-up ran in ${third.run?.sessionId}, not its root's session ${runSession}`);
       await inbox.answerOne(await holdOf(third), { value: { verdict: "accepted" } });
-      await settle(followId, (r) => r.status === "completed");
+      await settle(followId, (r) => r.status === "done");
       notes.push("follow-up ran in its root's session");
 
       // ── The ended root's popup: 2 its Result, on top; its steps; round one one line; round two's report once.
