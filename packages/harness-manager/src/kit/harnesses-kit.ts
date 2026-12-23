@@ -26,7 +26,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { screenshotCommandSchema } from "../screenshots";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
-import { CODING_BOARD_VIEW, HARNESSES_FLOW, } from "../coding-board-ref";
+import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { harnessSchema, type Harness } from "@flow-state-dev/core/harness";
@@ -149,10 +149,7 @@ const readinessOf = (() => {
       const stop = new AbortController();
       read = harnessReadiness(
         Object.fromEntries(
-          Object.values(filled).map((harness) => [
-            harness.id,
-{ label: harness.label ?? harness.id, check: harness.readiness },
-          ]),
+          Object.values(filled).map((harness) => [harness.id, { label: harness.label ?? harness.id, check: harness.readiness }]),
         ),
         { signal: stop.signal },
       );

@@ -49,7 +49,7 @@ export const teammates: AppInventory = {
   screenTypes: {
     "src/lib/address.ts": ["Address"],
     "src/lib/coders.ts": [
-      { name: "CoderRow", reason: "What `coderRows` joins from three reads: a coder on the conversation's delegate list, its coding agent's readiness, and whether the teammate prefers it." },
+      { name: "CoderChip", reason: "What `coderChips` joins from three reads: a coder on the conversation's delegate list, its coding agent's readiness, and whether the teammate prefers it." },
     ],
     "src/lib/conversation.ts": [
       {

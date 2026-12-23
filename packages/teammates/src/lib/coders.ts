@@ -13,7 +13,7 @@ import { harnessName } from "./harness";
 import { displayName, settingOf, takesTasks } from "./roster";
 
 /** One coder: its agent's readiness, under its own name. */
-export type CoderRow = HarnessReadinessChipRow & { readonly coder: string; readonly preferred: boolean };
+export type CoderChip = HarnessReadinessChipRow & { readonly coder: string; readonly preferred: boolean };
 
 /** A view ref needs a flow; with no worker the read is off, so this one is never asked. */
 const UNREAD = "agent";
@@ -39,7 +39,7 @@ export function coderLabel(coder: RosterEntry): string {
 }
 
 /** The coders among `delegates`, each with its agent's row of `readiness`; one the view doesn't list reads as not checked. */
-export function coderRows(delegates: readonly RosterEntry[], readiness: readonly HarnessReadinessChipRow[], preferred: string | undefined): CoderRow[] {
+export function coderChips(delegates: readonly RosterEntry[], readiness: readonly HarnessReadinessChipRow[], preferred: string | undefined): CoderChip[] {
   return delegates.filter(takesTasks).map((coder) => {
     const harness = settingOf(coder, "harness") ?? "";
     const row = readiness.find((r) => r.harness === harness) ?? { harness, ready: false, reason: null, remedy: null, unanswered: true };

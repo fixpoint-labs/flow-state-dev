@@ -1,7 +1,7 @@
 import { FolderIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
-import type { CoderRow } from "../lib/coders";
+import type { CoderChip } from "../lib/coders";
 import { HARNESS_DOT, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { shortModelName as shortModel } from "./TeammateForms";
@@ -52,7 +52,7 @@ export function ContextStrip({
   /** The teammate's model. */
   model?: string;
   /** The teammate's preferred coder, while it can hand work to it. */
-  coder?: CoderRow;
+  coder?: CoderChip;
 }) {
   const blocked = coder !== undefined && harnessState(coder) === "not-ready";
   const items: ReactNode[] = [

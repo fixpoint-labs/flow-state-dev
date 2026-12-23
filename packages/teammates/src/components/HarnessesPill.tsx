@@ -15,12 +15,12 @@ import { RefreshCwIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import { HARNESS_DOT, HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
-import type { CoderRow } from "../lib/coders";
+import type { CoderChip } from "../lib/coders";
 import type { HarnessReadinessChipRow, HarnessReadinessProps } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A coder, or one of the machine's coding agents. */
-type Row = HarnessReadinessChipRow | CoderRow;
+type Row = HarnessReadinessChipRow | CoderChip;
 
 /** The `data-ready` value each state is marked with. */
 const READY_MARK = { ready: "true", "not-ready": "false", unknown: "unknown" } as const;

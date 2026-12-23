@@ -16,7 +16,7 @@ import { ChevronDownIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { coderRows } from "../lib/coders";
+import { coderChips } from "../lib/coders";
 import { HARNESS_DOT, harnessState } from "../lib/harness";
 import type { BotStatus, Look } from "../lib/looks";
 import { takesTasks } from "../lib/roster";
@@ -142,7 +142,7 @@ export function ConversationNotch({
 
   // Its coders, from the list a filing is checked against: "none" and "not read yet" are different things to say.
   const none = delegates !== undefined && !delegates.some(takesTasks);
-  const coders = delegates === undefined || harnesses === undefined ? undefined : coderRows(delegates, harnesses, preferredCoder);
+  const coders = delegates === undefined || harnesses === undefined ? undefined : coderChips(delegates, harnesses, preferredCoder);
   const preferred = coders?.find((row) => row.preferred);
   const ready = coders?.filter((row) => row.ready).length;
   const codersDot = coders === undefined ? "unknown" : preferred !== undefined && harnessState(preferred) === "not-ready" ? "not-ready" : ready === coders.length ? "ready" : "unknown";
