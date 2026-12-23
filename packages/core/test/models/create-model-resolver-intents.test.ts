@@ -282,7 +282,7 @@ describe("createModelResolver — intent resolution", () => {
     });
     // openai has no direct provider, no key, no gateway → enumerated failure
     expect(() => resolver("openai/gpt-5.4-mini")).toThrow(
-      /No provider available for "openai".*Tried:.*gateways/s
+      /No provider available for "openai".*Tried: direct key \(OPENAI_API_KEY is not set\), gateways/s
     );
   });
 });

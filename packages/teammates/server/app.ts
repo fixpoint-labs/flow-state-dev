@@ -110,7 +110,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
     utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),
-    modelResolver: overrides.modelResolver ?? opened.models(),
+    ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });
 }

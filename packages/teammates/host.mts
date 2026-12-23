@@ -184,7 +184,8 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
-    models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
+    // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, `intent/utility` the helper calls'.
+    models: { default: options.model, intents: { chat: [options.model], utility: [options.utilityModel ?? UTILITY_MODEL] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });

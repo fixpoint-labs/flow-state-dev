@@ -229,8 +229,9 @@
     "@ai-sdk/gateway",
     "@openrouter/ai-sdk-provider",
     // The same resolver loads a provider by name (PROVIDER_PACKAGES there); Teammates ships the
-    // two its models use, so an install reaches both without one of its own.
+    // three whose keys Settings takes, so an install reaches each without one of its own.
     "@ai-sdk/anthropic",
+    "@ai-sdk/google",
     "@ai-sdk/openai"
   ]
 }
