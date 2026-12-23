@@ -101,6 +101,27 @@ describe("dry-run screens", () => {
     expect(await screen.findByText("Missing, but you said it's not a problem: the terms approved.", {}, later)).toBeTruthy();
   }, 20_000);
 
+  it("stores an Undo after what it undoes, however slow that is", async () => {
+    const { app, show } = await open();
+    await start(app);
+    let slow: (() => void) | undefined;
+    let posts = 0;
+    show(async (input, init) => {
+      if (init?.method === "POST" && String(input).includes("edit") && ++posts === 1) await new Promise<void>((go) => (slow = go));
+      return app.fetcher(input, init);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Not a problem" }));
+    await waitFor(() => expect(slow).toBeDefined(), later);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    // Time enough for the Undo to overtake it.
+    await new Promise((go) => setTimeout(go, 500));
+    expect(posts).toBe(1);
+    slow!();
+    await waitFor(() => expect(posts).toBe(2), later);
+    await waitFor(async () => expect((await stored(app)).facts).toEqual([]), later);
+    expect(await screen.findByRole("button", { name: "Not a problem" }, later)).toBeTruthy();
+  }, 20_000);
+
   it("says so and shows what is stored when a change can't be saved", async () => {
     const { app, show } = await open();
     await start(app);

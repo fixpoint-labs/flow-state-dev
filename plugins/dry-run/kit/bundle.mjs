@@ -14,7 +14,7 @@ var MOST = { steps: 24, roles: 10 };
 var FEWEST_STEPS = 2;
 var TOO_LONG = 18e4;
 var YOU = "you";
-var NO_PLAN = { id: "", title: "", text: "", phase: "none", problem: "", model: "", run: "", since: 0, roles: [], steps: [], scenes: [], facts: [], before: null, version: 0 };
+var NO_PLAN = { id: "", title: "", text: "", phase: "none", problem: "", model: "", run: "", since: 0, roles: [], steps: [], scenes: [], facts: [], order: [], before: null, version: 0 };
 var Refused = class extends Error {
 };
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
@@ -84,7 +84,7 @@ function judge(plan, index, ruling2) {
     return { ...FINE, note: hears ? "" : `The plan doesn't say how step ${ruling2.step} reaches ${called(actor)}.` };
   }
   if (giver !== void 0 && giver !== step) {
-    if (role === void 0 || giver.who !== role.id || ruling2.how === "check") return { ...FINE, note: `Needs ${what}. Step ${ruling2.step} may come too late for it.` };
+    if (role === void 0 || giver.who !== role.id || ruling2.how === "check" || comesBefore(plan.order, step.id, giver.id)) return { ...FINE, note: `Needs ${what}. Step ${ruling2.step} may come too late for it.` };
     return { stop: { kind: "later", role: role.id, what, task, later: giver.id, after: null }, note: "", role: null };
   }
   if (ruling2.how === "check") return { ...FINE, note: `Worth a check: ${what}.` };
@@ -115,8 +115,12 @@ var falls = (plan) => plan.steps.flatMap((step, index) => {
 });
 var running = (plan, now) => (plan.phase === "reading" || plan.phase === "acting" && plan.scenes.some((scene2) => scene2.state === "waiting")) && now - plan.since < TOO_LONG;
 var unanswered = (plan, now) => running(plan, now) || plan.phase !== "acting" ? [] : plan.steps.filter((step) => sceneOf(plan, step.id)?.state !== "done");
+var comesBefore = (order, first, then) => order.some((one) => one.then === then && (one.first === first || comesBefore(order, first, one.first)));
 function fixed(plan) {
   let steps = [...plan.steps];
+  const stops = falls(plan);
+  const order = [...plan.order];
+  for (const { step, stop: stop2 } of stops) if (stop2.later !== null && !comesBefore(order, step.id, stop2.later)) order.push({ first: stop2.later, then: step.id });
   const changes = [];
   const at2 = (id2) => steps.findIndex((step) => step.id === id2);
   const move = (ids, to) => {
@@ -125,20 +129,25 @@ function fixed(plan) {
     const place = to(rest);
     steps = [...rest.slice(0, place), ...moving, ...rest.slice(place)];
   };
-  for (const { step, stop: stop2 } of falls(plan)) {
+  for (const { step, stop: stop2 } of stops) {
     if (stop2.kind === "later") {
       const [here2, there] = [at2(step.id), at2(stop2.later)];
-      if (there < here2) continue;
+      if (there < here2 || comesBefore(order, step.id, stop2.later)) continue;
       const giver = steps[there];
-      const free = !steps.slice(here2, there).some((one) => one.who === giver.who || one.tells.includes(giver.who));
+      const free = !steps.slice(here2).some((one) => comesBefore(order, one.id, giver.id)) && !steps.slice(here2, there).some((one) => one.who === giver.who || one.tells.includes(giver.who));
       if (free) move([giver.id], (rest) => rest.findIndex((one) => one.id === step.id));
-      else move(steps.slice(here2, there).filter((one) => one.who === step.who).map((one) => one.id), (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
+      else {
+        const along = [];
+        for (const one of steps.slice(here2, there)) if (one.who === step.who && !comesBefore(order, one.id, giver.id) || along.some((id3) => comesBefore(order, id3, one.id))) along.push(one.id);
+        move(along, (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
+      }
       changes.push({ step: free ? giver.id : step.id, kind: "moved", forSteps: [step.id] });
       continue;
     }
-    const same2 = changes.find((change2) => change2.kind === "added" && steps[at2(change2.step)].who === stop2.role && alike(sceneOf(plan, change2.forSteps[0]).stop.what, stop2.what));
+    const same2 = changes.find((change2) => change2.kind === "added" && at2(change2.step) < at2(step.id) && steps[at2(change2.step)].who === stop2.role && alike(sceneOf(plan, change2.forSteps[0]).stop.what, stop2.what));
     if (same2 !== void 0) {
       same2.forSteps.push(step.id);
+      order.push({ first: same2.step, then: step.id });
       steps = steps.map((one) => one.id === same2.step ? worded(plan, { ...one, tells: [.../* @__PURE__ */ new Set([...one.tells, step.who])] }, sceneOf(plan, same2.forSteps[0]).stop) : one);
       continue;
     }
@@ -147,8 +156,9 @@ function fixed(plan) {
     const place = stop2.after !== null && at2(stop2.after) !== -1 && at2(stop2.after) < at2(step.id) ? at2(stop2.after) + 1 : at2(step.id);
     steps = [...steps.slice(0, place), added, ...steps.slice(place)];
     changes.push({ step: added.id, kind: "added", forSteps: [step.id] });
+    order.push({ first: added.id, then: step.id });
   }
-  return { steps, changes };
+  return { steps, changes, order };
 }
 var worded = (plan, step, stop2) => ({ ...step, text: `${upper(called(roleOf(plan, step.who)))}: ${stop2.task}, then tell ${list(step.tells.map((id2) => called(roleOf(plan, id2))))}` });
 function cast(text, reading2) {
@@ -226,9 +236,9 @@ function after(plan, edit2, now) {
       busy();
       if (edit2.seen !== plan.version) throw new Refused("The plan changed in another window. Check it, then run it again.");
       const stops = falls(plan);
-      const { steps } = fixed(plan);
+      const { steps, order } = fixed(plan);
       if (stops.length === 0) throw new Refused("There is nothing to fix.");
-      const next = { ...plan, steps, run: edit2.run, since: now, before: stops[0].step.id };
+      const next = { ...plan, steps, order, run: edit2.run, since: now, before: stops[0].step.id };
       return {
         ...next,
         scenes: steps.map((step, i) => {
@@ -333,6 +343,7 @@ var planSchema = z.object({
   steps: z.array(z.object({ id, text: z.string(), who: id, tells: z.array(id), named: z.boolean(), change: z.enum(["added", "moved"]).nullable() })),
   scenes: z.array(z.object({ step: id, state: z.enum(["waiting", "done", "failed"]), said: z.string(), stop: stop.nullable(), note: z.string(), page: z.string() })),
   facts: z.array(z.object({ step: id, role: id, what: z.string() })),
+  order: z.array(z.object({ first: id, then: id })),
   before: id.nullable(),
   version: z.number()
 });

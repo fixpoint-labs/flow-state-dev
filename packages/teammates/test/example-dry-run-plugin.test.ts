@@ -158,6 +158,22 @@ describe("the fixed plan", () => {
     expect(texts(played(now, { 1: ruling({ who: "Inspector", step: 4 }) }))).toEqual(order);
     expect(texts(played(now, { 1: ruling({ who: "Inspector", step: 4 }), 2: ruling({ who: "Inspector", step: 4 }) }))).toEqual(order);
   });
+  it("keeps what one move put in order when it makes the next, and over more runs", () => {
+    const wiring = plan(["Builder", "Builder closes the walls"], ["Electrician", "Electrician installs the wiring"], ["Inspector", "Inspector checks the wiring"], ["Electrician", "Electrician tests the wiring"]);
+    const inspection = ruling({ who: "Inspector", what: "the inspection", step: 3 });
+    const order = ["Electrician installs the wiring", "Electrician tests the wiring", "Inspector checks the wiring", "Builder closes the walls"];
+    // Both stops at once.
+    expect(texts(played(wiring, { 1: inspection, 3: ruling({ who: "Electrician", what: "the test", step: 4 }) }))).toEqual(order);
+    // The second one shows only after the first was fixed.
+    const first = played(wiring, { 1: inspection });
+    const again = apply(first, { do: "rerun", run: "r2", seen: first.version }, 0);
+    expect(again.steps[0]!.text).toBe("Inspector checks the wiring");
+    const second = { ...again, scenes: again.scenes.map((scene) => (scene.step === "s3" ? { ...scene, state: "done" as const, stop: judge(again, 0, ruling({ who: "Electrician", what: "the test", step: 4 })).stop } : { ...scene, state: "done" as const })) };
+    expect(texts(second)).toEqual(order);
+    // Two steps that wait for each other can't both go first: the second need is a note, or the fixes would never end.
+    const circle = judge(again, 0, ruling({ who: "Builder", what: "the closed walls", step: 2 }));
+    expect(circle).toMatchObject({ stop: null, note: "Needs the closed walls. Step 2 may come too late for it." });
+  });
   it("plays a step with a note again, since the note names a step by its number", () => {
     const now = plan(["Ana", "Ana writes the menu"], ["Ben", "Ben prints the menu"], ["Cleo", "Cleo opens"]);
     const stopped = played(now, { 2: ruling({ who: "Ana", what: "the menu", step: 1 }), 3: ruling({ who: "City", what: "the permit", task: "issue the permit" }) });

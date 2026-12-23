@@ -52,6 +52,11 @@ export interface Scene {
   /** The page it was played with, to tell whether it has to be played again. */
   readonly page: string;
 }
+/** Step `first` has to come before step `then`. */
+export interface Before {
+  readonly first: string;
+  readonly then: string;
+}
 /** Something the user says is done, though the plan doesn't show it. */
 export interface Fact {
   readonly step: string;
@@ -74,6 +79,8 @@ export interface Plan {
   readonly steps: readonly Step[];
   readonly scenes: readonly Scene[];
   readonly facts: readonly Fact[];
+  /** What the fixes put in order, so a later fix doesn't undo it. */
+  readonly order: readonly Before[];
   /** Where it stopped the time before. */
   readonly before: string | null;
   /** Goes up by one with every change, so a late read is told from a newer one. */
@@ -87,7 +94,7 @@ export const FEWEST_STEPS = 2;
 /** After this long without an answer, a run has died (the app was closed in the middle). */
 export const TOO_LONG = 180_000;
 export const YOU = "you";
-export const NO_PLAN: Plan = { id: "", title: "", text: "", phase: "none", problem: "", model: "", run: "", since: 0, roles: [], steps: [], scenes: [], facts: [], before: null, version: 0 };
+export const NO_PLAN: Plan = { id: "", title: "", text: "", phase: "none", problem: "", model: "", run: "", since: 0, roles: [], steps: [], scenes: [], facts: [], order: [], before: null, version: 0 };
 
 /** A change the plan refuses, in words for the user. */
 export class Refused extends Error {}
@@ -229,7 +236,8 @@ export function judge(plan: Plan, index: number, ruling: Ruling): Verdict {
   // The step it is stuck at can't be where it comes from.
   if (giver !== undefined && giver !== step) {
     // Somebody else's later step may cover it, but that isn't sure enough to stop the plan.
-    if (role === undefined || giver.who !== role.id || ruling.how === "check") return { ...FINE, note: `Needs ${what}. Step ${ruling.step} may come too late for it.` };
+    // Nor can it come first when a fix put this step before it.
+    if (role === undefined || giver.who !== role.id || ruling.how === "check" || comesBefore(plan.order, step.id, giver.id)) return { ...FINE, note: `Needs ${what}. Step ${ruling.step} may come too late for it.` };
     return { stop: { kind: "later", role: role.id, what, task, later: giver.id, after: null }, note: "", role: null };
   }
 
@@ -301,10 +309,18 @@ export interface Fixed {
   readonly steps: readonly Step[];
   /** What this fix changed: the step, and the stops it is there for. */
   readonly changes: readonly { readonly step: string; readonly kind: "added" | "moved"; readonly forSteps: readonly string[] }[];
+  /** What has to come before what from now on. */
+  readonly order: readonly Before[];
 }
+/** Whether `order` puts step `first` before step `then`, through others too. */
+const comesBefore = (order: readonly Before[], first: string, then: string): boolean => order.some((one) => one.then === then && (one.first === first || comesBefore(order, first, one.first)));
 /** `plan` with the fewest changes that take its stops away: a missing step added, or a late one moved up. */
 export function fixed(plan: Plan): Fixed {
   let steps = [...plan.steps];
+  const stops = falls(plan);
+  const order: Before[] = [...plan.order];
+  // Of steps that wait for each other in a circle, the last wait is left out: played again, it becomes a note.
+  for (const { step, stop } of stops) if (stop.later !== null && !comesBefore(order, step.id, stop.later)) order.push({ first: stop.later, then: step.id });
   const changes: { step: string; kind: "added" | "moved"; forSteps: string[] }[] = [];
   const at = (id: string | null) => steps.findIndex((step) => step.id === id);
   const move = (ids: readonly string[], to: (rest: readonly Step[]) => number) => {
@@ -313,23 +329,29 @@ export function fixed(plan: Plan): Fixed {
     const place = to(rest);
     steps = [...rest.slice(0, place), ...moving, ...rest.slice(place)];
   };
-  for (const { step, stop } of falls(plan)) {
+  for (const { step, stop } of stops) {
     if (stop.kind === "later") {
       const [here, there] = [at(step.id), at(stop.later)];
-      if (there < here) continue; // An earlier fix has already moved it.
+      // An earlier fix has already moved it, or it can't come first.
+      if (there < here || comesBefore(order, step.id, stop.later!)) continue;
       const giver = steps[there]!;
-      // Moving it up is only safe if its doer isn't told or doing anything in between that it may build on.
-      const free = !steps.slice(here, there).some((one) => one.who === giver.who || one.tells.includes(giver.who));
+      // Moving it up is only safe if nothing it needs comes after that place, and its doer isn't told or doing anything in between that it may build on.
+      const free = !steps.slice(here).some((one) => comesBefore(order, one.id, giver.id)) && !steps.slice(here, there).some((one) => one.who === giver.who || one.tells.includes(giver.who));
       if (free) move([giver.id], (rest) => rest.findIndex((one) => one.id === step.id));
-      // What else its doer does before that may build on it, so that goes along.
-      else move(steps.slice(here, there).filter((one) => one.who === step.who).map((one) => one.id), (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
+      else {
+        // What else its doer does before that may build on it, so that goes along, and so does what waits for any of them.
+        const along: string[] = [];
+        for (const one of steps.slice(here, there)) if ((one.who === step.who && !comesBefore(order, one.id, giver.id)) || along.some((id) => comesBefore(order, id, one.id))) along.push(one.id);
+        move(along, (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
+      }
       changes.push({ step: free ? giver.id : step.id, kind: "moved", forSteps: [step.id] });
       continue;
     }
     // One step can answer for two stops: the same role, the same thing.
-    const same = changes.find((change) => change.kind === "added" && steps[at(change.step)]!.who === stop.role && alike(sceneOf(plan, change.forSteps[0]!)!.stop!.what, stop.what));
+    const same = changes.find((change) => change.kind === "added" && at(change.step) < at(step.id) && steps[at(change.step)]!.who === stop.role && alike(sceneOf(plan, change.forSteps[0]!)!.stop!.what, stop.what));
     if (same !== undefined) {
       same.forSteps.push(step.id);
+      order.push({ first: same.step, then: step.id });
       steps = steps.map((one) => (one.id === same.step ? worded(plan, { ...one, tells: [...new Set([...one.tells, step.who])] }, sceneOf(plan, same.forSteps[0]!)!.stop!) : one));
       continue;
     }
@@ -339,8 +361,9 @@ export function fixed(plan: Plan): Fixed {
     const place = stop.after !== null && at(stop.after) !== -1 && at(stop.after) < at(step.id) ? at(stop.after) + 1 : at(step.id);
     steps = [...steps.slice(0, place), added, ...steps.slice(place)];
     changes.push({ step: added.id, kind: "added", forSteps: [step.id] });
+    order.push({ first: added.id, then: step.id });
   }
-  return { steps, changes };
+  return { steps, changes, order };
 }
 const worded = (plan: Plan, step: Step, stop: Stop): Step => ({ ...step, text: `${upper(called(roleOf(plan, step.who)))}: ${stop.task}, then tell ${list(step.tells.map((id) => called(roleOf(plan, id))))}` });
 
@@ -461,9 +484,9 @@ function after(plan: Plan, edit: Edit, now: number): Plan {
       busy();
       if (edit.seen !== plan.version) throw new Refused("The plan changed in another window. Check it, then run it again.");
       const stops = falls(plan);
-      const { steps } = fixed(plan);
+      const { steps, order } = fixed(plan);
       if (stops.length === 0) throw new Refused("There is nothing to fix.");
-      const next: Plan = { ...plan, steps, run: edit.run, since: now, before: stops[0]!.step.id };
+      const next: Plan = { ...plan, steps, order, run: edit.run, since: now, before: stops[0]!.step.id };
       // A step that knows nothing new keeps its answer, unless a note in it names a step by number.
       return {
         ...next,

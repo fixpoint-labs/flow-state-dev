@@ -50,6 +50,8 @@ export function useStoredPlan() {
       }, base ?? NO_PLAN),
     [base, waiting],
   );
+  // Every change goes out after the ones before it were answered, or an Undo could be stored before what it undoes.
+  const saved = useRef<Promise<unknown>>(Promise.resolve());
   const shown = useRef(plan);
   shown.current = plan;
 
@@ -75,7 +77,9 @@ export function useStoredPlan() {
       }
       if (draw) setWaiting((now) => [...now, edit]);
       try {
-        const answer = run<Changed>(action, input);
+        const answer = saved.current.then(() => run<Changed>(action, input));
+        // Only an edit is answered at once; the others take as long as the acting does.
+        if (action === "edit") saved.current = answer.catch(() => {});
         // It is stored long before the last step is answered.
         if (!draw) setTimeout(refresh, 400);
         const done = await answer;
@@ -88,7 +92,8 @@ export function useStoredPlan() {
         refresh();
         return false;
       } finally {
-        if (draw) setWaiting((now) => now.filter((one) => one !== edit));
+        // What was drawn before it is in the answer too.
+        if (draw) setWaiting((now) => now.slice(now.indexOf(edit) + 1));
       }
     },
     [run, refresh],
