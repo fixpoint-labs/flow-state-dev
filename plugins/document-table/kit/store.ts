@@ -1,0 +1,112 @@
+/**
+ * Where the tables live, per user: a record per table, one per document with its answers, and one
+ * per document's text. Apart, so documents read side by side don't fight over one record, and the
+ * table can be drawn without loading every text.
+ */
+import { createHash } from "node:crypto";
+import { defineResourceCollection } from "@flow-state-dev/core";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { z } from "zod";
+import { type Cell, type Document, KINDS, NO_CELL, Refused, type Table } from "../ui/rules";
+
+const kind = z.enum(KINDS);
+export const questionSchema = z.object({ id: z.string(), text: z.string(), kind });
+export const tableSchema = z.object({ id: z.string(), name: z.string(), sample: z.boolean(), createdAt: z.number(), questions: z.array(questionSchema) });
+const answer = z.string().nullable();
+const cellSchema = z.object({
+  reading: z
+    .object({
+      answer,
+      quote: z.string(),
+      at: z.object({ start: z.number(), end: z.number(), page: z.number().nullable() }).nullable(),
+      doubt: z.string(),
+      asked: z.string(),
+      version: z.string(),
+    })
+    .nullable(),
+  check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable(),
+  since: z.number().nullable(),
+  trouble: z.string().nullable(),
+});
+export const documentSchema = z.object({
+  id: z.string(),
+  table: z.string(),
+  name: z.string(),
+  addedAt: z.number(),
+  version: z.string(),
+  pages: z.number().nullable(),
+  scans: z.number(),
+  file: z.string().nullable(),
+  cells: z.record(cellSchema),
+});
+const textSchema = z.object({ text: z.string(), version: z.string() });
+
+const shared = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as const;
+export const resources = {
+  documentTables: defineResourceCollection({ ...shared, pattern: "document-table/tables/*", stateSchema: tableSchema }),
+  documentTableDocuments: defineResourceCollection({ ...shared, pattern: "document-table/documents/*", stateSchema: documentSchema, indexes: { table: (_key: string, state: { table?: unknown }) => String(state.table ?? "") } }),
+  documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema }),
+} as const;
+
+type Ref<T> = { readonly state: T };
+type Rows<T> = {
+  getOptional: (key: string) => Promise<Ref<T> | undefined>;
+  create: (key: string, initial: T, options?: { replace?: boolean }) => Promise<Ref<T>>;
+  list: () => Promise<Ref<T>[]>;
+  findBy: (index: string, value: string) => Promise<Ref<T>[]>;
+  delete: (key: string) => Promise<void>;
+};
+const rows = (ctx: BlockContext) => ctx.resources as unknown as { documentTables: Rows<Table>; documentTableDocuments: Rows<Document>; documentTableTexts: Rows<{ text: string; version: string }> };
+
+export const newId = (prefix: string): string => `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+export const versionOf = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+export const allTables = async (ctx: BlockContext): Promise<Table[]> => (await rows(ctx).documentTables.list()).map((ref) => ref.state).sort((a, b) => b.createdAt - a.createdAt);
+export const allDocuments = async (ctx: BlockContext): Promise<Document[]> => (await rows(ctx).documentTableDocuments.list()).map((ref) => ref.state);
+export async function tableOf(ctx: BlockContext, id: string): Promise<Table> {
+  const ref = await rows(ctx).documentTables.getOptional(id);
+  if (ref === undefined) throw new Refused("That table was deleted.");
+  return ref.state;
+}
+export const documentsOf = async (ctx: BlockContext, table: string): Promise<Document[]> =>
+  (await rows(ctx).documentTableDocuments.findBy("table", table)).map((ref) => ref.state).sort((a, b) => a.addedAt - b.addedAt || a.name.localeCompare(b.name));
+export const textOf = async (ctx: BlockContext, document: string): Promise<{ text: string; version: string } | undefined> => (await rows(ctx).documentTableTexts.getOptional(document))?.state;
+
+/** Change one record in one step, from what it holds now. Answers `undefined` when it was deleted meanwhile. */
+async function change<T extends object>(list: Rows<T>, key: string, next: (now: T) => T): Promise<T | undefined> {
+  return retryOnConflict(async () => {
+    const ref = await list.getOptional(key);
+    if (ref === undefined) return undefined;
+    return (await updateStateWith(ref as never, ((now: T) => {
+      const state = next(now);
+      return { state, result: state };
+    }) as never)) as T;
+  });
+}
+export const changeTable = (ctx: BlockContext, id: string, next: (now: Table) => Table) => change(rows(ctx).documentTables, id, next);
+export const changeDocument = (ctx: BlockContext, id: string, next: (now: Document) => Document) => change(rows(ctx).documentTableDocuments, id, next);
+/** Change some of a document's cells, by question. */
+export const changeCells = (ctx: BlockContext, id: string, questions: readonly string[], next: (now: Cell, question: string, document: Document) => Cell) =>
+  changeDocument(ctx, id, (now) => ({ ...now, cells: { ...now.cells, ...Object.fromEntries(questions.map((question) => [question, next(now.cells[question] ?? NO_CELL, question, now)])) } }));
+
+export const addTable = async (ctx: BlockContext, table: Table): Promise<void> => void (await rows(ctx).documentTables.create(table.id, table));
+export async function addDocument(ctx: BlockContext, document: Document, text: string): Promise<void> {
+  // The text first: a document in the table can always be opened.
+  await rows(ctx).documentTableTexts.create(document.id, { text, version: document.version }, { replace: true });
+  await rows(ctx).documentTableDocuments.create(document.id, document);
+}
+/** Put a new text and file in a document's place. Its answers stay, and show as out of date. */
+export async function replaceDocument(ctx: BlockContext, id: string, text: string, from: Pick<Document, "pages" | "scans" | "file">): Promise<void> {
+  const version = versionOf(text);
+  await rows(ctx).documentTableTexts.create(id, { text, version }, { replace: true });
+  await changeDocument(ctx, id, (now) => ({ ...now, ...from, version, cells: Object.fromEntries(Object.entries(now.cells).map(([question, cell]) => [question, { ...cell, since: null, trouble: null }])) }));
+}
+export async function removeDocument(ctx: BlockContext, id: string): Promise<void> {
+  await rows(ctx).documentTableDocuments.delete(id);
+  await rows(ctx).documentTableTexts.delete(id);
+}
+export async function removeTable(ctx: BlockContext, id: string): Promise<void> {
+  for (const document of await documentsOf(ctx, id)) await removeDocument(ctx, document.id);
+  await rows(ctx).documentTables.delete(id);
+}

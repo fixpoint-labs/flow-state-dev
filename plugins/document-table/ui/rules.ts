@@ -1,0 +1,373 @@
+/**
+ * The rules that make the table worth trusting, shared by the server and the screens: where an
+ * answer's words stand in a document, what is wrong with an answer, and what each cell counts as.
+ * Nothing here is stored: a cell's state is worked out from what was asked, read and checked.
+ */
+
+export const KINDS = ["text", "date", "amount", "yesno"] as const;
+export type Kind = (typeof KINDS)[number];
+export const KIND_NAME: Record<Kind, string> = { text: "Text", date: "Date", amount: "Amount", yesno: "Yes or no" };
+
+export const MOST = { tables: 50, documents: 50, questions: 20 } as const;
+export const LONGEST = { name: 80, question: 200, answer: 400, file: 200 } as const;
+
+export interface Question {
+  readonly id: string;
+  readonly text: string;
+  readonly kind: Kind;
+}
+export interface Table {
+  readonly id: string;
+  readonly name: string;
+  readonly sample: boolean;
+  readonly createdAt: number;
+  readonly questions: readonly Question[];
+}
+/** What the model found in one version of the document, for one wording of the question. */
+export interface Reading {
+  /** `null`: the document doesn't say. */
+  readonly answer: string | null;
+  /** The words it came from, as the model gave them. */
+  readonly quote: string;
+  /** Where those words stand in the document's text. `null`: they weren't found there. */
+  readonly at: { readonly start: number; readonly end: number; readonly page: number | null } | null;
+  /** Why the model wasn't sure. Empty when it was. */
+  readonly doubt: string;
+  readonly asked: string;
+  readonly version: string;
+}
+/** What the user said the answer is, and what they had in front of them. */
+export interface Check {
+  readonly answer: string | null;
+  readonly read: string | null;
+  readonly asked: string;
+  readonly version: string;
+}
+export interface Cell {
+  readonly reading: Reading | null;
+  readonly check: Check | null;
+  /** When a model was last asked, until it answered. */
+  readonly since: number | null;
+  readonly trouble: string | null;
+}
+export interface Document {
+  readonly id: string;
+  readonly table: string;
+  readonly name: string;
+  readonly addedAt: number;
+  /** Changes with the document's text. */
+  readonly version: string;
+  readonly pages: number | null;
+  /** Pages that are pictures, with no words to read. */
+  readonly scans: number;
+  /** The uploaded file, for opening the original. */
+  readonly file: string | null;
+  readonly cells: Readonly<Record<string, Cell>>;
+}
+export const NO_CELL: Cell = { reading: null, check: null, since: null, trouble: null };
+
+/** What a table is called until the user names it. */
+export const NEW = "New table";
+
+/** A refusal the user reads. */
+export class Refused extends Error {}
+
+/** What a question asks, as an answer remembers it. Case and spacing don't make it another question. */
+export const askedOf = (question: Question): string => `${question.kind}:${oneLine(question.text).toLowerCase()}`;
+export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+// --- Finding an answer's words in the document --------------------------------------------------
+
+const PAGE_MARK = /^\[page (\d+)(?::[^\]\n]*)?\]$/gm;
+
+/** Letters, digits and the marks that change a figure, each with its place. PDFs break lines, hyphens and spaces anywhere, so none of those count. */
+function essence(text: string, marks: boolean): { said: string; places: number[] } {
+  const skip = new Set<number>();
+  if (marks) for (const mark of text.matchAll(PAGE_MARK)) for (let at = 0; at < mark[0].length; at += 1) skip.add(mark.index + at);
+  let said = "";
+  const places: number[] = [];
+  for (let at = 0; at < text.length; at += 1) {
+    if (skip.has(at)) continue;
+    const char = text[at]!;
+    const kept = /[\p{L}\p{N}%$€£¥]/u.test(char) || (/[.,]/.test(char) && /\d/.test(text[at - 1] ?? "") && /\d/.test(text[at + 1] ?? ""));
+    if (!kept) continue;
+    for (const one of char.normalize("NFKC").toLowerCase()) {
+      said += one;
+      places.push(at);
+    }
+  }
+  return { said, places };
+}
+
+const digit = (char: string | undefined): boolean => char !== undefined && /\d/.test(char);
+
+/** Where `quote` stands in `text`, word for word. Spacing, line breaks, hyphens and quote marks make no difference; a figure must be whole. */
+export function locate(text: string, quote: string): { start: number; end: number; page: number | null } | null {
+  const wanted = essence(quote, false).said;
+  if (wanted.length < 3) return null;
+  const { said, places } = essence(text, true);
+  for (let from = said.indexOf(wanted); from !== -1; from = said.indexOf(wanted, from + 1)) {
+    const start = places[from]!;
+    const end = places[from + wanted.length - 1]! + 1;
+    // "5 days" doesn't stand in "15 days", nor "1,200" in "1,200,000".
+    if (digit(wanted[0]) && /\d[.,]?$/.test(text.slice(Math.max(0, start - 2), start))) continue;
+    if (digit(wanted.at(-1)) && /^[.,]?\d/.test(text.slice(end, end + 2))) continue;
+    return { start, end, page: pageAt(text, start) };
+  }
+  return null;
+}
+
+function pageAt(text: string, at: number): number | null {
+  let page: number | null = null;
+  for (const mark of text.matchAll(PAGE_MARK)) {
+    if (mark.index > at) break;
+    page = Number(mark[1]);
+  }
+  return page;
+}
+
+/** How many of the document's pages are scans. */
+export const scansIn = (text: string): number => [...text.matchAll(/^\[page \d+: no text layer/gm)].length;
+
+// --- Answers by kind ----------------------------------------------------------------------------
+
+/** An amount's figure and currency, or `undefined` when it isn't one. */
+export function amountOf(answer: string): { figure: number; currency: string } | undefined {
+  const found = /^(-?[\d,]*\.?\d+)\s*([A-Z]{3}|%)?$/.exec(answer.trim());
+  if (found === null) return undefined;
+  const figure = Number(found[1]!.replace(/,/g, ""));
+  return Number.isFinite(figure) ? { figure, currency: found[2] ?? "" } : undefined;
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A real calendar date, or month, written 2027-03-01 or 2027-03. */
+export function dateOf(answer: string): { year: number; month: number; day: number | null } | undefined {
+  const found = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(answer.trim());
+  if (found === null) return undefined;
+  const [year, month, day] = [Number(found[1]), Number(found[2]), found[3] === undefined ? null : Number(found[3])];
+  if (month < 1 || month > 12) return undefined;
+  if (day !== null && (day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate())) return undefined;
+  return { year, month, day };
+}
+
+/** An answer as it is read on screen. */
+export function shown(answer: string, kind: Kind): string {
+  if (kind === "date") {
+    const date = dateOf(answer);
+    return date === undefined ? answer : `${date.day === null ? "" : `${date.day} `}${MONTHS[date.month - 1]} ${date.year}`;
+  }
+  if (kind === "amount") {
+    const amount = amountOf(answer);
+    if (amount === undefined) return answer;
+    const cents = Number.isInteger(amount.figure) ? 0 : 2;
+    const figure = amount.figure.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: Math.max(cents, 4) });
+    return amount.currency === "" ? figure : amount.currency === "%" ? `${figure}%` : `${figure} ${amount.currency}`;
+  }
+  return answer;
+}
+
+/** What the user typed, put the way the kind is kept. Refused when it can't be read as that kind. */
+export function typed(text: string, kind: Kind): string | null {
+  const said = oneLine(text);
+  if (said === "") return null;
+  if (said.length > LONGEST.answer) throw new Refused(`Keep an answer to ${LONGEST.answer} characters.`);
+  if (kind === "yesno") {
+    if (/^y(es)?$/i.test(said)) return "Yes";
+    if (/^no?$/i.test(said)) return "No";
+    throw new Refused("Answer yes or no, or leave it empty for not stated.");
+  }
+  if (kind === "amount") {
+    const upper = said.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign: string, rest: string) => `${rest} ${{ $: "USD", "€": "EUR", "£": "GBP" }[sign]}`);
+    if (amountOf(upper) === undefined) throw new Refused("Write an amount like 12500 USD or 4.5%.");
+    return upper;
+  }
+  if (kind === "date") {
+    if (dateOf(said) !== undefined) return said;
+    const words = /^(?:(\d{1,2}) )?([a-z]{3})[a-z]* (\d{4})$/i.exec(said);
+    const month = words === null ? -1 : MONTHS.findIndex((name) => name.toLowerCase() === words[2]!.toLowerCase());
+    const iso = month === -1 ? "" : `${words![3]}-${String(month + 1).padStart(2, "0")}${words![1] === undefined ? "" : `-${words![1].padStart(2, "0")}`}`;
+    if (dateOf(iso) === undefined) throw new Refused("Write a date like 1 Mar 2027 or 2027-03-01.");
+    return iso;
+  }
+  return said;
+}
+
+/** Every figure in `text`, however its thousands are set apart: 12,500.00 and 12 500 and 12.500,00. */
+const figures = (text: string): number[] =>
+  [...text.matchAll(/\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\1\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?/g)].flatMap(([said, apart]) => {
+    const whole = apart === undefined ? said : said.split(apart).join("");
+    const figure = Number(whole.replace(",", "."));
+    // "1.250" may also be one and a quarter.
+    return apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure];
+  });
+
+/** Whether the figures of a date or an amount stand in the quoted words. Anything else was worked out from them. */
+export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
+  if (kind === "amount") {
+    const amount = amountOf(answer);
+    return amount !== undefined && figures(quote).includes(Math.abs(amount.figure));
+  }
+  if (kind === "date") {
+    const date = dateOf(answer);
+    if (date === undefined) return false;
+    const has = [...quote.matchAll(/\d+/g)].map(Number);
+    const month = has.includes(date.month) || quote.toLowerCase().includes(MONTHS[date.month - 1]!.toLowerCase());
+    const year = has.includes(date.year) || new RegExp(`[/.-]${String(date.year).slice(2)}\\b`).test(quote);
+    return year && month && (date.day === null || has.includes(date.day));
+  }
+  return true;
+}
+
+// --- What a cell counts as ----------------------------------------------------------------------
+
+/** After this long without an answer, whoever was reading has gone. */
+export const GIVEN_UP = 4 * 60_000;
+
+export type State =
+  /** Nothing has read this yet, or not since its document or question changed. */
+  | { readonly kind: "open" }
+  | { readonly kind: "reading" }
+  | { readonly kind: "failed"; readonly why: string }
+  /** An answer with its words behind it, that nobody has checked. */
+  | { readonly kind: "unchecked" }
+  /** An answer nobody should lean on before looking. */
+  | { readonly kind: "look"; readonly why: string }
+  | { readonly kind: "checked"; readonly changed: boolean };
+
+/** What the answer reads like, whatever its state. `undefined`: there is none. `null`: not stated. */
+export function answerOf(cell: Cell): string | null | undefined {
+  const { reading, check } = cell;
+  if (check === null) return reading === null ? undefined : reading.answer;
+  // Your correction stands for as long as the document reads the way it did when you made it.
+  return reading === null || reading.answer === check.read ? check.answer : reading.answer;
+}
+
+/** What is wrong with a reading on its own. Empty: nothing. */
+export function doubtOf(reading: Reading, kind: Kind): string {
+  if (reading.answer === null) return reading.doubt;
+  if (reading.at === null) return "The words given for this answer weren't found in the document.";
+  if (reading.doubt !== "") return reading.doubt;
+  if (kind === "amount" && amountOf(reading.answer) === undefined) return "This isn't a single amount.";
+  if (kind === "date" && dateOf(reading.answer) === undefined) return "This isn't a single date.";
+  if (!isQuoted(reading.answer, reading.quote, kind)) return "Worked out from the document, not quoted from it.";
+  return "";
+}
+
+/** Whether the cell's answer is to this wording of the question and this version of the document. */
+export const isCurrent = (cell: Cell, document: Document, question: Question): boolean => cell.reading !== null && cell.reading.asked === askedOf(question) && cell.reading.version === document.version;
+
+export function stateOf(document: Document, question: Question, now: number): State {
+  const cell = document.cells[question.id] ?? NO_CELL;
+  const { reading, check } = cell;
+  if (cell.since !== null) return now - cell.since < GIVEN_UP ? { kind: "reading" } : { kind: "open" };
+  if (cell.trouble !== null) return { kind: "failed", why: cell.trouble };
+  if (reading === null || !isCurrent(cell, document, question)) return { kind: "open" };
+  if (check !== null) {
+    if (check.version === document.version && check.asked === askedOf(question)) return { kind: "checked", changed: check.answer !== reading.answer };
+    const what = check.version === document.version ? "question" : "document";
+    if (reading.answer !== check.read) return { kind: "look", why: `The ${what} changed since you checked this. You had: ${check.answer === null ? "Not stated" : shown(check.answer, question.kind)}.` };
+    return { kind: "look", why: `The ${what} changed since you checked this. The answer reads the same.` };
+  }
+  const unseen = reading.answer === null && document.scans > 0 ? `${document.scans === 1 ? "One page is a scan" : `${document.scans} pages are scans`} and couldn't be read. The answer may be there.` : "";
+  const doubt = doubtOf(reading, question.kind) || unseen;
+  return doubt === "" ? { kind: "unchecked" } : { kind: "look", why: doubt };
+}
+
+export interface Counts {
+  readonly cells: number;
+  readonly checked: number;
+  readonly look: number;
+  readonly unchecked: number;
+  readonly reading: number;
+  readonly open: number;
+  readonly failed: number;
+}
+export function count(questions: readonly Question[], documents: readonly Document[], now: number): Counts {
+  const tally = { cells: 0, checked: 0, look: 0, unchecked: 0, reading: 0, open: 0, failed: 0 };
+  for (const document of documents)
+    for (const question of questions) {
+      tally.cells += 1;
+      tally[stateOf(document, question, now).kind] += 1;
+    }
+  return tally;
+}
+
+export type Spot = { readonly document: string; readonly question: string };
+/** What is left to check: answers with something wrong first, then "not stated", then the rest, each in the table's order. */
+export function queue(questions: readonly Question[], documents: readonly Document[], now: number): Spot[] {
+  const ranks: [Spot[], Spot[], Spot[]] = [[], [], []];
+  for (const document of documents)
+    for (const question of questions) {
+      const state = stateOf(document, question, now);
+      const spot = { document: document.id, question: question.id };
+      if (state.kind === "look") ranks[0].push(spot);
+      else if (state.kind === "unchecked") ranks[answerOf(document.cells[question.id]!) === null ? 1 : 2].push(spot);
+    }
+  return ranks.flat();
+}
+
+/** The questions a model still has to answer for `document`. */
+export const unanswered = (document: Document, questions: readonly Question[], now: number): Question[] => questions.filter((question) => stateOf(document, question, now).kind === "open");
+
+/** Documents in the order of their answers to `question`. Those without one come last, either way. */
+export function sorted(documents: readonly Document[], question: Question | undefined, down: boolean): Document[] {
+  if (question === undefined) return [...documents].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) * (down ? -1 : 1));
+  const value = (document: Document): string | number | undefined => {
+    const answer = answerOf(document.cells[question.id] ?? NO_CELL) ?? undefined;
+    return answer !== undefined && question.kind === "amount" ? amountOf(answer)?.figure : answer;
+  };
+  return [...documents].sort((a, b) => {
+    const [left, right] = [value(a), value(b)];
+    if (left === undefined || right === undefined) return left === right ? 0 : left === undefined ? 1 : -1;
+    const by = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true });
+    return down ? -by : by;
+  });
+}
+
+// --- Export -------------------------------------------------------------------------------------
+
+/** One CSV field. A spreadsheet runs a field that starts like a formula, and these words come from other people's documents. */
+export function csvField(text: string): string {
+  const safe = /^\s*[=+\-@\t\r]/.test(text) && !/^-?[\d,.]+$/.test(text) ? `'${text}` : text;
+  return /[",\r\n]/.test(safe) || safe !== safe.trim() ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+const csv = (lines: readonly (readonly string[])[]): string => `\uFEFF${lines.map((line) => line.map(csvField).join(",")).join("\r\n")}\r\n`;
+const STATE_WORDS = { open: "Not answered", reading: "Not answered", failed: "Not answered", unchecked: "Not checked", look: "Needs a look" } as const;
+const stateWords = (state: State): string => (state.kind === "checked" ? (state.changed ? "Checked and changed by you" : "Checked by you") : STATE_WORDS[state.kind]);
+const isAnswered = (state: State): boolean => state.kind === "checked" || state.kind === "look" || state.kind === "unchecked";
+
+/** The table as it looks: one line per document, one column per question, and how many of its answers were checked. */
+export function tableCsv(table: Table, documents: readonly Document[], now: number): string {
+  return csv([
+    ["Document", ...table.questions.map((question) => question.text), "Answers checked"],
+    ...documents.map((document) => {
+      const states = table.questions.map((question) => stateOf(document, question, now));
+      return [
+        document.name,
+        ...table.questions.map((question, at) => (isAnswered(states[at]!) ? (answerOf(document.cells[question.id]!) ?? "Not stated") : "")),
+        `${states.filter((state) => state.kind === "checked").length} of ${states.length}`,
+      ];
+    }),
+  ]);
+}
+/** One line per answer, with the words behind it and whether anyone checked it. */
+export function evidenceCsv(table: Table, documents: readonly Document[], now: number): string {
+  return csv([
+    ["Document", "Question", "Answer", "Status", "Note", "Words in the document", "Page"],
+    ...documents.flatMap((document) =>
+      table.questions.map((question) => {
+        const state = stateOf(document, question, now);
+        const cell = document.cells[question.id] ?? NO_CELL;
+        const answered = isAnswered(state);
+        return [
+          document.name,
+          question.text,
+          answered ? (answerOf(cell) ?? "Not stated") : "",
+          stateWords(state),
+          state.kind === "look" || state.kind === "failed" ? state.why : "",
+          answered && cell.reading?.at ? oneLine(cell.reading.quote) : "",
+          answered ? String(cell.reading?.at?.page ?? "") : "",
+        ];
+      }),
+    ),
+  ]);
+}
