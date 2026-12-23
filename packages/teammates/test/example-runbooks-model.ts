@@ -8,13 +8,13 @@ export const SLUG = "runbooks";
 
 export interface Script {
   /** A teammate's answer to the task it was given, or an error to fail it with. */
-  work: (task: string) => string | Promise<string>;
+  step: (task: string) => string | Promise<string>;
   /** The check's answer for a result. By default it quotes the first line. */
   judge?: (asked: string) => { met: boolean; quote: string; missing: string } | Error;
   draft?: (asked: string) => unknown;
 }
 export interface Heard {
-  readonly kind: "work" | "judge" | "draft" | "other";
+  readonly kind: "step" | "judge" | "draft" | "other";
   readonly tools: readonly string[];
   readonly prompt: string;
 }
@@ -25,9 +25,9 @@ export function scriptedTeam(script: Script): { resolver: ModelResolver; heard: 
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     const tools = (options.tools ?? []).map((tool) => tool.name).sort();
     const prompt = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
-    const kind = prompt.includes("You check one step of a process") ? "judge" : prompt.includes("You turn someone's notes") ? "draft" : tools.length > 0 && prompt.includes("of the user’s runbook") ? "work" : "other";
+    const kind = prompt.includes("You check one step of a process") ? "judge" : prompt.includes("You turn someone's notes") ? "draft" : tools.length > 0 && prompt.includes("of the user’s runbook") ? "step" : "other";
     heard.push({ kind, tools, prompt });
-    if (kind === "work") return say(await script.work(prompt));
+    if (kind === "step") return say(await script.step(prompt));
     if (kind === "draft") return say(JSON.stringify(script.draft?.(prompt)));
     if (kind === "judge") {
       const result = /<result>\n([\s\S]*)\n<\/result>/.exec(prompt)?.[1] ?? "";

@@ -40,7 +40,7 @@ const write = async (label: string | RegExp, text: string) => fireEvent.change(a
 
 describe("runbooks screens", () => {
   it("runs a runbook: teammates hand in their steps, it waits for each approval over a restart, and the user's step needs its proof", async () => {
-    const { resolver, heard } = scriptedTeam({ work: (task) => (task.includes("List what changed") ? "- CSV export, change 412" : "CSV export is here.") });
+    const { resolver, heard } = scriptedTeam({ step: (task) => (task.includes("List what changed") ? "- CSV export, change 412" : "CSV export is here.") });
     let app = await openPlugin(SLUG, { model: resolver });
     await hands(app.client()).save();
     await openWindow(app);
@@ -64,7 +64,7 @@ describe("runbooks screens", () => {
 
     // The next teammate gets the approved result, as material.
     await screen.findByText(/CSV export is here\./, { selector: ".rb-prose *" }, LONG);
-    expect(heard.filter((one) => one.kind === "work").at(-1)!.prompt).toContain("change 412");
+    expect(heard.filter((one) => one.kind === "step").at(-1)!.prompt).toContain("change 412");
     await press("Approve");
 
     const done = await screen.findByRole("button", { name: "Mark as done" }, LONG);
@@ -82,7 +82,7 @@ describe("runbooks screens", () => {
 
   it("sends a result back with a note, and keeps both results", async () => {
     let turn = 0;
-    const { resolver, heard } = scriptedTeam({ work: () => ((turn += 1) === 1 ? "First try" : "Second try") });
+    const { resolver, heard } = scriptedTeam({ step: () => ((turn += 1) === 1 ? "First try" : "Second try") });
     const app = await openPlugin(SLUG, { model: resolver });
     await hands(app.client()).save();
     await hands(app.client()).start();
@@ -94,13 +94,13 @@ describe("runbooks screens", () => {
     await press("Send it back");
     await waitFor(() => expect(screen.getByRole("region", { name: "Researcher’s result" }).textContent).toContain("Second try"), LONG);
     expect(screen.getByText(/Result 1, sent back: Add the links/)).toBeTruthy();
-    expect(heard.filter((one) => one.kind === "work").at(-1)!.prompt).toContain("Add the links");
+    expect(heard.filter((one) => one.kind === "step").at(-1)!.prompt).toContain("Add the links");
   }, 60_000);
 
   it("lets the user try a failed step again or do it themselves", async () => {
     let turn = 0;
     const { resolver } = scriptedTeam({
-      work: () => {
+      step: () => {
         if ((turn += 1) === 1) throw new Error("The model is overloaded.");
         return "Now it worked";
       },
@@ -120,7 +120,7 @@ describe("runbooks screens", () => {
   }, 60_000);
 
   it("puts a run with a late step before what waits for the user, until the date is moved", async () => {
-    const { resolver } = scriptedTeam({ work: () => "The list" });
+    const { resolver } = scriptedTeam({ step: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
     const mine = hands(app.client());
     // The first step is the user's, so both runs wait for them.
@@ -148,7 +148,7 @@ describe("runbooks screens", () => {
   }, 60_000);
 
   it("keeps a note for next time that is still being written when the step is marked as done", async () => {
-    const { resolver } = scriptedTeam({ work: () => "" });
+    const { resolver } = scriptedTeam({ step: () => "" });
     const app = await openPlugin(SLUG, { model: resolver });
     const mine = hands(app.client());
     await mine.save({ ...RELEASE, steps: [RELEASE.steps[2]!, RELEASE.steps[1]!] });
@@ -162,7 +162,7 @@ describe("runbooks screens", () => {
   }, 60_000);
 
   it("shows the user's note from the last run on the step, and tells the teammate", async () => {
-    const { resolver, heard } = scriptedTeam({ work: () => "The list" });
+    const { resolver, heard } = scriptedTeam({ step: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
     const mine = hands(app.client());
     await mine.save();
@@ -174,11 +174,11 @@ describe("runbooks screens", () => {
     await press(/Product release 1\.8/);
     expect(await screen.findByText(/Leave out internal changes/, { selector: ".rb-last" }, LONG)).toBeTruthy();
     await screen.findByText("Found in the result", {}, LONG);
-    expect(heard.find((one) => one.kind === "work")!.prompt).toContain("Leave out internal changes");
+    expect(heard.find((one) => one.kind === "step")!.prompt).toContain("Leave out internal changes");
   }, 60_000);
 
   it("says so when a result is approved without its proof, on the step and in the record", async () => {
-    const { resolver } = scriptedTeam({ work: () => "I looked into it.", judge: () => ({ met: false, quote: "", missing: "There is no list." }) });
+    const { resolver } = scriptedTeam({ step: () => "I looked into it.", judge: () => ({ met: false, quote: "", missing: "There is no list." }) });
     const app = await openPlugin(SLUG, { model: resolver });
     await hands(app.client()).save();
     await hands(app.client()).start();
@@ -194,18 +194,18 @@ describe("runbooks screens", () => {
   }, 60_000);
 
   it("gives a step to its teammate once, however many windows are open", async () => {
-    const { resolver, heard } = scriptedTeam({ work: () => "The list" });
+    const { resolver, heard } = scriptedTeam({ step: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
     await hands(app.client()).save();
     await Promise.all([openWindow(app), openWindow(app), openWindow(app)]);
     await hands(app.client()).start();
     await waitFor(async () => expect((await hands(app.client()).run()).entries[0].attempts[0].check).not.toBeNull(), LONG);
-    expect(heard.filter((one) => one.kind === "work")).toHaveLength(1);
+    expect(heard.filter((one) => one.kind === "step")).toHaveLength(1);
   }, 60_000);
 
   it("drafts steps from notes, shows the notes' own words, and marks a step that isn't in them", async () => {
     const { resolver } = scriptedTeam({
-      work: () => "",
+      step: () => "",
       draft: () => ({
         name: "Month end",
         about: "",
@@ -240,7 +240,7 @@ describe("runbooks screens", () => {
   }, 60_000);
 
   it("as a page with a list beside it: opens what the list names, and moves the runs on while only the list is there", async () => {
-    const { resolver } = scriptedTeam({ work: () => "The list" });
+    const { resolver } = scriptedTeam({ step: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
     await hands(app.client()).save();
     await hands(app.client()).start();
