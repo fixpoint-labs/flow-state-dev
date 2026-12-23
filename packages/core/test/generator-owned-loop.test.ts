@@ -633,7 +633,7 @@ describe("generator owned step loop — non-streaming", () => {
           type: "tool-result",
           toolCallId: "bad1",
           toolName: "createConcept",
-          output: { type: "error-text", value: "Invalid input for tool createConcept" },
+          output: { type: "error-text", value: "Invalid input for tool createConcept: storyBeats: Required" },
         },
       ],
     };
@@ -658,6 +658,10 @@ describe("generator owned step loop — non-streaming", () => {
     // The one result is FSD's: the framework ran the call, so it owns the error.
     expect(results[0]!.output).toMatchObject({ type: "error-text" });
     expect(String((results[0]!.output as { value: unknown }).value)).toContain("storyBeats");
+    // Not the SDK's duplicate kept in place of FSD's.
+    expect(String((results[0]!.output as { value: unknown }).value)).not.toContain(
+      "Invalid input for tool createConcept"
+    );
   });
 
   it("still surfaces a model-visible error for a genuine hallucinated unknown tool", async () => {

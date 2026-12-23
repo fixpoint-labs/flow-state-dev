@@ -1,0 +1,135 @@
+diff --git a/packages/teammates/kit.mts b/packages/teammates/kit.mts
+index 4dabf6fa9..e1f7953d8 100644
+--- a/packages/teammates/kit.mts
++++ b/packages/teammates/kit.mts
+@@ -28,6 +28,7 @@ export const teammates = defineKit({
+     sections: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional() })),
+     sectionItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional() })),
+     sheets: slot.keyed(uiSlotValue),
++    replyButtons: slot.keyed(uiSlotValue),
+     panelTabs: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional(), worker: z.string().min(1).optional() })),
+   },
+   install: () => ({ flows: [] }),
+diff --git a/packages/teammates/src/components/Conversation.tsx b/packages/teammates/src/components/Conversation.tsx
+index f25bf7bdf..567bd66bd 100644
+--- a/packages/teammates/src/components/Conversation.tsx
++++ b/packages/teammates/src/components/Conversation.tsx
+@@ -25,6 +25,7 @@ import { LoadEarlier } from "./LoadEarlier";
+ import { LineContext, stillRunningLine, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+ import { drawsLine, Line, PullRequestStatesProvider, teammatesRenderers, ToolCallsOf, useLinesNames } from "./lines";
+ import { answerIn, type Popup } from "./Popups";
++import { ReplyButtonsProvider } from "./ReplyButtons";
+ import { WaitingCard } from "./WaitingCard";
+ import { harnessModelsViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+ import { pickIn, useCodeWith } from "../lib/code-with";
+@@ -221,6 +222,7 @@ export function Conversation({
+     [workerName, names, talkKey, onOpen, worker.id, sessionId, running, calls, runningLine, backgroundRunning, onViewTasks],
+   );
+ 
++  const openSheet = useCallback((sheet: string, item?: string) => onOpen({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }), [onOpen]);
+   const markAt = mark ? lines.findIndex((line) => line.id === mark.firstVerbatimLineId) : -1;
+   // What the conversation's tasks wait on you for, each a card where it was asked; one you answered here keeps its line.
+   const tasks = useTasks(sessionId).value;
+@@ -365,6 +367,7 @@ export function Conversation({
+       <FlowProvider flowKind={flow} sessionId={sessionId} renderers={teammatesRenderers}>
+         <LineContext.Provider value={screenOfLines}>
+         <PullRequestStatesProvider tasks={tasks}>
++        <ReplyButtonsProvider workerId={worker.id} sessionId={sessionId} openSheet={openSheet}>
+         <ToolCallsOf lines={lines}>
+         <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-16 pb-10">
+           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3">
+@@ -432,6 +435,7 @@ export function Conversation({
+           <ConversationScrollButton feed={feed} className="size-8" />
+         </div>
+         </ToolCallsOf>
++        </ReplyButtonsProvider>
+         </PullRequestStatesProvider>
+         </LineContext.Provider>
+       </FlowProvider>
+diff --git a/packages/teammates/src/components/ReplyButtons.tsx b/packages/teammates/src/components/ReplyButtons.tsx
+new file mode 100644
+index 000000000..326904282
+--- /dev/null
++++ b/packages/teammates/src/components/ReplyButtons.tsx
+@@ -0,0 +1,31 @@
++import { createContext, useContext, useMemo, type ReactNode } from "react";
++import { UiFill, type UiSlotFill } from "@flow-state-dev/app/react";
++import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
++
++export const REPLY_BUTTON =
++  "mt-1 inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:opacity-100";
++
++function ReplyButton({ onClick, label, disabled, children }: { onClick: () => void; label?: string; disabled?: boolean; children: ReactNode }) {
++  return (
++    <button type="button" onClick={onClick} aria-label={label} disabled={disabled} className={REPLY_BUTTON}>
++      {children}
++    </button>
++  );
++}
++
++type Screen = { workerId: string; sessionId: string; openSheet: (key: string, item?: string) => void; fills: readonly UiSlotFill[] };
++const Buttons = createContext<Screen | undefined>(undefined);
++const NONE: readonly string[] = [];
++
++export function ReplyButtonsProvider({ workerId, sessionId, openSheet, children }: Omit<Screen, "fills"> & { children: ReactNode }) {
++  const { fills } = usePluginFills("replyButtons", NONE, "", "");
++  const value = useMemo(() => ({ workerId, sessionId, openSheet, fills }), [workerId, sessionId, openSheet, fills]);
++  return <Buttons.Provider value={value}>{children}</Buttons.Provider>;
++}
++
++export function ReplyButtons({ replyId, text }: { replyId: string; text: string }) {
++  const screen = useContext(Buttons);
++  if (screen === undefined) return null;
++  const { fills, ...rest } = screen;
++  return fills.filter((fill) => fill.state !== "error").map((fill) => <UiFill key={fill.key} fill={fill} where={`${TEAMMATES_KIT}.replyButtons`} props={{ ...rest, replyId, text, ReplyButton }} />);
++}
+diff --git a/packages/teammates/src/components/fill-props.ts b/packages/teammates/src/components/fill-props.ts
+index 33f608ee8..f10228372 100644
+--- a/packages/teammates/src/components/fill-props.ts
++++ b/packages/teammates/src/components/fill-props.ts
+@@ -19,6 +19,19 @@ export interface TeammatesPanelTabProps {
+   readonly SheetItem: ComponentType<{ sheet: string; item: string; label?: string; children: ReactNode }>;
+ }
+ 
++/** What a `replyButtons` fill is drawn with, once under each finished reply. */
++export interface TeammatesReplyButtonProps {
++  readonly workerId: string;
++  readonly sessionId: string;
++  /** The reply's own id: the same after a reload or a restart. */
++  readonly replyId: string;
++  /** The reply's Markdown, as Copy copies it. */
++  readonly text: string;
++  readonly openSheet: (key: string, item?: string) => void;
++  /** Copy's look: the plugin gives the words and the click. */
++  readonly ReplyButton: ComponentType<{ onClick: () => void; label?: string; disabled?: boolean; children: ReactNode }>;
++}
++
+ /** What a `sheets` fill is drawn with: the item it was opened for, when a panel tab opened it for one. */
+ export interface TeammatesSheetProps {
+   readonly item?: string;
+diff --git a/packages/teammates/src/components/lines.tsx b/packages/teammates/src/components/lines.tsx
+index 5ce0a07c1..182fe99eb 100644
+--- a/packages/teammates/src/components/lines.tsx
++++ b/packages/teammates/src/components/lines.tsx
+@@ -44,6 +44,7 @@ import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
+ import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
+ import { FoldTrigger, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
+ import { PluginChangeCard } from "./PluginChangeCard";
++import { ReplyButtons } from "./ReplyButtons";
+ import { PluginDraftCard } from "./PluginDraftCard";
+ import { TaskCard } from "./TaskCard";
+ import { CompactReport } from "./TaskReview";
+@@ -127,7 +128,12 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
+       <MarkdownText compact={compact} text={text} />
+       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
+       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
+-      {compact || text.trim() === "" ? null : <CopyReply text={text} />}
++      {compact || text.trim() === "" ? null : (
++        <>
++          <CopyReply text={text} />
++          {line?.kind === "assistant" && line.streaming ? null : <ReplyButtons replyId={item.id} text={text} />}
++        </>
++      )}
+     </div>
+   );
+ }
