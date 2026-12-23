@@ -39,7 +39,7 @@ export function variantParams(params: unknown): Record<string, unknown> | undefi
 }
 
 /** Whether `listed` holds `model`: its id, and, for a selection with params, a variant with exactly those. */
-export function listsModel(listed: readonly HarnessModelInfo[], model: HarnessModel): boolean {
+function listsModel(listed: readonly HarnessModelInfo[], model: HarnessModel): boolean {
   const id = typeof model === "string" ? model : model.id;
   const entry = listed.find((info) => info.id === id);
   if (entry === undefined) return false;
