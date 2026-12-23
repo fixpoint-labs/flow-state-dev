@@ -624,6 +624,7 @@ const handedOn = (text: string) =>
 /** Puts the request to a teammate, in that teammate's own conversation. */
 function HandOn({ text, onClose }: { text: string; onClose: () => void }) {
   const client = usePageClient();
+  const message = handedOn(text);
   const team = (useTeam() ?? []).filter((one) => one.id !== MODERATOR);
   const [to, setTo] = useState("");
   const [state, setState] = useState<{ busy?: true; sent?: string; failed?: string }>({});
@@ -644,13 +645,13 @@ function HandOn({ text, onClose }: { text: string; onClose: () => void }) {
         event.preventDefault();
         if (chosen === undefined) return;
         setState({ busy: true });
-        messageTeammate(client, chosen.id, handedOn(text)).then(
+        messageTeammate(client, chosen.id, message).then(
           () => setState({ sent: chosen.name ?? chosen.id }),
           (error: unknown) => setState({ failed: errorText(error) }),
         );
       }}
     >
-      <pre>{text}</pre>
+      <pre>{message}</pre>
       {state.failed === undefined ? null : <Problem>{state.failed}</Problem>}
       <div className="fg-line">
         <select className="fg-field" autoFocus aria-label="Teammate" value={chosen?.id ?? ""} onChange={(event) => setTo(event.target.value)}>

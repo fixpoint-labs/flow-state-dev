@@ -9,9 +9,9 @@ export const FIRST = "Dana Reyes wrote on 14 October: I copy every invoice over 
 export const SECOND = "From Tom Okafor. Is there any way to get my invoices out as CSV?";
 export const NOTES = "- Export any list to CSV\n- Paying in halves is planned for spring";
 
-const item = (over: object) => ({ who: "", date: "", dateWritten: "", quote: "", want: "", same: null, ...over });
+const item = (over: object) => ({ who: "", date: "", dateWritten: "", quote: "", want: "", same: "", ...over });
 /** The request's name in a prompt's list, as `r2`. */
-const named = (prompt: string, want: string) => new RegExp(`(r\\d+): ${want}`).exec(prompt)?.[1] ?? null;
+const named = (prompt: string, want: string) => new RegExp(`(r\\d+): ${want}`).exec(prompt)?.[1] ?? "";
 
 /**
  * Hears two requests in {@link FIRST} and the first of them again in {@link SECOND}, each time with
@@ -33,7 +33,7 @@ export function reader(teammates?: ModelResolver) {
     if (user.includes("<requests>")) {
       const finding = (want: string, says: string, proof: string) => ({ request: named(user, want), says, proof });
       return {
-        findings: [finding("Export invoices to a file", "answered", "Export any list to CSV"), finding("Stay logged in", "answered", "You now stay logged in for good")].filter((one) => one.request !== null),
+        findings: [finding("Export invoices to a file", "answered", "Export any list to CSV"), finding("Stay logged in", "answered", "You now stay logged in for good")].filter((one) => one.request !== ""),
       };
     }
     return { replies: [...user.matchAll(/^(r\d+)\n<customer>\n(\w+)/gm)].map(([, to, who]) => ({ to, text: `Hi ${who}, you can now export any list to CSV.` })) };
