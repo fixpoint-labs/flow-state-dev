@@ -54,6 +54,7 @@ slots; `listPluginSlots` lists every slot on this server, another plugin's among
 | Slot | Fills |
 |---|---|
 | `teammates.pages` | A screen of its own in the main area, where a conversation is, with a tab on the left rail: `{ "<key>": { title, order?, icon?, waiting?, rail?, entry } }`, `entry` the absolute path of its component under `ui/`. `icon` is one of the names `readPluginSlot` lists (`table`, `file-text`, `clipboard-check`); without one the tab is the title's first letter. `waiting` is a count drawn on the tab: `"<flow>/<view>"`, a view of the plugin's own that takes no input and answers how many things wait on the user. `rail: false` gives it no tab, for a page only opened from another screen. Its component gets `{ item }`, one record's id, which the page's address keeps |
+| `teammates.contentTabs` | A tab beside a teammate's conversation, in the main area: `{ "<key>": { title, order?, flow?, worker?, first?, entry } }`. `flow` shows it for every teammate on that worker flow, `worker` for one worker's id. With one of the two, `first: true` makes it what the teammate opens on. Its component gets `{ workerId, sessionId, item?, Conversation }` (plugin-ui) |
 | `teammates.sidebars` | A list panel of its own, with a tab on the left rail: `{ "<key>": { title, order?, icon?, waiting?, opens?, entry } }`. `opens` is the page picking the tab also opens; the two then share this one tab |
 | `teammates.sections` | A section of the default sidebar, under the team: `{ "<key>": { title, order?, entry } }` |
 | `teammates.sectionItems` | An item inside a section, keyed `<section>/<item>`: `{ page?, opens?, entry }`: `page` is the page it opens, or `opens` the sheet |
@@ -65,7 +66,8 @@ slots; `listPluginSlots` lists every slot on this server, another plugin's among
 | `workforce.hooks.requestStarted` · `workforce.hooks.requestFinished` · `workforce.hooks.taskSettled` | Blocks run on each turn's start, its finish, or a task's end |
 
 Pick `pages` for something worked in: a table, a document, a board. Add a `sidebars` fill that
-`opens` it when finding one record among many needs a list beside it. A sidebar finds and opens
+`opens` it when finding one record among many needs a list beside it. When the work is one teammate's, use `contentTabs` instead, so opening
+the teammate shows it. A sidebar finds and opens
 things; the content is on the page, never in the sidebar. Pick `sections` for a short list that sits
 beside the team, `sheets` for a quick look at one thing, `panelTabs` for something to see beside a conversation, `replyButtons` for something to do
 with one reply, `item-renderers.renderers` for a card in the conversation itself. A card can only be added for the plugin's own data type: Teammates

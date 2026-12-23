@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { configSchema } from "./server/config-schema.ts";
 import { slots } from "./server/slots.ts";
-export type { OpenPage, TeammatesLinks, TeammatesPageProps, TeammatesPanelTabProps, TeammatesReplyButtonProps, TeammatesSheetProps, TeammatesSidebarProps } from "./src/components/fill-props.ts";
+export type { OpenPage, TeammatesCardProps, TeammatesContentTabProps, TeammatesLinks, TeammatesPageProps, TeammatesPanelTabProps, TeammatesReplyButtonProps, TeammatesSheetProps, TeammatesSidebarProps } from "./src/components/fill-props.ts";
 
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`

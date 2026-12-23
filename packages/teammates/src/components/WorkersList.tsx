@@ -159,8 +159,8 @@ export function WorkersList({
         navigation.openPage(key, item);
         onClose?.();
       },
-      openTeammate: (id) => {
-        navigation.openTeammate(id);
+      openTeammate: (id, at) => {
+        navigation.openTeammate(id, at);
         onClose?.();
       },
     };
