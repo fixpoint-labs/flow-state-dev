@@ -1,4 +1,4 @@
-/** Dry Run: a row in the sidebar that opens the stage, a button under a reply that holds a plan, and the flow the roles are played in. */
+/** Dry Run: a row in the sidebar that opens the plan, a button under a reply that holds one, and the flow that checks it. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
@@ -14,9 +14,9 @@ export default defineKit({
   requires: [TEAMMATES],
   contributes: () => ({
     // An item of Teammates' own Team section: one row, no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/dry-run": { opens: "dry-run/stage", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "dry-run/stage": { title: "Dry Run", entry: ui("stage-sheet.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "dry-run": { title: "Dry run this", entry: ui("reply-button.tsx") } },
+    [TEAMMATES.slots.sectionItems]: { "workers/dry-run": { opens: "dry-run/plan", entry: ui("launch.tsx") } },
+    [TEAMMATES.slots.sheets]: { "dry-run/plan": { title: "Dry Run", entry: ui("plan-sheet.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "dry-run": { title: "Check this plan", entry: ui("reply-button.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });

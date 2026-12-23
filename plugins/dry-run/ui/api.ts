@@ -1,18 +1,16 @@
-/** The plan as the screens hold it: the stored one with changes not yet answered on top, or the sample, which only the page has. */
+/** The plan as the screens hold it: the stored one with changes not yet answered on top, or the example, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, newId, useLive, useRun } from "./shared/page";
-import { apply, type Edit, NO_PLAN, type Plan, Refused, running, TOO_LONG } from "./rules";
-import { playSample, SAMPLE } from "./sample";
+import { apply, type Edit, NO_PLAN, type Plan, Refused, running, type State, TOO_LONG } from "./rules";
+import { EXAMPLE } from "./example";
 
 export interface Held {
   readonly plan: Plan;
   readonly problem: string | undefined;
-  /** Take the fixes into the plan and play what they change. */
-  readonly rerun: () => void;
-  /** Play the steps nobody answered for once more. */
-  readonly again: () => void;
-  /** Say that what `step` waits for is done, or take that back. */
-  readonly cover: (step: string, on: boolean) => void;
+  /** What to do about a gap; `open` takes that back. */
+  readonly settle: (gap: string, as: State) => void;
+  /** Say who does a step. */
+  readonly own: (step: string, who: string) => void;
 }
 type Changed = { plan: Plan; refused?: string };
 
@@ -20,9 +18,8 @@ type Changed = { plan: Plan; refused?: string };
 export function useGivenUp(plan: Plan) {
   const [, draw] = useState(0);
   useEffect(() => {
-    const left = plan.since + TOO_LONG - Date.now();
     if (!running(plan, Date.now())) return;
-    const timer = setTimeout(() => draw((now) => now + 1), left + 50);
+    const timer = setTimeout(() => draw((now) => now + 1), plan.since + TOO_LONG - Date.now() + 50);
     return () => clearTimeout(timer);
   }, [plan]);
 }
@@ -56,18 +53,18 @@ export function useStoredPlan() {
   const shown = useRef(plan);
   shown.current = plan;
 
-  // Steps are answered one by one: read more often while they are.
-  const reading = running(plan, Date.now());
+  // The steps are there seconds before the check is: read more often until both are.
+  const busy = running(plan, Date.now());
   useGivenUp(plan);
   useEffect(() => {
-    if (!reading) return;
+    if (!busy) return;
     const timer = setInterval(refresh, 700);
     return () => clearInterval(timer);
-  }, [reading, refresh]);
+  }, [busy, refresh]);
 
-  /** Do `action`, drawing `edit` at once when it is given. Resolves with whether it was taken. */
+  /** Do `action`, drawing `edit` until it is answered. Resolves with whether it was taken. */
   const send = useCallback(
-    async (action: string, input: Record<string, unknown>, edit: Edit, draw: boolean): Promise<boolean> => {
+    async (action: string, input: Record<string, unknown>, edit: Edit): Promise<boolean> => {
       try {
         apply(shown.current, edit, Date.now());
         setProblem(undefined);
@@ -76,13 +73,10 @@ export function useStoredPlan() {
         setProblem(error.message);
         return false;
       }
-      if (draw) setWaiting((now) => [...now, edit]);
+      setWaiting((now) => [...now, edit]);
       try {
         const answer = saved.current.then(() => run<Changed>(action, input));
-        // Only an edit is answered at once; the others take as long as the acting does.
-        if (action === "edit") saved.current = answer.catch(() => {});
-        // It is stored long before the last step is answered.
-        if (!draw) setTimeout(refresh, 400);
+        saved.current = answer.catch(() => {});
         const done = await answer;
         setAnswered((now) => (now === undefined || done.plan.version >= now.version ? done.plan : now));
         if (done.refused !== undefined) setProblem(done.refused);
@@ -94,67 +88,49 @@ export function useStoredPlan() {
         return false;
       } finally {
         // What was drawn before it is in the answer too.
-        if (draw) setWaiting((now) => now.slice(now.indexOf(edit) + 1));
+        setWaiting((now) => now.slice(now.indexOf(edit) + 1));
       }
     },
     [run, refresh],
   );
 
-  /** A second press while the first is on its way does nothing. */
-  const sentAt = useRef(-1);
-  const sendOnce = useCallback(
-    async (action: string, input: Record<string, unknown>, edit: Edit) => {
-      if (sentAt.current === shown.current.version) return;
-      sentAt.current = shown.current.version;
-      if (!(await send(action, input, edit, false))) sentAt.current = -1;
-    },
-    [send],
-  );
   const start = useCallback(
-    (text: string, model: string) => {
-      const input = { id: newId("plan"), over: shown.current.id, text, model };
-      return send("start", input, { do: "start", ...input, run: "here" }, true);
+    (text: string, model: string, keep: boolean) => {
+      const input = { id: newId("plan"), over: shown.current.id, text, keep, model };
+      return send("start", input, { do: "start", ...input, run: "here" });
     },
     [send],
   );
-  const rerun = useCallback(() => void sendOnce("rerun", { seen: shown.current.version }, { do: "rerun", run: "here", seen: shown.current.version }), [sendOnce]);
-  const again = useCallback(() => void sendOnce("again", {}, { do: "again", run: "here" }), [sendOnce]);
-  const cover = useCallback(
-    (step: string, on: boolean) => {
-      const edit = { do: "cover", step, on } as const;
-      void send("edit", { edit }, edit, true);
-    },
-    [send],
-  );
-  const clear = useCallback(() => {
-    const edit = { do: "clear", id: shown.current.id } as const;
-    void send("edit", { edit }, edit, true);
-  }, [send]);
-  return { plan, loaded: base !== undefined, failed, refresh, problem, start, rerun, again, cover, clear };
+  const again = useCallback((model: string) => void send("again", { model }, { do: "again", run: "here", model }), [send]);
+  const change = useCallback((edit: Extract<Edit, { do: "settle" | "own" | "clear" }>) => void send("edit", { edit }, edit), [send]);
+  const settle = useCallback((gap: string, as: State) => change({ do: "settle", gap, as }), [change]);
+  const own = useCallback((step: string, who: string) => change({ do: "own", step, who }), [change]);
+  const clear = useCallback(() => change({ do: "clear", id: shown.current.id }), [change]);
+  return { plan, loaded: base !== undefined, failed, refresh, problem, start, again, settle, own, clear };
 }
 
 /** A plan that lives in this page only. */
-export function useSamplePlan(): Held {
-  const [plan, setPlan] = useState(SAMPLE);
+export function useExample(): Held {
+  const [plan, setPlan] = useState(EXAMPLE);
   return useMemo(
     () => ({
       plan,
       problem: undefined,
-      rerun: () => setPlan((now) => playSample(apply(now, { do: "rerun", run: newId("sample"), seen: now.version }, now.since))),
-      again: () => {},
-      cover: (step, on) => setPlan((now) => apply(now, { do: "cover", step, on }, now.since)),
+      settle: (gap, as) => setPlan((now) => apply(now, { do: "settle", gap, as }, now.since)),
+      own: (step, who) => setPlan((now) => apply(now, { do: "own", step, who }, now.since)),
     }),
     [plan],
   );
 }
 
-/** The model the teammates answer on, and whether it can be reached. `undefined` until read. */
+/** The model the teammates answer on, and whether a check can run. `undefined` until read. */
 export function useModel(): { id: string; ready: boolean } | undefined {
-  const { value } = useLive<{ model: string; models: { id: string; available: boolean }[] }>("lab-context", "context");
-  return value === undefined ? undefined : { id: value.model, ready: value.models.find((one) => one.id === value.model)?.available !== false };
+  const { value } = useLive<{ model: string }>("lab-context", "context");
+  const { value: found } = useLive<{ model: string | null }>("dry-run", "ready", { model: value?.model ?? "none" });
+  return value === undefined || found === undefined ? undefined : { id: value.model, ready: found.model !== null };
 }
 
-/** Where a half-written plan is kept in this browser, and whether the form is open over a plan on stage. */
+/** Where a half-written plan is kept in this browser, and whether the form is open over a plan: for a new one, or to edit it. */
 export const DRAFT = "dry-run.draft";
 export const WRITING = "dry-run.writing";
 /** What is kept in this browser under `key`, or `first` when that is empty. */
@@ -163,6 +139,7 @@ export function useKept(key: string, first: string): [string, (value: string) =>
     const kept = localStorage.getItem(key);
     return kept !== null && kept.trim() !== "" ? kept : first;
   });
+  // A page reload closes the sheet, so it is written down as it changes.
   useEffect(() => localStorage.setItem(key, value), [key, value]);
   return [value, setValue];
 }

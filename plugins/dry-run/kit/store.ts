@@ -1,30 +1,40 @@
-/** Where the plan lives: one record per user, shared by the screens and the calls that act it out. */
+/** Where the plan lives: one record per user, shared by the screens and the calls that check it. */
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { apply, type Edit, NO_PLAN, type Plan, PROPS, Refused } from "../ui/rules";
+import { apply, type Edit, NO_PLAN, type Plan, Refused } from "../ui/rules";
 
 const id = z.string().max(80);
-const prop = z.enum(PROPS);
-const stop = z.object({ kind: z.enum(["never", "later"]), role: id, what: z.string(), task: z.string(), later: id.nullable(), after: id.nullable() });
+const step = z.object({ id, text: z.string(), who: z.string(), change: z.enum(["added", "moved"]).nullable().default(null) });
+const gap = z.object({
+  id,
+  step: id,
+  kind: z.enum(["stops", "confirm"]),
+  who: z.string(),
+  what: z.string(),
+  task: z.string(),
+  why: z.string(),
+  later: id.nullable().default(null),
+  after: id.nullable().default(null),
+  state: z.enum(["open", "planned", "settled", "dismissed"]),
+  fix: z.object({ step: id, before: id.nullable().default(null) }).nullable().default(null),
+});
 
 /** The plan as it is stored. Its type is the rules' `Plan`. */
 export const planSchema = z.object({
   id,
   title: z.string(),
   text: z.string(),
-  phase: z.enum(["none", "reading", "acting", "unread"]),
+  phase: z.enum(["none", "reading", "checking", "checked", "unread"]),
   problem: z.string(),
   model: z.string(),
   run: z.string(),
   since: z.number(),
-  roles: z.array(z.object({ id, name: z.string(), prop })),
-  steps: z.array(z.object({ id, text: z.string(), who: id, tells: z.array(id), named: z.boolean(), change: z.enum(["added", "moved"]).nullable() })),
-  scenes: z.array(z.object({ step: id, state: z.enum(["waiting", "done", "failed"]), said: z.string(), stop: stop.nullable(), note: z.string(), page: z.string() })),
-  facts: z.array(z.object({ step: id, role: id, what: z.string() })),
-  order: z.array(z.object({ first: id, then: id })),
-  before: id.nullable(),
+  background: z.array(z.string()),
+  steps: z.array(step),
+  gaps: z.array(gap),
+  changed: z.boolean(),
   version: z.number(),
 });
 
@@ -42,16 +52,16 @@ export interface Changed {
   readonly refused?: string;
 }
 /** Make `edit` on the plan as it is now, in one step. A refusal comes back in words. */
-export async function change(ctx: BlockContext, edit: (now: Plan) => Edit, now = Date.now()): Promise<Changed> {
+export async function change(ctx: BlockContext, edit: Edit, now = Date.now()): Promise<Changed> {
   const next = (held: Plan) => {
     try {
-      const plan = apply(held, edit(held), now);
+      const plan = apply(held, edit, now);
       return { state: plan, result: { plan } } as never;
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { state: held, result: { plan: held, refused: error.message } } as never;
     }
   };
-  // Six steps can be answered at once, and a write alone gives up after three tries.
+  // A write alone gives up after three tries.
   return (await retryOnConflict(() => updateStateWith(refOf(ctx) as never, next))) as Changed;
 }

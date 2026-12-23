@@ -2,7 +2,7 @@
   "name": "dry-run",
   "version": "1.0.0",
   "private": true,
-  "description": "The team acts out your plan and shows you the step where it falls apart.",
+  "description": "Checks a plan for the approvals, permits, hand-overs and checks it's missing, and puts them where they belong.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"

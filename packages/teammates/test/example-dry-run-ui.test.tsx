@@ -3,17 +3,19 @@ import type { ComponentType } from "react";
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
-import { players, send, start, stored, TEXT } from "./example-dry-run-model";
+import { checker, send, start, stored, TEXT } from "./example-dry-run-model";
 
 const SLUG = "dry-run";
-const KEYS = ["OPENAI_API_KEY", "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"];
+const KEYS = ["OPENAI_API_KEY", "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"];
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => {
   localStorage.clear();
   // Whether the form is open to press depends on the machine's keys. No model is called with this one.
+  for (const key of KEYS) vi.stubEnv(key, undefined);
   vi.stubEnv("OPENAI_API_KEY", "test");
 });
 afterEach(async () => {
@@ -24,117 +26,146 @@ afterEach(async () => {
 const later = { timeout: 8_000 };
 
 const open = async () => {
-  const model = players();
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, "stage-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-  const show = (fetcher = app.fetcher) =>
+  const model = checker();
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, "plan-sheet.tsx") as Promise<ComponentType<Record<string, unknown>>>, loadScreen(SLUG, "launch.tsx")]);
+  const show = (fetcher = app.fetcher, props: Record<string, unknown> = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
         <Launch />
-        <Sheet />
+        <Sheet {...props} />
       </FlowProvider>,
     );
   return { app, show, ...model };
 };
-const plank = (name: string) => screen.findByRole("button", { name }, later);
+const button = (name: string | RegExp) => screen.findByRole("button", { name }, later);
+const press = async (name: string | RegExp) => fireEvent.click(await button(name));
+const HEADLINE = "Legal needs to approve the new terms";
+const cells = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
 
 describe("dry-run screens", () => {
-  it("opens on a sample stopped at step 7, whose fix runs, and stores none of it", async () => {
+  it("opens on a form and an example whose gaps can be sorted out, and stores none of that", async () => {
     const { app, show } = await open();
     show();
-    await screen.findByText("Sample.");
-    expect(screen.getByRole("button", { name: "Step 7, stops here" })).toBeTruthy();
-    expect(screen.getByText("I can't send this. I'm waiting on Legal, and nobody asked them.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Step 7 falls apart. The plan never asks Legal." })).toBeTruthy();
-    expect(screen.getByText("Nothing. No earlier step tells them anything.")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Act out the fixed plan" }));
-    // It starts from the step that was added.
-    expect(await screen.findByText("I read all of it. Two commas moved. Approved.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Step 10" }));
-    expect(screen.getByRole("heading", { name: "Marketing can go ahead now. It runs to the end." })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
-    expect(screen.queryByText("Sample.")).toBeNull();
+    expect(await screen.findByText("Check a plan")).toBeTruthy();
+    const example = within(await screen.findByRole("region", { name: "Example" }));
+    expect(example.getByRole("heading", { name: "2 things would stop this plan, 1 to confirm" })).toBeTruthy();
+    fireEvent.click(example.getByRole("button", { name: "Add as step 2" }));
+    expect(example.getByRole("heading", { name: "1 thing would stop this plan, 1 to confirm" })).toBeTruthy();
+    expect(example.getByText(/Step 2, Legal to approve the new customer terms/)).toBeTruthy();
+    // Nothing of an example can be handed over or checked.
+    expect(screen.queryByRole("button", { name: /Chief of Staff|Check it again/ })).toBeNull();
+    fireEvent.click(example.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("region", { name: "Example" })).toBeNull();
     expect((await stored(app)).phase).toBe("none");
   });
 
-  it("walks the steps with the arrow keys, and gives nothing away before its step", async () => {
+  it("takes the user's own plan from the form to a clear check", async () => {
+    const { app, show, script } = await open();
+    show();
+    fireEvent.change(await screen.findByLabelText("Your plan"), { target: { value: TEXT } });
+    let go!: () => void;
+    script.hold = new Promise((resolve) => (go = resolve));
+    await waitFor(async () => expect(await button("Check the plan")).toHaveProperty("disabled", false), later);
+    await press("Check the plan");
+    // The steps are there before the check is.
+    expect(await screen.findByText("Checking 4 steps for what's missing", {}, later)).toBeTruthy();
+    expect(screen.queryByText(/would stop this plan/)).toBeNull();
+    go();
+    expect(await screen.findByRole("heading", { name: HEADLINE }, later)).toBeTruthy();
+    expect(screen.getByText("Customers get terms that no lawyer has checked.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "1 thing would stop this plan" })).toBeTruthy();
+    expect(cells()[2]).toEqual(["3", "Marketing emails the terms to every customerWaits for Legal", "Marketing"]);
+
+    await press("Add as step 2");
+    expect(cells()[1]).toEqual(["2", "Approve the new termsAdded", "Legal"]);
+    script.findings = [];
+    await press("Check it again");
+    expect(await screen.findByText(/Every step gets what it needs/, {}, later)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Everything is sorted out" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check it again" })).toBeNull();
+    expect(localStorage.getItem("dry-run.draft")).toBeNull();
+    expect((await stored(app)).steps).toHaveLength(5);
+  }, 20_000);
+
+  it("can't check without a model, and says why", async () => {
+    vi.stubEnv("OPENAI_API_KEY", undefined);
     const { show } = await open();
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Play from the start" }));
-    expect(screen.queryByText(/falls apart\. The plan/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Step 7" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Step 1/ }), { key: "ArrowRight" });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Step 2, goes well");
-    fireEvent.click(screen.getByRole("button", { name: "Step 7" }));
-    expect(screen.getByRole("heading", { name: /Step 7 falls apart/ })).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText("Your plan"), { target: { value: TEXT } });
+    expect(await screen.findByText(/no model to check it with/, {}, later)).toBeTruthy();
+    expect(await button("Check the plan")).toHaveProperty("disabled", true);
   });
 
-  it("acts out the user's own plan, from the form to the fixed plan", async () => {
-    const { app, show } = await open();
-    show();
-    const form = await screen.findByLabelText("What's your plan?");
-    fireEvent.change(form, { target: { value: TEXT } });
-    await waitFor(() => expect((screen.getByRole("button", { name: "Act it out" }) as HTMLButtonElement).disabled).toBe(false), later);
-    fireEvent.click(screen.getByRole("button", { name: "Act it out" }));
-    expect(await screen.findByRole("heading", { name: "New prices" }, later)).toBeTruthy();
-    fireEvent.click(await plank("Step 7"));
-    expect(await screen.findByText("I can't send this. I'm waiting on Legal.", {}, later)).toBeTruthy();
-    expect(await screen.findByText("Stops at step 7", {}, later)).toBeTruthy();
-    expect(localStorage.getItem("dry-run.draft")).toBeNull();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Act out the fixed plan" }, later));
-    fireEvent.click(await plank("Step 9"));
-    expect(await screen.findByRole("heading", { name: "Marketing can go ahead now. It runs to the end." }, later)).toBeTruthy();
-    expect((await stored(app)).steps).toHaveLength(9);
-  }, 30_000);
-
-  it("can't start a plan without the model's key, and says why", async () => {
-    for (const key of KEYS) vi.stubEnv(key, undefined);
-    const { show } = await open();
-    show();
-    fireEvent.change(await screen.findByLabelText("What's your plan?"), { target: { value: TEXT } });
-    expect(await screen.findByText(/isn't set up yet\. Add its key in Settings/, {}, later)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Act it out" }) as HTMLButtonElement).disabled).toBe(true);
-  }, 20_000);
-
-  it("takes “Not a problem” and its Undo, and follows another window", async () => {
-    const { app, show } = await open();
-    const { plan } = await start(app);
-    show();
-    fireEvent.click(await screen.findByRole("button", { name: "Not a problem" }));
-    expect(screen.getByText("Missing, but you said it's not a problem: the terms approved.")).toBeTruthy();
-    // The show can go on from there.
-    expect(screen.getByRole("button", { name: "Play on" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(screen.getByRole("button", { name: "Not a problem" })).toBeTruthy();
-    await waitFor(async () => expect((await stored(app)).facts).toEqual([]), later);
-    await waitFor(async () => expect((await stored(app)).version).toBe(plan.version + 2), later);
-
-    await send(app, "edit", { edit: { do: "cover", step: "s7", on: true } });
-    expect(await screen.findByText("Missing, but you said it's not a problem: the terms approved.", {}, later)).toBeTruthy();
-  }, 20_000);
-
-  it("stores an Undo after what it undoes, however slow that is", async () => {
+  it("names an owner in the table, and leaves it alone on Escape", async () => {
     const { app, show } = await open();
     await start(app);
+    show();
+    expect(await screen.findByText("4 steps, 3 owners, 1 without an owner")).toBeTruthy();
+    await press(/^Name an owner/);
+    const field = screen.getByLabelText("Who does “Move everybody to the new prices”?");
+    fireEvent.change(field, { target: { value: "Billing" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(cells()[3]![2]).toBe("Name an owner");
+    await press(/^Name an owner/);
+    const again = screen.getByLabelText("Who does “Move everybody to the new prices”?");
+    fireEvent.change(again, { target: { value: "Billing" } });
+    fireEvent.submit(again);
+    expect(cells()[3]![2]).toBe("Billing");
+    await waitFor(async () => expect((await stored(app)).steps[3]!.who).toBe("Billing"), later);
+  });
+
+  it("copies a request for what is missing, by hand where the browser won't", async () => {
+    const { app, show } = await open();
+    await start(app);
+    show();
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await press("Copy a request");
+    await button("Copied");
+    expect(copy.mock.calls[0]![0]).toContain("Hi Legal,");
+    copy.mockRejectedValue(new Error("Not allowed."));
+    await press("Copied");
+    expect(((await screen.findByLabelText("Copy this by hand")) as HTMLTextAreaElement).value).toContain("Could you approve the new terms, and tell us by when?");
+  });
+
+  it("hands the plan to Chief of Staff, after the user has read the message", async () => {
+    const { app, show } = await open();
+    await start(app);
+    const opened: string[] = [];
+    show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
+    await press("Hand to Chief of Staff");
+    const message = screen.getByLabelText("Message to Chief of Staff");
+    expect((message as HTMLTextAreaElement).value).toContain("- Legal needs to approve the new terms (step 3)");
+    fireEvent.change(message, { target: { value: "Please file these tasks." } });
+    await press("Send");
+    await screen.findByText(/Chief of Staff has the plan/, {}, later);
+    await press("Open it");
+    expect(opened).toEqual(["teammates.chief-of-staff"]);
+    const sessions = (await app.client().view(viewRef("workforce-roster", "workerSessions"), { worker: "teammates.chief-of-staff" } as never)).value as { id: string }[];
+    expect(sessions).toHaveLength(1);
+    expect(JSON.stringify(await app.client().sessions.state(sessions[0]!.id, { includeItems: true } as never))).toContain("Please file these tasks.");
+  }, 20_000);
+
+  it("takes an answer and its Undo in that order, however slow the first is, and follows another window", async () => {
+    const { app, show } = await open();
+    const { plan } = await start(app);
     let slow: (() => void) | undefined;
     let posts = 0;
     show(async (input, init) => {
       if (init?.method === "POST" && String(input).includes("edit") && ++posts === 1) await new Promise<void>((go) => (slow = go));
       return app.fetcher(input, init);
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Not a problem" }));
+    await press("Not needed");
+    expect(screen.getByText("Not needed.")).toBeTruthy();
     await waitFor(() => expect(slow).toBeDefined(), later);
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await press(/^Undo/);
     // Time enough for the Undo to overtake it.
     await new Promise((go) => setTimeout(go, 500));
     expect(posts).toBe(1);
     slow!();
-    await waitFor(() => expect(posts).toBe(2), later);
-    await waitFor(async () => expect((await stored(app)).facts).toEqual([]), later);
-    expect(await screen.findByRole("button", { name: "Not a problem" }, later)).toBeTruthy();
+    await waitFor(async () => expect(await stored(app)).toMatchObject({ version: plan.version + 2, gaps: [{ state: "open" }] }), later);
+
+    await send(app, "edit", { edit: { do: "settle", gap: plan.gaps[0]!.id, as: "settled" } });
+    expect(await screen.findByText("Settled.", {}, later)).toBeTruthy();
   }, 20_000);
 
   it("says so and shows what is stored when a change can't be saved", async () => {
@@ -142,22 +173,24 @@ describe("dry-run screens", () => {
     await start(app);
     let down = false;
     show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
-    const covered = await screen.findByRole("button", { name: "Not a problem" });
+    const settled = await button("Already settled");
     down = true;
-    fireEvent.click(covered);
+    fireEvent.click(settled);
     expect(await screen.findByText(/That wasn't confirmed/, {}, later)).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Not a problem" }, later)).toBeTruthy();
+    expect(await button("Already settled")).toBeTruthy();
   });
 
-  it("offers a step without an answer again, and a plan that couldn't be read for a change", async () => {
+  it("offers a check that failed again, and a plan that couldn't be read for a change", async () => {
     const { app, show, script } = await open();
-    script.broken.add("Support answers customers");
+    script.findings = "fails";
     await start(app);
     show();
-    const problem = await screen.findByText("Step 8 got no answer.");
-    script.broken.clear();
-    fireEvent.click(within(problem.closest("[role=alert]")!).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText("Step 8 got no answer.")).toBeNull(), later);
+    await screen.findByText(/The check didn't finish\. The model/);
+    script.findings = [];
+    await waitFor(async () => {
+      fireEvent.click(await button("Try again"));
+      expect(await screen.findByText(/Every step gets what it needs/)).toBeTruthy();
+    }, later);
 
     cleanup();
     script.reading = "fails";
@@ -174,19 +207,34 @@ describe("dry-run screens", () => {
     expect(await screen.findByDisplayValue("A newer draft")).toBeTruthy();
   }, 20_000);
 
+  it("opens the plan's own steps to edit, and keeps what was settled", async () => {
+    const { app, show, calls } = await open();
+    await start(app);
+    show();
+    await press("Already settled");
+    await press("Edit");
+    const field = screen.getByLabelText("Your plan") as HTMLTextAreaElement;
+    expect(field.value).toBe("1. Product writes the new terms\n2. Design draws the price page\n3. Marketing emails the terms to every customer\n4. Move everybody to the new prices");
+    await waitFor(async () => expect(await button("Check the plan")).toHaveProperty("disabled", false), later);
+    await press("Check the plan");
+    await waitFor(() => expect(calls.filter((call) => call.kind === "review")).toHaveLength(2), later);
+    expect(calls.at(-1)!.user).toContain("Legal: the new terms approved");
+    expect(await screen.findByText("Settled.", {}, later)).toBeTruthy();
+  }, 20_000);
+
   it("adds its button only under a reply that holds a plan, and fills the form in without starting it", async () => {
     const { app, show, calls } = await open();
     const Button = (await loadScreen(SLUG, "reply-button.tsx")) as ComponentType<Record<string, unknown>>;
     const opened: string[] = [];
     const props = { openSheet: (key: string) => opened.push(key), ReplyButton: ({ onClick, children }: { onClick: () => void; children: string }) => <button onClick={onClick}>{children}</button> };
     const { rerender } = render(<Button {...props} text="Sure, I'll do that." />);
-    expect(screen.queryByText("Dry run this")).toBeNull();
+    expect(screen.queryByText("Check this plan")).toBeNull();
     rerender(<Button {...props} text={TEXT} />);
-    fireEvent.click(screen.getByText("Dry run this"));
-    expect(opened).toEqual(["dry-run/stage"]);
+    fireEvent.click(screen.getByText("Check this plan"));
+    expect(opened).toEqual(["dry-run/plan"]);
     cleanup();
     show();
-    expect(await screen.findByLabelText("What's your plan?")).toHaveProperty("value", TEXT);
+    expect(await screen.findByLabelText("Your plan")).toHaveProperty("value", TEXT);
     expect(calls).toEqual([]);
     expect((await stored(app)).phase).toBe("none");
   });

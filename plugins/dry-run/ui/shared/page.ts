@@ -1,15 +1,18 @@
 /**
- * What the plugin's screens share with the page: its connection, a live read, and a way to run the
- * plugin's actions. Only the page's own libraries.
+ * What the plugin's screens share with the page: its connection, a live read, a way to run the
+ * plugin's actions, and a way to put a message to a teammate. Only the page's own libraries.
  */
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useRef } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
-/** The page's own connection: its user, address and fetcher. */
+let held: { client: Client; from: readonly unknown[] } | undefined;
+/** The page's own connection: its user, address and fetcher. One for every part drawn: live reads are shared by client, so a client each would mean a poll each. */
 export function usePageClient(): Client {
   const { userId, baseUrl, apiPath, fetcher } = useFlowContext();
-  return useMemo(() => createClient({ userId: userId!, baseUrl: baseUrl ?? "", apiPath, fetcher }), [userId, baseUrl, apiPath, fetcher]);
+  const from = [userId, baseUrl, apiPath, fetcher];
+  if (held === undefined || from.some((part, at) => part !== held!.from[at])) held = { client: createClient({ userId: userId!, baseUrl: baseUrl ?? "", apiPath, fetcher }), from };
+  return held.client;
 }
 
 /** What Chrome, Firefox and Safari say when a request can't reach its server. */
@@ -47,25 +50,62 @@ export function useRun(flow: string) {
   );
 }
 
+const ROSTER = "workforce-roster";
+type Listed = { id: string; flow: string; name: string | null; standard: boolean };
+
+/** The id of `worker`'s one conversation with this user, as Teammates computes it, so both open the same one. */
+async function conversationId(userId: string, orgId: string, flow: string, worker: string): Promise<string> {
+  const text = JSON.stringify(["worker-session/1", userId, orgId, flow, [["worker", worker]]]);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return `wks_${Array.from(digest.subarray(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * Put `message` to teammate `worker` in its own conversation, as if they typed it there.
+ * Resolves once it was taken, not once it is answered: `client.flow(flow).request(requestId).result()` waits for that.
+ */
+export async function messageTeammate(client: Client, worker: string, message: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
+  const [roster, { orgId }] = await Promise.all([client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]), client.flow(ROSTER).identity()]);
+  const found = roster.find((entry) => entry.id === worker && !entry.standard) ?? roster.find((entry) => entry.id === worker);
+  if (found === undefined) throw new Error("That teammate isn't on your team any more.");
+  const sessionId = await conversationId(client.userId, orgId, found.flow, worker);
+  await client
+    .flow(found.flow)
+    .createSession({ sessionId, state: { workerId: worker } })
+    .catch((error: { status?: number }) => {
+      if (error.status !== 409) throw error; // 409: the conversation is already there.
+    });
+  const sent = await client.flow(found.flow).send("respond", { message }, { sessionId });
+  return { flow: found.flow, sessionId, requestId: sent.id };
+}
+
 /** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
 export function useStartAtTop() {
-  const leave = useRef<() => void>(undefined);
+  const release = useRef<() => void>(undefined);
   return useCallback((node: HTMLElement | null) => {
-    leave.current?.();
-    leave.current = undefined;
+    release.current?.();
+    release.current = undefined;
     if (node === null) return;
     const toTop = () => {
       for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
     };
-    // What arrives late moves the sheet to its end again, so hold it until the user does something.
+    // What a slow read brings in moves the sheet to its end again, so hold it until the user does something.
+    // Not for ever: a screen reader or the browser's own menu can scroll without any of these.
     const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
     const stop = () => {
+      clearTimeout(limit);
       document.removeEventListener("scroll", toTop, true);
       for (const act of acts) document.removeEventListener(act, stop, true);
     };
+    const limit = setTimeout(stop, 10_000);
     document.addEventListener("scroll", toTop, true);
     for (const act of acts) document.addEventListener(act, stop, { capture: true, passive: true });
     toTop();
-    leave.current = stop;
+    release.current = stop;
   }, []);
 }
+
+/** What Teammates may hand a sheet to open other things with. When one is missing, draw plain text: nothing may need it. */
+export type Links = {
+  readonly openTeammate?: (workerId: string) => void;
+};

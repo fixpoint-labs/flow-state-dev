@@ -1,25 +1,18 @@
-/** The sidebar row that opens the stage (`teammates.sectionItems`). */
+/** The sidebar row that opens the plan (`teammates.sectionItems`). */
 import { Launch } from "./shared/parts";
 import { useGivenUp } from "./api";
 import { useLive } from "./shared/page";
-import { falls, NO_PLAN, type Plan, running, unanswered } from "./rules";
+import { NO_PLAN, openGaps, type Plan, running } from "./rules";
 
 export default function LaunchEntry() {
   const { value: plan = NO_PLAN } = useLive<Plan>("dry-run", "show");
   useGivenUp(plan);
-  const now = Date.now();
-  const [first] = falls(plan);
-  const line =
-    plan.phase === "none"
-      ? "Find where a plan breaks"
-      : running(plan, now)
-        ? "Acting it out"
-        : plan.phase !== "acting"
-          ? "The plan needs a change"
-          : first !== undefined
-            ? `Stops at step ${first.index + 1}`
-            : unanswered(plan, now).length > 0
-              ? "Some steps got no answer"
-              : "Runs to the end";
-  return <Launch name="Dry Run" line={line} />;
+  return <Launch name="Dry Run" line={line(plan)} />;
+}
+function line(plan: Plan): string {
+  if (plan.phase === "none") return "Check a plan";
+  if (running(plan, Date.now())) return "Checking your plan";
+  if (plan.phase !== "checked" || plan.problem !== "") return "The check didn't finish";
+  const open = openGaps(plan).length;
+  return open === 0 ? "Nothing left open" : `${open} left to sort out`;
 }
