@@ -184,6 +184,65 @@ describe("a plugin's page", () => {
   });
 });
 
+it("opens with ⌘K and Enter by its exact name, over a teammate whose name holds it", async () => {
+  // Writer holds the word too, and teammates are listed first.
+  setUiFills([{ ...PAGE, title: "Write" }]);
+  renderApp();
+  await screen.findByLabelText("Message Lead");
+  await waitFor(async () => expect(await tabs()).toEqual(["Team", "Write"]));
+  fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+  const search = await screen.findByPlaceholderText("A teammate or a page…");
+  fireEvent.change(search, { target: { value: "write" } });
+  await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toHaveLength(2));
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(await screen.findByText("Reading every contract")).toBeTruthy();
+});
+
+describe("how far down a page is", () => {
+  const box = () => document.querySelector<HTMLElement>("[data-page-body]")!;
+  const scrollTo = (top: number) => {
+    box().scrollTop = top;
+    fireEvent.scroll(box());
+  };
+  /** Rows, and the open one in their place or, `beside`, next to them. */
+  const rows = (beside: boolean): TestFill => ({
+    ...PAGE,
+    component: ({ item, openPage }: TeammatesPageProps) => (
+      <>
+        {item === undefined || beside ? ["acme", "globex"].map((id) => <button key={id} onClick={() => openPage("contracts", id)}>{id}</button>) : null}
+        {item === undefined ? null : <><p>Reading {item}</p><button onClick={() => openPage("contracts")}>All</button></>}
+      </>
+    ),
+  });
+  const open = async (beside: boolean) => {
+    setUiFills([rows(beside)]);
+    renderApp();
+    await pickTab("Contracts");
+    await screen.findByRole("button", { name: "globex" });
+    scrollTo(900);
+    await press("globex");
+    await screen.findByText("Reading globex");
+  };
+
+  it("opens a record that takes the list's place at its top, and brings the list back where it was", async () => {
+    await open(false);
+    expect(box().scrollTop).toBe(0);
+    scrollTo(40);
+    await press("All");
+    await screen.findByRole("button", { name: "acme" });
+    expect(box().scrollTop).toBe(900);
+  });
+
+  it("keeps still when the record is shown beside its list, so the row that was pressed stays in sight", async () => {
+    await open(true);
+    expect(box().scrollTop).toBe(900);
+    scrollTo(1200);
+    await press("All");
+    await waitFor(() => expect(screen.queryByText("Reading globex")).toBeNull());
+    expect(box().scrollTop).toBe(1200);
+  });
+});
+
 describe("a plugin's tabs on the left rail", () => {
   it("stand in one order, pages and sidebars alike, each with its icon or its title's first letter", async () => {
     setUiFills([
@@ -285,6 +344,29 @@ describe("a page and the sidebar that opens it", () => {
     expect(within(await rail()).getByRole("button", { name: "Team" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("alpha on a1")).toBeTruthy();
   });
+});
+
+describe("a page with no sidebar of its own", () => {
+  it("has the team's beside it, never another page's list", async () => {
+    setUiFills([PAGE, SIDEBAR, { slot: "pages", key: "report", title: "Report", component: () => <p>The report</p> }]);
+    renderApp();
+    await pickTab("Contracts");
+    await screen.findByRole("button", { name: "Ask Writer" });
+    await pickTab("Report");
+    expect(await screen.findByText("The report")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ask Writer" })).toBeNull());
+    expect(within(await rail()).getByRole("button", { name: "Team" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+it("takes the cursor to the page when ⌥2 opens a sidebar and its page, as the composer it was in is gone", async () => {
+  setUiFills([PAGE, SIDEBAR]);
+  renderApp();
+  const composer = await screen.findByLabelText("Message Lead");
+  await waitFor(async () => expect(await tabs()).toEqual(["Team", "Contracts"]));
+  composer.focus();
+  fireEvent.keyDown(composer, { key: "™", code: "Digit2", altKey: true });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main", { name: "Contracts" })));
 });
 
 describe("more tabs than the window is tall enough for", () => {
