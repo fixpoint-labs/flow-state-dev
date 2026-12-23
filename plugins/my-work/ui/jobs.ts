@@ -16,33 +16,53 @@ export interface Line {
 export interface Trail {
   /** The request during which each task was filed. */
   readonly filedIn: Readonly<Record<string, string>>;
-  /** The task whose end each follow-up request was about. */
-  readonly about: Readonly<Record<string, string>>;
-  /** Why a request came to nothing, for each that did. */
-  readonly failed: Readonly<Record<string, string>>;
+  /** The tasks whose end each follow-up request was about. */
+  readonly about: Readonly<Record<string, readonly string[]>>;
+  /** Why a request came to nothing, and when, for each that did. */
+  readonly failed: Readonly<Record<string, Failure>>;
+  /** The requests a reply is being written for. */
+  readonly running: readonly Turn[];
+}
+export interface Failure {
+  readonly why: string;
+  readonly at: number;
+}
+/** One request of a conversation, as Teammates lists its newest ones. */
+export interface Turn {
+  readonly id: string;
+  readonly status: string;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly error: { readonly message: string } | null;
 }
 /** What a conversation keeps besides words. */
 export interface Recorded {
   readonly type: string;
   readonly requestId?: string;
+  readonly ts?: number;
   readonly message?: string;
   readonly dataType?: string;
   readonly value?: { readonly taskId?: string; readonly kind?: string };
 }
-export function trailOf(items: readonly Recorded[]): Trail {
+export function trailOf(items: readonly Recorded[], turns: readonly Turn[] = []): Trail {
   const filedIn: Record<string, string> = {};
-  const about: Record<string, string> = {};
-  const failed: Record<string, string> = {};
-  for (const { type, message, dataType, value, requestId } of items) {
+  const about: Record<string, string[]> = {};
+  const failed: Record<string, Failure> = {};
+  for (const { type, ts, message, dataType, value, requestId } of items) {
     if (requestId === undefined) continue;
-    if (type === "error" && message !== undefined) failed[requestId] = message;
+    if (type === "error" && message !== undefined) failed[requestId] = { why: message, at: ts ?? 0 };
     if (value?.taskId === undefined) continue;
     // The turn that filed a task says so. The task's own changes may come from any turn, but for the one that added it.
     if (dataType === "workforce:task") filedIn[value.taskId] = requestId;
     if (dataType === "task-change" && value.kind === "added") filedIn[value.taskId] ??= requestId;
-    if (dataType === "workforce:result") about[requestId] ??= value.taskId;
+    if (dataType === "workforce:result") (about[requestId] ??= []).push(value.taskId);
   }
-  return { filedIn, about, failed };
+  // The list of requests knows best how each stands. Only older ones are left to what was written at the time.
+  for (const { id, status, endedAt, startedAt, error } of turns) {
+    delete failed[id];
+    if (status === "failed") failed[id] = { why: error?.message ?? "It stopped without saying why.", at: endedAt ?? startedAt };
+  }
+  return { filedIn, about, failed, running: turns.filter((turn) => turn.status === "in_progress") };
 }
 /** A request handed over here. It counts as work even when no task comes of it. */
 export interface Handed {
@@ -64,6 +84,8 @@ export interface Job {
   readonly title: string;
   /** The title is your own words, not a teammate's. */
   readonly yours: boolean;
+  /** You asked for something else in the same words. */
+  readonly twin: boolean;
   readonly at: number;
   /** When you last asked for something about it. */
   readonly askedAt: number;
@@ -88,8 +110,8 @@ export interface Conversation {
   readonly trail: Trail;
   readonly tasks: readonly Task[];
   readonly handed: readonly Handed[];
-  /** A reply is being written. */
-  readonly replying: boolean;
+  /** From when on the conversation was read. What is older is left out, not guessed at. */
+  readonly from: number;
   /** What a teammate stopped to ask you in it: during which request, and when. */
   readonly asks: readonly { readonly id: string; readonly requestId: string | undefined; readonly at: number }[];
 }
@@ -101,30 +123,31 @@ const LOST_AFTER = 30_000;
 export const WEEK = 7 * 24 * 60 * 60_000;
 
 const endOf = (task: Task) => task.completedAt ?? task.updatedAt ?? task.createdAt ?? 0;
-/** When the newest finished task that you or a teammate handed out came in. Zero while there is none, or while its conversation has more under way. */
-export function newestResult(tasks: readonly Task[], now: number): number {
-  const top = new Set(sessionsOf(tasks, [], now).map((one) => one.session));
-  for (const task of tasks) if (isOpen(task)) top.delete(task.ownerSessionId);
-  return Math.max(0, ...tasks.filter((task) => top.has(task.ownerSessionId) && task.status !== "cancelled").map(endOf));
-}
 export const isSilent = (task: Task, now: number) => task.status === "running" && now - (task.updatedAt ?? 0) >= SILENT_AFTER;
 
-/** The conversations with work in them, newest first. A task's own conversation is left out: what it hands on is part of that task. */
-export function sessionsOf(tasks: readonly Task[], handed: readonly Handed[], now: number): { session: string; lead: string }[] {
+/**
+ * The conversations with work in them, newest first, and since when. A task's own conversation is left out: what it
+ * hands on is part of that task. `always` are read whatever is in them: a question or a failure there may have no task.
+ */
+export function sessionsOf(tasks: readonly Task[], handed: readonly Handed[], now: number, always: readonly { session: string; lead: string }[] = []): { session: string; lead: string; since: number }[] {
   const runs = new Set(tasks.flatMap((task) => (task.run === null || task.run.sessionId === task.ownerSessionId ? [] : [task.run.sessionId])));
-  const newest = new Map<string, { lead: string; at: number }>();
-  const add = (session: string, lead: string, at: number) => {
-    if (at > (newest.get(session)?.at ?? 0)) newest.set(session, { lead, at });
+  const found = new Map<string, { lead: string; at: number; since: number }>();
+  const add = (session: string, lead: string, at: number, since: number) => {
+    const was = found.get(session);
+    found.set(session, { ...(was === undefined || at > was.at ? { lead, at } : was), since: Math.min(since, was?.since ?? since) });
   };
-  for (const task of tasks) if (!runs.has(task.ownerSessionId) && (isOpen(task) || now - endOf(task) < WEEK)) add(task.ownerSessionId, from(task), isOpen(task) ? now : endOf(task));
-  for (const one of handed) if (now - one.at < WEEK) add(one.session, one.lead, one.at);
-  return [...newest].sort(([, a], [, b]) => b.at - a.at).map(([session, { lead }]) => ({ session, lead }));
+  for (const { session, lead } of always) add(session, lead, now, now);
+  for (const task of tasks) if (!runs.has(task.ownerSessionId) && (isOpen(task) || now - endOf(task) < WEEK)) add(task.ownerSessionId, from(task), isOpen(task) ? now : endOf(task), task.createdAt ?? now);
+  for (const one of handed) if (now - one.at < WEEK) add(one.session, one.lead, one.at, one.at);
+  return [...found].sort(([, a], [, b]) => b.at - a.at).map(([session, { lead, since }]) => ({ session, lead, since }));
 }
 
 const CHANGE = ". Change that answer, not the request: ";
 /** Your words about an answer. Sent as yours, so it quotes only what you wrote yourself, never what a teammate did. */
-export function changeOf({ title, yours, pieces }: Job, message: string): string {
-  const which = yours ? `to my request “${title.length > 200 ? `${title.slice(0, 200).trimEnd()}…` : title}”` : `about task ${pieces[0]!.id}`;
+export function changeOf({ title, yours, twin, pieces }: Job, message: string): string {
+  // The same words twice need more to tell them apart.
+  const task = twin && pieces.length > 0 ? ` (task ${pieces[0]!.id})` : "";
+  const which = yours ? `to my request “${title.length > 200 ? `${title.slice(0, 200).trimEnd()}…` : title}”${task}` : `about task ${pieces[0]!.id}`;
   return `This is about your answer ${which}${CHANGE}${message}`;
 }
 /** Asks whoever handed `task` out to look into it. They have it in their own conversation, so its id is enough. */
@@ -142,9 +165,10 @@ function moreOf(message: string): More | undefined {
   const rescued = /^Task (\S+) (?:failed\. Work out why|says it is running, but it has stopped responding)/.exec(message);
   if (rescued !== null) return { task: rescued[1]!, text: message, rescue: true };
   const at = message.indexOf(CHANGE);
-  const about = /^This is about your answer (?:about task (\S+)|to my request “([^]*)”)$/.exec(at === -1 ? "" : message.slice(0, at));
+  const about = /^This is about your answer (?:about task (\S+)|to my request “([^]*)”(?: \(task (\S+)\))?)$/.exec(at === -1 ? "" : message.slice(0, at));
   if (about === null) return undefined;
-  return { ...(about[1] === undefined ? { title: about[2]! } : { task: about[1] }), text: message.slice(at + CHANGE.length), rescue: false };
+  const task = about[1] ?? about[3];
+  return { ...(task === undefined ? {} : { task }), ...(about[2] === undefined ? {} : { title: about[2] }), text: message.slice(at + CHANGE.length), rescue: false };
 }
 const isTitled = (text: string, title: string) => (title.endsWith("…") ? text.startsWith(title.slice(0, -1)) : text === title);
 
@@ -164,9 +188,9 @@ interface Asked {
   readonly at: number;
   readonly of?: string;
 }
-export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, asks: stopped }: Conversation, now: number): Job[] {
-  const mine = tasks.filter((task) => task.ownerSessionId === session);
-  const own = handed.filter((one) => one.session === session);
+export function jobsOf({ session, lead, lines, trail, tasks, handed, from: start, asks: stopped }: Conversation, now: number): Job[] {
+  const mine = tasks.filter((task) => task.ownerSessionId === session && (task.createdAt ?? 0) >= start);
+  const own = handed.filter((one) => one.session === session && one.at >= start);
   const heard = lines.filter((line) => line.by === "you");
   const known = new Set(heard.map((line) => line.requestId));
   // The plugin's own note of a request counts until the conversation was read again. After that only what it is more of does.
@@ -177,24 +201,24 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
   const byId = new Map(asked.map((one) => [one.id, one]));
 
   /** Your request that led to request `id`, step by step back through the tasks between them. */
-  const origin = (id: string | undefined, steps = 0): string | undefined => (id === undefined || steps > 50 ? undefined : byId.has(id) ? id : origin(trail.filedIn[trail.about[id] ?? ""], steps + 1));
+  const origin = (id: string | undefined, steps = 0): string | undefined => (id === undefined || steps > 50 ? undefined : byId.has(id) ? id : origin(trail.filedIn[trail.about[id]?.[0] ?? ""], steps + 1));
   /** The work a request of yours belongs to. It is work of its own, unless it is more of something. */
   const workOfAsk = (id: string, steps = 0): string => {
     const { text, at, of } = byId.get(id)!;
     if (of !== undefined) return of;
     const more = steps > 50 ? undefined : moreOf(text);
     if (more === undefined) return id;
-    if (more.title !== undefined) {
-      const first = asked.filter((one) => one.at <= at && one.id !== id && isTitled(one.text, more.title!)).at(-1);
-      return first === undefined ? id : workOfAsk(first.id, steps + 1);
-    }
     const task = mine.find((one) => one.id === more.task);
-    return task === undefined ? id : workOfTask(task, steps + 1);
+    if (task !== undefined) return workOfTask(task, steps + 1);
+    const first = more.title === undefined ? undefined : asked.filter((one) => one.at <= at && one.id !== id && isTitled(one.text, more.title!)).at(-1);
+    return first === undefined ? id : workOfAsk(first.id, steps + 1);
   };
   const workOfTask = (task: Task, steps = 0): string => {
-    const start = origin(trail.filedIn[task.id]) ?? asked.filter((one) => one.at <= (task.createdAt ?? 0)).at(-1)?.id;
+    const by = trail.filedIn[task.id];
+    // By time only where nothing says who filed it.
+    const began = by !== undefined ? origin(by) : asked.filter((one) => one.at <= (task.createdAt ?? 0)).at(-1)?.id;
     // Nobody asked for it here: a routine, say. It is a piece of work of its own.
-    return start === undefined ? keyOf(task) : workOfAsk(start, steps);
+    return began === undefined ? keyOf(task) : workOfAsk(began, steps);
   };
 
   const groups = new Map<string, Task[]>();
@@ -203,23 +227,34 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
     const key = workOfTask(task);
     groups.set(key, [...(groups.get(key) ?? []), task]);
   }
+  const said = lines.filter((line) => line.by === "teammate" && line.text !== "");
+  /** Whose piece ended last before `ts`: what a teammate says by itself follows that. */
+  const after = (ts: number) => [...groups].flatMap(([key, pieces]) => pieces.filter((task) => !isOpen(task) && endOf(task) <= ts).map((task) => ({ key, at: endOf(task) }))).sort((a, b) => b.at - a.at)[0]?.key;
+  /** The work a reply or a question belongs to: the request it was made for, else the piece that had just ended. */
+  const workOf = (requestId: string | undefined, ts: number) => {
+    const began = origin(requestId);
+    return began === undefined ? after(ts) : workOfAsk(began);
+  };
+  // No task came of these, and they may have been made elsewhere: what waits for you, and a failure that nothing was said about since.
+  for (const { requestId } of stopped) {
+    const key = origin(requestId);
+    if (key !== undefined && !groups.has(workOfAsk(key))) groups.set(workOfAsk(key), []);
+  }
+  const failures = Object.entries(trail.failed).map(([id, failure]) => ({ id, ...failure }));
+  const spoke = said.at(-1)?.ts ?? 0;
+  for (const { id, at } of failures) if (byId.has(id) && at > spoke && !groups.has(workOfAsk(id))) groups.set(workOfAsk(id), []);
+
   const more = new Map<string, Asked[]>();
   for (const one of asked) {
     const key = workOfAsk(one.id);
     if (key !== one.id) more.set(key, [...(more.get(key) ?? []), one]);
   }
   const lastAsk = (key: string) => more.get(key)?.at(-1) ?? byId.get(key);
-  const said = lines.filter((line) => line.by === "teammate" && line.text !== "");
-  /** Whose piece ended last before `ts`: what a teammate says by itself follows that. */
-  const after = (ts: number) => [...groups].flatMap(([key, pieces]) => pieces.filter((task) => !isOpen(task) && endOf(task) <= ts).map((task) => ({ key, at: endOf(task) }))).sort((a, b) => b.at - a.at)[0]?.key;
-  /** The work a reply or a question belongs to: the request it was made for, else the piece that had just ended. */
-  const workOf = (requestId: string | undefined, ts: number) => {
-    const start = origin(requestId);
-    return start === undefined ? after(ts) : workOfAsk(start);
-  };
   const asking = stopped.map((one) => ({ id: one.id, key: workOf(one.requestId, one.at) }));
-  const newest = [...groups.keys()].sort((a, b) => (lastAsk(b)?.at ?? 0) - (lastAsk(a)?.at ?? 0))[0];
-  return [...groups].map(([key, pieces]): Job => {
+  const busy = new Set(trail.running.map((turn) => workOf(turn.id, turn.startedAt)));
+  const failing = failures.map((one) => ({ ...one, key: workOf(one.id, one.at) }));
+  const spokenIn = new Set(said.map((line) => line.requestId));
+  const all = [...groups].map(([key, pieces]): Job => {
     const root = byId.get(key);
     const last = lastAsk(key);
     const at = root?.at ?? pieces[0]?.createdAt ?? last?.at ?? 0;
@@ -227,12 +262,16 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
     const answer = said.filter((line) => workOf(line.requestId, line.ts) === key).at(-1);
     const ended = Math.max(0, ...pieces.map(endOf));
     const asks = asking.filter((one) => one.key === key).map((one) => one.id);
-    const told = answer !== undefined && answer.ts >= ended && answer.ts >= since;
-    const why = told || last === undefined ? undefined : trail.failed[last.id];
-    // A conversation says that a reply is being written, not which. It is the newest request's, or for work that nothing was said about yet.
-    const open = pieces.some(isOpen) || asks.length > 0 || (replying && (key === newest || !told));
-    const quiet = now - Math.max(ended, since);
-    const state = open ? "open" : told ? (now - answer.ts < SETTLE ? "open" : "ready") : why === undefined && quiet < LOST_AFTER ? "open" : ended >= since && pieces.length > 0 ? "ready" : "lost";
+    // A reply that was begun before the last piece came in doesn't cover it. Its own follow-up does.
+    const covered = pieces.every((task) => {
+      const about = Object.keys(trail.about).filter((id) => trail.about[id]!.includes(task.id));
+      return about.length === 0 ? (answer?.ts ?? 0) >= endOf(task) : about.some((id) => spokenIn.has(id));
+    });
+    const told = answer !== undefined && covered && answer.ts >= since;
+    const why = failing.filter((one) => one.key === key && one.at >= since && one.at >= (answer?.ts ?? 0)).sort((a, b) => a.at - b.at).at(-1)?.why;
+    const open = pieces.some(isOpen) || asks.length > 0 || busy.has(key);
+    const quiet = now - Math.max(ended, since, answer?.ts ?? 0);
+    const state = open ? "open" : why !== undefined ? "lost" : quiet < (told ? SETTLE : LOST_AFTER) ? "open" : told || (ended >= since && pieces.length > 0) ? "ready" : "lost";
     const then = more.has(key) ? moreOf(last!.text) : undefined;
     return {
       key,
@@ -240,11 +279,12 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
       lead,
       title: root === undefined ? (pieces[0]?.title ?? then?.text ?? last?.text ?? "") : (moreOf(root.text)?.text ?? root.text),
       yours: root !== undefined,
+      twin: root !== undefined && asked.some((one) => one !== root && one.text === root.text),
       at,
       pieces,
       state,
       asks,
-      early: answer !== undefined && answer.ts < ended,
+      early: answer !== undefined && !covered,
       ...(answer === undefined ? {} : { answer: answer.text }),
       ...(more.has(key) ? { then: { text: then?.text ?? last!.text, rescue: then?.rescue ?? false } } : {}),
       ...(why === undefined ? {} : { why }),
@@ -253,4 +293,5 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
       endedAt: Math.max(ended, answer?.ts ?? 0, state === "lost" ? since : 0) || at,
     };
   });
+  return all.filter((job) => job.state === "open" || now - job.endedAt < WEEK);
 }

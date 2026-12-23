@@ -22,17 +22,17 @@ interface Conversation {
 export interface Presence {
   readonly replying: boolean;
   readonly conversation: string | undefined;
-  /** The conversations a reply runs in. */
-  readonly busy: readonly string[];
 }
 
 /** Keeps `worker`'s presence current. A hook of its own per teammate, since the team's size changes. */
 export function PresenceOf({ worker, onChange }: { worker: string; onChange: (worker: string, presence: Presence | undefined) => void }) {
-  const { value } = useLive<Conversation[]>(TEAM, "workerSessions", { worker });
+  const { value, failed } = useLive<Conversation[]>(TEAM, "workerSessions", { worker });
+  const known = value !== undefined || failed !== undefined;
   const replying = value?.some((one) => one.running) ?? false;
   const conversation = value?.find((one) => one.isDefault)?.id;
-  const busy = value?.flatMap((one) => (one.running ? [one.id] : [])).join("\n") ?? "";
-  useEffect(() => onChange(worker, { replying, conversation, busy: busy === "" ? [] : busy.split("\n") }), [worker, replying, conversation, busy, onChange]);
+  useEffect(() => {
+    if (known) onChange(worker, { replying, conversation });
+  }, [worker, known, replying, conversation, onChange]);
   useEffect(() => () => onChange(worker, undefined), [worker, onChange]);
   return null;
 }
@@ -51,7 +51,7 @@ type Board = { readonly tasks: Task[]; readonly items: Waiting[] };
  * Every task, finished ones too. Any change to any task asks for all of them again, which is work for
  * Teammates once there are hundreds. So a change after a quiet moment is read at once, and those that follow share a read.
  */
-export function useBoard(minIntervalMs = 2_000) {
+function useBoard(minIntervalMs: number) {
   const client = usePageClient();
   const [value, setValue] = useState<Board>();
   const [failed, setFailed] = useState<string>();
@@ -79,9 +79,9 @@ export function useBoard(minIntervalMs = 2_000) {
   return { value, failed, refresh: useCallback(() => live.current?.refresh(), []) };
 }
 
-export function useOffice(): Office {
+export function useOffice(minIntervalMs = 2_000): Office {
   const roster = useLive<Listed[]>(TEAM, "roster");
-  const board = useBoard();
+  const board = useBoard(minIntervalMs);
   const [presence, setAll] = useState<Readonly<Record<string, Presence>>>({});
   const setPresence = useCallback(
     (worker: string, next: Presence | undefined) =>

@@ -96,7 +96,7 @@ describe("my-work screens", () => {
     expect(screen.getByRole("heading", { name: "2 at work" })).toBeTruthy();
     // Nobody lights up who has nothing to do.
     expect(screen.getByLabelText(/^Plugin Builder\. Free/)).toBeTruthy();
-    expect(await screen.findByText("2 tasks under way", {}, later)).toBeTruthy();
+    expect(await screen.findByText("1 under way", {}, later)).toBeTruthy();
 
     facts.open();
     await desk(/^Researcher\. Just finished/);
@@ -543,7 +543,7 @@ describe("my-work screens", () => {
       localStorage.clear();
       show();
       const again = (await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
-      expect(within(again).getByText(`You asked ${CHIEF} to sort it out.`)).toBeTruthy();
+      expect(within(again).getByText("You asked for what failed to be sorted out.")).toBeTruthy();
       expect(within(again).queryByRole("button", { name: /sort it out/ })).toBeNull();
     }, 90_000);
 
@@ -561,7 +561,7 @@ describe("my-work screens", () => {
       expect(await screen.findByText(/couldn’t answer: .*No key/, {}, { timeout: 20_000 })).toBeTruthy();
     }, 60_000);
 
-    it("says in the sidebar that results came in, until you looked, and takes the keyboard when it opens", async () => {
+    it("says in the sidebar how much is ready, also for an answer with no pieces, and takes the keyboard when it opens", async () => {
       const app = await openPlugin(SLUG, { model: teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? hand([[WRITER, "Draft the post", "Write the post"]]) : say("There you go."))) });
       const [Sheet, Launch] = await Promise.all([loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
       const page = (open: boolean) => (
@@ -575,9 +575,14 @@ describe("my-work screens", () => {
       await request("Launch week");
       await section("Under way");
       rerender(page(false));
-      expect(await screen.findByText("New results for you", {}, { timeout: 20_000 })).toBeTruthy();
+      expect(await screen.findByText("1 ready for you", {}, { timeout: 20_000 })).toBeTruthy();
       rerender(page(true));
-      await section("Ready for you");
+      await request("Say hello");
+      await screen.findByRole("heading", { name: /1 under way/ }, later);
+      rerender(page(false));
+      expect(await screen.findByText("2 ready for you", {}, { timeout: 20_000 })).toBeTruthy();
+      rerender(page(true));
+      fireEvent.click(await screen.findByRole("button", { name: "Mark all done" }, later));
       expect(await screen.findByText("Nothing needs you", {}, later)).toBeTruthy();
     }, 60_000);
 

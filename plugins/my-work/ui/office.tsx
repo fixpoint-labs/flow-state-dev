@@ -1,6 +1,6 @@
 /** My Work, on its own page or in a sheet: the request box, and under it the list of work or the drawn office. */
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion, useStartAtTop } from "./shared/page";
+import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
 import { type Office, PresenceOf, useNow, useOffice } from "./api";
 import { useKept } from "./kept";
@@ -22,7 +22,6 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
   const [sample, setSample] = useState(false);
   const [size, setSize] = useKept("my-work.size", "sheet");
   const full = page !== undefined || size === "full";
-  const top = useStartAtTop();
   const { facts, failed, refresh, setPresence } = office;
   // Kept up here so they last when the office moves into the full window and back.
   const opened = useOpenDesk();
@@ -60,19 +59,13 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
     if (page === undefined) root.current?.focus({ preventScroll: true });
     // Once, as it opens.
   }, []);
-  const attach = useCallback(
-    (node: HTMLDivElement | null) => {
-      root.current = node;
-      if (page === undefined) top(node);
-    },
-    [top],
-  );
+  useOwnPlace(root);
   return (
-    <div className="of-root" ref={attach} tabIndex={-1} role="group" aria-label="My Work" data-page={page !== undefined || undefined}>
-      {/* The list only needs those who hold a conversation with work in it. The drawing shows everyone. */}
-      {facts?.team.map((one) => (view === "floor" || one.id === LEAD || work.leads.includes(one.id) ? <PresenceOf key={one.id} worker={one.id} onChange={setPresence} /> : null))}
-      {work.sessions.map((session) => (
-        <Listen key={session} session={session} hear={work.hear} />
+    <div className="of-root" ref={root} tabIndex={-1} role="group" aria-label="My Work" data-page={page !== undefined || undefined}>
+      {/* The list only needs the main conversation. The drawing shows everyone. */}
+      {facts?.team.map((one) => (view === "floor" || one.id === LEAD ? <PresenceOf key={one.id} worker={one.id} onChange={setPresence} /> : null))}
+      {work.sessions.map(({ session, since }) => (
+        <Listen key={session} session={session} since={since} hear={work.hear} />
       ))}
       {full && page === undefined ? (
         <>
@@ -86,6 +79,37 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
       )}
     </div>
   );
+}
+
+/** Teammates takes a sheet to its end when what is in it first grows too tall for it, as it does a conversation. This starts at its top. */
+function useOwnPlace(screen: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const node = screen.current!;
+    let sheet = node.parentElement;
+    while (sheet !== null && !/auto|scroll/.test(getComputedStyle(sheet).overflowY)) sheet = sheet.parentElement;
+    if (sheet === null) return;
+    const inner = sheet;
+    const isTall = () => inner.scrollHeight > inner.clientHeight;
+    let tall = isTall();
+    let since = Date.now();
+    if (tall) inner.scrollTop = 0;
+    const read = () => {
+      if (isTall() && !tall) since = Date.now();
+      tall = isTall();
+    };
+    const watch = new ResizeObserver(read);
+    watch.observe(node);
+    watch.observe(inner);
+    // Heard before the new height is, or just after it. Every other scroll is yours.
+    const onScroll = () => {
+      if (!tall || Date.now() - since < 100) inner.scrollTop = 0;
+    };
+    inner.addEventListener("scroll", onScroll);
+    return () => {
+      watch.disconnect();
+      inner.removeEventListener("scroll", onScroll);
+    };
+  }, [screen]);
 }
 
 /** Which desk is open, and the way back to it for the keyboard. */

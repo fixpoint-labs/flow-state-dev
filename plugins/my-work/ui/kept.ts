@@ -14,12 +14,6 @@ function put(key: string, text: string) {
   window.dispatchEvent(new Event(KEPT));
 }
 
-/** A time kept under `key`, 0 at first. Every window of the browser sees the same one. */
-export function useKeptTime(key: string): [number, (time: number) => void] {
-  const time = useSyncExternalStore(onKept, () => Number(localStorage.getItem(key)) || 0);
-  return [time, useCallback((next: number) => put(key, String(next)), [key])];
-}
-
 /** A list kept under `key`, at most `most` long, newest last. Every window of the browser sees the same one. */
 export function useKeptList<T>(key: string, most: number): [readonly T[], (add: readonly T[]) => void] {
   const text = useSyncExternalStore(onKept, () => localStorage.getItem(key) ?? "[]");

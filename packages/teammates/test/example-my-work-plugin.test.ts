@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { type Ask, behind, deskOf, type Facts, flights, headline, inOrder, LEAD, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/my-work/ui/rules";
-import { changeOf, type Conversation, jobsOf, type Line, newestResult, rescueOf, rescues, sessionsOf, trailOf } from "../../../plugins/my-work/ui/jobs";
+import { changeOf, type Conversation, jobsOf, type Line, rescueOf, rescues, sessionsOf, type Trail, trailOf } from "../../../plugins/my-work/ui/jobs";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "my-work";
@@ -167,7 +167,9 @@ describe("the office", () => {
     const now = 100 * MIN;
     const line = (requestId: string, by: Line["by"], ts: number, text: string): Line => ({ requestId, by, ts, text });
     const piece = (id: string, createdAt: number, over: Partial<Task> = {}): Task => ({ id, ownerSessionId: "s1", owner: `@${LEAD}`, title: id, status: "done", assignee: "teammates.writer", run: { sessionId: `run-${id}` }, error: null, holds: [], createdAt, updatedAt: createdAt + MIN, startedAt: createdAt, completedAt: createdAt + MIN, ...over });
-    const jobs = (over: Partial<Conversation>, at = now) => jobsOf({ session: "s1", lead: LEAD, lines: [], trail: { filedIn: {}, about: {}, failed: {} }, tasks: [], handed: [], replying: false, asks: [], ...over }, at);
+    const bare: Trail = { filedIn: {}, about: {}, failed: {}, running: [] };
+    const running = (id: string, startedAt: number): Trail => ({ ...bare, running: [{ id, status: "in_progress", startedAt, endedAt: null, error: null }] });
+    const jobs = (over: Partial<Conversation>, at = now) => jobsOf({ session: "s1", lead: LEAD, lines: [], trail: { filedIn: {}, about: {}, failed: {}, running: [] }, tasks: [], handed: [], from: 0, asks: [], ...over }, at);
 
     it("gives each answer to the request it belongs to when two overlap", () => {
       const lines = [line("r1", "you", 1 * MIN, "One"), line("r1", "teammate", 1 * MIN + 1, "On it"), line("r2", "you", 2 * MIN, "Two"), line("r2", "teammate", 2 * MIN + 1, "On that too"), line("f1", "teammate", 5 * MIN + 1, "One is through"), line("f2", "teammate", 9 * MIN + 1, "Two is through")];
@@ -181,7 +183,7 @@ describe("the office", () => {
     it("keeps a later piece with the request it came from, though another was made in between", () => {
       const lines = [line("r1", "you", 1 * MIN, "One"), line("r2", "you", 2 * MIN, "Two"), line("f1", "teammate", 3 * MIN, "Next step"), line("f2", "teammate", 9 * MIN, "One is through"), line("r2", "teammate", 10 * MIN, "Two is through")];
       const tasks = [piece("a", 1 * MIN + 1, { completedAt: 3 * MIN - 1 }), piece("b", 3 * MIN, { completedAt: 8 * MIN })];
-      const trail = { filedIn: { a: "r1", b: "f1" }, about: { f1: "a", f2: "b" }, failed: {} };
+      const trail = { filedIn: { a: "r1", b: "f1" }, about: { f1: ["a"], f2: ["b"] }, failed: {}, running: [] };
       expect(jobs({ lines, tasks, trail, handed: [{ id: "r2", session: "s1", lead: LEAD, title: "Two", at: 2 * MIN }] }).map(({ title, pieces, answer }) => ({ title, pieces: pieces.map((one) => one.id), answer }))).toEqual([
         { title: "Two", pieces: [], answer: "Two is through" },
         { title: "One", pieces: ["a", "b"], answer: "One is through" },
@@ -193,7 +195,9 @@ describe("the office", () => {
       const state = (over: Partial<Conversation>) => jobs({ lines, tasks: [piece("a", MIN + 1)], ...over })[0]!.state;
       expect(state({})).toBe("ready");
       expect(state({ tasks: [piece("a", MIN + 1), piece("b", MIN + 1, { status: "queued" })] })).toBe("open");
-      expect(state({ replying: true })).toBe("open");
+      expect(state({ trail: running("r1", MIN) })).toBe("open");
+      // The follow-up to its piece, before it says which it is.
+      expect(state({ trail: running("f1", 3 * MIN) })).toBe("open");
       expect(state({ asks: [{ id: "q1", requestId: "r1", at: 3 * MIN }] })).toBe("open");
       // Asked in the reply that followed the piece.
       expect(state({ asks: [{ id: "q1", requestId: "f1", at: 3 * MIN }] })).toBe("open");
@@ -203,7 +207,8 @@ describe("the office", () => {
       const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "Done"), line("r2", "you", 5 * MIN, "Two")];
       const handed = [{ id: "r1", session: "s1", lead: LEAD, title: "One", at: MIN }, { id: "r2", session: "s1", lead: LEAD, title: "Two", at: 5 * MIN }];
       const states = (over: Partial<Conversation>) => jobs({ lines, handed, ...over }).map((job) => job.state);
-      expect(states({ replying: true })).toEqual(["ready", "open"]);
+      expect(states({ trail: running("r2", 5 * MIN) })).toEqual(["ready", "open"]);
+      expect(states({ trail: running("r1", MIN), lines: [...lines, line("r2", "teammate", 6 * MIN, "Two is done")] })).toEqual(["open", "ready"]);
       expect(states({ asks: [{ id: "q1", requestId: "r2", at: 6 * MIN }] })).toEqual(["ready", "open"]);
     });
 
@@ -227,6 +232,14 @@ describe("the office", () => {
       expect(trail.filedIn).toEqual({ a: "r1", b: "r2" });
     });
 
+    it("believes the list of requests about a failure over what was written at the time", () => {
+      const wrong = (requestId: string) => ({ type: "error", message: "Busy", requestId, ts: 1 });
+      const turn = (id: string, status: string, message?: string) => ({ id, status, startedAt: 1, endedAt: 2, error: message === undefined ? null : { message } });
+      const trail = trailOf([wrong("old"), wrong("again")], [turn("again", "completed"), turn("r1", "failed", "No key"), turn("r2", "in_progress")]);
+      expect(trail.failed).toEqual({ old: { why: "Busy", at: 1 }, r1: { why: "No key", at: 2 } });
+      expect(trail.running.map((one) => one.id)).toEqual(["r2"]);
+    });
+
     describe("more of the same work", () => {
       const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "Here is one"), line("r2", "you", 2 * MIN, "Two"), line("r2", "teammate", 2 * MIN + 1, "Here is two")];
       const tasks = [piece("a", MIN + 1, { completedAt: MIN + 1 })];
@@ -234,7 +247,7 @@ describe("the office", () => {
       const change = line("c1", "you", 5 * MIN, changeOf(one, "Shorter"));
 
       it("puts a change on the card it is about, in any browser, and its answer in place of the old one", () => {
-        const sent = jobs({ lines: [...lines, change], tasks, replying: true });
+        const sent = jobs({ lines: [...lines, change], tasks, trail: running("c1", 5 * MIN) });
         expect(sent).toMatchObject([{ key: "r1", title: "One", state: "open", then: { text: "Shorter", rescue: false } }]);
         expect(jobs({ lines: [...lines, change, line("c1", "teammate", 6 * MIN, "One, shorter")], tasks })).toMatchObject([{ key: "r1", title: "One", state: "ready", answer: "One, shorter", endedAt: 6 * MIN }]);
       });
@@ -245,7 +258,7 @@ describe("the office", () => {
       });
 
       it("keeps the old answer when nothing came of a change, and counts it as news", () => {
-        const lost = jobs({ lines: [...lines, change], tasks, trail: { filedIn: {}, about: {}, failed: { c1: "No key" } } })[0]!;
+        const lost = jobs({ lines: [...lines, change], tasks, trail: { ...bare, failed: { c1: { why: "No key", at: 5 * MIN + 1 } } } })[0]!;
         expect(lost).toMatchObject({ state: "lost", answer: "Here is one", why: "No key" });
         expect(lost.endedAt).toBeGreaterThan(one.endedAt);
       });
@@ -253,7 +266,7 @@ describe("the office", () => {
       it("puts a failed piece that was tried again, and what was said about it, on the card it was a piece of", () => {
         const broken = piece("a", MIN + 1, { status: "failed", completedAt: 3 * MIN });
         const rescue = line("c1", "you", 5 * MIN, rescueOf(broken, false));
-        const trail = { filedIn: { a: "r1", b: "c1" }, about: {}, failed: {} };
+        const trail = { ...bare, filedIn: { a: "r1", b: "c1" } };
         const [job, ...rest] = jobs({ lines: [...lines, rescue, line("c1", "teammate", 7 * MIN, "It worked now")], tasks: [broken, piece("b", 6 * MIN, { completedAt: 6 * MIN + 1 })], trail });
         expect(rest).toEqual([]);
         expect(job).toMatchObject({ key: "r1", title: "One", state: "ready", answer: "It worked now", then: { rescue: true } });
@@ -269,18 +282,54 @@ describe("the office", () => {
       });
     });
 
-    it("has a new result once everything a conversation handed out is through", () => {
-      const done = piece("a", now - 5 * MIN, { completedAt: now - 4 * MIN });
-      expect(newestResult([done], now)).toBe(now - 4 * MIN);
-      expect(newestResult([done, piece("b", now - MIN, { status: "running", completedAt: null })], now)).toBe(0);
-      expect(newestResult([], now)).toBe(0);
+    it("isn't ready on a reply that was begun before the last piece came in", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("f1", "teammate", 6 * MIN, "Only prices so far")];
+      const tasks = [piece("a", MIN + 1, { completedAt: 3 * MIN }), piece("b", MIN + 2, { completedAt: 5 * MIN })];
+      const trail: Trail = { ...bare, filedIn: { a: "r1", b: "r1" }, about: { f1: ["a"], f2: ["b"] } };
+      expect(jobs({ lines, tasks, trail }, 6 * MIN + 10_000)[0]!.state).toBe("open");
+      const whole = [...lines, line("f2", "teammate", 7 * MIN, "Prices and plans")];
+      expect(jobs({ lines: whole, tasks, trail }, 7 * MIN + 10_000)[0]).toMatchObject({ state: "ready", answer: "Prices and plans", early: false });
+    });
+
+    it("says why when the teammate failed while putting the pieces together", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "On it")];
+      const tasks = [piece("a", MIN + 1, { completedAt: 3 * MIN })];
+      const trail: Trail = { ...bare, filedIn: { a: "r1" }, about: { f1: ["a"] }, failed: { f1: { why: "Over the limit", at: 4 * MIN } } };
+      expect(jobs({ lines, tasks, trail })[0]).toMatchObject({ key: "r1", state: "lost", why: "Over the limit" });
+      // It went through after all.
+      expect(jobs({ lines: [...lines, line("f1", "teammate", 5 * MIN, "Here it is")], tasks, trail })[0]).toMatchObject({ state: "ready", answer: "Here it is" });
+    });
+
+    it("shows a question and a failure of a request that led to no task, wherever it was made", () => {
+      const lines = [line("r0", "you", MIN, "Hello"), line("r0", "teammate", MIN + 1, "Hi"), line("r1", "you", 2 * MIN, "Find a venue"), line("r2", "you", 3 * MIN, "Fail")];
+      const over = { lines, asks: [{ id: "q1", requestId: "r1", at: 2 * MIN + 1 }], trail: { ...bare, failed: { r2: { why: "No key", at: 3 * MIN + 1 } } } };
+      expect(jobs(over).map(({ title, state, asks, why }) => ({ title, state, asks, why }))).toEqual([
+        { title: "Find a venue", state: "open", asks: ["q1"], why: undefined },
+        { title: "Fail", state: "lost", asks: [], why: "No key" },
+      ]);
+    });
+
+    it("tells two requests in the same words apart when one is changed", () => {
+      const lines = [line("r1", "you", MIN, "Plan lunch"), line("r1", "teammate", MIN + 2, "Pizza"), line("r2", "you", 5 * MIN, "Plan lunch"), line("r2", "teammate", 5 * MIN + 2, "Soup")];
+      const tasks = [piece("a", MIN + 1, { completedAt: MIN + 1 }), piece("b", 5 * MIN + 1, { completedAt: 5 * MIN + 1 })];
+      const [first] = jobs({ lines, tasks });
+      const change = line("c1", "you", 9 * MIN, changeOf(first!, "No cheese"));
+      expect(jobs({ lines: [...lines, change, line("c1", "teammate", 9 * MIN + 1, "Salad")], tasks }).map(({ title, answer, then }) => [title, answer, then?.text])).toEqual([["Plan lunch", "Salad", "No cheese"], ["Plan lunch", "Soup", undefined]]);
+    });
+
+    it("leaves out what is older than the history it read, and never guesses for it", () => {
+      const lines = [line("r9", "you", 50 * MIN, "Make a poster")];
+      const tasks = [piece("old", 10 * MIN), piece("a", 50 * MIN + 1)];
+      expect(jobs({ lines, tasks, from: 40 * MIN }).map((job) => job.pieces.map((task) => task.id))).toEqual([["a"]]);
+      // Its request is known, and it isn't this one.
+      expect(jobs({ lines, tasks: [piece("b", 51 * MIN)], trail: { ...bare, filedIn: { b: "gone" } } })[0]).toMatchObject({ yours: false, title: "b" });
     });
 
     it("leaves out what a task handed on, and work older than a week", () => {
       const outer = piece("a", now - 5 * MIN);
       const inner = piece("b", now - 4 * MIN, { ownerSessionId: "run-a", owner: "@teammates.writer" });
       const old = piece("c", now - 8 * 24 * 60 * MIN, { ownerSessionId: "s2" });
-      expect(sessionsOf([outer, inner, old], [], now)).toEqual([{ session: "s1", lead: LEAD }]);
+      expect(sessionsOf([outer, inner, old], [], now)).toEqual([{ session: "s1", lead: LEAD, since: now - 5 * MIN }]);
     });
   });
 });

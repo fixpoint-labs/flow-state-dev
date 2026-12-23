@@ -1,12 +1,12 @@
 /** The office as a list of work: what needs you, what is ready to read, and what is under way. */
-import { type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSessionFeed } from "@flow-state-dev/react";
 import type { Office } from "./api";
-import { changeOf, type Handed, isSilent, type Job, jobsOf, type Line, newestResult, type Recorded, rescues, sessionsOf, type Trail, trailOf } from "./jobs";
-import { hasDraft, useDraft, useKeptList, useKeptTime } from "./kept";
+import { changeOf, type Handed, isSilent, type Job, jobsOf, type Line, type Recorded, rescues, sessionsOf, type Trail, trailOf, type Turn } from "./jobs";
+import { hasDraft, useDraft, useKeptList } from "./kept";
 import { ENDING, Long, Question, Rescue, Result, TaskTitle, useSend } from "./panel";
-import { behind, type Facts, isAbout, isOpen, keyOf, span, type Desk, type Task, type Teammate, to } from "./rules";
-import { type Links, messageTeammate, usePageClient } from "./shared/page";
+import { behind, type Facts, isAbout, isOpen, keyOf, LEAD, span, type Desk, type Task, type Teammate, to } from "./rules";
+import { type Links, messageTeammate, useLive, usePageClient } from "./shared/page";
 import { Announce, Button } from "./shared/parts";
 import { Face } from "./stage";
 
@@ -15,15 +15,15 @@ const MOST = 12;
 interface Heard {
   readonly lines: readonly Line[];
   readonly trail: Trail;
+  readonly from: number;
 }
-type Said = Recorded & { role?: string; ts?: number; agentName?: string; content?: readonly { type: string; text?: string }[] };
+type Said = Recorded & { role?: string; itemVisibility?: { client?: boolean }; agentName?: string; content?: readonly { type: string; text?: string }[] };
 
 /** Every piece of work you asked for in the past week, and which of the finished ones you have read. */
 export interface Work {
   readonly jobs: readonly Job[] | undefined;
-  readonly sessions: readonly string[];
-  /** Who holds those conversations. */
-  readonly leads: readonly string[];
+  /** The conversations it is in, and since when to read each. */
+  readonly sessions: readonly { readonly session: string; readonly since: number }[];
   /** When you last asked for each failed or silent task to be sorted out. */
   readonly rescued: ReadonlyMap<string, number>;
   readonly hear: (session: string, heard: Heard | undefined) => void;
@@ -45,17 +45,21 @@ export function useWork({ facts, presence }: Office, now: number): Work {
       }),
     [],
   );
-  const open = useMemo(() => (facts === undefined ? [] : sessionsOf(facts.tasks, handed, now).slice(0, MOST)), [facts, handed, now]);
-  const key = open.map((one) => one.session).join("\n");
-  const sessions = useMemo(() => (key === "" ? [] : key.split("\n")), [key]);
+  const loose = useMemo(() => facts?.waiting.flatMap((one) => (one.task === null ? one.holds : [])) ?? [], [facts]);
+  const home = presence[LEAD];
+  const main = home?.conversation;
+  const always = useMemo(
+    () => [...(main === undefined ? [] : [{ session: main, lead: LEAD }]), ...loose.flatMap(({ source, detail }) => (source.sessionId == null ? [] : [{ session: source.sessionId, lead: detail?.workerId ?? LEAD }]))],
+    [main, loose],
+  );
+  const open = useMemo(() => (facts === undefined ? [] : sessionsOf(facts.tasks, handed, now, always).slice(0, MOST)), [facts, handed, now, always]);
   const jobs = useMemo(() => {
-    if (facts === undefined || open.some(({ session }) => heard[session] === undefined)) return undefined;
-    const loose = facts.waiting.flatMap((one) => (one.task === null ? one.holds : []));
-    const busy = new Set(Object.values(presence).flatMap((one) => one.busy));
+    // Until the main conversation is known, what it holds isn't either.
+    if (facts === undefined || (home === undefined && facts.team.some((one) => one.id === LEAD)) || open.some(({ session }) => heard[session] === undefined)) return undefined;
     return open
-      .flatMap(({ session, lead }) => jobsOf({ session, lead, ...heard[session]!, tasks: facts.tasks, handed, replying: busy.has(session), asks: loose.filter((ask) => ask.source.sessionId === session).map((ask) => ({ id: ask.id, requestId: ask.source.requestId, at: ask.openedAt })) }, now))
+      .flatMap(({ session, lead }) => jobsOf({ session, lead, ...heard[session]!, tasks: facts.tasks, handed, asks: loose.filter((ask) => ask.source.sessionId === session).map((ask) => ({ id: ask.id, requestId: ask.source.requestId, at: ask.openedAt })) }, now))
       .sort((a, b) => b.endedAt - a.endedAt);
-  }, [facts, presence, open, heard, handed, now]);
+  }, [facts, loose, home, open, heard, handed, now]);
   const seen = useMemo(() => new Set(done), [done]);
   const rescued = useMemo(
     () => rescues([...Object.values(heard).flatMap(({ lines }) => lines.flatMap((line) => (line.by === "you" ? [{ text: line.text, at: line.ts }] : []))), ...handed.map(({ title, at }) => ({ text: title, at }))]),
@@ -63,8 +67,7 @@ export function useWork({ facts, presence }: Office, now: number): Work {
   );
   return {
     jobs,
-    sessions,
-    leads: open.map((one) => one.lead),
+    sessions: open,
     rescued,
     hear,
     hand: useCallback((one: Handed) => addHanded([one]), [addHanded]),
@@ -73,53 +76,42 @@ export function useWork({ facts, presence }: Office, now: number): Work {
   };
 }
 
-/** Teammates takes a sheet to its end when what is in it first grows too tall for it, as it does a conversation. A list starts at its top. */
-function useOwnPlace(list: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const node = list.current!;
-    let sheet = node.parentElement;
-    while (sheet !== null && !/auto|scroll/.test(getComputedStyle(sheet).overflowY)) sheet = sheet.parentElement;
-    if (sheet === null) return;
-    const inner = sheet;
-    const isTall = () => inner.scrollHeight > inner.clientHeight;
-    let tall = isTall();
-    let since = 0;
-    const read = () => {
-      if (isTall() && !tall) since = Date.now();
-      tall = isTall();
-    };
-    const watch = new ResizeObserver(read);
-    watch.observe(node);
-    watch.observe(inner);
-    // Heard before the new height is, or just after it. Every other scroll is yours.
-    const onScroll = () => {
-      if (!tall || Date.now() - since < 100) inner.scrollTop = 0;
-    };
-    inner.addEventListener("scroll", onScroll);
-    return () => {
-      watch.disconnect();
-      inner.removeEventListener("scroll", onScroll);
-    };
-  }, [list]);
-}
-
 const ITEMS = ["message", "data", "error"];
-/** Follows one conversation for as long as it is drawn. */
-export function Listen({ session, hear }: { session: string; hear: Work["hear"] }) {
+/** A conversation's history comes 200 entries at a time. This is a week of heavy use, and a bound on what one screen reads. */
+const PAGES = 15;
+/** Follows one conversation for as long as it is drawn, and reads it back to the request before `since`. */
+export function Listen({ session, since, hear }: { session: string; since: number; hear: Work["hear"] }) {
   const client = usePageClient();
   const feed = useSessionFeed(session, { client: client as never, itemTypes: ITEMS });
+  const { value: turns, failed: noTurns } = useLive<Turn[]>("workforce-roster", "sessionTurns", { sessionId: session });
   const items = feed?.items as readonly Said[] | undefined;
   const unread = feed?.error != null;
+  const lines = useMemo(
+    () =>
+      (items ?? []).flatMap((item): Line[] => {
+        // Some of it is written for the teammate alone.
+        if (item.type !== "message" || item.itemVisibility?.client === false) return [];
+        const text = (item.content ?? []).map((part) => (part.type === "output_text" ? (part.text ?? "") : "")).join("").trim();
+        const by = item.role === "assistant" ? "teammate" : item.role === "user" && item.agentName === undefined ? "you" : undefined;
+        return by === undefined || item.requestId === undefined ? [] : [{ requestId: item.requestId, by, ts: item.ts ?? 0, text }];
+      }),
+    [items],
+  );
+  const pages = useRef(0);
+  const [gaveUp, giveUp] = useState(false);
+  const short = feed !== undefined && items !== undefined && feed.hasEarlier && !gaveUp && !lines.some((line) => line.by === "you" && line.ts <= since);
+  const loadEarlier = feed?.loadEarlier;
   useEffect(() => {
-    if (items === undefined && !unread) return;
-    const lines = (items ?? []).flatMap((item): Line[] => {
-      if (item.type !== "message") return [];
-      const text = (item.content ?? []).map((part) => (part.type === "output_text" ? (part.text ?? "") : "")).join("").trim();
-      const by = item.role === "assistant" ? "teammate" : item.role === "user" && item.agentName === undefined ? "you" : undefined;
-      return by === undefined || item.requestId === undefined ? [] : [{ requestId: item.requestId, by, ts: item.ts ?? 0, text }];
-    });
-    hear(session, { lines, trail: trailOf(items ?? []) });
-  }, [session, items, unread, hear]);
+    if (!short || loadEarlier === undefined) return;
+    if (pages.current >= PAGES) return giveUp(true);
+    pages.current += 1;
+    loadEarlier().catch(() => giveUp(true));
+  }, [short, items, loadEarlier]);
+  const cut = feed?.hasEarlier ? (items?.[0]?.ts ?? 0) : 0;
+  useEffect(() => {
+    if (short || (items === undefined && !unread) || (turns === undefined && noTurns === undefined)) return;
+    hear(session, { lines, trail: trailOf(items ?? [], turns), from: cut });
+  }, [session, items, lines, turns, noTurns, unread, short, cut, hear]);
   useEffect(() => () => hear(session, undefined), [session, hear]);
   return null;
 }
@@ -139,19 +131,12 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
   const ready = ended.filter((job) => !isRead(job));
   const past = ended.filter(isRead);
   const list = useRef<HTMLDivElement>(null);
-  useOwnPlace(list);
   // The card moves to what is under way, so the keyboard stays with the list.
   const onHand = (one: Handed) => {
     hand(one);
     list.current?.focus({ preventScroll: true });
   };
   const shared = { team: facts.team, now, openTask, openTeammate, onHand, rescued: work.rescued };
-  // The sidebar says when results came in since you last looked.
-  const [looked, look] = useKeptTime("my-work.looked");
-  const newest = jobs === undefined ? 0 : newestResult(facts.tasks, now);
-  useEffect(() => {
-    if (newest > looked && document.visibilityState !== "hidden") look(newest);
-  }, [newest, looked, look, now]);
   // The button that was pressed goes with its card, so the keyboard stays with the list.
   const settle = (those: readonly Job[]) => {
     read(those);
@@ -265,8 +250,8 @@ interface CardProps extends Links {
 }
 const nameIn = (team: readonly Teammate[], id: string) => team.find((one) => one.id === id)?.name ?? "someone who left";
 
-/** What you said about it since, so the answer under it makes sense. A piece you asked to have sorted out says so itself. */
-const Then = ({ job: { then, title } }: { job: Job }) => (then === undefined || then.rescue || then.text === title ? null : <p className="of-then">You then said: “{then.text}”</p>);
+/** What you said about it since, so the answer under it makes sense. */
+const Then = ({ job: { then, title } }: { job: Job }) => (then === undefined || then.text === title ? null : <p className="of-then">{then.rescue ? "You asked for what failed to be sorted out." : `You then said: “${then.text}”`}</p>);
 
 /** Work that is still going: each piece, who has it, and where it stands. */
 function Going({ job, facts, team, now, openTask, onHand, rescued }: CardProps & { facts: Facts }) {
@@ -310,7 +295,8 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, resc
   const lead = team.find((one) => one.id === job.lead);
   const [shown, setShown] = useState<string>();
   const [asking, setAsking] = useState(() => hasDraft(`change.${job.key}`));
-  const failed = job.pieces.filter((task) => task.status === "failed");
+  // One you had sorted out is listed as failed, and the answer says the rest.
+  const failed = job.pieces.filter((task) => task.status === "failed" && (job.state === "lost" || !((rescued.get(task.id) ?? 0) >= (task.completedAt ?? 0))));
   return (
     <li className="of-card" data-tone={onRead === undefined ? "read" : undefined}>
       <h4 className="of-job">{job.title}</h4>
@@ -405,8 +391,8 @@ function Change({ job, name, onSent }: { job: Job; name: string; onSent: (one: H
   const client = usePageClient();
   const { busy, problem, run } = useSend();
   // Nothing came of it, so the same words go again, unless you change them.
-  const again = job.state === "lost" && job.answer === undefined;
-  const [text, setText] = useDraft(`change.${job.key}`, job.state !== "lost" || job.then?.rescue ? "" : (job.then?.text ?? job.title));
+  const again = job.state === "lost" && job.answer === undefined && job.pieces.length === 0;
+  const [text, setText] = useDraft(`change.${job.key}`, job.state !== "lost" || job.then?.rescue ? "" : (job.then?.text ?? (again ? job.title : "Put the pieces together again.")));
   const send = (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
