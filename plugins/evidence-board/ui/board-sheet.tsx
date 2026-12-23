@@ -4,7 +4,7 @@ import { errorText, type Links, messageTeammate, useLive, usePageClient, useStar
 import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
 import { type Held, useKept, useSampleBoard, useStoredBoard } from "./api";
 import { type Chosen, Cork } from "./cork";
-import { type Open, Opened, Standings } from "./panel";
+import { type Draft, type Open, Opened, Standings } from "./panel";
 import { type Board, LONGEST, standings, verdict } from "./rules";
 import { SAMPLE } from "./sample";
 import "./evidence-board.css";
@@ -94,6 +94,7 @@ function OwnCase({ held, openTeammate }: { held: Held } & Links) {
 function Case({ held, sample = false, helpers }: { held: Held; sample?: boolean; helpers?: ReactNode }) {
   const { board } = held;
   const [open, setOpen] = useState<Open>();
+  const [draft, setDraft] = useState<Draft>({});
   const [size, setSize] = useKept("evidence-board.size", "sheet");
   const [here, setHere] = useState(size === "full" && !sample);
   const opener = useRef<Element>(null);
@@ -109,6 +110,7 @@ function Case({ held, sample = false, helpers }: { held: Held; sample?: boolean;
     // The first theory takes the empty board's button with it, so go on from the ones below.
     else if (opener.current !== null) requestAnimationFrame(() => acts.current?.querySelector("button")?.focus({ preventScroll: true }));
     setOpen(next);
+    setDraft({});
   }, []);
   const chosen: Chosen = open?.kind === "new" ? undefined : open;
   const empty = board.cards.length === 0;
@@ -140,7 +142,7 @@ function Case({ held, sample = false, helpers }: { held: Held; sample?: boolean;
           )}
         </div>
         <div className="eb-side" data-narrow-only={(sample && !here && open === undefined) || undefined}>
-          <Opened held={held} open={open} onOpen={show} />
+          <Opened held={held} open={open} onOpen={show} draft={draft} onDraft={setDraft} />
           {sample ? null : (
             <div ref={acts} className="eb-acts">
               <Button className={empty ? "eb-narrow-only" : undefined} onClick={add("theory")}>

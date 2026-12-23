@@ -20,7 +20,7 @@ export interface Card {
   readonly y: number;
   /** Who pinned it: "You" or a teammate's name. */
   readonly by: string;
-  /** A theory that something has held up, so losing its support is a fall. */
+  /** Something has held this theory up. Its strings can't say so once they are cut, and it is what tells one that fell from one nobody has worked on. */
   readonly stood: boolean;
 }
 export interface Tie {
@@ -40,16 +40,25 @@ export interface Board {
   readonly version: number;
 }
 
+/** The board's own size. The screen scales it to fit. */
 export const WIDE = 1000;
 export const TALL = 640;
+/** How large each kind of card is on it. */
 export const SIZE = { theory: { w: 216, h: 124 }, clue: { w: 208, h: 124 } } as const;
+/** How many of each card a board holds. */
 export const MOST = { theory: 5, clue: 16 } as const;
+/** How long each text may be, in characters. */
 export const LONGEST = { question: 140, theory: 90, clue: 160, source: 300, why: 140 } as const;
+/** What a clue adds to a theory it supports, or takes from one it argues against. */
 export const COUNTS: Readonly<Record<Weight, number>> = { solid: 3, shaky: 1 };
+/** Before a board is started, and after it is cleared. */
 export const NO_BOARD: Board = { question: "", cards: [], ties: [], version: 0 };
 
+/** A card to pin. What it leaves out, the rules fill in. */
 export type NewCard = Pick<Card, "id" | "kind" | "text"> & Partial<Pick<Card, "source" | "weight" | "x" | "y" | "by" | "stood">>;
+/** A string to tie, sound unless it says otherwise. */
 export type NewTie = Pick<Tie, "id" | "clue" | "theory" | "side"> & Partial<Pick<Tie, "doubt">>;
+/** One change to the board. {@link apply} says what each does. */
 export type Edit =
   | { readonly do: "start"; readonly question: string }
   | { readonly do: "clear" }
@@ -197,8 +206,10 @@ export function pull(board: Pick<Board, "cards">, tie: Tie): number {
   const clue = board.cards.find((card) => card.id === tie.clue);
   return clue === undefined ? 0 : COUNTS[clue.weight] * (tie.side === "for" ? 1 : -1);
 }
+/** The sum of a theory's strings. */
 export const strengthOf = (board: Pick<Board, "cards" | "ties">, theory: string): number => board.ties.reduce((sum, tie) => (tie.theory === theory ? sum + pull(board, tie) : sum), 0);
 
+/** How one theory stands. */
 export interface Standing {
   readonly theory: Card;
   readonly strength: number;

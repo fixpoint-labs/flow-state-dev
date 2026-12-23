@@ -8,6 +8,7 @@ import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, before, type Board, COUNTS, type Edit, forecast, freeSpot, LONGEST, MOST, NO_BOARD, Refused, SIZE, standings, strengthOf, sum, TALL, verdict, WIDE } from "../../../plugins/evidence-board/ui/rules";
 import { SAMPLE } from "../../../plugins/evidence-board/ui/sample";
+import { onCard } from "../../../plugins/evidence-board/ui/strings";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "evidence-board";
@@ -116,6 +117,20 @@ const turn = async (app: OpenedPlugin, worker: string, message: string) => {
   const { requestId } = await workforce.send(session.id, message);
   return app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
 };
+
+describe("where a card is", () => {
+  it("follows a fallen card to where it hangs", () => {
+    const card = { kind: "theory", x: 392, y: 48 } as const;
+    // Its old bottom right corner is bare cork now, and its paper is up and to the right of the pin.
+    expect(onCard(card, { x: 596, y: 160 }, false)).toBe(true);
+    expect(onCard(card, { x: 596, y: 160 }, true)).toBe(false);
+    expect(onCard(card, { x: 440, y: 200 }, false)).toBe(false);
+    expect(onCard(card, { x: 440, y: 200 }, true)).toBe(true);
+    // Near the left edge it falls the other way.
+    const left = { ...card, x: 20 };
+    expect([onCard(left, { x: 180, y: 200 }, true), onCard(left, { x: 30, y: 160 }, true)]).toEqual([true, false]);
+  });
+});
 
 describe("evidence-board plugin", () => {
   it("is packed as committed", async () => {

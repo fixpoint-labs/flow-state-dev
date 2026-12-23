@@ -3,7 +3,7 @@ import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useLayou
 import type { Held } from "./api";
 import { before, type Board, type Card, type Edit, forecast, freshId, SIZE, signed, standings, TALL, type Tie, WIDE } from "./rules";
 import { useReducedMotion } from "./shared/page";
-import { along, crossing, endsOf, looseEnd, middle, near, pathOf, type Point, tagSide } from "./strings";
+import { along, crossing, endsOf, fallsRight, looseEnd, middle, near, onCard, pathOf, type Point, tagSide } from "./strings";
 
 export type Chosen = { readonly kind: "card" | "tie"; readonly id: string } | undefined;
 
@@ -15,7 +15,6 @@ type Gesture =
 /** The edits that put a cut string back, and nothing else. */
 export const retie = (tie: Tie): Edit => ({ do: "tie", tie });
 
-const inside = (card: Card, p: Point) => p.x >= card.x && p.x <= card.x + SIZE[card.kind].w && p.y >= card.y - 6 && p.y <= card.y + SIZE[card.kind].h;
 
 export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; onChoose: (chosen: Chosen) => void }) {
   const { edit } = held;
@@ -74,6 +73,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
     const box = frame.current!.firstElementChild!.getBoundingClientRect();
     return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale };
   };
+  const inside = (card: Card, p: Point) => onCard(card, p, standing.get(card.id)?.fallen === true);
   const cardAt = (p: Point) => board.cards.findLast((card) => inside(card, p));
   const pinAt = (p: Point) => board.cards.findLast((card) => Math.hypot(card.x + SIZE[card.kind].w / 2 - p.x, card.y + 7 - p.y) < 20);
   const tieAt = (p: Point, reach: number) => {
@@ -212,7 +212,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
               className="eb-card"
               data-kind={card.kind}
               // It falls to the side with room for it.
-              data-left={card.x < 130 || undefined}
+              data-left={fallsRight(card) || undefined}
               data-fallen={stands?.fallen || undefined}
               data-leads={leader?.id === card.id || undefined}
               data-held={(gesture?.type === "drag" && gesture.moved && gesture.id === card.id) || undefined}

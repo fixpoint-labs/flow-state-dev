@@ -64,8 +64,9 @@ const over = (board: Board, waiting: readonly { edits: readonly Edit[] }[]): Boa
   waiting.reduce((now, { edits }) => {
     try {
       return apply(now, edits);
-    } catch {
-      return now;
+    } catch (error) {
+      if (error instanceof Refused) return now;
+      throw error;
     }
   }, board);
 

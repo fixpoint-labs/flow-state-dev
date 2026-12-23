@@ -65,7 +65,7 @@ export function FullWindow({ title, onClose, children }: { title: string; onClos
   // Takes focus while open, keeps Tab inside, and gives focus back after.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    frame.current?.focus();
+    if (!frame.current!.contains(before)) frame.current!.focus();
     const onKey = (event: KeyboardEvent) => {
       const node = frame.current;
       if (node === null || !node.contains(document.activeElement)) return;

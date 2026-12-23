@@ -1,16 +1,35 @@
 /** The strings' geometry and physics: how one hangs, where a hand crosses it, and how a cut end falls. */
 import { type Card, SIZE, TALL, type Tie, WIDE } from "./rules";
 
+/** A place on the board, in its own units. */
 export type Point = { readonly x: number; readonly y: number };
 
 /** Where a card's pin is. */
 export const pinOf = (card: Pick<Card, "kind" | "x" | "y">): Point => ({ x: card.x + SIZE[card.kind].w / 2, y: card.y + 7 });
+
+/** Whether `p` is on a card as it is drawn. A fallen one hangs from its pin, by the turn and shift `evidence-board.css` gives it. */
+export function onCard(card: Pick<Card, "kind" | "x" | "y">, p: Point, fallen: boolean): boolean {
+  const { w, h } = SIZE[card.kind];
+  let { x, y } = p;
+  if (fallen) {
+    const pin = pinOf(card);
+    const way = fallsRight(card) ? 1 : -1;
+    const turn = (-31 * way * Math.PI) / 180;
+    const [dx, dy] = [x - pin.x, y - pin.y];
+    x = pin.x + dx * Math.cos(turn) - dy * Math.sin(turn) - way * 0.27 * w;
+    y = pin.y + dx * Math.sin(turn) + dy * Math.cos(turn);
+  }
+  return x >= card.x && x <= card.x + w && y >= card.y - 6 && y <= card.y + h;
+}
+/** A card near the left edge falls to the right, where there is space for it. */
+export const fallsRight = (card: Pick<Card, "x">): boolean => card.x < 130;
 
 /** The low point a string is drawn through: the longer it is, the more it sags. */
 const sag = (a: Point, b: Point): Point => {
   const long = Math.hypot(b.x - a.x, b.y - a.y);
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + 10 + long * 0.1 };
 };
+/** The string from `a` to `b`, as an SVG path. */
 export const pathOf = (a: Point, b: Point): string => {
   const low = sag(a, b);
   return `M${a.x} ${a.y}Q${low.x} ${low.y} ${b.x} ${b.y}`;

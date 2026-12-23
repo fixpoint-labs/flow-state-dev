@@ -174,6 +174,22 @@ describe("evidence-board screens", () => {
     expect(opened).toEqual(["teammates.evidence-board-skeptic"]);
   });
 
+  it("keeps a half-written card, and the keyboard in it, when the board goes full window", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a clue" }));
+    fireEvent.change(screen.getByLabelText("What you found"), { target: { value: "Half a tho" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Solid, counts 3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Full window" }));
+    expect(screen.getByLabelText("What you found")).toBe(document.activeElement);
+    expect(screen.getByDisplayValue("Half a tho")).toBeTruthy();
+    expect((screen.getByRole("radio", { name: "Solid, counts 3" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Pin it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a clue" }));
+    expect((screen.getByLabelText("What you found") as HTMLTextAreaElement).value).toBe("");
+  });
+
   it("shows the answer without the link where Teammates can't open one", async () => {
     const { app, show } = await open({ model: scriptedModel([say("The log is weak.")]).resolver });
     await edit(app, AS_STORED);

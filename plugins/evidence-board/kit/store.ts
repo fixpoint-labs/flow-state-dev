@@ -12,6 +12,7 @@ const place = z.number().finite();
 const doubt = z.object({ by: z.string().max(40), why: z.string().max(LONGEST.why) }).nullable();
 const tie = z.object({ id, clue: id, theory: id, side, doubt });
 
+/** The board as it is stored. Its type is the rules' `Board`. */
 export const boardSchema = z.object({
   question: z.string(),
   cards: z.array(z.object({ id, kind: z.enum(["theory", "clue"]), text: z.string(), source: z.string(), weight, x: place, y: place, by: z.string(), stood: z.boolean() })),
@@ -45,12 +46,15 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("doubt"), id, doubt }),
 ]);
 
+/** What a block that reads or changes the board declares. */
 export const resources = {
   evidenceBoard: defineResource({ scope: "user", flowIsolation: false, stateSchema: boardSchema, default: NO_BOARD as z.infer<typeof boardSchema> }),
 } as const;
 
+// The context a tool gets isn't typed by the resources it declares, so the cast is here once.
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { evidenceBoard: { readonly state: Board } }).evidenceBoard;
 
+/** The board as it is now. */
 export const readBoard = (ctx: BlockContext): Board => refOf(ctx).state;
 
 /** Make the edits `plan` asks for on the board as it is now, in one step, all or none. A refusal comes back in words. */

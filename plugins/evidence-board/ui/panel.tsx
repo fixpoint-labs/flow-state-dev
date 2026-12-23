@@ -8,14 +8,18 @@ import { Button } from "./shared/parts";
 /** What is open beside the board: one card or string, or the form for a new card. */
 export type Open = Chosen | { readonly kind: "new"; readonly what: Card["kind"] };
 type Props = { held: Held; onOpen: (open: Open) => void };
+/** A new card half written. The case holds it, because the form is made again when the board changes size. */
+export type Draft = { readonly text?: string; readonly source?: string; readonly weight?: Weighs; readonly theory?: string; readonly side?: Side };
+type Drafts = { draft: Draft; onDraft: (draft: Draft) => void };
 
-export function Opened({ held, open, onOpen }: Props & { open: Open }) {
+/** What is open, if anything. */
+export function Opened({ held, open, onOpen, draft, onDraft }: Props & Drafts & { open: Open }) {
   const { board } = held;
   const card = open?.kind === "card" ? board.cards.find((one) => one.id === open.id) : undefined;
   const tie = open?.kind === "tie" ? board.ties.find((one) => one.id === open.id) : undefined;
   return (
     <>
-      {open?.kind === "new" ? <NewCard key={open.what} held={held} what={open.what} onOpen={onOpen} /> : null}
+      {open?.kind === "new" ? <NewCard key={open.what} held={held} what={open.what} onOpen={onOpen} draft={draft} onDraft={onDraft} /> : null}
       {card === undefined ? null : <OneCard key={card.id} held={held} card={card} onOpen={onOpen} />}
       {tie === undefined ? null : <OneTie key={tie.id} held={held} tie={tie} onOpen={onOpen} />}
     </>
@@ -43,6 +47,7 @@ function One({ label, title, onClose, children }: { label: string; title: ReactN
   );
 }
 
+/** The theories, strongest first, each with its strings, and the clues tied to none. */
 export function Standings({ held, onOpen }: Props) {
   const { board } = held;
   const { ranked, leader } = standings(board);
@@ -251,14 +256,12 @@ function OneCard({ held, card, onOpen }: Props & { card: Card }) {
   );
 }
 
-function NewCard({ held, what, onOpen }: Props & { what: Card["kind"] }) {
+function NewCard({ held, what, onOpen, draft, onDraft }: Props & Drafts & { what: Card["kind"] }) {
   const { board, edit } = held;
   const theories = board.cards.filter((card) => card.kind === "theory");
-  const [text, setText] = useState("");
-  const [source, setSource] = useState("");
-  const [weight, setWeight] = useState<Weighs>("shaky");
-  const [theory, setTheory] = useState(standings(board).leader?.id ?? theories[0]?.id ?? "");
-  const [side, setSide] = useState<Side>("for");
+  const [first] = useState(standings(board).leader?.id ?? theories[0]?.id ?? "");
+  const { text = "", source = "", weight = "shaky", theory = first, side = "for" } = draft;
+  const set = (change: Draft) => onDraft({ ...draft, ...change });
   const full = board.cards.filter((card) => card.kind === what).length >= MOST[what];
   const pin = (event: FormEvent) => {
     event.preventDefault();
@@ -274,15 +277,15 @@ function NewCard({ held, what, onOpen }: Props & { what: Card["kind"] }) {
   return (
     <One label={what === "theory" ? "New theory" : "New clue"} title={what === "theory" ? "New theory" : "New clue"} onClose={() => onOpen(undefined)}>
       <form onSubmit={pin}>
-        <textarea autoFocus className="eb-field" aria-label={what === "theory" ? "One possible answer" : "What you found"} placeholder={what === "theory" ? "One possible answer" : "What you found"} rows={2} maxLength={LONGEST[what]} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && pin(event)} />
+        <textarea autoFocus className="eb-field" aria-label={what === "theory" ? "One possible answer" : "What you found"} placeholder={what === "theory" ? "One possible answer" : "What you found"} rows={2} maxLength={LONGEST[what]} value={text} onChange={(event) => set({ text: event.target.value })} onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && pin(event)} />
         {what === "theory" ? null : (
           <>
-            <input className="eb-field" aria-label="Where it comes from" placeholder="Where it comes from" maxLength={LONGEST.source} value={source} onChange={(event) => setSource(event.target.value)} />
-            <Pick label="How sure it is" value={weight} of={WEIGHTS} onPick={(next: Weighs) => setWeight(next)} />
+            <input className="eb-field" aria-label="Where it comes from" placeholder="Where it comes from" maxLength={LONGEST.source} value={source} onChange={(event) => set({ source: event.target.value })} />
+            <Pick label="How sure it is" value={weight} of={WEIGHTS} onPick={(next: Weighs) => set({ weight: next })} />
             {theories.length === 0 ? null : (
               <div className="eb-to">
-                It <SidePick value={side} onPick={setSide} />
-                <select className="eb-field" aria-label="Which theory" value={theory} onChange={(event) => setTheory(event.target.value)}>
+                It <SidePick value={side} onPick={(next) => set({ side: next })} />
+                <select className="eb-field" aria-label="Which theory" value={theory} onChange={(event) => set({ theory: event.target.value })}>
                   {theories.map((one) => (
                     <option key={one.id} value={one.id}>
                       {one.text}
