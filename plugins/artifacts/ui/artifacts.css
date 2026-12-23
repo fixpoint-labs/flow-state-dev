@@ -60,6 +60,9 @@
   align-self: flex-start;
   margin-left: calc(-1 * var(--s3));
 }
+.af-btn.af-copy {
+  align-self: flex-start;
+}
 .af-select {
   min-height: 32px;
   max-width: 100%;

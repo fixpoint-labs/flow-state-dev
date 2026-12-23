@@ -201,7 +201,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     <div className="af-maker">
       <p className="af-quiet">Here you would ask Maker for a change. A sample stays as it is, so keep a copy to try one.</p>
       {onOpen === undefined ? null : (
-        <Button className="af-back" disabled={content === undefined} onClick={keepCopy}>
+        <Button className="af-copy" disabled={content === undefined} onClick={keepCopy}>
           Keep a copy
         </Button>
       )}
