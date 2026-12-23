@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Books, type Period, startOf, type Task } from "./api";
 import type { Trying } from "./blind";
-import { cheaperFor, type Cost, headline, heldBack, modelName, money, percent, sameModel, type SourceCost, type Spend, spendOf, stateOf, taskCost, tokenCount, tokensOf, TRIES, type Verdict } from "./rules";
+import { cheaperFor, type Cost, headline, heldBack, modelName, money, percent, sameModel, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, type Verdict } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -39,6 +39,11 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
     return why === undefined;
   };
 
+  // The button goes away with the switch, so the keyboard goes on from the headline.
+  const undo = async (doing: () => Promise<string | undefined>) => {
+    if (await act("back", doing)) title.current?.focus();
+  };
+
   const options = new Map(
     spend.costs.filter((cost) => cost.worker !== TRIES && !cost.gone).map((cost) => [cost.worker, cheaperFor(cost, books.modelOf(cost.worker), books.available, prices, shown.tries)]),
   );
@@ -67,21 +72,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
       <Bar books={books} spend={spend} nameOf={nameOf} />
       {problem === undefined ? null : <Problem>{problem}</Problem>}
 
-      {moved.map((one) => (
-        <section key={one.worker} className="bk-offer" aria-label={`${nameOf(one.worker)}'s switch`}>
-          <div>
-            <p>
-              <strong>
-                {nameOf(one.worker)} now runs on {modelName(one.to)}.
-              </strong>
-            </p>
-            <p className="bk-dim">It ran on {modelName(one.from)} before. What it did then keeps its cost here.</p>
-          </div>
-          <Button aria-label={`Switch ${nameOf(one.worker)} back to ${modelName(one.from)}`} disabled={busy !== undefined} onClick={() => void act("back", () => books.moveBack(one.worker))}>
-            Switch back
-          </Button>
-        </section>
-      ))}
+      {moved.length === 0 ? null : <Moved books={books} moved={moved} nameOf={nameOf} undo={undo} busy={busy !== undefined} />}
 
       {open !== undefined ? (
         <section className="bk-offer" aria-label="Blind comparison">
@@ -183,6 +174,41 @@ function Bar({ books, spend, nameOf }: { books: Books; spend: Spend; nameOf: (wo
         </span>
       ))}
     </div>
+  );
+}
+
+/** Every teammate switched from here, and the way back for each and for all: removing the plugin leaves them as they are. */
+function Moved({ books, moved, nameOf, undo, busy }: { books: Books; moved: readonly Switch[]; nameOf: (worker: string) => string; undo: (doing: () => Promise<string | undefined>) => Promise<void>; busy: boolean }) {
+  const backAll = async () => {
+    let problem: string | undefined;
+    // One that fails doesn't keep the others from going back.
+    for (const { worker } of moved) problem = (await books.moveBack(worker)) ?? problem;
+    return problem;
+  };
+  return (
+    <section className="bk-offer bk-moved" aria-label="Teammates you switched">
+      <ul>
+        {moved.map(({ worker, from, to }) => (
+          <li key={worker}>
+            <span>
+              <strong>
+                {nameOf(worker)} now runs on {modelName(to)}.
+              </strong>{" "}
+              <span className="bk-dim">It ran on {modelName(from)} before.</span>
+            </span>
+            <Button aria-label={`Switch ${nameOf(worker)} back to ${modelName(from)}`} disabled={busy} onClick={() => void undo(() => books.moveBack(worker))}>
+              Switch back
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p className="bk-dim">Removing Budget Keeper doesn't undo {moved.length === 1 ? "this" : "these"}. Switch back first if you want to.</p>
+      {moved.length < 2 ? null : (
+        <Button disabled={busy} onClick={() => void undo(backAll)}>
+          Switch all back
+        </Button>
+      )}
+    </section>
   );
 }
 

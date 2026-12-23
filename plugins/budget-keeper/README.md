@@ -29,4 +29,4 @@ The budget is a line to watch. It doesn't stop anyone.
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Teammates you switched keep the model they have, so switch them back first if you want that. Its records stay in the app's own store and nothing shows them.
+First put back any teammates you switched. Budget Keeper lists them all near the top, each with **Switch back**, and with **Switch all back** when there are two or more. Removing the plugin doesn't do this for you. Then press **Settings**, **Plugins**, **Remove**. Its records stay in the app's own store and nothing shows them.

@@ -144,7 +144,7 @@ async function fetchPrices(at) {
 
 // ../../plugins/budget-keeper/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z as z2 } from "zod";
 var id = z2.string().min(1).max(200);
 var price = z2.tuple([z2.number(), z2.number()]);
@@ -195,7 +195,7 @@ var readShown = (ctx) => shown(recordOf(ctx).state);
 var readList = (ctx) => pricesRef(ctx).state.list;
 var keepList = (ctx, list) => pricesRef(ctx).setState({ list });
 async function keep(ctx, change2) {
-  return await updateStateWith(recordOf(ctx), (now) => {
+  const once = (now) => {
     try {
       const next = change2(now);
       return { state: next, result: { shown: shown(next) } };
@@ -203,7 +203,8 @@ async function keep(ctx, change2) {
       if (!(error instanceof Refused)) throw error;
       return { state: now, result: { shown: shown(now), refused: error.message } };
     }
-  });
+  };
+  return await retryOnConflict(() => updateStateWith(recordOf(ctx), once));
 }
 
 // ../../plugins/budget-keeper/kit/flow.ts

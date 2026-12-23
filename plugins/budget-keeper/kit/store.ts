@@ -1,6 +1,6 @@
 /** What Budget Keeper keeps: one record per user, and the price list last fetched, apart because it is long and rarely changes. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { EMPTY, type Kept, type PriceList, Refused, type Shown, shown } from "../ui/rules";
@@ -66,7 +66,7 @@ export const keepList = (ctx: BlockContext, list: PriceList): Promise<void> => p
 
 /** Change the record as it is now, in one step. A refusal comes back in words and changes nothing. */
 export async function keep(ctx: BlockContext, change: (now: Kept) => Kept): Promise<{ shown: Shown; refused?: string }> {
-  return (await updateStateWith(recordOf(ctx) as never, (now: Kept) => {
+  const once = (now: Kept) => {
     try {
       const next = change(now);
       return { state: next, result: { shown: shown(next) } } as never;
@@ -74,5 +74,7 @@ export async function keep(ctx: BlockContext, change: (now: Kept) => Kept): Prom
       if (!(error instanceof Refused)) throw error;
       return { state: now, result: { shown: shown(now), refused: error.message } } as never;
     }
-  })) as { shown: Shown; refused?: string };
+  };
+  // On a busy machine the write alone gives up after three tries.
+  return (await retryOnConflict(() => updateStateWith(recordOf(ctx) as never, once))) as { shown: Shown; refused?: string };
 }

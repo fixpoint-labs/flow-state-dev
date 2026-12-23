@@ -192,6 +192,25 @@
 .bk-offer[data-quiet] {
   background: var(--wash);
 }
+.bk-moved ul {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bk-moved li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+}
+.bk-moved li + li {
+  margin-top: var(--s3);
+}
+.bk-moved > p {
+  font-size: 13px;
+}
 /* Quiet buttons at an edge line their words up with it. */
 .bk-end,
 .bk-sample > .bk-btn {

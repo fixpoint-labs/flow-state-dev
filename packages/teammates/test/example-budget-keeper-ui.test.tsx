@@ -197,4 +197,24 @@ describe("budget-keeper screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByText(/didn't work/)).toBeNull(), later);
   });
+
+  it("lists every teammate it switched, and puts them all back in one press before it is removed", async () => {
+    team.models = [CHEAP, DEAR];
+    const { app, show } = await open();
+    const RESEARCHER = "teammates.researcher";
+    const send = async (flow: string, action: string, input: object) => (await app.client().flow(flow).send(action, input as never, { sessionId: `s-${JSON.stringify(input).length}-${action}` })).result();
+    for (const worker of [WRITER, RESEARCHER]) {
+      await send(SLUG, "edit", { edit: { do: "switched", change: { worker, from: DEAR, to: CHEAP } } });
+      await send("workforce-roster", "edit", { id: worker, settingsPatch: { model: CHEAP } });
+    }
+    await work(app, WRITER);
+    show();
+    const list = await screen.findByRole("region", { name: "Teammates you switched" }, later);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByText(/Removing Budget Keeper doesn't undo these/)).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "Switch all back" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Teammates you switched" })).toBeNull(), later);
+    const models = (await roster(app)).filter((one) => [WRITER, RESEARCHER].includes(one.id)).map((one) => one.settings.model);
+    expect(models).toEqual([DEAR, DEAR]);
+  });
 });
