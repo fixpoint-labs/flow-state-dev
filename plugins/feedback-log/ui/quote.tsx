@@ -108,6 +108,17 @@ export function Quote({ one, heading = true, extra }: { one: RequestLine; headin
     </li>
   );
 }
+/** The line of release notes that says something shipped, with the heading over it. */
+export function Proof({ proof, under, children }: { proof: string; under: string; children?: ReactNode }) {
+  return (
+    <p className="fl-proof">
+      {children}
+      {under === "" ? null : <span>{under}</span>}
+      <q>{proof}</q>
+    </p>
+  );
+}
+
 /** The names the customer fields offer. Once per screen. */
 export function CustomerNames() {
   const { shown } = useLog();

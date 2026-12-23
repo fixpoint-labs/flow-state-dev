@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { guessColumns, parseCsv, requestsCsv, toCsv, toEntries } from "../../../plugins/feedback-log/ui/csv";
 import { added, apply, begun, customerPage, dayOf, doubles, EMPTY, type Edit, ended, type Entry, everything, find, type Found, type Log, matched, partsOf, shown, taken, themePage, tidy } from "../../../plugins/feedback-log/ui/rules";
+import { checked, letters, lineOf, releasePage } from "../../../plugins/feedback-log/ui/release-rules";
 import { sample } from "../../../plugins/feedback-log/ui/sample";
 
 const NOW = Date.UTC(2026, 11, 20, 12);
@@ -73,6 +74,34 @@ describe("when it was said", () => {
   });
 });
 
+it("finds words again that a model saw with its brackets swapped", () => {
+  expect(find("Totals < 100 are wrong", "Totals ‹ 100 are wrong")).toEqual({ start: 0, end: 22 });
+});
+
+describe("what a release answers", () => {
+  const start = log(EMPTY, "a", { text: "Need export one", customer: "Acme", date: "2026-12-01" }, { text: "Need export two", customer: "Beta", date: "2026-12-15" });
+  const theme = start.themes[0]!.id;
+  const release = { id: "r1", title: "4.2", on: "2026-12-10", against: [theme] };
+
+  it("shows the whole line and its heading, where a plan can't hide", () => {
+    expect(lineOf("# New\n- Dark mode\n\n# Coming next\n- **Export** lists to CSV, planned for spring", "export lists to CSV")).toEqual({ proof: "Export lists to CSV, planned for spring", under: "Coming next" });
+    expect(lineOf("Later this year:\n* Export to CSV", "Export to CSV")?.under).toBe("Later this year");
+    expect(lineOf("Export is delayed", "Export")).toBeUndefined();
+    expect(lineOf("- Export", "Export")?.proof).toBe("Export");
+    const long = `${"We changed many small things. ".repeat(20)}Export to CSV comes later. ${"And more. ".repeat(20)}`;
+    expect(lineOf(long, "Export to CSV")?.proof).toBe("Export to CSV comes later.");
+  });
+  it("drops a line the notes don't have and a theme it wasn't held against, and ships nothing by itself", () => {
+    const after = checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to Excel" }, { theme: "other", says: "answered", proof: "Export to CSV" }], NOW);
+    expect(releasePage(after, "r1")).toMatchObject({ answered: [], mentioned: [], missing: [{ id: theme }] });
+    expect(shown(checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to CSV" }], NOW), NOW)).toMatchObject({ toTell: 0, themes: [{ state: "open" }] });
+  });
+  it("tells a customer who spoke after it shipped apart, since that may be a fault in it", () => {
+    const shipped = apply(checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to CSV" }], NOW), { do: "release", id: "r1", themes: [theme], on: "2026-12-10", out: true }, NOW, newId).log;
+    expect(letters(shipped).map((one) => [one.name, one.about[0]!.since, one.about[0]!.proof?.proof])).toEqual([["Acme", null, "Export to CSV"], ["Beta", "Need export two", "Export to CSV"]]);
+  });
+});
+
 describe("what the user decides", () => {
   const start = log(EMPTY, "a", { text: "Need export one", customer: "Acme", person: "Dana", email: "dana@acme.test", date: "2026-12-01" }, { text: "Need export two", customer: "Beta", date: "2026-12-15" });
   const theme = shown(start, NOW).themes[0]!.id;
@@ -83,7 +112,7 @@ describe("what the user decides", () => {
     expect(shown(shipped, NOW).themes[0]).toMatchObject({ toTell: 2, again: 1 });
     const acme = themePage(shipped, theme, NOW)!.tell.find((one) => one.name === "Acme")!;
     expect(acme.people).toEqual([{ name: "Dana", email: "dana@acme.test" }]);
-    expect(shown(tidy(apply(shipped, { do: "tell", id: theme, customer: acme.id, told: true }, NOW, newId).log), NOW).themes[0]!.toTell).toBe(1);
+    expect(shown(tidy(apply(shipped, { do: "tell", themes: [theme], customer: acme.id, told: true }, NOW, newId).log), NOW).themes[0]!.toTell).toBe(1);
   });
   it("loses no quote when a theme is deleted, and can take that back", () => {
     const { log: gone, undo } = apply(start, { do: "removeTheme", id: theme }, NOW, newId);

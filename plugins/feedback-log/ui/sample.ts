@@ -1,5 +1,6 @@
 /** The sample: an invented invoicing product's feedback, put together by the same rules as anyone's. */
 import { added, apply, dayAt, EMPTY, ended, begun, type Entry, type Log, matched, partsOf, taken } from "./rules";
+import { checked } from "./release-rules";
 
 type Row = readonly [text: string, customer: string, person: string, email: string, daysAgo: number, requests: readonly (readonly [quote: string, gist: string, theme: string])[]];
 
@@ -58,6 +59,12 @@ Happy with the new search. Would like the invoice in Spanish for some patients.`
 ];
 /** Who said each request of the notes, as a model reads it from their headings. */
 const SPEAKERS = [["Copperline Tools", "Dev Patel"], ["Copperline Tools", "Dev Patel"], ["Northwind Bakery", "Lena Fischer"], ["Northwind Bakery", "Lena Fischer"], ["Brightside Dental", "Marta Ruiz"]] as const;
+const NEWEST = `New
+- Export any list of invoices to CSV, with a line for every item
+- Search finds an old invoice in under a second
+
+Coming in spring
+- Sign in with Okta and Azure AD`;
 const DAY = 86_400_000;
 
 /** The sample as of `now`, and the text of its sources. */
@@ -91,7 +98,19 @@ export function sample(now: number): { log: Log; texts: Record<string, Entry[]> 
   accept(file("sample-calls", "Customer calls, last month", "csv", CALLS, now - 10 * DAY), now - 4 * DAY);
   const reminders = log.themes.find((one) => one.title === THEMES.remind![0])!.id;
   log = apply(log, { do: "ship", id: reminders, on: dayAt(now - 14 * DAY) }, now, newId).log;
-  log = apply(log, { do: "tell", id: reminders, customer: log.customers.find((one) => one.name === "Kite Studio")!.id, told: true }, now, newId).log;
+  log = apply(log, { do: "tell", themes: [reminders], customer: log.customers.find((one) => one.name === "Kite Studio")!.id, told: true }, now, newId).log;
+  const theme = (key: string) => log.themes.find((one) => one.title === THEMES[key]![0])!.id;
+  const check = (id: string, title: string, daysAgo: number, notes: string, against: readonly string[], claims: Parameters<typeof checked>[3]) => {
+    log = checked(log, { id, title, on: dayAt(now - daysAgo * DAY), against }, notes, claims, now);
+  };
+  check("sample-older", "Version 3.8", 14, "New\n- Reminders: pick the days, and unpaid invoices are chased by themselves", [reminders, theme("sso")], [{ theme: reminders, says: "answered", proof: "unpaid invoices are chased by themselves" }]);
+  check("sample-newer", "Version 3.9", 1, NEWEST, [theme("csv"), theme("sso"), theme("slow"), theme("approve"), theme("currency")], [
+    { theme: theme("csv"), says: "answered", proof: "Export any list of invoices to CSV" },
+    { theme: theme("slow"), says: "answered", proof: "Search finds an old invoice in under a second" },
+    { theme: theme("sso"), says: "mentioned", proof: "Sign in with Okta and Azure AD" },
+  ]);
+  const waits = log.customers.find((one) => one.name === "Olive & Oak")!.id;
+  log = apply(log, { do: "reply", customer: waits, text: "Hi Sam,\n\nYou asked whether reminders could go out by themselves.\n\nThey do now: pick the days, and unpaid invoices are chased for you.\n\nThank you for telling us." }, now, newId).log;
   file("sample-notes", "This week's calls", "paste", NOTES, now - DAY);
   return { log: { ...log, sample: true }, texts };
 }

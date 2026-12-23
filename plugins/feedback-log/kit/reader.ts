@@ -14,7 +14,7 @@ const KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini
 export const readingModel = (): string => KNOWN.find((model) => describeModelRoute(model).available) ?? KNOWN[0]!;
 
 /** Text from outside, unable to close the tag it stands in or to open another. */
-const inert = (text: string): string => text.replace(/</g, "‹").replace(/>/g, "›");
+export const inert = (text: string): string => text.replace(/</g, "‹").replace(/>/g, "›");
 const attr = (text: string): string => inert(text).replace(/["\n]/g, " ");
 
 const none = z.object({});
@@ -92,7 +92,7 @@ const readPart = sequencer({ name: "feedback-log-read-part", inputSchema: partJo
 
 const batchJob = z.object({ source: z.string(), requests: z.array(z.string()), model: z.string() });
 /** A theme's id as a model sees it: enough to tell it from the others. */
-const short = (id: string): string => id.slice(0, 8);
+export const short = (id: string): string => id.slice(-8);
 const matching = z.object({ model: z.string(), themes: z.string(), requests: z.string() });
 const groupsSchema = z.object({
   groups: z.array(

@@ -7,9 +7,9 @@
 /** Refused, in words for the user. */
 export class Refused extends Error {}
 
-export const MOST = { requests: 5_000, rows: 1_000, text: 400_000, themes: 300 } as const;
-export const LONGEST = { quote: 600, gist: 120, title: 80, about: 200, name: 120, source: 120 } as const;
-const SHORTEST_QUOTE = 8;
+export const MOST = { requests: 5_000, rows: 1_000, text: 400_000, themes: 300, releases: 50 } as const;
+export const LONGEST = { quote: 600, gist: 120, title: 80, about: 200, name: 120, source: 120, notes: 20_000, proof: 400, reply: 2_000 } as const;
+export const SHORTEST_QUOTE = 8;
 /** How long a reading may be silent before it counts as stopped. */
 export const PATIENCE = 180_000;
 const DAY = 86_400_000;
@@ -85,15 +85,43 @@ export interface Source {
   /** Rows or requests that were here already. */
   readonly repeated: number;
 }
+/** What release notes say about one theme, with the line that says so. */
+export interface Finding {
+  readonly theme: string;
+  /** `mentioned`: planned, coming, or only part of it. */
+  readonly says: "answered" | "mentioned";
+  readonly proof: string;
+  /** The heading that line stands under, where "Coming next" hides. */
+  readonly under: string;
+}
+/** Release notes checked against the open themes. It ships nothing: the user does. */
+export interface Release {
+  readonly id: string;
+  readonly title: string;
+  /** Null until it is out. */
+  readonly on: string | null;
+  readonly at: number;
+  /** The themes it was held against. */
+  readonly against: readonly string[];
+  readonly findings: readonly Finding[];
+}
+/** What the user will send a customer, about these themes. */
+export interface Reply {
+  readonly customer: string;
+  readonly themes: readonly string[];
+  readonly text: string;
+}
 export interface Log {
   readonly themes: readonly Theme[];
   readonly customers: readonly Customer[];
   readonly requests: readonly Request[];
   readonly sources: readonly Source[];
+  readonly releases: readonly Release[];
+  readonly replies: readonly Reply[];
   readonly sample: boolean;
   readonly version: number;
 }
-export const EMPTY: Log = { themes: [], customers: [], requests: [], sources: [], sample: false, version: 0 };
+export const EMPTY: Log = { themes: [], customers: [], requests: [], sources: [], releases: [], replies: [], sample: false, version: 0 };
 
 /** One ticket, row or note, with what is known about it before any model reads it. */
 export interface Entry {
@@ -111,7 +139,7 @@ export const clip = (text: string, most: number): string => {
   const line = oneLine(text);
   return line.length <= most ? line : `${line.slice(0, most - 1).trimEnd()}…`;
 };
-const ALIKE: Readonly<Record<string, string>> = { "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-" };
+const ALIKE: Readonly<Record<string, string>> = { "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-", "‹": "<", "›": ">" };
 
 /** `text` for comparing: one case, one kind of quote mark, single spaces, no emphasis marks. And where each character stood. */
 function plain(text: string): { words: string; at: number[] } {
@@ -532,7 +560,12 @@ export type Edit =
   | { readonly do: "splitTheme"; readonly id: string }
   | { readonly do: "link"; readonly id: string; readonly link: Link | null }
   | { readonly do: "ship"; readonly id: string; readonly on: string | null }
-  | { readonly do: "tell"; readonly id: string; readonly customer: string; readonly told: boolean }
+  /** Ship these themes with a release that is out on `on`, or, with `out` false, take that back. */
+  | { readonly do: "release"; readonly id: string; readonly themes: readonly string[]; readonly on: string | null; readonly out: boolean }
+  | { readonly do: "removeRelease"; readonly id: string }
+  | { readonly do: "tell"; readonly themes: readonly string[]; readonly customer: string; readonly told: boolean }
+  /** The user's own words for a customer. */
+  | { readonly do: "reply"; readonly customer: string; readonly text: string }
   | { readonly do: "renameCustomer"; readonly id: string; readonly name: string }
   | { readonly do: "mergeCustomer"; readonly id: string; readonly into: string }
   | { readonly do: "splitCustomer"; readonly id: string }
@@ -562,6 +595,19 @@ const titled = (log: Log, title: string, but?: string): string => {
   if (log.themes.some((one) => one.id !== but && one.into === null && one.state !== "proposed" && nameKey(one.title) === nameKey(name))) throw new Refused(`There is a theme called "${name}" already.`);
   return name;
 };
+
+/** The themes that shipped, that `customer` asked for and hasn't been told of. */
+export function untold(log: Log, customer: string): string[] {
+  const [root, theme] = [customerRoots(log), themeRoots(log)];
+  const its = new Set(log.requests.filter((one) => one.state === "counted" && one.customer !== null && one.theme !== null && root(one.customer)?.id === customer).map((one) => theme(one.theme!)));
+  return [...its].flatMap((one) => (one?.state === "shipped" && !one.told.some((id) => root(id)?.id === customer) ? [one.id] : []));
+}
+/** Keep `text` as the reply to `customer`, about what they haven't been told of. No text: no reply. */
+export function written(log: Log, customer: string, text: string): Log {
+  const kept = text.trim().slice(0, LONGEST.reply);
+  const others = log.replies.filter((one) => one.customer !== customer);
+  return { ...log, replies: kept === "" ? others : [...others, { customer, themes: untold(log, customer), text: kept }] };
+}
 
 /** The log after `edit`, and the edit that takes it back when there is one. @throws {Refused} */
 export function apply(log: Log, edit: Edit, now: number, newId: () => string): { log: Log; undo?: Edit } {
@@ -645,10 +691,30 @@ export function apply(log: Log, edit: Edit, now: number, newId: () => string): {
       if (theme.state === "proposed") throw new Refused("Accept that theme first.");
       return { log: setTheme(log, theme.id, (one) => ({ ...one, state: edit.on === null ? "open" : "shipped", shippedOn: edit.on })), undo: { do: "ship", id: theme.id, on: theme.shippedOn } };
     }
-    case "tell": {
-      const [theme, customer] = [themeOf(log, edit.id), customerOf(log, edit.customer)];
-      return { log: setTheme(log, theme.id, (one) => ({ ...one, told: edit.told ? [...new Set([...one.told, customer.id])] : one.told.filter((id) => customerRoots(log)(id)?.id !== customer.id) })) };
+    case "release": {
+      if (!log.releases.some((one) => one.id === edit.id)) throw new Refused("That release isn't here any more.");
+      if (edit.out && edit.on === null) throw new Refused("Say which day it came out.");
+      const root = themeRoots(log);
+      const ids = new Set(edit.themes.map((id) => root(id)?.id));
+      const list = log.themes.filter((one) => ids.has(one.id) && one.state === (edit.out ? "open" : "shipped"));
+      if (list.length === 0) throw new Refused("Those themes have changed. Look again.");
+      const was = log.releases.find((one) => one.id === edit.id)!.on;
+      const next: Partial<Theme> = edit.out ? { state: "shipped", shippedOn: edit.on } : { state: "open", shippedOn: null };
+      return {
+        log: { ...log, themes: log.themes.map((one) => (list.includes(one) ? { ...one, ...next } : one)), releases: log.releases.map((one) => (one.id === edit.id ? { ...one, on: edit.on } : one)) },
+        undo: { do: "release", id: edit.id, themes: list.map((one) => one.id), on: was, out: !edit.out },
+      };
     }
+    case "removeRelease":
+      return { log: { ...log, releases: log.releases.filter((one) => one.id !== edit.id) } };
+    case "tell": {
+      const [root, customer] = [customerRoots(log), customerOf(log, edit.customer)];
+      const ids = new Set(edit.themes.map((id) => themeOf(log, id).id));
+      const themes = log.themes.map((one) => (ids.has(one.id) ? { ...one, told: edit.told ? [...new Set([...one.told, customer.id])] : one.told.filter((id) => root(id)?.id !== customer.id) } : one));
+      return { log: { ...log, themes }, undo: { ...edit, told: !edit.told } };
+    }
+    case "reply":
+      return { log: written(log, customerOf(log, edit.customer).id, edit.text) };
     case "renameCustomer": {
       const customer = customerOf(log, edit.id);
       const name = clip(edit.name, LONGEST.name);
@@ -710,9 +776,11 @@ export function tidy(log: Log): Log {
   const said = new Set(log.requests.flatMap((one) => (one.customer === null ? [] : [one.customer, root(one.customer)?.id])));
   const used = new Set(log.requests.map((one) => one.theme));
   const parents = new Set(log.customers.filter((one) => said.has(one.id)).map((one) => one.into));
+  const customers = log.customers.filter((one) => said.has(one.id) || parents.has(one.id));
   return {
     ...log,
-    customers: log.customers.filter((one) => said.has(one.id) || parents.has(one.id)),
+    customers,
+    replies: log.replies.filter((reply) => customers.some((one) => one.id === reply.customer)),
     themes: log.themes.filter((one) => one.state !== "proposed" || used.has(one.id)),
   };
 }
@@ -769,8 +837,18 @@ export interface Shown {
   readonly customers: readonly CustomerLine[];
   readonly doubles: readonly Double[];
   readonly sources: readonly SourceLine[];
+  readonly releases: readonly ReleaseLine[];
+  /** Customers who wait to hear that something shipped. */
+  readonly toTell: number;
   readonly week: { readonly requests: number; readonly customers: number };
   readonly total: { readonly requests: number; readonly customers: number };
+}
+export interface ReleaseLine {
+  readonly id: string;
+  readonly title: string;
+  readonly on: string | null;
+  readonly answered: number;
+  readonly against: number;
 }
 export interface ReviewGroup {
   readonly theme: { readonly id: string; readonly title: string; readonly about: string; readonly state: Theme["state"] };
@@ -829,7 +907,7 @@ function themeLine(log: Log, theme: Theme, list: readonly Request[], now: number
     again: theme.shippedOn === null ? 0 : list.filter((one) => one.date !== null && one.date > theme.shippedOn!).length,
   };
 }
-const groupBy = <T,>(list: readonly T[], key: (one: T) => string | undefined): Map<string, T[]> => {
+export const groupBy = <T,>(list: readonly T[], key: (one: T) => string | undefined): Map<string, T[]> => {
   const out = new Map<string, T[]>();
   for (const one of list) {
     const its = key(one);
@@ -893,6 +971,14 @@ export function shown(log: Log, now: number): Shown {
         stopped: canContinue({ ...one, marks: [], left }, now),
       };
     }),
+    releases: log.releases.map(({ id, title, on, against, findings }) => ({ id, title, on, answered: findings.filter((one) => one.says === "answered" && theme(one.theme) !== undefined).length, against: against.length })),
+    toTell: new Set(
+      roots.flatMap((one) => {
+        if (one.state !== "shipped") return [];
+        const told = new Set(one.told.map((id) => customer(id)?.id));
+        return [...names(byTheme.get(one.id) ?? [])].filter((id) => !told.has(id));
+      }),
+    ).size,
     week: { requests: week.length, customers: names(week).size },
     total: { requests: counted.length, customers: names(counted).size },
   };
@@ -906,16 +992,33 @@ export interface Tell {
   readonly date: string | null;
   readonly told: boolean;
 }
+export interface Proof {
+  readonly release: { readonly id: string; readonly title: string };
+  readonly proof: string;
+  readonly under: string;
+}
+/** What the notes of the release that brought `theme` say of it, when it was marked from one. */
+export function proofOf(log: Log, theme: Theme): Proof | null {
+  const root = themeRoots(log);
+  for (const release of log.releases) {
+    if (theme.state !== "shipped" || release.on !== theme.shippedOn) continue;
+    const found = release.findings.find((one) => one.says === "answered" && root(one.theme)?.id === theme.id);
+    if (found !== undefined) return { release: { id: release.id, title: release.title }, proof: found.proof, under: found.under };
+  }
+  return null;
+}
 export interface ThemePage {
   readonly theme: ThemeLine;
   readonly requests: readonly RequestLine[];
   /** Themes merged into this one, each with its own requests. */
   readonly merged: readonly { readonly id: string; readonly title: string; readonly requests: number }[];
+  /** The release that brought it, and the line that says so. */
+  readonly proof: Proof | null;
   /** Everyone who asked, for when it ships. */
   readonly tell: readonly Tell[];
   readonly version: number;
 }
-const peopleOf = (list: readonly Request[]) => [...new Map(list.filter((one) => one.person !== "" || one.email !== "").map((one) => [`${nameKey(one.person)} ${one.email}`, { name: one.person, email: one.email }])).values()];
+export const peopleOf = (list: readonly Request[]) => [...new Map(list.filter((one) => one.person !== "" || one.email !== "").map((one) => [`${nameKey(one.person)} ${one.email}`, { name: one.person, email: one.email }])).values()];
 
 /** One theme with its quotes, or null when it is gone. */
 export function themePage(log: Log, id: string, now: number): ThemePage | null {
@@ -930,6 +1033,7 @@ export function themePage(log: Log, id: string, now: number): ThemePage | null {
     theme: themeLine(log, theme, list, now),
     requests: list.map(line),
     merged: log.themes.filter((one) => one.id !== theme.id && root(one.id)?.id === theme.id).map((one) => ({ id: one.id, title: one.title, requests: list.filter((each) => each.theme === one.id).length })),
+    proof: proofOf(log, theme),
     tell: [...groupBy(list, (one) => (one.customer === null ? undefined : customer(one.customer)?.id))].map(([who, asked]) => ({ id: who, name: customer(who)!.name, people: peopleOf(asked), quote: asked[0]!.quote, date: asked[0]!.date, told: told.has(who) })),
     version: log.version,
   };

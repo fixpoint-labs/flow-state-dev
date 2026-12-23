@@ -1,5 +1,5 @@
 /** The log as the screens read and change it, and what they need of Teammates. */
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import type { Edit, Entry, RequestLine, Shown, Source } from "./rules";
 import { errorText, useLive, usePageClient, useRun } from "./shared/page";
@@ -8,8 +8,8 @@ const FLOW = "feedback-log";
 export const useShown = () => useLive<Shown>(FLOW, "show");
 
 /** One page's data, read again whenever the lists have moved on. */
-export function usePage<T extends { readonly version: number }>(view: "theme" | "customer" | "source", id: string) {
-  const { value, failed, refresh } = useLive<{ page: T | null }>(FLOW, view, { id });
+export function usePage<T extends { readonly version: number }>(view: "theme" | "customer" | "source" | "release" | "letters", id?: string) {
+  const { value, failed, refresh } = useLive<{ page: T | null }>(FLOW, view, id === undefined ? {} : { id });
   const { shown } = useLog();
   const behind = value?.page != null && value.page.version < shown.version;
   useEffect(() => {
@@ -18,19 +18,21 @@ export function usePage<T extends { readonly version: number }>(view: "theme" | 
   return { page: value?.page, failed, refresh };
 }
 
-export type Place = { readonly tab: "themes" | "review" | "customers" | "sources" } | { readonly theme: string } | { readonly customer: string } | { readonly source: string; readonly at?: string } | { readonly add: true };
-const TABS = ["themes", "review", "customers", "sources"] as const;
+export type Place = { readonly tab: "themes" | "review" | "customers" | "releases" | "sources" } | { readonly theme: string } | { readonly customer: string } | { readonly source: string; readonly at?: string } | { readonly release: string } | { readonly check: true } | { readonly add: true };
+const TABS = ["themes", "review", "customers", "releases", "sources"] as const;
 /** A place as one short text, for an address: `review`, `theme~<id>`, `source~<id>~<request>`. */
 export const itemOf = (place: Place): string =>
-  "tab" in place ? place.tab : "add" in place ? "add" : "theme" in place ? `theme~${place.theme}` : "customer" in place ? `customer~${place.customer}` : ["source", place.source, ...(place.at === undefined ? [] : [place.at])].join("~");
+  "tab" in place ? place.tab : "add" in place ? "add" : "check" in place ? "check" : "release" in place ? `release~${place.release}` : "theme" in place ? `theme~${place.theme}` : "customer" in place ? `customer~${place.customer}` : ["source", place.source, ...(place.at === undefined ? [] : [place.at])].join("~");
 /** The place `item` names. An address can hold anything: what names nothing is the themes. */
 export function placeOf(item: string): Place {
   const [kind, id, at] = item.split("~");
   const tab = TABS.find((one) => one === kind);
   if (tab !== undefined) return { tab };
   if (kind === "add") return { add: true };
+  if (kind === "check") return { check: true };
   if (id !== undefined && id !== "") {
     if (kind === "theme") return { theme: id };
+    if (kind === "release") return { release: id };
     if (kind === "customer") return { customer: id };
     if (kind === "source") return at === undefined ? { source: id } : { source: id, at };
   }
@@ -63,7 +65,8 @@ export function useActs(refresh: () => void) {
       try {
         const done = await run<{ refused?: string; undo?: Edit }>("edit", edit as never);
         if (done.refused !== undefined) setNotice({ words: done.refused, failed: true });
-        else setNotice(said === undefined ? undefined : { words: said, undo: done.undo });
+        // A quiet change leaves the last notice, with its Undo, where it is.
+        else setNotice((now) => (said !== undefined ? { words: said, undo: done.undo } : now?.failed ? undefined : now));
         return done.refused === undefined;
       } catch (error) {
         setNotice({ words: errorText(error), failed: true });
@@ -106,6 +109,17 @@ export function useSample(refresh: () => void) {
 export function useReadOn() {
   const run = useRun(FLOW);
   return useCallback((source: string) => run("read", { source }), [run]);
+}
+/** Hold release notes against the open themes, and have replies drafted. Each is one model call. @throws In words. */
+export function useReleases() {
+  const run = useRun(FLOW);
+  return useMemo(
+    () => ({
+      check: (release: { readonly id: string; readonly title: string; readonly on: string | null; readonly notes: string }) => run("check", release),
+      draft: (customer?: string) => run("draft", customer === undefined ? {} : { customer }),
+    }),
+    [run],
+  );
 }
 export function useEverything() {
   const client = usePageClient();

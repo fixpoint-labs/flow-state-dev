@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { copy, dayWords, many, today, useLog, usePage, useTeamTasks } from "./api";
 import { themeMarkdown, toCsv } from "./csv";
-import { CustomerNames, Doubles, Quote, ThemePicker } from "./quote";
+import { CustomerNames, Doubles, Proof, Quote, ThemePicker } from "./quote";
 import type { Link, RequestLine, ThemePage } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 
@@ -49,6 +49,13 @@ export function ThemePageView({ id, onGone }: { id: string; onGone: () => void }
           Shipped {dayWords(theme.shippedOn)}, and asked for {theme.again === 1 ? "once" : `${theme.again} times`} since.
         </p>
       ) : null}
+      {page.proof === null ? null : (
+        <Proof {...page.proof}>
+          <button type="button" className="fl-link" onClick={() => go({ release: page.proof!.release.id })}>
+            {page.proof.release.title}
+          </button>
+        </Proof>
+      )}
       <div className="fl-cols">
         <aside className="fl-aside" aria-label="About this theme">
           <TaskLine theme={page.theme} onEdit={() => toggle("link")} open={open === "link"} />
@@ -280,7 +287,7 @@ function LinkForm({ link, onSave }: { link: Link | null; onSave: (link: Link | n
 
 /** Everyone who asked, now that it is out. */
 function PeopleToTell({ page: { theme, tell } }: { page: ThemePage }) {
-  const { act, notice } = useLog();
+  const { act, go, notice } = useLog();
   const left = tell.filter((one) => !one.told);
   const list = () => toCsv([["Customer", "Person", "Email", "What they said", "Date", "Told"], ...tell.flatMap((one) => (one.people.length === 0 ? [{ name: "", email: "" }] : one.people).map((who) => [one.name, who.name, who.email, one.quote, one.date, one.told ? "yes" : "no"]))]);
   return (
@@ -289,9 +296,16 @@ function PeopleToTell({ page: { theme, tell } }: { page: ThemePage }) {
         <h3 className="fl-heading">People to tell</h3>
         <span>{tell.length === 0 ? "" : left.length === 0 ? "Everyone is told" : `${left.length} of ${tell.length} left`}</span>
         {tell.length === 0 ? null : (
+          <>
+          {left.length === 0 ? null : (
+            <Button look="quiet" onClick={() => go({ tab: "releases" })}>
+              Write replies
+            </Button>
+          )}
           <Button look="quiet" onClick={() => void copy(list()).then((held) => notice(held ? "Copied. It pastes into a spreadsheet." : "The browser didn’t allow copying."))}>
             Copy list
           </Button>
+          </>
         )}
       </header>
       {tell.length === 0 ? <p className="fl-none">None of these requests has a customer’s name.</p> : null}
@@ -299,7 +313,7 @@ function PeopleToTell({ page: { theme, tell } }: { page: ThemePage }) {
         {tell.map((one) => (
           <li key={one.id} data-told={one.told || undefined}>
             <label>
-              <input type="checkbox" checked={one.told} onChange={(event) => void act({ do: "tell", id: theme.id, customer: one.id, told: event.target.checked })} />
+              <input type="checkbox" checked={one.told} onChange={(event) => void act({ do: "tell", themes: [theme.id], customer: one.id, told: event.target.checked })} />
               <span className="fl-hidden">Told</span>
               <span>
                 <strong>{one.name}</strong>

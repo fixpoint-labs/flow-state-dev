@@ -1,20 +1,21 @@
-/** The log's whole screen, drawn by its page and by its sheet: four lists, a page for each thing in them, and adding feedback. */
+/** The log's whole screen, drawn by its page and by its sheet: five lists, a page for each thing in them, and adding feedback. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import { errorText } from "./shared/page";
 import { AddFeedback } from "./add";
 import { itemOf, Log, type LogContext, type Place, placeOf, useActs, useSample, useShown } from "./api";
 import { CustomerPageView, Customers } from "./customers";
+import { CheckRelease, ReleasePageView, Releases } from "./releases";
 import { Review } from "./review";
 import { SourcePageView, Sources } from "./sources";
 import { ThemePageView } from "./theme";
 import { Themes } from "./themes";
 import "./feedback-log.css";
 
-const TABS = [["themes", "Themes"], ["review", "Review"], ["customers", "Customers"], ["sources", "Sources"]] as const;
+const TABS = [["themes", "Themes"], ["review", "Review"], ["customers", "Customers"], ["releases", "Releases"], ["sources", "Sources"]] as const;
 type Tab = (typeof TABS)[number][0];
 /** The list a page belongs to. */
-const tabOf = (place: Place): Tab | undefined => ("tab" in place ? place.tab : "theme" in place ? "themes" : "customer" in place ? "customers" : "source" in place ? "sources" : undefined);
+const tabOf = (place: Place): Tab | undefined => ("tab" in place ? place.tab : "theme" in place ? "themes" : "customer" in place ? "customers" : "source" in place ? "sources" : "release" in place || "check" in place ? "releases" : undefined);
 
 /** Which way `item` was reached: a page with none, from a link say, came from its own list. */
 function wayTo(trail: readonly string[], item: string): readonly string[] {
@@ -83,7 +84,7 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
   const tab = tabOf(place);
   const before = placeOf(trail.at(-2) ?? open);
   const parent =
-    ("theme" in before ? shown.themes.find((one) => one.id === before.theme)?.title : "customer" in before ? shown.customers.find((one) => one.id === before.customer)?.name : "source" in before ? shown.sources.find((one) => one.id === before.source)?.title : undefined) ??
+    ("theme" in before ? shown.themes.find((one) => one.id === before.theme)?.title : "customer" in before ? shown.customers.find((one) => one.id === before.customer)?.name : "source" in before ? shown.sources.find((one) => one.id === before.source)?.title : "release" in before ? shown.releases.find((one) => one.id === before.release)?.title : undefined) ??
     TABS.find(([key]) => key === tabOf(before))?.[1] ??
     "Back";
   return (
@@ -115,7 +116,7 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
                   {TABS.map(([key, name]) => (
                     <button key={key} type="button" className="fl-tab" aria-current={tab === key ? "page" : undefined} onClick={() => go({ tab: key })}>
                       {name}
-                      {key === "review" && shown.review.count > 0 ? <span className="fl-badge">{shown.review.count}</span> : null}
+                      {key === "review" && shown.review.count > 0 ? <span className="fl-badge">{shown.review.count}</span> : key === "releases" && shown.toTell > 0 ? <span className="fl-count" title="Customers to tell">{shown.toTell}</span> : null}
                     </button>
                   ))}
                 </div>
@@ -136,6 +137,12 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
                 <CustomerPageView key={place.customer} id={place.customer} />
               ) : "source" in place ? (
                 <SourcePageView key={place.source} id={place.source} at={place.at} onGone={leave} />
+              ) : "release" in place ? (
+                <ReleasePageView key={place.release} id={place.release} onGone={leave} />
+              ) : "check" in place ? (
+                <CheckRelease />
+              ) : "tab" in place && place.tab === "releases" ? (
+                <Releases />
               ) : "tab" in place && place.tab === "review" ? (
                 <Review />
               ) : "tab" in place && place.tab === "customers" ? (

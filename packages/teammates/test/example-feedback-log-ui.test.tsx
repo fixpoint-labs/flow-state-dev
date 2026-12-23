@@ -119,6 +119,32 @@ describe("feedback-log screens", () => {
     expect(await screen.findByText("Know what customers ask for, and how many", {}, later)).toBeTruthy();
   }, 30_000);
 
+  it("goes from release notes to a reply for each customer", async () => {
+    const { Sheet, page } = await open();
+    page(<Sheet />);
+    await paste("Call with Dana. We need a CSV export every month.", "Acme");
+    await press("Accept 1 for Export to CSV");
+    await press("Releases");
+    await press("Check a release");
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Version 4.2" } });
+    await press("Not out yet");
+    fireEvent.change(screen.getByLabelText("Release notes"), { target: { value: "- Export to CSV from every list" } });
+    await press("Check against 1 open theme");
+    expect(await screen.findByText("Export to CSV from every list", {}, later)).toBeTruthy();
+    // Checked before it is out, and nothing has shipped until this press.
+    await press("It’s out: mark 1 as shipped");
+    await press("Write to 1 customer");
+    await press("Draft 1 reply");
+    const reply = await screen.findByLabelText<HTMLTextAreaElement>("Reply to Acme", {}, later);
+    expect(reply.value).toContain("Export to CSV from every list");
+    fireEvent.change(reply, { target: { value: "It is there, Dana." } });
+    fireEvent.blur(reply);
+    await press("Mark Acme as told");
+    expect(await screen.findByText("Everyone who asked for something you shipped has been told.", {}, later)).toBeTruthy();
+    await press("Undo");
+    expect((await screen.findByLabelText<HTMLTextAreaElement>("Reply to Acme", {}, later)).value).toBe("It is there, Dana.");
+  }, 40_000);
+
   it("keeps two windows on the same log", async () => {
     const { Sheet, page } = await open();
     const [one, two] = [page(<Sheet />), page(<Sheet />)];

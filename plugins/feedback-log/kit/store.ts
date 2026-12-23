@@ -5,8 +5,8 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Edit, EMPTY, type Entry, type Log, Refused, tidy } from "../ui/rules";
 
-const id = z.string().min(1).max(80);
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
+export const id = z.string().min(1).max(80);
+export const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
 export const linkSchema = z
   .object({ title: z.string().max(300), url: z.string().max(2_000).nullable().default(null), task: z.object({ sessionId: z.string().max(200), taskId: z.string().max(200) }).nullable().default(null) })
   .nullable()
@@ -59,6 +59,8 @@ const logSchema = z.object({
       repeated: z.number(),
     }),
   ),
+  releases: z.array(z.object({ id, title: z.string(), on: day, at: z.number(), against: z.array(z.string()), findings: z.array(z.object({ theme: z.string(), says: z.enum(["answered", "mentioned"]), proof: z.string(), under: z.string() })) })),
+  replies: z.array(z.object({ customer: z.string(), themes: z.array(z.string()), text: z.string() })),
   sample: z.boolean(),
   version: z.number(),
 });

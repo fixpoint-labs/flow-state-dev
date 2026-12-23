@@ -777,6 +777,17 @@
   .fl-tab {
     padding: 0 6px;
   }
+  /* The way to add stands beside the last tab, not on a line of its own. */
+  .fl-tabs {
+    display: contents;
+  }
+  .fl-bar {
+    justify-content: flex-start;
+    gap: 2px;
+  }
+  .fl-bar > .fl-btn {
+    margin-left: auto;
+  }
   .fl-tell li {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s1);
@@ -802,4 +813,94 @@
   .fl-switch button {
     min-height: 44px;
   }
+}
+
+/* Releases, and the replies they call for */
+.fl-count {
+  color: var(--ink4);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fl-proof {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s2);
+  margin-top: var(--s1);
+  padding-left: var(--s3);
+  border-left: 2px solid var(--line3);
+  color: var(--ink2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.fl-proof > span {
+  color: var(--ink3);
+}
+.fl-proof > span::after {
+  content: ":";
+}
+.fl-proof q {
+  quotes: "“" "”";
+}
+.fl-found {
+  padding-bottom: var(--s2);
+}
+.fl-found li {
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+}
+.fl-found li > div {
+  min-width: 0;
+}
+.fl-found input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--blue);
+}
+.fl-found .fl-chip {
+  margin-left: var(--s2);
+}
+.fl-letters,
+.fl-letter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.fl-letters {
+  margin-top: var(--s3);
+}
+.fl-letters > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.fl-letter {
+  padding: var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.fl-letter small {
+  overflow-wrap: anywhere;
+}
+.fl-asked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s1);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.fl-asked .fl-chip {
+  border: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fl-letter textarea {
+  max-width: 720px;
+  line-height: 1.5;
+  resize: vertical;
 }

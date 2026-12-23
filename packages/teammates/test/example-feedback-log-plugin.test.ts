@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import type { Letter, ReleasePage } from "../../../plugins/feedback-log/ui/release-rules";
 import type { Edit, Entry, Shown, SourcePage } from "../../../plugins/feedback-log/ui/rules";
 import { CSV, entry, keyless, readerModel, SHEET, SSO, type Wish } from "./example-feedback-log-host";
 import { callTool, closePlugins, type ModelCall, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -137,6 +138,40 @@ describe("feedback-log plugin", () => {
     await edit(app, merged.undo!);
     expect(counts(await shown(app))).toEqual({ "Export to CSV": 1, "Single sign-on": 1 });
     expect((await edit(app, { do: "mergeTheme", id: "gone", into: csv!.id })).refused).toBe("That theme isn't here any more.");
+  });
+
+  it("checks a release with proof, ships only what the user says, and writes one reply per customer", async () => {
+    const { resolver, calls } = readerModel([CSV, SSO]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const letters = async () => ((await app.client().view(viewRef(SLUG, "letters"), {} as never)).value as { page: { letters: Letter[] } }).page.letters;
+    await read(app, "first", entry("We need a CSV export. And let us sign in with Okta.", "Acme", { person: "Dana Reed" }), entry("We need a CSV export.", "Beta"));
+    await expect(run(app, "check", { id: "r1", title: "4.2", on: null, notes: "Export to CSV" })).rejects.toThrow("There is no open theme to check it against.");
+    await acceptAll(app);
+
+    await run(app, "check", { id: "r1", title: "Version 4.2", on: "2026-12-01", notes: "New\n- Export to CSV from every list\n- Single sign-on is coming in spring" });
+    const page = async () => ((await app.client().view(viewRef(SLUG, "release"), { id: "r1" } as never)).value as { page: ReleasePage }).page;
+    const { answered, mentioned } = await page();
+    expect(answered.map((one) => [one.title, one.state, one.customers, one.under, one.proof])).toEqual([["Export to CSV", "open", 2, "New", "Export to CSV from every list"]]);
+    expect(mentioned.map((one) => one.proof)).toEqual(["Single sign-on is coming in spring"]);
+    expect((await shown(app)).toTell).toBe(0);
+
+    const marked = await edit(app, { do: "release", id: "r1", themes: [answered[0]!.id], on: "2026-12-01", out: true });
+    expect((await shown(app)).toTell).toBe(2);
+    await run(app, "draft", {});
+    expect((await letters()).map((one) => [one.name, one.reply])).toEqual([["Acme", "Hi Dana Reed, New: Export to CSV from every list"], ["Beta", "Hi Name unknown, New: Export to CSV from every list"]]);
+
+    // The user's words stay when the rest is drafted, and a second theme joins the same letter.
+    const acme = (await letters())[0]!;
+    await edit(app, { do: "reply", customer: acme.id, text: "Dana, it is there." });
+    await edit(app, { do: "ship", id: mentioned[0]!.id, on: "2026-12-02" });
+    await expect(run(app, "draft", {})).rejects.toThrow("Nobody is waiting for a reply.");
+    expect((await letters())[0]).toMatchObject({ name: "Acme", reply: "Dana, it is there.", changed: true, about: [{}, {}] });
+    expect((await shown(app)).toTell).toBe(2);
+    await edit(app, { do: "tell", themes: acme.about.map((one) => one.theme.id).concat(mentioned[0]!.id), customer: acme.id, told: true });
+    expect((await letters()).map((one) => one.name)).toEqual(["Beta"]);
+    await edit(app, marked.undo!);
+    expect(await letters()).toEqual([]);
+    expect(calls.every((one) => one.tools === 0)).toBe(true);
   });
 
   it("keeps each user's log apart and over a restart, and forgets a removed source's text", async () => {

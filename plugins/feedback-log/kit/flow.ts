@@ -2,12 +2,13 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { added, customerPage, type Edit, EMPTY, everything, MOST, shown, sourcePage, themePage } from "../ui/rules";
+import { added, customerPage, type Edit, EMPTY, everything, LONGEST, MOST, shown, sourcePage, themePage } from "../ui/rules";
+import { letters, releasePage } from "../ui/release-rules";
 import { sample } from "../ui/sample";
 import { readInput, readSource } from "./reader";
-import { change, edit, entriesOf, entrySchema, inWords, linkSchema, readLog, requestState, resources, textsOf, themeSchema } from "./store";
+import { checkInput, checkRelease, draftInput, draftReplies } from "./releases";
+import { change, day, edit, entriesOf, entrySchema, id, inWords, linkSchema, readLog, requestState, resources, textsOf, themeSchema } from "./store";
 
-const id = z.string().min(1).max(80);
 const ids = z.array(id).min(1).max(MOST.requests);
 const words = z.string().max(400);
 const editInput = z.discriminatedUnion("do", [
@@ -20,7 +21,10 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("splitTheme"), id }),
   z.object({ do: z.literal("link"), id, link: linkSchema }),
   z.object({ do: z.literal("ship"), id, on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }),
-  z.object({ do: z.literal("tell"), id, customer: id, told: z.boolean() }),
+  z.object({ do: z.literal("release"), id, themes: z.array(id).min(1).max(MOST.themes), on: day, out: z.boolean() }),
+  z.object({ do: z.literal("removeRelease"), id }),
+  z.object({ do: z.literal("tell"), themes: z.array(id).min(1).max(MOST.themes), customer: id, told: z.boolean() }),
+  z.object({ do: z.literal("reply"), customer: id, text: z.string().max(LONGEST.reply) }),
   z.object({ do: z.literal("renameCustomer"), id, name: words }),
   z.object({ do: z.literal("mergeCustomer"), id, into: id }),
   z.object({ do: z.literal("splitCustomer"), id }),
@@ -99,6 +103,8 @@ export const createFlow = () =>
     actions: {
       add: { inputSchema: addInput, block: add },
       read: { inputSchema: readInput, block: readSource },
+      check: { inputSchema: checkInput, block: checkRelease },
+      draft: { inputSchema: draftInput, block: draftReplies },
       edit: { inputSchema: editInput, block: editLog },
       loadSample: { inputSchema: z.object({}), block: loadSample },
       clearSample: { inputSchema: z.object({}), block: clearSample },
@@ -109,6 +115,11 @@ export const createFlow = () =>
       theme: view("theme", "One theme with its quotes.", z.object({ id }), onePage, (input, ctx) => ({ page: themePage(readLog(ctx), input.id, Date.now()) })),
       customer: view("customer", "One customer with what they asked for.", z.object({ id }), onePage, (input, ctx) => ({ page: customerPage(readLog(ctx), input.id) })),
       source: view("source", "One source's text, with its requests.", z.object({ id }), onePage, async (input, ctx) => ({ page: sourcePage(readLog(ctx), input.id, await entriesOf(ctx, input.id), Date.now()) })),
+      release: view("release", "One release: what it answers, what it only mentions, and what it leaves out.", z.object({ id }), onePage, (input, ctx) => ({ page: releasePage(readLog(ctx), input.id) })),
+      letters: view("letters", "Customers to tell that something shipped, with a reply for each.", z.object({}), onePage, (_input, ctx) => {
+        const log = readLog(ctx);
+        return { page: { letters: letters(log), version: log.version } };
+      }),
       everything: view("everything", "Every accepted request, for a file.", z.object({}), z.object({ requests: z.array(z.unknown()) }), (_input, ctx) => ({ requests: everything(readLog(ctx)) })),
     },
   })({ id: "feedback-log" });
