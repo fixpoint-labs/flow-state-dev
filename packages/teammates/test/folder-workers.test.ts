@@ -174,6 +174,10 @@ describe("an enabled plugin", () => {
     // The app's own kit reads `notes/*.md`, so the plugin's required file has a reader at start.
     const notes = defineKit({ name: "notes", slots: { notes: slot.keyed(z.string(), { files: "notes/*.md", read: (file) => ({ [file.path]: file.text }) }) }, install: () => ({ flows: [] }) });
     expect(await open(s, folders, [notes()])).toEqual([...BUILT_IN, "greeter"].sort());
+    // The page groups the sidebar by it: the plugin's worker, and never the user's own.
+    s.worker(s.user, "org/workers/mine");
+    const team = await openBuiltInTeam(fileURLToPath(new URL("../workforce", import.meta.url)), folders, { model: "openai/gpt-6-luna" });
+    expect(team.plugins).toEqual({ greeter: "notes-plugin" });
   });
 
   it("whose required file no kit reads still stops the start, at the app's install", async () => {

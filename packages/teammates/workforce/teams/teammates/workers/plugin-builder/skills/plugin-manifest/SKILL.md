@@ -11,6 +11,7 @@ A plugin is a folder. Teammates reads it the way it reads its own `.flow-state/`
 <name>/
   package.json           what the plugin is
   README.md              what it adds, for the user reading the card
+  icon.svg               its picture, when package.json names it
   workforce/             teammates and their skills, as files
     teams/teammates/workers/<id>/WORKER.md
     teams/teammates/workers/<id>/skills/<skill>/SKILL.md
@@ -46,6 +47,10 @@ How to write a `WORKER.md` and its skills is `plugin-workers`.
     written by hand and matching it key for key (types, required keys, `additionalProperties: false`).
     A `config` that disagrees with the kit fails the start and is put back. No `config` when the
     kit takes none.
+  - `icon`, optional: the plugin's picture, a path such as `icon.svg`. The plugin list and the card
+    that asks to approve it show it, 24 pixels wide. Write a small square SVG with a `viewBox` and
+    `xmlns="http://www.w3.org/2000/svg"`, one simple shape on a colored tile, no text, at most 32 KB.
+    It is drawn as an image, so a script, a link or a font in it does nothing.
   - Any other key under `flowState` is refused.
 - Never write a `plugin.json`: a plugin that has one doesn't load.
 

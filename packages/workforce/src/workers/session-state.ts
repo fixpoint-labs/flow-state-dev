@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { taskChainSchema } from "../conversation-board/chain";
 import {
+  DISABLED_TOOLS_STATE_KEY,
   FILING_FLOW_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
@@ -39,5 +40,7 @@ export const workerSessionStateSchema = z.object({
   [TASK_FLOW_STATE_KEY]: z.string().min(1).readonly().optional(),
   [FILING_PROJECT_STATE_KEY]: z.string().min(1).readonly().optional(),
   // Written only by the work-project action (FIX-2161): server-owned, and changeable.
-  [WORK_PROJECT_STATE_KEY]: z.string().min(1).optional()
+  [WORK_PROJECT_STATE_KEY]: z.string().min(1).optional(),
+  // Set by whoever opens the session (FIX-3370). It can only take tools away, so a browser may set it.
+  [DISABLED_TOOLS_STATE_KEY]: z.array(z.string().min(1)).readonly().optional()
 } as const);
