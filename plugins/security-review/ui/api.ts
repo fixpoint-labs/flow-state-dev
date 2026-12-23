@@ -1,25 +1,8 @@
 /** The register as the screens hold it: the stored one with edits not yet answered on top, or the sample, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, newId, useLive, useRun } from "./shared/page";
-import { apply, type Edit, ELSEWHERE, NO_REGISTER, Refused, type Register, type Seen, stand, type Standing } from "./rules";
+import { apply, type Edit, ELSEWHERE, NO_REGISTER, type Project, Refused, type Register, type Seen, stand, type Standing } from "./rules";
 
-export interface Project {
-  readonly folder: string;
-  /** Why nothing can be reviewed, or empty. */
-  readonly problem: string;
-  readonly files: number;
-  readonly next: { readonly files: number; readonly chars: number; readonly requests: number };
-  readonly changed: readonly string[];
-  readonly unread: readonly string[];
-  readonly changedCount: number;
-  readonly unreadCount: number;
-  readonly skipped: readonly { readonly path: string; readonly why: string }[];
-  readonly tests: number;
-  readonly folders: readonly string[];
-  readonly more: boolean;
-  /** The models that may read the code, each with the one that checks what it finds. */
-  readonly readers: readonly { readonly model: string; readonly second: string }[];
-}
 type Shown = { readonly register: Register; readonly seen: Readonly<Record<string, Seen>>; readonly running: boolean };
 type Answered = Shown & { readonly refused?: string };
 

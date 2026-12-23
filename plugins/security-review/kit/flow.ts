@@ -59,10 +59,10 @@ async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due>
   return out;
 }
 
-/** What one review reads: what is due, and what relied on what changed. */
-async function toRead(root: string, { changed, unread, sources }: Due, everything = false): Promise<string[]> {
+/** What one review reads: what is due, and what relied on what changed (`again`, however many there are). */
+async function toRead(root: string, { changed, unread, sources }: Due, everything = false): Promise<{ paths: string[]; again: string[] }> {
   const again = changed.length === 0 ? [] : await withImporters(root, changed);
-  return [...new Set(everything ? sources.keys() : [...again, ...unread])].filter((path) => sources.has(path)).slice(0, MOST.files);
+  return { again, paths: [...new Set(everything ? sources.keys() : [...again, ...unread])].filter((path) => sources.has(path)).slice(0, MOST.files) };
 }
 /** The most characters of other files sent along with a batch, and with one finding. */
 const BESIDE = { batch: 24_000, finding: 40_000 } as const;
@@ -93,7 +93,7 @@ const project = handler({
       const root = projectFolder(ctx);
       const found = await due(ctx, root);
       const { changed, unread, skipped, sources, tests, folders, more } = found;
-      const next = batches("", await toRead(root, found), sources);
+      const next = batches("", (await toRead(root, found)).paths, sources);
       const size = (path: string) => sources.get(path)!.chars;
       const all = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
       const sent = next.map(({ files }) => files.reduce((sum, { path }) => sum + size(path), 0)).reduce((sum, own) => sum + own + Math.min(BESIDE.batch, all - own), 0);
@@ -150,12 +150,14 @@ const begin = handler({
     const no = (why: string) => ({ run, batches: [], refused: why });
     if (!readers().includes(model)) return no("That model can’t be used here. Choose another.");
     const now = (await freshRegister(ctx)).review;
+    // Another user's, too: a review's name is the caller's to choose, and two must never share one.
+    if (running.has(run)) return no("A review is already running.");
     if (now !== null && now.ended === null && running.has(now.run)) return no("A review is already running.");
     try {
       const root = projectFolder(ctx);
       const found = await due(ctx, root, true);
       const { sources } = found;
-      const paths = await toRead(root, found, everything);
+      const { paths, again } = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       // Before the record says so, or a window could read it as cut off.
       running.add(run);
@@ -164,7 +166,8 @@ const begin = handler({
         running.delete(run);
         return no(why);
       }
-      if (everything) await forgetFiles(ctx);
+      // Until this review has read a file that relies on a changed one, that file is due, whatever stops the review.
+      await forgetFiles(ctx, everything ? undefined : again);
       return { run, batches: batches(run, paths, sources) };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -206,7 +209,7 @@ const recordFound = handler({
   resources,
   execute: async ({ batch: { run, files }, claims: [said] }, ctx) => {
     const root = projectFolder(ctx);
-    const { review, findings: before } = await freshRegister(ctx);
+    const { review } = await freshRegister(ctx);
     if (review?.run !== run) return [];
     const found: Found[] = [];
     const read: Record<string, string> = {};
@@ -255,9 +258,8 @@ const recordFound = handler({
     // A file with a finding there was no room for stays due.
     for (const item of found) if (!holds(register, item)) delete read[item.path];
     await markRead(ctx, read);
-    const old = new Set(before.filter((item) => item.second !== null).map((item) => item.id));
     const paths = new Set(files.map((file) => file.path));
-    return register.findings.filter((item) => !old.has(item.id) && item.by !== "" && item.second === null && paths.has(item.path) && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id }));
+    return register.findings.filter((item) => item.by !== "" && item.second === null && paths.has(item.path) && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id }));
   },
 });
 
@@ -322,7 +324,8 @@ const finish = handler({
   outputSchema: z.object({ refused }),
   resources,
   execute: async ({ plan: { run, refused: why } }, ctx) => {
-    if (running.delete(run)) await change(ctx, { do: "end", run });
+    // One that was refused never started, and its name may be a running one's.
+    if (why === undefined && running.delete(run)) await change(ctx, { do: "end", run });
     return why === undefined ? {} : { refused: why };
   },
 });
@@ -340,8 +343,10 @@ const stop = handler({
   outputSchema: answered,
   resources,
   execute: async ({ run }, ctx) => {
-    running.delete(run);
-    return show(ctx, (await change(ctx, { do: "end", run })).register);
+    const { register, refused: no } = await change(ctx, { do: "end", run });
+    // Refused when it isn't this user's own review.
+    if (no === undefined) running.delete(run);
+    return show(ctx, register);
   },
 });
 

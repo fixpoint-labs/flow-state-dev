@@ -127,7 +127,27 @@ export interface Seen {
   readonly guard: boolean | null;
 }
 
+/** The project's files as they are now, and what the next review would read. */
+export interface Project {
+  readonly folder: string;
+  /** Why nothing can be reviewed, or empty. */
+  readonly problem: string;
+  readonly files: number;
+  readonly next: { readonly files: number; readonly chars: number; readonly requests: number };
+  readonly changed: readonly string[];
+  readonly unread: readonly string[];
+  readonly changedCount: number;
+  readonly unreadCount: number;
+  readonly skipped: readonly { readonly path: string; readonly why: string }[];
+  readonly tests: number;
+  readonly folders: readonly string[];
+  readonly more: boolean;
+  /** The models that may read the code, each with the one that checks what it finds. */
+  readonly readers: readonly { readonly model: string; readonly second: string }[];
+}
+
 export class Refused extends Error {}
+/** Caps: findings kept, history entries kept on each, files read by one review, characters in a reason. */
 export const MOST = { findings: 150, log: 60, files: 120, why: 400 } as const;
 
 // --- What state a finding is in ------------------------------------------------------------
@@ -142,6 +162,8 @@ export interface Standing {
   readonly again: string | null;
   /** It was fixed before. */
   readonly back: boolean;
+  /** The file's fingerprint when something was last learned about this. */
+  readonly hash: string;
 }
 
 /** The code that keeps this finding closed now, or null. What closed it before it came back no longer counts. */
@@ -154,10 +176,8 @@ export const guardOf = (finding: Finding): Quote | null =>
     },
     finding.second?.says === "wrong" ? finding.second.guard : null,
   );
-/** What a request asked, whatever port the app had. */
-const asked = (sent: Sent): string => sent.request.split(", then ")[0]!.replace(/^GET http:\/\/[^/]+/, "");
-/** The file's fingerprint at the last look. */
-const lastHash = (finding: Finding): string => finding.log.reduce((hash, entry) => ("hash" in entry && entry.hash !== "" ? entry.hash : hash), finding.hash);
+/** What a request asked, and of which app: another one on this computer can't speak for it. */
+const asked = (sent: Sent): string => sent.request.split(", then ")[0]!;
 
 /** A finding's state, worked out from its history each time and never stored. */
 export function stand(finding: Finding, seen?: Seen): Standing {
@@ -197,7 +217,9 @@ export function stand(finding: Finding, seen?: Seen): Standing {
       reopen("A later review found it again.");
     } else if (entry.do === "tested") {
       const { sent, read } = entry;
-      if (entry.hash !== "") hash = entry.hash;
+      const told = sent?.result === "yes" || (sent?.result === "no" && showed.has(asked(sent))) || read?.result === "open" || read?.result === "fixed";
+      // A test that couldn't tell leaves a closed finding waiting for one that can.
+      if (entry.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry.hash;
       if (sent?.result === "yes") {
         shown = true;
         showed.add(asked(sent));
@@ -207,7 +229,7 @@ export function stand(finding: Finding, seen?: Seen): Standing {
         // A request that never showed the hole can't show that it is closed.
         if (!showed.has(asked(sent))) {
           if (read?.result === "fixed") [state, because] = ["looksFixed", read.says];
-          else because = `This request doesn’t show it, and never did. ${sent.says}`;
+          else because = `This request never showed it, so it can’t show that it’s closed. ${sent.says}`;
         } else if (entry.changed) [state, because] = ["fixed", `The request that should show it no longer does. ${sent.says}`];
         else [state, because] = ["looksFixed", `The request doesn’t show it, but this file hasn’t changed. ${sent.says}`];
       } else if (read?.result === "open") reopen(read.says);
@@ -225,7 +247,7 @@ export function stand(finding: Finding, seen?: Seen): Standing {
       if (seen.guard === false) again = "The code that ruled this out has changed.";
     } else if ((state === "confirmed" || state === "unconfirmed") && seen.hash !== hash) again = seen.hash === "" ? "The file is gone, or can’t be read." : "The file changed since the last look.";
   }
-  return { state, because, again, back };
+  return { state, because, again, back, hash };
 }
 
 export type Group = "again" | "open" | "aside" | "fixed" | "closed";
@@ -368,7 +390,8 @@ export function judgeAnswer(kind: Kind, app: string, answer: Answer, missing: An
     if (goes !== undefined) return SIGN_IN.test(goes.pathname) ? say("no", "Your app sent it to the sign-in page.") : say("unclear", "The app sent it to another page, which wasn’t followed.");
     if (status >= 200 && status < 300) {
       if (/html/i.test(type) && /type=["']?password/i.test(body)) return say("no", "Your app answered with its sign-in page.");
-      if (missing !== null && alike(answer, missing)) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
+      if (missing === null) return say("unclear", "The app didn’t answer the second request, so this may be what it gives for any address. Try again.");
+      if (alike(answer, missing)) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
       if (body.trim() === "") return say("unclear", `The app answered ${status} with nothing in it.`);
       if (onlyExcuses(body)) return say("unclear", `The app answered ${status}, with a message in place of content. Look at it yourself.`);
       return say("yes", `It answered ${status} with content and no sign-in.`);
@@ -468,9 +491,9 @@ export function apply(register: Register, work: Work, now: number): Register {
         if (at !== -1) {
           // Known already. What the user closed stays closed; what was fixed is back.
           const known = findings[at]!;
-          const { state } = stand(known);
+          const { state, hash } = stand(known);
           // The same file as when it was closed says nothing new.
-          if (lastHash(known) === found.hash) continue;
+          if (hash === found.hash) continue;
           if (state === "aside") findings[at] = log({ ...known, second: null }, { do: "again", at: now, hash: found.hash });
           else if (state === "fixed" || state === "looksFixed") findings[at] = log(known, { do: "again", at: now, hash: found.hash });
         } else if (findings.length < MOST.findings) {

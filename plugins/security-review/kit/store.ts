@@ -90,7 +90,9 @@ export const freshRegister = (ctx: BlockContext): Promise<Register> => step(refs
 /** Put on record that these files were read as they were then. */
 export const markRead = (ctx: BlockContext, read: Readonly<Record<string, string>>): Promise<null> =>
   step(refs(ctx).securityReviewFiles, (now: Files) => ({ state: { files: { ...now.files, ...Object.fromEntries(Object.entries(read).map(([path, hash]) => [path, { hash, at: Date.now() }])) } }, result: null }));
-export const forgetFiles = (ctx: BlockContext): Promise<null> => step(refs(ctx).securityReviewFiles, () => ({ state: { files: {} }, result: null }));
+/** Take files off that record, so they are due: these, or all of them. */
+export const forgetFiles = (ctx: BlockContext, paths?: readonly string[]): Promise<null> =>
+  step(refs(ctx).securityReviewFiles, (now: Files) => ({ state: { files: paths === undefined ? {} : Object.fromEntries(Object.entries(now.files).filter(([path]) => !paths.includes(path))) }, result: null }));
 
 export const seenSchema = z.record(z.object({ line: z.number().nullable().default(null), hash: z.string(), guard: z.boolean().nullable().default(null) }));
 /** What the project's files say now about each finding. */

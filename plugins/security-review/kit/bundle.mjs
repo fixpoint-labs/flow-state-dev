@@ -36,8 +36,7 @@ var guardOf = (finding3) => finding3.log.reduce(
   },
   finding3.second?.says === "wrong" ? finding3.second.guard : null
 );
-var asked = (sent2) => sent2.request.split(", then ")[0].replace(/^GET http:\/\/[^/]+/, "");
-var lastHash = (finding3) => finding3.log.reduce((hash, entry2) => "hash" in entry2 && entry2.hash !== "" ? entry2.hash : hash, finding3.hash);
+var asked = (sent2) => sent2.request.split(", then ")[0];
 function stand(finding3, seen) {
   const exact = finding3.by === "";
   let state = exact ? "confirmed" : finding3.second?.says === "wrong" ? "aside" : "unconfirmed";
@@ -64,7 +63,8 @@ function stand(finding3, seen) {
       reopen("A later review found it again.");
     } else if (entry2.do === "tested") {
       const { sent: sent2, read: read2 } = entry2;
-      if (entry2.hash !== "") hash = entry2.hash;
+      const told = sent2?.result === "yes" || sent2?.result === "no" && showed.has(asked(sent2)) || read2?.result === "open" || read2?.result === "fixed";
+      if (entry2.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry2.hash;
       if (sent2?.result === "yes") {
         shown3 = true;
         showed.add(asked(sent2));
@@ -73,7 +73,7 @@ function stand(finding3, seen) {
       } else if (sent2?.result === "no" && read2?.result !== "open") {
         if (!showed.has(asked(sent2))) {
           if (read2?.result === "fixed") [state, because] = ["looksFixed", read2.says];
-          else because = `This request doesn\u2019t show it, and never did. ${sent2.says}`;
+          else because = `This request never showed it, so it can\u2019t show that it\u2019s closed. ${sent2.says}`;
         } else if (entry2.changed) [state, because] = ["fixed", `The request that should show it no longer does. ${sent2.says}`];
         else [state, because] = ["looksFixed", `The request doesn\u2019t show it, but this file hasn\u2019t changed. ${sent2.says}`];
       } else if (read2?.result === "open") reopen(read2.says);
@@ -91,7 +91,7 @@ function stand(finding3, seen) {
       if (seen.guard === false) again = "The code that ruled this out has changed.";
     } else if ((state === "confirmed" || state === "unconfirmed") && seen.hash !== hash) again = seen.hash === "" ? "The file is gone, or can\u2019t be read." : "The file changed since the last look.";
   }
-  return { state, because, again, back };
+  return { state, because, again, back, hash };
 }
 var groupOf = ({ state, again }) => again !== null ? "again" : state === "fixed" ? "fixed" : state === "aside" ? "aside" : state === "not" || state === "accepted" ? "closed" : "open";
 var waitingFor = (standings) => standings.filter((one2) => ["open", "again"].includes(groupOf(one2))).length;
@@ -183,7 +183,8 @@ function judgeAnswer(kind, app, answer, missing) {
     if (goes !== void 0) return SIGN_IN.test(goes.pathname) ? say("no", "Your app sent it to the sign-in page.") : say("unclear", "The app sent it to another page, which wasn\u2019t followed.");
     if (status >= 200 && status < 300) {
       if (/html/i.test(type) && /type=["']?password/i.test(body)) return say("no", "Your app answered with its sign-in page.");
-      if (missing !== null && alike(answer, missing)) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
+      if (missing === null) return say("unclear", "The app didn\u2019t answer the second request, so this may be what it gives for any address. Try again.");
+      if (alike(answer, missing)) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
       if (body.trim() === "") return say("unclear", `The app answered ${status} with nothing in it.`);
       if (onlyExcuses(body)) return say("unclear", `The app answered ${status}, with a message in place of content. Look at it yourself.`);
       return say("yes", `It answered ${status} with content and no sign-in.`);
@@ -253,8 +254,8 @@ function apply(register, work, now) {
         const at = findings.findIndex((one2) => same(one2, { ...found, lengthened }));
         if (at !== -1) {
           const known = findings[at];
-          const { state } = stand(known);
-          if (lastHash(known) === found.hash) continue;
+          const { state, hash } = stand(known);
+          if (hash === found.hash) continue;
           if (state === "aside") findings[at] = log({ ...known, second: null }, { do: "again", at: now, hash: found.hash });
           else if (state === "fixed" || state === "looksFixed") findings[at] = log(known, { do: "again", at: now, hash: found.hash });
         } else if (findings.length < MOST.findings) {
@@ -677,7 +678,7 @@ var change = (ctx, work) => step(refs(ctx).securityReview, (now) => {
 });
 var freshRegister = (ctx) => step(refs(ctx).securityReview, (now) => ({ state: now, result: now }));
 var markRead = (ctx, read2) => step(refs(ctx).securityReviewFiles, (now) => ({ state: { files: { ...now.files, ...Object.fromEntries(Object.entries(read2).map(([path, hash]) => [path, { hash, at: Date.now() }])) } }, result: null }));
-var forgetFiles = (ctx) => step(refs(ctx).securityReviewFiles, () => ({ state: { files: {} }, result: null }));
+var forgetFiles = (ctx, paths) => step(refs(ctx).securityReviewFiles, (now) => ({ state: { files: paths === void 0 ? {} : Object.fromEntries(Object.entries(now.files).filter(([path]) => !paths.includes(path))) }, result: null }));
 var seenSchema = z.record(z.object({ line: z.number().nullable().default(null), hash: z.string(), guard: z.boolean().nullable().default(null) }));
 async function look(ctx, register) {
   if (register.findings.length === 0) return {};
@@ -721,7 +722,7 @@ async function due(ctx, root, fresh = false) {
 }
 async function toRead(root, { changed, unread, sources }, everything = false) {
   const again = changed.length === 0 ? [] : await withImporters(root, changed);
-  return [...new Set(everything ? sources.keys() : [...again, ...unread])].filter((path) => sources.has(path)).slice(0, MOST.files);
+  return { again, paths: [...new Set(everything ? sources.keys() : [...again, ...unread])].filter((path) => sources.has(path)).slice(0, MOST.files) };
 }
 var BESIDE = { batch: 24e3, finding: 4e4 };
 var project = handler({
@@ -750,7 +751,7 @@ var project = handler({
       const root = projectFolder(ctx);
       const found = await due(ctx, root);
       const { changed, unread, skipped, sources, tests, folders, more } = found;
-      const next = batches("", await toRead(root, found), sources);
+      const next = batches("", (await toRead(root, found)).paths, sources);
       const size = (path) => sources.get(path).chars;
       const all = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
       const sent2 = next.map(({ files: files2 }) => files2.reduce((sum, { path }) => sum + size(path), 0)).reduce((sum, own) => sum + own + Math.min(BESIDE.batch, all - own), 0);
@@ -806,12 +807,13 @@ var begin = handler({
     const no = (why) => ({ run, batches: [], refused: why });
     if (!readers().includes(model)) return no("That model can\u2019t be used here. Choose another.");
     const now = (await freshRegister(ctx)).review;
+    if (running.has(run)) return no("A review is already running.");
     if (now !== null && now.ended === null && running.has(now.run)) return no("A review is already running.");
     try {
       const root = projectFolder(ctx);
       const found = await due(ctx, root, true);
       const { sources } = found;
-      const paths = await toRead(root, found, everything);
+      const { paths, again } = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       running.add(run);
       const { refused: why } = await change(ctx, { do: "start", run, reader: model, second: secondFor(model), files: paths.length, after: now?.run ?? null });
@@ -819,7 +821,7 @@ var begin = handler({
         running.delete(run);
         return no(why);
       }
-      if (everything) await forgetFiles(ctx);
+      await forgetFiles(ctx, everything ? void 0 : again);
       return { run, batches: batches(run, paths, sources) };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -856,7 +858,7 @@ var recordFound = handler({
   resources,
   execute: async ({ batch: { run, files: files2 }, claims: [said] }, ctx) => {
     const root = projectFolder(ctx);
-    const { review: review2, findings: before } = await freshRegister(ctx);
+    const { review: review2 } = await freshRegister(ctx);
     if (review2?.run !== run) return [];
     const found = [];
     const read2 = {};
@@ -901,9 +903,8 @@ var recordFound = handler({
     if (stopped !== void 0) return [];
     for (const item of found) if (!holds(register, item)) delete read2[item.path];
     await markRead(ctx, read2);
-    const old = new Set(before.filter((item) => item.second !== null).map((item) => item.id));
     const paths = new Set(files2.map((file) => file.path));
-    return register.findings.filter((item) => !old.has(item.id) && item.by !== "" && item.second === null && paths.has(item.path) && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id }));
+    return register.findings.filter((item) => item.by !== "" && item.second === null && paths.has(item.path) && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id }));
   }
 });
 var doubted = z2.object({ says: z2.enum(["holds", "wrong", "unsure"]), why: z2.string(), path: z2.string(), quote: z2.string() });
@@ -958,7 +959,7 @@ var finish = handler({
   outputSchema: z2.object({ refused }),
   resources,
   execute: async ({ plan: { run, refused: why } }, ctx) => {
-    if (running.delete(run)) await change(ctx, { do: "end", run });
+    if (why === void 0 && running.delete(run)) await change(ctx, { do: "end", run });
     return why === void 0 ? {} : { refused: why };
   }
 });
@@ -972,8 +973,9 @@ var stop = handler({
   outputSchema: answered,
   resources,
   execute: async ({ run }, ctx) => {
-    running.delete(run);
-    return show(ctx, (await change(ctx, { do: "end", run })).register);
+    const { register, refused: no } = await change(ctx, { do: "end", run });
+    if (no === void 0) running.delete(run);
+    return show(ctx, register);
   }
 });
 var testInput = z2.object({

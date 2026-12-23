@@ -1,6 +1,5 @@
 /** A made-up project's register. It lives in the page only. */
-import type { Project } from "./api";
-import type { Entry, Finding, Register, Seen } from "./rules";
+import type { Entry, Finding, Project, Register, Seen } from "./rules";
 
 const DAY = 86_400_000;
 const AT = Date.now() - 9 * DAY;

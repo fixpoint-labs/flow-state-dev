@@ -1,6 +1,5 @@
 /** The report: built once as blocks, drawn on the screen and written as Markdown from the same ones. */
-import type { Project } from "./api";
-import { CHECKS, checkOf, type Finding, type Register, type Seen, type Severity, SEVERITIES, sorted, type Standing, type State, STATE_WORDS } from "./rules";
+import { CHECKS, checkOf, type Finding, type Project, type Register, type Seen, type Severity, SEVERITIES, sorted, type Standing, type State, STATE_WORDS } from "./rules";
 import { count, day, entryWords, modelName, SEVERITY_WORDS, SPANS } from "./words";
 
 export type Block =
@@ -17,21 +16,25 @@ export const NOT_COVERED = [
   "Anything that shows only when signed in, or takes more than one GET request.",
   "Tests, generated files, folders whose name starts with a dot, and the project’s .env and key files, which are never opened.",
 ];
+/** Closed once, by a fix or a second model, on code that has changed since. It counts as neither. */
+const undone = ({ state, again }: Standing): boolean => again !== null && (state === "fixed" || state === "aside");
 /** What the reviews so far have to say about each check. */
 export function perCheck(register: Register, standing: ReadonlyMap<string, Standing>, read: number) {
   return CHECKS.map((check) => {
-    const mine = register.findings.filter((finding) => finding.check === check.id).map((finding) => standing.get(finding.id)!.state);
-    const open = mine.filter((state) => OPEN.includes(state)).length;
-    const fixed = mine.filter((state) => state === "fixed").length;
-    const other = mine.length - open - fixed;
-    const parts = [open > 0 ? `${open} open` : "", fixed > 0 ? `${fixed} fixed` : "", other > 0 ? `${other} set aside or closed` : ""].filter(Boolean);
+    const mine = register.findings.filter((finding) => finding.check === check.id).map((finding) => standing.get(finding.id)!);
+    const due = mine.filter(undone).length;
+    const open = mine.filter((one) => OPEN.includes(one.state)).length;
+    const fixed = mine.filter((one) => one.state === "fixed" && !undone(one)).length;
+    const other = mine.length - open - fixed - due;
+    const parts = [open > 0 ? `${open} open` : "", due > 0 ? `${due} to test again` : "", fixed > 0 ? `${fixed} fixed` : "", other > 0 ? `${other} set aside or closed` : ""].filter(Boolean);
     return { check, open, words: parts.length > 0 ? parts.join(", ") : read === 0 ? "Not read yet" : `Nothing found in ${count(read, "file")}` };
   });
 }
 
 export function report(register: Register, standing: ReadonlyMap<string, Standing>, seen: Readonly<Record<string, Seen>>, project: Project, now: number): Block[] {
   const all = sorted(register.findings, standing);
-  const of = (...states: State[]) => all.filter((finding) => states.includes(standing.get(finding.id)!.state));
+  const of = (...states: State[]) => all.filter((finding) => states.includes(standing.get(finding.id)!.state) && !undone(standing.get(finding.id)!));
+  const reopened = all.filter((finding) => undone(standing.get(finding.id)!));
   const read = project.files - project.changedCount - project.unreadCount;
   const [confirmed, unconfirmed, fixed, accepted] = [of("confirmed"), of("unconfirmed"), of("fixed"), of("accepted")];
   const [looks, dismissed] = [of("looksFixed"), of("not", "aside")];
@@ -58,9 +61,10 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
       is: "p",
       text: `${count(confirmed.length, "confirmed hole")} still open, ${unconfirmed.length} unconfirmed, ${looks.length === 0 ? "" : `${looks.length} that look fixed but weren’t shown to be, `}${fixed.length} fixed, ${accepted.length} accepted as a risk, ${dismissed.length} dismissed.${due === 0 ? "" : ` ${count(due, "finding")} should be tested again because the code changed.`} A review finds some holes, not all: nothing found doesn’t mean nothing is there.`,
     },
-    { is: "table", head: ["Severity", "Confirmed", "Unconfirmed", "Fixed", "Accepted"], lines: SEVERITIES.map((severity) => [SEVERITY_WORDS[severity], tally(confirmed, severity), tally(unconfirmed, severity), tally(fixed, severity), tally(accepted, severity)]) },
+    { is: "table", head: ["Severity", "Confirmed", "Unconfirmed", "Closed, to test again", "Fixed", "Accepted"], lines: SEVERITIES.map((severity) => [SEVERITY_WORDS[severity], tally(confirmed, severity), tally(unconfirmed, severity), tally(reopened, severity), tally(fixed, severity), tally(accepted, severity)]) },
     ...part("Confirmed", "", confirmed),
     ...part("Unconfirmed", "Found by a model. Nothing has shown yet that these are real.", unconfirmed),
+    ...part("Closed, to test again", "These were fixed or set aside, and the code that decided it has changed since. Count them as open until a test says otherwise.", reopened),
     ...part("Look fixed", "The code reads as if these are closed. Nothing has shown it yet.", looks),
     ...part("Accepted risks", "", accepted),
     ...part("Fixed", "", fixed),

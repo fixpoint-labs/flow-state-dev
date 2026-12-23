@@ -45,7 +45,7 @@ const GUARDED = 'app.get("/api/invoices", async (req, res) => {\n  if (!req.user
 const SAFE = 'app.get("/find", (req, res) => res.json(sql`select ${req.query.q}`));\n';
 const claim = (over: Record<string, unknown>) => ({ check: "signin", severity: "high", title: "Anyone can list invoices", path: "src/invoices.ts", quote: "  res.json(await all());", why: "It never checks.", line: 2, steps: ["Open it."], fix: "Check it.", route: "/api/invoices", param: "", ...over });
 
-type Script = { find: (user: string) => unknown[]; doubt?: (user: string) => unknown; test?: (user: string) => unknown };
+type Script = { find: (user: string) => unknown[] | Promise<unknown[]>; doubt?: (user: string) => unknown; test?: (user: string) => unknown };
 /** A model that plays the three readers. Everything it was told is in `told`. */
 function readers(script: Script): { resolver: ModelResolver; told: string[] } {
   const told: string[] = [];
@@ -53,7 +53,7 @@ function readers(script: Script): { resolver: ModelResolver; told: string[] } {
     const text = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
     told.push(text);
     const answer = text.includes("You review a project's own source")
-      ? { findings: script.find(text) }
+      ? { findings: await script.find(text) }
       : text.includes("Try to knock this one down")
         ? (script.doubt?.(text) ?? { says: "holds", why: "Nothing stops it.", path: "", quote: "" })
         : (script.test?.(text) ?? { result: "unsure", says: "Can't tell.", path: "", quote: "" });
@@ -312,6 +312,59 @@ describe("security-review plugin", () => {
     expect(only(await it.show()).again).toContain("ruled this out");
   });
 
+  it("asks a second model again about one that was set aside, once its code changed and it is found again", async () => {
+    let doubts = 0;
+    const it = await open({ find: () => [claim({})], doubt: () => ((doubts += 1), doubts === 1 ? { says: "wrong", why: "It is checked.", path: "src/invoices.ts", quote: "app.use(requireUser);" } : { says: "holds", why: "Nothing stops it.", path: "", quote: "" }) });
+    write("src/invoices.ts", `app.use(requireUser);\n${OPEN}`);
+    await it.review();
+    expect(only(await it.show()).state).toBe("aside");
+    write("src/invoices.ts", OPEN);
+    await it.review();
+    expect(doubts).toBe(2);
+    expect((await it.show()).register.findings[0]!.second!.says).toBe("holds");
+  });
+
+  it("keeps a file due that relies on a changed one, when the review couldn't read it", async () => {
+    let stuck = false;
+    const it = await open({
+      find: (text) => {
+        if (stuck && text.split("Reference files.")[0]!.includes("FILE src/page.ts")) throw new Error("No answer");
+        return [];
+      },
+    });
+    // Too long to be read in one request with its neighbour.
+    write("src/page.ts", `import { user } from "./auth";\nexport const page = user;\n${"export const pad = 1;\n".repeat(700)}`);
+    write("src/auth.ts", `export const user = 1;\n${"export const pad = 1;\n".repeat(700)}`);
+    await it.review();
+    write("src/auth.ts", `export const user = 2;\n${"export const pad = 1;\n".repeat(700)}`);
+    stuck = true;
+    await it.review();
+    expect(await it.project()).toMatchObject({ changed: [], unread: ["src/page.ts"] });
+    stuck = false;
+    expect(await it.review()).toEqual({});
+    expect((await it.review()).refused).toBe("Every file was already read as it is now.");
+  });
+
+  it("lets no other user stop a review, or start one under its name", async () => {
+    let go = () => {};
+    const held = new Promise<void>((done) => (go = done));
+    let reading = () => {};
+    const started = new Promise<void>((done) => (reading = done));
+    const it = await open({ find: () => (reading(), held.then(() => [claim({})])) });
+    write("src/invoices.ts", OPEN);
+    const input = { run: "alices", model: READER, everything: false };
+    const review = it.run("review", input);
+    await started;
+    await it.run("stop", { run: "alices" }, "bob");
+    expect((await it.run<Answered>("review", input, "bob")).refused).toBe("A review is already running.");
+    expect((await it.show()).running).toBe(true);
+    go();
+    await review;
+    const { register } = await it.show();
+    expect(register.review!.ended).not.toBeNull();
+    expect(register.findings[0]!.second!.says).toBe("holds");
+  });
+
   it("runs one of two reviews started together, says what one sends, and reads folders that only look generated", async () => {
     let calls = 0;
     const it = await open({ find: () => ((calls += 1), []) });
@@ -364,7 +417,7 @@ describe("security-review rules", () => {
   it("calls an answer proof only when it is", () => {
     const result = (kind: Parameters<typeof judgeAnswer>[0], over: Partial<Answer>, missing: Partial<Answer> | null = { status: 404 }) => judgeAnswer(kind, app, answer(over), missing === null ? null : answer(missing)).result;
     expect([result("signin", {}), result("signin", { status: 401 }), result("signin", { status: 302, location: "/login" }), result("signin", { body: '<input type="password">' })]).toEqual(["yes", "no", "no", "no"]);
-    expect([result("signin", { status: 404 }), result("signin", { status: 500 }), result("signin", { status: 429 }), result("signin", {}, {}), result("signin", { status: 302, location: "/home" })]).toEqual(["unclear", "unclear", "unclear", "unclear", "unclear"]);
+    expect([result("signin", { status: 404 }), result("signin", { status: 500 }), result("signin", { status: 429 }), result("signin", {}, {}), result("signin", {}, null), result("signin", { status: 302, location: "/home" })]).toEqual(["unclear", "unclear", "unclear", "unclear", "unclear", "unclear"]);
     expect([result("unescaped", { body: "<h1>sr<sr-check></h1>" }), result("unescaped", { body: "sr&lt;sr-check&gt;" }), result("unescaped", { type: "application/json", body: '"<sr-check>"' }), result("unescaped", {})]).toEqual(["yes", "no", "unclear", "unclear"]);
     const away = "https://security-review.invalid/";
     expect([result("redirect", { status: 302, location: away }), result("redirect", { status: 302, location: "/" }), result("redirect", { status: 302, location: `/x?next=${away}` }), result("redirect", {})]).toEqual(["yes", "no", "no", "unclear"]);
@@ -382,6 +435,30 @@ describe("security-review rules", () => {
     expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "open", says: "", guard: null } }] }).state).toBe("confirmed");
     // A reading alone is never proof.
     expect(stand({ ...finding, log: [{ ...test("yes", true), sent: null, read: { result: "fixed", says: "", guard: null } }] }).state).toBe("looksFixed");
+  });
+
+  it("takes no other app's word for a fix", () => {
+    const at = (port: number, result: "yes" | "no", changed: boolean) => ({ do: "tested", at: 1, hash: "b", changed, sent: { ...sent(result), request: `GET http://localhost:${port}/api/invoices` }, read: null }) as const;
+    expect(stand({ ...finding, log: [at(3000, "yes", false), at(4000, "no", true)] }).state).toBe("confirmed");
+    expect(stand({ ...finding, log: [at(3000, "yes", false), at(3000, "no", true)] }).state).toBe("fixed");
+  });
+
+  it("keeps asking for another test of a changed fix until one can tell, and doesn't report it as fixed", () => {
+    const closed: Finding = { ...finding, log: [{ do: "decided", at: 1, is: "fixed", why: "", hash: "b" }] };
+    const seen: Seen = { line: 1, hash: "c", guard: null };
+    const unsure = { do: "tested", at: 2, hash: "c", changed: true, sent: { ...sent("no"), result: "unclear" }, read: { result: "unsure", says: "", guard: null } } as const;
+    const after = { ...closed, log: [...closed.log, unsure] };
+    for (const one of [closed, after]) expect(stand(one, seen)).toMatchObject({ state: "fixed", again: expect.any(String) });
+    // Finding it again in that version isn't old news either.
+    const { lengthened, ...found } = { ...after, hash: "c", lengthened: false };
+    const register: Register = { ...NO_REGISTER, findings: [after], review: { run: "r", at: 1, ended: null, reader: "", second: "", files: 1, done: 0, failed: [], dropped: 0, full: 0, found: 0 } };
+    expect(stand(apply(register, { do: "found", run: "r", found: [{ ...found, lengthened }], files: 1, dropped: 0, failed: [] }, 3).findings[0]!)).toMatchObject({ back: true });
+
+    const text = markdown(report({ ...NO_REGISTER, findings: [after] }, new Map([[after.id, stand(after, seen)]]), { [after.id]: seen }, SAMPLE_PROJECT, 0));
+    expect(text).toContain("## Closed, to test again");
+    expect(text).not.toContain("## Fixed");
+    expect(text).toContain("1 to test again");
+    expect(text).not.toContain("1 fixed");
   });
 
   it("puts nothing a model wrote or a file says into a task", () => {
