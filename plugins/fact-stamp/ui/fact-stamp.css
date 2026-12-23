@@ -124,16 +124,18 @@
   background: color-mix(in srgb, var(--fs-no) 22%, transparent);
 }
 /* Changes: what a claim said before, and the words that took its place. */
-.fs-text del {
+.fs-text del,
+.fs-wording del {
   color: var(--ink3);
   text-decoration: line-through;
 }
+.fs-wording ins {
+  background: color-mix(in srgb, var(--fs-ok) 18%, transparent);
+  font-weight: 600;
+  text-decoration: none;
+}
 .fs-claim[data-changed] {
   background: color-mix(in srgb, var(--fs-ok) 14%, transparent);
-}
-.fs-btn[aria-pressed="true"] {
-  border-color: var(--line3);
-  background: var(--wash2);
 }
 .fs-number {
   margin-left: 2px;

@@ -2,7 +2,7 @@
 import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, type Links } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
-import { CHECKER, useBusy, useCheck, useDesk, useKept, useSend, useStumble } from "./api";
+import { CHECKER, useBusy, useCheck, useDesk, useKept, useSend, useTurn } from "./api";
 import { Paper } from "./paper";
 import { apply, type Claim, type Draft, inShort, LONGEST, modelName, MOST, nameOf, suggested, tally, withSources } from "./rules";
 import { AFTER, OWN_WORDS, SAMPLE } from "./sample";
@@ -45,6 +45,8 @@ function useFocused() {
   return title;
 }
 
+/** The first line of a source when it looks like a title, for a source without a name. */
+const titleOf = (source: string): string => /^\s*(?![^\n]*\. )#*\s*([^\n]{3,60}?)[ \t]*(?:\n|$)/.exec(source)?.[1]?.replace(/[.:;,]$/, "") ?? "Your source";
 /** A box for a draft and for what to check it against, over the drafts sent before, or over the sample while there are none. */
 function Home({ held, gone, wide, onOpen }: { held: Held; gone: boolean; wide: boolean; onOpen: (id: string | undefined) => void }) {
   const { desk, add } = held;
@@ -70,7 +72,7 @@ function Home({ held, gone, wide, onOpen }: { held: Held; gone: boolean; wide: b
     setSending(true);
     setProblem(undefined);
     try {
-      const id = await send(text, own ? { name: name.trim() || "Your source", text: source } : null);
+      const id = await send(text, own ? { name: name.trim() || titleOf(source), text: source } : null);
       setText("");
       setSource("");
       setName("");
@@ -114,7 +116,7 @@ function Home({ held, gone, wide, onOpen }: { held: Held; gone: boolean; wide: b
           </label>
         </fieldset>
         {!own ? (
-          <p className="fs-quiet">Checker looks on the web and in this project’s files. For a summary or a follow-up, paste your notes instead: then only they count.</p>
+          <p className="fs-quiet">Checker looks on the web and in this project’s files. For a summary or a follow-up, paste your notes instead: then only they count, and it is faster. A web check can take a minute or two.</p>
         ) : (
           <>
             <div className="fs-acts">
@@ -144,6 +146,7 @@ function Home({ held, gone, wide, onOpen }: { held: Held; gone: boolean; wide: b
           <Button type="submit" look="primary" disabled={!ready}>
             {sending ? "Sending" : "Check this draft"}
           </Button>
+          {own && text.trim() !== "" && source.trim() === "" ? <span className="fs-quiet">Paste the source to check it against.</span> : null}
           {drafts.length > 0 || shown ? null : (
             <Button look="quiet" onClick={() => setSample("shown")}>
               Show me a sample
@@ -258,10 +261,10 @@ function Sample({ wide }: { wide: boolean }) {
         wide={wide}
         onSettled={setSettled}
         onReword={(claim, wording) => {
-          if (step({ do: "reword", id: draft.id, claim: claim.id, wording })) setBusy(true);
+          if (step({ do: "reword", id: draft.id, claim: claim.id, says: claim.says, wording })) setBusy(true);
         }}
-        onKeep={(claim, note) => void step({ do: "keep", id: draft.id, claim: claim.id, note })}
-        onRestore={(claim) => void step({ do: "restore", id: draft.id, claim: claim.id })}
+        onKeep={(claim, note) => void step({ do: "keep", id: draft.id, claim: claim.id, says: claim.says, note })}
+        onRestore={(claim) => void step({ do: "restore", id: draft.id, claim: claim.id, says: claim.says })}
       />
     </>
   );
@@ -271,7 +274,7 @@ function Sample({ wide }: { wide: boolean }) {
 function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; held: Held; wide: boolean; onBack: () => void } & Links) {
   const check = useCheck();
   const at = useBusy().has(draft.conversation);
-  const stumble = useStumble(draft.conversation);
+  const { stumble, stopped, stop } = useTurn(draft.conversation);
   const [asked, setAsked] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [settled, setSettled] = useState(true);
@@ -296,7 +299,7 @@ function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; hel
   useEffect(() => {
     if (at || fresh) setSeen(true);
   }, [at, fresh]);
-  const goOn = seen && !helped && draft.read && left > 0 && !at && !fresh && stumble === undefined && draft.trouble === null;
+  const goOn = seen && !helped && draft.read && left > 0 && !at && !fresh && stumble === undefined && !stopped && draft.trouble === null;
   const busy = open && (at || fresh || goOn);
   const done = !busy && settled;
 
@@ -329,12 +332,15 @@ function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; hel
     return () => clearTimeout(timer);
   }, [goOn]);
   const reword = async (claim: Claim, wording?: string) => {
-    if (await attempt(() => held.edit({ do: "reword", id: draft.id, claim: claim.id, wording }))) await again();
+    if (await attempt(() => held.edit({ do: "reword", id: draft.id, claim: claim.id, says: claim.says, wording }))) await again();
   };
-  const waiting = draft.claims.filter(suggested).length;
+  const wordings = draft.claims.filter(suggested).map((claim) => claim.stamp!.wording!);
+  const waiting = wordings.length;
   const rewordAll = async () => {
-    if (!(await attempt(() => held.edit({ do: "rewordAll", id: draft.id })))) return;
+    if (!(await attempt(() => held.edit({ do: "rewordAll", id: draft.id, wordings })))) return;
     setChanges(true);
+    // The button that was pressed is gone.
+    title.current?.focus({ preventScroll: true });
     await again();
   };
   const copy = async (what: "text" | "sources") => {
@@ -357,7 +363,7 @@ function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; hel
         <span className="fs-gap" />
         {sure === true ? (
           <span className="fs-acts" role="group" aria-label="Remove this draft?">
-            <Button look="danger" autoFocus onClick={() => void attempt(() => held.edit({ do: "remove", id: draft.id }))}>
+            <Button look="danger" autoFocus onClick={() => void attempt(() => held.edit({ do: "remove", id: draft.id })).then((gone) => gone && onBack())}>
               Remove this draft
             </Button>
             <Button look="quiet" onClick={() => setSure(false)}>
@@ -377,15 +383,20 @@ function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; hel
           {said}
         </h2>
         <p className="fs-quiet">
-          {draft.against === null ? "" : `Checked against ${draft.against.name}, and nothing else. `}
+          Checked against {draft.against === null ? "the web and this project" : `${draft.against.name}, and nothing else`}.{" "}
           {madeBy(draft)}
         </p>
+        {!busy || fresh ? null : (
+          <Button look="quiet" onClick={() => void attempt(stop)}>
+            Stop
+          </Button>
+        )}
       </header>
       <Announce>{done ? `${lineOf(draft, false)}.` : ""}</Announce>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {busy || !open || !settled ? null : (
         <div role="status" className="fs-note">
-          <span>{stumble !== undefined ? `Checker stopped. ${stumble}` : (draft.trouble ?? (draft.read ? "Checker stopped before the end." : "Checker hasn’t read this draft."))}</span>
+          <span>{stumble !== undefined ? `Checker stopped. ${stumble}` : (draft.trouble ?? (stopped ? "You stopped the check. What it found so far is kept." : draft.read ? "Checker stopped before the end." : "Checker hasn’t read this draft."))}</span>
           {openTeammate === undefined ? null : (
             <Button look="quiet" onClick={() => openTeammate(CHECKER)}>
               Open Checker
@@ -400,16 +411,16 @@ function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; hel
         <div className="fs-acts">
           {waiting < 2 || !done ? null : <Button onClick={() => void rewordAll()}>Use all {waiting} suggestions and check again</Button>}
           {!draft.claims.some((claim) => claim.was !== null) ? null : (
-            <Button aria-pressed={changes} onClick={() => setChanges(!changes)}>
-              Show changes
+            <Button onClick={() => setChanges(!changes)}>
+              {changes ? "Hide changes" : "Show changes"}
             </Button>
           )}
         </div>
       )}
-      <Paper draft={draft} busy={busy} wide={wide} changes={changes} onSettled={setSettled} onReword={(claim, wording) => void reword(claim, wording)} onKeep={(claim, note) => void attempt(() => held.edit({ do: "keep", id: draft.id, claim: claim.id, note }))} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
+      <Paper draft={draft} busy={busy} wide={wide} changes={changes} onSettled={setSettled} onReword={(claim, wording) => void reword(claim, wording)} onKeep={(claim, note) => void attempt(() => held.edit({ do: "keep", id: draft.id, claim: claim.id, says: claim.says, note }))} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id, says: claim.says }))} />
       {draft.read && !busy ? (
         <p className="fs-quiet">
-          {draft.claims.length === 0 ? "Nothing here can be looked up: no numbers, dates, names or events." : `${left > 0 ? "" : "Only the underlined words were checked."}${draft.more ? ` This draft makes more claims than the ${MOST.claims} that are checked at a time.` : ""}`}
+          {draft.claims.length === 0 ? "Nothing here can be looked up: no numbers, dates, names or events." : `${left > 0 ? "" : "Only the underlined words were checked."}${draft.claims.length < MOST.claims ? "" : ` At most ${MOST.claims} claims are checked, so there may be more.`}`}
         </p>
       ) : null}
     </>
@@ -421,8 +432,8 @@ function madeBy({ writer, stamper, read, claims }: Draft): string {
   const by = modelName(stamper.model);
   // "intent/chat" is a job the app picks a model for, not a model.
   const on = writer === null || !writer.model.includes("/") || writer.model.startsWith("intent/") ? undefined : modelName(writer.model);
-  const wrote = writer === null ? "You pasted this." : on === undefined ? `Written by ${writer.name}.` : `Written by ${writer.name} on ${on}.`;
+  const wrote = writer === null ? "" : on === undefined ? `Written by ${writer.name}.` : `Written by ${writer.name} on ${on}.`;
   if (read && claims.length === 0) return wrote;
-  if (stamper.same) return writer === null ? `${wrote} ${by} reads each source and decides. It is the only model set up here.` : `${wrote} It is the only model set up here, so it judges the sources too. Read the stamps with care.`;
-  return `${wrote} ${on === undefined ? by : `A different model, ${by},`} reads each source and decides.`;
+  const decides = stamper.same ? `${by} decides each stamp. It is the only model set up here${writer === null ? "" : ", so it may be judging its own words"}.` : `${on === undefined ? by : `A different model, ${by},`} decides each stamp.`;
+  return `${wrote} ${decides}`.trim();
 }

@@ -21,7 +21,7 @@ export default defineKit({
       mainScreen(input, {
         slug: "fact-stamp",
         title: "Fact Stamp",
-        icon: "list-checks",
+        icon: "search",
         waiting: "fact-stamp/waiting",
         page: ui("main-page.tsx"),
         fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") },

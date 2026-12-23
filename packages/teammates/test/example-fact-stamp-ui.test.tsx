@@ -7,7 +7,7 @@ import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { Desk } from "../../../plugins/fact-stamp/ui/rules";
-import { keyless, twoModels, write } from "./example-fact-stamp-host";
+import { keyless, type Ruling, twoModels, write } from "./example-fact-stamp-host";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
 
 const SLUG = "fact-stamp";
@@ -45,8 +45,8 @@ const outline = (draft: string) => callTool("outlineFactClaims", { draft, claims
 const put = (draft: string, claim: string, passage: string) => callTool("stampFactClaim", { draft, claim, passage });
 const READ = callTool("readProjectSource", { path: "notes.md" });
 const NOTES = "The queue holds 500 jobs. It retries five times.\n";
-const SAME = { verdict: "supports", why: "The notes say the same.", wording: "" } as const;
-const FIVE = { verdict: "contradicts", why: "The notes say five.", wording: "retries five times" } as const;
+const SAME: Ruling = { verdict: "supports", why: "The notes say the same.", swaps: [] };
+const FIVE: Ruling = { verdict: "contradicts", why: "The notes say five.", swaps: [{ wrong: "three", right: "five" }] };
 
 describe("fact-stamp screens", () => {
   it("shows a sample to work through, one disputed and one without a source, and stores none of it", async () => {
@@ -133,7 +133,7 @@ describe("fact-stamp screens", () => {
     expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
     expect(await screen.findByText("2 to review", {}, later)).toBeTruthy();
     // No other model has a key here, and the screen says so.
-    expect(screen.getByText("You pasted this. GPT-6 Luna reads each source and decides. It is the only model set up here.")).toBeTruthy();
+    expect(screen.getByText(/GPT-6 Luna decides each stamp. It is the only model set up here\./)).toBeTruthy();
     expect(localStorage.getItem("fact-stamp.draft")).toBe("");
 
     fireEvent.click(await screen.findByRole("button", { name: "Use this and check again" }));
@@ -144,7 +144,7 @@ describe("fact-stamp screens", () => {
   }, 40_000);
 
   it("uses all the suggested words in one press, checks only those again, and shows what changed", async () => {
-    const TEN = { verdict: "contradicts", why: "The notes say 100.", wording: "holds 100 jobs" } as const;
+    const TEN: Ruling = { verdict: "contradicts", why: "The notes say 100.", swaps: [{ wrong: "500", right: "100" }] };
     const steps = (id: string) => [outline(id), put(id, "c1", "The queue holds 100 jobs."), put(id, "c2", "It retries five times."), callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("Two are disputed."), put(id, "c1", "The queue holds 100 jobs."), put(id, "c2", "It retries five times."), say("Settled.")];
     const { Desk, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [TEN, FIVE, SAME, SAME]));
     page(<Desk />);
@@ -156,7 +156,7 @@ describe("fact-stamp screens", () => {
     expect(await screen.findByRole("heading", { name: "1 without a source, 2 checked" }, { timeout: 15_000 })).toBeTruthy();
     const struck = () => [...document.querySelectorAll("del")].map((one) => one.textContent);
     expect(struck()).toEqual(["Before: holds 500 jobs", "Before: retries three times"]);
-    fireEvent.click(screen.getByRole("button", { name: "Show changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide changes" }));
     expect(struck()).toEqual([]);
   }, 40_000);
 
@@ -252,7 +252,9 @@ describe("fact-stamp screens", () => {
     await waitFor(() => expect(sheets).toHaveLength(1), later);
     const [draft] = (await stored(app)).drafts;
     expect(sheets).toEqual([["fact-stamp/main", draft!.id]]);
-    expect(draft).toMatchObject({ reply: "r1", writer: { name: "Writer", model: "openai/gpt-6-luna" } });
+    expect(draft).toMatchObject({ reply: "r1", writer: { name: "Writer", model: "" } });
+    // That reply isn't on record, so nothing is claimed about the model behind it.
+    expect(draft!.stamper).toEqual({ model: "openai/gpt-6-luna", same: true });
     fireEvent.click(await screen.findByRole("button", { name: "Open fact check" }, later));
     expect(sheets).toHaveLength(2);
     expect((await stored(app)).drafts).toHaveLength(1);

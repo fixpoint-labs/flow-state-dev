@@ -59,16 +59,25 @@ export function useCheck() {
   return useCallback((draft: Pick<Draft, "id" | "conversation" | "read">) => tellChecker(client, draft.conversation, draft.read, `Check draft ${draft.id}. Read it first, then go on until every claim has a stamp.`), [client]);
 }
 
-/** The model a reply was written on, as recorded with it; else the one its teammate runs on now. */
-async function modelOf(client: Client, reply: { sessionId: string; replyId: string }, now: string): Promise<string> {
+type Item = { id: string; requestId: string; model?: { requested?: string; actual?: string } };
+/** The model a reply was written on, as recorded with it or with another step of the same answer. Empty when that isn't known: its teammate may run on another one by now. */
+async function modelOf(client: Client, reply: { sessionId: string; replyId: string }): Promise<string> {
+  const page = async (offset: number, limit: number) => (await client.sessions.state(reply.sessionId, { includeItems: true, offset, limit })) as unknown as { items?: Item[]; pagination?: { total: number } };
   try {
-    const { items } = (await client.sessions.state(reply.sessionId)) as unknown as { items?: { id: string; model?: { requested?: string; actual?: string } }[] };
-    const model = items?.find((item) => item.id === reply.replyId)?.model;
-    // The name with its maker, which is what tells two models apart.
-    return [model?.actual, model?.requested].find((name) => name?.includes("/")) ?? now;
-  } catch {
-    return now;
+    // Oldest first, and the reply is most likely among the newest.
+    const total = (await page(0, 1)).pagination?.total ?? 0;
+    for (let end = total, later: Item[] = []; end > 0; end -= 100) {
+      const start = Math.max(0, end - 100);
+      const items = [...((await page(start, end - start)).items ?? []), ...later];
+      const found = items.find((item) => item.id === reply.replyId);
+      // The name with its maker, which is what tells two models apart.
+      if (found !== undefined) return [found, ...items.filter((item) => item.requestId === found.requestId)].flatMap(({ model }) => [model?.actual, model?.requested]).find((name) => name?.includes("/")) ?? "";
+      later = items.slice(0, 100);
+    }
+  } catch (error) {
+    console.warn(`fact-stamp: ${errorText(error)}`);
   }
+  return "";
 }
 
 /** Send a draft: keep it, then set Checker to work. Answers with its id. @throws In words, when it can't be sent. */
@@ -81,11 +90,11 @@ export function useSend(add: ReturnType<typeof useDesk>["add"]) {
     async (text: string, against: Draft["against"], from?: { workerId: string; sessionId: string; replyId: string }): Promise<string> => {
       const [team, app] = await Promise.all([read<Listed[]>(client, ROSTER, "roster"), read<App>(client, "lab-context", "context")]);
       const who = from === undefined ? undefined : team.find((one) => one.id === from.workerId);
-      const writer = from === undefined || who === undefined ? null : { name: who.name ?? who.id, model: await modelOf(client, from, who.settings?.model ?? app.model) };
+      const writer = from === undefined || who === undefined ? null : { name: who.name ?? who.id, model: await modelOf(client, from) };
       const sent = JSON.stringify([text, against]);
       if (tried.current?.sent !== sent) tried.current = { sent, id: newId("draft"), conversation: newId("fact-stamp") };
       const { id, conversation } = tried.current;
-      const kept = await add({ do: "add", id, text, against, writer, reply: from?.replyId ?? null, conversation, team: app.model });
+      const kept = await add({ do: "add", id, text, against, writer, reply: from?.replyId ?? null, conversation, team: who?.settings?.model ?? app.model });
       tried.current = undefined;
       // Another window sent this reply first, and has set Checker to work.
       if (kept.id !== id) return kept.id;
@@ -103,11 +112,18 @@ export function useBusy(): ReadonlySet<string> {
   return new Set(value?.filter((one) => one.running).map((one) => one.id));
 }
 
-/** Why Checker's last turn in this conversation failed, if it did. */
-export function useStumble(conversation: string): string | undefined {
-  const { value } = useLive<{ startedAt: number; status: string; error: { message: string } | null }[]>(ROSTER, "sessionTurns", { sessionId: conversation });
+/** How Checker's last turn in this conversation ended when it didn't get to its own end, and the way to stop the one that runs. */
+export function useTurn(conversation: string): { stumble: string | undefined; stopped: boolean; stop: () => Promise<void> } {
+  const client = usePageClient();
+  const { value } = useLive<{ id: string; startedAt: number; status: string; error: { message: string } | null }[]>(ROSTER, "sessionTurns", { sessionId: conversation });
   const last = value?.reduce<(typeof value)[number] | undefined>((latest, one) => (latest === undefined || one.startedAt >= latest.startedAt ? one : latest), undefined);
-  return last?.status === "failed" ? (last.error?.message ?? "It stopped.") : undefined;
+  const stop = async () => {
+    const found = (await read<Listed[]>(client, ROSTER, "roster")).find((one) => one.id === CHECKER);
+    if (found === undefined) return;
+    const flow = client.flow(found.flow);
+    await Promise.all((value ?? []).filter((one) => one.status === "in_progress").map((one) => flow.request(one.id).abort()));
+  };
+  return { stumble: last?.status === "failed" ? (last.error?.message ?? "It stopped.") : undefined, stopped: last?.status === "aborted", stop };
 }
 
 /** `value`, kept in this browser under `key`. */

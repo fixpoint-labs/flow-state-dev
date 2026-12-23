@@ -2,7 +2,7 @@
 import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "./shared/page";
 import { Announce, Button } from "./shared/parts";
-import { between, type Claim, type Draft, endOf, type Kind, linkTo, LONGEST, readable, siteOf, toReview } from "./rules";
+import { between, type Claim, diff, type Draft, endOf, type Kind, linkTo, LONGEST, readable, siteOf, toReview } from "./rules";
 
 export const WORDS: Readonly<Record<Kind, string>> = { checked: "Checked", disputed: "Disputed", none: "No source" };
 const MARKS: Readonly<Record<Kind, string>> = { checked: "M3 8.5l3.2 3.2L13 4.8", disputed: "M4 4l8 8M12 4l-8 8", none: "M5.2 5.6a2.8 2.8 0 1 1 4 2.6c-.8.4-1.2.9-1.2 1.8M8 12.6v.2" };
@@ -249,7 +249,8 @@ export function Paper({ draft, busy, fromStart = false, changes = false, wide = 
 /** What stands behind one stamp, and what the writer can do about it: other words, or keep it on their own word. */
 function Slip({ claim, down, busy, onReword, onKeep, onRestore, onClose }: { claim: Claim; down: boolean; busy: boolean; onClose: () => void } & Pick<PaperProps, "onReword" | "onKeep" | "onRestore">) {
   const stamp = down ? claim.stamp : null;
-  const link = stamp === null ? undefined : linkTo(stamp);
+  const quoted = stamp?.kind === "none" ? claim.near : stamp;
+  const link = quoted === null ? undefined : linkTo(quoted);
   const now = readable(claim.says).words;
   const [doing, setDoing] = useState<"words" | "keep">();
   const [typed, setTyped] = useState("");
@@ -272,32 +273,37 @@ function Slip({ claim, down, busy, onReword, onKeep, onRestore, onClose }: { cla
         </Button>
       </header>
       {stamp === null ? <p>{busy ? "The answer shows here in a moment." : "Nobody has checked this claim yet."}</p> : <p>{stamp.why}</p>}
-      {stamp?.kind === "none" ? <p className="fs-quiet">That doesn’t mean it’s wrong.{stamp.looked.length === 0 ? "" : ` Checker read: ${stamp.looked.join(", ")}.`}</p> : null}
-      {stamp === null || stamp.source === null ? null : (
+      {stamp?.kind === "none" ? <p className="fs-quiet">{claim.near === null ? "That doesn’t mean it’s wrong." : "The closest sentence, which doesn’t settle it:"}{stamp.looked.length === 0 ? "" : ` Checker read: ${stamp.looked.join(", ")}.`}</p> : null}
+      {quoted === null || quoted.source === null ? null : (
         <figure>
-          <blockquote>{stamp.passage}</blockquote>
+          <blockquote>{quoted.passage}</blockquote>
           <figcaption>
             {link === undefined ? (
-              <span>{stamp.source.at === "" ? stamp.source.title : `${stamp.source.at}, in your project`}</span>
+              <span>{quoted.source.at === "" ? quoted.source.title : `${quoted.source.at}, in your project`}</span>
             ) : (
               <a href={link} target="_blank" rel="noreferrer noopener">
-                {stamp.source.title}, {siteOf(stamp.source)}
+                {quoted.source.title}, {siteOf(quoted.source)}
               </a>
             )}
           </figcaption>
         </figure>
       )}
-      {!review ? null : (
+      {!review && (stamp?.kind !== "checked" || claim.kept !== null) ? null : (
         <div className="fs-wording">
-          {stamp.wording === null || doing !== undefined ? null : (
+          {!review || stamp.wording === null || doing !== undefined ? null : (
             <p>
               <span className="fs-quiet">Say this instead</span>
-              {stamp.wording}
+              {diff(now, readable(stamp.wording).words).map(({ words, kind }, i) => (
+                <Fragment key={i}>
+                  {i === 0 ? "" : " "}
+                  {kind === "same" ? words : kind === "out" ? <del>{words}</del> : <ins>{words}</ins>}
+                </Fragment>
+              ))}
             </p>
           )}
           {doing === undefined ? (
             <div className="fs-acts">
-              {stamp.wording === null ? null : (
+              {!review || stamp.wording === null ? null : (
                 <Button look="primary" disabled={busy} onClick={() => onReword(claim)}>
                   Use this and check again
                 </Button>
@@ -305,10 +311,10 @@ function Slip({ claim, down, busy, onReword, onKeep, onRestore, onClose }: { cla
               <Button disabled={busy} onClick={() => start("words")}>
                 Change the words
               </Button>
-              <Button onClick={() => start("keep")}>Keep as is</Button>
+              {!review ? null : <Button onClick={() => start("keep")}>Keep as is</Button>}
             </div>
           ) : (
-            <form className="fs-own" onSubmit={submit}>
+            <form className="fs-own" onSubmit={submit} onKeyDown={(event) => event.key === "Escape" && setDoing(undefined)}>
               <label htmlFor="fs-own">{doing === "words" ? "Your words for it" : "What it rests on, if you want to note it"}</label>
               <textarea id="fs-own" className="fs-field" rows={2} autoFocus maxLength={doing === "words" ? LONGEST.claim : LONGEST.why} placeholder={doing === "keep" ? "Such as: our own survey, February" : undefined} value={typed} onChange={(event) => setTyped(event.target.value)} />
               <div className="fs-acts">

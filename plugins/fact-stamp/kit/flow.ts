@@ -6,6 +6,8 @@ import { pickStamper } from "./models";
 import { against, change, deskSchema, forScreens, readDesk, resources, writer } from "./store";
 
 const id = z.string().min(1).max(80);
+/** What the claim said on the screen that sent the edit. */
+const says = z.string();
 // No stamp among them: only the checker's tools can set one.
 const editInput = z.discriminatedUnion("do", [
   z.object({
@@ -16,17 +18,17 @@ const editInput = z.discriminatedUnion("do", [
     writer,
     reply: z.string().max(200).nullable(),
     conversation: id,
-    /** The model the team runs on. */
+    /** The model the reply's teammate runs on now, or else the team: a guess at the writer's when the reply doesn't say. */
     team: z.string().max(120),
   }),
   z.object({ do: z.literal("remove"), id }),
-  z.object({ do: z.literal("reword"), id, claim: id, wording: z.string().max(1_000).optional() }),
-  z.object({ do: z.literal("rewordAll"), id }),
-  z.object({ do: z.literal("keep"), id, claim: id, note: z.string().max(1_000).nullable() }),
-  z.object({ do: z.literal("restore"), id, claim: id }),
+  z.object({ do: z.literal("reword"), id, claim: id, says, wording: z.string().max(1_000).optional() }),
+  z.object({ do: z.literal("rewordAll"), id, wordings: z.array(z.string()) }),
+  z.object({ do: z.literal("keep"), id, claim: id, says, note: z.string().max(1_000).nullable() }),
+  z.object({ do: z.literal("restore"), id, claim: id, says }),
 ]);
 
-const added = ({ do: _, team, ...draft }: Extract<z.infer<typeof editInput>, { do: "add" }>) => ({ do: "add" as const, draft: { ...draft, stamper: pickStamper(draft.writer?.model ?? team), at: Date.now() } });
+const added = ({ do: _, team, ...draft }: Extract<z.infer<typeof editInput>, { do: "add" }>) => ({ do: "add" as const, draft: { ...draft, stamper: pickStamper(draft.writer?.model || team), at: Date.now() } });
 
 const edit = handler({
   name: "edit",
