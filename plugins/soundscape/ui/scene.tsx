@@ -29,9 +29,8 @@ export function Scene({ voices, staying, playing }: { voices: readonly Voice[]; 
           if (note.place !== 0) return;
           const spark = root.querySelector<HTMLElement>("[data-chime]")!;
           if (group !== undefined) spark.style.left = `${group.offsetLeft + group.parentElement!.offsetLeft + group.offsetWidth / 2 - 7}px`;
-          const rise = reduced ? [{ opacity: 0.2 }, { opacity: 1 }, { opacity: 0 }] : [{ transform: "translateY(0)", opacity: 0 }, { opacity: 1, offset: 0.2 }, { transform: "translateY(-90px)", opacity: 0 }];
+          const rise = reduced ? [{ opacity: 0.2 }, { opacity: 1 }, { opacity: 0 }] : [{ transform: "translateY(0)", opacity: 0 }, { opacity: 1, offset: 0.2 }, { transform: "translateY(-56px)", opacity: 0 }];
           spark.animate?.(rise, { duration: 1_800, easing: "ease-out" });
-          root.querySelector("[data-sun]")?.animate?.([{ filter: "brightness(1)" }, { filter: "brightness(1.35)" }, { filter: "brightness(1)" }], { duration: 1_600 });
           return;
         }
         const bar = group?.querySelectorAll("i")[note.place];
@@ -43,6 +42,10 @@ export function Scene({ voices, staying, playing }: { voices: readonly Voice[]; 
         );
       }, inMs);
       timers.add(timer);
+      return () => {
+        clearTimeout(timer);
+        timers.delete(timer);
+      };
     });
     return () => {
       stop();
@@ -51,9 +54,8 @@ export function Scene({ voices, staying, playing }: { voices: readonly Voice[]; 
   }, [reduced]);
 
   return (
-    // The list under it says the same in words.
+    // The list above it says the same in words.
     <div ref={frame} className="ss-scene" data-playing={playing} data-stuck={stuck} data-many={drawn.length > 2} aria-hidden="true">
-      <div className="ss-sun" data-sun />
       <span className="ss-chime" data-chime />
       <div className="ss-bars">
         {drawn.map((voice) => (
@@ -66,10 +68,6 @@ export function Scene({ voices, staying, playing }: { voices: readonly Voice[]; 
           </div>
         ))}
       </div>
-      <svg className="ss-water" viewBox="0 0 800 60" preserveAspectRatio="none">
-        <path d="M0 16q100-20 200-4t200-3 200 4 200-4v51H0z" />
-      </svg>
-      {/* On the water, in front of what the bars stand behind. */}
       <div className="ss-names">
         {drawn.map((voice) => (
           <span key={voice.id} data-state={voice.state}>

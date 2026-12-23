@@ -7,11 +7,13 @@ const pitch = (semis: number) => HOME * 2 ** (semis / 12);
 
 /** One instrument on one audio context. Works on an offline context too, so its loudness can be measured. */
 export interface Instrument {
-  /** `at` is on the context's clock. */
-  note(note: Note, at: number): void;
+  /** `at` is on the context's clock. Returns what silences the note. */
+  note(note: Note, at: number): () => void;
   chord(chord: Chord, at: number): void;
   /** Work is stuck: the ground leaves and the rest dims. */
   stuck(is: boolean, at: number): void;
+  /** The ground and the air under the tunes, or silence there. */
+  music(is: boolean, at: number): void;
   /** 0 to 1, as the slider has it. */
   level(volume: number, at: number, seconds?: number): void;
 }
@@ -64,10 +66,12 @@ export function createInstrument(ctx: BaseAudioContext): Instrument {
   const tunes = gain(0.17, limit);
   tunes.connect(gain(0.85, space));
 
-  // The ground: the low notes, and above them the chord through a filter that closes when work is stuck.
-  const low = gain(1, limit);
-  const highs = gain(1, limit);
-  highs.connect(gain(0.5, space));
+  // The ground, silent until there is music: the low notes, and above them the chord through a filter that closes when work is stuck.
+  const ground = gain(0, limit);
+  const echo = gain(0, space);
+  const low = gain(1, ground);
+  const highs = gain(1, ground);
+  highs.connect(echo);
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
   filter.frequency.value = 900;
@@ -75,7 +79,7 @@ export function createInstrument(ctx: BaseAudioContext): Instrument {
   filter.connect(highs);
 
   // A breath of air, like water some way off.
-  const air = gain(1, limit);
+  const air = gain(1, ground);
   const breath = gain(0.012, air);
   const water = ctx.createBufferSource();
   water.buffer = noise(ctx, 7, 2, 0.06, () => 1);
@@ -115,6 +119,7 @@ export function createInstrument(ctx: BaseAudioContext): Instrument {
         shape.gain.setTargetAtTime(0, at + sound.start, (fade * long) / 5);
         tone(sound.wave, frequency * times, at, at + sound.start + fade * long * 1.6, shape);
       }
+      return () => side.disconnect();
     },
     chord(chord, at) {
       const swellOf = (loud: number, to: AudioNode) => {
@@ -142,6 +147,10 @@ export function createInstrument(ctx: BaseAudioContext): Instrument {
       highs.gain.setTargetAtTime(is ? 0.4 : 1, at, is ? 0.5 : 1);
       filter.frequency.setTargetAtTime(is ? 280 : 900, at, is ? 0.5 : 1);
       air.gain.setTargetAtTime(is ? 0 : 1, at, is ? 0.5 : 1);
+    },
+    music(is, at) {
+      ground.gain.setTargetAtTime(is ? 1 : 0, at, 0.5);
+      echo.gain.setTargetAtTime(is ? 0.5 : 0, at, 0.5);
     },
     // Squared, so the slider's steps sound even.
     level: (volume, at, seconds = 0.15) => void out.gain.setTargetAtTime(volume ** 2, at, seconds / 3),

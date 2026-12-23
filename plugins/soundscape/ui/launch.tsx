@@ -5,11 +5,11 @@ import type { Heard } from "./player";
 import { inWords } from "./work";
 
 function line({ playing, elsewhere, muted, sample, lost, work }: Heard): string {
-  if (!playing) return elsewhere ? "Playing in another window" : "Off";
+  if (!playing) return elsewhere ? "Listening in another window" : "Off";
   if (sample !== undefined) return "Playing the sample";
   if (lost) return "Waiting for Teammates";
   if (work === undefined) return "Starting";
-  return `${muted ? "Muted" : "Playing"} · ${inWords(work.voices).toLowerCase()}`;
+  return `${muted ? "Muted" : "Listening"} · ${inWords(work.voices).toLowerCase()}`;
 }
 
 export default function LaunchEntry() {

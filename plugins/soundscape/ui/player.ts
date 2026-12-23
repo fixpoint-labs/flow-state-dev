@@ -13,6 +13,8 @@ export interface Heard {
   readonly elsewhere: boolean;
   readonly volume: number;
   readonly muted: boolean;
+  /** Work makes music. Without it, only what is finished or stuck is heard. */
+  readonly music: boolean;
   /** Undefined until the first read. */
   readonly work: Work | undefined;
   /** The sample is on, and how far it has come. */
@@ -23,18 +25,34 @@ export interface Heard {
   readonly lost: boolean;
   /** Answered or finished work the picture still holds for a moment, so its last note and chime have a place. */
   readonly staying: readonly Voice[];
+  /** What happened to the team's work while this window read it, newest first. */
+  readonly log: readonly Happened[];
   /** The last change, for a screen reader. */
   readonly said: string;
   /** Something on the page draws or plays the team's work, so it has to be read. */
   readonly wanted: boolean;
 }
 
+export interface Happened {
+  readonly id: number;
+  /** In ms, on the computer's clock. */
+  readonly at: number;
+  readonly voice: Voice;
+  readonly how: "finished" | "stuck" | "went on";
+  /** How long it had been stuck, in ms. */
+  readonly waited?: number;
+}
+
 const SETTINGS = "soundscape.settings";
 const PLAYING = "soundscape.playing";
 /** A window that stopped saying it plays this long ago is gone. */
 const GONE = 12_000;
+/** How many left-out marks are kept, so the browser's store doesn't grow for ever. The oldest go first. */
 const LEFT_OUT = 60;
+/** How long work that went stays in the picture after its last sound, in ms: a chime's rise and a little more. */
 const STAY = 2_600;
+/** How much of what happened is kept. */
+const LOG = 50;
 /** The sidebar row can be drawn again from scratch; only a longer absence means the plugin was removed. */
 const UNFED = 1_500;
 
@@ -52,12 +70,13 @@ const store = (key: string, value: unknown) => {
     // A full or blocked store: it still works, and forgets.
   }
 };
-type Settings = Pick<Heard, "volume" | "muted" | "leftOut">;
+type Settings = Pick<Heard, "volume" | "muted" | "music" | "leftOut">;
 function settings(): Settings {
   const read = stored<Settings>(SETTINGS);
   return {
     volume: typeof read.volume === "number" && read.volume >= 0 && read.volume <= 1 ? read.volume : 0.6,
     muted: read.muted === true,
+    music: read.music === true,
     leftOut: Array.isArray(read.leftOut) ? read.leftOut.filter((one) => typeof one === "string") : [],
   };
 }
@@ -70,13 +89,16 @@ const STUCK: Partial<Voice> = { state: "stuck", questions: [{ id: "sample", kind
 const sampleWork = (voices: Voice[]): Work => ({ voices, tasks: new Map() });
 
 const NO_SOUND = "This browser can't make sound here. The picture still shows everything.";
-const STOPPED = "The browser stopped the sound. Press Play to go on.";
+const STOPPED = "The browser stopped the sound. Press Listen to go on.";
+
+/** Hears of a note, with the milliseconds until it sounds. What it returns is called if the note is dropped before that. */
+type NoteWatcher = (note: Note, inMs: number) => void | (() => void);
 
 export function createPlayer() {
   const id = `${Math.random()}`;
-  let state: Heard = { playing: false, elsewhere: false, ...settings(), work: undefined, sample: undefined, problem: undefined, lost: false, staying: [], said: "", wanted: false };
+  let state: Heard = { playing: false, elsewhere: false, ...settings(), work: undefined, sample: undefined, problem: undefined, lost: false, staying: [], log: [], said: "", wanted: false };
   const watchers = new Set<() => void>();
-  const noteWatchers = new Set<(note: Note, inMs: number) => void>();
+  const noteWatchers = new Set<NoteWatcher>();
   let looking = 0;
   let feeds = 0;
   /** The team's work as last read, kept while the sample is on. */
@@ -90,10 +112,15 @@ export function createPlayer() {
   let recheck: ReturnType<typeof setTimeout> | undefined;
   /** When the last note written so far for a voice starts. */
   let written = new Map<string, number>();
+  /** Tunes written out but not yet begun, note by note, and what drops each. */
+  let due: { note: Note; drop: () => void }[] = [];
+  /** Since when the stuck work is stuck, in ms. */
+  const waiting = new Map<string, number>();
   /** Work answered in this window: when it goes, it went on. */
   const answered = new Set<string>();
   /** Conversations that ended, until how is known. One that starts again is taken out. */
   const over = new Map<string, Voice>();
+  let count = 0;
   let script: ReturnType<typeof setTimeout>[] = [];
 
   const clock = () => performance.now() / 1000;
@@ -104,16 +131,29 @@ export function createPlayer() {
     if (!state.wanted && (state.work !== undefined || state.staying.length > 0)) {
       team = undefined;
       over.clear();
+      waiting.clear();
       state = { ...state, work: undefined, staying: [], said: "" };
     }
     for (const watcher of [...watchers]) watcher();
   };
   const onContext = (at: number) => Math.max(ctx!.currentTime + 0.02, ctx!.currentTime + (at - clock()));
   const sound = (notes: readonly Note[]) => {
+    due = due.filter(({ note }) => note.at > clock());
     for (const note of notes) {
-      if (ctx !== undefined) instrument!.note(note, onContext(note.at));
-      for (const watcher of noteWatchers) watcher(note, Math.max(0, (note.at - clock()) * 1000));
+      const silence = ctx === undefined ? undefined : instrument!.note(note, onContext(note.at));
+      const forget = [...noteWatchers].map((watcher) => watcher(note, Math.max(0, (note.at - clock()) * 1000)));
+      if (note.kind === "tune") due.push({ note, drop: () => [silence, ...forget].forEach((one) => one?.()) });
     }
+  };
+  /** A tune is written out whole. Drop what is still to come of `voices`' tunes. */
+  const cut = (voices: readonly Voice[]) => {
+    const ids = new Set(voices.map((voice) => voice.id));
+    due = due.filter(({ note, drop }) => {
+      if (!ids.has(note.voice) || note.at <= clock()) return true;
+      drop();
+      return false;
+    });
+    for (const id of ids) written.delete(id);
   };
   const volume = (seconds?: number) => ctx && instrument!.level(state.playing && !state.muted && !state.lost ? state.volume : 0, ctx.currentTime, seconds);
 
@@ -126,13 +166,20 @@ export function createPlayer() {
     if (ctx !== undefined && stuck !== hushed) instrument!.stuck(stuck, ctx.currentTime);
     hushed = stuck;
     // A hidden page's timers run once a second, so it writes further ahead.
-    const { score: after, notes, chords } = compose(score!, voices, now, now + (document.hidden ? 2.5 : 1));
+    const { score: after, notes, chords } = compose(score!, voices, now, now + (document.hidden ? 2.5 : 1), state.music);
     score = after;
     for (const note of notes) written.set(note.voice, note.at);
     sound(notes);
     if (ctx !== undefined) for (const chord of chords) instrument!.chord(chord, onContext(chord.at));
   };
 
+  const record = (voices: readonly Voice[], how: Happened["how"]) => {
+    if (state.sample !== undefined || voices.length === 0) return;
+    const at = Date.now();
+    const happened = voices.map((voice): Happened => ({ id: (count += 1), at, voice, how, ...(how !== "stuck" && waiting.has(voice.id) ? { waited: Math.max(0, at - waiting.get(voice.id)!) } : {}) }));
+    for (const voice of how === "stuck" ? [] : voices) waiting.delete(voice.id);
+    set({ log: [...happened.reverse(), ...state.log].slice(0, LOG) });
+  };
   /** Keep drawing work that just went, for `ms`. */
   const hold = (gone: readonly Voice[], ms: number) => {
     const kept = gone.map((voice): Voice => ({ ...voice, state: "working", questions: [] }));
@@ -147,6 +194,8 @@ export function createPlayer() {
     const gone = [...landed, ...finished.filter((voice) => !landsAt.has(voice.id))];
     const said = gone.map((voice) => (finished.some((one) => one.id === voice.id) ? `${voice.who} finished: ${voice.what}.` : `${voice.who} goes on: ${voice.what}.`)).join(" ");
     set({ said });
+    record(landed.filter((voice) => !finished.some((one) => one.id === voice.id)), "went on");
+    record(finished, "finished");
     const notes = [
       ...landed.map((voice) => landing(voice, landsAt.get(voice.id)!)),
       ...finished.slice(0, 3).flatMap((voice, index) => chime(voice, (landsAt.get(voice.id) ?? now - 1.2) + 1.4 + index * 0.9)),
@@ -163,7 +212,11 @@ export function createPlayer() {
     const { landed, finished, ended } = before === undefined ? { landed: [], finished: [], ended: [] } : changes(before, work, state.leftOut);
     const known = new Set(before?.voices.filter((voice) => voice.state === "stuck").map((voice) => voice.id));
     const stuck = before === undefined ? [] : work.voices.filter((voice) => voice.state === "stuck" && !known.has(voice.id));
+    // Its tune was under way: the last note is the one that must not sound.
+    cut(stuck);
     set({ work, ...(stuck.length === 0 ? {} : { said: stuck.map((voice) => `${voice.who} is stuck: ${voice.what}.`).join(" ") }) });
+    for (const voice of work.voices) if (voice.state === "stuck" && (stuck.includes(voice) || !waiting.has(voice.id))) waiting.set(voice.id, voice.since ?? Date.now());
+    record(stuck, "stuck");
     // The ground first, so the note lands on it.
     tick();
     // Answered here and gone: it went on, even where its ending can't be read.
@@ -192,6 +245,7 @@ export function createPlayer() {
     ctx = undefined;
     instrument = undefined;
     hushed = undefined;
+    due = [];
     setTimeout(() => void closing.close().catch(() => undefined), 1_500);
   };
   const pause = (more: Partial<Heard> = {}) => {
@@ -211,6 +265,7 @@ export function createPlayer() {
       const made = new AudioContext();
       ctx = made;
       instrument = createInstrument(made);
+      instrument.music(state.music, made.currentTime);
       // Locked phones and taken-over speakers suspend it.
       made.onstatechange = () => ctx === made && made.state !== "running" && pause({ problem: STOPPED });
       void made.resume().catch(() => undefined);
@@ -228,8 +283,14 @@ export function createPlayer() {
 
   const save = (next: Partial<Settings>) => {
     set(next);
-    store(SETTINGS, { volume: state.volume, muted: state.muted, leftOut: state.leftOut });
+    store(SETTINGS, { volume: state.volume, muted: state.muted, music: state.music, leftOut: state.leftOut });
     volume();
+  };
+  /** Let the sound follow `state.music`. */
+  const tune = () => {
+    if (!state.music) cut((state.work?.voices ?? []).filter((voice) => voice.state === "working"));
+    if (ctx !== undefined) instrument!.music(state.music, ctx.currentTime);
+    tick();
   };
   const checkElsewhere = () => {
     const other = stored<{ id: string; at: number }>(PLAYING);
@@ -244,6 +305,7 @@ export function createPlayer() {
       const { leftOut, ...rest } = settings();
       set({ ...rest, leftOut });
       volume();
+      tune();
     }
     if (event.key === PLAYING) checkElsewhere();
   });
@@ -256,8 +318,7 @@ export function createPlayer() {
       watchers.add(watcher);
       return () => void watchers.delete(watcher);
     },
-    /** Hear of each note, with the milliseconds until it sounds. */
-    onNote(watcher: (note: Note, inMs: number) => void) {
+    onNote(watcher: NoteWatcher) {
       noteWatchers.add(watcher);
       return () => void noteWatchers.delete(watcher);
     },
@@ -274,6 +335,11 @@ export function createPlayer() {
     pause: () => pause(),
     volume: (to: number) => save({ volume: to, muted: false }),
     mute: (muted: boolean) => save({ muted }),
+    music(music: boolean) {
+      save({ music });
+      tune();
+    },
+    clearLog: () => set({ log: [] }),
     /** Don't sound `voice` until something new holds it. */
     leaveOut(voice: Voice) {
       save({ leftOut: [...state.leftOut, ...marksOf(voice)].slice(-LEFT_OUT) });

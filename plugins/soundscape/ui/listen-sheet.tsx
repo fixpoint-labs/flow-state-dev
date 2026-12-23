@@ -1,8 +1,8 @@
-/** The sheet: the picture, Play, and the same thing in words (`teammates.sheets`). */
+/** The sheet: Listen, what is under way in a picture and in words, and what happened (`teammates.sheets`). */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { answer, answerWith, type Reply } from "./answer";
 import { usePlayer } from "./feed";
-import { player } from "./player";
+import { player, type Happened } from "./player";
 import { Scene, SoundMark } from "./scene";
 import { HEARD } from "./score";
 import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
@@ -12,7 +12,7 @@ import "./soundscape.css";
 
 export default function ListenSheet(links: Links) {
   const heard = usePlayer();
-  const { playing, elsewhere, volume, muted, work, sample, problem, lost, staying, said } = heard;
+  const { playing, elsewhere, volume, muted, music, log, work, sample, problem, lost, staying, said } = heard;
   useEffect(() => player().look(), []);
   const top = useStartAtTop();
   const root = useRef<HTMLDivElement>(null);
@@ -33,7 +33,6 @@ export default function ListenSheet(links: Links) {
   });
   const voices = work?.voices ?? [];
   const more = voices.length - HEARD;
-  const stuck = voices.filter((voice) => voice.state === "stuck");
   // With nothing to hear yet, the sample is the first thing to try.
   const idle = work !== undefined && voices.length === 0 && !lost && !playing;
   const level = muted ? 0 : volume;
@@ -51,25 +50,7 @@ export default function ListenSheet(links: Links) {
       )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {lost ? <Problem>Teammates isn't answering. The sound rests until it's back.</Problem> : null}
-      {playing || sample !== undefined ? null : <p className="ss-lead">Hear your team work. A missing last note means something needs you.</p>}
-      {work === undefined && !lost ? (
-        <Loading />
-      ) : (
-        <div className="ss-stage">
-          <Scene voices={voices} staying={staying} playing={playing} />
-          {voices.length + staying.length > 0 || (lost && work !== undefined) ? null : (
-            <div className="ss-quiet">
-              <p>{lost ? "Can't see your team right now. Trying again." : playing ? "Nobody is working. Rest a while." : "Nobody is working right now."}</p>
-              {playing || lost ? null : (
-                <Button look="primary" onClick={() => player().startSample()}>
-                  Hear a sample
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
+      {playing || sample !== undefined ? null : <p className="ss-lead">Hear when work finishes or needs you, without watching the screen.</p>}
       <div className="ss-controls">
         {playing ? (
           <Button className="ss-play" onClick={() => (sample === undefined ? player().pause() : player().endSample(false))}>
@@ -77,14 +58,14 @@ export default function ListenSheet(links: Links) {
             Pause
           </Button>
         ) : (
-          <Button look={idle ? undefined : "primary"} className="ss-play" onClick={() => player().play()}>
+          <Button look="primary" className="ss-play" onClick={() => player().play()}>
             <Glyph d="M4 2.2v11.6L13.5 8z" />
-            {elsewhere ? "Play here instead" : "Play"}
+            {elsewhere ? "Listen here instead" : "Listen"}
           </Button>
         )}
         {sample === "answered" ? (
           <Button look="primary" className="ss-play" onClick={() => player().endSample(true)}>
-            Play my own team
+            Listen to my own team
           </Button>
         ) : null}
         <div className="ss-volume">
@@ -93,10 +74,31 @@ export default function ListenSheet(links: Links) {
           </Button>
           <input type="range" min={0} max={100} step={5} value={Math.round(level * 100)} aria-label="Volume" style={{ "--ss-level": `${level * 100}%` } as never} onChange={(event) => player().volume(Number(event.target.value) / 100)} />
         </div>
-        <span className="ss-count" data-stuck={stuck.length > 0}>
-          {elsewhere ? "Playing in another window" : voices.length === 0 || lost ? "" : inWords(voices)}
+        <fieldset className="ss-modes">
+          <legend>What you hear</legend>
+          {([["Signals only", false], ["With music", true]] as const).map(([label, on]) => (
+            <label key={label}>
+              <input type="radio" name="soundscape-hear" checked={music === on} onChange={() => player().music(on)} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+        <span className="ss-count">
+          {elsewhere ? "Listening in another window" : voices.length === 0 || lost ? "" : inWords(voices)}
         </span>
       </div>
+
+      {work === undefined && !lost ? <Loading /> : null}
+      {voices.length + staying.length > 0 || (work === undefined && !lost) ? null : (
+        <div className="ss-quiet">
+          <p>{lost ? "Can't see your team right now. Trying again." : playing ? "Nobody is working. You'll hear it when something finishes or needs you." : "Nobody is working right now."}</p>
+          {playing || lost ? null : (
+            <Button onClick={() => player().startSample()}>
+              Hear a sample
+            </Button>
+          )}
+        </div>
+      )}
 
       {voices.length === 0 ? null : (
         <ul className="ss-list" aria-label="What you hear">
@@ -107,15 +109,21 @@ export default function ListenSheet(links: Links) {
         </ul>
       )}
 
+      {voices.length + staying.length > 0 ? <Scene voices={voices} staying={staying} playing={playing} /> : null}
+
+      {sample !== undefined || (log.length === 0 && !playing) ? null : <Log log={log} links={links} />}
+
       <section className="ss-legend" aria-label="How to listen">
         <dl>
-          <div>
-            <dt>
-              <SoundMark of="tune" />
-              A tune
-            </dt>
-            <dd>Someone is working. Each teammate has their own.</dd>
-          </div>
+          {music ? (
+            <div>
+              <dt>
+                <SoundMark of="tune" />
+                A tune
+              </dt>
+              <dd>Someone is working. Each teammate has their own.</dd>
+            </div>
+          ) : null}
           <div>
             <dt>
               <SoundMark of="chime" />
@@ -126,15 +134,15 @@ export default function ListenSheet(links: Links) {
           <div>
             <dt>
               <SoundMark of="stuck" />
-              No last note, then quiet
+              A tune without its last note
             </dt>
-            <dd>Something needs you. Sort it out, and the last note lands.</dd>
+            <dd>Something needs you. {music ? "It returns, with quiet around it," : "It returns now and then"} until you sort it out. Then the last note lands.</dd>
           </div>
         </dl>
         {sample === undefined ? (
           <div className="ss-legend-foot">
             {idle ? null : <Button onClick={() => player().startSample()}>Hear a sample</Button>}
-            <span>Once it plays, you can close this sheet.</span>
+            <span>You can close this sheet and go on listening.</span>
           </div>
         ) : null}
       </section>
@@ -151,11 +159,11 @@ function Glyph({ d, line }: { d: string; line?: boolean }) {
   );
 }
 
-const minutes = (since: number | null, now: number) => {
-  if (since === null) return "";
-  const passed = Math.max(0, Math.floor((now - since) / 60_000));
-  return passed < 1 ? "" : passed < 60 ? `, ${passed} min` : passed < 1_440 ? `, ${Math.floor(passed / 60)} h` : `, ${Math.floor(passed / 1_440)} d`;
+const lasted = (ms: number) => {
+  const passed = Math.floor(ms / 60_000);
+  return passed < 1 ? "under a minute" : passed < 60 ? `${passed} min` : passed < 1_440 ? `${Math.floor(passed / 60)} h` : `${Math.floor(passed / 1_440)} d`;
 };
+const minutes = (since: number | null, now: number) => (since === null || now - since < 60_000 ? "" : `, ${lasted(now - since)}`);
 function useNow() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -165,24 +173,82 @@ function useNow() {
   return now;
 }
 
+/** What opens a voice's task or teammate, where Teammates offers it. */
+const opens = (voice: Voice, { openTask, openTeammate }: Links) => (voice.task && openTask ? () => openTask(voice.task!) : voice.teammate && openTeammate ? () => openTeammate(voice.teammate!) : undefined);
+
+function What({ voice, words = voice.what, links }: { voice: Voice; words?: string; links: Links }) {
+  const open = opens(voice, links);
+  if (open === undefined) return <span className="ss-what">{words}</span>;
+  return (
+    <button type="button" className="ss-what ss-link" onClick={open}>
+      {words}
+    </button>
+  );
+}
+
+const clockTime = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const LOG_SHOWN = 6;
+const isReply = ({ how, voice }: Pick<Happened, "how" | "voice">) => how === "finished" && voice.id.startsWith("talk ");
+const howOf = ({ how, voice, waited }: Happened) => {
+  const after = waited === undefined ? "" : ` after ${lasted(waited)}`;
+  if (how === "stuck") return voice.failed ? "Failed" : "Needed you";
+  return isReply({ how, voice }) ? "Replied" : how === "finished" ? "Finished" : `Went on${after}`;
+};
+
+/** What finished and what needed you while this window listened or had the sheet open. */
+function Log({ log, links }: { log: readonly Happened[]; links: Links }) {
+  const [all, setAll] = useState(false);
+  const replies = log.filter(isReply).length;
+  const finished = log.filter((one) => one.how === "finished").length - replies;
+  const waited = log.reduce((sum, one) => sum + (one.waited ?? 0), 0);
+  return (
+    <section className="ss-log" aria-label="What happened">
+      <header>
+        <h3>What happened</h3>
+        {log.length === 0 ? null : (
+          <>
+            <span>
+              {[finished > 0 && `${finished} finished`, replies > 0 && `${replies} ${replies === 1 ? "reply" : "replies"}`, waited >= 60_000 && `waited on you ${lasted(waited)}`].filter(Boolean).join(" · ")}
+            </span>
+            <Button look="quiet" onClick={() => player().clearLog()}>
+              Clear
+            </Button>
+          </>
+        )}
+      </header>
+      {log.length === 0 ? (
+        <p>Nothing yet. What finishes or needs you while you listen is listed here, until you reload.</p>
+      ) : (
+        <ol>
+          {(all ? log : log.slice(0, LOG_SHOWN)).map((one) => (
+            <li key={one.id} data-how={one.how}>
+              <time dateTime={new Date(one.at).toISOString()}>{clockTime(one.at)}</time>
+              <span className="ss-who">{one.voice.who}</span>
+              <What voice={one.voice} words={isReply(one) ? "In a conversation" : one.voice.what} links={links} />
+              <span className="ss-how">{howOf(one)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {all || log.length <= LOG_SHOWN ? null : (
+        <Button look="quiet" onClick={() => setAll(true)}>
+          Show all {log.length}
+        </Button>
+      )}
+    </section>
+  );
+}
+
 /** One piece of work in words, and the way to unstick it. */
 function Entry({ voice, links, sample, first }: { voice: Voice; links: Links; sample: boolean; /** Its answer is the one primary button. */ first: boolean }) {
   const now = useNow();
-  const { openTask, openTeammate } = links;
-  const open = voice.task && openTask ? () => openTask(voice.task!) : voice.teammate && openTeammate ? () => openTeammate(voice.teammate!) : undefined;
   const isStuck = voice.state === "stuck";
   const elsewhere = isStuck && !sample && !voice.questions.some((question) => answerWith(question) !== undefined);
   return (
     <li className="ss-entry" data-state={voice.state}>
       <div className="ss-entry-head">
         <span className="ss-who">{voice.who}</span>
-        {open === undefined ? (
-          <span className="ss-what">{voice.what}</span>
-        ) : (
-          <button type="button" className="ss-what ss-link" onClick={open}>
-            {voice.what}
-          </button>
-        )}
+        <What voice={voice} links={links} />
         <span className="ss-state" data-state={voice.failed ? "failed" : voice.state}>
           {voice.failed ? "Failed" : isStuck ? "Waiting on you" : "Working"}
           {minutes(voice.since, now)}

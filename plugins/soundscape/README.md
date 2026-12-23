@@ -1,6 +1,6 @@
 # Soundscape
 
-Your team's work as quiet sound. Each teammate at work has a short tune. When something is stuck, its tune stops before the last note and everything around it goes quiet, so you hear it with your eyes closed.
+Hear when your team's work finishes or needs you, without watching the screen. It is silent while work goes well. When something is stuck, you hear a short tune that stops before its last note, and it comes back until you sort it out. If you like sound while you work, turn on the music too.
 
 ![A stuck tune, missing its last note](screenshot.png)
 
@@ -9,26 +9,27 @@ Your team's work as quiet sound. Each teammate at work has a short tune. When so
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/soundscape --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/soundscape-1.0.0.fsd-plugin`, approve it and restart.
 3. Turn your sound on. Press **Soundscape** in the sidebar, then **Hear a sample**, and close your eyes. One teammate finishes after 5 seconds, and one gets stuck after 9.
-4. Press **Answer Writer** and hear the last note land. **Play my own team** goes on with the real thing.
+4. Press **Answer Writer** and hear the last note land. **Listen to my own team** goes on with the real thing.
 
 ## What you hear
 
 | Sound | It means |
 | --- | --- |
-| A tune of five notes | Someone is working, on a task or on a reply to you. Each teammate has their own tune. |
 | A chime | A task or a reply is finished. |
-| A tune without its last note, then quiet | Something waits on you, or a task failed in the last 12 hours. It comes back every 12 seconds, later every 20. |
+| A tune without its last note | Something waits on you, or a task failed in the last 12 hours. Each teammate has their own tune. It comes back after 30 seconds, then after a minute, then every 2 minutes. |
 | The last note alone | What was stuck goes on. |
-| A slow, warm chord and no tune | Nobody is working. |
+
+**With music** adds the work under way: a tune of five notes for each teammate at work, over slow, warm chords. A stuck tune then comes back every 12 seconds, later every 20, with quiet around it.
 
 The picture shows the same: a bar is a note, its height is the pitch, and the missing note is an outline. Mute keeps the picture running.
 
-- It is off until you press Play, also after a reload. Browsers don't let a page start sound by itself.
-- It keeps playing when you close the sheet. Only one window plays at a time.
+- **What happened** lists what finished and what needed you while you listened or had the sheet open, with the time and how long work waited on you. It is kept until you reload.
+- It is off until you press Listen, also after a reload. Browsers don't let a page start sound by itself.
+- It goes on when you close the sheet. Only one window sounds at a time.
 - You can answer a teammate's question in the sheet. **Stop hearing this** leaves one thing out until something new holds it.
-- It plays the first 4 pieces of work, stuck ones first, and never more than about a note a second.
+- It covers the first 4 pieces of work, stuck ones first. The music never has more than about a note a second.
 
-Volume, mute and what you left out are kept in this browser. Nothing is stored on the server, and no teammate gets a new tool.
+Volume, mute, music and what you left out are kept in this browser. Nothing is stored on the server, and no teammate gets a new tool.
 
 ## Remove it
 

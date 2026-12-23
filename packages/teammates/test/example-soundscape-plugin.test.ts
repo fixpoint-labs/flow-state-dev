@@ -169,6 +169,21 @@ describe("the music", () => {
     expect(rest.chords.length).toBeGreaterThan(20);
   });
 
+  it("without music, brings stuck work back ever less often and says nothing else", () => {
+    let score = begin(0, 7);
+    const starts: number[] = [];
+    for (let now = 0; now < 600; now += 0.4) {
+      const written = compose(score, [voice("a", 1), voice("b", 2, "stuck")], now, now + 1, false);
+      score = written.score;
+      expect(written.chords).toEqual([]);
+      expect(written.notes.every((note) => note.voice === "b" && note.place !== LAST)).toBe(true);
+      starts.push(...written.notes.filter((note) => note.place === 0).map((note) => note.at));
+    }
+    const gaps = starts.slice(1).map((at, index) => Math.round(at - starts[index]!));
+    expect(starts[0]).toBeLessThan(5);
+    expect(gaps).toEqual([30, 60, 120, 120, 120, 120]);
+  });
+
   it("goes on from now after the computer slept, and hears new work soon", () => {
     const { score } = listen(begin(0, 1), [voice("a", 1)], 0, 30);
     const woke = compose(score, [voice("a", 1)], 7_200, 7_201);

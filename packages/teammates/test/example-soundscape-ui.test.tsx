@@ -1,6 +1,6 @@
 /** The `soundscape` example plugin's screens, built as the page builds them, over the real host with a scripted team. What it sounds like is measured in a browser, not here. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
@@ -34,7 +34,9 @@ class FakeAudio {
   createGain = () => this.node();
   createOscillator = () => this.node();
   createBiquadFilter = () => this.node();
-  createStereoPanner = () => this.node();
+  /** Each note has one of these, and cutting it off is what silences the note. */
+  cut = 0;
+  createStereoPanner = () => this.node({ disconnect: () => void (this.cut += 1) });
   createDynamicsCompressor = () => this.node();
   createConvolver = () => this.node();
   createBufferSource = () => this.node();
@@ -93,6 +95,8 @@ const open = async (options: Parameters<typeof openPlugin>[1] = {}, links: objec
   return { app, draw: (sheet: boolean, launch = true, fetcher = app.fetcher) => drawn.rerender(page(fetcher, sheet, launch)) };
 };
 const button = (name: string) => screen.findByRole("button", { name }, { timeout: 5_000 });
+/** What is under way, in words. What already happened has its own list. */
+const underWay = () => within(document.body).queryByRole("list", { name: "What you hear" });
 const missing = () => document.querySelectorAll('[data-missing="true"]').length;
 
 describe("soundscape screens", () => {
@@ -102,21 +106,21 @@ describe("soundscape screens", () => {
     expect(screen.getByText("Off")).toBeTruthy();
     expect(contexts).toHaveLength(0);
 
-    fireEvent.click(await button("Play"));
+    fireEvent.click(await button("Listen"));
     expect(contexts).toHaveLength(1);
     const sounds: string[] = [];
-    thePlayer().onNote(({ kind: sound }) => sounds.push(sound));
+    thePlayer().onNote(({ kind: sound }) => void sounds.push(sound));
     // Closing the sheet leaves it playing.
     draw(false);
-    expect(await screen.findByText("Playing · nobody working")).toBeTruthy();
+    expect(await screen.findByText("Listening · nobody working")).toBeTruthy();
     expect(contexts[0]!.state).toBe("running");
 
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
     await workforce.send(session.id, "Please start the launch note");
-    expect(await screen.findByText(/^Playing · 1 stuck/, {}, { timeout: 15_000 })).toBeTruthy();
+    expect(await screen.findByText(/^Listening · 1 stuck/, {}, { timeout: 15_000 })).toBeTruthy();
     draw(true);
-    expect(await screen.findByText("Draft the launch note")).toBeTruthy();
+    await waitFor(() => expect(underWay()?.textContent).toContain("Draft the launch note"));
     expect(missing()).toBe(1);
     expect(sounds).not.toContain("landing");
 
@@ -125,6 +129,12 @@ describe("soundscape screens", () => {
     await waitFor(() => expect(sounds.filter((sound) => sound === "landing")).toHaveLength(1), { timeout: 15_000 });
     await waitFor(() => expect(sounds.filter((sound) => sound === "chime").length).toBeGreaterThanOrEqual(3), { timeout: 15_000 });
     await waitFor(() => expect(missing()).toBe(0));
+    const happened = screen.getByRole("region", { name: "What happened" });
+    expect(within(happened).getByText("Needed you")).toBeTruthy();
+    expect(within(happened).getAllByText("Finished").length).toBeGreaterThan(0);
+    expect(await within(happened).findByText("1 finished", { exact: false }, { timeout: 5_000 })).toBeTruthy();
+    fireEvent.click(within(happened).getByRole("button", { name: "Clear" }));
+    expect(happened.textContent).toContain("Nothing yet.");
 
     fireEvent.click(await button("Pause"));
     expect(await screen.findByText("Off")).toBeTruthy();
@@ -136,9 +146,9 @@ describe("soundscape screens", () => {
     const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
     await workforce.send(session.id, "Please start the launch note");
     fireEvent.click(await screen.findByRole("button", { name: "Stop hearing this" }, { timeout: 15_000 }));
-    await waitFor(() => expect(screen.queryByText("Draft the launch note")).toBeNull());
+    await waitFor(() => expect(underWay()).toBeNull());
     await new Promise((done) => setTimeout(done, 2_500));
-    expect(screen.queryByText("Draft the launch note")).toBeNull();
+    expect(underWay()).toBeNull();
     expect(JSON.parse(localStorage.getItem("soundscape.settings")!).leftOut).toHaveLength(1);
   }, 40_000);
 
@@ -150,7 +160,7 @@ describe("soundscape screens", () => {
     expect(screen.getByText("Sample.")).toBeTruthy();
     expect(screen.getByText("3 working")).toBeTruthy();
     const sounds: string[] = [];
-    thePlayer().onNote(({ kind: sound }) => sounds.push(sound));
+    thePlayer().onNote(({ kind: sound }) => void sounds.push(sound));
     await act(() => vi.advanceTimersByTimeAsync(7_000));
     expect(screen.getByText("2 working")).toBeTruthy();
     expect(sounds.filter((sound) => sound === "chime")).toHaveLength(3);
@@ -178,7 +188,7 @@ describe("soundscape screens", () => {
     for (let wait = 9_000; wait < 13_000; wait += 370) {
       act(() => thePlayer().startSample());
       const heard: { kind: string; at: number }[] = [];
-      const stop = thePlayer().onNote((note) => note.voice === "sample writer" && heard.push(note));
+      const stop = thePlayer().onNote((note) => void (note.voice === "sample writer" && heard.push(note)));
       await act(() => vi.advanceTimersByTimeAsync(wait));
       const before = heard.length;
       act(() => thePlayer().answerSample());
@@ -189,6 +199,7 @@ describe("soundscape screens", () => {
       act(() => thePlayer().endSample(false));
     }
     expect(lands).toHaveLength(11);
+    expect(thePlayer().get().log).toEqual([]);
   }, 30_000);
 
   it("lands a conversation's last note after its tune, and only while that ending still stands", async () => {
@@ -199,7 +210,7 @@ describe("soundscape screens", () => {
     const read = (...voices: Voice[]) => thePlayer().read({ voices: voices.map((voice) => ({ ...voice })), tasks: new Map() });
     const heard: { kind: string; at: number }[] = [];
     act(() => thePlayer().play());
-    thePlayer().onNote((note) => note.voice === talk.id && heard.push(note));
+    thePlayer().onNote((note) => void (note.voice === talk.id && heard.push(note)));
 
     // How it ended is known only later, and other reads come first. Tried at many points of the tune.
     let writtenAhead = 0;
@@ -232,6 +243,61 @@ describe("soundscape screens", () => {
     expect(heard.filter((note) => note.kind === "landing")).toHaveLength(1);
   }, 30_000);
 
+  it("drops the rest of a tune already under way when its work gets stuck", async () => {
+    await open();
+    await screen.findByText("Nobody is working right now.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    const working: Voice = { id: "task one", who: "Writer", what: "Draft the launch note", state: "working", since: 0, tune: 1, failed: false, questions: [] };
+    const read = (...voices: Voice[]) => act(() => void thePlayer().read({ voices, tasks: new Map() }));
+    act(() => thePlayer().music(true));
+    act(() => thePlayer().play());
+    let caught = 0;
+    for (let wait = 1_000; wait < 9_000; wait += 370) {
+      let due: { place: number; at: number }[] = [];
+      const stop = thePlayer().onNote((note) => {
+        if (note.voice !== working.id || note.kind !== "tune") return;
+        due.push(note);
+        return () => (due = due.filter((one) => one !== note));
+      });
+      read(working);
+      await act(() => vi.advanceTimersByTimeAsync(wait));
+      const now = performance.now() / 1000;
+      const underWay = due.filter((note) => note.at > now + 0.05).length;
+      const cut = contexts[0]!.cut;
+      read({ ...working, state: "stuck" });
+      // Heard from here on: its tune once, from the start, without the last note.
+      expect(due.filter((note) => note.at > now + 0.05).map((note) => note.place)).toEqual([0, 1, 2, 3]);
+      expect(contexts[0]!.cut - cut).toBeGreaterThanOrEqual(underWay);
+      if (underWay > 0) caught += 1;
+      stop();
+      read();
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+    }
+    expect(caught).toBeGreaterThan(0);
+  }, 30_000);
+
+  it("is silent while work goes well, until you want music", async () => {
+    await open();
+    await screen.findByText("Nobody is working right now.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    const working: Voice = { id: "task one", who: "Writer", what: "Draft the launch note", state: "working", since: 0, tune: 1, failed: false, questions: [] };
+    let heard = 0;
+    act(() => thePlayer().play());
+    thePlayer().onNote(() => void (heard += 1));
+    act(() => void thePlayer().read({ voices: [working], tasks: new Map() }));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(heard).toBe(0);
+    fireEvent.click(screen.getByRole("radio", { name: "With music" }));
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(heard).toBeGreaterThan(4);
+    expect(JSON.parse(localStorage.getItem("soundscape.settings")!).music).toBe(true);
+    // Back to signals: what was written ahead is dropped too.
+    fireEvent.click(screen.getByRole("radio", { name: "Signals only" }));
+    heard = 0;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(heard).toBe(0);
+  }, 30_000);
+
   it("ends a sample that another window cut off, so the real team is heard again", async () => {
     await open();
     fireEvent.click(await button("Hear a sample"));
@@ -240,19 +306,19 @@ describe("soundscape screens", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: "soundscape.playing" }));
     });
     expect(screen.queryByText("Sample.")).toBeNull();
-    fireEvent.click(await button("Play here instead"));
-    expect(await screen.findByText("Playing · nobody working")).toBeTruthy();
+    fireEvent.click(await button("Listen here instead"));
+    expect(await screen.findByText("Listening · nobody working")).toBeTruthy();
   }, 30_000);
 
   it("keeps volume and mute, agrees with another window, and gives way to it", async () => {
     await open();
-    fireEvent.click(await button("Play"));
+    fireEvent.click(await button("Listen"));
     fireEvent.change(screen.getByLabelText("Volume"), { target: { value: "30" } });
     expect(JSON.parse(localStorage.getItem("soundscape.settings")!)).toMatchObject({ volume: 0.3, muted: false });
     fireEvent.click(await button("Mute"));
     expect((await button("Mute")).getAttribute("aria-pressed")).toBe("true");
-    // Muted, the picture goes on.
-    await waitFor(() => expect(document.querySelector('.ss-scene[data-playing="true"]')).toBeTruthy(), { timeout: 5_000 });
+    // Muted, it goes on watching.
+    expect(await screen.findByText("Muted · nobody working")).toBeTruthy();
 
     const elsewhere = (key: string, value: unknown) =>
       act(() => {
@@ -262,27 +328,27 @@ describe("soundscape screens", () => {
     elsewhere("soundscape.settings", { volume: 0.8, muted: false, leftOut: [] });
     expect((screen.getByLabelText("Volume") as HTMLInputElement).value).toBe("80");
     elsewhere("soundscape.playing", { id: "other", at: Date.now() });
-    expect(await button("Play here instead")).toBeTruthy();
-    expect(screen.getAllByText("Playing in another window")).toHaveLength(2);
+    expect(await button("Listen here instead")).toBeTruthy();
+    expect(screen.getAllByText("Listening in another window")).toHaveLength(2);
   }, 30_000);
 
   it("says so when the browser can't or won't make sound, and when it stops it", async () => {
     vi.stubGlobal("AudioContext", undefined);
     await open();
-    fireEvent.click(await button("Play"));
+    fireEvent.click(await button("Listen"));
     expect((await screen.findByRole("alert")).textContent).toContain("can't make sound here");
-    await waitFor(() => expect(document.querySelector('.ss-scene[data-playing="true"]')).toBeTruthy(), { timeout: 5_000 });
+    expect(await button("Pause")).toBeTruthy();
     fireEvent.click(await button("Pause"));
 
     vi.stubGlobal("AudioContext", FakeAudio);
     refuse = true;
-    fireEvent.click(await button("Play"));
+    fireEvent.click(await button("Listen"));
     expect((await screen.findByText(/browser stopped the sound/, {}, { timeout: 4_000 })).textContent).toBeTruthy();
     refuse = false;
-    fireEvent.click(await button("Play"));
+    fireEvent.click(await button("Listen"));
     act(() => contexts.at(-1)!.change("interrupted"));
     expect(await screen.findByText(/browser stopped the sound/)).toBeTruthy();
-    expect(await button("Play")).toBeTruthy();
+    expect(await button("Listen")).toBeTruthy();
   }, 30_000);
 
   it("rests and says so while Teammates doesn't answer, and stops when the plugin is gone", async () => {
@@ -291,7 +357,7 @@ describe("soundscape screens", () => {
     const fetcher: typeof fetch = (input, init) => (down ? Promise.reject(new TypeError("down")) : app.fetcher(input, init));
     draw(true, true, fetcher);
     await screen.findByText("Nobody is working right now.");
-    fireEvent.click(await button("Play"));
+    fireEvent.click(await button("Listen"));
     down = true;
     expect((await screen.findByRole("alert", {}, { timeout: 15_000 })).textContent).toContain("isn't answering");
     down = false;

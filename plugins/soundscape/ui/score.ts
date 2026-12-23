@@ -36,6 +36,9 @@ const APART = [10, 8, 6.5, 5.6];
 /** Seconds between a stuck tune's returns: often at first, then only now and then. */
 const RETURNS = [12, 12, 12, 16];
 const RETURNS_LATER = 20;
+/** The same without music, where a return breaks into silence. */
+const REMINDERS = [30, 60];
+const REMINDERS_LATER = 120;
 /** What is quiet around a stuck tune, in seconds from its start. */
 const HUSH = 6.5;
 
@@ -65,19 +68,27 @@ const CHORDS = [
 ];
 export const CHORD_SECONDS = 24;
 
-/** Where the music is. */
+/** Where the music is. Times are seconds on the player's clock. */
 export interface Score {
+  /** What the next small differences in time and loudness come from. */
   readonly seed: number;
+  /** Counts tunes, to give each piece of work its turn. */
   readonly turn: number;
+  /** When the next tune starts. */
   readonly next: number;
+  /** Counts chords, and when the next one starts. */
   readonly chord: number;
   readonly nextChord: number;
-  /** The work heard so far, and when stuck work is heard again. */
+  /** The work heard at the last call, each with its state before its id. */
   readonly known: readonly string[];
+  /** Counts stuck tunes, to give each piece of stuck work its turn. */
   readonly stuckTurn: number;
+  /** How often one was heard since something last got stuck, which spaces them out. */
   readonly returned: number;
+  /** When the next stuck tune starts. */
   readonly nextStuck: number;
 }
+/** The start, at `at` on the player's clock. The same `seed` gives the same music. */
 export const begin = (at: number, seed: number): Score => ({ seed, turn: 0, next: at + 1.5, chord: 0, nextChord: at, known: [], stuckTurn: 0, returned: 0, nextStuck: at });
 
 function dice(seed: number): { value: number; seed: number } {
@@ -88,8 +99,8 @@ function dice(seed: number): { value: number; seed: number } {
 const heard = (voices: readonly Voice[]) => voices.slice(0, HEARD);
 const rhythmOf = (tune: number) => RHYTHMS[tune % RHYTHMS.length]!;
 
-/** The notes and chords that start in the time up to `until`, and where the music is after them. */
-export function compose(from: Score, voices: readonly Voice[], now: number, until: number): { score: Score; notes: Note[]; chords: Chord[] } {
+/** The notes and chords that start in the time up to `until`, and where the music is after them. Without `music`, only stuck work is heard. */
+export function compose(from: Score, voices: readonly Voice[], now: number, until: number, music = true): { score: Score; notes: Note[]; chords: Chord[] } {
   let { seed, turn, next, chord, nextChord, stuckTurn, returned, nextStuck } = from;
   const roll = () => {
     const rolled = dice(seed);
@@ -99,7 +110,7 @@ export function compose(from: Score, voices: readonly Voice[], now: number, unti
   const notes: Note[] = [];
   const chords: Chord[] = [];
   const stuck = heard(voices).filter((voice) => voice.state === "stuck");
-  const working = heard(voices).filter((voice) => voice.state === "working");
+  const working = music ? heard(voices).filter((voice) => voice.state === "working") : [];
 
   // After a computer slept, go on from here: what was missed is not played.
   if (next < now - 1) next = now + 0.5;
@@ -114,7 +125,7 @@ export function compose(from: Score, voices: readonly Voice[], now: number, unti
     nextStuck = now + 0.6;
   }
 
-  for (; nextChord < until; nextChord += CHORD_SECONDS, chord += 1) chords.push({ at: nextChord, lasts: CHORD_SECONDS, ...CHORDS[chord % CHORDS.length]! });
+  for (; music && nextChord < until; nextChord += CHORD_SECONDS, chord += 1) chords.push({ at: nextChord, lasts: CHORD_SECONDS, ...CHORDS[chord % CHORDS.length]! });
 
   const play = (voice: Voice, at: number, loud: number, places: readonly number[]) => {
     for (const place of places) {
@@ -129,7 +140,7 @@ export function compose(from: Score, voices: readonly Voice[], now: number, unti
       play(stuck[stuckTurn % stuck.length]!, nextStuck, 1, [0, 1, 2, 3]);
       // Nothing else starts until its silence has been heard.
       next = Math.max(next, nextStuck + HUSH);
-      nextStuck += RETURNS[returned] ?? RETURNS_LATER;
+      nextStuck += music ? (RETURNS[returned] ?? RETURNS_LATER) : (REMINDERS[returned] ?? REMINDERS_LATER);
       returned += 1;
       stuckTurn += 1;
     }
