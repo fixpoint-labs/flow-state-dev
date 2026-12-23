@@ -2,10 +2,14 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
+
+// Several wait for the screen's own two-second look at how Maker is doing.
+vi.setConfig({ testTimeout: 20_000 });
 
 const SLUG = "artifacts";
 beforeAll(() => provideHostLibraries({}));
@@ -214,21 +218,29 @@ describe("artifacts screens", () => {
     const steps = [callTool("saveArtifact", { artifact: "", newest: 1, kind: "document", title: "", note: "", content: "# Two" }), say("Done.")];
     const { resolver } = scriptedModel(steps);
     const quick = resolver("any").generateStep!;
+    let answer = () => {};
+    const held = new Promise<void>((go) => (answer = go));
     const slow = async (...input: Parameters<typeof quick>) => {
-      await new Promise((go) => setTimeout(go, 2_500));
+      await held;
       return quick(...input);
     };
     const model = Object.assign(() => ({ modelId: "scripted/slow", generate: slow, generateStep: slow }), { resolveId: (id: string) => id }) as typeof resolver;
     const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
     const { id } = await saved(app, { content: "# One" });
     steps[0] = callTool("saveArtifact", { artifact: id, newest: 1, kind: "document", title: "", note: "", content: "# Two" });
-    render(over(app, <Sheet item={id} />));
+    // The model's answer comes all the same, right after the server took the stop, and saves nothing.
+    const fetcher: typeof app.fetcher = async (...input) => {
+      const response = await app.fetcher(...input);
+      if (String(input[0] instanceof Request ? input[0].url : input[0]).endsWith("/abort")) answer();
+      return response;
+    };
+    render(over({ ...app, fetcher }, <Sheet item={id} />));
     fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
     await press("Send to Maker");
     await press("Stop");
     expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
-    await new Promise((go) => setTimeout(go, 3_500));
-    expect(screen.queryByRole("combobox", { name: "Version" })).toBeNull();
+    const { artifact } = (await app.client().view(viewRef(SLUG, "one"), { id } as never)).value as { artifact: { versions: unknown[] } };
+    expect(artifact.versions).toHaveLength(1);
     await press("Try again");
     expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("Shorter");
   });
