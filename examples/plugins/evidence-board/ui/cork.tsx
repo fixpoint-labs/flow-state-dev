@@ -26,6 +26,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
   const [hovered, setHovered] = useState<string>();
   const cuts = useRef(new Map<string, number>());
   const slashed = useRef<Tie[]>([]);
+  const uncut = useRef(held.board);
   const set = useCallback((next: Gesture | undefined) => {
     live.current = next;
     setGesture(next);
@@ -40,10 +41,28 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
     return () => watch.disconnect();
   }, []);
 
+  // A card pushed with the arrow keys is saved once, when the keys rest.
+  const [pushed, setPushed] = useState<{ id: string; x: number; y: number }>();
+  const rest = useRef<() => void>(undefined);
+  rest.current = () => {
+    if (pushed === undefined) return;
+    edit([{ do: "move", ...pushed }]);
+    setPushed(undefined);
+  };
+  useEffect(() => {
+    if (pushed === undefined) return;
+    const timer = setTimeout(() => rest.current?.(), 350);
+    return () => clearTimeout(timer);
+  }, [pushed]);
+  useEffect(() => () => rest.current?.(), []);
+
   // A card in the hand is drawn where the hand is, whatever a read says meanwhile.
   const board: Board = useMemo(
-    () => (gesture?.type === "drag" && gesture.moved ? { ...held.board, cards: held.board.cards.map((card) => (card.id === gesture.id ? { ...card, ...gesture.now } : card)) } : held.board),
-    [held.board, gesture],
+    () => {
+      const moving = gesture?.type === "drag" && gesture.moved ? { id: gesture.id, ...gesture.now } : pushed;
+      return moving === undefined ? held.board : { ...held.board, cards: held.board.cards.map((card) => (card.id === moving.id ? { ...card, ...moving } : card)) };
+    },
+    [held.board, gesture, pushed],
   );
   const byId = useMemo(() => new Map(board.cards.map((card) => [card.id, card])), [board.cards]);
   const { ranked, leader } = useMemo(() => standings(held.board), [held.board]);
@@ -73,7 +92,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
       cuts.current.set(tie.id, t);
       slashed.current = [...slashed.current, tie];
       const said = slashed.current.length === 1 ? "String cut." : `${slashed.current.length} strings cut.`;
-      edit([{ do: "cut", id: tie.id }], { said, edits: slashed.current.map(retie) });
+      edit([{ do: "cut", id: tie.id }], { said, edits: slashed.current.map(retie), since: uncut.current });
       onChoose(undefined);
       setHovered(undefined);
     },
@@ -85,6 +104,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
     // Held through the whole gesture: let go outside the sheet, and the sheet must not take it as a press on its backdrop.
     event.currentTarget.setPointerCapture(event.pointerId);
     slashed.current = [];
+    uncut.current = held.board;
     const p = pointOf(event);
     const pin = pinAt(p);
     const card = cardAt(p);
@@ -132,7 +152,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
       const old = held.board.ties.find((tie) => tie.clue === clue.id && tie.theory === theory.id);
       if (old !== undefined) return onChoose({ kind: "tie", id: old.id });
       const id = freshId("s");
-      edit([{ do: "tie", tie: { id, clue: clue.id, theory: theory.id, side: "for" } }], { said: "Tied.", edits: [{ do: "cut", id }] });
+      edit([{ do: "tie", tie: { id, clue: clue.id, theory: theory.id, side: "for" } }], { said: "Clue linked.", edits: [{ do: "cut", id, undo: true }] });
       onChoose({ kind: "tie", id });
     } else if (slashed.current.length === 0 && Math.hypot(now.trail.at(-1)!.x - now.from.x, now.trail.at(-1)!.y - now.from.y) < 6) {
       onChoose(now.tapped === undefined ? undefined : { kind: "tie", id: now.tapped });
@@ -158,13 +178,17 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
     const [dx, dy] = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[event.key] ?? [0, 0];
     if (dx === 0 && dy === 0) return;
     event.preventDefault();
-    edit([{ do: "move", id: card.id, x: card.x + dx!, y: card.y + dy! }]);
+    const { w, h } = SIZE[card.kind];
+    setPushed({ id: card.id, x: Math.min(WIDE - w - 8, Math.max(8, card.x + dx!)), y: Math.min(TALL - h - 8, Math.max(8, card.y + dy!)) });
   };
 
   const pulling = gesture?.type === "tie" ? byId.get(gesture.id) : undefined;
   return (
     <div ref={frame} className="eb-cork" data-busy={gesture?.type} role="group" aria-label="The board" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => set(undefined)} onPointerLeave={() => setHovered(undefined)}>
       <div className="eb-plane" style={{ width: WIDE, height: TALL, transform: `translate(-50%, -50%) scale(${scale})`, visibility: scale === 0 ? "hidden" : undefined }}>
+        <span id="eb-moves" hidden>
+          Arrow keys move this card. Enter opens it.
+        </span>
         <svg className="eb-strings" viewBox={`0 0 ${WIDE} ${TALL}`} aria-hidden="true">
           {board.ties.map((tie) => {
             const ends = endsOf(byId, tie);
@@ -187,6 +211,8 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
               type="button"
               className="eb-card"
               data-kind={card.kind}
+              // It falls to the side with room for it.
+              data-left={card.x < 130 || undefined}
               data-fallen={stands?.fallen || undefined}
               data-leads={leader?.id === card.id || undefined}
               data-held={(gesture?.type === "drag" && gesture.moved && gesture.id === card.id) || undefined}
@@ -198,6 +224,8 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
               // A pointer's press is the board's to read, above; this is the keyboard's.
               onClick={(event) => event.detail === 0 && onChoose({ kind: "card", id: card.id })}
               onKeyDown={(event) => nudge(event, card)}
+              onBlur={() => rest.current?.()}
+              aria-describedby="eb-moves"
             >
               <span className="eb-paper">
                 {stands === undefined ? null : (
@@ -235,7 +263,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
           const said = forecast(held.board, tie.id);
           return (
             <div key={tie.id} className="eb-mid" data-doubt={tie.doubt !== null || undefined} data-shown={hovered === tie.id || (chosen?.kind === "tie" && chosen.id === tie.id) || undefined} data-tag={tagSide(board.cards, at)} style={{ left: at.x, top: at.y }}>
-              <button type="button" data-press className="eb-scissors" aria-label={`Cut the string from “${clue.text}” to “${byId.get(tie.theory)!.text}”. ${said}`} onClick={() => ((slashed.current = []), cut(tie))} onPointerEnter={() => setHovered(tie.id)}>
+              <button type="button" data-press className="eb-scissors" aria-label={`Cut the string from “${clue.text}” to “${byId.get(tie.theory)!.text}”. ${said}`} onClick={() => ((slashed.current = []), (uncut.current = held.board), cut(tie))} onPointerEnter={() => setHovered(tie.id)}>
                 <Scissors />
               </button>
               <span className="eb-would" aria-hidden="true">

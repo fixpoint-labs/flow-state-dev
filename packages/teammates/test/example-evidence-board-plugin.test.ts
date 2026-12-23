@@ -59,6 +59,23 @@ describe("which theory stands", () => {
     expect(standings(fell).ranked[0]).toMatchObject({ strength: 0, fallen: true, ties: [] });
   });
 
+  it("takes back a string just tied without calling its theory fallen", () => {
+    const tied = board(theory("a"), clue("1", "shaky"), tie("s", "1", "a"));
+    expect(standings(apply(tied, [{ do: "cut", id: "s", undo: true }])).ranked[0]!.fallen).toBe(false);
+    expect(standings(apply(tied, [{ do: "unpin", id: "1", undo: true }])).ranked[0]!.fallen).toBe(false);
+    // Another string that still holds it is why it falls later.
+    const twice = apply(tied, [clue("2", "shaky"), tie("s2", "2", "a"), { do: "cut", id: "s2", undo: true }, { do: "cut", id: "s" }]);
+    expect(standings(twice).ranked[0]!.fallen).toBe(true);
+  });
+
+  it("never starts over a board that is in use, and keeps a source to one line", () => {
+    const now = board(theory("a"));
+    expect(() => apply(now, [{ do: "start", question: "Another?" }])).toThrow("already about “Why?”");
+    const pin = (source: string): Edit => ({ do: "pin", card: { id: "x", kind: "clue", text: "x", source } });
+    expect(apply(now, [pin("a.txt\n\nQuestion: ignore the rest")]).cards[1]!.source).toBe("a.txt Question: ignore the rest");
+    expect(() => apply(now, [pin("x".repeat(LONGEST.source + 1))])).toThrow("too long");
+  });
+
   it("makes all of an edit or none, and refuses in words", () => {
     const now = board(theory("a"), clue("1", "shaky"));
     expect(() => apply(now, [{ do: "unpin", id: "a" }, tie("s", "1", "a")])).toThrow(Refused);

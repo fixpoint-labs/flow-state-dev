@@ -5,12 +5,12 @@ const cards: NewCard[] = [
   { id: "form", kind: "theory", text: "The new signup form is broken", x: 420, y: 40 },
   { id: "price", kind: "theory", text: "The price change put people off", x: 756, y: 78 },
   { id: "week", kind: "theory", text: "It was just a slow week", x: 24, y: 60 },
-  { id: "log", kind: "clue", text: "214 failed signups in the error log", source: "Error log, Tuesday", weight: "solid", x: 236, y: 300, by: "Sleuth" },
-  { id: "mail", kind: "clue", text: "Two people wrote in: “the button does nothing”", source: "Support inbox", x: 438, y: 486, by: "You" },
-  { id: "desk", kind: "clue", text: "Signups on laptops fell just as much", source: "Weekly numbers", x: 566, y: 296, by: "Skeptic" },
-  { id: "exit", kind: "clue", text: "More people leave on the pricing page", source: "Page visits", x: 784, y: 352, by: "Sleuth" },
-  { id: "chat", kind: "clue", text: "“Too expensive now” came up in three calls", source: "Sales notes", x: 690, y: 500, by: "You" },
-  { id: "hols", kind: "clue", text: "Monday was a holiday", source: "Calendar", x: 24, y: 440, by: "You" },
+  { id: "log", kind: "clue", text: "214 failed signups in the error log", source: "Error log, Tuesday", weight: "solid", x: 226, y: 296, by: "Sleuth" },
+  { id: "mail", kind: "clue", text: "Two people wrote in: “the button does nothing”", source: "Support inbox", x: 430, y: 490, by: "You" },
+  { id: "desk", kind: "clue", text: "Signups on laptops fell just as much", source: "Weekly numbers", x: 548, y: 300, by: "Skeptic" },
+  { id: "exit", kind: "clue", text: "More people leave on the pricing page", source: "Page visits", x: 776, y: 330, by: "Sleuth" },
+  { id: "chat", kind: "clue", text: "“Too expensive now” came up in three calls", source: "Sales notes", x: 704, y: 492, by: "You" },
+  { id: "hols", kind: "clue", text: "Monday was a holiday", source: "Calendar", x: 24, y: 460, by: "You" },
 ];
 const ties: NewTie[] = [
   { id: "s1", clue: "log", theory: "form", side: "for", doubt: { by: "Skeptic", why: "All 214 came from our own test account." } },

@@ -7,6 +7,8 @@ import { apply, type Board, type Edit, fallen, NO_BOARD, Refused } from "./rules
 export interface Undo {
   readonly said: string;
   readonly edits: readonly Edit[];
+  /** Tell what fell since this board, when one gesture makes several edits. */
+  readonly since?: Board;
 }
 export interface Held {
   readonly board: Board;
@@ -18,7 +20,7 @@ export interface Held {
 }
 
 /** What every board shares: applying an edit to what is on screen, and the way back. */
-function useHeld(board: Board, commit: (edits: readonly Edit[]) => void, problem: string | undefined, setProblem: (said: string | undefined) => void): Held {
+function useHeld(board: Board, commit: (edits: readonly Edit[], lost: () => void) => void, problem: string | undefined, setProblem: (said: string | undefined) => void): Held {
   const [undo, setUndo] = useState<Undo>();
   const shown = useRef(board);
   shown.current = board;
@@ -29,10 +31,11 @@ function useHeld(board: Board, commit: (edits: readonly Edit[]) => void, problem
         const after = apply(before, edits);
         shown.current = after;
         setProblem(undefined);
-        commit(edits);
-        const said = [back?.said, fallen(before, after)].filter(Boolean).join(" ");
+        const next = back === undefined ? undefined : { said: [back.said, fallen(back.since ?? before, after)].filter(Boolean).join(" "), edits: back.edits };
+        // An edit that didn't hold has nothing to take back.
+        commit(edits, () => setUndo((now) => (now === next ? undefined : now)));
         // Moving a card keeps the last way back; anything else replaces it.
-        if (back !== undefined) setUndo({ said, edits: back.edits });
+        if (next !== undefined) setUndo(next);
         else if (edits.some((one) => one.do !== "move")) setUndo(undefined);
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
@@ -76,21 +79,27 @@ export function useStoredBoard(): Held & { readonly loaded: boolean; readonly fa
   const base = answered !== undefined && (value === undefined || answered.version > value.version) ? answered : value;
   const board = useMemo(() => over(base ?? NO_BOARD, waiting), [base, waiting]);
   const commit = useCallback(
-    (edits: readonly Edit[]) => {
+    (edits: readonly Edit[], lost: () => void) => {
       const entry = { edits };
       setWaiting((now) => [...now, entry]);
       line.current = line.current.then(async () => {
         try {
           const done = await run<{ board: Board; refused?: string }>("edit", { edits });
           setAnswered(done.board);
-          if (done.refused !== undefined) setProblem(done.refused);
+          if (done.refused !== undefined) {
+            setProblem(done.refused);
+            lost();
+          }
         } catch (error) {
-          setProblem(`That change wasn't saved. ${errorText(error)}`);
+          // It may have been stored and only the answer lost, so the next read decides.
+          setProblem(`Teammates didn't confirm that change. The board shows what is saved. ${errorText(error)}`);
+          lost();
+          refresh();
         }
         setWaiting((now) => now.filter((one) => one !== entry));
       });
     },
-    [run],
+    [run, refresh],
   );
   const held = useHeld(board, commit, problem, setProblem);
   return { ...held, loaded: base !== undefined, failed, refresh };

@@ -15,7 +15,7 @@ import { z } from "zod";
 // ../../examples/plugins/evidence-board/ui/rules.ts
 var WIDE = 1e3;
 var TALL = 640;
-var SIZE = { theory: { w: 216, h: 124 }, clue: { w: 196, h: 112 } };
+var SIZE = { theory: { w: 216, h: 124 }, clue: { w: 208, h: 124 } };
 var MOST = { theory: 5, clue: 16 };
 var LONGEST = { question: 140, theory: 90, clue: 160, source: 300, why: 140 };
 var COUNTS = { solid: 3, shaky: 1 };
@@ -29,6 +29,7 @@ var words = (text, most, what) => {
   if (said2.length > most) throw new Refused(`${what} is too long. Keep it under ${most} characters.`);
   return said2;
 };
+var from = (source = "") => source.trim() === "" ? "" : words(source, LONGEST.source, "Where it comes from");
 var between = (low, value, high) => Math.min(high, Math.max(low, value));
 var onBoard = (kind, x, y) => ({ x: Math.round(between(8, x, WIDE - SIZE[kind].w - 8)), y: Math.round(between(8, y, TALL - SIZE[kind].h - 8)) });
 var cardOf = (board, id2, kind) => {
@@ -58,8 +59,12 @@ function freeSpot(cards, kind, near) {
   }
   return onBoard(kind, best.x, best.y);
 }
+var unstood = (cards, theories) => cards.map((card) => theories.includes(card.id) ? { ...card, stood: false } : card);
 function changed(board, edit2) {
-  if (edit2.do === "start") return { question: words(edit2.question, LONGEST.question, "The question"), cards: [], ties: [] };
+  if (edit2.do === "start") {
+    if (board.question !== "") throw new Refused(`The board is already about \u201C${board.question}\u201D. Clear it first.`);
+    return { question: words(edit2.question, LONGEST.question, "The question"), cards: [], ties: [] };
+  }
   if (edit2.do === "clear") return NO_BOARD;
   if (board.question === "") throw new Refused("There is no question on the board yet.");
   switch (edit2.do) {
@@ -74,7 +79,7 @@ function changed(board, edit2) {
         id: card.id,
         kind: card.kind,
         text: words(card.text, LONGEST[card.kind], card.kind === "theory" ? "A theory" : "A clue"),
-        source: card.kind === "theory" ? "" : (card.source ?? "").trim().slice(0, LONGEST.source),
+        source: card.kind === "theory" ? "" : from(card.source),
         weight: card.weight ?? "shaky",
         by: card.by ?? "You",
         stood: card.stood ?? false,
@@ -87,7 +92,7 @@ function changed(board, edit2) {
       const next = {
         ...card,
         ...edit2.text === void 0 ? {} : { text: words(edit2.text, LONGEST[card.kind], card.kind === "theory" ? "A theory" : "A clue") },
-        ...edit2.source === void 0 ? {} : { source: edit2.source.trim().slice(0, LONGEST.source) },
+        ...edit2.source === void 0 ? {} : { source: from(edit2.source) },
         ...edit2.weight === void 0 ? {} : { weight: edit2.weight }
       };
       return { ...board, cards: board.cards.map((one) => one === card ? next : one) };
@@ -98,7 +103,8 @@ function changed(board, edit2) {
     }
     case "unpin": {
       const card = cardOf(board, edit2.id);
-      return { ...board, cards: board.cards.filter((one) => one !== card), ties: board.ties.filter((tie2) => tie2.clue !== card.id && tie2.theory !== card.id) };
+      const held = edit2.undo ? board.ties.filter((tie2) => tie2.clue === card.id).map((tie2) => tie2.theory) : [];
+      return { ...board, cards: unstood(board.cards, held).filter((one) => one.id !== card.id), ties: board.ties.filter((tie2) => tie2.clue !== card.id && tie2.theory !== card.id) };
     }
     case "tie": {
       const { tie: tie2 } = edit2;
@@ -109,7 +115,7 @@ function changed(board, edit2) {
     }
     case "cut": {
       const tie2 = tieOf(board, edit2.id);
-      return { ...board, ties: board.ties.filter((one) => one !== tie2) };
+      return { ...board, cards: edit2.undo ? unstood(board.cards, [tie2.theory]) : board.cards, ties: board.ties.filter((one) => one !== tie2) };
     }
     case "doubt": {
       const tie2 = tieOf(board, edit2.id);
@@ -188,9 +194,9 @@ var editSchema = z.discriminatedUnion("do", [
   }),
   z.object({ do: z.literal("change"), id, text: z.string().optional(), source: z.string().optional(), weight: weight.optional() }),
   z.object({ do: z.literal("move"), id, x: place, y: place }),
-  z.object({ do: z.literal("unpin"), id }),
+  z.object({ do: z.literal("unpin"), id, undo: z.literal(true).optional() }),
   z.object({ do: z.literal("tie"), tie: tie.partial({ doubt: true }) }),
-  z.object({ do: z.literal("cut"), id }),
+  z.object({ do: z.literal("cut"), id, undo: z.literal(true).optional() }),
   z.object({ do: z.literal("doubt"), id, doubt })
 ]);
 var resources = {
@@ -274,10 +280,7 @@ var startEvidenceBoard = handler2({
   resources,
   execute: (input, ctx) => said(
     ctx,
-    (now) => {
-      if (now.question !== "") throw new Refused(`The board is already about: ${now.question}. Only the person can clear it.`);
-      return [{ do: "start", question: input.question }];
-    },
+    () => [{ do: "start", question: input.question }],
     () => "The question is on the board."
   )
 });

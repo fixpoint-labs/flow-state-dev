@@ -42,7 +42,7 @@ export interface Board {
 
 export const WIDE = 1000;
 export const TALL = 640;
-export const SIZE = { theory: { w: 216, h: 124 }, clue: { w: 196, h: 112 } } as const;
+export const SIZE = { theory: { w: 216, h: 124 }, clue: { w: 208, h: 124 } } as const;
 export const MOST = { theory: 5, clue: 16 } as const;
 export const LONGEST = { question: 140, theory: 90, clue: 160, source: 300, why: 140 } as const;
 export const COUNTS: Readonly<Record<Weight, number>> = { solid: 3, shaky: 1 };
@@ -56,9 +56,10 @@ export type Edit =
   | { readonly do: "pin"; readonly card: NewCard }
   | { readonly do: "change"; readonly id: string; readonly text?: string; readonly source?: string; readonly weight?: Weight }
   | { readonly do: "move"; readonly id: string; readonly x: number; readonly y: number }
-  | { readonly do: "unpin"; readonly id: string }
+  | { readonly do: "unpin"; readonly id: string; readonly undo?: true }
   | { readonly do: "tie"; readonly tie: NewTie }
-  | { readonly do: "cut"; readonly id: string }
+  /** `undo` takes back a string just tied, so its theory never stood on it. */
+  | { readonly do: "cut"; readonly id: string; readonly undo?: true }
   | { readonly do: "doubt"; readonly id: string; readonly doubt: Tie["doubt"] };
 
 /** An edit the board refuses, in words for the person or the teammate that made it. */
@@ -73,6 +74,7 @@ const words = (text: string, most: number, what: string): string => {
   if (said.length > most) throw new Refused(`${what} is too long. Keep it under ${most} characters.`);
   return said;
 };
+const from = (source = ""): string => (source.trim() === "" ? "" : words(source, LONGEST.source, "Where it comes from"));
 const between = (low: number, value: number, high: number) => Math.min(high, Math.max(low, value));
 const onBoard = (kind: Card["kind"], x: number, y: number) => ({ x: Math.round(between(8, x, WIDE - SIZE[kind].w - 8)), y: Math.round(between(8, y, TALL - SIZE[kind].h - 8)) });
 
@@ -107,8 +109,15 @@ export function freeSpot(cards: readonly Card[], kind: Card["kind"], near?: Card
   return onBoard(kind, best.x, best.y);
 }
 
+/** `cards` with `theories` as if nothing had held them up yet. {@link apply} marks again those something still does. */
+const unstood = (cards: readonly Card[], theories: readonly string[]) => cards.map((card) => (theories.includes(card.id) ? { ...card, stood: false } : card));
+
 function changed(board: Board, edit: Edit): Omit<Board, "version"> {
-  if (edit.do === "start") return { question: words(edit.question, LONGEST.question, "The question"), cards: [], ties: [] };
+  if (edit.do === "start") {
+    // Another window, or a teammate, may have started one meanwhile.
+    if (board.question !== "") throw new Refused(`The board is already about “${board.question}”. Clear it first.`);
+    return { question: words(edit.question, LONGEST.question, "The question"), cards: [], ties: [] };
+  }
   if (edit.do === "clear") return NO_BOARD;
   if (board.question === "") throw new Refused("There is no question on the board yet.");
   switch (edit.do) {
@@ -123,7 +132,7 @@ function changed(board: Board, edit: Edit): Omit<Board, "version"> {
         id: card.id,
         kind: card.kind,
         text: words(card.text, LONGEST[card.kind], card.kind === "theory" ? "A theory" : "A clue"),
-        source: card.kind === "theory" ? "" : (card.source ?? "").trim().slice(0, LONGEST.source),
+        source: card.kind === "theory" ? "" : from(card.source),
         weight: card.weight ?? "shaky",
         by: card.by ?? "You",
         stood: card.stood ?? false,
@@ -136,7 +145,7 @@ function changed(board: Board, edit: Edit): Omit<Board, "version"> {
       const next: Card = {
         ...card,
         ...(edit.text === undefined ? {} : { text: words(edit.text, LONGEST[card.kind], card.kind === "theory" ? "A theory" : "A clue") }),
-        ...(edit.source === undefined ? {} : { source: edit.source.trim().slice(0, LONGEST.source) }),
+        ...(edit.source === undefined ? {} : { source: from(edit.source) }),
         ...(edit.weight === undefined ? {} : { weight: edit.weight }),
       };
       return { ...board, cards: board.cards.map((one) => (one === card ? next : one)) };
@@ -148,7 +157,8 @@ function changed(board: Board, edit: Edit): Omit<Board, "version"> {
     }
     case "unpin": {
       const card = cardOf(board, edit.id);
-      return { ...board, cards: board.cards.filter((one) => one !== card), ties: board.ties.filter((tie) => tie.clue !== card.id && tie.theory !== card.id) };
+      const held = edit.undo ? board.ties.filter((tie) => tie.clue === card.id).map((tie) => tie.theory) : [];
+      return { ...board, cards: unstood(board.cards, held).filter((one) => one.id !== card.id), ties: board.ties.filter((tie) => tie.clue !== card.id && tie.theory !== card.id) };
     }
     case "tie": {
       const { tie } = edit;
@@ -160,7 +170,7 @@ function changed(board: Board, edit: Edit): Omit<Board, "version"> {
     }
     case "cut": {
       const tie = tieOf(board, edit.id);
-      return { ...board, ties: board.ties.filter((one) => one !== tie) };
+      return { ...board, cards: edit.undo ? unstood(board.cards, [tie.theory]) : board.cards, ties: board.ties.filter((one) => one !== tie) };
     }
     case "doubt": {
       const tie = tieOf(board, edit.id);
@@ -241,7 +251,7 @@ export function forecast(board: Board, id: string): string {
     else said.push(now.tied ? "Too close to call." : "Nothing leads.");
   }
   if (said.length > 0) return said.join(" ");
-  return `${strengthOf(board, tie.theory)} becomes ${strengthOf(after, tie.theory)}. The order stays.`;
+  return `${signed(strengthOf(board, tie.theory))} becomes ${signed(strengthOf(after, tie.theory))}.${now.leader === null ? "" : " The leader stays."}`;
 }
 
 /** A theory's sum as it is added up: "3 + 1 − 1 = 3". */

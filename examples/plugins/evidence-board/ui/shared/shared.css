@@ -162,38 +162,6 @@
   color: var(--ink4);
 }
 
-/* First screen */
-.eb-welcome {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s4);
-  padding: var(--s6) var(--s4);
-  text-align: center;
-}
-.eb-welcome h2 {
-  max-width: 26ch;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-.eb-welcome > p {
-  max-width: 46ch;
-  color: var(--ink3);
-  text-wrap: pretty;
-}
-.eb-welcome-body {
-  width: min(100%, 460px);
-}
-.eb-welcome-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s2);
-}
-
 /* A quiet band: sample note, error */
 .eb-note {
   display: flex;

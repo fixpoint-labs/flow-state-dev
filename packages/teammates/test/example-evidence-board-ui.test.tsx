@@ -4,8 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import type { Edit } from "../../../examples/plugins/evidence-board/ui/rules";
-import { closePlugins, loadScreen, openPlugin, type OpenedPlugin } from "./example-plugin-host";
+import { viewRef } from "@flow-state-dev/client";
+import { type Board, type Edit, MOST } from "../../../examples/plugins/evidence-board/ui/rules";
+import { closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "evidence-board";
 beforeAll(() => provideHostLibraries({}));
@@ -15,18 +16,19 @@ afterEach(async () => {
   await closePlugins();
 });
 
-const open = async () => {
-  const [app, Sheet, Row] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "board-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-  const show = (fetcher = app.fetcher) =>
+const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
+  const [app, Sheet, Row] = await Promise.all([openPlugin(SLUG, options), loadScreen(SLUG, "board-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
         <Row />
-        <Sheet />
+        <Sheet {...links} />
       </FlowProvider>,
     );
   return { app, show };
 };
 const edit = async (app: OpenedPlugin, edits: Edit[]) => (await app.client().flow(SLUG).send("edit", { edits }, { sessionId: "from-elsewhere" })).result();
+const stored = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Board;
 const AS_STORED: Edit[] = [
   { do: "start", question: "Why was it slow?" },
   { do: "pin", card: { id: "a", kind: "theory", text: "The queue filled up" } },
@@ -53,8 +55,7 @@ describe("evidence-board screens", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
     expect(screen.queryByText("Sample.")).toBeNull();
-    const stored = (await app.client().view({ flowKind: SLUG, name: "show" } as never, {} as never).catch(() => undefined)) as { value: { question: string } } | undefined;
-    expect(stored?.value.question ?? "").toBe("");
+    expect((await stored(app)).question).toBe("");
   });
 
   it("builds a board from the keyboard alone: a question, a theory, a clue that holds it up", async () => {
@@ -64,7 +65,8 @@ describe("evidence-board screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start a board" }));
     expect(await screen.findByRole("heading", { name: "Why was it slow?" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add a theory" }));
+    // The empty cork has the button, and so does the narrow window's list; CSS shows one.
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a theory" })[0]!);
     fireEvent.change(screen.getByLabelText("One possible answer"), { target: { value: "The queue filled up" } });
     fireEvent.click(screen.getByRole("button", { name: "Pin it" }));
     fireEvent.click(screen.getByRole("button", { name: "Add a clue" }));
@@ -82,7 +84,7 @@ describe("evidence-board screens", () => {
     show();
     const standings = await screen.findByRole("region", { name: "Standings" });
     expect(within(standings).getByText("Skeptic: Wrong server.")).toBeTruthy();
-    fireEvent.click(within(standings).getByRole("button", { name: "Keep" }));
+    fireEvent.click(within(standings).getByRole("button", { name: "Keep string" }));
     expect(within(standings).queryByText("Skeptic: Wrong server.")).toBeNull();
 
     await edit(app, [{ do: "cut", id: "s1" }]);
@@ -99,7 +101,53 @@ describe("evidence-board screens", () => {
     down = true;
     fireEvent.click(within(standings).getByRole("button", { name: "Cut “Full from 9 to 11”" }));
     expect(screen.getByText("“A bad deploy” leads")).toBeTruthy();
-    expect(await screen.findByText(/That change wasn't saved/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/didn't confirm that change/, {}, later)).toBeTruthy();
     await waitFor(() => expect(screen.getByText("“The queue filled up” leads, 3 to 1")).toBeTruthy());
+    // Nothing changed, so there is nothing to take back.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("keeps newer words from another window when a field was only looked at, and a draft that doesn't fit", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    show();
+    const standings = await screen.findByRole("region", { name: "Standings" });
+    fireEvent.click(within(standings).getByRole("button", { name: /^The queue filled up/ }));
+    const words = screen.getByDisplayValue("The queue filled up");
+    fireEvent.focus(words);
+    await edit(app, [{ do: "change", id: "a", text: "The queue never drained" }]);
+    await screen.findByDisplayValue("The queue never drained", {}, later);
+    fireEvent.blur(words);
+    await edit(app, ["c", "d", "e"].slice(0, MOST.theory - 2).map((id) => ({ do: "pin", card: { id, kind: "theory", text: `Theory ${id}` } }) as const));
+    expect((await stored(app)).cards.find((card) => card.id === "a")!.text).toBe("The queue never drained");
+
+    await screen.findByLabelText(/^Theory: Theory e/, {}, later);
+    fireEvent.click(screen.getByRole("button", { name: "Add a theory" }));
+    const draft = screen.getByLabelText("One possible answer");
+    fireEvent.change(draft, { target: { value: "One too many" } });
+    fireEvent.submit(draft.closest("form")!);
+    expect(screen.getByDisplayValue("One too many")).toBeTruthy();
+  }, 20_000); // It waits for the live board to be read again three times.
+
+  it("keeps a teammate's answer when the board goes full window, and links to it where Teammates allows", async () => {
+    const { app, show } = await open({ model: scriptedModel([say("The log is weak.")]).resolver });
+    await edit(app, AS_STORED);
+    const opened: string[] = [];
+    show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
+    fireEvent.click(await screen.findByRole("button", { name: "Ask Skeptic to find a weak clue" }));
+    await screen.findByText("The log is weak.", {}, later);
+    fireEvent.click(screen.getByRole("button", { name: "Full window" }));
+    expect(screen.getByText("The log is weak.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+    expect(opened).toEqual(["teammates.evidence-board-skeptic"]);
+  });
+
+  it("shows the answer without the link where Teammates can't open one", async () => {
+    const { app, show } = await open({ model: scriptedModel([say("The log is weak.")]).resolver });
+    await edit(app, AS_STORED);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask Skeptic to find a weak clue" }));
+    await screen.findByText("The log is weak.", {}, later);
+    expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
   });
 });

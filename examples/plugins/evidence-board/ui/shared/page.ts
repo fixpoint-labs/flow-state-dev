@@ -45,9 +45,6 @@ export function useRun(flow: string) {
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; standard: boolean };
 
-/** Everyone on the team, live. */
-export const useTeam = () => useLive<Listed[]>(ROSTER, "roster").value;
-
 /** The id of `worker`'s one conversation with this user, as Teammates computes it, so both open the same one. */
 async function conversationId(userId: string, orgId: string, flow: string, worker: string): Promise<string> {
   const text = JSON.stringify(["worker-session/1", userId, orgId, flow, [["worker", worker]]]);
@@ -59,7 +56,7 @@ async function conversationId(userId: string, orgId: string, flow: string, worke
  * Put `message` to teammate `worker` in its own conversation, as if the person typed it there.
  * Resolves once it was taken, not once it is answered: `client.flow(flow).request(requestId).result()` waits for that.
  */
-export async function askTeammate(client: Client, worker: string, message: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
+export async function messageTeammate(client: Client, worker: string, message: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
   const [roster, { orgId }] = await Promise.all([client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]), client.flow(ROSTER).identity()]);
   const found = roster.find((entry) => entry.id === worker && !entry.standard) ?? roster.find((entry) => entry.id === worker);
   if (found === undefined) throw new Error("That teammate isn't on your team any more.");

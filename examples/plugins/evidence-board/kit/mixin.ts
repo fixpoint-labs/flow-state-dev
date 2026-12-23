@@ -57,10 +57,7 @@ const startEvidenceBoard = handler({
   execute: (input, ctx) =>
     said(
       ctx,
-      (now) => {
-        if (now.question !== "") throw new Refused(`The board is already about: ${now.question}. Only the person can clear it.`);
-        return [{ do: "start", question: input.question }];
-      },
+      () => [{ do: "start", question: input.question }],
       () => "The question is on the board.",
     ),
 });

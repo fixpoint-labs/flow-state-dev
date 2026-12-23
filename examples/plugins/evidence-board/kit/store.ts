@@ -39,9 +39,9 @@ export const editSchema = z.discriminatedUnion("do", [
   }),
   z.object({ do: z.literal("change"), id, text: z.string().optional(), source: z.string().optional(), weight: weight.optional() }),
   z.object({ do: z.literal("move"), id, x: place, y: place }),
-  z.object({ do: z.literal("unpin"), id }),
+  z.object({ do: z.literal("unpin"), id, undo: z.literal(true).optional() }),
   z.object({ do: z.literal("tie"), tie: tie.partial({ doubt: true }) }),
-  z.object({ do: z.literal("cut"), id }),
+  z.object({ do: z.literal("cut"), id, undo: z.literal(true).optional() }),
   z.object({ do: z.literal("doubt"), id, doubt }),
 ]);
 
