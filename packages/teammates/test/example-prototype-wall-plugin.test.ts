@@ -5,7 +5,7 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, heard } from "../../../plugins/prototype-wall/ui/frame";
 import { apply, type Edit, NO_WALL, PATIENCE, place, Refused, type Wall, wrongWithCode } from "../../../plugins/prototype-wall/ui/rules";
-import { callTool, closePlugins, openPlugin, packExample, say } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "prototype-wall";
 const worker = (id: string) => `teammates.prototype-wall-${id}`;
@@ -126,7 +126,7 @@ describe("prototype-wall plugin", () => {
   });
 
   it("lets a builder look at a version being built elsewhere without failing it", async () => {
-    const model = played(({ steps }) => (steps === 0 ? callTool("readPrototype", { version: "v-a" }) : say("Coming along.")));
+    const model = scriptedModel([callTool("readPrototype", { version: "v-a" }), say("Coming along.")]);
     const app = await openPlugin(SLUG, { model: model.resolver });
     await edit(app.client(), [{ do: "start", idea: { id: "i", text: "Idea" }, versions: [{ id: "v-a", by: "purist", ask: "", from: [], conversation: "elsewhere" }] }]);
     await turn(app.client(), "purist", "How is it going?");
@@ -155,13 +155,13 @@ describe("prototype-wall plugin", () => {
   });
 
   it("gives its tools to no other teammate", async () => {
-    const model = played(() => say("Hi."));
+    const model = scriptedModel([say("Hi.")]);
     const app = await openPlugin(SLUG, { model: model.resolver });
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
     const { requestId } = await workforce.send(session.id, "Hi");
     await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
-    expect(model.turns.at(-1)!.tools).not.toContain("pinPrototype");
+    expect(model.calls.at(-1)!.tools).not.toContain("pinPrototype");
   });
 
   it("builds a mix from the code of both its parents, lets only its own builder pin it, and never twice", async () => {
