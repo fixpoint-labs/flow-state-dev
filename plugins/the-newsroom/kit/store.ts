@@ -1,6 +1,6 @@
 /** Where the stories live: one record per user, shared by the screens and the teammates' tools. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, DESKS, type Edit, EMPTY, type Newsroom, Refused } from "../ui/rules";
@@ -51,13 +51,15 @@ export const readNewsroom = (ctx: BlockContext): Newsroom => refOf(ctx).state;
 
 /** Make `edit` on the stories as they are now, in one step. A refusal comes back in words. */
 export async function editNewsroom(ctx: BlockContext, edit: Edit): Promise<{ newsroom: Newsroom; refused?: string }> {
-  return (await updateStateWith(refOf(ctx) as never, (now: Newsroom) => {
+  const change = (now: Newsroom) => {
     try {
       const newsroom = apply(now, edit, Date.now());
-      return { state: newsroom, result: { newsroom } } as never;
+      return { state: newsroom, result: { newsroom } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { state: now, result: { newsroom: now, refused: error.message } } as never;
+      return { state: now, result: { newsroom: now, refused: error.message } };
     }
-  })) as { newsroom: Newsroom; refused?: string };
+  };
+  // Teammates and windows can write at once, and the write alone gives up after three tries.
+  return (await retryOnConflict(() => updateStateWith(refOf(ctx) as never, change as never))) as { newsroom: Newsroom; refused?: string };
 }

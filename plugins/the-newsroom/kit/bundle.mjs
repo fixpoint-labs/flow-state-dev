@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/the-newsroom/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/the-newsroom/ui/rules.ts
@@ -204,7 +204,7 @@ var resources = {
 var refOf = (ctx) => ctx.resources.theNewsroom;
 var readNewsroom = (ctx) => refOf(ctx).state;
 async function editNewsroom(ctx, edit2) {
-  return await updateStateWith(refOf(ctx), (now) => {
+  const change = (now) => {
     try {
       const newsroom = apply(now, edit2, Date.now());
       return { state: newsroom, result: { newsroom } };
@@ -212,7 +212,8 @@ async function editNewsroom(ctx, edit2) {
       if (!(error instanceof Refused)) throw error;
       return { state: now, result: { newsroom: now, refused: error.message } };
     }
-  });
+  };
+  return await retryOnConflict(() => updateStateWith(refOf(ctx), change));
 }
 
 // ../../plugins/the-newsroom/kit/flow.ts
