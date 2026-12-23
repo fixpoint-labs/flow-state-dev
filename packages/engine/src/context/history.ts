@@ -132,13 +132,15 @@ export function itemToLLMMessages(item: RuntimeItem, allItems: readonly RuntimeI
 
   if (item.type === "tool_output") {
     const bto = item as ToolOutputItem;
+    // What the model was told when the tool ran: its `mapModelOutput` text, else its output.
+    const told = bto.modelOutput ?? bto.output;
     const resultText = bto.status === "failed" && bto.error
       ? failedToolResultText(bto.toolCall.name, bto.error.message)
       : bto.outputOmitted !== undefined
         ? omittedToolResultText(bto.toolCall.name, bto.outputOmitted.bytes)
-        : typeof bto.output === "string"
-          ? bto.output
-          : JSON.stringify(bto.output);
+        : typeof told === "string"
+          ? told
+          : JSON.stringify(told);
 
     let input: Record<string, unknown> = {};
     try { input = JSON.parse(bto.toolCall.arguments); } catch { /* use empty */ }
