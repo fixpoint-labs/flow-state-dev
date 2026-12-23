@@ -45,7 +45,7 @@ const PATCHES: Record<string, { file: string; from: string; to: string }[]> = {
     { file: "kit/brief.ts", from: "if (message === undefined || !threads.some((each) => each.sessionId === message.fromSession && each.mainId === here)) return undefined;", to: "if (message === undefined) return undefined;" },
     { file: "kit/brief.ts", from: "return said.length === 0 ? undefined : fromThread(said);", to: "return fromThread(said);" },
   ],
-  "no-handover": [{ file: "kit/brief.ts", from: "const here = ctx.session.identity.id;", to: "const here = ctx.session.identity.id;\n  if (here !== '') return undefined;" }],
+  "no-handover": [{ file: "kit/brief.ts", from: "if (thread !== undefined) return inThread(thread.mainId);", to: "if (here !== '') return undefined;" }],
 };
 
 const sheetOf = (page: Page) => page.getByRole("dialog", { name: "Thread" });
