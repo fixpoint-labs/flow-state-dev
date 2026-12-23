@@ -186,6 +186,20 @@ const show = defineView({
   description: "The watched pages, what changed on them, and what was done about it.",
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: watchSchema, resources, execute: (_input, ctx) => readWatch(ctx) as never }),
 });
+const waiting = defineView({
+  scope: "user",
+  description: "How much waits for the user: changes not seen yet, and pages only the user can confirm.",
+  block: handler({
+    name: "waiting",
+    inputSchema: z.object({}),
+    outputSchema: z.number(),
+    resources,
+    execute: (_input, ctx) => {
+      const { pages, changes } = readWatch(ctx);
+      return changes.filter((entry) => isNews(entry) && !entry.seen).length + pages.filter((page) => page.trouble?.kind === "gone").length;
+    },
+  }),
+});
 const row = defineView({
   scope: "user",
   description: "The newest news in one line, for the sidebar.",
@@ -207,6 +221,6 @@ export const createFlow = () =>
   defineFlow({
     kind: "rival-watch",
     actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { show, row },
+    views: { show, row, waiting },
     schedules: { static: { morning: { cron: "0 * * * *", input: { which: "due" }, block: check, description: "Reads the watched pages once a morning, and catches up a morning that was missed." } } },
   })({ id: "rival-watch" });

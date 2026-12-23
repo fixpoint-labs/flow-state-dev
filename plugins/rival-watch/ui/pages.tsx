@@ -64,7 +64,7 @@ function PageEntry({ page, held }: { page: Page; held: Held }) {
             {trouble.said} {trouble.kind === "failed" ? "It will be tried again." : "Nothing is logged until you confirm."}
           </span>
           {trouble.kind === "gone" ? (
-            <Button disabled={held.busy !== undefined} onClick={async () => (await held.accept(page.id)) && focusOn(".rw-entry[data-open] > button")}>
+            <Button disabled={held.busy !== undefined} onClick={async () => (await held.accept(page.id)) && focusOn(".rw-entry[data-open] > button", "#rw-pages")}>
               Yes, the page is that short now
             </Button>
           ) : null}
@@ -118,7 +118,7 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
     if (draft.trim() === watch.about || (await held.act({ do: "settings", about: draft }))) setDraft(undefined);
   };
   return (
-    <section className="rw-section" aria-labelledby="rw-pages">
+    <section className="rw-section rw-watched" aria-labelledby="rw-pages">
       <h3 id="rw-pages" tabIndex={-1}>Pages</h3>
       {watch.pages.length === 0 ? null : (
         <ul className="rw-pages">
@@ -127,29 +127,31 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
           ))}
         </ul>
       )}
-      {watch.pages.length < MOST.pages ? <AddPage held={held} typed={typed} /> : <p className="rw-quiet">That is all {MOST.pages}. Stop one to add another.</p>}
-      <div className="rw-settings">
-        <label className="rw-switch">
-          <input type="checkbox" checked={!watch.paused} onChange={(event) => void held.act({ do: "settings", paused: !event.target.checked, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })} />
-          <span>
-            Check every morning after {HOUR}:00
-            <small>Teammates has to be running. A morning it missed is caught up when it is back.</small>
-          </span>
-        </label>
-        <label htmlFor={about}>
-          What you sell
-          <small>Used to word the suggested requests.</small>
-        </label>
-        <input
-          id={about}
-          className="rw-field"
-          maxLength={LONGEST.about}
-          placeholder="Bookkeeping for small shops"
-          value={draft ?? watch.about}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={() => void save()}
-          onKeyDown={(event) => event.key === "Enter" && void save()}
-        />
+      <div className="rw-manage">
+        {watch.pages.length < MOST.pages ? <AddPage held={held} typed={typed} /> : <p className="rw-quiet">That is all {MOST.pages}. Stop one to add another.</p>}
+        <div className="rw-settings">
+          <label className="rw-switch">
+            <input type="checkbox" checked={!watch.paused} onChange={(event) => void held.act({ do: "settings", paused: !event.target.checked, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })} />
+            <span>
+              Check every morning after {HOUR}:00
+              <small>Teammates has to be running. A morning it missed is caught up when it is back.</small>
+            </span>
+          </label>
+          <label htmlFor={about}>
+            What you sell
+            <small>Used to word the suggested requests.</small>
+          </label>
+          <input
+            id={about}
+            className="rw-field"
+            maxLength={LONGEST.about}
+            placeholder="Bookkeeping for small shops"
+            value={draft ?? watch.about}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => void save()}
+            onKeyDown={(event) => event.key === "Enter" && void save()}
+          />
+        </div>
       </div>
       {withoutPage(watch).map(({ rival, changes }) => (
         <Unwatched key={rival} rival={rival} changes={changes} held={held} />

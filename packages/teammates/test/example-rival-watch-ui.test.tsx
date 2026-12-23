@@ -1,6 +1,7 @@
 /** The `rival-watch` example plugin's screens, built as the page builds them, over the real host and an invented rival's site. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
@@ -37,11 +38,11 @@ const SLOW = { timeout: 8_000 };
 const press = (on: Window, name: string | RegExp) => fireEvent.click(on.getByRole("button", { name }));
 const headline = (on: Window) => on.queryAllByRole("button", { expanded: true }).map((one) => one.querySelector(".rw-entry-what")?.textContent).find(Boolean);
 
-async function watchTallyfern(on: Window) {
+async function watchTallyfern(on: Window, shows: RegExp = /^No changes yet/) {
   fireEvent.change(await on.findByLabelText("Competitor's page"), { target: { value: rival.url("/pricing") } });
   fireEvent.change(on.getByLabelText("Name"), { target: { value: "Tallyfern" } });
   press(on, "Add page");
-  await on.findByText(/^No changes yet/, {}, SLOW);
+  await on.findByText(shows, {}, SLOW);
 }
 
 describe("rival-watch screens", () => {
@@ -185,5 +186,40 @@ describe("rival-watch screens", () => {
     expect(headline(first)).toBeUndefined();
     press(first, "Yes, the page is that short now");
     await waitFor(() => expect(headline(first)).toBeTruthy(), SLOW);
+  }, 60_000);
+
+  it("as a page, keeps the open change in the address and its details beside the log", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: readerModel().resolver }), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+    const visited: (string | undefined)[] = [];
+    const Address = () => {
+      const [item, setItem] = useState<string>();
+      return <Page item={item} openPage={(key, next) => (expect(key).toBe(SLUG), visited.push(next), setItem(next))} />;
+    };
+    const on = within(
+      render(
+        <FlowProvider userId="alice" baseUrl="" fetcher={(...args) => app.fetcher(...args)}>
+          <Address />
+        </FlowProvider>,
+      ).container,
+    );
+    const title = () => on.queryByRole("article")?.querySelector("h2")?.textContent;
+    await on.findByText("Sample.");
+    expect(title()).toBe("Tallyfern dropped its free plan");
+    press(on, /Tallyfern raised Pro from/);
+    expect(title()).toBe("Tallyfern raised Pro from $15 to $19");
+    expect(visited).toEqual(["sample-2"]);
+    press(on, "Back to all changes");
+    expect(title()).toBe("Tallyfern dropped its free plan");
+
+    // With a page and no change yet, the pages are what there is to see.
+    await watchTallyfern(on, /^Says now: Free/);
+    rival.set("/pricing", pricing({ free: false }));
+    press(on, "Check now");
+    await waitFor(() => expect(title()).toBe("Tallyfern dropped its free plan"), SLOW);
+    expect(on.queryByRole("heading", { name: "Pages" })).toBeNull();
+    press(on, /^Pages/);
+    expect(visited.at(-1)).toBe("pages");
+    expect(on.getByRole("heading", { name: "Pages" })).toBeTruthy();
+    expect(title()).toBeUndefined();
   }, 60_000);
 });

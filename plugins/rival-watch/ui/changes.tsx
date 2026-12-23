@@ -1,27 +1,28 @@
 /** The log of changes, newest first: filter it, open one for its details, and take it with you. */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type Change, headlineOf, isNews, sameRival, type Watch } from "./rules";
-import { type Held, type Teammate, useCopy } from "./api";
+import { focusOn, type Held, type Teammate, useCopy } from "./api";
 import { KIND_NAMES, kindOf, toCsv, toMarkdown } from "./export";
 import { Details } from "./details";
+import type { MainPage } from "./screen";
 import { Button } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { dateOf } from "./times";
+import { dateOf, inLine, stampOf } from "./times";
 
 const DAY = 86_400_000;
 const PERIODS = { all: "Any time", "7": "Last 7 days", "30": "Last 30 days", "90": "Last 90 days" };
 const SHORT = 10;
 
-type Shown = { readonly held: Held; readonly writer: Teammate | undefined; readonly sample: boolean; readonly open: string | undefined; readonly onOpen: (id: string | null) => void } & Links;
+type Shown = { readonly held: Held; readonly writer: Teammate | undefined; readonly sample: boolean; readonly open: string | undefined; readonly onOpen: (id: string | null) => void; /** The open change stands beside the log, not in it. */ readonly beside: boolean } & Links;
 
-function Entry({ change, open, onOpen, ...rest }: { change: Change } & Shown) {
+function Entry({ change, open, onOpen, beside, ...rest }: { change: Change } & Shown) {
   const details = useId();
   const shown = change.id === open;
   const kind = kindOf(change);
   const status = change.handover?.state === "answered" ? "Draft ready" : !change.seen && isNews(change) ? "New" : "";
   return (
     <li className="rw-entry" data-open={shown || undefined}>
-      <button type="button" aria-expanded={shown} aria-controls={shown ? details : undefined} onClick={() => onOpen(shown ? null : change.id)}>
+      <button type="button" {...(beside ? { "aria-current": shown || undefined } : { "aria-expanded": shown, "aria-controls": shown ? details : undefined })} onClick={() => onOpen(shown && !beside ? null : change.id)}>
         <time dateTime={new Date(change.at).toISOString()}>{dateOf(change.at)}</time>
         <span className="rw-entry-what">{headlineOf(change)}</span>
         <span className="rw-entry-kind">{kind}</span>
@@ -29,7 +30,7 @@ function Entry({ change, open, onOpen, ...rest }: { change: Change } & Shown) {
           {status}
         </span>
       </button>
-      {shown ? <Details id={details} change={change} {...rest} /> : null}
+      {shown && !beside ? <Details id={details} change={change} {...rest} /> : null}
     </li>
   );
 }
@@ -41,23 +42,30 @@ function save(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function Changes({ held, writer, sample, openTeammate }: { held: Held; writer: Teammate | undefined; sample: boolean } & Links) {
+export function Changes({ held, writer, sample, openTeammate, page }: { held: Held; writer: Teammate | undefined; sample: boolean; page: MainPage | undefined } & Pick<Links, "openTeammate">) {
   const { watch, act } = held;
   const news = watch.changes.filter(isNews);
   const newest = news.find((one) => !one.seen) ?? news[0];
   // The first one open is the newest nobody has seen. It stays open when another comes in; `null` is closed by hand.
-  const [open, setOpen] = useState<string | null | undefined>(newest?.id);
+  const [chosen, setOpen] = useState<string | null | undefined>(newest?.id);
   useEffect(() => {
-    if (open === undefined && newest !== undefined) setOpen(newest.id);
-  }, [open, newest]);
+    if (chosen === undefined && newest !== undefined) setOpen(newest.id);
+  }, [chosen, newest]);
+  // On a page the address says which one is open; without one it is that same newest.
+  const named = watch.changes.find((one) => one.id === page?.item);
+  const open = named?.id ?? chosen;
+  const pane = useRef<HTMLElement>(null);
   // Seen once it was open for a moment, not by being listed.
   const opened = watch.changes.find((one) => one.id === open);
   const unseen = opened !== undefined && !opened.seen && opened.reading !== null ? opened.id : undefined;
   useEffect(() => {
     if (unseen === undefined) return;
-    const timer = setTimeout(() => void act({ do: "seen", id: unseen }), 1_500);
+    const timer = setTimeout(() => {
+      // On a narrow page the log can stand in front of it.
+      if (pane.current === null || getComputedStyle(pane.current).display !== "none") void act({ do: "seen", id: unseen });
+    }, 1_500);
     return () => clearTimeout(timer);
-  }, [unseen, act]);
+  }, [unseen, act, named]);
 
   const [rival, setRival] = useState("");
   const [kind, setKind] = useState("");
@@ -68,8 +76,8 @@ export function Changes({ held, writer, sample, openTeammate }: { held: Held; wr
   const from = period === "all" ? 0 : Date.now() - Number(period) * DAY;
   const found = news.filter((one) => one.at >= from && (rival === "" || sameRival(one.rival, rival)) && (kind === "" || one.reading?.kind === kind));
   const listed = all ? found : found.slice(0, Math.max(SHORT, found.findIndex((one) => one.id === open) + 1));
-  const shown: Shown = { held, writer, sample, openTeammate, open: open ?? undefined, onOpen: setOpen };
-  return (
+  const shown: Shown = { held, writer, sample, openTeammate, open: open ?? undefined, onOpen: page === undefined ? setOpen : (id) => (page.open(id ?? undefined), focusOn(".rw-back")), beside: page !== undefined };
+  const log = (
     <section className="rw-section" aria-labelledby="rw-changes">
       <header className="rw-section-head">
         <h3 id="rw-changes" tabIndex={-1}>
@@ -115,7 +123,7 @@ export function Changes({ held, writer, sample, openTeammate }: { held: Held; wr
           ))}
         </ol>
       ) : (
-        <p className="rw-quiet">{news.length > 0 ? "No changes match these filters." : "No changes yet. What each page says now is listed below."}</p>
+        <p className="rw-quiet">{news.length > 0 ? "No changes match these filters." : page === undefined ? "No changes yet. What each page says now is listed below." : "No changes yet. The pages are read every morning."}</p>
       )}
       {listed.length < found.length || (all && found.length > SHORT) ? (
         <Button look="quiet" aria-expanded={all} onClick={() => setAll(!all)}>
@@ -124,6 +132,25 @@ export function Changes({ held, writer, sample, openTeammate }: { held: Held; wr
       ) : null}
       <Minor watch={watch} shown={shown} />
     </section>
+  );
+  if (page === undefined || opened === undefined) return log;
+  return (
+    <div className="rw-split" data-item={named === undefined ? undefined : "yes"}>
+      {log}
+      <article className="rw-pane" ref={pane} aria-labelledby="rw-headline">
+        <button type="button" className="rw-link rw-back" onClick={() => (page.open(), focusOn(".rw-entry[data-open] > button"))}>
+          Back to all changes
+        </button>
+        <header>
+          <h2 id="rw-headline">{headlineOf(opened)}</h2>
+          <p>
+            {opened.rival}
+            {kindOf(opened) === "" ? "" : `, ${kindOf(opened).toLowerCase()}`}. Found {inLine(stampOf(opened.at))}.
+          </p>
+        </header>
+        <Details key={opened.id} id="rw-open" change={opened} held={held} writer={writer} sample={sample} openTeammate={openTeammate} />
+      </article>
+    </div>
   );
 }
 

@@ -850,6 +850,20 @@ var show = defineView({
   description: "The watched pages, what changed on them, and what was done about it.",
   block: handler({ name: "show", inputSchema: z2.object({}), outputSchema: watchSchema, resources, execute: (_input, ctx) => readWatch(ctx) })
 });
+var waiting = defineView({
+  scope: "user",
+  description: "How much waits for the user: changes not seen yet, and pages only the user can confirm.",
+  block: handler({
+    name: "waiting",
+    inputSchema: z2.object({}),
+    outputSchema: z2.number(),
+    resources,
+    execute: (_input, ctx) => {
+      const { pages, changes } = readWatch(ctx);
+      return changes.filter((entry) => isNews(entry) && !entry.seen).length + pages.filter((page) => page.trouble?.kind === "gone").length;
+    }
+  })
+});
 var row = defineView({
   scope: "user",
   description: "The newest news in one line, for the sidebar.",
@@ -869,20 +883,50 @@ var actions = { watch: watchPage, stop, check, accept, again, act };
 var createFlow = () => defineFlow({
   kind: "rival-watch",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
-  views: { show, row },
+  views: { show, row, waiting },
   schedules: { static: { morning: { cron: "0 * * * *", input: { which: "due" }, block: check, description: "Reads the watched pages once a morning, and catches up a morning that was missed." } } }
 })({ id: "rival-watch" });
 
+// ../../plugins/rival-watch/kit/main-screen.ts
+var MAIN_SCREEN_SLOTS = {
+  pages: "teammates.pages",
+  sidebars: "teammates.sidebars",
+  sectionItems: "teammates.sectionItems",
+  sheets: "teammates.sheets"
+};
+function hasPages(input) {
+  const { hasSlot } = input;
+  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
+}
+function mainScreen(input, screen) {
+  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
+  if (!hasPages(input)) {
+    return {
+      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
+      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
+    };
+  }
+  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
+  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
+  return {
+    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
+    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
+  };
+}
+
 // ../../plugins/rival-watch/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } };
+var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "rival-watch",
   requires: [TEAMMATES],
-  contributes: () => ({
-    // An item of Teammates' own Team section: one row, no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/rival-watch": { opens: "rival-watch/main", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "rival-watch/main": { title: "Rival Watch", entry: ui("main-sheet.tsx") } }
+  contributes: (input) => mainScreen(input, {
+    slug: "rival-watch",
+    title: "Rival Watch",
+    icon: "globe",
+    waiting: "rival-watch/waiting",
+    page: ui("main-page.tsx"),
+    fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
   }),
   install: () => ({ flows: [createFlow()] })
 });

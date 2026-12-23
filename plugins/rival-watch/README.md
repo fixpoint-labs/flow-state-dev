@@ -10,7 +10,7 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/rival-watch --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/rival-watch-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Rival Watch** in the sidebar. A sample log of three made-up competitors is open. Open another change, filter by competitor, then press **Ask Writer for a draft**. Nothing in the sample is sent.
+3. Open **Rival Watch**: its tab on the left rail, or, in a Teammates without plugin pages, its row in the sidebar. A sample log of three made-up competitors is open. Open another change, filter by competitor, then press **Ask Writer for a draft**. Nothing in the sample is sent.
 4. Paste the address of a real competitor's pricing page and press **Add page**. It shows what the page says now, and logs when that changes.
 
 ## What gets logged
@@ -23,6 +23,7 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 
 ## Good to know
 
+- In the main area the log is on the left and the open change on the right. Each change has its own address, so a link, a reload and Back all land on it. The number on the tab counts changes you haven't seen and pages that need your answer.
 - Teammates has to be running for the morning check. A morning it missed is caught up within the hour once it is back.
 - It checks after 8:00 in your time zone, for up to 10 pages, and keeps the last 120 changes. On a day without changes no model is called.
 - It can't read pages behind a sign-in, or ones that only draw themselves in a browser. It says so when you add one. Ticks drawn as pictures are not seen, and of a very long page the first 2,000 lines are read.
