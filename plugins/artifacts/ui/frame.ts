@@ -25,6 +25,7 @@ const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quo
  *   fresh one, and every way to a shadow tree one could hide in.
  * - The real localStorage throws in a sandboxed frame. This one keeps what it is given until the
  *   app restarts.
+ * - A sandboxed frame may not use the clipboard, so copying goes the old way, which works on a press.
  * - A link away would replace the app with the browser's own error, so it is stopped and said.
  * - It passes on Escape, which a frame keeps to itself, errors, and what the policy refused.
  */
@@ -36,6 +37,8 @@ var doc=document,run=Reflect.apply,find=Document.prototype.querySelector,drop=El
 function store(){var held=new Map(),own={getItem:function(k){k=str(k);return held.has(k)?held.get(k):null},setItem:function(k,v){held.set(str(k),str(v))},removeItem:function(k){held.delete(str(k))},clear:function(){held.clear()},key:function(i){return Array.from(held.keys())[i]===undefined?null:Array.from(held.keys())[i]}};
 return new Proxy(own,{get:function(t,k){return k==="length"?held.size:k in t?t[k]:held.has(k)?held.get(k):undefined},set:function(t,k,v){held.set(str(k),str(v));return true},deleteProperty:function(t,k){held.delete(k);return true},has:function(t,k){return k in t||held.has(k)},ownKeys:function(){return Array.from(held.keys())},getOwnPropertyDescriptor:function(t,k){return held.has(k)?{value:held.get(k),enumerable:true,configurable:true,writable:true}:undefined}})}
 ["localStorage","sessionStorage"].forEach(function(n){try{Object.defineProperty(window,n,{value:store(),configurable:true})}catch(e){}});
+function copy(t){var b=doc.createElement("textarea"),was=doc.activeElement;b.value=str(t);b.style.cssText="position:fixed;opacity:0";doc.body.appendChild(b);b.select();var done=doc.execCommand("copy");b.remove();if(was&&was.focus)was.focus();return done?Promise.resolve():Promise.reject(new Error("Copying was refused."))}
+try{Object.defineProperty(navigator,"clipboard",{value:{writeText:copy},configurable:true})}catch(e){}
 addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a&&!/^\\s*#/.test(a.getAttribute("href"))){e.preventDefault();tell({app:"blocked",what:str(a.href)})}},true);
 addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({app:"escape"})});
 addEventListener("securitypolicyviolation",function(e){tell({app:"blocked",what:str(e.blockedURI)})});

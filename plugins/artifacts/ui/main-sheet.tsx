@@ -5,8 +5,10 @@ import { useStartAtTop, type Links } from "./shared/page";
 
 export default function MainSheet({ item, ...links }: Links & { item?: string }) {
   const [open, setOpen] = useState(item);
+  const top = useStartAtTop();
   return (
-    <div ref={useStartAtTop()}>
+    // One element for each thing opened, so each starts at its top.
+    <div key={open ?? ""} ref={top}>
       <Artifacts {...links} open={open} onOpen={setOpen} />
     </div>
   );

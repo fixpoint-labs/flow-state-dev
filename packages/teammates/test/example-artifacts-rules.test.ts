@@ -58,9 +58,9 @@ describe("reading a document", () => {
 
 describe("comparing", () => {
   it("marks the words that changed inside a line, and whole lines that came or went", () => {
-    const rows = compare("document", "# Plan\n\nLaunch on 14 April.\n\nOld risk entirely.", "# Plan\n\nLaunch on 21 April.\n\nSomething quite different now.");
-    expect(summary(rows)).toBe("1 changed, 1 added, 1 removed");
-    expect(rows.find((row) => row.is === "changed")).toMatchObject({ parts: expect.arrayContaining([{ is: "gone", text: "14" }, { is: "new", text: "21" }]) });
+    const changes = compare("document", "# Plan\n\nLaunch on 14 April.\n\nOld risk entirely.", "# Plan\n\nLaunch on 21 April.\n\nSomething quite different now.");
+    expect(summary(changes)).toBe("1 changed, 1 added, 1 removed");
+    expect(changes.find((one) => one.is === "changed")).toMatchObject({ parts: expect.arrayContaining([{ is: "gone", text: "14" }, { is: "new", text: "21" }]) });
   });
   it("keeps as much as can be kept", () => {
     expect(shared([..."abcabba"], [..."cbabac"])).toHaveLength(4);

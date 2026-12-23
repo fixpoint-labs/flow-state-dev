@@ -80,7 +80,7 @@ describe("artifacts screens", () => {
     fireEvent.click(within(versions).getByRole("button", { name: /^Version 1/ }));
     expect(await screen.findByText("This is an older version. The newest is version 3.")).toBeTruthy();
     await press(/All artifacts/);
-    expect(went[1]).toEqual(["artifacts"]);
+    expect(went[1]).toEqual(["artifacts", undefined]);
   });
 
   it("offers a second reply as the next version, and nothing under a short answer", async () => {

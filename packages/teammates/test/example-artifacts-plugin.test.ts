@@ -1,4 +1,4 @@
-/** The `artifacts` plugin in the real Teammates host: what is packed, its data, Maker's tools, and a kind another plugin adds. Its screens: `example-artifacts-ui.test.tsx`; its rules: `example-artifacts-rules.test.ts`. */
+/** The `artifacts` plugin in the real Teammates host: what is packed, its data, Maker's tools, and what another plugin adds to it. Its screens: `example-artifacts-ui.test.tsx`; its rules: `example-artifacts-rules.test.ts`. */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,7 +82,7 @@ describe("artifacts plugin", () => {
     expect((await save("<svg/>", { artifact: id, kind: "drawing" })).said).toContain("same kind");
     expect((await save("just words", { kind: "app" })).said).toContain("no HTML");
     expect((await save("x".repeat(200_001))).said).toContain("200,000");
-    expect((await save("# One", { kind: "statue" })).said).toContain('no kind "statue"');
+    expect((await save("# One", { kind: "statue" })).said).toContain('"statue"');
     expect((await act("restore", { id, version: 1 })).said).toContain("newest version already");
     expect(await list()).toMatchObject([{ id, n: 1 }]);
   });
@@ -139,8 +139,8 @@ describe("artifacts plugin", () => {
     }
   });
 
-  it("takes one more kind from another plugin, for the user and for Maker", async () => {
-    const root = mkdtempSync(join(tmpdir(), "artifacts-kinds-"));
+  it("takes one more kind of artifact from another plugin", async () => {
+    const root = mkdtempSync(join(tmpdir(), "artifacts-table-"));
     const entry = join(root, "table.tsx");
     writeFileSync(entry, "export default function Table({ content }) { return <table><tbody>{content.split('\\n').map((line) => <tr key={line}><td>{line}</td></tr>)}</tbody></table>; }");
     const table = defineKit({

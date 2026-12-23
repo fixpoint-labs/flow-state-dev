@@ -147,7 +147,7 @@ export const BUILT_IN: readonly KindFacts[] = [
     extension: "html",
     mime: "text/html",
     about:
-      "One complete HTML page with its own <style> and <script>: a calculator, a form, a mock-up of a screen, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. localStorage works but is forgotten when the page reloads.",
+      "One complete HTML page with its own <style> and <script>: a calculator, a form, a mock-up of a screen, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. To copy, call navigator.clipboard.writeText on a press. localStorage works but is forgotten when the page reloads.",
   },
   {
     id: "drawing",
@@ -155,7 +155,7 @@ export const BUILT_IN: readonly KindFacts[] = [
     plural: "Drawings",
     extension: "svg",
     mime: "image/svg+xml",
-    about: "One <svg> element with a viewBox: a diagram, a logo, a layout. No scripts and nothing from the web. Give it a background colour, and text of at least 14 units.",
+    about: "One <svg> element with a viewBox: a diagram, a logo, a layout. No scripts and nothing from the web. Give it a background colour, and text of at least 14 units. A letter is about 0.6 of its size wide: size each box to its longest line and break long ones with <tspan>, so no text leaves its box and no two shapes overlap.",
   },
 ];
 
