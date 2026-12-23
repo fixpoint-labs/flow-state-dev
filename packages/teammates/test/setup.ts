@@ -6,7 +6,7 @@
 import { afterEach, vi } from "vitest";
 import { importTestFill, setUiFills } from "./ui-fills";
 
-// Only with a DOM: loaded without one, React and this library never use one a test makes later (`late-dom.test.tsx`).
+// Only with a DOM: loaded without one, React and this library never use one a test makes later (`example-plugin-dom.ts`).
 if (typeof document !== "undefined") (await import("@testing-library/react")).configure({ asyncUtilTimeout: 5_000 });
 
 vi.mock("../../app/src/react/load-fill.ts", () => ({ importFill: importTestFill, fillHref: (url: string) => url }));
