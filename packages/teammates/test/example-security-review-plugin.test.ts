@@ -605,7 +605,7 @@ describe("security-review rules", () => {
     expect(state(test("yes", { chosen: undefined }))).toBe("unconfirmed");
   });
 
-  it("leaves whether an answer is private to the user, for the kinds where only they know", () => {
+  it("leaves whether an answer is private to the user, for the checks where only they know", () => {
     const shown = { do: "tested", at: 1, hash: "b", changed: false, sent: sent("yes"), read: null } as const;
     const state = (check: string, quote: string, ...log: Finding["log"]) => stand({ ...finding, check, quote, log }).state;
     expect([state("signin", "x", shown), state("origin", "cors()", shown), state("redirect", "x", shown), state("unescaped", "x", shown)]).toEqual(["unconfirmed", "unconfirmed", "confirmed", "confirmed"]);

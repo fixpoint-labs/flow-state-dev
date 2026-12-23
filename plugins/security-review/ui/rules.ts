@@ -192,7 +192,7 @@ export const guardOf = (finding: Finding): Quote | null =>
 const asked = (sent: Sent): string => sent.request.split(", then ")[0]!;
 /** Where it went, short enough for a sentence. */
 const placeOf = (sent: Sent): string => asked(sent).replace(/^GET (?:https?:\/\/)?/, "").split("?")[0]!;
-/** Kinds whose answer is the harm itself. For the others, only the user knows whether what came back is private. */
+/** The checks whose answer is the harm itself. For the others, only the user knows whether what came back is private. */
 const PROVES: ReadonlySet<Kind | null> = new Set<Kind>(["unescaped", "redirect"]);
 
 /** A finding's state, worked out from its history each time and never stored. */
