@@ -1,7 +1,7 @@
 /** One change, told large: what they did, before and now, and what to do about it. */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { canHandOver, type Change, headlineOf, isNews, LONGEST, messageFor, pattern, plainRequest } from "./rules";
-import { type Held, type Teammate, useKept } from "./api";
+import { focusOn, type Held, type Teammate, useKept } from "./api";
 import { Slips } from "./slips";
 import { Button } from "./shared/parts";
 import type { Links } from "./shared/page";
@@ -38,7 +38,7 @@ function NotRead({ change, held }: { change: Change; held: Held }) {
   ) : (
     <p className="rw-why rw-unread">
       These are the page's own words. Nobody has worked out what they mean yet.
-      <Button onClick={() => void held.again(change.id)}>Try again</Button>
+      <Button onClick={() => (focusOn("#rw-headline"), void held.again(change.id))}>Try again</Button>
     </p>
   );
 }
@@ -59,16 +59,26 @@ function Answer({ change, held, team, sample, openTeammate }: { change: Change; 
     return () => clearInterval(timer);
   }, [handoff?.state]);
 
-  const request = typed === "" ? suggested : typed;
+  // The button that was pressed goes with the form, so the keyboard moves to what takes its place.
+  const said = useRef<HTMLElement>(null);
+  const pressed = useRef(false);
+  const handedOver = handoff !== null && !canHandOver(change, now);
+  useEffect(() => {
+    if (!handedOver || !pressed.current) return;
+    pressed.current = false;
+    said.current?.focus();
+  }, [handedOver]);
+
+  const request = typed ?? handoff?.request ?? suggested;
   const chosen = team.find((one) => one.id === to) ?? team[0];
-  if (handoff !== null && !canHandOver(change, now)) {
+  if (handedOver) {
     const name = openTeammate === undefined || sample ? handoff.name : (
       <button type="button" className="rw-link" onClick={() => openTeammate(handoff.to)}>
         {handoff.name}
       </button>
     );
     return (
-      <section className="rw-do" aria-label="What to do">
+      <section className="rw-do" aria-label="What to do" ref={said} tabIndex={-1}>
         <p className="rw-asked">
           <strong>You asked {name}:</strong> {handoff.request}
         </p>
@@ -101,17 +111,23 @@ function Answer({ change, held, team, sample, openTeammate }: { change: Change; 
           disabled={chosen === undefined || sending || request.trim() === ""}
           onClick={async () => {
             setSending(true);
-            if (await held.handOver(change, chosen!, request)) setTyped("");
+            pressed.current = true;
+            if (await held.handOver(change, chosen!, request)) setTyped(undefined);
+            else pressed.current = false;
             setSending(false);
           }}
         >
           Hand it to {chosen?.name ?? "a teammate"}
         </Button>
       </div>
-      {handoff === null ? null : <p className="rw-quiet">{handoff.name} didn't finish this the last time. You can hand it over again.</p>}
+      {handoff === null ? null : (
+        <p className="rw-quiet">
+          {handoff.requestId === "" ? `It isn't certain that ${handoff.name} got this. Look in ${handoff.name}'s conversation before you hand it over again.` : `${handoff.name} didn't finish this the last time. You can hand it over again.`}
+        </p>
+      )}
       <details className="rw-whole">
         <summary>See the whole message</summary>
-        <pre>{messageFor(change, request)}</pre>
+        <pre>{messageFor(change, request, held.watch.about)}</pre>
       </details>
     </section>
   );

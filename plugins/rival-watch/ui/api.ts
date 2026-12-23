@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { errorText, messageTeammate, useLive, usePageClient, useRun, useTeam } from "./shared/page";
-import { type Act, apply, type Change, messageFor, Refused, type Watch } from "./rules";
+import { type Act, apply, type Change, LONGEST, messageFor, Refused, type Watch } from "./rules";
 
 const FLOW = "rival-watch";
 export interface Row {
@@ -48,12 +48,7 @@ const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 function outcome(before: Watch, after: Watch): string {
   const known = new Set(before.changes.map((one) => one.id));
   const news = after.changes.filter((one) => !known.has(one.id));
-  const troubled = after.pages.filter((page) => page.trouble !== null).length;
-  const parts = [
-    news.length === 0 ? "Nothing new." : news.length === 1 ? "1 page changed." : `${news.length} pages changed.`,
-    ...(troubled === 0 ? [] : [troubled === 1 ? "1 page couldn't be read as usual." : `${troubled} pages couldn't be read as usual.`]),
-  ];
-  return parts.join(" ");
+  return news.length === 0 ? "Nothing new." : news.length === 1 ? "1 page changed." : `${news.length} pages changed.`;
 }
 
 /** The user's stored watch. */
@@ -91,6 +86,14 @@ export function useStoredWatch(): Omit<Held, "watch"> & { readonly watch: Watch 
     [run, refresh],
   );
   const act = useCallback(async (one: Act) => (await send("act", { act: one })) !== undefined, [send]);
+  /** `act` for what goes on by itself: a failure is thrown, for whoever keeps trying, and not shown. */
+  const record = useCallback(
+    async (one: Act) => {
+      const done = await run<{ watch: Watch }>("act", { act: one });
+      setAnswered((now) => (now !== undefined && now.version > done.watch.version ? now : done.watch));
+    },
+    [run],
+  );
   const check = useCallback(async () => {
     const before = latest.current;
     setSaid("");
@@ -101,19 +104,25 @@ export function useStoredWatch(): Omit<Held, "watch"> & { readonly watch: Watch 
   const handOver = useCallback(
     async (change: Change, to: Teammate, request: string) => {
       // Claimed first, so two windows never hand the same thing over twice.
-      if (!(await act({ do: "handing", id: change.id, to: to.id, name: to.name, request }))) return false;
+      const claimed = await send("act", { act: { do: "handing", id: change.id, to: to.id, name: to.name, request } });
+      const at = claimed?.changes.find((one) => one.id === change.id)?.handoff?.at;
+      if (at === undefined) return false;
       try {
-        const sent = await messageTeammate(client, to.id, messageFor(change, request));
-        return await act({ do: "handed", id: change.id, ...sent });
+        const sent = await messageTeammate(client, to.id, messageFor(change, request, latest.current?.about));
+        // Written down here first: the message is out, whatever becomes of the save.
+        localStorage.setItem(sentKey(change.id), JSON.stringify({ at, ...sent }));
+        setOwed((n) => n + 1);
+        return true;
       } catch (error) {
-        await act({ do: "notHanded", id: change.id });
-        setProblem(`${to.name} didn't get it. ${errorText(error)}`);
+        await record({ do: "notHanded", id: change.id, at }).catch(() => undefined);
+        setProblem(`Couldn't confirm that ${to.name} got it. ${errorText(error)}`);
         return false;
       }
     },
-    [act, client],
+    [send, record, client],
   );
-  useAnswers(client, watch, act);
+  const [owed, setOwed] = useState(0);
+  useOutcomes(client, watch, record, owed);
   return {
     watch,
     failed,
@@ -131,25 +140,53 @@ export function useStoredWatch(): Omit<Held, "watch"> & { readonly watch: Watch 
   };
 }
 
-/** Fetch the answer to everything handed over, also when it came while no window was open. */
-function useAnswers(client: Client, watch: Watch | undefined, act: (act: Act) => Promise<boolean>): void {
-  const waiting = useRef(new Set<string>());
+const sentKey = (id: string) => `rival-watch.sent.${id}`;
+const TRY_AGAIN = 3_000;
+/**
+ * See every handover through: save where a message went, then fetch its answer. Both are tried until they
+ * hold, also after a reload, and also when the answer came while no window was open.
+ */
+function useOutcomes(client: Client, watch: Watch | undefined, record: (act: Act) => Promise<void>, owed: number): void {
+  const running = useRef(new Set<string>());
+  const [round, setRound] = useState(0);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => {
+    /** Run `job` once at a time; `false` or a failure tries it again in a while. */
+    const see = (key: string, job: () => Promise<boolean>) => {
+      if (running.current.has(key)) return;
+      running.current.add(key);
+      void job()
+        .catch(() => false)
+        .then((held) => {
+          if (held) return;
+          const timer = setTimeout(() => {
+            timers.current.delete(timer);
+            running.current.delete(key);
+            setRound((n) => n + 1);
+          }, TRY_AGAIN);
+          timers.current.add(timer);
+        });
+    };
     for (const { id, handoff } of watch?.changes ?? []) {
-      if (handoff?.state !== "sent" || waiting.current.has(handoff.requestId)) continue;
-      const { flow, requestId } = handoff;
-      waiting.current.add(requestId);
-      client
-        .flow(flow)
-        .request(requestId)
-        .result()
-        .then(
-          (done) => act({ do: "answered", id, requestId, answer: done.status === "completed" && typeof done.output === "string" && done.output.trim() !== "" ? done.output : null }),
-          // Not heard this time: the next read asks again.
-          () => void waiting.current.delete(requestId),
-        );
+      if (handoff === null) continue;
+      const { flow, requestId, at } = handoff;
+      const kept = localStorage.getItem(sentKey(id));
+      if (kept !== null && requestId === "") {
+        const sent = JSON.parse(kept) as { at: number; flow: string; sessionId: string; requestId: string };
+        if (sent.at === at) see(`sent ${sent.requestId}`, () => record({ do: "handed", id, ...sent }).then(() => true));
+      } else if (kept !== null) localStorage.removeItem(sentKey(id));
+      if (handoff.state === "sent")
+        see(`answer ${requestId}`, async () => {
+          const done = await client.flow(flow).request(requestId).result();
+          // Waiting for the user's yes in the teammate's own conversation: the answer is still to come.
+          if (done.status === "suspended") return false;
+          const answer = done.status === "completed" && typeof done.output === "string" ? done.output.trim() : "";
+          await record({ do: "answered", id, requestId, answer: answer === "" ? null : answer.slice(0, LONGEST.answer) });
+          return true;
+        });
     }
-  }, [client, watch, act]);
+  }, [client, watch, record, round, owed]);
 }
 
 /** A watch that lives in this page only. `draft` stands in for a teammate's answer. */
@@ -181,24 +218,35 @@ export function useSampleWatch(sample: () => Watch, draft: string): Held {
     stop: never,
     again: never,
     handOver: async (change, to, request) => {
-      await act({ do: "handing", id: change.id, to: to.id, name: to.name, request });
-      await act({ do: "handed", id: change.id, flow: "", sessionId: "", requestId: "sample" });
+      const at = Date.now();
+      setWatch((now) => apply(now, { do: "handing", id: change.id, to: to.id, name: to.name, request }, at));
+      await act({ do: "handed", id: change.id, at, flow: "", sessionId: "", requestId: "sample" });
       timer.current = setTimeout(() => void act({ do: "answered", id: change.id, requestId: "sample", answer: draft }), 1_600);
       return true;
     },
   };
 }
 
-/** `value`, kept in this browser under `key`. */
-export function useKept(key: string, first = ""): [string, (value: string) => void] {
-  const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
+/** Something typed or chosen, kept in this browser under `key`; `undefined` until then, which an emptied field is not. */
+export function useKept(key: string): [string | undefined, (value: string | undefined) => void] {
+  const [value, setValue] = useState(() => localStorage.getItem(key) ?? undefined);
   const set = useCallback(
-    (next: string) => {
+    (next: string | undefined) => {
       setValue(next);
-      if (next === "") localStorage.removeItem(key);
+      if (next === undefined) localStorage.removeItem(key);
       else localStorage.setItem(key, next);
     },
     [key],
   );
   return [value, set];
+}
+
+/** Put the keyboard on the first of `targets` that is there once the screen has caught up: what was pressed may be gone. */
+export function focusOn(...targets: string[]): void {
+  setTimeout(() => {
+    for (const target of targets) {
+      const found = document.querySelector<HTMLElement>(`.rw-root ${target}`);
+      if (found !== null) return found.focus();
+    }
+  }, 30);
 }

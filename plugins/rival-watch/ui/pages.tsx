@@ -1,7 +1,7 @@
 /** The pages being watched, the form that adds one, and the two settings. */
 import { type FormEvent, useId, useState } from "react";
-import { HOUR, LONGEST, MOST, type Page, sameRival } from "./rules";
-import { type Held, useKept } from "./api";
+import { HOUR, LONGEST, MOST, type Page } from "./rules";
+import { focusOn, type Held, useKept } from "./api";
 import { lanesOf } from "./history";
 import { Button } from "./shared/parts";
 import { inLine, stampOf } from "./times";
@@ -10,7 +10,7 @@ import { inLine, stampOf } from "./times";
 export function useTyped() {
   const [url, setUrl] = useKept("rival-watch.url");
   const [rival, setRival] = useKept("rival-watch.rival");
-  return { url, setUrl, rival, setRival };
+  return { url: url ?? "", setUrl, rival: rival ?? "", setRival };
 }
 type Typed = ReturnType<typeof useTyped>;
 
@@ -21,21 +21,23 @@ export function AddPage({ held, typed, first }: { held: Held; typed: Typed; firs
   const busy = held.busy === "add";
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || !(await held.add(url, rival))) return;
-    setUrl("");
-    setRival("");
+    if (busy) return;
+    if (!(await held.add(url, rival))) return focusOn(".rw-add input");
+    setUrl(undefined);
+    setRival(undefined);
+    focusOn("#rw-pages");
   };
   return (
-    <form className="rw-add" onSubmit={(event) => void submit(event)}>
+    <form className="rw-add" data-first={first} noValidate onSubmit={(event) => void submit(event)}>
       <span>
         <label htmlFor={address}>A rival's page</label>
-        <input id={address} className="rw-field" inputMode="url" autoComplete="off" spellCheck={false} placeholder="Paste the address of their pricing page" value={url} onChange={(event) => setUrl(event.target.value)} />
+        <input id={address} className="rw-field" readOnly={busy} inputMode="url" autoComplete="off" spellCheck={false} placeholder="Address of their pricing page" value={url} onChange={(event) => setUrl(event.target.value)} />
       </span>
       <span>
         <label htmlFor={name}>Their name</label>
-        <input id={name} className="rw-field" autoComplete="off" maxLength={LONGEST.rival} placeholder="Optional" value={rival} onChange={(event) => setRival(event.target.value)} />
+        <input id={name} className="rw-field" readOnly={busy} autoComplete="off" maxLength={LONGEST.rival} placeholder="Optional" value={rival} onChange={(event) => setRival(event.target.value)} />
       </span>
-      <Button type="submit" look={first ? "primary" : undefined} disabled={busy || url.trim() === ""}>
+      <Button type="submit" look={first ? "primary" : undefined} aria-disabled={busy}>
         {busy ? "Reading the page…" : "Watch this page"}
       </Button>
     </form>
@@ -53,7 +55,7 @@ function PageEntry({ page, held }: { page: Page; held: Held }) {
         </a>
         <small>Read {inLine(stampOf(page.readAt))}</small>
       </span>
-      <Button look="quiet" aria-label={`Stop watching ${page.rival}, ${page.url}`} onClick={() => void held.stop(page.id)}>
+      <Button look="quiet" aria-label={`Stop watching ${page.rival}, ${page.url}`} onClick={async () => (await held.stop(page.id)) && focusOn("#rw-pages", ".rw-add input")}>
         Stop
       </Button>
       {trouble === null ? null : (
@@ -62,13 +64,36 @@ function PageEntry({ page, held }: { page: Page; held: Held }) {
             {trouble.said} {trouble.kind === "failed" ? "It will be tried again." : "Nothing is counted as news until you say so."}
           </span>
           {trouble.kind === "gone" ? (
-            <Button disabled={held.busy !== undefined} onClick={() => void held.accept(page.id)}>
-              They did cut it
+            <Button disabled={held.busy !== undefined} onClick={async () => (await held.accept(page.id)) && focusOn("#rw-headline")}>
+              Yes, they cut it
             </Button>
           ) : null}
         </p>
       )}
     </li>
+  );
+}
+
+/** The history of a rival no longer watched. Deleting it can't be undone, so it takes a second press. */
+function Unwatched({ rival, changes, held }: { rival: string; changes: number; held: Held }) {
+  const [sure, setSure] = useState(false);
+  return sure ? (
+    <p className="rw-quiet">
+      Delete {changes === 1 ? "1 change" : `${changes} changes`} by {rival} for good?
+      <Button look="danger" onClick={async () => (await held.act({ do: "forget", rival })) && focusOn("#rw-pages", ".rw-add input")}>
+        Delete
+      </Button>
+      <Button autoFocus onClick={() => (setSure(false), focusOn("#rw-pages"))}>
+        Keep
+      </Button>
+    </p>
+  ) : (
+    <p className="rw-quiet">
+      You no longer watch {rival}. Its history is still here.
+      <Button look="quiet" onClick={() => setSure(true)}>
+        Delete {rival}'s history
+      </Button>
+    </p>
   );
 }
 
@@ -83,7 +108,7 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
   };
   return (
     <section className="rw-section" aria-labelledby="rw-pages">
-      <h3 id="rw-pages">Pages you watch</h3>
+      <h3 id="rw-pages" tabIndex={-1}>Pages you watch</h3>
       {watch.pages.length === 0 ? null : (
         <ul className="rw-pages">
           {watch.pages.map((page) => (
@@ -116,12 +141,7 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
         />
       </div>
       {old.map((lane) => (
-        <p key={lane.rival} className="rw-quiet">
-          You no longer watch {lane.rival}. Its history is still here.
-          <Button look="quiet" onClick={() => void held.act({ do: "forget", rival: watch.changes.find((one) => sameRival(one.rival, lane.rival))!.rival })}>
-            Delete {lane.rival}'s history
-          </Button>
-        </p>
+        <Unwatched key={lane.rival} rival={lane.rival} changes={lane.changes.length} held={held} />
       ))}
     </section>
   );

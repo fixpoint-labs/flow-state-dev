@@ -7,7 +7,7 @@ import { type Act, apply, compare, keepEdits, KINDS, lostMost, NOTHING, type Out
 
 const lines = z.array(z.string());
 export const readingSchema = z.object({ headline: z.string(), matters: z.boolean(), why: z.string(), kind: z.enum(KINDS), response: z.string() });
-const editSchema = z.object({ before: lines, after: lines, above: z.string(), below: z.string() });
+const editSchema = z.object({ before: lines, after: lines, above: z.string(), below: z.string(), cut: z.object({ before: z.number(), after: z.number() }) });
 const changeBase = { id: z.string(), page: z.string(), at: z.number(), since: z.number(), edits: z.array(editSchema), more: z.number() };
 const smallBase = { at: z.number(), before: z.string(), after: z.string(), why: z.string() };
 export const watchSchema = z.object({

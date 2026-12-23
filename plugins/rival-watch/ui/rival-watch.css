@@ -13,6 +13,21 @@
   --came: #2b4064;
   --came-ink: #dce8ff;
 }
+.rw-root:focus,
+.rw-do:focus,
+.rw-root h3:focus {
+  outline: none;
+}
+.rw-root [hidden] {
+  display: none;
+}
+.rw-root .rw-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.rw-root .rw-welcome-body {
+  width: min(100%, 580px);
+}
 .rw-root h2 {
   font-size: 22px;
   font-weight: 600;
@@ -79,7 +94,7 @@
 }
 .rw-add {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px auto;
+  grid-template-columns: minmax(0, 1fr) 136px auto;
   gap: var(--s2);
   align-items: end;
   text-align: left;
@@ -99,10 +114,7 @@
 .rw-sample {
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
-  margin-top: var(--s2);
-  padding-top: var(--s4);
-  border-top: 1px solid var(--line);
+  gap: var(--s4);
 }
 
 /* Status */
@@ -230,9 +242,13 @@
   line-height: 1.25;
 }
 .rw-around {
-  color: var(--ink4);
+  color: var(--ink3);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.rw-line [data-price] {
+  font-size: 22px;
+  font-weight: 600;
 }
 .rw-line del {
   color: var(--went);
@@ -243,6 +259,7 @@
   animation: rw-strike var(--settle) var(--ease) calc(300ms + var(--order) * 160ms) both;
 }
 .rw-line ins {
+  margin-left: -3px;
   padding: 0 3px;
   border-radius: 3px;
   background: var(--came);
@@ -326,6 +343,8 @@
 }
 .rw-root summary {
   width: fit-content;
+  min-height: 24px;
+  line-height: 24px;
   color: var(--ink3);
   cursor: pointer;
 }
@@ -396,7 +415,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The long view */
+/* History */
 .rw-section {
   display: flex;
   flex-direction: column;
@@ -485,9 +504,19 @@
   content: "";
   transition: transform var(--quick);
 }
-.rw-dot[data-small]::before {
-  inset: 10px;
-  background: var(--ink4);
+.rw-dot[data-many] {
+  color: var(--card);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 28px;
+  isolation: isolate;
+}
+.rw-dot[data-many]::before {
+  inset: 3px;
+  z-index: -1;
+}
+.rw-dot[data-many][data-fresh] {
+  color: var(--onhl);
 }
 .rw-dot[data-fresh]::before {
   background: var(--hl);
@@ -501,9 +530,12 @@
 }
 .rw-dot[aria-pressed="true"] {
   z-index: 1;
+  color: var(--card);
+}
+.rw-dot[aria-pressed="true"]:not([data-many])::before {
+  inset: 5px;
 }
 .rw-dot[aria-pressed="true"]::before {
-  inset: 5px;
   background: var(--blue);
   box-shadow: 0 0 0 2px var(--blue);
 }
@@ -665,11 +697,25 @@
     width: 32px !important;
     height: 32px !important;
   }
-  .rw-months span:nth-last-child(even) {
-    display: none;
-  }
   .rw-add {
     grid-template-columns: 1fr;
+  }
+  .rw-status {
+    flex-wrap: wrap;
+  }
+  .rw-status p {
+    flex-basis: 150px;
+  }
+  .rw-list button {
+    flex-wrap: wrap;
+    gap: 0 var(--s3);
+  }
+  .rw-list span {
+    flex-basis: 100px;
+  }
+  .rw-list small {
+    flex-basis: 100%;
+    padding-left: calc(60px + var(--s3));
   }
   .rw-news h2 {
     font-size: 24px;
@@ -680,9 +726,12 @@
   .rw-nothing {
     min-height: 56px;
   }
+  /* Marks would stand too close to press, and the list under them says the same. */
   .rw-lanes {
-    --names: 84px;
-    padding: var(--s2) var(--s4) var(--s2) var(--s3);
+    display: none;
+  }
+  .rw-add[data-first] > span + span {
+    display: none;
   }
   .rw-hand .rw-btn,
   .rw-hand select {

@@ -9,27 +9,31 @@ const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host.replace(/
 const twin = (line: string, others: readonly string[]) => others.map((other) => ({ other, alike: likeness(line, other) })).sort((a, b) => b.alike - a.alike).find(({ alike }) => alike >= 0.4)?.other;
 
 /** `line` with the words the other side lacks marked, or marked whole when there is nothing to hold it against. */
-function Line({ line, others, side, order }: { line: string; others: readonly string[]; side: "before" | "now"; order: number }) {
+function Line({ line, others, side, order, lead }: { line: string; others: readonly string[]; side: "before" | "now"; order: number; lead: boolean }) {
   const Mark = side === "before" ? "del" : "ins";
   const other = twin(line, others);
   const style = { "--order": order } as React.CSSProperties;
   return (
-    <p className="rw-line" data-big={line.length <= 24 && (order === 0 || hasPrice(line)) || undefined}>
+    <p className="rw-line" data-big={(lead && line.length <= 24) || undefined}>
       {other === undefined ? (
         <Mark style={style}>{line}</Mark>
       ) : (
-        marks(line, other).map((part, i) => (part.same ? <span key={i}>{part.text}</span> : <Mark key={i} style={style}>{part.text}</Mark>))
+        marks(line, other).map((part, i) => (part.same ? <span key={i}>{part.text}</span> : <Mark key={i} style={style} data-price={hasPrice(part.text) || undefined}>{part.text}</Mark>))
       )}
     </p>
   );
 }
 
 function Side({ edit, side }: { edit: Edit; side: "before" | "now" }) {
+  // The prices are told large; without any, the first line is.
+  const priced = [...edit.before, ...edit.after].some(hasPrice);
+  const cut = edit.cut[side === "before" ? "before" : "after"];
   const [lines, others] = side === "before" ? [edit.before, edit.after] : [edit.after, edit.before];
   return (
     <div className="rw-part">
       {edit.above === "" ? null : <p className="rw-around">{edit.above}</p>}
-      {lines.length === 0 ? <p className="rw-nothing">{side === "now" ? "Gone" : "Not there yet"}</p> : lines.map((line, i) => <Line key={i} line={line} others={others} side={side} order={i} />)}
+      {lines.length === 0 ? <p className="rw-nothing">{side === "now" ? "Gone" : "Not there yet"}</p> : lines.map((line, i) => <Line key={i} line={line} others={others} side={side} order={i} lead={priced ? hasPrice(line) : i === 0} />)}
+      {cut === 0 ? null : <p className="rw-around">and {cut} more {cut === 1 ? "line" : "lines"}</p>}
       {edit.below === "" ? null : <p className="rw-around">{edit.below}</p>}
     </div>
   );

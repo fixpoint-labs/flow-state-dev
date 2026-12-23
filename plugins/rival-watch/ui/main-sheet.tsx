@@ -1,19 +1,19 @@
 /** The plugin's screen (`teammates.sheets`): the newest news, the long view, and the pages being watched. */
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Change, isChecking, isNews, type Watch } from "./rules";
-import { type Held, useKept, useSampleWatch, useStoredWatch, useTeammates } from "./api";
+import { focusOn, type Held, useKept, useSampleWatch, useStoredWatch, useTeammates } from "./api";
 import { History, Ignored } from "./history";
 import { News } from "./news";
 import { AddPage, Pages, useTyped } from "./pages";
 import { SAMPLE_DRAFT, sampleWatch } from "./sample";
-import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
+import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import { type Links, useStartAtTop } from "./shared/page";
 import { PluginIcon } from "./shared/icon";
 import { inLine, stampOf } from "./times";
 import "./rival-watch.css";
 
-/** The news on show and what came before it, over a stored watch or the sample. */
-function Told({ held, sample, openTeammate }: { held: Held; sample: boolean } & Links) {
+/** The news on show and what came before it, over a stored watch or the sample. `quiet` stands in while there is none. */
+function Told({ held, sample, quiet, openTeammate }: { held: Held; sample: boolean; quiet?: ReactNode } & Links) {
   const { watch, act } = held;
   const team = useTeammates();
   const [chosen, setChosen] = useState<string>();
@@ -44,10 +44,10 @@ function Told({ held, sample, openTeammate }: { held: Held; sample: boolean } & 
     <div className="rw-told" ref={top}>
       {fresh.length > 0 ? (
         <Button className="rw-next" onClick={() => show(fresh[0]!.id)}>
-          {fresh.length} more new
+          {fresh.length === 1 ? "See 1 more new" : `See the next of ${fresh.length} new`}
         </Button>
       ) : null}
-      {open === undefined ? null : <News change={open} held={held} team={team.length === 0 && sample ? [{ id: "sample", name: "Writer" }] : team} sample={sample} openTeammate={openTeammate} />}
+      {open === undefined ? quiet : <News change={open} held={held} team={team.length === 0 && sample ? [{ id: "sample", name: "Writer" }] : team} sample={sample} openTeammate={openTeammate} />}
       <History watch={watch} open={open?.id} onOpen={show} />
       <Ignored watch={watch} onOpen={show} />
     </div>
@@ -64,13 +64,17 @@ function Sample({ onRemove }: { onRemove: () => void }) {
   );
 }
 
+const PROMISE = "Their pages are read every morning, and you see what is new.";
+
 /** Nothing has changed yet: what is being watched, in the pages' own words. */
 function Quiet({ watch }: { watch: Watch }) {
+  // With more pages this would be the list below, twice.
+  const few = watch.pages.length <= 3;
   return (
     <section className="rw-calm">
       <h2>Nothing has changed yet</h2>
-      <p>This is what {watch.pages.length === 1 ? "the page says" : "the pages say"} now. You'll see here when it isn't.</p>
-      <ul>
+      <p>{few ? `Some of what ${watch.pages.length === 1 ? "the page says" : "the pages say"} now. ` : ""}Changes will show up here.</p>
+      <ul hidden={!few}>
         {watch.pages.map((page) => (
           <li key={page.id} className="rw-slip">
             <header>
@@ -100,11 +104,11 @@ function Status({ held }: { held: Held }) {
       <p>
         <span role="status">{running ? `Reading ${watch.pages.length === 1 ? "the page" : `${watch.pages.length} pages`}…` : held.said !== "" ? held.said : last === 0 ? "No pages yet" : `Last checked ${inLine(stampOf(last))}`}</span>
         <small>
-          {troubled > 0 && !running ? <a href="#rw-pages">{troubled === 1 ? "1 page needs a look" : `${troubled} pages need a look`}</a> : watch.paused ? "The morning check is off" : "Checked every morning"}
+          {troubled > 0 && !running ? <button type="button" className="rw-link" onClick={() => focusOn("#rw-pages")}>{troubled === 1 ? "1 page needs a look" : `${troubled} pages need a look`}</button> : watch.paused ? "The morning check is off" : "Checked every morning"}
         </small>
       </p>
       {watch.pages.length === 0 ? null : (
-        <Button disabled={running} onClick={() => void held.check()}>
+        <Button aria-disabled={running} onClick={() => (running ? undefined : void held.check())}>
           Check now
         </Button>
       )}
@@ -117,6 +121,10 @@ export default function MainSheet({ openTeammate }: Links) {
   const [sampleGone, setSampleGone] = useKept("rival-watch.sample-removed");
   const typed = useTyped();
   const start = useStartAtTop();
+  // The sheet opens over the page with the keyboard still behind it.
+  useEffect(() => {
+    if (document.activeElement?.closest(".rw-root") == null) document.querySelector<HTMLElement>(".rw-root")?.focus({ preventScroll: true });
+  }, []);
   const trouble = (
     <>
       {rest.problem === undefined ? null : <Problem>{rest.problem}</Problem>}
@@ -125,7 +133,7 @@ export default function MainSheet({ openTeammate }: Links) {
   );
   if (watch === undefined)
     return (
-      <div className="rw-root" ref={start}>
+      <div className="rw-root" ref={start} tabIndex={-1}>
         {trouble}
         {failed === undefined ? <Loading /> : null}
       </div>
@@ -133,19 +141,19 @@ export default function MainSheet({ openTeammate }: Links) {
   const held: Held = { ...rest, watch };
   if (watch.pages.length === 0 && watch.changes.length === 0)
     return (
-      <div className="rw-root" ref={start}>
-        {sampleGone === "" ? (
+      <div className="rw-root" ref={start} tabIndex={-1}>
+        {sampleGone === undefined ? (
           <>
             <header className="rw-hello">
               <PluginIcon size={48} />
               <span>
                 <h2>Know what your rivals changed</h2>
-                <p>Their pages are read every morning. You see what is new, and what to do about it.</p>
+                <p>{PROMISE}</p>
               </span>
             </header>
             {trouble}
             <AddPage held={held} typed={typed} first />
-            <Sample onRemove={() => setSampleGone("yes")} />
+            <Sample onRemove={() => (setSampleGone("yes"), focusOn(".rw-add input"))} />
           </>
         ) : (
           <>
@@ -154,28 +162,22 @@ export default function MainSheet({ openTeammate }: Links) {
               title="Know what your rivals changed"
               body={<AddPage held={held} typed={typed} first />}
               actions={
-                <Button look="quiet" onClick={() => setSampleGone("")}>
+                <Button look="quiet" onClick={() => (setSampleGone(undefined), focusOn("#rw-headline"))}>
                   Show me a sample
                 </Button>
               }
             >
-              Their pages are read every morning. You see what is new, and what to do about it.
+              {PROMISE}
             </Welcome>
           </>
         )}
       </div>
     );
   return (
-    <div className="rw-root" ref={start}>
+    <div className="rw-root" ref={start} tabIndex={-1}>
       <Status held={held} />
-      <Announce>{held.said}</Announce>
       {trouble}
-      {watch.changes.some(isNews) ? <Told held={held} sample={false} openTeammate={openTeammate} /> : (
-        <>
-          <Quiet watch={watch} />
-          <Ignored watch={watch} onOpen={() => undefined} />
-        </>
-      )}
+      <Told held={held} sample={false} openTeammate={openTeammate} quiet={<Quiet watch={watch} />} />
       <Pages held={held} typed={typed} />
     </div>
   );

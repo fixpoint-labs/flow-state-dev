@@ -1,4 +1,4 @@
-/** The long view: a lane per rival over the months, a mark per change, and the same changes as a list. */
+/** The history: a lane per rival over the months, a mark per change, and the same changes as a list. */
 import { useMemo, useState } from "react";
 import { type Change, headlineOf, isNews, sameRival, type Watch } from "./rules";
 import { Button } from "./shared/parts";
@@ -27,15 +27,18 @@ export function lanesOf(watch: Watch): Lane[] {
   return lanes.sort((a, b) => b.changes.filter(isNews).length - a.changes.filter(isNews).length);
 }
 
-/** Where marks go on a lane, in percent, nudged apart so each can be pressed. */
-function places(changes: readonly Change[], from: number, to: number): Map<string, number> {
-  const [least, spots] = [4, new Map<string, number>()];
-  let edge = 100 + least;
+/** How near two marks may stand, in percent of the lane, before one covers for both: 24 pixels at the sheet's width. */
+const LEAST = 5;
+/** `changes` as marks, newest first; those too close to press apart share one. */
+function marksOf(changes: readonly Change[], from: number, to: number): { at: number; changes: Change[] }[] {
+  const found: { at: number; changes: Change[] }[] = [];
   for (const change of [...changes].sort((a, b) => b.at - a.at)) {
-    edge = Math.max(0, Math.min(((change.at - from) / (to - from)) * 100, edge - least));
-    spots.set(change.id, edge);
+    const at = ((change.at - from) / (to - from)) * 100;
+    const last = found.at(-1);
+    if (last !== undefined && last.at - at < LEAST) last.changes.push(change);
+    else found.push({ at, changes: [change] });
   }
-  return spots;
+  return found;
 }
 
 /** The first of each month between `from` and `to`; fewer when they would crowd. */
@@ -52,17 +55,19 @@ function monthsBetween(from: number, to: number): number[] {
 const SHORT = 6;
 export function History({ watch, open, onOpen }: { watch: Watch; open: string | undefined; onOpen: (id: string) => void }) {
   const [all, setAll] = useState(false);
-  const lanes = useMemo(() => lanesOf(watch), [watch]);
+  const lanes = useMemo(() => lanesOf(watch).map((lane) => ({ ...lane, changes: lane.changes.filter(isNews) })).filter((lane) => lane.changes.length > 0), [watch]);
   const now = Date.now();
   const from = Math.min(now - 30 * DAY, ...lanes.map((lane) => lane.from));
   const news = watch.changes.filter(isNews);
+  // A few days make no picture; the list says it all.
+  const drawn = news.length > 0 && news[0]!.at - news.at(-1)!.at >= 14 * DAY;
   const listed = all ? news : news.slice(0, SHORT);
   // One change is already told in full above.
   if (news.length < 2) return null;
   return (
     <section className="rw-section" aria-labelledby="rw-history">
-      <h3 id="rw-history">The long view</h3>
-      <div className="rw-lanes">
+      <h3 id="rw-history">History</h3>
+      <div className="rw-lanes" hidden={!drawn}>
         <div className="rw-months" aria-hidden="true">
           {monthsBetween(from, now).map((at) => (
             <span key={at} style={{ left: `${((at - from) / (now - from)) * 100}%` }}>
@@ -71,7 +76,6 @@ export function History({ watch, open, onOpen }: { watch: Watch; open: string | 
           ))}
         </div>
         {lanes.map((lane) => {
-          const spots = places(lane.changes, from, now);
           return (
             <div key={lane.rival} className="rw-lane">
               <span className="rw-lane-name">
@@ -80,20 +84,26 @@ export function History({ watch, open, onOpen }: { watch: Watch; open: string | 
               </span>
               <span className="rw-track">
                 <i style={{ left: `${((lane.from - from) / (now - from)) * 100}%` }} />
-                {lane.changes.map((change) => (
-                  <button
-                    key={change.id}
-                    type="button"
-                    className="rw-dot"
-                    data-small={!isNews(change) || undefined}
-                    data-fresh={(isNews(change) && !change.seen) || undefined}
-                    aria-pressed={change.id === open}
-                    aria-label={`${dateOf(change.at)}: ${headlineOf(change)}`}
-                    title={`${dateOf(change.at)}: ${headlineOf(change)}`}
-                    style={{ left: `${spots.get(change.id)}%` }}
-                    onClick={() => onOpen(change.id)}
-                  />
-                ))}
+                {marksOf(lane.changes, from, now).map(({ at, changes }) => {
+                  const [newest] = changes;
+                  const words = `${dateOf(newest!.at)}: ${headlineOf(newest!)}${changes.length === 1 ? "" : `, and ${changes.length - 1} more just before`}`;
+                  return (
+                    <button
+                      key={newest!.id}
+                      type="button"
+                      className="rw-dot"
+                      data-fresh={changes.some((change) => !change.seen) || undefined}
+                      data-many={changes.length > 1 || undefined}
+                      aria-pressed={changes.some((change) => change.id === open)}
+                      aria-label={words}
+                      title={words}
+                      style={{ left: `${at}%` }}
+                      onClick={() => onOpen(newest!.id)}
+                    >
+                      {changes.length > 1 ? changes.length : null}
+                    </button>
+                  );
+                })}
               </span>
             </div>
           );

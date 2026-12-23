@@ -7,9 +7,9 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import { mapLimit } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Act, addressOf, freshRival, headlineOf, isDue, isNews, LONGEST, type Page, Refused, tellingLines, countWords, unread } from "../ui/rules";
+import { type Act, addressOf, freshRival, headlineOf, isChecking, isDue, isNews, LONGEST, type Page, Refused, tellingLines, countWords, unread } from "../ui/rules";
 import { readPage, Unreadable } from "./page";
-import { changeInWords, fitted, TASK } from "./reader";
+import { changeInWords, fitted, readingModel, TASK } from "./reader";
 import { change, changedSchema, dropText, keepReading, leftBehind, readingSchema, readWatch, resources, startText, watchSchema } from "./store";
 
 const id = z.string().min(1).max(80);
@@ -19,8 +19,7 @@ const id = z.string().min(1).max(80);
 const one = z.object({ id });
 const read = generator({
   name: "read",
-  // Teammates' own model: no list of models names this use, so it falls to the app's.
-  model: "intent/chat",
+  model: () => readingModel(),
   inputSchema: one,
   outputSchema: readingSchema,
   resources,
@@ -51,20 +50,22 @@ const readOne = sequencer({ name: "readOne", inputSchema: one })
 
 // --- Checking the pages ------------------------------------------------------------------------
 
-const found = z.object({ ids: z.array(z.string()), refused: z.string().optional() });
+/** What to have read. `checking`: this run holds the check, and ends it once all is read. */
+const found = z.object({ ids: z.array(z.string()), refused: z.string().optional(), checking: z.boolean().optional() });
 const lookInput = z.object({ which: z.enum(["all", "due"]) });
 
 async function look(ctx: BlockContext, pages: readonly Page[]): Promise<void> {
   await mapLimit([...pages], 5, async (page) => {
-    const missed = await leftBehind(ctx, page.id);
-    if (missed !== undefined) await change(ctx, { do: "outcome", page: page.id, outcome: missed });
     try {
+      const missed = await leftBehind(ctx, page.id);
+      if (missed !== undefined) await change(ctx, { do: "outcome", page: page.id, outcome: missed });
       const lines = await readPage(page.url);
       const outcome = await keepReading(ctx, page.id, lines, Date.now());
       if (outcome !== undefined) await change(ctx, { do: "outcome", page: page.id, outcome });
     } catch (error) {
-      if (!(error instanceof Unreadable)) throw error;
-      await change(ctx, { do: "outcome", page: page.id, outcome: { kind: "trouble", trouble: { kind: "failed", said: error.message } } });
+      // One page never fails the others. For a page stopped meanwhile this does nothing.
+      const said = error instanceof Unreadable ? error.message : "Something went wrong while reading this page.";
+      await change(ctx, { do: "outcome", page: page.id, outcome: { kind: "trouble", trouble: { kind: "failed", said } } });
     }
   });
 }
@@ -78,16 +79,11 @@ const lookBlock = handler({
     const watch = readWatch(ctx);
     if (which === "due" && watch.paused) return { ids: [] };
     const pages = which === "all" ? watch.pages : watch.pages.filter((page) => isDue(page, now, watch.timeZone));
-    if (pages.length > 0) {
-      const { refused } = await change(ctx, { do: "checking", on: true }, now);
-      if (refused !== undefined) return { ids: [], refused };
-      try {
-        await look(ctx, pages);
-      } finally {
-        await change(ctx, { do: "checking", on: false });
-      }
-    }
-    return { ids: unread(readWatch(ctx)).map((entry) => entry.id) };
+    if (pages.length === 0) return { ids: isChecking(watch, now) ? [] : unread(watch).map((entry) => entry.id) };
+    const { refused } = await change(ctx, { do: "checking", on: true }, now);
+    if (refused !== undefined) return { ids: [], refused };
+    await look(ctx, pages);
+    return { ids: unread(readWatch(ctx)).map((entry) => entry.id), checking: true };
   },
 });
 const acceptBlock = handler({
@@ -99,7 +95,7 @@ const acceptBlock = handler({
     const outcome = await keepReading(ctx, page, "doubted", Date.now());
     if (outcome === undefined) return { ids: [], refused: "That page has been read again since." };
     await change(ctx, { do: "outcome", page, outcome });
-    return { ids: unread(readWatch(ctx)).map((entry) => entry.id) };
+    return { ids: unread(readWatch(ctx)).filter((entry) => entry.page === page).map((entry) => entry.id) };
   },
 });
 const againBlock = handler({
@@ -117,7 +113,10 @@ const done = handler({
   inputSchema: z.object({ found, read: z.unknown() }),
   outputSchema: changedSchema,
   resources,
-  execute: (input, ctx) => ({ watch: readWatch(ctx), ...(input.found.refused === undefined ? {} : { refused: input.found.refused }) }) as never,
+  execute: async (input, ctx) => {
+    if (input.found.checking === true) await change(ctx, { do: "checking", on: false });
+    return { watch: readWatch(ctx), ...(input.found.refused === undefined ? {} : { refused: input.found.refused }) } as never;
+  },
 });
 /** Everything `found` names, read by the model side by side. */
 const readThem = sequencer({ name: "readThem", inputSchema: found })
@@ -176,9 +175,9 @@ const actSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("settings"), about: z.string().max(2000).optional(), paused: z.boolean().optional(), timeZone: z.string().max(80).optional() }),
   z.object({ do: z.literal("seen"), id }),
   z.object({ do: z.literal("handing"), id, to: z.string().min(1).max(200), name: z.string().min(1).max(200), request: z.string().max(4000) }),
-  z.object({ do: z.literal("handed"), id, flow: z.string().max(200), sessionId: z.string().max(200), requestId: z.string().max(200) }),
+  z.object({ do: z.literal("handed"), id, at: z.number(), flow: z.string().max(200), sessionId: z.string().max(200), requestId: z.string().max(200) }),
   z.object({ do: z.literal("answered"), id, requestId: z.string().max(200), answer: z.string().max(200_000).nullable() }),
-  z.object({ do: z.literal("notHanded"), id }),
+  z.object({ do: z.literal("notHanded"), id, at: z.number() }),
 ]);
 const act = handler({ name: "act", inputSchema: z.object({ act: actSchema }), outputSchema: changedSchema, resources, execute: async (input, ctx) => (await change(ctx, input.act as Act)) as never });
 

@@ -10,12 +10,11 @@ import { request as overHttps } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { brotliDecompress, gunzip, inflate } from "node:zlib";
 import { promisify } from "node:util";
-import { countWords, LONGEST } from "../ui/rules";
+import { countWords, LONGEST, MOST } from "../ui/rules";
 
 const TIME = 20_000;
 const BYTES = 3 * 1024 * 1024;
 const HOPS = 5;
-const MOST_LINES = 1200;
 /** Fewer words than this is a page that draws itself later, in a browser. */
 const FEWEST_WORDS = 12;
 
@@ -126,7 +125,7 @@ export async function readPage(address: string): Promise<string[]> {
       if (got.status === 401 || got.status === 403 || got.status === 429) throw new Unreadable(`The site turned the reader away (${got.status}).`);
       if (got.status < 200 || got.status >= 300) throw new Unreadable(`The site answered with an error (${got.status}).`);
       if (!/html|text\/plain/i.test(got.type)) throw new Unreadable("That address isn't a web page with text on it.");
-      if (SIGN_IN.test(url.pathname) && !SIGN_IN.test(new URL(address).pathname)) throw new Unreadable("The page asks visitors to sign in.");
+      if (/(log|sign)-?in\/?$/i.test(url.pathname) || (hops > 0 && SIGN_IN.test(url.pathname))) throw new Unreadable("The page asks visitors to sign in.");
       const charset = /charset=["']?([\w-]+)/i.exec(got.type)?.[1] ?? /<meta[^>]{0,200}charset=["']?([\w-]+)/i.exec(got.body.toString("latin1", 0, 2048))?.[1] ?? "utf-8";
       let text: string;
       try {
@@ -135,6 +134,7 @@ export async function readPage(address: string): Promise<string[]> {
         text = got.body.toString("utf8");
       }
       const lines = /html/i.test(got.type) ? linesOf(text) : tidy(text.split("\n"));
+      if (countWords(lines) < 60 && /type\s*=\s*["']?password/i.test(text)) throw new Unreadable("The page asks visitors to sign in.");
       if (countWords(lines) < FEWEST_WORDS) throw new Unreadable("Almost no text came back. The page may need a browser to draw itself, or a sign-in.");
       return lines;
     }
@@ -153,7 +153,9 @@ const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input"
 const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i", "img", "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr"]);
 /** Tags a page may leave open, so a hidden one can't be followed to its end. */
 const LOOSE = new Set(["li", "p", "td", "th", "tr", "dt", "dd", "option"]);
-const HIDDEN = /\shidden(?=[\s=>/]|$)(?!=["']?until-found)|\saria-hidden\s*=\s*["']?true|\sstyle\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)/i;
+const HIDDEN = /\saria-hidden\s*=\s*["']?true|\sstyle\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)/i;
+/** Whether a tag hides its insides. The word "hidden" in a list of class names says nothing: most of those show on a wide screen. */
+const hides = (tag: string) => HIDDEN.test(tag) || (/\shidden(?=[\s=>/])/i.test(tag.replace(/=\s*(?:"[^"]*"|'[^']*')/g, "=")) && !/until-found/i.test(tag));
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…", copy: "©", reg: "®", trade: "™", euro: "€", pound: "£", yen: "¥", cent: "¢", bull: "•", middot: "·", times: "×", check: "✓", rarr: "→", larr: "←", shy: "", zwnj: "", zwj: "" };
 const LONGEST_TAG = 20_000;
 
@@ -183,6 +185,8 @@ export function linesOf(html: string): string[] {
   let broken = 0;
   const lines: string[] = [];
   let text = "";
+  /** Inside a table's row: its cells are one line, or a tick that left a plan couldn't be told from one that stayed. */
+  let row = false;
   const flush = () => {
     lines.push(text);
     text = "";
@@ -231,10 +235,14 @@ export function linesOf(html: string): string[] {
       if (skipping.depth === 0) skipping = undefined;
       continue;
     }
-    if (!INLINE.has(name)) flush();
+    if (name === "tr" || name === "table") row = !closes && name === "tr";
+    if (row && (name === "td" || name === "th")) text += closes ? "" : " | ";
+    // A whole page laid out in a cell is still told line by line.
+    else if (row && (name === "div" || name === "p" || name === "br") && text.length < 300) text += " ";
+    else if (!INLINE.has(name)) flush();
     // Links side by side are words apart.
     else if (name === "a") text += " ";
-    if (!closes && !empty && (SKIP.has(name) || (!LOOSE.has(name) && HIDDEN.test(tag)))) skipping = { name, depth: 1 };
+    if (!closes && !empty && (SKIP.has(name) || (!LOOSE.has(name) && hides(tag)))) skipping = { name, depth: 1 };
   }
   flush();
   return tidy(lines.map(decoded));
@@ -249,10 +257,11 @@ function tidy(raw: readonly string[]): string[] {
       .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "")
       .replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ")
       .replace(/ ([.,;:!?)])/g, "$1")
+      .replace(/^[| ]+/, "")
       .trim();
-    if (!/[\p{L}\p{N}]/u.test(line)) continue;
+    if (!/[\p{L}\p{N}✓✔✗✘✕✖]/u.test(line)) continue;
     for (const part of line.length > 240 ? line.split(/(?<=[.!?]) /) : [line]) for (let i = 0; i < part.length; i += LONGEST.line) lines.push(part.slice(i, i + LONGEST.line));
-    if (lines.length >= MOST_LINES) return lines.slice(0, MOST_LINES);
+    if (lines.length >= MOST.lines) return lines.slice(0, MOST.lines);
   }
   return lines;
 }

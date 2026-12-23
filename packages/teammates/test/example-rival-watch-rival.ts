@@ -14,12 +14,14 @@ export function pricing({ free = true, pro = "$19", updated = "December 1, 2026"
     <p>Last updated ${updated}</p><footer>Tallyfern</footer></body></html>`;
 }
 
-type Answer = { status: number; body: string; location?: string };
+type Answer = { status: number; body: string; location?: string; wait?: number };
 export interface Rival {
   url: (path: string) => string;
   set: (path: string, body: string) => void;
   fail: (path: string, status: number) => void;
   redirect: (path: string, to: string) => void;
+  /** Let the page at `path` take `ms` to answer. */
+  slow: (path: string, ms: number) => void;
   /** How many times any page was asked for. */
   asked: () => number;
   close: () => Promise<void>;
@@ -32,9 +34,10 @@ export async function serveRival(): Promise<Rival> {
     ["/login", { status: 200, body: "<h1>Sign in</h1><p>Enter your email address and your password to go on to the page that you asked for.</p>" }],
   ]);
   let asked = 0;
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     asked += 1;
     const page = pages.get(new URL(request.url!, "http://x").pathname) ?? { status: 404, body: "Not found" };
+    if (page.wait !== undefined) await new Promise((over) => setTimeout(over, page.wait));
     response.writeHead(page.status, { "content-type": "text/html; charset=utf-8", ...(page.location === undefined ? {} : { location: page.location }) });
     response.end(page.body);
   });
@@ -46,6 +49,7 @@ export async function serveRival(): Promise<Rival> {
     set: (path, body) => void pages.set(path, { status: 200, body }),
     fail: (path, status) => void pages.set(path, { status, body: "Sorry" }),
     redirect: (path, to) => void pages.set(path, { status: 302, body: "", location: to }),
+    slow: (path, wait) => void pages.set(path, { ...pages.get(path)!, wait }),
     asked: () => asked,
     close: () => {
       delete process.env.RIVAL_WATCH_TEST_HOSTS;
@@ -56,7 +60,7 @@ export async function serveRival(): Promise<Rival> {
 
 const say = (text: string) => ({ text, finishReason: "stop" }) as GeneratorModelResult;
 /** A model that reads a change as the plugin asks, answers a teammate's turn with `draft`, and gives memory nothing. */
-export function readerModel({ fail = false, draft = "Hello bakers. Our free plan stays." } = {}): { resolver: ModelResolver; prompts: string[]; tools: number[] } {
+export function readerModel({ fail = false, matters = true, draft = "Hello bakers. Our free plan stays." } = {}): { resolver: ModelResolver; prompts: string[]; tools: number[] } {
   const prompts: string[] = [];
   const tools: number[] = [];
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
@@ -65,7 +69,7 @@ export function readerModel({ fail = false, draft = "Hello bakers. Our free plan
       prompts.push(all);
       tools.push(options.tools?.length ?? 0);
       if (fail) throw new Error("The model is away.");
-      return say(JSON.stringify({ headline: "Tallyfern dropped its free plan.", matters: true, why: "New shops can no longer start with them for nothing.", kind: "plan", response: "Write a short email to trial users saying our free plan stays." }));
+      return say(JSON.stringify({ headline: matters ? "Tallyfern dropped its free plan." : "Tallyfern tidied its page.", matters, why: "New shops can no longer start with them for nothing.", kind: "plan", response: "Write a short email to trial users saying our free plan stays." }));
     }
     return (options.tools ?? []).length === 0 ? say('{"items":[]}') : say(draft);
   };

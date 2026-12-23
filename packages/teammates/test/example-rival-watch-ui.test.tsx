@@ -25,7 +25,7 @@ async function open(model = readerModel(), props: Sheet = {}) {
   const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen<Sheet>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
   const windowOf = () =>
     render(
-      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+      <FlowProvider userId="alice" baseUrl="" fetcher={(...args) => app.fetcher(...args)}>
         <Launch />
         <Sheet {...props} />
       </FlowProvider>,
@@ -63,12 +63,16 @@ describe("rival-watch screens", () => {
 
     const field = first.getByLabelText<HTMLTextAreaElement>("What to do about it");
     expect(field.value).toBe("Write a short email to trial users saying our free plan stays.");
+    // An emptied field stays empty.
+    fireEvent.change(field, { target: { value: "" } });
+    expect(field.value).toBe("");
     fireEvent.change(field, { target: { value: "Write two lines for our bakers." } });
     // What will be sent can be read first.
-    expect(first.getByText(/^Write two lines for our bakers\.\s+Why now: Tallyfern dropped its free plan/)).toBeTruthy();
+    expect(first.getByText(/^Write two lines for our bakers\.\s+What this is about: our competitor Tallyfern changed its page/)).toBeTruthy();
     press(first, "Hand it to Writer");
     expect(await first.findByText("Hello bakers. Our free plan stays.", {}, SLOW)).toBeTruthy();
     expect(await second.findByText("Hello bakers. Our free plan stays.", {}, SLOW)).toBeTruthy();
+    expect(document.activeElement).toBe(first.getByRole("region", { name: "What to do" }));
     press(first, "Writer");
     expect(openTeammate).toHaveBeenCalledWith("teammates.writer");
   }, 60_000);
@@ -99,6 +103,38 @@ describe("rival-watch screens", () => {
     expect(first.getByLabelText<HTMLTextAreaElement>("What to do about it").value).toContain("Draft a short note to our team");
   }, 60_000);
 
+  it("sees a handover through when saving it failed, without sending it twice", async () => {
+    const { app, first } = await open();
+    await watchTallyfern(first);
+    rival.set("/pricing", pricing({ free: false }));
+    press(first, "Check now");
+    await waitFor(() => expect(headline(first)).toBe("Tallyfern dropped its free plan"), SLOW);
+    // The first tries to save where it went, and the first to save the answer, are lost.
+    const real = app.fetcher;
+    const lost = { handed: 1, answered: 1 };
+    let sent = 0;
+    app.fetcher = (async (...args: Parameters<typeof real>) => {
+      const body = String(args[1]?.body ?? "");
+      if (body.includes('"message"')) sent += 1;
+      for (const what of ["handed", "answered"] as const) if (body.includes(`"do":"${what}"`) && (lost[what] -= 1) >= 0) throw new Error("The line is down.");
+      return real(...args);
+    }) as typeof real;
+    press(first, "Hand it to Writer");
+    expect(await first.findByText("Hello bakers. Our free plan stays.", {}, { timeout: 20_000 })).toBeTruthy();
+    expect(lost.handed).toBeLessThan(0);
+    expect(lost.answered).toBeLessThan(0);
+    expect(sent).toBe(1);
+  }, 60_000);
+
+  it("keeps a change the model made little of within reach", async () => {
+    const { first } = await open(readerModel({ matters: false }));
+    await watchTallyfern(first);
+    rival.set("/pricing", pricing().replace("For trying it out", "For a first look around"));
+    press(first, "Check now");
+    fireEvent.click(await first.findByRole("button", { name: "Tallyfern tidied its page" }, SLOW));
+    await waitFor(() => expect(headline(first)).toBe("Tallyfern tidied its page"));
+  }, 60_000);
+
   it("says in place what is wrong with an address and with a page that lost its text", async () => {
     const { first } = await open();
     fireEvent.change(await first.findByLabelText("A rival's page"), { target: { value: "http://10.0.0.1/" } });
@@ -107,9 +143,11 @@ describe("rival-watch screens", () => {
     await watchTallyfern(first);
     rival.set("/pricing", "<p>We will be back soon with something new, so please come and look again in a little while.</p>");
     press(first, "Check now");
+    fireEvent.click(await first.findByRole("button", { name: "1 page needs a look" }, SLOW));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Pages you watch"));
     expect(await first.findByText(/Most of this page's text is gone/, {}, SLOW)).toBeTruthy();
     expect(headline(first)).toBeUndefined();
-    press(first, "They did cut it");
+    press(first, "Yes, they cut it");
     await waitFor(() => expect(headline(first)).toBeTruthy(), SLOW);
   }, 60_000);
 });
