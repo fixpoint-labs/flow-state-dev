@@ -153,7 +153,7 @@ function fixed(plan) {
 var worded = (plan, step, stop2) => ({ ...step, text: `${upper(called(roleOf(plan, step.who)))}: ${stop2.task}, then tell ${list(step.tells.map((id2) => called(roleOf(plan, id2))))}` });
 function cast(text, reading2) {
   const lines = reading2.steps.filter((step) => oneLine(step.text) !== "");
-  if (lines.length === 0) throw new Refused("The model found no steps in that. Write one step a line, and who does it.");
+  if (lines.length === 0) throw new Refused(text.split("\n").filter((line) => line.trim() !== "").length > 1 ? "The model wouldn't act this plan out. Change what it may object to, or use another model." : "There are no steps in that. Write one step a line, and who does it.");
   if (lines.length < FEWEST_STEPS) throw new Refused("There aren't enough steps in that to act out. Write one step a line.");
   if (lines.length > MOST.steps) throw new Refused(`That plan has ${lines.length} steps. Dry Run can play ${MOST.steps}, so try one part of it.`);
   const roles = [];

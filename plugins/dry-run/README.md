@@ -27,7 +27,7 @@ the plan in; you start it.
 - A model reads the plan and plays each role, giving it only its own earlier steps and what the plan's words told it. This uses the model your teammates use: one call to read, one a step, and one for each thing a role asks for.
 - A step turns red when nothing in the plan provides what it can't go on without, or only a later step does. Anything you'd sort out on the way is a small note.
 - The fix adds the missing step or moves the late one, and changes nothing else. **Act out the fixed plan** plays only the steps that know something new.
-- **Already taken care of** tells it something is taken care of that the plan doesn't mention.
+- **Not a problem** waves a stop through, because it's taken care of or because Dry Run is being too strict. The plan goes on, and the fix leaves that stop alone.
 
 ## Good to know
 

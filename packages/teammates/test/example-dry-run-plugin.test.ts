@@ -61,6 +61,10 @@ describe("what a role knows", () => {
     const crowd = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => [`Doer${i}`, `Thing ${i}`]));
     expect(crowd.problem).toContain(`${MOST.roles + 1} people do something in that plan: Doer0`);
     expect(plan(["Ana", "Ana does it"]).problem).toContain("aren't enough steps");
+    // Nothing out of a real plan is the model's refusal, and the words say so.
+    const read = (text: string) => () => cast(text, { title: "", roles: [], steps: [] });
+    expect(read("Ana does it\nBen does it")).toThrow("The model wouldn't act this plan out.");
+    expect(read("hello")).toThrow("There are no steps in that.");
     // Somebody who only hears of things isn't one of them.
     const told = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => ["Ana", `Ana tells Doer${i}`, `Doer${i}`]));
     expect(told.phase).toBe("acting");

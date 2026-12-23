@@ -368,7 +368,8 @@ export interface Reading {
 /** Roles and steps from a reading. A hand-over stays only if its words are in the plan. Throws {@link Refused} when there is nothing to play. */
 export function cast(text: string, reading: Reading): Pick<Plan, "title" | "roles" | "steps"> {
   const lines = reading.steps.filter((step) => oneLine(step.text) !== "");
-  if (lines.length === 0) throw new Refused("The model found no steps in that. Write one step a line, and who does it.");
+  // No step out of a text with several lines: the model turned it down.
+  if (lines.length === 0) throw new Refused(text.split("\n").filter((line) => line.trim() !== "").length > 1 ? "The model wouldn't act this plan out. Change what it may object to, or use another model." : "There are no steps in that. Write one step a line, and who does it.");
   if (lines.length < FEWEST_STEPS) throw new Refused("There aren't enough steps in that to act out. Write one step a line.");
   if (lines.length > MOST.steps) throw new Refused(`That plan has ${lines.length} steps. Dry Run can play ${MOST.steps}, so try one part of it.`);
   const roles: Role[] = [];

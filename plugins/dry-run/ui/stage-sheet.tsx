@@ -213,7 +213,7 @@ function Acted({ held, primary, onEdit }: { held: Held; primary: "play" | "fix" 
       {here !== undefined && show.found ? <Stopped held={held} fall={here} primary={primary === "fix"} ready={show.told && !busy && missing.length === 0} /> : null}
       {step !== undefined && isCovered(plan, step.id) ? (
         <div className="dr-note">
-          <span>You said this is taken care of: {sceneOf(plan, step.id)!.stop!.what}.</span>
+          <span>Missing, but you said it's not a problem: {sceneOf(plan, step.id)!.stop!.what}.</span>
           <Button onClick={() => held.cover(step.id, false)}>Undo</Button>
         </div>
       ) : null}
@@ -263,7 +263,7 @@ function Stopped({ held, fall, primary, ready }: { held: Held; fall: Fall; prima
               Act out the fixed plan
             </Button>
           ) : null}
-          <Button onClick={() => held.cover(fall.step.id, true)}>Already taken care of</Button>
+          <Button onClick={() => held.cover(fall.step.id, true)}>Not a problem</Button>
         </div>
       </div>
       {pages.every((page) => page.lines.length === 0) ? (
@@ -364,7 +364,7 @@ function Clear({ plan, onEdit }: { plan: Plan; onEdit?: (text: string) => void }
     <section className="dr-fixed" aria-label="The plan">
       <div className="dr-clear">
         <h3>{who === undefined ? "" : `${who.charAt(0).toUpperCase()}${who.slice(1)} can go ahead now. `}It runs to the end.</h3>
-        <p>{plan.facts.length > 0 ? "That counts what you said is taken care of. " : ""}Nobody was left waiting for something the plan forgot. Real life can still surprise you.</p>
+        <p>{plan.facts.length > 0 ? "That leaves out what you said isn't a problem. " : ""}Nobody was left waiting for something the plan forgot. Real life can still surprise you.</p>
       </div>
       <Steps plan={plan} steps={plan.steps} />
       <div className="dr-acts">

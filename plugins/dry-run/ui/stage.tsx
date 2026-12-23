@@ -17,7 +17,7 @@ export function Stage({ plan, control, reading = false, primary = false }: { pla
   const place = (id: string) => (roles.findIndex((role) => role.id === id) + 0.5) / roles.length;
   const actor = step && roleOf(plan, step.who);
   const covered = step !== undefined && isCovered(plan, step.id);
-  const said = covered ? "Good, that's taken care of. On I go." : (scene?.said ?? "");
+  const said = covered ? "Fine, on I go." : (scene?.said ?? "");
   const mood = (id: string): Mood => (fall !== undefined && id === step?.who ? "stuck" : found && id === fall.stop.role ? "unasked" : show.ended && !show.playing ? "speaking" : id === step?.who && scene?.state === "done" ? "speaking" : "still");
   const last = plan.steps.length - 1;
   // Whatever starts a show may be far below the stage.
@@ -33,7 +33,7 @@ export function Stage({ plan, control, reading = false, primary = false }: { pla
     return () => timers.forEach(clearTimeout);
   }, [show.playing]);
   // Nothing left to play from here, or a stop it opened on: then it starts over.
-  const over = show.ended || (show.found && (show.at === last || (show.rested && show.at > 0)));
+  const over = show.ended || (show.found && (show.at === last || (show.rested && show.at > 0 && !covered)));
 
   return (
     <div className="dr-show" ref={top}>

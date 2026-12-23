@@ -84,19 +84,21 @@ describe("dry-run screens", () => {
     expect((await stored(app)).steps).toHaveLength(9);
   }, 30_000);
 
-  it("takes “Already taken care of” and its Undo, and follows another window", async () => {
+  it("takes “Not a problem” and its Undo, and follows another window", async () => {
     const { app, show } = await open();
     const { plan } = await start(app);
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Already taken care of" }));
-    expect(screen.getByText("You said this is taken care of: the terms approved.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Not a problem" }));
+    expect(screen.getByText("Missing, but you said it's not a problem: the terms approved.")).toBeTruthy();
+    // The show can go on from there.
+    expect(screen.getByRole("button", { name: "Play on" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(screen.getByRole("button", { name: "Already taken care of" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Not a problem" })).toBeTruthy();
     await waitFor(async () => expect((await stored(app)).facts).toEqual([]), later);
     await waitFor(async () => expect((await stored(app)).version).toBe(plan.version + 2), later);
 
     await send(app, "edit", { edit: { do: "cover", step: "s7", on: true } });
-    expect(await screen.findByText("You said this is taken care of: the terms approved.", {}, later)).toBeTruthy();
+    expect(await screen.findByText("Missing, but you said it's not a problem: the terms approved.", {}, later)).toBeTruthy();
   }, 20_000);
 
   it("says so and shows what is stored when a change can't be saved", async () => {
@@ -104,11 +106,11 @@ describe("dry-run screens", () => {
     await start(app);
     let down = false;
     show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
-    const covered = await screen.findByRole("button", { name: "Already taken care of" });
+    const covered = await screen.findByRole("button", { name: "Not a problem" });
     down = true;
     fireEvent.click(covered);
     expect(await screen.findByText(/That wasn't confirmed/, {}, later)).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Already taken care of" }, later)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Not a problem" }, later)).toBeTruthy();
   });
 
   it("offers a step without an answer again, and a plan that couldn't be read for a change", async () => {
