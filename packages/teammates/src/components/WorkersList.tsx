@@ -6,6 +6,7 @@ import { useAppClient, useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
+import type { sidebarGroups } from "../lib/first-run";
 import { displayName, roleWord, showRoleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
 import { useTalk } from "../lib/talk";
@@ -56,7 +57,8 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * me* adds a desktop notification while the tab is in the background.
  *
  * The teammates with no delegates of their own move out of the team list into an Experts
- * section under it you can fold away, drawn as the same entries (`groups`). Every section is a
+ * section under it you can fold away, and the ones plugins added into a *From plugins* section, under
+ * each plugin's name, all drawn as the same entries (`groups`). Every section is a
  * fill of the `teammates` kit's slots (`SidebarSections`), drawn by the path a plugin's section
  * is, which draw this list's rows (`SidebarBodies`). An item a section lists opens its sheet
  * through `onOpenSheet`. Every row stays mounted while its sidebar is hidden or the panel
@@ -101,8 +103,8 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The teammates split for the sidebar: `delegates` in the Experts section, `team` in the team list. Without it, everyone is in the team list. */
-  groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
+  /** The teammates split for the sidebar: `team` in the team list, `delegates` in the Experts section, `plugins` in From plugins. Without it, everyone is in the team list. */
+  groups?: ReturnType<typeof sidebarGroups>;
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
   /** The lab's model: where the hire form's settings start. */
@@ -141,9 +143,9 @@ export function WorkersList({
   const waiting = workers.some((w) => waitsOn(w.id));
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
-  const { delegates, team } = groups ?? { delegates: [], team: workers };
-  // A folded Experts section hides its entries' pills: its header carries one for them.
-  const delegateWaits = delegates.some((d) => waitsOn(d.id));
+  const { delegates, team, plugins } = groups ?? { delegates: [], team: workers, plugins: [] };
+  // A section with nobody in it isn't drawn. Folded, it hides its entries' pills: its header carries one for them.
+  const frame = (entries: readonly RosterEntry[]) => ({ hidden: entries.length === 0, folded: entries.some((w) => waitsOn(w.id)) ? <YouPill className="ml-auto normal-case tracking-normal" /> : null });
   const tabs = openSidebar?.tabs ?? [];
   const open = openSidebar && tabs.some((tab) => tab.kind === "sidebar" && tab.key === openSidebar.open) ? openSidebar.open : DEFAULT_SIDEBAR;
   const page = navigation.page;
@@ -229,7 +231,7 @@ export function WorkersList({
     </RailTip>
   );
   // What the built-in sections' bodies draw: the same rows, from the sidebar's groups.
-  const bodies: SidebarBodies = { team, delegates, teamName, drawTeammates: list };
+  const bodies: SidebarBodies = { team, delegates, plugins, teamName, drawTeammates: list };
   return (
     // Every rail button's hover preview, Settings and the fold in the panel's header too, shares one delay.
     <RailTips>
@@ -319,7 +321,7 @@ export function WorkersList({
             <div hidden={open !== DEFAULT_SIDEBAR} data-default-sidebar>
               <SidebarBodiesContext.Provider value={bodies}>
                 <SidebarSections
-                  frames={{ contributors: { hidden: delegates.length === 0, folded: delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null } }}
+                  frames={{ contributors: frame(delegates), plugins: frame(plugins.flatMap((each) => each.workers)) }}
                   navigation={sidebarNavigation}
                   onOpenSheet={(sheet) => {
                     onOpenSheet(sheet);

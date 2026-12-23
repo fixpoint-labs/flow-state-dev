@@ -23,7 +23,7 @@ afterEach(() => {
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
 const coder = { flow: CODER_FLOW };
-const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates });
+const context = (delegates: Record<string, "all" | string[]>, plugins: Record<string, string> = {}) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins });
 
 describe("the first run's lines", () => {
   it("names the delegates the roster and the declared list give, so two rosters read differently", () => {
@@ -55,6 +55,14 @@ describe("the sidebar's groups", () => {
     // Other is in no lead's list: it still hands nothing on, so it is a delegate, not a lead.
     expect(ids(sidebarGroups(roster, context({ "t.lead": ["t.scout"] })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
     expect(ids(sidebarGroups(roster, context({ "t.lead": "all" })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
+  });
+
+  it("puts a plugin's workers under that plugin, whatever they hand on, and nowhere else", () => {
+    const from = { "t.scout": "war-room", "t.lead": "newsroom", "t.gone": "old-plugin" };
+    const groups = sidebarGroups([...roster, row("t.boss", "Boss")], context({ "t.lead": "all", "t.boss": "all" }, from));
+    expect(ids(groups)).toEqual({ delegates: ["t.other"], team: ["t.boss"] });
+    // A plugin with nobody on the roster has no group.
+    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Newsroom", ["t.lead"]], ["War Room", ["t.scout"]]]);
   });
 
   it("moves nobody until some worker declares delegates, or before the context is read", () => {
