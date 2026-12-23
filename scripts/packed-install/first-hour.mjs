@@ -62,6 +62,7 @@ const STUB_SCRIPT = fileURLToPath(new URL("./fixtures/stub-model.mjs", import.me
  * The Start page the first-hour quickstart cell reads, relative to the tree
  * under test. After the five-section docs cutover (FIX-2705) this is
  * `start/run-a-starter.md`; `/docs/getting-started/quick-start` redirects there.
+ * The control's older tree names its own page, `control.quickstart` in the manifest.
  */
 export const QUICKSTART_PAGE = "apps/docs/docs/start/run-a-starter.md";
 
