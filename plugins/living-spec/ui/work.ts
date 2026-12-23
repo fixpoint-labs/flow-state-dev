@@ -1,12 +1,12 @@
-/** Putting teammates to work on lines: real tasks for Coder, and checks by Prover. */
+/** Putting teammates to work on lines: real tasks for Coder, and checks by Spec Checker. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Held } from "./api";
 import { type Edit, freshId, jobOf, type Line, numbers, type Offer, stands } from "./rules";
 import { linesNamed } from "./words";
 import { conversationWith, errorText, messageTeammate, useLive, usePageClient } from "./shared/page";
 
-export const PROVER = "teammates.living-spec-prover";
-/** Coder's tasks are started in this teammate's conversation. Prover reads files that anyone may have written, so it can't start any. */
+export const CHECKER = "teammates.living-spec-checker";
+/** Coder's tasks are started in this teammate's conversation. Spec Checker reads files that anyone may have written, so it can't start any. */
 export const LEAD = "teammates.chief-of-staff";
 const CODER = "teammates.coder";
 
@@ -27,18 +27,18 @@ function useCoder(): Coder | undefined {
 
 export interface Work {
   readonly coder: Coder | undefined;
-  /** Prover is at work, whoever set it going. */
+  /** Spec Checker is at work, whoever set it going. */
   readonly busy: boolean;
-  /** Prover writes the first draft, set going by this window. */
+  /** Spec Checker writes the first draft, set going by this window. */
   readonly drafting: boolean;
-  /** The lines this window gave Prover to check, until it answers. */
+  /** The lines this window gave Spec Checker to check, until it answers. */
   readonly checking: ReadonlySet<string>;
   /** Tasks are being filed. */
   readonly starting: boolean;
-  /** What Prover said last, or what went wrong. */
+  /** What Spec Checker said last, or what went wrong. */
   readonly answer: { readonly said?: string; readonly failed?: string } | undefined;
   readonly dismiss: () => void;
-  /** Start a task for each offer: a change is Coder's, a check Prover's. */
+  /** Start a task for each offer: a change is Coder's, a check Spec Checker's. */
   readonly start: (offers: readonly Offer[]) => void;
   readonly check: (lines: readonly Line[]) => void;
   readonly draft: () => void;
@@ -47,7 +47,7 @@ export interface Work {
 export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string[]) => Promise<void> }): Work {
   const client = usePageClient();
   const coder = useCoder();
-  const { value: conversations } = useLive<{ running?: boolean }[]>("workforce-roster", "workerSessions", { worker: PROVER });
+  const { value: conversations } = useLive<{ running?: boolean }[]>("workforce-roster", "workerSessions", { worker: CHECKER });
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
@@ -60,20 +60,20 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
     setAnswer(undefined);
     setChecking(new Set(about));
     try {
-      const { flow, requestId } = await messageTeammate(client, PROVER, message);
+      const { flow, requestId } = await messageTeammate(client, CHECKER, message);
       const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
-      if (done.status !== "completed") setAnswer({ failed: `Prover couldn’t finish. ${done.error?.message ?? "Its conversation says why."}` });
+      if (done.status !== "completed") setAnswer({ failed: `Spec Checker couldn’t finish. ${done.error?.message ?? "Its conversation says why."}` });
       else if (typeof done.output === "string" && done.output.trim() !== "") setAnswer({ said: done.output.trim().replace(/\*\*|`/g, "") });
     } catch (error) {
-      setAnswer({ failed: `Prover didn’t get that. ${errorText(error)}` });
+      setAnswer({ failed: `Spec Checker didn’t get that. ${errorText(error)}` });
     }
     setSending(false);
     setChecking(new Set());
   };
-  // By number only: Prover may have drafted the words from a file, and this message speaks for the user. It reads them with its tool.
+  // By number only: Spec Checker may have drafted the words from a file, and this message speaks for the user. It reads them with its tool.
   const check = (lines: readonly Line[]) => void tell(`Check ${linesNamed(lines.map((line) => number.get(line.id)))} of the living spec against the project.`, lines.map((line) => line.id));
 
-  // Prover doesn't hear when a task of another conversation ends, so this window asks it to look. With no window open, the line offers the check.
+  // Spec Checker doesn't hear when a task of another conversation ends, so this window asks it to look. With no window open, the line offers the check.
   const going = useRef(new Set<string>());
   const ended = useRef(new Set<string>());
   useEffect(() => {

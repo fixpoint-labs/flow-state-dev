@@ -68,7 +68,7 @@ describe("living-spec screens", () => {
     show();
     await screen.findByText("Sample.");
     expect(colors()).toEqual(["proven", "proven", "proven", "broken", "yours", "open"]);
-    fireEvent.click(screen.getByRole("button", { name: "Make it 50,000" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change line 2 to 50,000" }));
     expect(colors()).toEqual(["proven", "open", "open", "broken", "yours", "open"]);
     expect(screen.getByText("Lines 2 and 3 lost their proof.")).toBeTruthy();
     expect(screen.getByText("Line 2 changed, and this was proven with its old words.")).toBeTruthy();
@@ -80,9 +80,9 @@ describe("living-spec screens", () => {
     expect(screen.getByText("Undone. Lines 2 and 3 are proven again.")).toBeTruthy();
     expect(document.activeElement?.textContent).toBe("An export holds at most 10,000 rows.");
     // Ready to be shown again.
-    expect(screen.getByRole("button", { name: "Make it 50,000" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change line 2 to 50,000" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove sample" }));
     expect(screen.queryByText("Sample.")).toBeNull();
     expect((await stored(app)).title).toBe("");
   });
@@ -90,8 +90,9 @@ describe("living-spec screens", () => {
   it("starts a spec from pasted text, and proves a line from the keyboard with text in a file", async () => {
     const { show } = await open();
     show();
-    fireEvent.change(await screen.findByLabelText(/What should be true/), { target: { value: "# Exports\n- Holds 10,000 rows.\n- Opens in Excel." } });
-    fireEvent.click(screen.getByRole("button", { name: "Start with 3 lines" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write or paste a list" }, later));
+    fireEvent.change(await screen.findByLabelText(/^Requirements/), { target: { value: "# Exports\n- Holds 10,000 rows.\n- Opens in Excel." } });
+    fireEvent.click(screen.getByRole("button", { name: "Create with 3 lines" }));
     expect(await screen.findByRole("heading", { name: "Exports" })).toBeTruthy();
     expect(colors()).toEqual(["open", "open"]);
 
@@ -113,6 +114,23 @@ describe("living-spec screens", () => {
     fireEvent.change(line(1).getByLabelText(/^What did you try/), { target: { value: "Opened one." } });
     fireEvent.click(line(1).getByRole("button", { name: "Save proof" }));
     expect(await screen.findByText("1 proven, 1 on your word", {}, later)).toBeTruthy();
+  }, 20_000);
+
+  it("shows only what needs work when asked, and copies the whole spec with its evidence", async () => {
+    const { app, show } = await open();
+    await seed(app);
+    await edit(app, [{ do: "add", id: "c", text: "Opens in Excel." }]);
+    show();
+    await waitFor(() => expect(colors()).toEqual(["proven", "proven", "open"]), later);
+    fireEvent.click(screen.getByRole("button", { name: "Needs work 1" }));
+    expect(colors()).toEqual(["open"]);
+    let copied = "";
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (text: string) => void (copied = text) } });
+    fireEvent.click(screen.getByRole("button", { name: "Copy as Markdown" }));
+    await screen.findByRole("button", { name: "Copied" });
+    vi.unstubAllGlobals();
+    expect(copied).toMatch(/# Exports\n\n- \[x\] Holds 10,000 rows\.\n  - Proven: .*MAX_ROWS = 10_000.*limits\.ts/);
+    expect(copied).toContain("- [ ] Opens in Excel.\n  - Not proven: Nobody has checked it yet.");
   }, 20_000);
 
   it("says what saving costs before it is saved, and Esc keeps everything as it was", async () => {
@@ -202,7 +220,7 @@ describe("living-spec screens", () => {
     await waitFor(async () => expect((await stored(app)).lines.map((one) => one.job?.part)).toEqual(["change", "check"]), { timeout: 10_000 });
     const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; assignee: string; goal: string; ownerSessionId: string }[] };
     expect(tasks).toHaveLength(1);
-    // In a conversation Prover has no part in.
+    // In a conversation Spec Checker has no part in.
     const lead = (await app.client().view(viewRef("workforce-roster", "workerSessions"), { worker: "teammates.chief-of-staff" } as never)).value as { id: string }[];
     expect(lead.map((one) => one.id)).toContain(tasks[0]!.ownerSessionId);
     expect(tasks[0]).toMatchObject({ assignee: "teammates.coder", id: (await stored(app)).lines[0]!.job!.task });
@@ -217,7 +235,7 @@ describe("living-spec screens", () => {
     expect(line(0).getByRole("button", { name: /Coder/ })).toBeTruthy();
   }, 30_000);
 
-  it("has Prover check the lines when Coder's task ends, since Prover isn't told", async () => {
+  it("has Spec Checker check the lines when Coder's task ends, since Spec Checker isn't told", async () => {
     const { resolver, calls } = scriptedModel([]);
     const { app, show } = await open({ model: resolver });
     await seed(app);
@@ -239,25 +257,25 @@ describe("living-spec screens", () => {
     status = "done";
     await waitFor(() => expect(asked()).toHaveLength(1), { timeout: 15_000 });
     expect(asked()[0]!.prompt).toContain("Check lines 1 and 2 of the living spec");
-    // Prover may have drafted the words itself, so they don't come back to it as the user's.
+    // Spec Checker may have drafted the words itself, so they don't come back to it as the user's.
     expect(asked()[0]!.prompt).not.toContain("Holds 50,000 rows.");
     // Once is enough: the answer proved nothing, and that must not ask again.
     await new Promise((done) => setTimeout(done, 3_000));
     expect(asked()).toHaveLength(1);
   }, 40_000);
 
-  it("shows Prover's answer, with a link to the conversation only where Teammates gives one", async () => {
+  it("shows Spec Checker's answer, with a link to the conversation only where Teammates gives one", async () => {
     const { app, show } = await open({ model: scriptedModel([say("One proven."), say("One proven.")]).resolver });
     await edit(app, [{ do: "start", title: "Exports", lines: [{ id: "a", text: "Holds rows." }] }]);
     const opened: string[] = [];
     const first = show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
-    fireEvent.click(await screen.findByRole("button", { name: "Have Prover check it" }, later));
+    fireEvent.click(await screen.findByRole("button", { name: "Have Spec Checker check it" }, later));
     expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
-    expect(opened).toEqual(["teammates.living-spec-prover"]);
+    expect(opened).toEqual(["teammates.living-spec-checker"]);
     first.unmount();
     show();
-    const again = await screen.findByRole("button", { name: "Have Prover check it" }, later);
+    const again = await screen.findByRole("button", { name: "Have Spec Checker check it" }, later);
     await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false), later);
     fireEvent.click(again);
     expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();

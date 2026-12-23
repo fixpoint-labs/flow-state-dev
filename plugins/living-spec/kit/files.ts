@@ -1,5 +1,5 @@
 /**
- * The project's files, read only: what a proof is checked against and what Prover looks through.
+ * The project's files, read only: what a proof is checked against and what Spec Checker looks through.
  * Both read the folder as it is now, so they never disagree about what a file says.
  */
 import { constants, type Dirent, existsSync } from "node:fs";

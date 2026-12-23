@@ -353,7 +353,7 @@ export interface Offer {
   /** It was proven once. */
   readonly was: boolean;
 }
-/** What would turn every line green that isn't, leaving out lines a task is on, lines that only wait for another, and lines Prover couldn't tell, which are the user's to try. */
+/** What would turn every line green that isn't, leaving out lines a task is on, lines that only wait for another, and lines Spec Checker couldn't tell, which are the user's to try. */
 export function offers(spec: Spec, verdicts: ReadonlyMap<string, Verdict>, tasks: Tasks): Offer[] {
   return spec.lines.flatMap((line) => {
     const verdict = verdicts.get(line.id);

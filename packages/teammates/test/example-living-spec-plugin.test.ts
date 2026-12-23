@@ -1,6 +1,6 @@
 /**
  * The `living-spec` plugin in the real Teammates host: what is packed, the rules that give a
- * line its color, the project files a proof rests on, and what Prover can and can't record. Its
+ * line its color, the project files a proof rests on, and what Spec Checker can and can't record. Its
  * screens: `example-living-spec-ui.test.tsx`.
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ vi.mock("../host.mts", async (original) => {
   const host = await original<typeof import("../host.mts")>();
   return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, dataRoot: join(project, ".flow-state/data/teammates") }) };
 });
-const PROVER = "teammates.living-spec-prover";
+const CHECKER = "teammates.living-spec-checker";
 
 const me = (seen: Seen = NOTHING_SEEN): Maker => ({ by: "You", at: 1, seen });
 const START: Edit = { do: "start", title: "Export", lines: [{ id: "a", text: "Holds 10,000 rows." }, { id: "b", text: "Takes 10 seconds." }, { id: "c", text: "Opens in Excel." }] };
@@ -250,7 +250,7 @@ describe("living-spec plugin", () => {
     rmSync(outside, { recursive: true, force: true });
   });
 
-  it("has Prover find proof in the files as they are, and record only what is there, for the words it read", async () => {
+  it("has Spec Checker find proof in the files as they are, and record only what is there, for the words it read", async () => {
     const code = (spec: Spec, id: string) => `${id}.${stampOf(spec, lineIn(spec, id))}`;
     const spec = make(NO_SPEC, START);
     const steps: GeneratorModelResult[] = [
@@ -270,7 +270,7 @@ describe("living-spec plugin", () => {
     const { resolver, calls } = scriptedModel(steps);
     const app = await openPlugin(SLUG, { model: resolver });
     await edit(app, [START]);
-    expect((await turn(app, PROVER, "Check all lines")).status).toBe("completed");
+    expect((await turn(app, CHECKER, "Check all lines")).status).toBe("completed");
 
     expect(calls[1]!.prompt).toContain(code(spec, "a"));
     expect(calls[2]!.prompt).toContain("src/limits.ts:1: export const MAX_ROWS =");
@@ -280,7 +280,7 @@ describe("living-spec plugin", () => {
     expect(calls[9]!.prompt).toContain("src/limits.ts: says that over several lines");
     expect(calls[10]!.prompt).toContain("may hold a secret");
     expect(await statesOf(app)).toEqual({ a: "proven/file", b: "proven/file", c: "open/denied" });
-    expect(lineIn((await shown(app)).spec, "a").checks[0]!.by).toBe("Prover");
+    expect(lineIn((await shown(app)).spec, "a").checks[0]!.by).toBe("Spec Checker");
 
     // One edit takes both proofs. No tool changes a line's words, and nobody else gets the tools.
     await edit(app, [{ do: "reword", id: "a", text: "Holds 50,000 rows.", from: "Holds 10,000 rows." }]);
@@ -290,18 +290,18 @@ describe("living-spec plugin", () => {
     expect(calls.at(-1)!.tools.filter((name) => /Spec/.test(name))).toEqual([]);
   });
 
-  it("lets Prover write a first draft, and never over a spec that is there", async () => {
+  it("lets Spec Checker write a first draft, and never over a spec that is there", async () => {
     const { resolver, calls } = scriptedModel([callTool("startLivingSpec", { title: "Export", lines: ["It holds 10,000 rows."] }), callTool("startLivingSpec", { title: "Other", lines: ["Other."] }), say("Done.")]);
     const app = await openPlugin(SLUG, { model: resolver });
-    await turn(app, PROVER, "Draft it");
+    await turn(app, CHECKER, "Draft it");
     expect(calls[2]!.prompt).toContain("Not done. There is already a spec");
     expect((await shown(app)).spec).toMatchObject({ title: "Export", lines: [{ text: "It holds 10,000 rows." }] });
   });
 
-  it("lets no words in a file talk Prover into a task: it has nobody to hand work to", async () => {
+  it("lets no words in a file talk Spec Checker into a task: it has nobody to hand work to", async () => {
     const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Change it", goal: "Change the code.", assignee: "teammates.coder" }), say("Done.")]);
     const app = await openPlugin(SLUG, { model: resolver });
-    await turn(app, PROVER, "Check the lines");
+    await turn(app, CHECKER, "Check the lines");
     expect(calls[1]!.prompt).toContain("unknown_assignee");
     const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: unknown[] };
     expect(tasks).toEqual([]);

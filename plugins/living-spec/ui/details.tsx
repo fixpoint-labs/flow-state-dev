@@ -27,7 +27,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
   return (
     <div className="ls-details">
       {check === null ? (
-        <p>A line turns green when text in one of the project’s files shows that it is true. A finished task alone doesn’t do it.</p>
+        <p>A line is proven when text in one of the project’s files shows that it is true. A finished task alone isn’t proof.</p>
       ) : (
         <>
           {check.note === "" ? null : <Fact name={rest ? "Its last proof" : check.says === "yes" ? "The proof" : "What was found"}>{check.note}</Fact>}
@@ -68,10 +68,10 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
           )}
         </Fact>
       )}
-      <Fact name="Leans on">
+      <Fact name="Depends on">
         {choosing ? (
           <fieldset className="ls-leans">
-            <legend className="ls-hidden">The lines this one leans on</legend>
+            <legend className="ls-hidden">The lines this one depends on</legend>
             {others.map((one) => (
               <label key={one.id}>
                 <input type="checkbox" checked={line.leans.includes(one.id)} onChange={(event) => edit([{ do: "lean", id: line.id, on: one.id, is: event.target.checked }])} />
@@ -96,7 +96,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
             {choosing ? "Done" : "Change"}
           </Button>
         )}
-        {choosing || leaning.length > 0 ? <small>If a line it leans on changes, this one has to be proven again.</small> : null}
+        {choosing || leaning.length > 0 ? <small>If a line it depends on changes, this one has to be proven again.</small> : null}
       </Fact>
       {vouching ? (
         <Vouch held={held} line={line} onDone={shut} />
@@ -107,7 +107,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
               Add proof
             </button>
           )}
-          {onCheck === undefined ? null : <Button onClick={onCheck}>Have Prover check it</Button>}
+          {onCheck === undefined ? null : <Button onClick={onCheck}>Have Spec Checker check it</Button>}
           <Button look="quiet" className={sample && onCheck === undefined ? "ls-inline" : undefined} onClick={onRemove}>
             Remove line
           </Button>
@@ -162,13 +162,13 @@ function Vouch({ held, line, onDone }: { held: Held; line: Line; onDone: () => v
           <input id={`${id}-path`} className="ls-field ls-mono" placeholder="src/export/limits.ts" value={path} maxLength={LONGEST.path} spellCheck={false} onChange={(event) => setPath(event.target.value)} />
           <label htmlFor={`${id}-quote`}>The text in it that shows the line is true</label>
           <textarea id={`${id}-quote`} className="ls-field ls-mono" rows={2} placeholder="MAX_ROWS = 10_000" value={quote} maxLength={LONGEST.quote} spellCheck={false} onChange={(event) => setQuote(event.target.value)} />
-          <small>The line turns red as soon as that text leaves the file.</small>
+          <small>The line shows as broken as soon as that text leaves the file.</small>
         </>
       ) : (
         <>
           <label htmlFor={`${id}-note`}>What did you try, and what did you see?</label>
           <input id={`${id}-note`} className="ls-field" value={note} maxLength={LONGEST.note} onChange={(event) => setNote(event.target.value)} />
-          <small>This gets a hollow mark: nothing watches it, so only new words can undo it.</small>
+          <small>This shows as “Your word”. Nothing watches it, so it stays until the line’s words change.</small>
         </>
       )}
       {problem === undefined ? null : (

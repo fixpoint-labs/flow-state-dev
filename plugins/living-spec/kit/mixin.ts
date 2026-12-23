@@ -1,4 +1,4 @@
-/** What Prover can do: read the project, start a spec where there is none, and record what it found. It can't change a line's words. */
+/** What Spec Checker can do: read the project, start a spec where there is none, and record what it found. It can't change a line's words. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -7,10 +7,10 @@ import { flat, LABEL, reason } from "../ui/words";
 import { listFiles, projectFolder, readLines, searchFiles } from "./files";
 import { editSpec, readShown, resources } from "./store";
 
-const PROVER = "Prover";
+const CHECKER = "Spec Checker";
 const answer = z.object({ said: z.string() });
 
-/** The spec as Prover reads it. A line's code carries a print of its words, so a proof of older words is refused. */
+/** The spec as Spec Checker reads it. A line's code carries a print of its words, so a proof of older words is refused. */
 export function specInWords(spec: Spec, seen: Seen): string {
   if (spec.title === "") return "There is no spec yet.";
   const verdicts = judge(spec, seen);
@@ -70,7 +70,7 @@ const startLivingSpec = handler({
   execute: (input, ctx) =>
     inWords(async () => {
       const lines = input.lines.map((text) => ({ id: freshId("l"), text }));
-      const { spec, seen, refused } = await editSpec(ctx, PROVER, () => [{ do: "start", title: input.title, lines }]);
+      const { spec, seen, refused } = await editSpec(ctx, CHECKER, () => [{ do: "start", title: input.title, lines }]);
       return refused === undefined ? specInWords(spec, seen) : `Not done. ${refused}`;
     }),
 });
@@ -79,7 +79,7 @@ const lineCode = z.string().describe("The line's whole code, as readLivingSpec g
 const record = (says: "yes" | "no" | "unsure") => (input: { line: string; path: string; text: string; note: string; leansOn?: string[] }, ctx: BlockContext) =>
   inWords(async () => {
     if (says === "yes" && input.path.trim() === "") throw new Refused("A proof needs a file in the project and the text in it.");
-    const { spec, seen, refused } = await editSpec(ctx, PROVER, (now) => [
+    const { spec, seen, refused } = await editSpec(ctx, CHECKER, (now) => [
       { do: "check", ...idIn(now, input.line), says, note: input.note.replace(/`/g, ""), path: input.path.replace(/^\.\//, ""), quote: input.text, leans: (input.leansOn ?? []).map((code) => idIn(now, code).id) },
     ]);
     if (refused !== undefined) return `Not done. ${refused}`;

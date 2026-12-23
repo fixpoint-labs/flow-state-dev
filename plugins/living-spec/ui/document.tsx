@@ -1,11 +1,11 @@
-/** The spec as a page: every line with its mark and the reason for it, threads between lines that lean on each other, and editing in place. */
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+/** The spec as a list: every line with its status, the reason for it and who checked it last, edited in place. */
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Held } from "./api";
 import { Details } from "./details";
 import { apply, freshId, headingText, isHeading, jobOf, judge, type Line, linesIn, LONGEST, lost, numbers, Refused, type State } from "./rules";
 import type { Links } from "./shared/page";
 import { Announce, Button } from "./shared/parts";
-import { type Said, LABEL, lines as countLines, linesNamed, reason } from "./words";
+import { ago, type Said, LABEL, lines as countLines, linesNamed, reason } from "./words";
 
 const SHAPE: Record<State, ReactNode> = {
   proven: <path d="M6.5 11.5l3 3 6-7" />,
@@ -13,21 +13,20 @@ const SHAPE: Record<State, ReactNode> = {
   broken: <path d="M7.5 7.5l7 7M14.5 7.5l-7 7" />,
   open: null,
 };
-const Mark = ({ state, was }: { state: State; was: boolean }) => (
+const Mark = ({ state }: { state: State }) => (
   <svg className="ls-mark" data-state={state} viewBox="0 0 22 22" aria-hidden="true">
     <circle cx="11" cy="11" r="9.5" />
-    {was ? SHAPE.proven : SHAPE[state]}
+    {SHAPE[state]}
   </svg>
 );
 export const Sentence = ({ said }: { said: Said }) => <>{said.map((part, at) => (typeof part === "string" ? part : <code key={at} data-extra={part.extra}>{part.code}</code>))}</>;
 
-export function Document({ held, sample = false, checking, tryText, onCheck, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; tryText?: ReactNode; /** Have Prover look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void } & Links) {
+export function Document({ held, sample = false, checking, only, onCheck, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void } & Links) {
   const { spec, verdicts, edit, undo, undone } = held;
   // With the words as they stood when editing began: another window may change them meanwhile.
   const [editing, setEditing] = useState<{ readonly id: string; readonly from: string }>();
   const [open, setOpen] = useState<string>();
   const [risk, setRisk] = useState<readonly string[]>([]);
-  const [near, setNear] = useState<string>();
   const page = useRef<HTMLOListElement>(null);
   const number = numbers(spec);
 
@@ -50,8 +49,6 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
     if (foot !== undefined && undo!.lost.some((id) => (line(id)?.getBoundingClientRect().bottom ?? 0) > foot)) line(undo!.from)?.scrollIntoView?.({ block: "start" });
   }, [struck]);
 
-  // A line that lost its proof turns after the one that changed, in order, so the eye can follow.
-  const lag = (id: string) => (undo === undefined || !undo.lost.includes(id) || undo.from === id ? 0 : 1 + undo.lost.filter((one) => one !== undo.from).indexOf(id));
   const words = (id: string) => page.current?.querySelector<HTMLElement>(`[data-line="${id}"] .ls-words`);
   const stop = (id: string) => {
     setEditing(undefined);
@@ -95,10 +92,15 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
   return (
     <div className="ls-page" data-sample={sample || undefined}>
       <Announce>{told}</Announce>
-      <Threads held={held} page={page} near={editing?.id ?? near ?? open} risk={risk} />
-      <ol ref={page} className="ls-lines" onPointerLeave={() => setNear(undefined)}>
+      <div className="ls-head" aria-hidden="true">
+        <span>Requirement</span>
+        <span>Last checked</span>
+      </div>
+      <ol ref={page} className="ls-lines">
         {spec.lines.map((line) => {
           const verdict = verdicts.get(line.id);
+          // What is being edited or read stays, whatever it turns into.
+          if (only !== undefined && editing?.id !== line.id && open !== line.id && !(verdict !== undefined && only(verdict.state))) return null;
           const editor = editing?.id === line.id && (
             <Editor
               label={verdict === undefined ? "The heading" : `Line ${number.get(line.id)}`}
@@ -124,8 +126,6 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
               </li>
             );
           const busy = checking.has(line.id);
-          // The change on screen took its proof: it keeps a trace of its green until the next one.
-          const was = undo?.lost.includes(line.id) === true && verdict.state === "open";
           const needsYou = jobOf(line, held.tasks)?.status === "waiting" && jobOf(line, held.tasks)?.part === "change" && verdict.state !== "proven" && verdict.state !== "yours";
           const said = reason(spec, line, verdict, held.seen, held.tasks);
           return (
@@ -136,16 +136,10 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
               data-state={verdict.state}
               data-risk={risk.includes(line.id) || undefined}
               data-open={open === line.id || undefined}
-              data-was={was || undefined}
               data-busy={busy || undefined}
-              style={{ "--lag": lag(line.id) } as CSSProperties}
-              onPointerEnter={() => setNear(line.id)}
-              onFocus={() => setNear(line.id)}
             >
-              <span className="ls-side">
-                <Mark state={verdict.state} was={was} />
-                <span className="ls-number">{number.get(line.id)}</span>
-              </span>
+              <span className="ls-number">{number.get(line.id)}</span>
+              <Mark state={verdict.state} />
               <div className="ls-body">
                 {editor || (
                   <button type="button" className="ls-words" onClick={() => setEditing({ id: line.id, from: line.text })} title="Edit">
@@ -154,14 +148,21 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
                 )}
                 <button type="button" className="ls-why" aria-expanded={open === line.id} onClick={() => toggle(line.id)}>
                   <strong data-needs={(needsYou && !busy) || undefined}>{busy ? "Checking" : needsYou ? "Needs you" : LABEL[verdict.state]}</strong>
-                  <span>{busy ? "Prover is looking for proof." : <Sentence said={said} />}</span>
+                  <span>{busy ? "Spec Checker is looking for proof." : <Sentence said={said} />}</span>
                   <svg className="ls-more" viewBox="0 0 12 12" aria-hidden="true">
                     <path d="M3 4.5l3 3 3-3" />
                   </svg>
                 </button>
                 {open === line.id ? <Details held={held} line={line} verdict={verdict} sample={sample} onRemove={() => remove(line)} onCheck={onCheck === undefined || busy ? undefined : () => onCheck(line)} openTask={openTask} openTeammate={openTeammate} /> : null}
-                {tryText !== undefined && line.id === "limit" && editing?.id !== line.id ? tryText : null}
               </div>
+              <span className="ls-by">
+                {verdict.check === null ? null : (
+                  <>
+                    <span>{verdict.check.by}</span>
+                    <span>{ago(verdict.check.at)}</span>
+                  </>
+                )}
+              </span>
             </li>
           );
         })}
@@ -259,47 +260,5 @@ function Adder({ onAdd }: { onAdd: (text: string) => boolean }) {
       />
       {text.trim() === "" ? null : <Button onClick={send}>Add</Button>}
     </div>
-  );
-}
-
-type Thread = { readonly key: string; readonly from: string; readonly to: string; readonly d: string };
-/** Thin threads in the margin, from each line to the lines it leans on. The same is said in words in the line's details. */
-function Threads({ held, page, near, risk }: { held: Held; page: { readonly current: HTMLOListElement | null }; near: string | undefined; risk: readonly string[] }) {
-  const { spec, undo } = held;
-  const [threads, setThreads] = useState<readonly Thread[]>([]);
-  const measure = useCallback(() => {
-    const list = page.current;
-    if (list === null) return;
-    const at = (id: string) => {
-      const mark = list.querySelector(`[data-line="${id}"] .ls-mark`)?.getBoundingClientRect();
-      return mark === undefined ? undefined : mark.top + mark.height / 2 - list.getBoundingClientRect().top;
-    };
-    const next = spec.lines.flatMap((line) =>
-      line.leans.flatMap((on): Thread[] => {
-        const [a, b] = [at(on), at(line.id)];
-        if (a === undefined || b === undefined) return [];
-        const out = 24 - Math.min(20, 9 + Math.abs(b - a) / 22);
-        return [{ key: `${line.id}-${on}`, from: on, to: line.id, d: `M24 ${a}C${out} ${a} ${out} ${a} ${out} ${a + (b - a) * 0.3}L${out} ${b - (b - a) * 0.3}C${out} ${b} ${out} ${b} 24 ${b}` }];
-      }),
-    );
-    setThreads((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
-  }, [page, spec.lines]);
-  useLayoutEffect(measure);
-  useEffect(() => {
-    const list = page.current;
-    if (list === null || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(list);
-    return () => watch.disconnect();
-  }, [measure, page]);
-  return (
-    <svg className="ls-threads" aria-hidden="true">
-      {threads.map(({ key, from, to, d }) => (
-        <g key={key} data-near={near === from || near === to || undefined} data-risk={(risk.includes(to) && near === from) || undefined}>
-          <path d={d} />
-          {undo?.from === from && undo.lost.includes(to) ? <path key={undo.n} className="ls-pulse" d={d} pathLength={1} /> : null}
-        </g>
-      ))}
-    </svg>
   );
 }

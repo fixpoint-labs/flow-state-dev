@@ -4,10 +4,10 @@ import { type Links, useStartAtTop } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
 import { type Held, useKept, useSampleSpec, useStoredSpec } from "./api";
 import { Document, Editor } from "./document";
-import { headingText, isHeading, linesIn, LONGEST, MOST, numbers, type Offer, offers, tally } from "./rules";
+import { headingText, isHeading, linesIn, LONGEST, MOST, numbers, type Offer, offers, type State, tally } from "./rules";
 import { SAMPLE, TRY } from "./sample";
-import { PROVER, useWork, type Work, withIds } from "./work";
-import { counts, lines, linesNamed } from "./words";
+import { CHECKER, useWork, type Work, withIds } from "./work";
+import { asMarkdown, counts, lines, linesNamed } from "./words";
 import "./living-spec.css";
 
 export default function SpecSheet({ openTeammate, openTask }: Links) {
@@ -23,8 +23,9 @@ export default function SpecSheet({ openTeammate, openTask }: Links) {
 }
 
 const NOBODY: ReadonlySet<string> = new Set();
+const needsWork = (state: State) => state === "broken" || state === "open";
 
-/** Before there is a spec: the sample, ready to change, and the way to a real one. */
+/** Before there is a spec: how to begin one, and a sample of what it becomes. */
 function Start({ held, work, openTeammate }: { held: Held; work: Work } & Links) {
   const sample = useSampleSpec(SAMPLE);
   const [hidden, setHidden] = useKept("living-spec.sample", "shown");
@@ -36,78 +37,68 @@ function Start({ held, work, openTeammate }: { held: Held; work: Work } & Links)
   if (work.drafting) return <Drafting />;
   return (
     <div className="ls-start">
-      <h2>Every line says whether it’s still true.</h2>
-      {shown ? (
-        <section className="ls-case" aria-label="Sample spec">
-          <p className="ls-sample">
-            <span>
-              <strong>Sample.</strong> Change line 2 and watch what stops being proven.
-            </span>
-            <Button
-              look="quiet"
-              onClick={() => {
-                setHidden("hidden");
-                requestAnimationFrame(() => own.current?.querySelector("input")?.focus());
-              }}
-            >
-              Hide sample
-            </Button>
-          </p>
-          <Top held={sample} />
-          <Document
-            held={sample}
-            sample
-            checking={NOBODY}
-            tryText={
-              ready ? (
-                <Button look="primary" className="ls-try" onClick={() => sample.edit([{ do: "reword", id: TRY.line, text: TRY.text, from: TRY.from }], { said: "You changed line 2.", from: TRY.line, edits: [{ do: "reword", id: TRY.line, text: TRY.from, from: TRY.text }] })}>
-                  Make it 50,000
-                </Button>
-              ) : undefined
-            }
-          />
-          {/* One thing to press at a time: the change first, then the work it makes. */}
-          {ready && sample.undo === undefined ? null : <ToDo held={sample} work={{ ...work, coder: { ready: true, harness: "", label: "", chosen: true }, busy: false, starting: false, start: () => setTold(true), check: () => setTold(true) }}>
-            {told ? <p role="status">This is a sample, so nothing was started. In your own spec, your teammates get to work.</p> : null}
-          </ToDo>}
-        </section>
-      ) : null}
+      <p className="ls-intro">List what your project must do. Each requirement is checked against the project’s files, and you see when a later change breaks one.</p>
       <div ref={own}>
-        <Write held={held} work={work} first={!shown}>
+        <Write held={held} work={work}>
           {shown ? null : (
             <Button look="quiet" onClick={() => setHidden("shown")}>
-              Show me the sample
+              Show the sample
             </Button>
           )}
         </Write>
       </div>
       <Answer work={work} openTeammate={openTeammate} />
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
+      {shown ? (
+        <section className="ls-case ls-example" aria-label="Sample spec">
+          <p className="ls-sample">
+            <span>
+              <strong>Sample.</strong> These files don’t exist. Edit a line to see what it affects.
+            </span>
+            {ready ? (
+              <Button onClick={() => sample.edit([{ do: "reword", id: TRY.line, text: TRY.text, from: TRY.from }], { said: "You changed line 2.", from: TRY.line, edits: [{ do: "reword", id: TRY.line, text: TRY.from, from: TRY.text }] })}>Change line 2 to 50,000</Button>
+            ) : null}
+            <Button
+              look="quiet"
+              onClick={() => {
+                setHidden("hidden");
+                requestAnimationFrame(() => own.current?.querySelector("button")?.focus());
+              }}
+            >
+              Remove sample
+            </Button>
+          </p>
+          <Top held={sample} />
+          <Document held={sample} sample checking={NOBODY} />
+          {/* Nothing to do is offered before something changed: the way to begin is above. */}
+          {ready && sample.undo === undefined ? null : <ToDo held={sample} work={{ ...work, coder: { ready: true, harness: "", label: "", chosen: true }, busy: false, starting: false, start: () => setTold(true), check: () => setTold(true) }}>
+            {told ? <p role="status">This is a sample, so nothing was started. In your own spec, your teammates get to work.</p> : null}
+          </ToDo>}
+        </section>
+      ) : null}
     </div>
   );
 }
 
-/** While Prover writes the first draft: the page it will fill. */
+/** While Spec Checker writes the first draft: the page it will fill. */
 const Drafting = () => (
   <section className="ls-drafting" role="status">
-    <h2>Prover is reading your project.</h2>
-    <p>The first lines appear here in a moment. Then it looks for proof of each.</p>
+    <h2>Spec Checker is reading your project.</h2>
+    <p>The first draft appears here in a moment. Then each line is checked.</p>
     {[72, 88, 60].map((width) => (
       <div key={width} className="ls-line" data-state="open" data-busy aria-hidden="true">
-        <svg className="ls-mark" viewBox="0 0 22 22">
-          <circle cx="11" cy="11" r="9.5" />
-        </svg>
         <i style={{ width: `${width}%` }} />
       </div>
     ))}
   </section>
 );
 
-/** `first`: with the sample away, this is the screen, and its best first step leads. */
-function Write({ held, work, first: leads, children }: { held: Held; work: Work; first: boolean; children: ReactNode }) {
+/** The two ways to begin: a draft from the project, or your own list. */
+function Write({ held, work, children }: { held: Held; work: Work; children: ReactNode }) {
   const [title, setTitle] = useKept("living-spec.draft-title", "");
   const [text, setText] = useKept("living-spec.draft", "");
   const found = useMemo(() => linesIn(text), [text]);
+  const [writing, setWriting] = useState(text !== "" || title !== "");
   const [starting, setStarting] = useState(false);
   const [refused, setRefused] = useState<string>();
   const start = async (event: FormEvent) => {
@@ -125,28 +116,29 @@ function Write({ held, work, first: leads, children }: { held: Held; work: Work;
     // This form is gone by now, so the browser's copy goes by hand.
     for (const key of ["living-spec.draft-title", "living-spec.draft"]) localStorage.removeItem(key);
   };
-  const draft = (
-    <Button look={leads && found.length === 0 ? "primary" : undefined} data-busy={work.busy || undefined} disabled={work.busy} onClick={work.draft}>
-      {work.busy ? "Prover is working" : "Have Prover draft it from this project"}
-    </Button>
-  );
   return (
-    <form className="ls-write" data-leads={leads || undefined} onSubmit={(event) => void start(event)}>
-      <h3>Your own spec</h3>
-      {leads ? <div className="ls-acts">{draft}</div> : null}
-      {leads ? <p>Or write it yourself.</p> : null}
-      <label htmlFor="ls-title">What is it about?</label>
-      <input id="ls-title" className="ls-field" placeholder="Exporting orders" value={title} maxLength={LONGEST.title} onChange={(event) => setTitle(event.target.value)} />
-      <label htmlFor="ls-text">What should be true? One statement on each line.</label>
-      <textarea id="ls-text" className="ls-field" rows={4} placeholder={"An export holds at most 10,000 rows.\nIt opens in Excel without a warning."} value={text} onChange={(event) => setText(event.target.value)} />
+    <form className="ls-write" onSubmit={(event) => void start(event)}>
       <div className="ls-acts">
-        <Button type="submit" look={leads && found.length > 0 ? "primary" : undefined} disabled={found.length === 0 || starting}>
-          {starting ? "Starting" : found.length === 0 ? "Start the spec" : `Start with ${lines(found.length)}`}
+        <Button look={writing ? undefined : "primary"} data-busy={work.busy || undefined} disabled={work.busy} onClick={work.draft}>
+          {work.busy ? "Spec Checker is working" : "Draft it from this project"}
         </Button>
-        {leads ? null : draft}
+        {writing ? null : <Button onClick={() => setWriting(true)}>Write or paste a list</Button>}
         {children}
-        {found.length > MOST.lines ? <small>A spec holds {MOST.lines} lines. This is {found.length}.</small> : null}
       </div>
+      {!writing ? null : (
+        <>
+          <label htmlFor="ls-title">Name</label>
+          <input id="ls-title" className="ls-field" autoFocus placeholder="Exporting orders" value={title} maxLength={LONGEST.title} onChange={(event) => setTitle(event.target.value)} />
+          <label htmlFor="ls-text">Requirements, one on each line</label>
+          <textarea id="ls-text" className="ls-field" rows={5} placeholder={"An export holds at most 10,000 rows.\nIt opens in Excel without a warning."} value={text} onChange={(event) => setText(event.target.value)} />
+          <div className="ls-acts">
+            <Button type="submit" look="primary" disabled={found.length === 0 || starting}>
+              {starting ? "Saving" : found.length === 0 ? "Create the spec" : `Create with ${lines(found.length)}`}
+            </Button>
+            {found.length > MOST.lines ? <small>A spec holds {MOST.lines} lines. This is {found.length}.</small> : null}
+          </div>
+        </>
+      )}
       {refused === undefined ? null : <Problem>{refused}</Problem>}
     </form>
   );
@@ -154,15 +146,29 @@ function Write({ held, work, first: leads, children }: { held: Held; work: Work;
 
 function Own({ held, work, openTeammate, openTask }: { held: Held; work: Work } & Links) {
   const page = useRef<HTMLDivElement>(null);
+  const [filtered, setFiltered] = useState(false);
+  const waiting = [...held.verdicts.values()].filter((one) => needsWork(one.state)).length;
+  const some = waiting > 0 && waiting < held.verdicts.size;
   // The form that started it is gone, and the keyboard's place with it.
   useEffect(() => {
     if (document.activeElement === null || document.activeElement === document.body) page.current?.querySelector<HTMLElement>(".ls-top .ls-words")?.focus({ preventScroll: true });
   }, []);
   return (
     <div className="ls-case" ref={page}>
-      <Top held={held} own />
+      <Top held={held} own>
+        {!some ? null : (
+          <span className="ls-filter" role="group" aria-label="Show">
+            <button type="button" aria-pressed={!filtered} onClick={() => setFiltered(false)}>
+              All {held.verdicts.size}
+            </button>
+            <button type="button" aria-pressed={filtered} onClick={() => setFiltered(true)}>
+              Needs work {waiting}
+            </button>
+          </span>
+        )}
+      </Top>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
-      <Document held={held} checking={work.checking} onCheck={work.busy ? undefined : (line) => work.check([line])} openTask={openTask} openTeammate={openTeammate} />
+      <Document held={held} only={some && filtered ? needsWork : undefined} checking={work.checking} onCheck={work.busy ? undefined : (line) => work.check([line])} openTask={openTask} openTeammate={openTeammate} />
       <Answer work={work} openTeammate={openTeammate} />
       <ToDo held={held} work={work} />
     </div>
@@ -170,7 +176,7 @@ function Own({ held, work, openTeammate, openTask }: { held: Held; work: Work } 
 }
 
 /** The title and how the spec stands. */
-function Top({ held, own = false }: { held: Held; own?: boolean }) {
+function Top({ held, own = false, children }: { held: Held; own?: boolean; children?: ReactNode }) {
   const { spec, verdicts, edit } = held;
   const [naming, setNaming] = useState(false);
   const sum = tally(verdicts);
@@ -210,12 +216,8 @@ function Top({ held, own = false }: { held: Held; own?: boolean }) {
         </h2>
       )}
       <div className="ls-sum">
-        <span className="ls-bar" aria-hidden="true">
-          {[...verdicts].map(([id, { state }]) => (
-            <i key={id} data-state={state} />
-          ))}
-        </span>
         <span>{counts(sum)}</span>
+        {children}
         {own ? <Menu held={held} /> : null}
       </div>
     </header>
@@ -226,9 +228,8 @@ function Menu({ held }: { held: Held }) {
   const [sure, setSure] = useState(false);
   const [copied, setCopied] = useState<string>();
   const copy = async () => {
-    const text = [`# ${held.spec.title}`, "", ...held.spec.lines.map((line) => (isHeading(line.text) ? `\n#${line.text}\n` : `- [${held.verdicts.get(line.id)?.state === "proven" ? "x" : " "}] ${line.text}`))].join("\n");
     // `clipboard` is missing on a page served over plain HTTP from another machine.
-    const done = await Promise.resolve(navigator.clipboard?.writeText(text)).then(() => navigator.clipboard !== undefined, () => false);
+    const done = await Promise.resolve(navigator.clipboard?.writeText(asMarkdown(held.spec, held.verdicts, held.seen, held.tasks))).then(() => navigator.clipboard !== undefined, () => false);
     setCopied(done ? "Copied" : "This browser didn’t allow it");
     setTimeout(() => setCopied(undefined), 2_500);
   };
@@ -244,7 +245,7 @@ function Menu({ held }: { held: Held }) {
   ) : (
     <span className="ls-acts">
       <Button look="quiet" onClick={() => void copy()}>
-        {copied ?? "Copy as text"}
+        {copied ?? "Copy as Markdown"}
       </Button>
       <Button look="quiet" onClick={() => setSure(true)}>
         New spec
@@ -291,13 +292,13 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
       {shown.length === 0 ? null : (
         <>
           {struck.length > 0 ? null : <h3>{counts({ all: shown.length, proven: 0, yours: 0, broken: inState("broken"), open: inState("open") })}</h3>}
-          {/* Where the list has no space, what the button does in one sentence. */}
-          {listing || changes.length === 0 ? null : <p className="ls-brief">{able ? `Coder changes the project for ${named("change")}.${checks ? ` Prover ${struck.length > 0 ? "then " : ""}checks ${named("check")}.` : ""}` : `The project has to change for ${named("change")}.`}</p>}
+          {/* What the button does, where the list doesn’t say it. */}
+          {listing || changes.length === 0 ? null : <p className="ls-brief" data-listed={open || undefined}>{able ? `Coder changes the project so that ${named("change")} ${changes.length === 1 ? "is" : "are"} true.${checks ? ` Spec Checker ${struck.length > 0 ? "then " : ""}checks ${named("check")}.` : ""}` : `The project has to change for ${named("change")}.`}</p>}
           {!open ? null : <ul>
             {shown.slice(0, 6).map((offer) => (
               <li key={offer.line.id}>
-                <span className="ls-who" data-who={offer.part === "change" && able ? "coder" : offer.part === "change" ? "you" : "prover"}>
-                  {offer.part === "change" ? (able ? "Coder" : "You") : "Prover"}
+                <span className="ls-who">
+                  {offer.part === "change" ? (able ? "Coder" : "You") : "Spec Checker"}
                 </span>
                 <span>{taskWords(offer, number, shown)}</span>
               </li>
@@ -316,12 +317,12 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
               </>
             ) : (
               <Button look="primary" disabled={work.busy} onClick={() => work.check(shown.map((offer) => offer.line))}>
-                Have Prover check {shown.length === 1 ? "it" : lines(shown.length)}
+                Have Spec Checker check {shown.length === 1 ? "it" : lines(shown.length)}
               </Button>
             )}
             {struck.length === 0 ? (
               <Button look="quiet" className="ls-last" aria-expanded={listing} onClick={() => setListing(!listing)}>
-                {listing ? "Hide the list" : "What needs doing?"}
+                {listing ? "Hide details" : "Show details"}
               </Button>
             ) : all.length > struck.length ? (
               <Button
@@ -341,7 +342,7 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
       )}
       {work.busy ? (
         <p className="ls-busy" role="status">
-          Prover is checking{work.checking.size === 0 ? "" : ` ${lines(work.checking.size)}`}.
+          Spec Checker is checking{work.checking.size === 0 ? "" : ` ${lines(work.checking.size)}`}.
         </p>
       ) : null}
       {children}
@@ -363,13 +364,13 @@ function Answer({ work: { answer, dismiss }, openTeammate }: { work: Work } & Li
       <p>
         {answer.failed ?? (
           <>
-            <strong>Prover:</strong> {answer.said}
+            <strong>Spec Checker:</strong> {answer.said}
           </>
         )}
       </p>
       <span className="ls-acts">
         {openTeammate === undefined ? null : (
-          <Button look="quiet" onClick={() => openTeammate(PROVER)}>
+          <Button look="quiet" onClick={() => openTeammate(CHECKER)}>
             Open conversation
           </Button>
         )}

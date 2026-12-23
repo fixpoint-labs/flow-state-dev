@@ -13,7 +13,7 @@ const TEXT = {
 };
 type Id = keyof typeof TEXT;
 const check = (line: Id, hours: number, path: string, quote: string, note: string, leaned: Check["leaned"] = {}): Check => ({
-  id: `sample-${line}`, says: "yes", by: path === "" ? "You" : "Prover", at: now - hours * HOUR, note, path, quote, words: TEXT[line], leaned, whileGone: false,
+  id: `sample-${line}`, says: "yes", by: path === "" ? "You" : "Spec Checker", at: now - hours * HOUR, note, path, quote, words: TEXT[line], leaned, whileGone: false,
 });
 const line = (id: Id, checks: Check[], more: Partial<Line> = {}): Line => ({ id, text: TEXT[id], leans: [], checks, job: null, ...more });
 

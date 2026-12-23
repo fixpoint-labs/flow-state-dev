@@ -431,8 +431,8 @@ function reason(spec, line2, verdict, seen, tasks) {
   const job = jobOf(line2, tasks);
   const check = verdict.check;
   const blamed = verdict.blame === null ? void 0 : numbers(spec).get(verdict.blame);
-  if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Prover checks it when Coder is done."];
-  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder\u2019s change is waiting for you in Chief of Staff\u2019s conversation." : "Prover checks it when Coder\u2019s task is done. That is waiting for you in Chief of Staff\u2019s conversation."];
+  if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Spec Checker checks it when Coder is done."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder\u2019s change is waiting for you in Chief of Staff\u2019s conversation." : "Spec Checker checks it when Coder\u2019s task is done. That is waiting for you in Chief of Staff\u2019s conversation."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}\u2026` : check.quote;
   const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder\u2019s task failed." : "";
   switch (verdict.why) {
@@ -447,9 +447,9 @@ function reason(spec, line2, verdict, seen, tasks) {
     case "reworded":
       return check.path !== "" && seen.checks[check.id]?.holds !== false && seen.checks[check.id]?.unread !== true && undone === "" ? ["Its words changed. ", { code: check.path }, " still says ", { code: quote }] : ["Its words changed since it was proven.", undone];
     case "leaned":
-      return [blamed === void 0 ? "A line it leaned on was removed." : `Line ${blamed} changed, and this was proven with its old words.`, undone];
+      return [blamed === void 0 ? "A line it depended on was removed." : `Line ${blamed} changed, and this was proven with its old words.`, undone];
     case "rests":
-      return [`It has its own proof, but leans on line ${blamed}, which isn\u2019t proven.`];
+      return [`It has its own proof, but depends on line ${blamed}, which isn\u2019t proven.`];
     case "denied":
       return [`Not true yet. ${check.note}`, undone];
     case "unsure":
@@ -465,7 +465,7 @@ function reason(spec, line2, verdict, seen, tasks) {
 var flat = (said) => said.map((part2) => typeof part2 === "string" ? part2 : part2.code).join("");
 
 // ../../plugins/living-spec/kit/mixin.ts
-var PROVER = "Prover";
+var CHECKER = "Spec Checker";
 var answer = z3.object({ said: z3.string() });
 function specInWords(spec, seen) {
   if (spec.title === "") return "There is no spec yet.";
@@ -519,14 +519,14 @@ var startLivingSpec = handler2({
   resources,
   execute: (input, ctx) => inWords(async () => {
     const lines = input.lines.map((text) => ({ id: freshId("l"), text }));
-    const { spec, seen, refused } = await editSpec(ctx, PROVER, () => [{ do: "start", title: input.title, lines }]);
+    const { spec, seen, refused } = await editSpec(ctx, CHECKER, () => [{ do: "start", title: input.title, lines }]);
     return refused === void 0 ? specInWords(spec, seen) : `Not done. ${refused}`;
   })
 });
 var lineCode = z3.string().describe("The line's whole code, as readLivingSpec gives it.");
 var record = (says3) => (input, ctx) => inWords(async () => {
   if (says3 === "yes" && input.path.trim() === "") throw new Refused("A proof needs a file in the project and the text in it.");
-  const { spec, seen, refused } = await editSpec(ctx, PROVER, (now) => [
+  const { spec, seen, refused } = await editSpec(ctx, CHECKER, (now) => [
     { do: "check", ...idIn(now, input.line), says: says3, note: input.note.replace(/`/g, ""), path: input.path.replace(/^\.\//, ""), quote: input.text, leans: (input.leansOn ?? []).map((code) => idIn(now, code).id) }
   ]);
   if (refused !== void 0) return `Not done. ${refused}`;

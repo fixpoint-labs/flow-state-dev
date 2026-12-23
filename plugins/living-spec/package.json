@@ -2,7 +2,7 @@
   "name": "living-spec",
   "version": "1.0.0",
   "private": true,
-  "description": "A spec where every line says whether it is still true, and shows the proof.",
+  "description": "A list of requirements, each checked against the project's files, with the evidence.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"

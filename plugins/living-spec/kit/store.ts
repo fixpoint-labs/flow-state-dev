@@ -1,4 +1,4 @@
-/** Where the spec lives: one record per user, shared by the screen and Prover's tools. */
+/** Where the spec lives: one record per user, shared by the screen and Spec Checker's tools. */
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -64,7 +64,7 @@ export async function editSpec(ctx: BlockContext, by: string, plan: (now: Spec) 
   const root = projectFolder(ctx);
   let refused: string | undefined;
   try {
-    // Prover and the user can write at once, and the write alone gives up after three tries.
+    // Spec Checker and the user can write at once, and the write alone gives up after three tries.
     await retryOnConflict(() =>
       updateStateWith(refOf(ctx) as never, (async (now: Spec) => {
         // Looked at again on every try, so the files are judged against the spec being changed.

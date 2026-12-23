@@ -1,5 +1,5 @@
 /** What the screens say about a line. */
-import { type Check, jobOf, type Line, type Seen, type Spec, type Tally, type Tasks, type Verdict, numbers } from "./rules";
+import { type Check, jobOf, type Line, type Seen, type Spec, type Tally, type Tasks, type Verdict, headingText, isHeading, numbers } from "./rules";
 
 export const LABEL = { proven: "Proven", yours: "Your word", broken: "Broken", open: "Not proven" } as const;
 
@@ -28,8 +28,8 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
   const job = jobOf(line, tasks);
   const check = verdict.check as Check;
   const blamed = verdict.blame === null ? undefined : numbers(spec).get(verdict.blame);
-  if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Prover checks it when Coder is done."];
-  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder’s change is waiting for you in Chief of Staff’s conversation." : "Prover checks it when Coder’s task is done. That is waiting for you in Chief of Staff’s conversation."];
+  if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Spec Checker checks it when Coder is done."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder’s change is waiting for you in Chief of Staff’s conversation." : "Spec Checker checks it when Coder’s task is done. That is waiting for you in Chief of Staff’s conversation."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}…` : check.quote;
   const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder’s task failed." : "";
   switch (verdict.why) {
@@ -46,9 +46,9 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
         ? ["Its words changed. ", { code: check.path }, " still says ", { code: quote }]
         : ["Its words changed since it was proven.", undone];
     case "leaned":
-      return [blamed === undefined ? "A line it leaned on was removed." : `Line ${blamed} changed, and this was proven with its old words.`, undone];
+      return [blamed === undefined ? "A line it depended on was removed." : `Line ${blamed} changed, and this was proven with its old words.`, undone];
     case "rests":
-      return [`It has its own proof, but leans on line ${blamed}, which isn’t proven.`];
+      return [`It has its own proof, but depends on line ${blamed}, which isn’t proven.`];
     case "denied":
       return [`Not true yet. ${check.note}`, undone];
     case "unsure":
@@ -73,3 +73,14 @@ export function counts(t: Tally): string {
 }
 /** How many lines: "1 line", "3 lines". */
 export const lines = (count: number): string => (count === 1 ? "1 line" : `${count} lines`);
+
+/** The spec as Markdown, with each line's status, the reason and who checked it. */
+export function asMarkdown(spec: Spec, verdicts: ReadonlyMap<string, Verdict>, seen: Seen, tasks: Tasks): string {
+  const said = spec.lines.map((line) => {
+    const verdict = verdicts.get(line.id);
+    if (verdict === undefined || isHeading(line.text)) return `\n## ${headingText(line.text)}\n`;
+    const by = verdict.check === null ? "" : ` (${verdict.check.by}, ${new Date(verdict.check.at).toISOString().slice(0, 10)}${verdict.check.path === "" ? "" : `, ${verdict.check.path}`})`;
+    return `- [${verdict.state === "proven" || verdict.state === "yours" ? "x" : " "}] ${line.text}\n  - ${LABEL[verdict.state]}: ${flat(reason(spec, line, verdict, seen, tasks))}${by}`;
+  });
+  return [`# ${spec.title}`, "", ...said, ""].join("\n");
+}
