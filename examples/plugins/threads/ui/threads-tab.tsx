@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { useView } from "@flow-state-dev/react";
 import "./threads.css";
-import { useThreads, type Thread } from "./api";
+import { useOffered, useThreads, type Thread } from "./api";
 import { NotYet, ThreadsIcon } from "./parts";
 
 type Props = { workerId: string; SheetItem: ComponentType<{ sheet: string; item: string; children: ReactNode }> };
@@ -28,6 +28,7 @@ function startedOn(at: number): string {
 
 export default function ThreadsTab({ workerId, SheetItem }: Props) {
   const { threads: all, stale, refresh } = useThreads();
+  const offered = useOffered(workerId);
   if (all === undefined) return <NotYet failed={stale} retry={refresh} />;
   const threads = all.filter((thread) => thread.workerId === workerId).reverse();
   const closed = threads.filter((thread) => thread.closedAt !== null);
@@ -52,7 +53,7 @@ export default function ThreadsTab({ workerId, SheetItem }: Props) {
         <div className="threads-empty">
           <ThreadsIcon />
           <strong>No threads yet</strong>
-          <p>Point at any reply and press Start thread to talk about just that, without filling up this conversation.</p>
+          <p>{offered === false ? "This teammate doesn't take threads. The others do." : "Press Start thread under any reply to talk about just that. This conversation stays as it is."}</p>
         </div>
       ) : null}
       {list(threads.filter((thread) => thread.closedAt === null))}

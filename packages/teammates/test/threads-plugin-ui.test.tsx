@@ -83,7 +83,7 @@ async function boot() {
   const fetcher: typeof fetch = async (input, init) =>
     down.now && init?.method === "POST" && String(input).includes("respond") ? new Response("{}", { status: 503 }) : inProcess(input, init);
 
-  /** Two replies of Chief of Staff's, one of Plugin Manager's, the tab and the sheet, as Teammates places them. */
+  /** Two replies of the lead's, one of Plugin Manager's, the tab and the sheet, as Teammates places them. */
   function Page() {
     const [item, setItem] = useState<string>();
     const openSheet = (_key: string, opened?: string) => setItem(opened);

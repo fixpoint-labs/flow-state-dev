@@ -119,11 +119,12 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
       }
       refresh();
       const response = await flow.send("respond", { message: first && quote !== undefined ? withQuote(quote, message) : message }, { sessionId: to.sessionId, stream: true });
-      if (!response.ok) throw new Error(`The message was refused (${response.status}).`);
+      if (!response.ok) throw new Error("Your message wasn't sent. Try again.");
       if (feed?.sessionId === to.sessionId) feed.followResponse(response);
       else early.current = { sessionId: to.sessionId, response };
     });
 
+  const box = useRef<HTMLTextAreaElement>(null);
   const running = turns.filter((turn) => turn.status === "in_progress");
   const stop = () => {
     // A turn that ended meanwhile refuses; there is nothing left to stop.
@@ -143,6 +144,8 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  // Closing folds a thread away, so not while it answers or waits on the user.
+  const busy = turns.some((turn) => turn.status === "in_progress" || turn.status === "suspended");
   const closed = thread !== undefined && thread.closedAt !== null;
   return (
     <FlowProvider userId={page.userId} baseUrl={page.baseUrl} apiPath={page.apiPath} fetcher={page.fetcher} flowKind={WORKER_FLOW} renderers={renderers}>
@@ -153,7 +156,9 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
           </button>
         ) : quote === undefined ? null : (
           <details className="threads-quote" open={first}>
-            <summary>About this reply</summary>
+            <summary>
+              About this reply<span className="threads-gist">{quote.replace(/[*_`#>]/g, "").trim().split("\n")[0]}</span>
+            </summary>
             <blockquote>
               <ItemsRenderer lines={[quoted(quote)]} />
             </blockquote>
@@ -190,6 +195,7 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
         <div className="threads-foot">
           {closed ? <p className="threads-note">This thread is closed. A new message opens it again.</p> : null}
           <textarea
+            ref={box}
             aria-label="Message in this thread"
             placeholder="Message in this thread…"
             autoFocus
@@ -203,20 +209,37 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
             }}
           />
           <div className="threads-actions">
-            {thread !== undefined && !closed ? (
-              <button type="button" className="threads-quiet" onClick={() => void close({ replyId }).then(refresh, (error: Error) => setProblem(error.message))}>
+            {thread !== undefined && !closed && !busy ? (
+              <button
+                type="button"
+                className="threads-quiet"
+                onClick={() => {
+                  // The button goes away, so the focus moves on.
+                  box.current?.focus();
+                  void close({ replyId }).then(refresh, (error: Error) => setProblem(error.message));
+                }}
+              >
                 Close thread
               </button>
             ) : null}
             <span className="threads-gap" />
             {running.length > 0 ? (
-              <button type="button" title={`Stop (${interruptChordLabel()})`} onClick={stop}>
+              <button
+                type="button"
+                title={`Stop (${interruptChordLabel()})`}
+                onClick={() => {
+                  box.current?.focus();
+                  stop();
+                }}
+              >
                 Stop
               </button>
             ) : null}
-            <button type="button" data-primary disabled={!ready || !draft.canSend || draft.sending} onClick={send}>
-              Send
-            </button>
+            {running.length > 0 && !draft.canSend ? null : (
+              <button type="button" data-primary disabled={!ready || !draft.canSend || draft.sending} onClick={send}>
+                Send
+              </button>
+            )}
           </div>
           {(draft.failure ?? problem) !== undefined ? <p className="threads-problem" role="alert">{draft.failure ?? problem}</p> : null}
         </div>

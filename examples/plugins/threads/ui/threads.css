@@ -18,6 +18,9 @@
 .threads-quote { padding: 6px 12px; border-left: 3px solid var(--line2); background: var(--wash); }
 .threads-quote blockquote { max-height: 14em; margin: 0; padding: 4px 0; overflow: auto; color: var(--ink2); }
 .threads-lines { display: flex; flex: 1; flex-direction: column; gap: 16px; }
+.threads-quote summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-gist { margin-left: 8px; font-weight: 400; }
+.threads-quote[open] .threads-gist { display: none; }
 .threads-steps p, .threads-answering { margin: 0; font-size: 13px; color: var(--ink3); }
 .threads-answering { color: var(--blue); animation: threads-breathe 1.6s ease-in-out infinite alternate; }
 @keyframes threads-breathe { to { opacity: 0.55; } }
@@ -29,8 +32,10 @@
 /* The sheet's own padding is 16px: the foot covers it, so nothing scrolls into view below the composer. */
 .threads-foot { position: sticky; bottom: -16px; display: grid; gap: 8px; margin-bottom: -16px; padding: 8px 0 16px; background: var(--card); }
 .threads-foot textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 8px; resize: vertical; background: transparent; color: var(--ink); font-size: 14px; }
+.threads-foot textarea::placeholder { color: var(--ink3); opacity: 1; }
 .threads-foot textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
-.threads-actions { display: flex; align-items: center; gap: 8px; }
+/* The app's jump-to-latest arrow sits in this space, clear of the message box. */
+.threads-actions { display: flex; align-items: center; gap: 8px; min-height: 30px; margin-top: 14px; }
 .threads-gap { flex: 1; }
 .threads-actions button:not(.threads-quiet), .threads-lines [data-suspension] button { padding: 4px 12px; border: 1px solid var(--line2); border-radius: 6px; font-size: 13px; color: var(--ink); }
 .threads-actions button:disabled, .threads-lines [data-suspension] button:disabled { opacity: 0.5; cursor: not-allowed; }

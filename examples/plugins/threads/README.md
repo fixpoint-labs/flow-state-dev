@@ -7,7 +7,7 @@ Take one topic from a teammate's reply into a conversation of its own, and find 
 ## What it adds
 
 - **Start thread**, under every reply of a teammate, beside *Copy*. It opens a sheet with that reply at the top and a message box. The same teammate answers. Once a reply has a thread, the button reads **Open thread**.
-- **The Threads tab** in the right panel: this teammate's threads, newest first. A thread that is answering says so, and one that waits on you says *Needs you*. **Close thread** folds a thread under *Closed*. A new message opens it again.
+- **The Threads tab** in the right panel: this teammate's threads, newest first. A thread that is answering says so, and one that waits on you says *Needs you*. **Close thread** folds a thread under *Closed*. A new message opens it again. While a thread is answering or waiting on you, it stays open.
 
 You can approve things and answer questions inside a thread. If you ask for work there, the teammate passes it to your main conversation, so the task shows on the board you already watch.
 
@@ -20,8 +20,8 @@ pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../examples/
 ```
 
 1. Add `threads-0.1.0.fsd-plugin`: drop it on the Teammates window, upload it under **Settings → Plugins**, or run `teammates add examples/plugins/threads/threads-0.1.0.fsd-plugin`. Restart when it asks.
-2. Ask Chief of Staff for two short ideas.
-3. Point at the reply and press **Start thread**. Ask about one of them.
+2. Ask a teammate, such as Researcher, for two short ideas.
+3. Press **Start thread** under the reply. Ask about one of them.
 4. Close the sheet, then press **T** in the right panel's rail to find the thread again.
 
 ## Good to know

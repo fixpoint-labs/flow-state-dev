@@ -27,6 +27,14 @@ export const readItem = (item: string): { replyId: string; reply?: Reply } => {
   return { replyId: reply.replyId, reply };
 };
 
+const ROSTER = viewRef("workforce-roster", "roster");
+
+/** Whether threads can be started with a teammate; `undefined` until the roster is read. */
+export function useOffered(workerId: string): boolean | undefined {
+  const roster = useView(ROSTER, {} as never).value as readonly { id: string; flow: string }[] | undefined;
+  return roster === undefined ? undefined : roster.find((worker) => worker.id === workerId)?.flow === WORKER_FLOW;
+}
+
 const LIST = viewRef("threads", "list");
 const REPLY = viewRef("threads", "reply");
 
@@ -44,7 +52,7 @@ export function useThreadAction(action: "open" | "close") {
   const { execute } = useAction({ flowKind: "threads", action, result: true });
   return async (input: Partial<Thread> & { reply?: string }): Promise<Thread> => {
     const result = await execute(input, `threads-${crypto.randomUUID()}`);
-    if (result.status !== "completed") throw new Error(result.error?.message ?? `The thread list answered ${result.status}.`);
+    if (result.status !== "completed") throw new Error("The thread couldn't be updated. Try again.");
     return result.output as Thread;
   };
 }
