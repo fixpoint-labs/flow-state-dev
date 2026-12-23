@@ -1,6 +1,5 @@
 /** The parts every plugin of this set draws the same way. Styles in `shared.css`. */
-import { forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { PluginIcon } from "./icon";
 import "./shared.css";
 
@@ -56,75 +55,11 @@ export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: 
   );
 }
 
-/** Says the data on screen is a sample, and removes it in one press. */
-export function SampleNote({ children, onRemove, busy }: { children: ReactNode; onRemove: () => void; busy?: boolean }) {
-  return (
-    <div className="bk-note" data-sample>
-      <span>
-        <strong>Sample.</strong> {children}
-      </span>
-      <Button onClick={onRemove} disabled={busy}>
-        Remove sample
-      </Button>
-    </div>
-  );
-}
-
 /** Words for a screen reader when something changes by itself. */
 export function Announce({ children }: { children: string }) {
   return (
     <div role="status" aria-live="polite" className="bk-hidden">
       {children}
     </div>
-  );
-}
-
-/**
- * `children` over the whole window, for a view the sheet is too small for. A dialog of the plugin's
- * own: Esc closes it and leaves the sheet open, since Teammates' sheet lets a dialog over it keep its Esc.
- */
-export function FullWindow({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const frame = useRef<HTMLElement>(null);
-  const close = useRef(onClose);
-  useEffect(() => {
-    close.current = onClose;
-  });
-  // Takes focus while open, keeps Tab inside, and gives focus back after.
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    if (!frame.current!.contains(before)) frame.current!.focus();
-    const onKey = (event: KeyboardEvent) => {
-      const node = frame.current;
-      // A focused control that goes away leaves the keyboard on the page's body: that is still this window's.
-      const lost = document.activeElement === document.body;
-      if (node === null || !(lost || node.contains(document.activeElement))) return;
-      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
-        event.preventDefault();
-        close.current();
-      } else if (event.key === "Tab") {
-        const stops = [...node.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled"));
-        const edge = event.shiftKey ? stops[0] : stops.at(-1);
-        if (lost || document.activeElement === edge || document.activeElement === node) {
-          event.preventDefault();
-          (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      before?.focus?.();
-    };
-  }, []);
-  return createPortal(
-    <section ref={frame} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="bk-root bk-window" style={{ gap: 0 }}>
-      <header className="bk-window-bar">
-        <PluginIcon size={24} />
-        <h2>{title}</h2>
-        <Button onClick={onClose}>Exit full window</Button>
-      </header>
-      <div className="bk-window-body">{children}</div>
-    </section>,
-    document.body,
   );
 }
