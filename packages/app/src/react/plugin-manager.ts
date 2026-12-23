@@ -48,6 +48,9 @@ export type PluginChangeFile = { readonly path: string; readonly added: number |
 /** Which plugin a change is to. */
 type Named = { readonly scope: ListedPlugin["scope"]; readonly name: string };
 
+/** A change's plugin, with its icon as the server read it, when it has one. */
+type Shown = Named & { readonly icon?: string };
+
 /**
  * A staged draft's own part of its install: the installed hash it is diffed against (`null`: none),
  * each changed file's lines, and what its code reaches. The preview's answer, never the draft's card.
@@ -60,7 +63,7 @@ export type PluginDraftShown = { readonly base: string | null; readonly changes:
  * off; removing one.
  */
 export type PluginChange =
-  | (Named & {
+  | (Shown & {
       readonly kind: "install";
       readonly version: string;
       readonly hash: string;
@@ -79,8 +82,8 @@ export type PluginChange =
       /** The plugins (it, or one it pulls in) whose script switch is on: Apply names them. */
       readonly scripts?: readonly string[];
     })
-  | (Named & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
-  | (Named & {
+  | (Shown & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
+  | (Shown & {
       readonly kind: "off" | "remove";
       /** The enabled plugins that stop loading with it. */
       readonly stopsLoading?: readonly string[];
@@ -216,6 +219,19 @@ function libraryList(change: Extract<PluginChange, { kind: "install" }>, busy: b
   );
 }
 
+/**
+ * A plugin's icon, in an `<img>` so nothing in it runs or loads, or the same plug for every plugin
+ * without one. Decoration beside its name, which says which plugin it is.
+ */
+function pluginIcon(icon: string | undefined): ReactNode {
+  if (icon !== undefined) return createElement("img", { src: icon, alt: "", width: 24, height: 24, "data-plugin-icon": "own" });
+  return createElement(
+    "svg",
+    { viewBox: "0 0 24 24", width: 24, height: 24, "aria-hidden": true, "data-plugin-icon": "none", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
+    createElement("path", { d: "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" }),
+  );
+}
+
 /** What a change does, as a heading. */
 function changeTitle(change: PluginChange): string {
   if (change.kind === "install") return `Install ${change.name} ${change.version} (${change.scope})`;
@@ -253,7 +269,7 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
       createElement(
         "section",
         { key: `${change.kind}:${change.scope}/${change.name}`, "data-change-kind": change.kind, "data-plugin": change.name },
-        createElement("h4", null, changeTitle(change)),
+        createElement("h4", null, pluginIcon(change.icon), changeTitle(change)),
         change.kind === "install" || change.kind === "on"
           ? createElement(
               "div",
@@ -440,6 +456,7 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
         scope,
         name: shown.name,
         version: shown.version,
+        ...(shown.icon === undefined ? {} : { icon: shown.icon }),
         hash: shown.hash,
         source: shown.source,
         ...(replaces === undefined ? {} : { replaces }),
@@ -456,7 +473,7 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
     shownTurnOn: async (named) => {
       // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
       const shown = await turnOn(named);
-      return { kind: "on", ...named, hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) };
+      return { kind: "on", ...named, ...(shown.icon === undefined ? {} : { icon: shown.icon }), hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) };
     },
     approve: async (batch) => {
       let left = [...batch];
@@ -567,10 +584,10 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
   const offer = async (listed: ListedPlugin, label: Offer) => {
     setProblem(undefined);
     const named = { scope: listed.scope, name: listed.name };
-    const stops = listed.stopsLoading === undefined ? {} : { stopsLoading: listed.stopsLoading };
-    if (label === "Turn off") return queue({ kind: "off", ...named, ...stops });
-    if (label === "Remove") return queue({ kind: "remove", ...named, ...stops });
-    if (label.startsWith("Remove with ")) return queue({ kind: "remove", ...named, ...stops, alsoRemove: listed.removeOffers ?? [] });
+    const shown = { ...(listed.icon === undefined ? {} : { icon: listed.icon }), ...(listed.stopsLoading === undefined ? {} : { stopsLoading: listed.stopsLoading }) };
+    if (label === "Turn off") return queue({ kind: "off", ...named, ...shown });
+    if (label === "Remove") return queue({ kind: "remove", ...named, ...shown });
+    if (label.startsWith("Remove with ")) return queue({ kind: "remove", ...named, ...shown, alsoRemove: listed.removeOffers ?? [] });
     if (label === "Export") return exportPlugin(listed);
     return busyWhile(async () => queue(await steps.shownTurnOn(named)));
   };
@@ -603,6 +620,7 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
         createElement(
           "li",
           { key: `${listed.scope}/${listed.name}`, "data-plugin-row": listed.name, "data-scope": listed.scope, "data-state": listed.state },
+          pluginIcon(listed.icon),
           createElement("span", null, listed.name),
           listed.developer === true ? createElement("span", { "data-developer": "" }, "developer") : null,
           listed.problem === null ? null : createElement("span", null, listed.problem),

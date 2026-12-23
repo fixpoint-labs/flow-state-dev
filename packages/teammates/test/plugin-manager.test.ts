@@ -154,12 +154,17 @@ describe("an installed plugin", () => {
     expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
   });
 
-  it("holding a file that isn't text is refused, so the copy never damages it", async () => {
+  it("with a PNG icon keeps it byte for byte, so its other files can still be changed", async () => {
     const s = scratch();
     await installed(s, "weather", "weather-1.0.0.fsd-plugin");
-    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]));
-    await expect(startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/icon\.png, which isn't text/);
-    expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00]);
+    mkdirSync(join(s.repo, ".flow-state", "plugins", "weather", "art"));
+    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "art", "icon.png"), png);
+    const draft = await startDraft(s.repo, s.scopes, "weather", { plugin: "weather", scope: "folder" });
+    expect(draft.files).toEqual(["art/icon.png", "kit/index.ts", "package.json"]);
+    expect(readFileSync(join(s.drafts, "weather", "art", "icon.png")).equals(png)).toBe(true);
+    // The model gets words, never an image's bytes read as words.
+    await expect(readDraftFile(s.repo, "weather", "art/icon.png")).rejects.toThrow(/isn't text/);
   });
 
   it("shipped with its kit built and no source is refused, since the draft would lose its code", async () => {
@@ -441,8 +446,10 @@ describe("a builder turn", () => {
     expect((await host.requestsOf(first.session.id)).find((r) => r.id === second.requestId)?.status).toBe("completed");
     expect(existsSync(join(s.drafts, "time-teller", "package.json"))).toBe(false);
     release();
+    // A file is there, empty, a moment before its words are.
+    const written = (file: string) => existsSync(join(s.drafts, "time-teller", file)) && readFileSync(join(s.drafts, "time-teller", file), "utf8") !== "";
     // b:built: Plugin Builder's task session writes the draft, in a session other than the conversation's.
-    for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "package.json")); i += 1) await new Promise((r) => setTimeout(r, 25));
+    for (let i = 0; i < 400 && !written("package.json"); i += 1) await new Promise((r) => setTimeout(r, 25));
     expect(readFileSync(join(s.drafts, "time-teller", "package.json"), "utf8")).toBe(manifest);
     const sessions = new Set((await host.builderRequests()).map((r) => r.sessionId));
     expect(sessions.size, "the build ran in a session of its own").toBeGreaterThan(1);
@@ -455,7 +462,7 @@ describe("a builder turn", () => {
     // don't carry the first build's whole conversation; it reads the draft instead.
     const before = new Set((await host.builderRequests()).map((r) => r.sessionId));
     await host.say(PLUGIN_MANAGER_WORKER, "Make it say the date too.");
-    for (let i = 0; i < 400 && !existsSync(join(s.drafts, "time-teller", "README.md")); i += 1) await new Promise((r) => setTimeout(r, 25));
+    for (let i = 0; i < 400 && !written("README.md"); i += 1) await new Promise((r) => setTimeout(r, 25));
     expect(readFileSync(join(s.drafts, "time-teller", "README.md"), "utf8")).toContain("date");
     const after = new Set((await host.builderRequests()).map((r) => r.sessionId));
     expect([...after].filter((id) => !before.has(id)), "the change opened one new session").toHaveLength(1);
@@ -588,14 +595,17 @@ describe("its files and its setting", () => {
     const page = readFileSync(fileURLToPath(new URL("../../app/src/react/host-libraries.ts", import.meta.url)), "utf8");
     const table = /table = \{([\s\S]*?)\};/.exec(page)?.[1];
     expect(table, "the page's host library table").toBeDefined();
-    const supplied = [...table!.matchAll(/^\s*(?:"([^"]+)"|(\w+))\s*[:,]/gm)].map((m) => m[1] ?? m[2]!);
+    // And what Teammates' own page adds; `teammates/sidebar` and `teammates/coder` are only its built-in fills'.
+    const added = /provideHostLibraries\(\{([\s\S]*?)\}\);/.exec(readFileSync(fileURLToPath(new URL("../src/main.tsx", import.meta.url)), "utf8"))?.[1];
+    expect(added, "the libraries Teammates' page adds").toBeDefined();
+    const supplied = [...`${table!}\n${added!}`.matchAll(/^\s*(?:"([^"]+)"|(\w+))\s*[:,]/gm)].map((m) => m[1] ?? m[2]!);
     // jsx-runtime is what the build emits for JSX, never written by hand.
-    const offered = supplied.filter((name) => name !== "react/jsx-runtime");
+    const offered = supplied.filter((name) => !["react/jsx-runtime", "@flow-state-dev/teammates/sidebar", "@flow-state-dev/teammates/coder"].includes(name));
     const skill = skillText("plugin-ui");
     const section = /## What a component may import\n([\s\S]*?)\n## /.exec(skill)?.[1] ?? "";
     // Package names in the section's bullets; the hook names beside them are camelCase.
     const bullets = [...section.matchAll(/^- (.*)$/gm)].map((m) => m[1]!).join(" ");
-    const listed = [...bullets.matchAll(/`([^`]+)`/g)].map((m) => m[1]!).filter((name) => /^(@[a-z-]+\/[a-z-]+|[a-z-]+)$/.test(name));
+    const listed = [...bullets.matchAll(/`([^`]+)`/g)].map((m) => m[1]!).filter((name) => /^(@[a-z-]+(?:\/[a-z-]+)+|[a-z-]+)$/.test(name));
     expect(listed.sort()).toEqual(offered.sort());
     expect(section).toMatch(/\*\*Not\*\* `@flow-state-dev\/core`/);
   });
