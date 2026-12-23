@@ -1,5 +1,6 @@
 /** The board as the screens hold it: the stored one with edits not yet answered on top, or the sample, which only the page has. And Analyst, who works on it. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { viewRef } from "@flow-state-dev/client";
 import { errorText, messageTeammate, useLive, usePageClient, useRun } from "./shared/page";
 import { apply, type Board, type Edit, EMPTY, news, Refused } from "./rules";
 
@@ -10,11 +11,6 @@ export interface Undo {
   readonly said: string;
   readonly edits: readonly Edit[];
 }
-export interface Trouble {
-  readonly said: string;
-  /** Makes the changes that weren't saved again. */
-  readonly again?: () => void;
-}
 export interface Held {
   readonly board: Board;
   /** Draw `edits` now and store them. `undo` offers to take them back; its words come before the news of who leads. False when the rules refuse. */
@@ -23,19 +19,14 @@ export interface Held {
   readonly settled: () => Promise<void>;
   readonly undo: Undo | undefined;
   readonly takeBack: () => void;
-  readonly problem: Trouble | undefined;
+  readonly problem: string | undefined;
 }
 
-/** Why an edit wasn't stored, and whether making it again could help. */
-type Lost = (said: string, again: boolean) => void;
-
 /** What every board shares: applying an edit to what is on screen, and the way back. */
-function useHeld(board: Board, commit: (edits: readonly Edit[], lost: Lost) => void, settled: () => Promise<void>): Held {
+function useHeld(board: Board, commit: (edits: readonly Edit[], lost: (said: string) => void) => void, settled: () => Promise<void>): Held {
   // Every edit's way back, the newest last. An edit that wasn't stored takes its own out, and leaves the one before it.
   const [ways, setWays] = useState<readonly { readonly undo: Undo | undefined }[]>([]);
-  const [problem, setProblem] = useState<Trouble>();
-  // What wasn't saved since the user last changed something, in order: a later edit can need an earlier one.
-  const unsaved = useRef<readonly { readonly edits: readonly Edit[]; readonly undo: Undo | undefined }[]>([]);
+  const [problem, setProblem] = useState<string>();
   const shown = useRef(board);
   shown.current = board;
   const edit = useCallback(
@@ -45,20 +36,16 @@ function useHeld(board: Board, commit: (edits: readonly Edit[], lost: Lost) => v
         const after = apply(before, edits);
         shown.current = after;
         setProblem(undefined);
-        unsaved.current = [];
         const way = { undo: undo === undefined ? undefined : { ...undo, said: [undo.said, news(before, after)].filter(Boolean).join(" ") } };
         setWays((now) => [...now.slice(-9), way]);
-        commit(edits, (said, again) => {
+        commit(edits, (said) => {
           setWays((now) => now.filter((one) => one !== way));
-          // One that was refused after another got lost may only have missed that one.
-          if (!again && unsaved.current.length === 0) return setProblem({ said });
-          const all = (unsaved.current = [...unsaved.current, { edits, undo }]);
-          setProblem({ said, again: () => all.forEach((one) => edit(one.edits, one.undo)) });
+          setProblem(said);
         });
         return true;
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
-        setProblem({ said: error.message });
+        setProblem(error.message);
         return false;
       }
     },
@@ -88,41 +75,84 @@ const over = (board: Board, waiting: readonly { edits: readonly Edit[] }[]): Boa
     }
   }, board);
 
-/** The user's stored board. Edits are sent one after the other, in the order they were made. */
+/** Whether `board` already holds what `edits` do, so that making them again would change nothing. */
+function holds(board: Board, edits: readonly Edit[]): boolean {
+  try {
+    return JSON.stringify(apply(board, edits).questions) === JSON.stringify(board.questions);
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return edits.some((one) => one.do === "remove" || one.do === "dropAnswer" || one.do === "dropEvidence"); // What it removes is gone already.
+  }
+}
+
+type Entry = { readonly edits: readonly Edit[] };
+
+/** The user's stored board. Edits are sent one after the other, in the order they were made, and stay on screen until the server is known to have them. */
 export function useStoredBoard(): Held & { readonly loaded: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
+  const client = usePageClient();
   const { value, failed, refresh } = useLive<Board>("evidence-board", "show");
   const run = useRun("evidence-board");
   const [answered, setAnswered] = useState<Board>();
-  const [waiting, setWaiting] = useState<readonly { readonly edits: readonly Edit[] }[]>([]);
-  const queue = useRef<readonly { readonly edits: readonly Edit[] }[]>([]);
+  const [waiting, setWaiting] = useState<readonly Entry[]>([]);
+  const queue = useRef<readonly Entry[]>([]);
   const line = useRef<Promise<void>>(Promise.resolve());
+  const [away, setAway] = useState(false);
 
   // The newer of the last read and the last answer: a read that started before an edit can land after it.
   const base = answered !== undefined && (value === undefined || answered.version > value.version) ? answered : value;
   const board = useMemo(() => over(base ?? EMPTY, waiting), [base, waiting]);
+
+  /** The board as it is stored, as soon as the server answers. */
+  const read = useCallback(async (): Promise<Board> => {
+    for (let pause = 500; ; pause = Math.min(pause * 2, 5_000)) {
+      try {
+        const now = (await client.view(viewRef("evidence-board", "show"), {} as never)).value as Board;
+        setAway(false);
+        return now;
+      } catch {
+        setAway(true);
+        await new Promise((done) => setTimeout(done, pause));
+      }
+    }
+  }, [client]);
+  /** Store `edits`. When an answer gets lost, the board itself says whether they were stored, and they are sent again only when they weren't. */
+  const store = useCallback(
+    async (edits: readonly Edit[]): Promise<{ board: Board; refused?: string }> => {
+      const send = () => run<{ board: Board; refused?: string }>("edit", { edits });
+      try {
+        return await send();
+      } catch {
+        const now = await read();
+        if (holds(now, edits)) return { board: now };
+        const again = await send();
+        return holds(again.board, edits) ? { board: again.board } : again;
+      }
+    },
+    [run, read],
+  );
   const commit = useCallback(
-    (edits: readonly Edit[], lost: Lost) => {
-      const entry = { edits };
-      const wait = (next: readonly { readonly edits: readonly Edit[] }[]) => setWaiting((queue.current = next));
+    (edits: readonly Edit[], lost: (said: string) => void) => {
+      const entry: Entry = { edits };
+      const wait = (next: readonly Entry[]) => setWaiting((queue.current = next));
       wait([...queue.current, entry]);
       line.current = line.current.then(async () => {
         try {
-          const done = await run<{ board: Board; refused?: string }>("edit", { edits });
+          const done = await store(edits);
           setAnswered(done.board);
-          if (done.refused !== undefined) lost(done.refused, false);
+          if (done.refused !== undefined) lost(done.refused);
         } catch (error) {
-          // It may have been stored and only the answer lost, so the next read decides.
-          lost(`Teammates didn't confirm that change. The board shows what is saved. ${errorText(error)}`, true);
+          lost(`That change wasn't saved. ${errorText(error)}`);
           refresh();
         }
         wait(queue.current.filter((one) => one !== entry));
       });
     },
-    [run, refresh],
+    [store, refresh],
   );
   const settled = useCallback(() => line.current, []);
   const held = useHeld(board, commit, settled);
-  return { ...held, loaded: base !== undefined, failed, refresh };
+  const problem = away && waiting.length > 0 ? "Not saved yet: Teammates isn't answering. Keep this page open and your changes are saved when it does." : held.problem;
+  return { ...held, problem, loaded: base !== undefined, failed, refresh };
 }
 
 /** `value`, kept in this browser under `key`. */

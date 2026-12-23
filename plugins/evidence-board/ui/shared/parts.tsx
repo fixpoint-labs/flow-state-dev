@@ -33,11 +33,11 @@ export function Loading({ label = "Loading" }: { label?: string }) {
 }
 
 /** Something failed: what, and a way on. */
-export function Problem({ children, onRetry, retry = "Try again" }: { children: ReactNode; onRetry?: () => void; retry?: string }) {
+export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   return (
     <div role="alert" className="eb-note" data-tone="problem">
       <span>{children}</span>
-      {onRetry === undefined ? null : <Button onClick={onRetry}>{retry}</Button>}
+      {onRetry === undefined ? null : <Button onClick={onRetry}>Try again</Button>}
     </div>
   );
 }

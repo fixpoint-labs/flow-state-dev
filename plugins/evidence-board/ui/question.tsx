@@ -232,7 +232,7 @@ export function Said({ held, question }: { held: Held; question?: string }) {
   const undo = question === undefined || held.undo?.question === question ? held.undo : undefined;
   return (
     <>
-      {held.problem === undefined ? null : <Problem onRetry={held.problem.again} retry="Save again">{held.problem.said}</Problem>}
+      {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       <div role="status" className="eb-said" data-shown={undo !== undefined || undefined}>
         {undo === undefined ? null : (
           <>

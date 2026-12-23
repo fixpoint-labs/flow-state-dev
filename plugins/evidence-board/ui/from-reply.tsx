@@ -86,7 +86,7 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
           </Button>
         </div>
       </div>
-      {held.problem === undefined ? null : <Problem>{held.problem.said}</Problem>}
+      {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       <Button look="quiet" className="eb-start" onClick={() => onDone(undefined)}>
         Not now
       </Button>

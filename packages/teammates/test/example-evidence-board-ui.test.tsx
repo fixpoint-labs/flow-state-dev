@@ -169,55 +169,10 @@ describe("evidence-board screens", () => {
     await waitFor(async () => expect((await stored(app)).questions).toEqual(before), later);
   });
 
-  it("puts the board back and says so when a change can't be saved", async () => {
+  it("keeps changes on screen while the server is away, says so, and saves them in order when it's back", async () => {
     const { app, show } = await open();
-    await edit(app, AS_STORED);
     let down = false;
-    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
-    const stands = await enter();
-    const setAside = () => fireEvent.click(screen.getAllByRole("button", { name: "Set aside" })[0]!);
-    down = true;
-    setAside();
-    expect(within(stands).getByText("Favors “A bad deploy”")).toBeTruthy();
-    expect(await screen.findByText(/didn't confirm that change.*Teammates isn't answering/, {}, later)).toBeTruthy();
-    await waitFor(() => expect(within(stands).getByText("Favors “The queue filled up”")).toBeTruthy());
-    // Nothing changed, so there is nothing to take back.
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-
-    // An Undo that isn't saved can be tried again.
-    down = false;
-    setAside();
-    const counts = async () => (await stored(app)).questions[0]!.evidence.filter((piece) => !piece.aside).length;
-    await waitFor(async () => expect(await counts()).toBe(1), later);
-    down = true;
-    press("Undo");
-    expect(await screen.findByText(/didn't confirm that change/, {}, later)).toBeTruthy();
-    down = false;
-    press("Undo");
-    await waitFor(async () => expect(await counts()).toBe(2), later);
-
-    // Words the user typed aren't lost with the form: the change can be made again.
-    press("Add evidence");
-    fill("What you found", "A long note");
-    down = true;
-    press("Add it");
-    await screen.findByText(/didn't confirm that change/, {}, later);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "A long note" })).toBeNull());
-    down = false;
-    press("Save again");
-    await waitFor(async () => expect((await stored(app)).questions[0]!.evidence[2]).toMatchObject({ text: "A long note" }), later);
-  }, 20_000);
-
-  it("saves a question and what was added to it again, when neither could be saved", async () => {
-    const { app, show } = await open();
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let down = false;
-    show(async (input, init) => {
-      if (!down || init?.method !== "POST") return app.fetcher(input, init);
-      await held;
-      throw new TypeError("Failed to fetch");
-    });
+    show((input, init) => (down ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
     await screen.findByText("Sample, with made-up data.");
     down = true;
     fill("What do you need to decide or work out?", "Which database?");
@@ -225,14 +180,57 @@ describe("evidence-board screens", () => {
     press("Add an answer");
     fill("One possible answer", "Postgres");
     press("Add");
-    release();
-    // Both are gone from the screen before either can be made again.
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Which database?" })).toBeNull(), later);
-    await screen.findByRole("button", { name: "Save again" }, later);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await screen.findByText(/^Not saved yet: Teammates isn't answering/, {}, later)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Which database?" })).toBeTruthy();
     down = false;
-    press("Save again");
-    await waitFor(async () => expect((await stored(app)).questions).toMatchObject([{ text: "Which database?", answers: [{ text: "Postgres" }] }]), later);
+    await waitFor(async () => expect((await stored(app)).questions).toMatchObject([{ text: "Which database?", answers: [{ text: "Postgres" }] }]), { timeout: 10_000 });
+    await waitFor(() => expect(screen.queryByText(/^Not saved yet/)).toBeNull(), later);
+  }, 20_000);
+
+  it("keeps the way back to a removed question when only the server's answer got lost", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    const before = (await stored(app)).questions;
+    let losing = false;
+    const lost: string[] = [];
+    show(async (input, init) => {
+      const answer = await app.fetcher(input, init);
+      if (!losing || !String(input).endsWith("/actions/edit")) return answer;
+      losing = false;
+      lost.push(String(input));
+      await waitFor(async () => expect((await stored(app)).questions).toEqual([]), later);
+      throw new TypeError("Failed to fetch");
+    });
+    await enter();
+    losing = true;
+    press("Remove");
+    await waitFor(() => expect(lost).toHaveLength(1), later);
+    await new Promise((done) => setTimeout(done, 1_000));
+    // It was stored, so there is nothing to complain about, and it can still be taken back.
+    expect(screen.queryByRole("alert")).toBeNull();
+    press("Undo");
+    await waitFor(async () => expect((await stored(app)).questions).toEqual(before), later);
+  }, 15_000);
+
+  it("puts the board back and says so when a change is refused, and leaves the way back there was", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    let refuse = false;
+    // Another window removes the evidence just before this one's change arrives.
+    show(async (input, init) => {
+      if (refuse && String(input).endsWith("/actions/edit")) {
+        refuse = false;
+        await edit(app, [{ do: "dropEvidence", question: "q", id: "2" }]);
+      }
+      return app.fetcher(input, init);
+    });
+    await enter();
+    press("Keep counting it");
+    await waitFor(async () => expect((await stored(app)).questions[0]!.evidence[0]!.doubt).toBeNull(), later);
+    refuse = true;
+    press("Weak");
+    expect(await screen.findByText("That evidence isn't on the board any more.", {}, later)).toBeTruthy();
+    expect(screen.getByText("Doubt cleared.")).toBeTruthy();
   }, 15_000);
 
   it("keeps the open question in the page's address, and the keyboard near a control that went away", async () => {
