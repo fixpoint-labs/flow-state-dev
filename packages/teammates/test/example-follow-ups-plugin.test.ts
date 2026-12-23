@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { readingSchema } from "../../../plugins/follow-ups/kit/reader";
 import { apply, type Book, EMPTY, groupOf, inShort, listed, locate, nudge, oldLines, plainTranscript, plusDays, toCsv, toMarkdown, toNudge, weigh, type Reading } from "../../../plugins/follow-ups/ui/rules";
 import { sampleBook, sampleTexts } from "../../../plugins/follow-ups/ui/sample";
 import { openedFollowUps, promised, reader, update } from "./example-follow-ups-reader";
@@ -115,6 +116,11 @@ const withNumbers = ((): Book => {
 })();
 
 describe("what a reading may claim", () => {
+  it("asks the model for no field that may be null: it could never say so, and drops the promise instead", () => {
+    const fields = [readingSchema.shape.promises, readingSchema.shape.updates].flatMap((list) => Object.entries(list.element.shape));
+    expect(fields.filter(([, field]) => field.isNullable() || field.isOptional()).map(([name]) => name)).toEqual([]);
+  });
+
   it("leaves out anything whose words aren't in the notes, and says how many", () => {
     const text = "Dana hasn't sent the numbers.";
     const { fresh, changes, left } = weighed(withNumbers, text, { promises: [promised("Sam: I'll call the bank.")], updates: [update("p1", "done", "Dana has sent the numbers")] });
@@ -129,7 +135,7 @@ describe("what a reading may claim", () => {
 
   it("knows the user by each of their names, and people as they are already written", () => {
     const text = "Al will call the bank. dana will write the FAQ. Someone must fix the page.";
-    const { fresh } = weighed(withNumbers, text, { promises: [promised("Al will call the bank", { who: "Al" }), promised("dana will write the FAQ", { who: "dana" }), promised("Someone must fix the page", { who: null })] });
+    const { fresh } = weighed(withNumbers, text, { promises: [promised("Al will call the bank", { who: "Al" }), promised("dana will write the FAQ", { who: "dana" }), promised("Someone must fix the page", { who: "" })] });
     expect(fresh.map((one) => one.who)).toEqual(["me", "Dana", null]);
   });
 
@@ -175,7 +181,7 @@ describe("the record's rules", () => {
     expect(apply(closed, { do: "reopen", id: "p1" }, NOW).promises[0]).toMatchObject({ status: "open", closed: null });
   });
 
-  it("merges two spellings of one person", () => {
+  it("merges two spellings of one name", () => {
     const two = apply(withNumbers, { do: "add", who: "Dana K.", what: "book the venue", due: null, day: FIRST }, NOW);
     expect(apply(two, { do: "rename", from: "Dana K.", to: "dana" }, NOW).promises.map((one) => one.who)).toEqual(["Dana", "Dana"]);
   });

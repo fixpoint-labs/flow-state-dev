@@ -42,12 +42,12 @@ export function Source({ said, book, today, onBack }: { said: Said; book: Book; 
 }
 
 /** Everything read so far, export, and deleting. */
-export function Library({ book, today, held }: { book: Book; today: string; held: Held }) {
+export function Library({ book, today, held, open }: { book: Book; today: string; held: Held; open: boolean }) {
   const [asking, setAsking] = useState<string>();
   const [said, setSaid] = useState("");
   const kept = book.promises.filter((one) => one.status !== "proposed" && one.status !== "skipped").length;
   return (
-    <details className="fu-library">
+    <details className="fu-library" open={open}>
       <summary>Notes and export</summary>
       <div className="fu-actions">
         <Button disabled={kept === 0} onClick={async () => setSaid((await copy(toMarkdown(book, "all", today))) ? "Copied the open list." : "Couldn't copy.")}>

@@ -17,13 +17,13 @@ var TOO_LONG = 4 * 6e4;
 var Refused = class extends Error {
 };
 var DAY = 864e5;
-var at = (day4) => Date.parse(`${day4}T00:00:00Z`);
+var at = (day3) => Date.parse(`${day3}T00:00:00Z`);
 var iso = (time) => new Date(time).toISOString().slice(0, 10);
 var isDay = (text) => typeof text === "string" && /^20\d\d-\d\d-\d\d$/.test(text) && !Number.isNaN(at(text)) && iso(at(text)) === text;
-var plusDays = (day4, days2) => iso(at(day4) + days2 * DAY);
-var show = (day4, options) => new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" }).format(at(day4)).replace(",", "");
-var dayText = (day4, today) => show(day4, { weekday: "short", day: "numeric", month: "short", ...day4.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" } });
-var weekday = (day4) => show(day4, { weekday: "long" });
+var plusDays = (day3, days2) => iso(at(day3) + days2 * DAY);
+var show = (day3, options) => new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" }).format(at(day3)).replace(",", "");
+var dayText = (day3, today) => show(day3, { weekday: "short", day: "numeric", month: "short", ...day3.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" } });
+var weekday = (day3) => show(day3, { weekday: "long" });
 var SAME = { "\u2018": "'", "\u2019": "'", "\u201C": '"', "\u201D": '"', "\u2013": "-", "\u2014": "-", "\u2011": "-" };
 function bare(text) {
   let words2 = "";
@@ -84,7 +84,7 @@ var line = (text, most) => {
 var same = (a, b) => bare(a).words === bare(b).words;
 var lastHeard = (one) => [...one.said.map((said2) => said2.day), ...one.moves.flatMap((move) => move.said?.day ?? [])].reduce((a, b) => a > b ? a : b, one.day);
 var isLive = (one) => one.status === "open" || one.status === "proposed";
-var openOn = (book, day4) => book.promises.filter((one) => isLive(one) && lastHeard(one) <= day4);
+var openOn = (book, day3) => book.promises.filter((one) => isLive(one) && lastHeard(one) <= day3);
 function nameIn(book, name) {
   const flat = line((name ?? "").replace(/^@/, ""), LONGEST.who);
   if (flat === "") return null;
@@ -103,7 +103,7 @@ function weigh(book, note2, text, old, reading) {
     return { note: note2.id, day: isDay(one.section_day) && one.section_day <= note2.day ? one.section_day : note2.day, quote: text.slice(place.start, place.end) };
   };
   const date = (one) => {
-    const place = one.due_words === null ? void 0 : locate(text, one.due_words);
+    const place = one.due_words.trim() === "" ? void 0 : locate(text, one.due_words);
     return place === void 0 || !isDay(one.due) ? { due: null, words: null } : { due: one.due, words: line(text.slice(place.start, place.end), LONGEST.words) };
   };
   const live = book.promises.filter(isLive);
@@ -149,7 +149,7 @@ function apply(book, act2, now) {
     if (found === void 0) throw new Refused("Those notes aren't here any more.");
     return found;
   };
-  const day4 = (text) => {
+  const day3 = (text) => {
     if (text !== null && !isDay(text)) throw new Refused("That isn't a date.");
     return text;
   };
@@ -170,7 +170,7 @@ function apply(book, act2, now) {
       oneAtATime(real);
       if (real.notes.length >= MOST.notes) throw new Refused(`Follow-ups holds ${MOST.notes} notes. Delete some first.`);
       if (real.notes.some((one) => one.id === act2.id)) throw new Refused("These notes are already here.");
-      day4(act2.day);
+      day3(act2.day);
       const me = act2.me.split(",").map((name) => line(name, LONGEST.who)).filter((name) => name !== "").slice(0, LONGEST.names);
       const fresh = { id: act2.id, title: line(act2.title, LONGEST.title) || "Meeting notes", day: act2.day, at: now, state: "reading", found: null };
       return { ...real, me: me.length === 0 ? real.me : me, notes: [...real.notes, fresh], version: book.version + 1 };
@@ -212,19 +212,19 @@ function apply(book, act2, now) {
     case "add": {
       has(real, 1);
       const last = real.last + 1;
-      const added = { id: `p${last}`, who: nameIn(real, act2.who), what: task(act2.what), to: null, due: day4(act2.due), words: null, status: "open", day: day4(act2.day), said: [], moves: [], closed: null, nudged: [] };
+      const added = { id: `p${last}`, who: nameIn(real, act2.who), what: task(act2.what), to: null, due: day3(act2.due), words: null, status: "open", day: day3(act2.day), said: [], moves: [], closed: null, nudged: [] };
       return { ...real, promises: [...real.promises, added], last, version: book.version + 1 };
     }
     case "edit": {
       const before = promise(act2.id);
-      const due = day4(act2.due);
+      const due = day3(act2.due);
       const moved = due !== before.due;
       const moves = moved && before.status === "open" ? [...before.moves, { from: before.due, to: due, said: null }] : before.moves;
       return next({ promises: put(act2.id, { who: nameIn(book, act2.who), what: task(act2.what), due, words: moved ? null : before.words, moves }) });
     }
     case "confirm": {
-      const waiting = new Set(act2.ids);
-      return next({ promises: book.promises.map((one) => waiting.has(one.id) && one.status === "proposed" ? { ...one, status: "open" } : one) });
+      const waiting2 = new Set(act2.ids);
+      return next({ promises: book.promises.map((one) => waiting2.has(one.id) && one.status === "proposed" ? { ...one, status: "open" } : one) });
     }
     case "skip":
       if (promise(act2.id).status !== "proposed") throw new Refused("That one is already on your list.");
@@ -245,7 +245,7 @@ function apply(book, act2, now) {
     }
     case "close":
       if (!isLive(promise(act2.id))) throw new Refused("That one is already closed.");
-      return next({ promises: put(act2.id, { status: act2.as, closed: { day: day4(act2.day), said: null } }), changes: without(act2.id) });
+      return next({ promises: put(act2.id, { status: act2.as, closed: { day: day3(act2.day), said: null } }), changes: without(act2.id) });
     case "reopen": {
       const before = promise(act2.id);
       if (isLive(before)) throw new Refused("That one is already open.");
@@ -259,7 +259,7 @@ function apply(book, act2, now) {
     }
     case "nudged": {
       const sent = new Set(act2.ids);
-      const on = day4(act2.day);
+      const on = day3(act2.day);
       return next({ promises: book.promises.map((one) => sent.has(one.id) && !one.nudged.includes(on) ? { ...one, nudged: [...one.nudged, on] } : one) });
     }
     case "rename": {
@@ -276,14 +276,18 @@ function apply(book, act2, now) {
   }
 }
 var people = (book) => [...new Set(book.promises.filter((one) => one.status !== "skipped").flatMap((one) => [one.who, one.to]).filter((who2) => who2 !== null && who2 !== ME))].sort((a, b) => a.localeCompare(b));
+var waiting = (book) => ({
+  changes: [...book.changes],
+  fresh: book.promises.filter((one) => one.status === "proposed" && !book.changes.some((change2) => change2.promise === one.id))
+});
 var nameOf = (who2) => who2 === null ? "No owner" : who2 === ME ? "You" : who2;
 
 // ../../plugins/follow-ups/ui/sample.ts
 var days = (today) => ({ first: plusDays(today, -21), second: plusDays(today, -7), third: today });
-var workday = (day4, count) => {
-  const then = plusDays(day4, count);
+var workday = (day3, count2) => {
+  const then = plusDays(day3, count2);
   const at2 = (/* @__PURE__ */ new Date(`${then}T00:00:00Z`)).getUTCDay();
-  return at2 === 6 ? plusDays(then, count < 0 ? -1 : 2) : at2 === 0 ? plusDays(then, count < 0 ? -2 : 1) : then;
+  return at2 === 6 ? plusDays(then, count2 < 0 ? -1 : 2) : at2 === 0 ? plusDays(then, count2 < 0 ? -2 : 1) : then;
 };
 var dues = (today) => ({ numbers: workday(today, -5), contractFirst: workday(today, -14), contract: workday(today, -2), contractNext: workday(today, 3), onePager: workday(today, 1), sessions: workday(today, 5), survey: workday(today, 2) });
 var words = (today) => {
@@ -331,7 +335,7 @@ function sampleBook(today) {
     nudged: [],
     ...rest
   });
-  const read2 = (id2, title, day4, fresh, changes) => ({ id: id2, title, day: day4, at: 0, state: "read", found: { fresh, changes, again: 0, left: 0 } });
+  const read2 = (id2, title, day3, fresh, changes) => ({ id: id2, title, day: day3, at: 0, state: "read", found: { fresh, changes, again: 0, left: 0 } });
   return {
     ...EMPTY,
     me: ["Alex"],
@@ -362,24 +366,26 @@ var readingModel = (env = process.env) => env.TEAMMATES_MODEL?.trim() || (READER
 
 // ../../plugins/follow-ups/kit/reader.ts
 import { z } from "zod";
-var day = z.string().nullable();
+var orNone = z.string();
 var readingSchema = z.object({
-  promises: z.array(z.object({ quote: z.string(), who: z.string().nullable(), what: z.string(), to: z.string().nullable(), due_words: z.string().nullable(), due: day, section_day: day })),
-  updates: z.array(z.object({ quote: z.string(), promise: z.string(), change: z.enum(["done", "dropped", "moved", "mentioned"]), due_words: z.string().nullable(), due: day, section_day: day }))
+  promises: z.array(z.object({ quote: z.string(), who: orNone, what: z.string(), to: orNone, due_words: orNone, due: orNone, section_day: orNone })),
+  updates: z.array(z.object({ quote: z.string(), promise: z.string(), change: z.enum(["done", "dropped", "moved", "mentioned"]), due_words: orNone, due: orNone, section_day: orNone }))
 });
 var TASK = `You read meeting notes or a transcript, and pick out two things: new promises, and news about promises already on the list.
 
-A promise is something someone said they would do, was asked to do and agreed to, or was assigned in the notes ("AP: Sam to call the bank", "@Dana numbers by Fri"). Something the notes say has to be done, with nobody named to do it ("someone needs to fix the invoice template"), counts too, with who as null: that is exactly what gets lost.
+A promise is something someone said they would do, was asked to do and agreed to, or was assigned in the notes ("AP: Sam to call the bank", "@Dana numbers by Fri"). Something the notes say has to be done, with nobody named to do it ("someone needs to fix the invoice template"), counts too, with who left empty: that is exactly what gets lost.
 Not a promise: ideas, wishes, opinions, decisions, facts, things already done, what somebody declined, what was asked and then left, and vague plans ("we should look at that some day", "maybe a trip in spring").
+
+Where there is nothing to say in a field, give an empty string: "". A promise without a date or an owner is as much a promise as any other.
 
 For each new promise, in "promises":
 - quote: the words that make the promise, copied exactly from the notes. When they are a few lines apart, copy each part and put " ... " between them. Include the speaker's label when there is one, and the request when the answer alone says too little ("Can you send it?" / "Sure, Thursday"). At most ${LONGEST.quote} characters. Copy; don't tidy or correct.
-- who: the one who will do it, as the list of people writes the name when it is there. "${ME}" for the user. In a transcript, "I" is the speaker. In notes without speakers, "I" is the user. null when the notes say it must be done and don't say by whom, or say only "we" or "someone".
+- who: the one who will do it, as the list of people writes the name when it is there. "${ME}" for the user. In a transcript, "I" is the speaker. In notes without speakers, "I" is the user. "" when the notes say it must be done and don't say by whom, or say only "we" or "someone".
 - what: what they will do, starting with a verb, in the language of the notes and never translated, understandable weeks later without the notes: "send the Q3 numbers to finance", not "send it". Under 12 words when you can. No name of who does it, and no date.
-- to: the person it is for, or null.
-- due_words: the notes' own words for when, copied exactly ("by Friday", "EOD tomorrow"), or null. "Soon", "next sprint" or "when I get to it" isn't a date: null.
-- due: that day as YYYY-MM-DD, looked up in the calendar you get, or null when due_words is null. A weekday is the first one after the day of the meeting. "End of the week" is Friday, "next week" the Friday of next week, "end of the month" its last day.
-- section_day: when the notes hold several meetings under dated headings, the date of the heading above this one, as YYYY-MM-DD. Otherwise null. Weekdays count from that date.
+- to: the person it is for, or "".
+- due_words: the notes' own words for when, copied exactly ("by Friday", "EOD tomorrow"), or "". "Soon", "next sprint" or "when I get to it" isn't a date: "".
+- due: that day as YYYY-MM-DD, looked up in the calendar you get, or "" when due_words is. A weekday is the first one after the day of the meeting. "End of the week" is Friday, "next week" the Friday of next week, "end of the month" its last day.
+- section_day: when the notes hold several meetings under dated headings, the date of the heading above this one, as YYYY-MM-DD. Otherwise "". Weekdays count from that date.
 
 For news about a promise on the list, in "updates":
 - promise: its id, such as "p12".
@@ -394,15 +400,15 @@ Better to leave out a doubtful one than to make one up. Empty lists are a fine a
 var inert = (text) => text.replace(/</g, "&lt;");
 var short = (from) => `${weekday(from).slice(0, 3)} ${from}`;
 var calendar = (from) => Array.from({ length: 7 }, (_, week) => Array.from({ length: 7 }, (_2, i) => short(plusDays(from, week * 7 + i - 7))).join(", ")).join("\n");
-function notesInWords(book, day4, text, old) {
-  const open = openOn(book, day4).map((one) => `${one.id} | ${one.who === ME ? ME : nameOf(one.who)} | ${one.what} | promised ${one.day} | ${one.due === null ? "no date" : `due ${one.due}`} | "${(one.said[0]?.quote ?? "").replace(/\s+/g, " ").slice(0, 200)}"`);
+function notesInWords(book, day3, text, old) {
+  const open = openOn(book, day3).map((one) => `${one.id} | ${one.who === ME ? ME : nameOf(one.who)} | ${one.what} | promised ${one.day} | ${one.due === null ? "no date" : `due ${one.due}`} | "${(one.said[0]?.quote ?? "").replace(/\s+/g, " ").slice(0, 200)}"`);
   const known = people(book);
   return [
-    `The meeting was on ${weekday(day4)} ${dayText(day4, "")} (${day4}).`,
+    `The meeting was on ${weekday(day3)} ${dayText(day3, "")} (${day3}).`,
     `The user is ${book.me.length === 0 ? "not named" : book.me.map((name) => `"${inert(name)}"`).join(" or ")}. Write "${ME}" for them.`,
     `People on the list so far: ${known.length === 0 ? "none" : inert(known.join(", "))}`,
     `<calendar>
-${calendar(day4)}
+${calendar(day3)}
 </calendar>`,
     `<list>
 ${open.length === 0 ? "(empty)" : inert(open.join("\n"))}
@@ -417,7 +423,7 @@ ${inert(text.split("\n").map((line2, i) => old[i] && line2.trim() !== "" ? `[old
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z as z2 } from "zod";
-var day2 = z2.string().nullable();
+var day = z2.string().nullable();
 var said = z2.object({ note: z2.string(), day: z2.string(), quote: z2.string() });
 var bookSchema = z2.object({
   me: z2.array(z2.string()),
@@ -437,17 +443,17 @@ var bookSchema = z2.object({
       who: z2.string().nullable(),
       what: z2.string(),
       to: z2.string().nullable(),
-      due: day2,
+      due: day,
       words: z2.string().nullable(),
       status: z2.enum(["proposed", "open", "done", "dropped", "skipped"]),
       day: z2.string(),
       said: z2.array(said),
-      moves: z2.array(z2.object({ from: day2, to: day2, said: said.nullable() })),
+      moves: z2.array(z2.object({ from: day, to: day, said: said.nullable() })),
       closed: z2.object({ day: z2.string(), said: said.nullable() }).nullable(),
       nudged: z2.array(z2.string())
     })
   ),
-  changes: z2.array(z2.object({ id: z2.string(), promise: z2.string(), kind: z2.enum(CHANGES), due: day2, words: z2.string().nullable(), said })),
+  changes: z2.array(z2.object({ id: z2.string(), promise: z2.string(), kind: z2.enum(CHANGES), due: day, words: z2.string().nullable(), said })),
   sample: z2.boolean(),
   last: z2.number(),
   version: z2.number()
@@ -477,7 +483,7 @@ var dropTexts = async (ctx, notes) => void await Promise.all(notes.map((note2) =
 
 // ../../plugins/follow-ups/kit/flow.ts
 var id = z3.string().regex(/^[\w-]{1,60}$/);
-var day3 = z3.string().refine(isDay, "Not a date.");
+var day2 = z3.string().refine(isDay, "Not a date.");
 async function lines(ctx, note2) {
   const { notes } = readBook(ctx);
   const [text, ...earlier] = await Promise.all([note2, ...notes.filter((one) => one.id !== note2 && one.state === "read").map((one) => one.id)].map((one) => textOf(ctx, one)));
@@ -486,7 +492,7 @@ async function lines(ctx, note2) {
 }
 var begun = z3.object({ id: z3.string(), at: z3.number(), refused: z3.string().optional() });
 var started = (note2, { book, refused }) => ({ id: note2, at: book.notes.find((one) => one.id === note2)?.at ?? 0, ...refused === void 0 ? {} : { refused } });
-var readInput = z3.object({ id, title: z3.string().max(400), day: day3, me: z3.string().max(400), text: z3.string().max(LONGEST.text) });
+var readInput = z3.object({ id, title: z3.string().max(400), day: day2, me: z3.string().max(400), text: z3.string().max(LONGEST.text) });
 var begin = handler({
   name: "begin",
   inputSchema: readInput,
@@ -572,16 +578,16 @@ var some = z3.string().max(400);
 var who = some.nullable();
 var actSchema = z3.discriminatedUnion("do", [
   z3.object({ do: z3.literal("forget"), id }),
-  z3.object({ do: z3.literal("add"), who, what: some, due: day3.nullable(), day: day3 }),
-  z3.object({ do: z3.literal("edit"), id, who, what: some, due: day3.nullable() }),
+  z3.object({ do: z3.literal("add"), who, what: some, due: day2.nullable(), day: day2 }),
+  z3.object({ do: z3.literal("edit"), id, who, what: some, due: day2.nullable() }),
   z3.object({ do: z3.literal("confirm"), ids: z3.array(id).max(600) }),
   z3.object({ do: z3.literal("skip"), id }),
   z3.object({ do: z3.literal("accept"), change: id }),
   z3.object({ do: z3.literal("dismiss"), change: id }),
-  z3.object({ do: z3.literal("close"), id, as: z3.enum(["done", "dropped"]), day: day3 }),
+  z3.object({ do: z3.literal("close"), id, as: z3.enum(["done", "dropped"]), day: day2 }),
   z3.object({ do: z3.literal("reopen"), id }),
   z3.object({ do: z3.literal("unmove"), id }),
-  z3.object({ do: z3.literal("nudged"), ids: z3.array(id).max(600), day: day3 }),
+  z3.object({ do: z3.literal("nudged"), ids: z3.array(id).max(600), day: day2 }),
   z3.object({ do: z3.literal("rename"), from: some, to: some }),
   z3.object({ do: z3.literal("clear") })
 ]);
@@ -600,7 +606,7 @@ var act = handler({
 });
 var loadSample = handler({
   name: "loadSample",
-  inputSchema: z3.object({ today: day3 }),
+  inputSchema: z3.object({ today: day2 }),
   outputSchema: changedSchema,
   resources,
   execute: async ({ today }, ctx) => {
@@ -614,6 +620,21 @@ var show2 = defineView({
   description: "The promises, what later notes say about them, and the notes they came from, without their text.",
   block: handler({ name: "show", inputSchema: z3.object({}), outputSchema: bookSchema, resources, execute: (_input, ctx) => readBook(ctx) })
 });
+var count = defineView({
+  scope: "user",
+  description: "How many things from the user's notes wait for a yes. None for the sample.",
+  block: handler({
+    name: "waiting",
+    inputSchema: z3.object({}),
+    outputSchema: z3.number(),
+    resources,
+    execute: (_input, ctx) => {
+      const book = readBook(ctx);
+      const { changes, fresh } = waiting(book);
+      return book.sample ? 0 : changes.length + fresh.length;
+    }
+  })
+});
 var note = defineView({
   scope: "user",
   description: "The full text of one meeting's notes.",
@@ -623,21 +644,63 @@ var actions = { read: readNotes, again: readAgain, act, loadSample };
 var createFlow = () => defineFlow({
   kind: "follow-ups",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
-  views: { show: show2, note }
+  views: { show: show2, waiting: count, note }
 })({ id: "follow-ups" });
 
+// ../../plugins/follow-ups/kit/main-screen.ts
+var MAIN_SCREEN_SLOTS = {
+  pages: "teammates.pages",
+  sidebars: "teammates.sidebars",
+  sectionItems: "teammates.sectionItems",
+  sheets: "teammates.sheets"
+};
+function hasPages(input) {
+  const { hasSlot } = input;
+  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
+}
+function mainScreen(input, screen) {
+  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
+  if (!hasPages(input)) {
+    return {
+      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
+      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
+    };
+  }
+  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
+  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
+  return {
+    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
+    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
+  };
+}
+function fills(...sets) {
+  const all = {};
+  for (const set of sets) {
+    for (const [slot, given] of Object.entries(set)) {
+      const had = all[slot];
+      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
+    }
+  }
+  return all;
+}
+
 // ../../plugins/follow-ups/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets", replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "follow-ups",
   requires: [TEAMMATES],
-  contributes: () => ({
-    // An item of Teammates' own Team section: one row, no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/follow-ups": { opens: "follow-ups/main", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "follow-ups/main": { title: "Follow-ups", entry: ui("main-sheet.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "follow-ups": { title: "Find follow-ups", entry: ui("reply-button.tsx") } }
-  }),
+  contributes: (input) => fills(
+    mainScreen(input, {
+      slug: "follow-ups",
+      title: "Follow-ups",
+      icon: "list-checks",
+      waiting: "follow-ups/waiting",
+      page: ui("main-page.tsx"),
+      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
+    }),
+    { [TEAMMATES.slots.replyButtons]: { "follow-ups": { title: "Find follow-ups", entry: ui("reply-button.tsx") } } }
+  ),
   install: () => ({ flows: [createFlow()] })
 });
 export {

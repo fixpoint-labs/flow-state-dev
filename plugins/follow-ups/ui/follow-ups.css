@@ -463,3 +463,57 @@ a.fu-btn {
     display: none;
   }
 }
+
+/* The parts of the desk, one under the other */
+.fu-desk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+/* In the main area: the list on the left, what waits for a yes and the notes on the right. */
+.fu-page {
+  container-type: inline-size;
+  padding: 20px 24px 32px;
+}
+.fu-page .fu-root {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+.fu-page :is(.fu-first, .fu-source, .fu-paste, .fu-entry-form, .fu-desk:not([data-list])) {
+  width: 100%;
+  max-width: 760px;
+}
+.fu-page :is(.fu-first, .fu-source) {
+  margin: 0 auto;
+}
+.fu-page .fu-first {
+  padding-top: var(--s5);
+}
+.fu-page .fu-done {
+  bottom: 20px;
+}
+@container (min-width: 880px) {
+  .fu-page .fu-desk[data-list] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: var(--s5) var(--s6);
+  }
+  .fu-page .fu-desk[data-list] > :is([data-confirm], .fu-library) {
+    grid-column: 2;
+  }
+  .fu-page .fu-desk[data-list] > [data-list-of] {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+  }
+  .fu-page .fu-desk[data-list] .fu-pair {
+    grid-template-columns: 1fr;
+  }
+  .fu-page .fu-desk[data-list] .fu-card[data-fresh] > .fu-actions {
+    grid-row: auto;
+    grid-column: 1 / -1;
+    margin-top: 6px;
+  }
+}

@@ -182,9 +182,10 @@ export function plainTranscript(text: string): string {
 // --- What a reading comes to ---------------------------------------------------------------------
 
 /** What the model says it found. Nothing in it is believed until `weigh` has looked. */
+/** What a model answers. "" is none. */
 export interface Reading {
-  readonly promises: readonly { who: string | null; what: string; to: string | null; due_words: string | null; due: string | null; section_day: string | null; quote: string }[];
-  readonly updates: readonly { promise: string; change: "done" | "dropped" | "moved" | "mentioned"; due_words: string | null; due: string | null; section_day: string | null; quote: string }[];
+  readonly promises: readonly { who: string; what: string; to: string; due_words: string; due: string; section_day: string; quote: string }[];
+  readonly updates: readonly { promise: string; change: "done" | "dropped" | "moved" | "mentioned"; due_words: string; due: string; section_day: string; quote: string }[];
 }
 export interface Weighed {
   readonly fresh: readonly Omit<Promised, "id">[];
@@ -216,7 +217,7 @@ export function nameIn(book: Book, name: string | null): string | null {
 /** Keep of `reading` only what the notes bear out. */
 export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, old: readonly boolean[], reading: Reading): Weighed {
   let left = 0;
-  const said = (one: { quote: string; section_day: string | null }): Said | "old" | undefined => {
+  const said = (one: { quote: string; section_day: string }): Said | "old" | undefined => {
     const place = locate(text, one.quote);
     if (place === undefined) {
       left += 1;
@@ -226,8 +227,8 @@ export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, 
     return { note: note.id, day: isDay(one.section_day) && one.section_day <= note.day ? one.section_day : note.day, quote: text.slice(place.start, place.end) };
   };
   // A date needs words of its own in the notes, or it is the model's guess.
-  const date = (one: { due: string | null; due_words: string | null }) => {
-    const place = one.due_words === null ? undefined : locate(text, one.due_words);
+  const date = (one: { due: string; due_words: string }) => {
+    const place = one.due_words.trim() === "" ? undefined : locate(text, one.due_words);
     return place === undefined || !isDay(one.due) ? { due: null, words: null } : { due: one.due, words: line(text.slice(place.start, place.end), LONGEST.words) };
   };
   const live = book.promises.filter(isLive);

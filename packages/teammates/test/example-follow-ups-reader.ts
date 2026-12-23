@@ -6,8 +6,8 @@ import { type OpenedPlugin, openPlugin, say } from "./example-plugin-host";
 
 type Promised = Reading["promises"][number];
 type Update = Reading["updates"][number];
-export const promised = (quote: string, rest: Partial<Promised> = {}): Promised => ({ quote, who: "Sam", what: "call the bank", to: null, due_words: null, due: null, section_day: null, ...rest });
-export const update = (promise: string, change: Update["change"], quote: string, rest: Partial<Update> = {}): Update => ({ promise, change, quote, due_words: null, due: null, section_day: null, ...rest });
+export const promised = (quote: string, rest: Partial<Promised> = {}): Promised => ({ quote, who: "Sam", what: "call the bank", to: "", due_words: "", due: "", section_day: "", ...rest });
+export const update = (promise: string, change: Update["change"], quote: string, rest: Partial<Update> = {}): Update => ({ promise, change, quote, due_words: "", due: "", section_day: "", ...rest });
 
 /** A model that answers the first notes with the first of `answers`, and so on. "broken" is a failure. Every other call gets memory's empty answer. */
 export function reader(answers: readonly (Reading | "broken")[]) {

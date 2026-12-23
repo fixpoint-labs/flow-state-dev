@@ -72,6 +72,33 @@ describe("follow-ups screens", () => {
     await waitFor(() => expect(screen.getByText("Promises from meetings")).toBeTruthy(), LONG);
   }, 60_000);
 
+  it("works as a page too: the address says which promise is open, and a link finds one that is closed", async () => {
+    const [app, Page] = await Promise.all([openedFollowUps(reader([])), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+    await app.run("loadSample", { today: "2026-12-22" });
+    const { promises } = await app.show();
+    const [here, closed] = [promises.find((one) => one.status === "open")!, promises.find((one) => one.status === "done")!];
+    const went: unknown[] = [];
+    const page = (item?: string) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item={item} openPage={(...to) => went.push(to)} />
+      </FlowProvider>
+    );
+    const { container, rerender } = render(page());
+    const line = (id: string) => container.querySelector(`[data-id="${id}"] .fu-main`)!;
+    await waitFor(() => expect(line(here.id)).toBeTruthy(), LONG);
+    fireEvent.click(line(here.id));
+    expect(went).toEqual([[SLUG, here.id]]);
+    // The page opens it only once the address says so.
+    expect(line(here.id).getAttribute("aria-expanded")).toBe("false");
+    rerender(page(here.id));
+    expect(line(here.id).getAttribute("aria-expanded")).toBe("true");
+    rerender(page(closed.id));
+    await waitFor(() => expect(line(closed.id).getAttribute("aria-expanded")).toBe("true"));
+    rerender(page("add"));
+    await press("Cancel");
+    expect(went.at(-1)).toEqual([SLUG, undefined]);
+  }, 60_000);
+
   it("writes one nudge for everything a person owes, and records it only when the user says it went out", async () => {
     const { app } = await open();
     await press("Show me a sample");
@@ -91,8 +118,8 @@ describe("follow-ups screens", () => {
     await waitFor(() => expect(one!.queryByRole("button", { name: "Done: Book five usability sessions" })).toBeNull(), LONG);
   }, 60_000);
 
-  it("puts a teammate's reply below notes not sent yet, once, and opens the sheet", async () => {
-    type Props = { text: string; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; children: ReactNode }> };
+  it("puts a teammate's reply below notes not sent yet, once, and opens the page or the sheet", async () => {
+    type Props = { text: string; openPage?: (key: string, item?: string) => void; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; children: ReactNode }> };
     const Find = await loadScreen<Props>(SLUG, "reply-button.tsx");
     const opened: unknown[] = [];
     const reply = "Summary of the call. ".repeat(6);
@@ -102,5 +129,9 @@ describe("follow-ups screens", () => {
     await press("Find follow-ups");
     expect(JSON.parse(localStorage.getItem("follow-ups.draft")!).text).toBe(`My own notes\n\n${reply}`);
     expect(opened[0]).toEqual(["follow-ups/main", "add"]);
+    cleanup();
+    render(<Find text={reply} openPage={(...to) => opened.push(to)} openSheet={() => undefined} ReplyButton={({ onClick, children }) => <button onClick={onClick}>{children}</button>} />);
+    await press("Find follow-ups");
+    expect(opened.at(-1)).toEqual(["follow-ups", "add"]);
   });
 });

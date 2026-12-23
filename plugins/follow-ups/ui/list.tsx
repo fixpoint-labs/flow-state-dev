@@ -21,20 +21,19 @@ const TABS: readonly (readonly [Tab, string])[] = [
   ["closed", "Closed"],
 ];
 
-export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab) => void; onPerson: (person: string) => void }) {
-  const { book, today, held, tab, onTab, onPerson } = props;
+export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab) => void; onPerson: (person: string) => void; opened: string | undefined; onOpened: (id?: string) => void }) {
+  const { book, today, held, tab, onTab, onPerson, opened, onOpened } = props;
   const names = people(book);
   const person = names.includes(props.person) ? props.person : "";
-  const [opened, setOpened] = useState<string>();
   const [renaming, setRenaming] = useState(false);
   const within = book.promises.filter((one) => person === "" || isWhose(one, { person }));
   const narrowed: Book = person === "" ? book : { ...book, promises: within };
   const count = (which: Tab) => (which === "closed" ? closedOf(narrowed, "all").length : within.filter((one) => one.status === "open" && isWhose(one, which as Whose)).length);
   const groups = tab === "closed" ? [] : listed(narrowed, tab, today);
   const closed = tab === "closed" ? closedOf(narrowed, "all") : [];
-  const entry = (one: Promised) => <Entry key={one.id} promise={one} {...props} open={opened === one.id} onToggle={() => setOpened(opened === one.id ? undefined : one.id)} />;
+  const entry = (one: Promised) => <Entry key={one.id} promise={one} {...props} open={opened === one.id} onToggle={() => onOpened(opened === one.id ? undefined : one.id)} />;
   return (
-    <section className="fu-section" aria-label="Your list">
+    <section className="fu-section" data-list-of aria-label="Your list">
       <div className="fu-filters">
         <div className="fu-tabs" role="group" aria-label="Show">
           {TABS.map(([which, name]) => (
