@@ -2,8 +2,8 @@
 import { type ReactNode, useState } from "react";
 import { Button } from "./shared/parts";
 import type { Openers } from "./shared/page";
-import type { Task } from "./rules";
-import { when } from "./words";
+import { clock, when } from "./words";
+import { sameDay, type Task } from "./rules";
 
 export type Names = (id: string | undefined) => string | undefined;
 
@@ -35,15 +35,25 @@ export function Few<T>({ of, few = 5, children }: { of: readonly T[]; few?: numb
   );
 }
 
+/** The time for today. For any other day the date, with the time under it: a day can hold many of these. */
+const When = ({ at }: { at: number }) => (
+  <>
+    {when(at)}
+    {sameDay(at, Date.now()) ? null : <small>{clock(at)}</small>}
+  </>
+);
+
 /** One entry. With `onDay`, its date goes to that day. */
 export function Entry({ at, main, side, tone, onDay, children }: { at: number; main: ReactNode; side?: ReactNode; tone?: "failed" | "traced"; onDay?: (at: number) => void; children?: ReactNode }) {
   return (
     <li className="tm-entry" data-tone={tone}>
       {onDay === undefined ? (
-        <span className="tm-when">{when(at)}</span>
+        <span className="tm-when">
+          <When at={at} />
+        </span>
       ) : (
-        <button type="button" className="tm-when" title="See how it stood then" aria-label={`${when(at)}: see how it stood then`} onClick={() => onDay(at)}>
-          {when(at)}
+        <button type="button" className="tm-when" title="See how it stood then" aria-label={`${sameDay(at, Date.now()) ? "" : `${when(at)}, `}${clock(at)}: see how it stood then`} onClick={() => onDay(at)}>
+          <When at={at} />
         </button>
       )}
       <div>

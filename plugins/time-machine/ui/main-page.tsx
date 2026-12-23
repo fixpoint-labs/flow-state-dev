@@ -1,4 +1,4 @@
-/** Time Machine as a page in the main area (`teammates.pages`). The day being looked at is in the address, so a reload, Back and a link land on it. */
+/** Time Machine as a page in the main area (`teammates.pages`). While "How it stood" is shown, its day is in the address once the handle rests, so a reload, Back and a link land on it. */
 import { mainScreenOpener, type MainScreenLinks } from "./shared/main-screen";
 import type { Openers } from "./shared/page";
 import { Screen } from "./screen";

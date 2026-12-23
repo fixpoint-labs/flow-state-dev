@@ -6,6 +6,9 @@
   --tm-ground: var(--card);
   container-type: inline-size;
 }
+.tm-root:focus {
+  outline: none;
+}
 :root[data-theme="night"] .tm-root {
   --tm-line: #6cc9cc;
 }
@@ -37,6 +40,10 @@
   font-size: 12px;
   white-space: nowrap;
 }
+.tm-when small {
+  display: block;
+  font-size: 11px;
+}
 
 /* The time the screen tells of, and the search */
 .tm-head {
@@ -62,7 +69,7 @@
 }
 .tm-search {
   flex: 0 1 260px;
-  min-width: 200px;
+  min-width: 0;
   height: 32px;
   padding: 0 var(--s3);
   border: 1px solid var(--line2);
@@ -86,6 +93,7 @@
 }
 .tm-choice {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 2px;
   border-radius: var(--radius-md);
   background: var(--wash2);
@@ -123,7 +131,6 @@
 /* The track */
 .tm-track {
   position: relative;
-  margin: 0 calc(-1 * var(--s1));
   border-radius: var(--radius-lg);
   cursor: grab;
   touch-action: pan-y;
@@ -156,6 +163,7 @@
 /* What the marks mean, and steps from one change to the next */
 .tm-under {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s3);
   align-items: center;
   justify-content: space-between;
@@ -307,6 +315,7 @@
   padding-left: var(--s3);
 }
 .tm-trace .tm-btn[data-look="quiet"] {
+  white-space: normal;
   color: var(--ink2);
 }
 .tm-choices {
@@ -367,10 +376,12 @@
 .tm-day,
 .tm-changed {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s5);
 }
 .tm-column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s5);
   align-content: start;
   min-width: 0;
@@ -441,6 +452,7 @@
   align-self: start;
 }
 .tm-entry > button.tm-when {
+  min-height: 24px;
   cursor: pointer;
 }
 .tm-entry > button.tm-when:hover {
@@ -469,6 +481,45 @@
 .tm-before span {
   flex: 1 1 260px;
   color: var(--ink2);
+}
+/* Several things said before a failure */
+.tm-causes {
+  margin-top: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.tm-causes ul {
+  margin-top: var(--s1);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.tm-causes li + li {
+  border-top: 1px solid var(--line);
+}
+.tm-causes li button {
+  display: grid;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-causes li button:hover {
+  background: var(--wash2);
+}
+.tm-root .tm-causes li button:focus-visible {
+  outline-offset: -2px;
+}
+.tm-causes li span {
+  font-weight: 500;
+}
+.tm-causes small {
+  color: var(--ink3);
+  font-size: 12px;
 }
 .tm-state {
   color: var(--ink2);
@@ -535,6 +586,7 @@
 /* The sample's one line, and the last line of a real one */
 .tm-sample {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s3);
   align-items: center;
   padding-bottom: var(--s3);
@@ -543,10 +595,14 @@
   font-size: 13px;
 }
 .tm-sample p {
-  flex: 1;
+  flex: 1 1 160px;
+}
+.tm-foot p {
+  flex: 1 1 200px;
 }
 .tm-foot {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s3);
   align-items: center;
   justify-content: space-between;
@@ -559,6 +615,22 @@
   .tm-link,
   .tm-later button {
     min-height: 32px;
+  }
+}
+
+/* A sheet on a phone is a narrow strip between Teammates' own rails. */
+@container (max-width: 260px) {
+  .tm-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .tm-entry .tm-when small {
+    display: inline;
+  }
+  .tm-machine .tm-btn,
+  .tm-foot .tm-btn,
+  .tm-choice button {
+    white-space: normal;
   }
 }
 

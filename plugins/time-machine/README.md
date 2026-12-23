@@ -8,7 +8,7 @@ See what your team decided, finished and failed since any day, find when somethi
 
 - **A stand-up or a weekly review.** Pick **Yesterday** or **7 days**, read what changed, and press **Copy as an update** to paste it into a message or a document. The copy also lists what is under way and what waits on you.
 - **"When did we decide that?"** Type a word or two. It searches your messages, your answers, open questions and tasks of the last 30 days, and each match opens the day it happened.
-- **"Why did this fail?"** Each failed task shows what you last told the team before it. Press **Go to that day** to see everything that was open and under way at that moment.
+- **"Why did this fail?"** Each failed task shows what was said in it before it failed. Press **Go to that day**, or one of several answers, to see everything that was open and under way at that moment.
 
 ## Try it in two minutes
 
@@ -21,13 +21,14 @@ See what your team decided, finished and failed since any day, find when somethi
 
 - Your conversations already record each step of a task, each question and each answer, with its time. Time Machine reads those. So it goes back to before you added it.
 - It shows only what was recorded. A deleted conversation takes its part with it, and two steps inside one turn can show as one. It reads your 5,000 most recently used conversations.
-- "Decided" means your own words: answers to questions, a yes or a no to a request, a review's verdict, and what you told a teammate while it worked. Nothing is guessed from other messages. The search does cover those.
-- What it shows before a failure is your last answer in the same task, or in the task it was part of. If there is none, it is the message that started the task. That is what came before, which isn't always the cause, so **Choose something else** lets you link the message that was. Your links are the only thing the plugin stores.
+- "Decided" means a question was settled: your answers, a yes or a no to a request, a review's verdict, and an answer a teammate gave for you, under that teammate's name. What you told a teammate while it worked is listed apart and not counted. Nothing is guessed from other messages. The search does cover those.
+- Before a failure it shows everything said in that task. If there is nothing, it shows what was said in the task it was part of, or the message that started it. The record can't tell which of these was the cause, so the plugin doesn't say. **This one led to it** and **Choose something else** let you link the one that was. Your links are the only thing the plugin stores, the newest 200.
+- If a conversation can't be read, the screen says so, and so does the copied update.
 - A try that failed and was taken up again by itself shows as "try 2", not as a failure.
 
 ## Keyboard
 
-On the slider: left and right go to the previous or next change, Page Down and Page Up move a day, Home and End go to the first day and to now. Esc drops a drag.
+On the slider: left and right go to the previous or next change, Page Down and Page Up move a day, Home and End go to the first day and to now. Esc drops a drag, and in the search box it clears the search.
 
 ## Remove it
 

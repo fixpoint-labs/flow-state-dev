@@ -10,26 +10,42 @@ import type { Link } from "../kit/links";
 export type State = "queued" | "working" | "waiting" | "done" | "failed" | "stopped";
 export const ended = (state: State): boolean => state === "done" || state === "failed" || state === "stopped";
 
-/** Something the user said that work went by: an answer, a yes or a no, words sent into a task, or a message. */
+/** Something said that work went by: the user's answer, yes or no, words sent into a task or message, or an answer a teammate passed on. */
 export interface Said {
   readonly key: string;
   readonly at: number;
-  readonly kind: "answer" | "yes" | "no" | "word" | "message";
+  readonly kind: "answer" | "yes" | "no" | "passed" | "word" | "message";
   readonly words: string;
   /** What was asked, for an answer, a yes or a no. */
   readonly about?: string;
   /** Who it was said to. */
   readonly who?: string;
+  /** The teammate who passed it on. Absent when the user said it. */
+  readonly by?: string;
   readonly task?: string;
 }
+/** Whether it settled something. Words sent into a task and messages may only be a thank-you, so they don't count. */
+export const isDecision = ({ kind }: Said): boolean => kind !== "message" && kind !== "word";
 export interface Question {
   readonly key: string;
   readonly at: number;
+  /** Who asked: the teammate at work, or the one who filed the task with the question. */
   readonly who?: string;
   readonly prompt: string;
   readonly task?: string;
   /** Absent while open. `loose`: closed by then, and when or by whom wasn't read. */
-  readonly end?: { readonly at: number; readonly how: "answered" | "closed"; readonly said?: string; readonly loose?: true };
+  readonly end?: { readonly at: number; readonly how: "answered" | "passed" | "closed"; readonly by?: string; readonly said?: string; readonly loose?: true };
+}
+/** How a task was stopped: by the user, by a teammate, or because one it waited for ended. */
+export interface Cancel {
+  readonly at: number;
+  readonly by?: "you" | "team" | "other";
+  readonly who?: string;
+  /** What a No said, or the reason on record. */
+  readonly why?: string;
+  readonly no?: true;
+  /** The task it waited for. */
+  readonly after?: string;
 }
 export interface Task {
   readonly key: string;
@@ -47,6 +63,9 @@ export interface Task {
   readonly parent?: string;
   /** The message of the user's that started it. */
   readonly origin?: string;
+  /** Its title and teammate over time, when either changed, oldest first. */
+  readonly was?: readonly { readonly at: number; readonly title: string; readonly who?: string }[];
+  readonly cancels?: readonly Cancel[];
 }
 export interface Failure {
   readonly key: string;
@@ -78,6 +97,8 @@ interface Snapshot {
   readonly task: Raw;
   /** The turn that filed it, when this is the filing. */
   readonly filedIn?: string;
+  /** When the turn of its own run that recorded this was already at work. */
+  readonly worked?: number;
 }
 export interface Records {
   readonly sessionId: string;
@@ -90,7 +111,7 @@ export interface Records {
   readonly resumes: readonly { readonly id: string; readonly at: number; readonly how: string; readonly data: unknown }[];
 }
 
-const KEPT = ["title", "goal", "status", "attempts", "assignee", "parent", "holds", "steers", "run", "error", "cancelledVia", "revision", "createdAt", "updatedAt", "startedAt", "completedAt"];
+const KEPT = ["title", "goal", "status", "attempts", "assignee", "parent", "holds", "steers", "run", "error", "cancelledVia", "causedBy", "revision", "createdAt", "updatedAt", "startedAt", "completedAt"];
 /** Only what the rules read: a stored task carries its whole result. */
 const slim = (task: Raw): Raw => Object.fromEntries(KEPT.flatMap((key) => (task[key] == null ? [] : [[key, task[key]]])));
 
@@ -116,7 +137,9 @@ export function recordsOf(sessionId: string, items: readonly unknown[], mine: bo
       // A later change in the turn that filed it takes the item over, and leaves it the time of the filing.
       const [created, first] = [time(task.createdAt), at];
       const filed = change!.kind === "added" || (mine && created !== undefined && first !== undefined && Math.abs(first - created) < FILING);
-      snapshots.push({ id, task: slim(task), ...(filed && typeof item.requestId === "string" ? { filedIn: item.requestId } : {}) });
+      // In the task's own run, the item keeps the time of the turn's first step: it was at work by then.
+      const own = obj(task.run)?.sessionId === sessionId && at !== undefined;
+      snapshots.push({ id, task: slim(task), ...(own ? { worked: at } : {}), ...(filed && typeof item.requestId === "string" ? { filedIn: item.requestId } : {}) });
     } else if (item.type === "message" && item.role === "user" && mine && at !== undefined) {
       // A line from a teammate names it and is hidden from the conversation. One with more than words was delivered by the app.
       if (item.agentName !== undefined || obj(item.itemVisibility)?.client === false || item.metadata !== undefined || item.taskId !== undefined) continue;
@@ -187,13 +210,22 @@ export function historyOf(records: readonly Records[]): History {
     return { at, how: "answered", said: key };
   };
 
-  const byTask = new Map<string, { sessionId: string; id: string; snapshots: Raw[]; origin?: string }>();
+  interface Held {
+    sessionId: string;
+    readonly id: string;
+    readonly snapshots: Raw[];
+    readonly worked: Map<Raw, number>;
+    origin?: string;
+  }
+  const byTask = new Map<string, Held>();
+  const talksTo = new Map(records.flatMap((one) => (one.who === undefined ? [] : [[one.sessionId, one.who] as const])));
   for (const one of records) {
     const turns = new Map(one.messages.map((message) => [message.turn, `message:${message.id}`]));
     for (const { id, at, words } of one.messages) said.set(`message:${id}`, { key: `message:${id}`, at, kind: "message", words, ...(one.who === undefined ? {} : { who: one.who }) });
-    for (const { id, task, filedIn } of one.snapshots) {
-      const held = byTask.get(id) ?? { sessionId: one.sessionId, id, snapshots: [] };
+    for (const { id, task, filedIn, worked } of one.snapshots) {
+      const held: Held = byTask.get(id) ?? { sessionId: one.sessionId, id, snapshots: [], worked: new Map() };
       held.snapshots.push(task);
+      if (worked !== undefined) held.worked.set(task, worked);
       const origin = filedIn === undefined ? undefined : turns.get(filedIn);
       if (origin !== undefined) held.origin = origin;
       // The conversation that filed it owns it; a run's own conversation only reports on it.
@@ -201,14 +233,27 @@ export function historyOf(records: readonly Records[]): History {
       byTask.set(id, held);
     }
   }
-  const tasks = [...byTask.values()].flatMap(({ id, snapshots, origin, sessionId }): Task[] => {
+  const tasks = [...byTask.values()].flatMap(({ id, snapshots, worked, origin, sessionId }): Task[] => {
     snapshots.sort((a, b) => (time(a.updatedAt) ?? 0) - (time(b.updatedAt) ?? 0) || (time(a.revision) ?? 0) - (time(b.revision) ?? 0));
     const last = snapshots.at(-1)!;
     const created = time(last.createdAt) ?? time(snapshots[0]!.createdAt);
     if (created === undefined) return [];
+    const titleOf = (task: Raw) => short(text(task.title) ?? text(task.goal) ?? "A task", 120);
     const who = text(last.assignee);
-    const title = short(text(last.title) ?? text(last.goal) ?? "A task", 120);
-    const whose = { ...(who === undefined ? {} : { who }), task: id };
+    const title = titleOf(last);
+    // The live list leaves it out.
+    const parent = snapshots.map((task) => text(task.parent)).filter((one) => one !== undefined).at(-1);
+    /** The teammate who filed it. */
+    const filer = talksTo.get(sessionId) ?? text(byTask.get(parent ?? "")?.snapshots.at(-1)?.assignee);
+    const whose = (name: string | undefined) => ({ ...(name === undefined ? {} : { who: name }), task: id });
+    /** Who asked: a question filed with the task comes from its filer, any other from the teammate at work. */
+    const askerOf = (hold: Raw, task: Raw) => (obj(hold.source)?.kind === "task" && hold.midway !== true ? filer : text(task.assignee));
+    const was: { at: number; title: string; who?: string }[] = [];
+    for (const task of snapshots) {
+      const now = { title: titleOf(task), who: text(task.assignee) };
+      const before = was.at(-1);
+      if (before?.title !== now.title || before.who !== now.who) was.push({ at: time(task.updatedAt) ?? created, title: now.title, ...(now.who === undefined ? {} : { who: now.who }) });
+    }
 
     const points: { at: number; state: State; sure: number }[] = [{ at: created, state: "queued", sure: 0 }];
     const tries = new Map<number, number>();
@@ -220,13 +265,15 @@ export function historyOf(records: readonly Records[]): History {
       const run = obj(task.run);
       const ran = time(run?.startedAt);
       if (ran !== undefined) points.push({ at: ran, state: "working", sure: 1 });
+      const turn = worked.get(task);
+      if (turn !== undefined && turn < at) points.push({ at: turn, state: "working", sure: 1 });
       points.push({ at, state, sure: 2 });
       const n = time(task.attempts) ?? 1;
       if (n > 1 && state === "working") tries.set(n, Math.min(tries.get(n) ?? Infinity, ran !== undefined && time(run?.attempt) === n ? ran : at));
       if (state === "failed") {
         const key = `failed:${id}:${at}`;
         const why = text(task.error);
-        failures.set(key, { key, at, task: id, title, ...(why === undefined ? {} : { why: short(why, 240) }) });
+        failures.set(key, { key, at, task: id, title: titleOf(task), ...(why === undefined ? {} : { why: short(why, 240) }) });
       }
     }
     points.sort((a, b) => a.at - b.at || a.sure - b.sure);
@@ -246,22 +293,38 @@ export function historyOf(records: readonly Records[]): History {
         const no = `No to "${String(ask?.prompt)}"`;
         if (hold.actor !== "user" || ask?.kind !== "approval" || !reason.startsWith(no) || list(task.steers).some((steer) => steer.answers === hold.id)) continue;
         const key = `no:${String(hold.id)}`;
-        nos.set(String(hold.id), { key, at, kind: "no", words: text(reason.slice(no.length).replace(/^:/, "")) ?? "No", about: String(ask.prompt), ...whose });
+        nos.set(String(hold.id), { key, at, kind: "no", words: text(reason.slice(no.length).replace(/^:/, "")) ?? "No", about: String(ask.prompt), ...whose(askerOf(hold, task)) });
       }
     }
     for (const no of nos.values()) said.set(no.key, no);
+    const cancels = new Map<number, Cancel>();
+    for (const task of snapshots) {
+      const at = time(task.completedAt) ?? time(task.updatedAt);
+      if (task.status !== "cancelled" || at === undefined) continue;
+      const no = [...nos.values()].find((one) => one.at === at);
+      const [after, reason] = [text(task.causedBy), text(task.error)];
+      const by = task.cancelledVia === "action" ? "you" : task.cancelledVia === "tool" ? "team" : after === undefined ? undefined : "other";
+      // The live list has fewer of these fields, so it doesn't take the place of a fuller copy.
+      if (by === undefined && cancels.has(at)) continue;
+      const why = no?.words ?? (after === undefined ? reason : undefined);
+      cancels.set(at, { at, ...(by === undefined ? {} : { by }), ...(by === "team" && filer !== undefined ? { who: filer } : {}), ...(why === undefined ? {} : { why: short(why, 240) }), ...(no === undefined ? {} : { no: true as const }), ...(after === undefined ? {} : { after }) });
+    }
 
+    const dated = new Set<string>();
     // Questions, from every copy of the task: an answered stop is taken off the later ones.
     for (const [index, task] of snapshots.entries()) {
       const steers = list(task.steers);
       for (const steer of steers) {
         const [key, at, words] = [`steer:${String(steer.id)}`, time(steer.at), text(steer.message)];
-        if (steer.from !== "user" || at === undefined || words === undefined) continue;
         const about = list(task.holds).find((hold) => hold.id === steer.answers);
+        // The filer answers with what the user told it in their conversation.
+        const passed = steer.from === "filer" && about !== undefined;
+        // The first copy that has it knows who worked on it then.
+        if ((steer.from !== "user" && !passed) || at === undefined || words === undefined || said.has(key)) continue;
         const prompt = text(obj(about?.ask)?.prompt);
         const approval = obj(about?.ask)?.kind === "approval";
-        const kind = approval ? (/^no\b/i.test(words) ? "no" : "yes") : prompt === undefined ? "word" : "answer";
-        said.set(key, { key, at, kind, words, ...(prompt === undefined ? {} : { about: prompt }), ...whose });
+        const kind = passed ? "passed" : approval ? (/^no\b/i.test(words) ? "no" : "yes") : prompt === undefined ? "word" : "answer";
+        said.set(key, { key, at, kind, words, ...(prompt === undefined ? {} : { about: prompt }), ...(passed && filer !== undefined ? { by: filer } : {}), ...whose(about === undefined ? text(task.assignee) : askerOf(about, task)) });
       }
       for (const hold of list(task.holds)) {
         const ask = obj(hold.ask);
@@ -270,9 +333,11 @@ export function historyOf(records: readonly Records[]): History {
         if (hold.actor !== "user" || at === undefined || prompt === undefined) continue;
         const stop = source?.kind === "suspension";
         const key = stop ? `stop:${String(source!.suspensionId)}` : `hold:${String(hold.id)}`;
-        let end = questions.get(key)?.end;
+        const known = questions.get(key);
+        const asker = known === undefined ? askerOf(hold, task) : known.who;
+        let end = known?.end;
         if (stop) {
-          end ??= answered(String(source!.suspensionId), prompt, whose);
+          end ??= answered(String(source!.suspensionId), prompt, whose(asker));
           const after = snapshots.slice(index + 1).find((later) => !list(later.holds).some((one) => one.id === hold.id));
           if (end === undefined && after !== undefined) end = { at: time(after.updatedAt) ?? at, how: "closed" };
         } else {
@@ -280,19 +345,22 @@ export function historyOf(records: readonly Records[]): History {
           const when = time(steer?.at);
           const no = nos.get(String(hold.id));
           if (no !== undefined) end = { at: no.at, how: "answered", said: no.key };
-          else if (when !== undefined) end = { at: when, how: steer!.from === "user" ? "answered" : "closed", ...(steer!.from === "user" ? { said: `steer:${String(steer!.id)}` } : {}) };
-          else if (steer !== undefined && end === undefined) end = { at: time(task.completedAt) ?? time(task.updatedAt) ?? at, how: "closed", loose: true };
+          else if (when !== undefined) {
+            dated.add(key);
+            const how = steer!.from === "user" ? "answered" : steer!.from === "filer" ? "passed" : "closed";
+            end = { at: when, how, ...(how === "passed" && filer !== undefined ? { by: filer } : {}), ...(how === "closed" ? {} : { said: `steer:${String(steer!.id)}` }) };
+          }
+          // The live list says that it was answered, and not when or by whom.
+          else if (steer !== undefined && (end === undefined || (end.how === "closed" && !dated.has(key)))) end = { at: time(task.completedAt) ?? time(task.updatedAt) ?? at, how: "closed", loose: true };
         }
         // Ending the task closes every question it had open, also when it is tried again later.
         const over = steps.find((step) => ended(step.state) && step.at >= at);
         if (over !== undefined && (end === undefined || end.loose === true)) end = { at: over.at, how: "closed", ...(end?.loose === true ? { loose: true } : {}) };
-        questions.set(key, { key, at, prompt, ...whose, ...(end === undefined ? {} : { end }) });
+        questions.set(key, { key, at, prompt, ...whose(asker), ...(end === undefined ? {} : { end }) });
       }
     }
     const waited = snapshots.filter((task) => task.status === "waiting").reduce((most, task) => Math.max(most, time(task.updatedAt) ?? 0), 0);
-    // The live list leaves it out.
-    const parent = snapshots.map((task) => text(task.parent)).filter((one) => one !== undefined).at(-1);
-    return [{ key: id, id, sessionId, title, steps, tries: [...tries].map(([n, at]) => ({ n, at })).sort(byTime), waited, ...(who === undefined ? {} : { who }), ...(parent === undefined ? {} : { parent }), ...(origin === undefined ? {} : { origin }) }];
+    return [{ key: id, id, sessionId, title, steps, tries: [...tries].map(([n, at]) => ({ n, at })).sort(byTime), waited, ...(who === undefined ? {} : { who }), ...(parent === undefined ? {} : { parent }), ...(origin === undefined ? {} : { origin }), ...(was.length < 2 ? {} : { was }), ...(cancels.size === 0 ? {} : { cancels: [...cancels.values()] }) }];
   });
 
   // A stop in a conversation. One of a task whose later copies no longer hold it names the task itself.
@@ -316,6 +384,15 @@ export function historyOf(records: readonly Records[]): History {
 /** The newest of a list in time order that had happened by `at`. */
 export const lastBy = <T extends { readonly at: number }>(of: readonly T[], at: number): T | undefined => of.filter((one) => one.at <= at).at(-1);
 export const stateAt = (task: Task, at: number): State | undefined => lastBy(task.steps, at)?.state;
+/** Whether work on it had started by `at`. */
+export const hasBegun = (task: Task, at: number): boolean => task.steps.some((step) => step.state === "working" && step.at <= at);
+/** The task with the title and teammate it had at `at`. */
+const asOf = (task: Task, at: number): Task => {
+  if (task.was === undefined) return task;
+  const { title, who } = lastBy(task.was, at) ?? task.was[0]!;
+  const { who: _, ...rest } = task;
+  return { ...rest, title, ...(who === undefined ? {} : { who }) };
+};
 const isOpen = (question: Question, at: number) => question.at <= at && (question.end === undefined || question.end.at > at);
 
 const DAY = 86_400_000;
@@ -334,19 +411,20 @@ export interface Work {
   readonly failure?: Failure;
 }
 export interface Moment {
-  /** What the user had decided by then, newest first. */
+  /** What had been decided by then, newest first. */
   readonly decided: readonly Said[];
   readonly open: readonly Question[];
-  /** Work under way, failed, or finished that same day, in that order of urgency. */
+  /** Work under way, work that stood as failed, and what finished or stopped that same day, in order of urgency. */
   readonly work: readonly Work[];
-  /** Work that ended on an earlier day. */
+  /** Work that finished or stopped on an earlier day. */
   readonly before: number;
 }
 
-const RANK: Readonly<Record<State, number>> = { waiting: 0, failed: 1, working: 2, queued: 3, done: 4, stopped: 5 };
+const RANK: Readonly<Record<State, number>> = { waiting: 0, failed: 1, working: 2, queued: 3, done: 5, stopped: 6 };
+/** A failure of an earlier day still stands, and comes after the work that is moving. */
+const rankOf = ({ state, since }: Work, at: number) => (state === "failed" && !sameDay(since, at) ? 4 : RANK[state]);
 
-export function momentAt(history: History, links: readonly Link[], at: number): Moment {
-  const linked = new Set(links.map((link) => link.said));
+export function momentAt(history: History, at: number): Moment {
   const open = history.questions.filter((question) => isOpen(question, at));
   const waiting = new Set(open.map((question) => question.task));
   const work: Work[] = [];
@@ -354,7 +432,7 @@ export function momentAt(history: History, links: readonly Link[], at: number): 
   for (const task of history.tasks) {
     const step = lastBy(task.steps, at);
     if (step === undefined) continue;
-    if (ended(step.state) && !sameDay(step.at, at)) {
+    if ((step.state === "done" || step.state === "stopped") && !sameDay(step.at, at)) {
       before += 1;
       continue;
     }
@@ -363,12 +441,12 @@ export function momentAt(history: History, links: readonly Link[], at: number): 
     const state = freed ? "queued" : step.state;
     const n = lastBy(task.tries, at)?.n;
     const failure = step.state === "failed" ? history.failures.find((one) => one.task === task.key && one.at === step.at) : undefined;
-    work.push({ task, state, since: step.at, onYou: !ended(step.state) && waiting.has(task.key), ...(n === undefined ? {} : { n }), ...(failure === undefined ? {} : { failure }) });
+    work.push({ task: asOf(task, at), state, since: step.at, onYou: !ended(step.state) && waiting.has(task.key), ...(n === undefined ? {} : { n }), ...(failure === undefined ? {} : { failure }) });
   }
   return {
-    decided: history.said.filter((one) => one.at <= at && (one.kind !== "message" || linked.has(one.key))).reverse(),
+    decided: history.said.filter((one) => one.at <= at && isDecision(one)).reverse(),
     open,
-    work: work.sort((a, b) => Number(b.onYou) - Number(a.onYou) || RANK[a.state] - RANK[b.state] || b.since - a.since),
+    work: work.sort((a, b) => Number(b.onYou) - Number(a.onYou) || rankOf(a, at) - rankOf(b, at) || b.since - a.since),
     before,
   };
 }
@@ -380,13 +458,15 @@ export interface Since {
   /** The last failure of each task, and how the task stands now. */
   readonly failed: readonly { readonly failure: Failure; readonly task: Task; readonly state: State }[];
   readonly decided: readonly Said[];
+  /** What the user told a teammate at work. */
+  readonly told: readonly Said[];
   readonly finished: readonly { readonly task: Task; readonly at: number }[];
   /** Under way now, and not waiting on the user. */
   readonly work: readonly Work[];
   readonly stopped: readonly { readonly task: Task; readonly at: number }[];
 }
-export function since(history: History, links: readonly Link[], at: number, now: number): Since {
-  const today = momentAt(history, links, now);
+export function since(history: History, at: number, now: number): Since {
+  const today = momentAt(history, now);
   const after = <T extends { readonly at: number }>(of: readonly T[]) => of.filter((one) => one.at > at && one.at <= now).sort((a, b) => b.at - a.at);
   const endedAs = (state: State) =>
     after(
@@ -403,6 +483,7 @@ export function since(history: History, links: readonly Link[], at: number, now:
       return task === undefined ? [] : [{ failure, task, state: stateAt(task, now) ?? "failed" }];
     }),
     decided: after(today.decided),
+    told: after(history.said.filter((one) => one.kind === "word")),
     finished: endedAs("done"),
     work: today.work.filter((one) => !ended(one.state) && !one.onYou),
     stopped: endedAs("stopped"),
@@ -417,8 +498,8 @@ export interface Found {
   readonly question?: Question;
   readonly task?: Task;
 }
-/** Everything since `from` that holds every word of `query`, newest first. A question the user answered is found as the answer. */
-export function find(history: History, query: string, from: number): readonly Found[] {
+/** Everything since `from` that holds every word of `query`, a teammate's name included, newest first. An answered question is found as the answer. */
+export function find(history: History, query: string, from: number, nameOf: (id: string | undefined) => string | undefined = () => undefined): readonly Found[] {
   const words = query.toLocaleLowerCase().split(/\s+/).filter((word) => word !== "");
   if (words.length === 0) return [];
   const has = (...of: readonly (string | undefined)[]) => {
@@ -426,18 +507,20 @@ export function find(history: History, query: string, from: number): readonly Fo
     return words.every((word) => all.includes(word));
   };
   const found: Found[] = [
-    ...history.said.filter((one) => has(one.words, one.about)).map((said) => ({ key: said.key, at: said.at, said })),
-    ...history.questions.filter((one) => one.end?.said === undefined && has(one.prompt)).map((question) => ({ key: question.key, at: question.at, question })),
-    ...history.tasks.filter((one) => has(one.title, ...history.failures.flatMap((failure) => (failure.task === one.key ? [failure.why] : [])))).map((task) => ({ key: task.key, at: task.steps.at(-1)!.at, task })),
+    ...history.said.filter((one) => has(one.words, one.about, nameOf(one.who), nameOf(one.by))).map((said) => ({ key: said.key, at: said.at, said })),
+    ...history.questions.filter((one) => one.end?.said === undefined && has(one.prompt, nameOf(one.who))).map((question) => ({ key: question.key, at: question.at, question })),
+    ...history.tasks.filter((one) => has(one.title, nameOf(one.who), ...history.failures.flatMap((failure) => (failure.task === one.key ? [failure.why] : [])))).map((task) => ({ key: task.key, at: task.steps.at(-1)!.at, task })),
   ];
   return found.filter((one) => one.at >= from).sort((a, b) => b.at - a.at);
 }
 
 /** How something said is tied to a failure, by what is on record. */
-export type Tie = "linked" | "answer" | "above" | "message";
+export type Tie = "linked" | "answer" | "word" | "above" | "message" | "aboveMessage";
 export interface Lead {
   readonly said: Said;
   readonly tie: Tie;
+  /** The title of the task it was said in or started, when that is one the failed task was part of. */
+  readonly of?: string;
 }
 
 interface Index {
@@ -458,34 +541,43 @@ function indexOf(history: History): Index {
   return index;
 }
 
-/** What the user said that this failure goes back to, best first: what they linked, their last words in the task, or in one it was part of, the message that started it. */
+/** What was said that this failure may go back to: what the user linked, the answers in the task, other words sent into it, the same for the tasks it was part of, the message that started it. Newest first in each. */
 export function leadsOf(history: History, links: readonly Link[], failure: Failure): readonly Lead[] {
   const { said, tasks, saidIn } = indexOf(history);
   const leads: Lead[] = [];
-  const add = (one: Said | undefined, how: Tie) => {
-    if (one !== undefined && one.at <= failure.at && !leads.some((lead) => lead.said.key === one.key)) leads.push({ said: one, tie: how });
+  const add = (one: Said | undefined, tie: Tie, of?: string) => {
+    if (one !== undefined && one.at <= failure.at && !leads.some((lead) => lead.said.key === one.key)) leads.push({ said: one, tie, ...(of === undefined ? {} : { of }) });
   };
   add(said.get(links.find((link) => link.failure === failure.key)?.said ?? ""), "linked");
-  const seen = new Set<string>();
   // Up through the tasks it was part of, the nearest first.
-  for (let task = tasks.get(failure.task); task !== undefined && !seen.has(task.key); task = tasks.get(task.parent ?? "")) {
-    seen.add(task.key);
-    for (const one of saidIn.get(task.key) ?? []) add(one, seen.size === 1 ? "answer" : "above");
+  const up = new Map<string, Task>();
+  for (let task = tasks.get(failure.task); task !== undefined && !up.has(task.key); task = tasks.get(task.parent ?? "")) up.set(task.key, task);
+  for (const task of up.values()) {
+    const words = saidIn.get(task.key) ?? [];
+    const own = task.key === failure.task;
+    for (const one of words.filter(isDecision)) add(one, own ? "answer" : "above", own ? undefined : task.title);
+    for (const one of words) add(one, own ? "word" : "above", own ? undefined : task.title);
   }
-  for (const key of seen) add(said.get(tasks.get(key)?.origin ?? ""), "message");
+  for (const task of up.values()) add(said.get(task.origin ?? ""), task.key === failure.task ? "message" : "aboveMessage", task.key === failure.task ? undefined : task.title);
   return leads;
+}
+
+/** The leads to show with a failure. Only the user's link picks one: of several things said in the task, the record can't tell which mattered. */
+export function causesOf(history: History, links: readonly Link[], failure: Failure): readonly Lead[] {
+  const leads = leadsOf(history, links, failure);
+  if (leads[0]?.tie === "linked") return leads.slice(0, 1);
+  const own = leads.filter((lead) => lead.tie === "answer" || lead.tie === "word");
+  const above = leads.filter((lead) => lead.tie === "above");
+  return own.length > 0 ? own : above.length > 0 ? above : leads.slice(0, 1);
 }
 
 /** Everything the user said before the failure, newest first: what they may link instead. */
 export const saidBefore = (history: History, failure: Failure): readonly Said[] => history.said.filter((one) => one.at <= failure.at).reverse();
 
-/** The failures that go back to something said, by the best lead of each. */
+/** The failures shown with each thing said. */
 export function ledTo(history: History, links: readonly Link[]): ReadonlyMap<string, readonly Failure[]> {
   const map = new Map<string, Failure[]>();
-  for (const failure of history.failures) {
-    const lead = leadsOf(history, links, failure)[0];
-    if (lead !== undefined) map.set(lead.said.key, [...(map.get(lead.said.key) ?? []), failure]);
-  }
+  for (const failure of history.failures) for (const { said } of causesOf(history, links, failure)) map.set(said.key, [...(map.get(said.key) ?? []), failure]);
   return map;
 }
 
@@ -501,11 +593,11 @@ export function stopsOf(history: History, links: readonly Link[]): readonly Stop
   const linked = new Set(links.map((link) => link.said));
   const stops: Stop[] = [];
   for (const task of history.tasks) {
-    stops.push({ at: task.steps[0]!.at, words: `New task: ${task.title}` });
-    for (const { at, state } of task.steps) if (STEP[state] !== undefined) stops.push({ at, words: `${STEP[state]}: ${task.title}` });
+    stops.push({ at: task.steps[0]!.at, words: `New task: ${asOf(task, task.steps[0]!.at).title}` });
+    for (const { at, state } of task.steps) if (STEP[state] !== undefined) stops.push({ at, words: `${STEP[state]}: ${asOf(task, at).title}` });
   }
   for (const { at, prompt } of history.questions) stops.push({ at, words: `Asked: ${short(prompt, 80)}` });
-  for (const one of history.said) if (one.kind !== "message" || linked.has(one.key)) stops.push({ at: one.at, words: `You said: ${short(one.words, 80)}` });
+  for (const one of history.said) if (one.kind !== "message" || linked.has(one.key)) stops.push({ at: one.at, words: `${one.kind === "passed" ? "Answered" : "You said"}: ${short(one.words, 80)}` });
   return stops.sort(byTime).filter((stop, index, all) => all[index + 1]?.at !== stop.at);
 }
 
@@ -531,7 +623,9 @@ export function keyTarget(key: string, at: number, from: number, now: number, st
   const day = (by: number) => {
     const to = new Date(at);
     to.setDate(to.getDate() + by);
-    return to.getTime() >= now ? null : Math.max(from, to.getTime());
+    // Where a clock change skips midnight, the day after starts at midnight again.
+    const time = at === startOfDay(at) ? startOfDay(to.getTime()) : to.getTime();
+    return time >= now ? null : Math.max(from, time);
   };
   if (key === "ArrowLeft" || key === "ArrowDown") return stops.filter((stop) => stop.at < at && stop.at >= from).at(-1)?.at ?? from;
   if (key === "ArrowRight" || key === "ArrowUp") return stops.find((stop) => stop.at > at)?.at ?? null;

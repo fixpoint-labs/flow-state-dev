@@ -3,18 +3,28 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./shared/parts";
 import type { Names } from "./list";
 import { type Failure, type History, type Lead, saidBefore, short, type Tie } from "./rules";
+import { releaseScroll } from "./scroll";
 import { capital, contextOf, later, quoteOf, when } from "./words";
 
-const TIES: Readonly<Record<Tie, string>> = { linked: "Linked by you", answer: "Your last answer in this task", above: "You said this in the task it was part of", message: "Your message that started the task" };
+const TIES: Readonly<Record<Tie, (of: string) => string>> = {
+  linked: () => "Linked by you",
+  answer: () => "Answered in this task before it failed",
+  word: () => "Said to the teammate while it worked",
+  above: (of) => `Said in “${of}”, which this task was part of`,
+  message: () => "Your message that started the task",
+  aboveMessage: (of) => `Your message that started “${of}”, which this task was part of`,
+};
 export function Trace({
   history,
   failure,
   lead,
+  causes,
   arrived,
   focus,
   choosing,
   nameOf,
   onChoosing,
+  onView,
   onPick,
   onUnlink,
   onFailure,
@@ -23,6 +33,8 @@ export function Trace({
   history: History;
   failure: Failure;
   lead: Lead | undefined;
+  /** Everything said that is shown with this failure, `lead` included. */
+  causes: readonly Lead[];
   /** The handle is there. Until then the card holds its place. */
   arrived: boolean;
   /** Opened by a press, so the keyboard comes along. Not when the handle was dragged here. */
@@ -30,6 +42,8 @@ export function Trace({
   choosing: boolean;
   nameOf: Names;
   onChoosing: (on: boolean) => void;
+  /** Look at another of `causes`. */
+  onView: (said: string) => void;
   onPick: (said: string) => void;
   onUnlink: () => void;
   onFailure: () => void;
@@ -38,6 +52,7 @@ export function Trace({
   const card = useRef<HTMLElement>(null);
   // The button that was pressed is gone, so the keyboard goes on from here: after "Follow it back", and after a choice.
   const chosen = lead?.said.key;
+  const others = causes.filter((one) => one.said.key !== chosen);
   useEffect(() => {
     if (focus) card.current?.focus({ preventScroll: true });
   }, [focus, failure.key, chosen]);
@@ -45,6 +60,7 @@ export function Trace({
     if (!focus || !arrived) return;
     // Again on arrival: opening a day in a page takes the keyboard to the page.
     card.current?.focus({ preventScroll: true });
+    releaseScroll();
     card.current?.scrollIntoView?.({ block: "nearest" });
   }, [focus, arrived]);
   return (
@@ -57,7 +73,7 @@ export function Trace({
         <>
           <blockquote>{quoteOf(lead.said)}</blockquote>
           <p className="tm-trace-context">
-            {contextOf(lead.said, nameOf(lead.said.who))} <span className="tm-when">{when(lead.said.at)}</span>
+            {contextOf(lead.said, nameOf)} <span className="tm-when">{when(lead.said.at)}</span>
           </p>
           <button type="button" className="tm-trace-after" onClick={onFailure}>
             <span>{capital(later(lead.said.at, failure.at))}</span>
@@ -66,8 +82,30 @@ export function Trace({
           </button>
         </>
       )}
+      {others.length === 0 ? null : (
+        <div className="tm-causes">
+          <p>Also said before it failed:</p>
+          <ul>
+            {others.map((one) => (
+              <li key={one.said.key}>
+                <button type="button" onClick={() => onView(one.said.key)}>
+                  <span>{quoteOf(one.said)}</span>
+                  <small>
+                    {contextOf(one.said, nameOf)} · {when(one.said.at)}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="tm-trace-foot">
-        {lead === undefined ? null : <span>{TIES[lead.tie]}</span>}
+        {lead === undefined ? null : <span>{others.length === 0 ? TIES[lead.tie](lead.of ?? "") : `One of ${causes.length} things said before it failed`}</span>}
+        {lead === undefined || others.length === 0 ? null : (
+          <Button look="quiet" onClick={() => onPick(lead.said.key)}>
+            This one led to it
+          </Button>
+        )}
         <Button look="quiet" aria-expanded={choosing} onClick={() => onChoosing(!choosing)}>
           {lead === undefined ? "Choose what led to it" : choosing ? "Keep this one" : "Choose something else"}
         </Button>
@@ -100,7 +138,7 @@ function Choices({ history, failure, chosen, nameOf, onPick }: { history: Histor
               <span className="tm-when">{when(one.at)}</span>
               <span>
                 {quoteOf(one)}
-                <small>{contextOf(one, nameOf(one.who))}</small>
+                <small>{contextOf(one, nameOf)}</small>
               </span>
             </button>
           </li>

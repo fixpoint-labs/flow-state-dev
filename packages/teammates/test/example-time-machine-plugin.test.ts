@@ -8,6 +8,7 @@ import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { type Links, MOST_LINKS, NO_LINKS, tie } from "../../../plugins/time-machine/kit/links";
 import {
+  causesOf,
   find,
   firstDay,
   historyOf,
@@ -27,7 +28,7 @@ import {
   stopsOf,
 } from "../../../plugins/time-machine/ui/rules";
 import { sampleMonth, sampleName } from "../../../plugins/time-machine/ui/sample";
-import { summaryOf, updateOf } from "../../../plugins/time-machine/ui/words";
+import { answerAfter, contextOf, stateWords, stopOf, summaryOf, updateOf } from "../../../plugins/time-machine/ui/words";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "time-machine";
@@ -40,6 +41,8 @@ const copy = (kind: string, task: Record<string, unknown>, turn = "r1", ts = T) 
 const message = (id: string, words: string, at: number, turn = "r1", more = {}) => ({ type: "message", role: "user", id, requestId: turn, ts: at, content: [{ type: "output_text", text: words }], ...more });
 const hold = (id: string, openedAt: number, kind = "question") => ({ id, actor: "user", openedAt, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind, title: "Short name", prompt: `Ask ${id}?` } });
 const steer = (id: string, at: number, answers: string | undefined, from = "user", words = "No, skip it.") => ({ id: `s-${id}`, message: words, from, at, ...(answers === undefined ? {} : { answers }) });
+const nameOf = (id: string | undefined) => (id === undefined ? undefined : id.endsWith("writer") ? "Writer" : "Filer");
+const paste = (all: ReturnType<typeof since>) => updateOf({ since: all, from: T, now: T + 24 * HOUR, nameOf, titleOf: () => undefined, sample: false });
 const history = (...items: unknown[]) => historyOf([recordsOf("home", items, true, "teammates.chief-of-staff")]);
 
 describe("the past, from what was recorded", () => {
@@ -53,11 +56,11 @@ describe("the past, from what was recorded", () => {
   it("says how a task stood at each time: waiting, then under way, then failed", () => {
     const past = history(...FAILED);
     expect([T - 1, T, T + HOUR, T + 2 * HOUR, T + 7 * HOUR, T + 8 * HOUR].map((at) => stateAt(past.tasks[0]!, at))).toEqual([undefined, "waiting", "queued", "working", "working", "failed"]);
-    const before = momentAt(past, [], T + HOUR / 2);
+    const before = momentAt(past, T + HOUR / 2);
     expect(before.open.map((one) => one.prompt)).toEqual(["Ask q?"]);
     expect(before.work[0]).toMatchObject({ onYou: true });
     expect(before.decided).toEqual([]);
-    const after = momentAt(past, [], T + HOUR);
+    const after = momentAt(past, T + HOUR);
     expect(after.open).toEqual([]);
     expect(after.work[0]).toMatchObject({ state: "queued", onYou: false });
     expect(after.decided).toMatchObject([{ words: "No, skip it.", about: "Ask q?" }]);
@@ -94,14 +97,85 @@ describe("the past, from what was recorded", () => {
     expect(leadsOf(past, [], failure)[0]).toMatchObject({ tie: "above", said: { words: "No, skip it." } });
     expect(saidBefore(past, failure).map((one) => one.words)).toEqual(["No, skip it.", "Move it, please"]);
     expect(leadsOf(past, [{ failure: failure.key, said: "message:late" }], failure)[0]!.tie).toBe("above");
+    // The message started the whole, not the part that failed.
+    expect(leadsOf(past, [], failure).at(-1)).toMatchObject({ tie: "aboveMessage", of: "Move it" });
   });
 
   it("never counts an answer that wasn't the user's as theirs", () => {
-    for (const from of ["board", "filer", "service"]) {
+    for (const from of ["board", "service"]) {
       const past = history(copy("answered", { id: "t", status: "queued", updatedAt: T + HOUR, holds: [hold("q", T)], steers: [steer("a", T + HOUR, "q", from)] }));
       expect(past.said).toEqual([]);
       expect(past.questions[0]!.end).toEqual({ at: T + HOUR, how: "closed" });
     }
+  });
+
+  it("tells an answer the teammate passed on as theirs, in the words on record", () => {
+    const past = history(copy("answered", { id: "t", status: "queued", updatedAt: T + HOUR, holds: [{ ...hold("q", T), midway: true }], steers: [steer("a", T + HOUR, "q", "filer", "Sans, the user says.")] }));
+    expect(past.said).toMatchObject([{ kind: "passed", words: "Sans, the user says." }]);
+    expect(contextOf(past.said[0]!, nameOf)).toBe("Filer answered Writer for you: Ask q?");
+    expect(answerAfter(past.questions[0]!, T, nameOf)).toBe("Filer answered for you 60 minutes later");
+    expect(since(past, T, T + 2 * HOUR).decided).toHaveLength(1);
+  });
+
+  it("shows every answer in a failed task and picks none, with words that answered nothing after them", () => {
+    const past = history(
+      copy("metadata_changed", { id: "t", status: "failed", updatedAt: T + 9 * HOUR, completedAt: T + 9 * HOUR, error: "No backup.", holds: [hold("q", T), hold("c", T)], steers: [steer("a", T + HOUR, "q"), steer("b", T + 2 * HOUR, "c", "user", "Green."), steer("w", T + 3 * HOUR, undefined, "user", "Thanks!")] }),
+    );
+    const failure = past.failures[0]!;
+    expect(causesOf(past, [], failure).map((one) => [one.tie, one.said.words])).toEqual([
+      ["answer", "Green."],
+      ["answer", "No, skip it."],
+      ["word", "Thanks!"],
+    ]);
+    expect([...ledTo(past, []).keys()].sort()).toEqual(["steer:s-a", "steer:s-b", "steer:s-w"]);
+    // The user can say which it was.
+    expect(causesOf(past, [{ failure: failure.key, said: "steer:s-a" }], failure).map((one) => one.said.words)).toEqual(["No, skip it."]);
+    // A thank-you is no decision.
+    const all = since(past, T, T + 10 * HOUR);
+    expect([all.decided.length, all.told.length]).toEqual([2, 1]);
+    expect(paste(all)).not.toContain("Thanks!");
+  });
+
+  it("knows a task was at work again after an answer from when that turn began, not only from its end", () => {
+    const run = { sessionId: "run", attempt: 1, startedAt: T + HOUR };
+    const answered = { id: "t", status: "queued", updatedAt: T + 3 * HOUR, startedAt: T + HOUR, run };
+    const [home, own] = [recordsOf("home", [copy("answered", answered)], true, "teammates.chief-of-staff"), (ts: number) => recordsOf("run", [copy("completed", { ...answered, status: "done", updatedAt: T + 9 * HOUR, completedAt: T + 9 * HOUR }, "r2", ts)], false)];
+    const past = historyOf([home, own(T + 4 * HOUR)]);
+    expect([T + 3.5 * HOUR, T + 5 * HOUR, T + 9 * HOUR].map((at) => stateAt(past.tasks[0]!, at))).toEqual(["queued", "working", "done"]);
+    expect(stateWords({ state: "queued", onYou: false }, past.tasks[0]!, T + 3.5 * HOUR)).toBe("Queued again");
+  });
+
+  it("names who asked: the filer for a question filed with the task, the teammate at work for one asked midway", () => {
+    const past = history(copy("claimed", { id: "t", status: "waiting", updatedAt: T, holds: [hold("q", T), { ...hold("m", T), midway: true }] }));
+    expect(past.questions.map((one) => nameOf(one.who))).toEqual(["Filer", "Writer"]);
+  });
+
+  it("shows a past day with the title and teammate a task had then", () => {
+    const past = history(copy("added", { id: "t", status: "queued", updatedAt: T }), copy("settings_changed", { id: "t", title: "Move it all", assignee: "teammates.researcher", status: "queued", updatedAt: T + 2 * HOUR }, "r2"));
+    expect(momentAt(past, T + HOUR).work[0]!.task).toMatchObject({ title: "Move it", who: "teammates.writer" });
+    expect(momentAt(past, T + 3 * HOUR).work[0]!.task).toMatchObject({ title: "Move it all", who: "teammates.researcher" });
+  });
+
+  it("says how a task was stopped: by the user, by a No, by a teammate, or with one it waited for", () => {
+    const stopped = (more: object, holds: unknown[] = []) => {
+      const past = history(copy("cancelled", { id: "t", status: "cancelled", updatedAt: T + HOUR, completedAt: T + HOUR, holds, ...more }));
+      return stopOf(past.tasks[0]!, T + HOUR, nameOf, (id) => (id === "x" ? "Book the hall" : undefined));
+    };
+    expect(stopped({ cancelledVia: "action" })).toBe("You stopped it");
+    expect(stopped({ cancelledVia: "action", error: 'No to "Ask q?": Too risky.' }, [hold("q", T, "approval")])).toBe("You said no: “Too risky.”");
+    expect(stopped({ cancelledVia: "tool", error: "Not needed." })).toBe("Filer stopped it: “Not needed.”");
+    expect(stopped({ causedBy: "x", error: "dep x was cancelled" })).toBe("It waited for “Book the hall”, which didn’t finish");
+    expect(stopped({})).toBeUndefined();
+  });
+
+  it("keeps a failure of an earlier day standing until it is taken up again", () => {
+    const past = history(copy("errored", { id: "t", status: "failed", updatedAt: T, completedAt: T, error: "x" }), copy("done", { id: "d", status: "done", updatedAt: T, completedAt: T }));
+    expect(momentAt(past, T + 48 * HOUR)).toMatchObject({ before: 1, work: [{ state: "failed" }] });
+  });
+
+  it("pastes no link, picture or HTML that came from a task's title", () => {
+    const past = history(copy("done", { id: "t", title: "[a](javascript:x) <img src=x>", status: "done", updatedAt: T + 1, completedAt: T + 1 }));
+    expect(paste(since(past, T, T + HOUR))).toContain("[a]\\(javascript:x) \\<img src=x>");
   });
 
   it("keeps the first failure of a task tried again, and says which try it was on", () => {
@@ -112,7 +186,7 @@ describe("the past, from what was recorded", () => {
     );
     expect(past.failures.map((one) => one.why)).toEqual(["First."]);
     expect(stateAt(past.tasks[0]!, T + 3 * HOUR)).toBe("failed");
-    expect(momentAt(past, [], T + 4 * HOUR).work[0]).toMatchObject({ state: "working", n: 2 });
+    expect(momentAt(past, T + 4 * HOUR).work[0]).toMatchObject({ state: "working", n: 2 });
     expect(stateAt(past.tasks[0]!, T + 5 * HOUR)).toBe("done");
   });
 
@@ -122,7 +196,7 @@ describe("the past, from what was recorded", () => {
       copy("claimed", { id: "t", status: "running", updatedAt: T + 3 * HOUR, startedAt: T + HOUR, attempts: 2 }, "r2"),
     );
     expect(past.failures).toEqual([]);
-    expect(momentAt(past, [], T + 4 * HOUR).work[0]).toMatchObject({ state: "working", n: 2 });
+    expect(momentAt(past, T + 4 * HOUR).work[0]).toMatchObject({ state: "working", n: 2 });
   });
 
   it("reads a No that stopped its task as the user's, with its note, and a teammate's stop as nobody's", () => {
@@ -142,18 +216,18 @@ describe("the past, from what was recorded", () => {
       copy("claimed", { id: "t", status: "running", updatedAt: T + 3 * HOUR, startedAt: T + 3 * HOUR }, "r4"),
     );
     expect(past.questions[0]!.end).toEqual({ at: T + HOUR, how: "closed" });
-    expect(momentAt(past, [], T + 4 * HOUR)).toMatchObject({ open: [], work: [{ state: "working", onYou: false }] });
+    expect(momentAt(past, T + 4 * HOUR)).toMatchObject({ open: [], work: [{ state: "working", onYou: false }] });
   });
 
   it("says a task waits when it waits for something other than the user", () => {
     const past = history(...FAILED.slice(1, 3), copy("claimed", { id: "t", status: "waiting", updatedAt: T + 3 * HOUR, startedAt: T + 2 * HOUR, holds: [hold("q", T)], steers: [steer("a", T + HOUR, "q")] }, "r3"));
-    expect(momentAt(past, [], T + 4 * HOUR).work[0]).toMatchObject({ state: "waiting", onYou: false });
+    expect(momentAt(past, T + 4 * HOUR).work[0]).toMatchObject({ state: "waiting", onYou: false });
   });
 
   it("keeps saying it waits when the answer didn't free it", () => {
     const held = (updatedAt: number, more = {}) => copy("answered", { id: "t", status: "waiting", updatedAt, holds: [hold("q", T)], ...more }, `r${updatedAt}`);
     const steers = [steer("a", T + HOUR, "q")];
-    expect(momentAt(history(held(T), held(T + HOUR, { steers })), [], T + 2 * HOUR).work[0]).toMatchObject({ state: "waiting", onYou: false });
+    expect(momentAt(history(held(T), held(T + HOUR, { steers })), T + 2 * HOUR).work[0]).toMatchObject({ state: "waiting", onYou: false });
   });
 
   it("knows the message that filed a task when the same turn changed it again", () => {
@@ -169,7 +243,7 @@ describe("the past, from what was recorded", () => {
       ["yes", "Yes", "Hire a?"],
       ["no", "Too many.", "Hire b?"],
     ]);
-    expect(momentAt(past, [], T + 2 * HOUR).open.map((one) => one.prompt)).toEqual(["Hire d?"]);
+    expect(momentAt(past, T + 2 * HOUR).open.map((one) => one.prompt)).toEqual(["Hire d?"]);
   });
 
   it("keeps a review's verdict and its note, so a request for changes never reads as done", () => {
@@ -190,24 +264,25 @@ describe("the past, from what was recorded", () => {
       copy("added", { id: "w", title: "Held up", status: "waiting", createdAt: T - 2 * HOUR, updatedAt: T - 2 * HOUR, holds: [hold("w", T - 2 * HOUR)] }, "r7"),
     );
     const now = T + 10 * HOUR;
-    const all = since(past, [], T - HOUR / 2, now);
+    const all = since(past, T - HOUR / 2, now);
     expect(all.finished.map((one) => one.task.title)).toEqual(["Newer"]);
     expect(all.failed).toMatchObject([{ failure: { why: "No backup." }, state: "failed" }]);
     expect(all.decided.map((one) => one.words)).toEqual(["No, skip it."]);
     // Under way and waiting are told as of now, however long ago they began, and never twice.
     expect(all.work.map((one) => one.task.title)).toEqual(["Going on"]);
     expect(all.open.map((one) => one.prompt)).toEqual(["Ask w?"]);
-    expect(summaryOf(all)).toBe("1 decision, 1 finished, 1 failed, 1 under way, 1 waiting on you.");
-    const later = since(past, [], T + 9 * HOUR, now);
+    expect(summaryOf(all, now)).toBe("1 decision, 1 finished, 1 failed, 1 under way, 1 waiting on you.");
+    const later = since(past, T + 9 * HOUR, now);
     expect([later.finished, later.failed, later.decided]).toEqual([[], [], []]);
     expect(later.open).toHaveLength(1);
   });
 
   it("says a failed task was taken up again, instead of calling it failed still", () => {
     const past = history(copy("errored", { id: "t", status: "failed", updatedAt: T + HOUR, completedAt: T + HOUR, error: "Gone." }), copy("done", { id: "t", status: "done", updatedAt: T + 3 * HOUR, completedAt: T + 3 * HOUR }, "r2"));
-    const all = since(past, [], T - 1, T + 4 * HOUR);
+    const all = since(past, T - 1, T + 4 * HOUR);
     expect(all.failed).toMatchObject([{ failure: { why: "Gone." }, state: "done" }]);
-    expect(updateOf(all, T - 1, T + 4 * HOUR, () => undefined, false)).toContain("now finished");
+    expect(summaryOf(all, T + 4 * HOUR)).toBe("1 finished, 1 failed and tried again.");
+    expect(paste(all)).toContain("now finished");
   });
 
   it("finds a decision by its words or by what was asked, and a question once", () => {
@@ -222,13 +297,16 @@ describe("the past, from what was recorded", () => {
 
   it("writes an update to paste, and marks a sample as one", () => {
     const month = sampleMonth(T);
-    const week = since(month, [], startOfDay(T - 7 * 24 * HOUR), T);
-    const update = updateOf(week, T - 7 * 24 * HOUR, T, sampleName, true);
+    const week = since(month, startOfDay(T - 7 * 24 * HOUR), T);
+    const options = { since: week, from: T - 7 * 24 * HOUR, now: T, nameOf: sampleName, titleOf: () => undefined };
+    const update = updateOf({ ...options, sample: true });
     expect(update).toContain("Sample data, not real.");
     expect(update).toMatch(/\*\*Decided\*\*\n- Rebuild the missing customers .* “From invoices\./);
     expect(update).toMatch(/\*\*Failed\*\*\n- Move the customer list: 214 customers are missing/);
     expect(update).toMatch(/\*\*Waiting on me\*\*\n- Should we offer them a free month\? \(Writer, since/);
-    expect(updateOf(week, T, T, sampleName, false)).not.toContain("Sample");
+    expect(updateOf({ ...options, sample: false })).not.toContain("Sample");
+    // Read by others, so what is missing from it must be in it.
+    expect(updateOf({ ...options, sample: false, gaps: "1 conversation couldn’t be read." })).toContain("_1 conversation couldn’t be read._");
   });
 
   it("ties a stop to its task when only the stop still names it", () => {
@@ -238,7 +316,7 @@ describe("the past, from what was recorded", () => {
       { type: "suspension_resume", suspensionId: "s", resolution: "approved", resolvedAt: T + 2 * HOUR, resumeData: { approved: true }, ts: T + 2 * HOUR, requestId: "r1", taskId: "t" },
       copy("errored", { id: "t", status: "failed", updatedAt: T + 3 * HOUR, startedAt: T + 60_000, completedAt: T + 3 * HOUR, error: "Gone." }),
     );
-    expect(momentAt(past, [], T + HOUR).work[0]).toMatchObject({ onYou: true });
+    expect(momentAt(past, T + HOUR).work[0]).toMatchObject({ onYou: true });
     expect(leadsOf(past, [], past.failures[0]!)[0]).toMatchObject({ tie: "answer", said: { kind: "yes", about: "Drop the table?", who: "teammates.writer" } });
   });
 
@@ -254,6 +332,9 @@ describe("the past, from what was recorded", () => {
     expect(past.tasks[0]).toMatchObject({ sessionId: "home", title: "Old one" });
     expect(past.questions[0]!.end).toMatchObject({ at: T + 2 * HOUR, loose: true });
     expect(past.said).toEqual([]);
+    // Nor does an older copy, still without the answer, make it one that nobody answered.
+    const asked = copy("asked", { id: "t", status: "waiting", updatedAt: T, holds: [hold("q", T)] });
+    expect(historyOf([recordsOf("home", [asked], true), recordOfRow(listed)]).questions[0]!.end).toMatchObject({ how: "closed", loose: true });
   });
 
   it("has nothing to show for messages alone", () => {
@@ -330,8 +411,8 @@ describe("time-machine plugin", () => {
     expect(task).toMatchObject({ title: "Move the list" });
     const filed = stopsOf(past, []).find((stop) => stateAt(task!, stop.at) !== undefined)!.at;
     expect(past.said[0]!.at).toBeLessThanOrEqual(filed);
-    expect(momentAt(past, [], filed - 1).work).toEqual([]);
-    expect(momentAt(past, [], Date.now())).toMatchObject({ open: [{ prompt: ask.prompt }], work: [{ state: "waiting", onYou: true }] });
+    expect(momentAt(past, filed - 1).work).toEqual([]);
+    expect(momentAt(past, Date.now())).toMatchObject({ open: [{ prompt: ask.prompt }], work: [{ state: "waiting", onYou: true }] });
   });
 
   it("keeps a user's links over a restart, one per failure, and loses none made at once", async () => {

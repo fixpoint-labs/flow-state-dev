@@ -10,8 +10,8 @@ export function Results({ found, nameOf, onDay }: { found: readonly Found[]; nam
       <p className="tm-quiet">{found.length === 1 ? "1 match" : `${found.length} matches`}, newest first. Press a date to see how things stood then.</p>
       <Few of={found} few={12}>
         {({ key, at, said, question, task }) => {
-          if (said !== undefined) return <Entry key={key} at={at} onDay={onDay} main={quoteOf(said)} side={contextOf(said, nameOf(said.who))} />;
-          if (question !== undefined) return <Entry key={key} at={at} onDay={onDay} main={short(question.prompt)} side={`${nameOf(question.who) ?? "A teammate"} asked, ${question.end === undefined ? "still open" : "closed without your answer"}`} />;
+          if (said !== undefined) return <Entry key={key} at={at} onDay={onDay} main={quoteOf(said)} side={contextOf(said, nameOf)} />;
+          if (question !== undefined) return <Entry key={key} at={at} onDay={onDay} main={short(question.prompt)} side={`${nameOf(question.who) ?? "A teammate"} asked, ${question.end === undefined ? "still open" : question.end.loose ? "closed since" : "closed without an answer"}`} />;
           return <Entry key={key} at={at} onDay={onDay} main={task!.title} side={["Task", nameOf(task!.who), fateOf(task!)].filter(Boolean).map((words) => capital(words!)).join(" · ")} />;
         }}
       </Few>

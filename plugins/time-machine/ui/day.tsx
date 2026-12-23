@@ -4,7 +4,7 @@ import { type Openers, useHeld } from "./shared/page";
 import { Button } from "./shared/parts";
 import { Entry, Few, type Names, Part, TaskTitle } from "./list";
 import { type Failure, type Moment, short } from "./rules";
-import { answerAfter, capital, contextOf, fateAfter, later, quoteOf, stateWords } from "./words";
+import { answerAfter, capital, contextOf, fateAfter, later, quoteOf, stateWords, stopOf } from "./words";
 
 export function Day({
   moment,
@@ -14,6 +14,7 @@ export function Day({
   led,
   traced,
   nameOf,
+  titleOf,
   onFollow,
   onGo,
   openTask,
@@ -28,6 +29,7 @@ export function Day({
   /** What the card above already tells in full. */
   traced: string | undefined;
   nameOf: Names;
+  titleOf: (id: string) => string | undefined;
   onFollow: (failure: Failure) => void;
   onGo: (at: number) => void;
 } & Openers) {
@@ -37,7 +39,7 @@ export function Day({
         <Few of={moment.open}>
           {(one) => (
             <Entry key={one.key} at={one.at} main={short(one.prompt)} side={`${nameOf(one.who) ?? "A teammate"} asked`}>
-              {past ? <Later>{answerAfter(one, at) ?? "Still open today"}</Later> : null}
+              {past ? <Later>{answerAfter(one, at, nameOf) ?? "Still open today"}</Later> : null}
             </Entry>
           )}
         </Few>
@@ -70,6 +72,7 @@ export function Day({
                     </Button>
                   </>
                 )}
+                {one.state !== "stopped" ? null : <Side>{stopOf(one.task, one.since, nameOf, titleOf)}</Side>}
                 {fate === undefined ? null : <Later>{fate}</Later>}
               </Entry>
             );
@@ -80,7 +83,7 @@ export function Day({
       <Part title="Decided" count={moment.decided.length} none="Nothing on record yet.">
         <Few of={moment.decided}>
           {(one) => (
-            <Entry key={one.key} at={one.at} tone={one.key === traced ? "traced" : undefined} main={quoteOf(one)} side={contextOf(one, nameOf(one.who))}>
+            <Entry key={one.key} at={one.at} tone={one.key === traced ? "traced" : undefined} main={quoteOf(one)} side={contextOf(one, nameOf)}>
               {(one.key === traced ? [] : (led.get(one.key) ?? [])).map((failure) => (
                 <Later key={failure.key}>
                   <button type="button" onClick={() => onGo(failure.at)}>
@@ -95,6 +98,8 @@ export function Day({
     </div>
   );
 }
+
+const Side = ({ children }: { children: string | undefined }) => (children === undefined ? null : <p className="tm-side">{children}</p>);
 
 /** Something known only from here, not then. */
 function Later({ children }: { children: ReactNode }) {

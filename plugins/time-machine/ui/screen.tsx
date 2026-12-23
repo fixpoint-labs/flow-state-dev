@@ -1,5 +1,5 @@
 /** Time Machine itself, for its page and its sheet: a sample month until there is a real one, then the user's own. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Openers, useHeld, useReducedMotion, useStartAtTop } from "./shared/page";
 import { PluginIcon } from "./shared/icon";
 import { Announce, Button, Loading, Problem, Welcome } from "./shared/parts";
@@ -7,8 +7,9 @@ import { type HeldLinks, usePageLinks, usePast, useStoredLinks } from "./api";
 import { Changed } from "./changed";
 import { Day } from "./day";
 import type { Names } from "./list";
-import { type Failure, find, firstDay, type History, isEmpty, keyTarget, lastBy, leadsOf, ledTo, momentAt, since, startOfDay, stopsOf } from "./rules";
+import { causesOf, type Failure, find, firstDay, type History, isEmpty, keyTarget, lastBy, ledTo, momentAt, since, startOfDay, stopsOf } from "./rules";
 import { sampleMonth, sampleName } from "./sample";
+import { holdScroll, releaseScroll } from "./scroll";
 import { Results } from "./search";
 import { Trace } from "./trace";
 import { Track } from "./track";
@@ -28,8 +29,22 @@ export function Screen({ sheet = false, openTask, ...address }: { sheet?: boolea
   const { history, progress } = past;
   const showing = history === undefined ? "loading" : (sample ?? (isEmpty(history) && !sampleHidden())) ? "sample" : isEmpty(history) ? "nothing" : "real";
   const top = useStartAtTop(showing);
+  const root = useRef<HTMLDivElement>(null);
+  // Teammates leaves the keyboard on the sidebar, far from the sheet it opened.
+  useEffect(() => {
+    if (sheet) root.current?.focus({ preventScroll: true });
+  }, [sheet]);
+  const place = useCallback(
+    (node: HTMLDivElement | null) => {
+      root.current = node;
+      top(node);
+    },
+    [top],
+  );
+  const missing = `${past.unread === 1 ? "1 conversation" : `${past.unread} conversations`} couldn’t be read, so some days may miss things.`;
+  const gaps = [past.unread === 0 ? "" : missing, past.failed === undefined ? "" : "This may be out of date: Teammates wasn’t answering."].filter(Boolean).join(" ");
   return (
-    <div className="tm-root" ref={sheet ? top : undefined}>
+    <div className="tm-root" ref={sheet ? place : undefined} tabIndex={sheet ? -1 : undefined}>
       {past.failed === undefined ? null : <Problem onRetry={past.refresh}>{history === undefined ? "Your history didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
       {history === undefined ? (
         past.failed === undefined ? (
@@ -57,9 +72,9 @@ export function Screen({ sheet = false, openTask, ...address }: { sheet?: boolea
         </Welcome>
       ) : (
         <>
-          {past.unread === 0 ? null : <Problem onRetry={past.refresh}>{past.unread === 1 ? "1 conversation" : `${past.unread} conversations`} couldn’t be read, so some days may miss things.</Problem>}
+          {past.unread === 0 ? null : <Problem onRetry={past.refresh}>{missing}</Problem>}
           {links.problem === undefined ? null : <Problem>{links.problem}</Problem>}
-          <Machine history={history} links={links} nameOf={past.nameOf} openTask={openTask} {...address} />
+          <Machine history={history} links={links} nameOf={past.nameOf} gaps={gaps === "" ? undefined : gaps} openTask={openTask} {...address} />
           <footer className="tm-foot">
             <p>Rebuilt from what your conversations recorded. A deleted conversation takes its part with it.</p>
             <Button look="quiet" onClick={() => setSample(true)}>
@@ -96,7 +111,7 @@ function Sample({ real, onClose, ...address }: { real: boolean; onClose: () => v
       <div className="tm-sample">
         <PluginIcon size={28} />
         <p>
-          <strong>Sample.</strong> A made-up month, until your team has one of its own.
+          <strong>Sample.</strong> A made-up month{real ? "" : ", until your team has one of its own"}.
         </p>
         <Button onClick={onClose}>{real ? "Back to mine" : "Remove sample"}</Button>
       </div>
@@ -162,81 +177,129 @@ function useHandle(now: number, start: number) {
 }
 
 const GLIDE = 500;
+/** How long the handle rests before its day goes to the address: each one is a step for Back. */
+const RESTS = 600;
 const daysAgo = (now: number, days: number) => {
   const day = new Date(startOfDay(now));
   return day.setDate(day.getDate() - days);
 };
 
-function Machine({ history, links, nameOf, sample = false, openTask, day: addressed, onDay: onAddress }: { history: History; links: HeldLinks; nameOf: Names; sample?: boolean } & Address & Openers) {
+function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: addressed, onDay: onAddress }: { history: History; links: HeldLinks; nameOf: Names; sample?: boolean; gaps?: string } & Address & Openers) {
   const stops = useMemo(() => stopsOf(history, links.links), [history, links.links]);
   const now = useNow(history, stops.at(-1)?.at ?? 0);
   const from = useMemo(() => firstDay(history, now), [history, now]);
   // Ready-made starts, as far as the history goes.
   const starts = [...([["Yesterday", 1], ["7 days", 7]] as const).map(([name, days]) => ({ name, at: daysAgo(now, days) })).filter((one) => one.at > from), { name: "All", at: from }];
-  const usual = starts.length > 2 ? starts[1]!.at : from;
+  const usual = starts.length > 2 ? starts[1]! : starts.at(-1)!;
   // A day in the address is one to see as it stood. One the history doesn't reach is left alone.
   const linked = addressed !== undefined && addressed >= from && addressed < now ? addressed : undefined;
-  const { at, past, gliding, move, glide } = useHandle(now, linked ?? usual);
+  const { at, past, gliding, move, glide } = useHandle(now, linked ?? usual.at);
   const [reading, setReading] = useState<"since" | "then">(linked === undefined ? "since" : "then");
+  /** The ready-made start in use. It moves on with the clock, and the handle with it. */
+  const [picked, setPicked] = useState<string | undefined>(linked === undefined ? usual.name : undefined);
   const [query, setQuery] = useState("");
   const [followed, setFollowed] = useState<string>();
+  /** Which of the things said before it the card tells of. */
+  const [viewed, setViewed] = useState<string>();
   const [closed, setClosed] = useState<string>();
   const [choosing, setChoosing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const led = useMemo(() => ledTo(history, links.links), [history, links.links]);
-  const all = useMemo(() => momentAt(history, links.links, now), [history, links.links, now]);
-  const moment = useMemo(() => momentAt(history, links.links, at), [history, links.links, at]);
-  const changed = useMemo(() => since(history, links.links, at, now), [history, links.links, at, now]);
-  const found = useMemo(() => (query.trim() === "" ? undefined : find(history, query, from)), [history, query, from]);
+  const all = useMemo(() => momentAt(history, now), [history, now]);
+  const moment = useMemo(() => momentAt(history, at), [history, at]);
+  const changed = useMemo(() => since(history, at, now), [history, at, now]);
+  const found = useMemo(() => (query.trim() === "" ? undefined : find(history, query, from, nameOf)), [history, query, from, nameOf]);
+
+  const titles = useMemo(() => new Map(history.tasks.map((task) => [task.key, task.title])), [history]);
+  const titleOf = useCallback((id: string) => titles.get(id), [titles]);
 
   // Followed with a button, or the handle was put right on the words a failure goes back to.
   const pressed = history.failures.find((one) => one.key === followed);
   const here = useMemo(() => [...led].flatMap(([key, failures]) => (history.said.find((one) => one.key === key)?.at === at ? failures : []))[0], [history, led, at]);
   const failure = reading === "since" ? undefined : (pressed ?? (past && !gliding && here?.key !== closed ? here : undefined));
-  const lead = failure === undefined ? undefined : leadsOf(history, links.links, failure)[0];
+  const causes = failure === undefined ? [] : causesOf(history, links.links, failure);
+  const lead = causes.find((one) => one.said.key === viewed) ?? causes.find((one) => one.said.at === at) ?? causes[0];
 
   /** Leave the card of a failure behind, a closed one too: from here on the handle decides. */
   const settle = (key?: string) => {
     setFollowed(key);
+    setViewed(undefined);
     setClosed(undefined);
     setChoosing(false);
+    setPicked(undefined);
   };
-  const follow = (one: Failure) => {
-    const back = leadsOf(history, links.links, one)[0];
+  /** Go to what was said before a failure: `said`, or the first there is. */
+  const follow = (one: Failure, said?: string) => {
+    const all = causesOf(history, links.links, one);
+    const back = all.find((lead) => lead.said.key === said) ?? all[0];
     settle(one.key);
+    setViewed(back?.said.key);
     setReading("then");
     setQuery("");
     setChoosing(back === undefined);
-    const to = back === undefined ? one.at : Math.max(from, back.said.at);
-    tell(to);
-    glide(to, GLIDE);
+    glide(back === undefined ? one.at : Math.max(from, back.said.at), GLIDE);
   };
   const pick = (one: Failure, said: string | null) => {
     settle(one.key);
     links.link({ failure: one.key, said });
-    const back = leadsOf(history, said === null ? links.links.filter((link) => link.failure !== one.key) : [{ failure: one.key, said }], one)[0];
+    const back = causesOf(history, said === null ? links.links.filter((link) => link.failure !== one.key) : [{ failure: one.key, said }], one)[0];
     if (back !== undefined) glide(Math.max(from, back.said.at), GLIDE);
   };
+  // A link that wasn't kept, or one made in another window, changes what the card tells of: a handle that rested on it goes along.
+  const told = lead === undefined || pressed === undefined ? undefined : { failure: pressed.key, at: Math.max(from, lead.said.at) };
+  const rested = useRef(told);
+  useEffect(() => {
+    const last = rested.current;
+    rested.current = told;
+    if (!gliding && told !== undefined && last?.failure === told.failure && last.at === at && told.at !== at) glide(told.at, GLIDE);
+  });
+  // A ready-made start moves on with the clock: "All" in the first day, the others at midnight.
+  const start = reading === "since" ? starts.find((one) => one.name === picked)?.at : undefined;
+  useEffect(() => {
+    if (start !== undefined && start !== at && !dragging && !gliding) move(start);
+  }, [start, at, dragging, gliding, move]);
   // Only a change of the address from outside, like Back, moves the handle: not one made here.
-  const told = useRef(linked);
+  const sent = useRef(linked);
   const seen = useRef(linked);
-  const tell = (to: number | undefined) => {
-    if (to === told.current) return;
-    told.current = to;
-    onAddress?.(to);
-  };
+  const machine = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => holdScroll(machine.current), [at, reading, query]);
+  const shown = reading === "then" && past ? at : undefined;
+  useEffect(() => {
+    if (onAddress === undefined || dragging || gliding || shown === sent.current) return;
+    const timer = setTimeout(() => {
+      sent.current = shown;
+      const release = keepFocus(machine.current);
+      onAddress(shown);
+      setTimeout(release, RESTS);
+    }, RESTS);
+    return () => clearTimeout(timer);
+  }, [shown, dragging, gliding, onAddress]);
   useEffect(() => {
     if (linked === seen.current) return;
     seen.current = linked;
-    if (linked === told.current) return;
-    told.current = linked;
+    if (linked === sent.current) return;
+    sent.current = linked;
     settle();
     setQuery("");
     setReading(linked === undefined ? "since" : "then");
-    move(linked ?? usual);
+    if (linked === undefined) setPicked(usual.name);
+    move(linked ?? usual.at);
   });
+  const search = useRef<HTMLInputElement>(null);
+  const searching = query !== "";
+  useEffect(() => {
+    if (!searching) return;
+    // Esc clears the search first, and must not reach the sheet, which would close.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.target !== search.current) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setQuery("");
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [searching]);
   const slot = useHeld<HTMLDivElement>(dragging || gliding);
-  const machine = useRef<HTMLDivElement>(null);
   /** What was pressed goes away, so the keyboard goes to the slider. */
   const toSlider = () => machine.current?.querySelector<HTMLElement>("[role=slider]")?.focus({ preventScroll: true });
   const close = () => {
@@ -248,33 +311,37 @@ function Machine({ history, links, nameOf, sample = false, openTask, day: addres
     settle();
     move(to);
   };
+  const range = ({ name, at: to }: { name: string; at: number }) => {
+    onMove(to);
+    setPicked(name);
+  };
   const onDay = (to: number) => {
     onMove(Math.max(from, to));
-    tell(Math.max(from, to));
     setReading("then");
     setQuery("");
     toSlider();
+    releaseScroll();
     machine.current?.scrollIntoView?.({ block: "nearest" });
   };
 
   const change = lastBy(stops, at);
   const exact = past && change?.at === at ? change.words : undefined;
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const about = `${exact === undefined ? "" : `${exact.replace(/[.!?]$/, "")}. `}${reading === "since" ? `Since then: ${summaryOf(changed)}` : `${count(moment.decided.length, "decision", "decisions")}, ${count(moment.open.length, "open question", "open questions")}, ${count(moment.work.length, "task", "tasks")}.`}`;
+  const about = `${exact === undefined ? "" : `${exact.replace(/[.!?]$/, "")}. `}${reading === "since" ? `Since then: ${summaryOf(changed, now)}` : `${count(moment.decided.length, "decision", "decisions")}, ${count(moment.open.length, "open question", "open questions")}, ${count(moment.work.length, "task", "tasks")}.`}`;
   const day = past ? fullDate(at) : "now";
   // The start of a day is a day; any other time is a moment in it.
   const midnight = at === startOfDay(at);
   const choice = starts.find((one) => one.at === at)?.name;
+  const early = addressed !== undefined && addressed < from && reading === "since";
   return (
     <div ref={machine} className="tm-machine" data-past={past || undefined}>
       <div className="tm-top">
         <header className="tm-head">
           <h2>
-            {reading === "since" ? "Since " : ""}
-            {past ? day : reading === "since" ? "now" : "Now"}
-            {midnight || !past ? null : <span className="tm-clock">{clock(at)}</span>}
+            {found !== undefined ? "The last 30 days" : `${reading === "since" ? "Since " : ""}${past ? day : reading === "since" ? "now" : "Now"}`}
+            {midnight || !past || found !== undefined ? null : <span className="tm-clock">{clock(at)}</span>}
           </h2>
-          <input type="search" className="tm-search" aria-label="Find a decision, question or task" placeholder="Find a decision, question or task" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input ref={search} type="search" className="tm-search" aria-label="Find a decision, question or task" placeholder="Find a decision, question or task" value={query} onChange={(event) => setQuery(event.target.value)} />
         </header>
         <div>
           <Track
@@ -335,41 +402,37 @@ function Machine({ history, links, nameOf, sample = false, openTask, day: addres
                 aria-pressed={reading === "since"}
                 onClick={() => {
                   setReading("since");
-                  tell(undefined);
-                  if (!past) onMove(usual);
+                  if (!past) range(usual);
                 }}
               >
                 What changed
               </button>
-              <button type="button" aria-pressed={reading === "then"} onClick={() => {
-                  setReading("then");
-                  if (past) tell(at);
-                }}
-              >
+              <button type="button" aria-pressed={reading === "then"} onClick={() => setReading("then")}>
                 How it stood
               </button>
             </div>
             {reading === "since" ? (
               <div className="tm-choice" role="group" aria-label="Start from">
                 {starts.map((one) => (
-                  <button key={one.name} type="button" aria-pressed={choice === one.name} onClick={() => onMove(one.at)}>
+                  <button key={one.name} type="button" aria-pressed={choice === one.name} onClick={() => range(one)}>
                     {one.name}
                   </button>
                 ))}
               </div>
             ) : (
-              <Button look="quiet" disabled={!past} onClick={() => {
-                  onMove(null);
-                  tell(undefined);
-                }}
-              >
+              <Button look="quiet" disabled={!past} onClick={() => onMove(null)}>
                 Go to now
               </Button>
             )}
           </div>
+          {early ? <p className="tm-quiet">The day in that link is from before your history here, which starts on {fullDate(from)}.</p> : null}
           {reading === "since" ? (
             past ? (
-              <Changed history={history} links={links.links} since={changed} from={at} now={now} sample={sample} nameOf={nameOf} onFollow={follow} onDay={onDay} openTask={openTask} />
+              <Changed history={history} links={links.links} since={changed} from={at} now={now} sample={sample} gaps={gaps} nameOf={nameOf} titleOf={titleOf} onFollow={follow} onNow={() => {
+                  onMove(null);
+                  setReading("then");
+                  toSlider();
+                }} onDay={onDay} openTask={openTask} />
             ) : (
               <p className="tm-nothing">Drag the handle back, or pick a start above, to see what changed since then.</p>
             )
@@ -382,6 +445,7 @@ function Machine({ history, links, nameOf, sample = false, openTask, day: addres
                     history={history}
                     failure={failure}
                     lead={lead}
+                    causes={causes}
                     arrived={!gliding}
                     choosing={choosing}
                     nameOf={nameOf}
@@ -389,10 +453,12 @@ function Machine({ history, links, nameOf, sample = false, openTask, day: addres
                       setFollowed(failure.key);
                       setChoosing(on);
                     }}
+                    onView={(said) => follow(failure, said)}
                     onPick={(said) => pick(failure, said)}
                     onUnlink={() => pick(failure, null)}
                     onFailure={() => {
                       setFollowed(failure.key);
+                      setViewed(lead?.said.key);
                       glide(failure.at, GLIDE);
                     }}
                     onClose={close}
@@ -400,7 +466,7 @@ function Machine({ history, links, nameOf, sample = false, openTask, day: addres
                 )}
               </div>
               {exact === undefined || lead?.said.at === at ? null : <p className="tm-exact">{exact}</p>}
-              <Day moment={moment} at={at} past={past} moving={dragging || gliding} led={led} traced={gliding ? undefined : lead?.said.key} nameOf={nameOf} onFollow={follow} onGo={(to) => onDay(to)} openTask={openTask} />
+              <Day moment={moment} at={at} past={past} moving={dragging || gliding} led={led} traced={gliding ? undefined : lead?.said.key} nameOf={nameOf} titleOf={titleOf} onFollow={follow} onGo={(to) => onDay(to)} openTask={openTask} />
             </>
           )}
         </>
@@ -408,6 +474,18 @@ function Machine({ history, links, nameOf, sample = false, openTask, day: addres
       <Announce>{gliding || dragging ? "" : found !== undefined ? `${found.length} found.` : `${day}. ${about}`}</Announce>
     </div>
   );
+}
+
+/** Opening a day in the page takes the keyboard to the page itself. Until released, it goes back to where it was in here. */
+function keepFocus(inside: HTMLElement | null): () => void {
+  const was = document.activeElement;
+  if (inside === null || !(was instanceof HTMLElement) || !inside.contains(was)) return () => undefined;
+  // Not at once: the page asks again until it has seen itself focused.
+  const back = (event: FocusEvent) => {
+    if (event.target instanceof HTMLElement && event.target !== inside && event.target.contains(inside)) queueMicrotask(() => was.isConnected && was.focus({ preventScroll: true }));
+  };
+  document.addEventListener("focusin", back);
+  return () => document.removeEventListener("focusin", back);
 }
 
 function Chevron({ left = false }: { left?: boolean }) {
