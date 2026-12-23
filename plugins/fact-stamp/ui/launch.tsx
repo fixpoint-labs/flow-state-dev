@@ -17,12 +17,12 @@ export default function LaunchEntry() {
         : "Reading a draft"
       : sum === undefined || !last!.read
         ? "Send it a draft"
-        : sum.disputed > 0
-          ? `${sum.disputed} disputed`
+        : sum.review > 0
+          ? `${sum.review} to review`
           : sum.left > 0
             ? `${sum.left} not checked`
             : last!.claims.length === 0
               ? "Nothing to check"
-              : `${sum.checked} of ${last!.claims.length} checked`;
+              : "All settled";
   return <Launch name="Fact Stamp" line={line} />;
 }

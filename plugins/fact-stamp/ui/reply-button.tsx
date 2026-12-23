@@ -38,7 +38,7 @@ function Check({ workerId, sessionId, replyId, text, openSheet, ReplyButton }: P
   const start = async () => {
     setState("sending");
     try {
-      openSheet("fact-stamp/desk", await send(text, { workerId, sessionId, replyId }));
+      openSheet("fact-stamp/desk", await send(text, null, { workerId, sessionId, replyId }));
       setState(undefined);
     } catch (error) {
       console.warn("fact-stamp:", error);

@@ -75,16 +75,17 @@ async function modelOf(client: Client, reply: { sessionId: string; replyId: stri
 export function useSend(add: ReturnType<typeof useDesk>["add"]) {
   const client = usePageClient();
   const check = useCheck();
-  /** The last one tried. Trying the same text again uses the same ids, in case it was kept and only the answer got lost. */
-  const tried = useRef<{ text: string; id: string; conversation: string }>(undefined);
+  /** The last one tried. Trying the same again uses the same ids, in case it was kept and only the answer got lost. */
+  const tried = useRef<{ sent: string; id: string; conversation: string }>(undefined);
   return useCallback(
-    async (text: string, from?: { workerId: string; sessionId: string; replyId: string }): Promise<string> => {
+    async (text: string, against: Draft["against"], from?: { workerId: string; sessionId: string; replyId: string }): Promise<string> => {
       const [team, app] = await Promise.all([read<Listed[]>(client, ROSTER, "roster"), read<App>(client, "lab-context", "context")]);
       const who = from === undefined ? undefined : team.find((one) => one.id === from.workerId);
       const writer = from === undefined || who === undefined ? null : { name: who.name ?? who.id, model: await modelOf(client, from, who.settings?.model ?? app.model) };
-      if (tried.current?.text !== text) tried.current = { text, id: newId("draft"), conversation: newId("fact-stamp") };
+      const sent = JSON.stringify([text, against]);
+      if (tried.current?.sent !== sent) tried.current = { sent, id: newId("draft"), conversation: newId("fact-stamp") };
       const { id, conversation } = tried.current;
-      const kept = await add({ do: "add", id, text, writer, reply: from?.replyId ?? null, conversation, team: app.model });
+      const kept = await add({ do: "add", id, text, against, writer, reply: from?.replyId ?? null, conversation, team: app.model });
       tried.current = undefined;
       // Another window sent this reply first, and has set Checker to work.
       if (kept.id !== id) return kept.id;

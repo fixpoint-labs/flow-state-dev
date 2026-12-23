@@ -19,6 +19,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   await closePlugins();
 });
 
@@ -48,29 +49,78 @@ const SAME = { verdict: "supports", why: "The notes say the same.", wording: nul
 const FIVE = { verdict: "contradicts", why: "The notes say five.", wording: "retries five times" } as const;
 
 describe("fact-stamp screens", () => {
-  it("opens on a sample whose third stamp comes down red with its source open, and stores none of it", async () => {
+  it("shows a sample to work through, one disputed and one without a source, and stores none of it", async () => {
     const { app, Desk, page } = await open();
     page(<Desk />);
     await screen.findByText("Sample.");
-    expect(screen.getByRole("button", { name: /spot the Great Wall of China ?, not stamped yet/ })).toBeTruthy();
-    const slip = await screen.findByRole("region", { name: "Why this stamp" }, later);
-    expect(within(slip).getByText("Disputed")).toBeTruthy();
-    expect(within(slip).getByRole("link").getAttribute("href")).toMatch(/^https:\/\/www\.nasa\.gov\/image-article\/great-wall\/#:~:text=/);
+    expect(screen.getByRole("button", { name: /with 60 days' notice ?, not checked yet/ })).toBeTruthy();
+    const slip = () => screen.getByRole("region", { name: "Why this stamp" });
+    await screen.findByRole("region", { name: "Why this stamp" }, later);
+    expect(within(slip()).getByText("Disputed")).toBeTruthy();
+    expect(within(slip()).getByText("Call notes, March 12")).toBeTruthy();
+    fireEvent.click(within(slip()).getByRole("button", { name: "Use this and check again" }));
+    expect(await screen.findByRole("button", { name: /with 30 days' notice ?, Checked/ }, later)).toBeTruthy();
 
-    fireEvent.click(within(slip).getByRole("button", { name: "Use this and check again" }));
-    expect(await screen.findByRole("button", { name: /you can't spot the Great Wall of China.*, Checked/ }, later)).toBeTruthy();
+    // The one nobody can confirm: the writer answers for it, and it is never called checked.
+    fireEvent.click(screen.getByRole("button", { name: /onboarding time by a third ?, No source/ }));
+    fireEvent.click(within(slip()).getByRole("button", { name: "Keep as is" }));
+    fireEvent.change(within(slip()).getByLabelText(/What it rests on/), { target: { value: "Our survey" } });
+    fireEvent.click(within(slip()).getByRole("button", { name: "Keep it" }));
+    expect(await screen.findByRole("button", { name: /onboarding time by a third ?, Kept by you/ })).toBeTruthy();
+
     fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
     expect(document.activeElement?.id).toBe("fs-text");
     expect(screen.queryByText("Sample.")).toBeNull();
     expect((await stored(app)).drafts).toEqual([]);
   }, 15_000);
 
+  it("checks a draft against a source given with it, goes from one claim to the next, and copies it with its sources", async () => {
+    const steps = (id: string) => [outline(id), put(id, "c1", "The queue holds 500 jobs."), put(id, "c2", "It retries five times."), callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("One is disputed."), put(id, "c2", "It retries five times."), say("Settled.")];
+    const { app, Desk, Launch, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
+    let copied = "";
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void (copied = text));
+    page(
+      <>
+        <Launch />
+        <Desk />
+      </>,
+    );
+    fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: TEXT } });
+    fireEvent.click(screen.getByLabelText("A source of yours"));
+    // Nothing to check it against yet.
+    expect((screen.getByRole("button", { name: "Check this draft" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Source file"), { target: { files: [new File([NOTES], "queue-notes.md")] } });
+    await waitFor(() => expect((screen.getByLabelText("The source") as HTMLTextAreaElement).value).toBe(NOTES));
+    fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
+    expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
+    expect(await screen.findByText("2 to review", {}, later)).toBeTruthy();
+    expect(screen.getByText(/Checked against queue-notes.md, and nothing else/)).toBeTruthy();
+
+    const slip = await screen.findByRole("region", { name: "Why this stamp" }, later);
+    fireEvent.click(within(slip).getByRole("button", { name: "Change the words" }));
+    fireEvent.change(within(slip).getByLabelText("Your words for it"), { target: { value: "retries up to five times" } });
+    fireEvent.click(within(slip).getByRole("button", { name: "Check these words" }));
+    expect(await screen.findByRole("heading", { name: "1 without a source, 2 checked" }, { timeout: 12_000 })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Everyone we know loves it ?, No source/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep as is" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(await screen.findByRole("heading", { name: "1 kept by you, 2 checked" }, later)).toBeTruthy();
+    expect(await screen.findByText("All settled", {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy with sources" }));
+    await screen.findByRole("button", { name: "Copied" });
+    expect(copied).toContain("It retries up to five times [2].");
+    expect(copied).toContain("1. “The queue holds 500 jobs.” queue-notes.md");
+    expect(copied).toContain("- “Everyone we know loves it” No source found.");
+    expect((await stored(app)).drafts[0]!.against).toEqual({ name: "queue-notes.md", text: "" });
+  }, 40_000);
+
   it("stamps a pasted draft, keeps what was typed until it is sent, and checks a new wording again", async () => {
     const steps = (id: string) => [outline(id), READ, put(id, "c1", "The queue holds 500 jobs."), put(id, "c2", "It retries five times."), READ, callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("One is disputed."), put(id, "c2", "It retries five times."), say("Settled.")];
     const { app, Desk, Launch, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
     write("notes.md", NOTES);
     const first = page(<Desk />);
-    fireEvent.change(await screen.findByLabelText("Now yours"), { target: { value: TEXT } });
+    fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: TEXT } });
     first.unmount();
     page(
       <>
@@ -78,10 +128,10 @@ describe("fact-stamp screens", () => {
         <Desk />
       </>,
     );
-    expect(((await screen.findByLabelText("Now yours")) as HTMLTextAreaElement).value).toBe(TEXT);
+    expect(((await screen.findByLabelText("Your draft")) as HTMLTextAreaElement).value).toBe(TEXT);
     fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
     expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
-    expect(await screen.findByText("1 disputed", {}, later)).toBeTruthy();
+    expect(await screen.findByText("2 to review", {}, later)).toBeTruthy();
     // No other model has a key here, and the screen says so.
     expect(screen.getByText("You pasted this. GPT-6 Luna reads each source and decides. It is the only model set up here.")).toBeTruthy();
     expect(localStorage.getItem("fact-stamp.draft")).toBe("");
@@ -115,11 +165,11 @@ describe("fact-stamp screens", () => {
     const { app, Desk, page } = await open();
     let down = false;
     page(<Desk />, (input, init) => (down && init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
-    fireEvent.change(await screen.findByLabelText("Now yours"), { target: { value: TEXT } });
+    fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: TEXT } });
     down = true;
     fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
     expect((await screen.findByRole("alert", {}, later)).textContent).toContain("Teammates isn't answering. Try again in a moment.");
-    await waitFor(() => expect((screen.getByLabelText("Now yours") as HTMLTextAreaElement).value).toBe(TEXT));
+    await waitFor(() => expect((screen.getByLabelText("Your draft") as HTMLTextAreaElement).value).toBe(TEXT));
     expect((await stored(app)).drafts).toEqual([]);
   });
 
@@ -135,7 +185,7 @@ describe("fact-stamp screens", () => {
       }
       return answer;
     });
-    fireEvent.change(await screen.findByLabelText("Now yours"), { target: { value: TEXT } });
+    fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: TEXT } });
     lost = true;
     fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
     await screen.findByRole("alert", {}, later);

@@ -1,11 +1,11 @@
-/** Fact Stamp's sheet (`teammates.sheets`): send a draft, and see its stamps come down. */
+/** Fact Stamp's sheet (`teammates.sheets`): send a draft, settle what it gets wrong, and take it with its sources. */
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { errorText, type Links, useStartAtTop } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { CHECKER, useBusy, useCheck, useDesk, useKept, useSend, useStumble } from "./api";
 import { Paper } from "./paper";
-import { apply, type Claim, type Draft, inShort, LONGEST, modelName, MOST, nameOf, tally } from "./rules";
-import { AFTER, SAMPLE } from "./sample";
+import { apply, type Claim, type Draft, inShort, LONGEST, modelName, MOST, nameOf, tally, withSources } from "./rules";
+import { AFTER, OWN_WORDS, SAMPLE } from "./sample";
 import "./fact-stamp.css";
 
 type Desk = ReturnType<typeof useDesk>;
@@ -32,7 +32,7 @@ function useFocused() {
   return title;
 }
 
-/** A box for a draft, over the drafts sent before, or under the sample while there are none. */
+/** A box for a draft and for what to check it against, over the drafts sent before, or over the sample while there are none. */
 function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: string | undefined) => void }) {
   const { desk, add } = held;
   const drafts = desk?.drafts ?? [];
@@ -41,68 +41,115 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
   const [text, setText] = useKept("fact-stamp.draft", "");
   const [sample, setSample] = useKept("fact-stamp.sample", "shown");
   const title = useFocused();
-  const [run, setRun] = useState(0);
+  const [by, setBy] = useKept("fact-stamp.by", "anywhere");
+  const [source, setSource] = useKept("fact-stamp.source", "");
+  const [name, setName] = useKept("fact-stamp.source-name", "");
+  const own = by === "source";
+  const file = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
   const shown = drafts.length === 0 && sample === "shown";
-  const over = text.length > LONGEST.text;
+  const over = text.length > LONGEST.text || (own && source.length > LONGEST.against);
+  const ready = text.trim() !== "" && (!own || source.trim() !== "") && !over && !sending;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (text.trim() === "" || over || sending) return;
+    if (!ready) return;
     setSending(true);
     setProblem(undefined);
     try {
-      const id = await send(text);
+      const id = await send(text, own ? { name: name.trim() || "Your source", text: source } : null);
       setText("");
+      setSource("");
+      setName("");
       onOpen(id);
     } catch (error) {
       setProblem(errorText(error));
       setSending(false);
     }
   };
+  const take = async (picked: File | undefined) => {
+    if (picked === undefined) return;
+    if (picked.size > LONGEST.against * 4) return setProblem(`${picked.name} is too long. A source can have ${LONGEST.against.toLocaleString("en-US")} characters at most.`);
+    const read = await picked.text();
+    if (read.includes("\0") || read.includes("\ufffd")) return setProblem(`${picked.name} isn’t a text file. Copy its text and paste it instead.`);
+    setProblem(undefined);
+    setSource(read);
+    setName(picked.name.slice(0, 80));
+  };
   return (
     <>
       {gone ? <p className="fs-quiet">That draft isn’t here any more.</p> : null}
-      <h2 ref={title} tabIndex={-1} className="fs-title">{drafts.length === 0 ? "See which claims hold up" : "Check another draft"}</h2>
-      {shown ? (
-        <>
-          <p className="fs-bar">
-            <span>
-              <strong>Sample.</strong> Each claim is stamped checked, disputed or no source. The sources are real, but nothing was looked up just now.
-            </span>
-            <Button look="quiet" onClick={() => setRun(run + 1)}>
-              Play again
-            </Button>
-            <Button look="quiet" onClick={() => {
-                setSample("hidden");
-                document.getElementById("fs-text")?.focus();
-              }}>
-              Hide sample
-            </Button>
-          </p>
-          <Sample key={run} />
-        </>
-      ) : drafts.length === 0 ? (
-        <p className="fs-quiet">Paste a draft. Each claim is stamped checked, disputed or no source.</p>
-      ) : null}
+      <h2 ref={title} tabIndex={-1} className="fs-title">Check a draft before it goes out</h2>
+      <p className="fs-quiet">Each claim is matched to the sentence that backs it. You see what is wrong, what nothing confirms, and what to say instead.</p>
       <form className="fs-send" onSubmit={(event) => void submit(event)}>
-        <label htmlFor="fs-text">{shown ? "Now yours" : "Your draft"}</label>
-        <textarea id="fs-text" className="fs-field" rows={shown ? 3 : 6} placeholder="Paste a post, an email, a report…" value={text} disabled={sending} aria-describedby="fs-room" onChange={(event) => setText(event.target.value)} />
+        <label htmlFor="fs-text">Your draft</label>
+        <textarea id="fs-text" className="fs-field" rows={6} placeholder="Paste an email, a report, release notes…" value={text} disabled={sending} aria-describedby="fs-room" onChange={(event) => setText(event.target.value)} />
+        <Room id="fs-room" text={text} most={LONGEST.text} />
+        <fieldset className="fs-by">
+          <legend>Check it against</legend>
+          <label>
+            <input type="radio" name="fs-by" checked={!own} disabled={sending} onChange={() => setBy("anywhere")} />
+            The web and this project
+          </label>
+          <label>
+            <input type="radio" name="fs-by" checked={own} disabled={sending} onChange={() => setBy("source")} />
+            A source of yours
+          </label>
+        </fieldset>
+        {!own ? null : (
+          <>
+            <div className="fs-acts">
+              <input className="fs-field fs-name" aria-label="What the source is" placeholder="What it is, such as Call notes" maxLength={80} value={name} disabled={sending} onChange={(event) => setName(event.target.value)} />
+              <Button disabled={sending} onClick={() => file.current?.click()}>
+                Open a text file
+              </Button>
+              <input
+                ref={file}
+                type="file"
+                hidden
+                aria-label="Source file"
+                accept=".txt,.md,.markdown,.csv,.tsv,.json,.vtt,.srt,.log,text/*"
+                onChange={(event) => {
+                  void take(event.target.files?.[0]);
+                  event.target.value = ""; // So the same file can be picked again.
+                }}
+              />
+            </div>
+            <textarea className="fs-field" aria-label="The source" rows={6} placeholder="Paste the notes, transcript, contract or numbers the draft should agree with. Nothing else is used." value={source} disabled={sending} aria-describedby="fs-source-room" onChange={(event) => setSource(event.target.value)} />
+            <Room id="fs-source-room" text={source} most={LONGEST.against} />
+          </>
+        )}
         <div className="fs-acts">
-          <Button type="submit" look="primary" disabled={text.trim() === "" || over || sending}>
+          <Button type="submit" look="primary" disabled={!ready}>
             {sending ? "Sending" : "Check this draft"}
           </Button>
           {drafts.length > 0 || shown ? null : (
             <Button look="quiet" onClick={() => setSample("shown")}>
-              Show me the sample
+              Show me a sample
             </Button>
           )}
-          <span id="fs-room" className="fs-quiet" data-over={over || undefined}>
-            {text.length > LONGEST.text * 0.8 ? `${text.length.toLocaleString("en-US")} of ${LONGEST.text.toLocaleString("en-US")} characters` : "Or press “Check the facts” under any teammate’s reply."}
-          </span>
         </div>
       </form>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
+      {!shown ? null : (
+        <section className="fs-sample" aria-label="Sample">
+          <p className="fs-bar">
+            <span>
+              <strong>Sample.</strong> A follow-up email, checked against call notes. Both are made up.
+            </span>
+            <Button
+              look="quiet"
+              onClick={() => {
+                setSample("hidden");
+                document.getElementById("fs-text")?.focus();
+              }}
+            >
+              Hide sample
+            </Button>
+          </p>
+          <Sample />
+        </section>
+      )}
       {drafts.length === 0 ? null : (
         <section className="fs-list" aria-label="Your drafts">
           <h3>Your drafts</h3>
@@ -123,6 +170,15 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
   );
 }
 
+/** How much of a box is used, once it is nearly full. */
+function Room({ id, text, most }: { id: string; text: string; most: number }) {
+  return (
+    <span id={id} className="fs-quiet" data-over={text.length > most || undefined}>
+      {text.length > most * 0.8 ? `${text.length.toLocaleString("en-US")} of ${most.toLocaleString("en-US")} characters` : ""}
+    </span>
+  );
+}
+
 /** How a draft stands, with only what is disputed in red. */
 function Tally({ line }: { line: string }) {
   const red = /^\d+ disputed/.exec(line)?.[0] ?? "";
@@ -137,7 +193,8 @@ function Tally({ line }: { line: string }) {
 /** How a draft stands, in a few words. */
 export function lineOf(draft: Draft, busy: boolean): string {
   const { left } = tally(draft);
-  if (busy) return draft.read ? `Checking ${Math.min(draft.claims.length - left + 1, draft.claims.length)} of ${draft.claims.length}` : "Reading the draft";
+  // Checker may still be ending its turn after the last stamp.
+  if (busy && (!draft.read || left > 0)) return draft.read ? `Checking ${Math.min(draft.claims.length - left + 1, draft.claims.length)} of ${draft.claims.length}` : "Reading the draft";
   if (!draft.read) return "Not checked yet";
   if (draft.claims.length === 0) return "Nothing to check";
   return [inShort(draft), left > 0 && `${left} not checked`].filter(Boolean).join(", ");
@@ -148,12 +205,23 @@ function Sample() {
   const [draft, setDraft] = useState(SAMPLE);
   const [busy, setBusy] = useState(false);
   const [settled, setSettled] = useState(false);
-  const step = useCallback((work: Parameters<typeof apply>[1]) => setDraft((now) => apply({ drafts: [now], version: 0 }, work).drafts[0]!), []);
+  const [refused, setRefused] = useState<string>();
+  const step = useCallback((work: Parameters<typeof apply>[1]) => {
+    try {
+      const next = apply({ drafts: [draft], version: 0 }, work).drafts[0]!;
+      setDraft(next);
+      setRefused(undefined);
+      return true;
+    } catch (error) {
+      setRefused(errorText(error));
+      return false;
+    }
+  }, [draft]);
   useEffect(() => {
     if (!busy) return;
     const timer = setTimeout(() => {
       const [claim] = draft.claims.filter((one) => one.stamp === null);
-      if (claim !== undefined) step({ do: "stamp", id: draft.id, claim: claim.id, says: claim.says, stamp: AFTER });
+      if (claim !== undefined) step({ do: "stamp", id: draft.id, claim: claim.id, says: claim.says, stamp: claim.says === SAMPLE.claims[2]!.stamp!.wording ? AFTER : OWN_WORDS });
       setBusy(false);
     }, 700);
     return () => clearTimeout(timer);
@@ -161,16 +229,17 @@ function Sample() {
   return (
     <>
       <Announce>{settled && !busy ? `${inShort(draft)}.` : ""}</Announce>
+      {refused === undefined ? null : <Problem>{refused}</Problem>}
       <Paper
         draft={draft}
         busy={busy}
         fromStart
         onSettled={setSettled}
-        onReword={(claim) => {
-          step({ do: "reword", id: draft.id, claim: claim.id });
-          setBusy(true);
+        onReword={(claim, wording) => {
+          if (step({ do: "reword", id: draft.id, claim: claim.id, wording })) setBusy(true);
         }}
-        onRestore={(claim) => step({ do: "restore", id: draft.id, claim: claim.id })}
+        onKeep={(claim, note) => void step({ do: "keep", id: draft.id, claim: claim.id, note })}
+        onRestore={(claim) => void step({ do: "restore", id: draft.id, claim: claim.id })}
       />
     </>
   );
@@ -184,7 +253,7 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
   const [asked, setAsked] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [settled, setSettled] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"text" | "sources">();
   const [sure, setSure] = useState<boolean>();
   const title = useFocused();
   // Just sent, here or in another window: Checker shows as at work a moment later.
@@ -218,20 +287,20 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
     setNow(Date.now());
     if (!(await attempt(() => check(draft)))) setAsked(0);
   };
-  const reword = async (claim: Claim) => {
-    if (await attempt(() => held.edit({ do: "reword", id: draft.id, claim: claim.id }))) await again();
+  const reword = async (claim: Claim, wording?: string) => {
+    if (await attempt(() => held.edit({ do: "reword", id: draft.id, claim: claim.id, wording }))) await again();
   };
-  const copy = async () => {
+  const copy = async (what: "text" | "sources") => {
     try {
-      await navigator.clipboard.writeText(draft.text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2_000);
+      await navigator.clipboard.writeText(what === "text" ? draft.text : withSources(draft));
+      setCopied(what);
+      setTimeout(() => setCopied(undefined), 2_000);
     } catch {
       setProblem("Your browser didn’t allow the copy.");
     }
   };
-  // While stamps are still coming down, the words wait for them.
-  const said = settled || busy ? lineOf(draft, busy) : "Stamping";
+  // While stamps are still appearing, the words wait for them.
+  const said = settled || busy ? lineOf(draft, busy) : "Almost there";
   return (
     <>
       <nav className="fs-acts">
@@ -253,15 +322,17 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
             Remove
           </Button>
         )}
-        <Button aria-label={copied ? undefined : "Copy draft"} onClick={() => void copy()}>
-          {copied ? "Copied" : "Copy"}
-        </Button>
+        <Button onClick={() => void copy("text")}>{copied === "text" ? "Copied" : "Copy draft"}</Button>
+        {draft.claims.length === 0 ? null : <Button onClick={() => void copy("sources")}>{copied === "sources" ? "Copied" : "Copy with sources"}</Button>}
       </nav>
       <header className="fs-head">
         <h2 ref={title} tabIndex={-1} className="fs-title" data-busy={busy || !settled || undefined}>
           {said}
         </h2>
-        <p className="fs-quiet">{madeBy(draft)}</p>
+        <p className="fs-quiet">
+          {draft.against === null ? "" : `Checked against ${draft.against.name}, and nothing else. `}
+          {madeBy(draft)}
+        </p>
       </header>
       <Announce>{done ? `${lineOf(draft, false)}.` : ""}</Announce>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
@@ -278,7 +349,7 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
           </Button>
         </div>
       )}
-      <Paper draft={draft} busy={busy} onSettled={setSettled} onReword={(claim) => void reword(claim)} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
+      <Paper draft={draft} busy={busy} onSettled={setSettled} onReword={(claim, wording) => void reword(claim, wording)} onKeep={(claim, note) => void attempt(() => held.edit({ do: "keep", id: draft.id, claim: claim.id, note }))} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
       {draft.read && !busy ? (
         <p className="fs-quiet">
           {draft.claims.length === 0 ? "Nothing here can be looked up: no numbers, dates, names or events." : `${left > 0 ? "" : "Only the underlined words were checked."}${draft.more ? ` This draft makes more claims than the ${MOST.claims} that are checked at a time.` : ""}`}

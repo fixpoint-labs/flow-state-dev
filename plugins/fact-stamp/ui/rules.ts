@@ -9,7 +9,7 @@ export type Kind = "checked" | "disputed" | "none";
 export interface Source {
   /** The page's or file's own title. */
   readonly title: string;
-  /** A page's address, or a project file's path. */
+  /** A page's address, or a project file's path. Empty for the source sent with the draft. */
   readonly at: string;
 }
 export interface Stamp {
@@ -33,10 +33,14 @@ export interface Claim {
   readonly stamp: Stamp | null;
   /** What it said, and its stamp, before the suggested wording was used. */
   readonly was: { readonly says: string; readonly stamp: Stamp } | null;
+  /** The writer keeps a disputed or unsourced claim as it is, and may say what it rests on. It stays unconfirmed. */
+  readonly kept: { readonly note: string } | null;
 }
 export interface Draft {
   readonly id: string;
   readonly text: string;
+  /** The one source to check against, sent with the draft. Null: the web and the project. Screens get it without its text. */
+  readonly against: { readonly name: string; readonly text: string } | null;
   /** Whose words these are, when a teammate's reply was sent. Null: pasted. */
   readonly writer: { readonly name: string; readonly model: string } | null;
   /** The reply it came from. */
@@ -60,8 +64,8 @@ export interface Desk {
   readonly version: number;
 }
 
-export const MOST = { drafts: 8, claims: 12 } as const;
-export const LONGEST = { text: 6_000, claim: 240, passage: 400, why: 240 } as const;
+export const MOST = { drafts: 8, claims: 20 } as const;
+export const LONGEST = { text: 12_000, against: 40_000, claim: 240, passage: 400, why: 240 } as const;
 const SHORTEST = { text: 20, claim: 8, passage: 15 } as const;
 export const EMPTY: Desk = { drafts: [], version: 0 };
 
@@ -203,14 +207,17 @@ function whole(text: string, span: Span): Span {
 }
 
 export const endOf = (claim: Claim): number => claim.start + claim.says.length;
+/** Whether the writer still has to do something about it. */
+export const toReview = ({ stamp, kept }: Claim): boolean => stamp !== null && stamp.kind !== "checked" && kept === null;
+/** How many claims stand where. A claim the writer keeps counts only as kept. */
 export const tally = (draft: Draft) => {
-  const count = (kind: Kind) => draft.claims.filter((claim) => claim.stamp?.kind === kind).length;
-  return { checked: count("checked"), disputed: count("disputed"), none: count("none"), left: draft.claims.filter((claim) => claim.stamp === null).length };
+  const count = (kind: Kind) => draft.claims.filter((claim) => claim.stamp?.kind === kind && claim.kept === null).length;
+  return { checked: count("checked"), disputed: count("disputed"), none: count("none"), kept: draft.claims.filter((claim) => claim.kept !== null).length, review: draft.claims.filter(toReview).length, left: draft.claims.filter((claim) => claim.stamp === null).length };
 };
 /** What the stamps come to, the ones to act on first: "1 disputed, 2 checked". */
 export function inShort(draft: Draft): string {
-  const { checked, disputed, none } = tally(draft);
-  return [disputed && `${disputed} disputed`, none && `${none} without a source`, checked && `${checked} checked`].filter(Boolean).join(", ");
+  const { checked, disputed, none, kept } = tally(draft);
+  return [disputed && `${disputed} disputed`, none && `${none} without a source`, kept && `${kept} kept by you`, checked && `${checked} checked`].filter(Boolean).join(", ");
 }
 /** A draft's first line, for a list, and the next when that is only a short heading. */
 export function nameOf(draft: Draft): string {
@@ -220,10 +227,12 @@ export function nameOf(draft: Draft): string {
 
 /** What the screens may do. A screen can't stamp: only the checker's tools can. */
 export type Edit =
-  | { readonly do: "add"; readonly draft: Pick<Draft, "id" | "text" | "writer" | "reply" | "conversation" | "stamper" | "at"> }
+  | { readonly do: "add"; readonly draft: Pick<Draft, "id" | "text" | "against" | "writer" | "reply" | "conversation" | "stamper" | "at"> }
   | { readonly do: "remove"; readonly id: string }
-  /** Put the suggested wording in the draft. The claim is then to be checked again. */
-  | { readonly do: "reword"; readonly id: string; readonly claim: string }
+  /** Put `wording`, or else the suggested one, in the draft. The claim is then to be checked again. */
+  | { readonly do: "reword"; readonly id: string; readonly claim: string; readonly wording?: string }
+  /** Keep a claim that isn't confirmed, with a note, or with null take that back. */
+  | { readonly do: "keep"; readonly id: string; readonly claim: string; readonly note: string | null }
   | { readonly do: "restore"; readonly id: string; readonly claim: string };
 export type Work =
   | Edit
@@ -257,7 +266,7 @@ export function outline(text: string, phrases: readonly string[], had: readonly 
     else found.push(place);
   }
   found.sort((a, b) => a.start - b.start);
-  const added = found.map(({ start, end }, i): Claim => ({ id: `c${had.length + i + 1}`, says: text.slice(start, end), start, stamp: null, was: null }));
+  const added = found.map(({ start, end }, i): Claim => ({ id: `c${had.length + i + 1}`, says: text.slice(start, end), start, stamp: null, was: null, kept: null }));
   return { claims: [...had, ...added].sort((a, b) => a.start - b.start), missed, more: phrases.length > room };
 }
 
@@ -267,7 +276,7 @@ function reworded(draft: Draft, claim: Claim, says: string, stamp: Stamp | null,
   return {
     ...draft,
     text: draft.text.slice(0, claim.start) + says + draft.text.slice(endOf(claim)),
-    claims: draft.claims.map((one) => (one.id === claim.id ? { ...one, says, stamp, was } : one.start > claim.start ? { ...one, start: one.start + moved } : one)),
+    claims: draft.claims.map((one) => (one.id === claim.id ? { ...one, says, stamp, was, kept: null } : one.start > claim.start ? { ...one, start: one.start + moved } : one)),
   };
 }
 
@@ -279,6 +288,9 @@ function changed(desk: Desk, work: Work): readonly Draft[] {
     const { text } = work.draft;
     if (text.trim().length < SHORTEST.text) throw new Refused("That's too short to hold a claim. Send a sentence or more.");
     if (text.length > LONGEST.text) throw new Refused(`That's ${text.length.toLocaleString("en-US")} characters. Send at most ${LONGEST.text.toLocaleString("en-US")} at a time.`);
+    const { against } = work.draft;
+    if (against !== null && against.text.trim().length < SHORTEST.text) throw new Refused("The source is too short to check against. Paste more of it.");
+    if (against !== null && against.text.length > LONGEST.against) throw new Refused(`The source is ${against.text.length.toLocaleString("en-US")} characters. Send at most ${LONGEST.against.toLocaleString("en-US")}: the part this draft is about.`);
     // Sent twice, by a second window or after an answer that got lost: the first one stands.
     if (sentBefore(desk, work.draft) !== undefined) return desk.drafts;
     return [{ ...work.draft, read: false, more: false, claims: [], trouble: null }, ...desk.drafts].slice(0, MOST.drafts);
@@ -300,8 +312,16 @@ function changed(desk: Desk, work: Work): readonly Draft[] {
       return { ...draft, trouble: null, claims: draft.claims.map((one) => (one === claim ? { ...one, stamp: work.stamp } : one)) };
     }
     if (work.do === "reword") {
-      if (claim.stamp?.kind !== "disputed" || claim.stamp.wording === null) throw new Refused("There is no other wording for that claim any more.");
-      return reworded(draft, claim, claim.stamp.wording, null, claim.was ?? { says: claim.says, stamp: claim.stamp });
+      if (claim.stamp === null) throw new Refused("That claim is being checked. Change it once it has a stamp.");
+      const wording = work.wording === undefined ? claim.stamp.wording : oneLine(work.wording);
+      if (wording === null) throw new Refused("There is no other wording for that claim any more.");
+      if (wording === oneLine(claim.says)) throw new Refused("Those are the words it has now.");
+      if (wording.length < SHORTEST.claim || wording.length > LONGEST.claim) throw new Refused(`Use between ${SHORTEST.claim} and ${LONGEST.claim} characters.`);
+      return reworded(draft, claim, wording, null, claim.was ?? { says: claim.says, stamp: claim.stamp });
+    }
+    if (work.do === "keep") {
+      if (work.note !== null && !toReview(claim)) throw new Refused("That claim doesn't need keeping any more.");
+      return { ...draft, claims: draft.claims.map((one) => (one === claim ? { ...one, kept: work.note === null ? null : { note: clip(work.note, LONGEST.why) } } : one)) };
     }
     if (claim.was === null) throw new Refused("That claim already has its old words.");
     return reworded(draft, claim, claim.was.says, claim.was.stamp, null);
@@ -347,7 +367,7 @@ export function prove(opened: readonly Opened[], passage: string): { passage: st
     const place = find(text, said);
     if (place !== undefined) return { passage: place.words, around: place.around, source: { title: clip(title, 120), at } };
   }
-  throw new Refused("Those words aren't on any page or file you opened. Copy a passage word for word, with nothing left out.");
+  throw new Refused("Those words aren't on any page or file you opened, or in the source sent with the draft. Copy a passage word for word, with nothing left out.");
 }
 
 /** A model's id as a name: "anthropic/claude-haiku-5-5" is "Claude Haiku 5.5". */
@@ -360,8 +380,9 @@ export const modelName = (id: string): string =>
     .join(" ")
     .replace("GPT_", "GPT-");
 
-/** Where a source is, in a few characters: a page's site, or a file's name. */
+/** Where a source is, in a few characters: a page's site, a file's name, or the name of the source sent with the draft, which has no address. */
 export const siteOf = (source: Source): string => {
+  if (source.at === "") return source.title;
   try {
     return new URL(source.at).hostname.replace(/^www\./, "");
   } catch {
@@ -374,4 +395,20 @@ export function linkTo({ source, passage }: Pick<Stamp, "source" | "passage">): 
   const words = passage.split(" ");
   const part = (from: number, to?: number) => encodeURIComponent(words.slice(from, to).join(" ")).replace(/-/g, "%2D");
   return `${source.at.split("#")[0]}#:~:text=${words.length > 10 ? `${part(0, 5)},${part(-5)}` : part(0)}`;
+}
+
+const ATTRIBUTED = ({ source, passage }: Stamp): string => `“${passage}” ${source === null ? "" : source.at === "" || source.at === source.title ? source.title : `${source.title}, ${source.at}`}`.trim();
+/** The draft to hand on, in Markdown: a number after each checked claim, the sentence and source behind it, and then every claim that nothing confirms. */
+export function withSources(draft: Draft): string {
+  const checked = draft.claims.filter((claim) => claim.stamp?.kind === "checked");
+  const text = checked.reduceRight((now, claim, i) => `${now.slice(0, endOf(claim))} [${i + 1}]${now.slice(endOf(claim))}`, draft.text);
+  const open = draft.claims.filter((claim) => claim.stamp?.kind !== "checked").map((claim) => {
+    const { stamp, kept } = claim;
+    const parts = [
+      stamp === null ? "Not checked." : stamp.kind === "none" ? `No source found. ${stamp.why}` : `Disputed. ${stamp.why} ${ATTRIBUTED(stamp)}`,
+      kept === null ? "" : kept.note === "" ? "Kept by the writer." : `Kept by the writer: ${kept.note}`,
+    ];
+    return `- “${readable(claim.says).words}” ${parts.filter(Boolean).join(" ")}`;
+  });
+  return [text.trimEnd(), checked.length > 0 && `## Sources\n\n${checked.map((claim, i) => `${i + 1}. ${ATTRIBUTED(claim.stamp!)}`).join("\n")}`, open.length > 0 && `## Not confirmed\n\n${open.join("\n")}`].filter(Boolean).join("\n\n");
 }

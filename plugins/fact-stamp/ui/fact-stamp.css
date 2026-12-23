@@ -1,22 +1,15 @@
-/* Fact Stamp: paper, ink and slips. Shared parts are in shared/shared.css. */
+/* Fact Stamp: a draft, its margin and its slips. Shared parts are in shared/shared.css. */
 .fs-root {
   --fs-ok: #15803d;
   --fs-no: #c81e1e;
   --fs-none: #6b6a63;
-  --fs-sheet: #fffdf8;
-  --fs-edge: rgb(60 50 20 / 14%);
-  --fs-ink: #24231f;
-  /* Speckles, so a stamp looks inked and not printed. */
-  --fs-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='60'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -7 6.2'/%3E%3C/filter%3E%3Crect width='140' height='60' filter='url(%23g)'/%3E%3C/svg%3E");
+  --fs-edge: var(--line2);
   container-type: inline-size;
 }
 .dark .fs-root {
   --fs-ok: #5fd08a;
   --fs-no: #ff7b72;
   --fs-none: #a5a49b;
-  --fs-sheet: #262521;
-  --fs-edge: rgb(255 250 230 / 12%);
-  --fs-ink: #ece9df;
 }
 .fs-title {
   font-size: 22px;
@@ -73,24 +66,20 @@
   color: var(--ink);
 }
 
-/* Paper */
+/* The draft */
 .fs-paper {
   position: relative;
   padding: var(--s5) 172px var(--s5) var(--s5);
   border: 1px solid var(--fs-edge);
   border-radius: var(--radius-sm);
-  background: var(--fs-sheet);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 10px 28px -18px rgb(0 0 0 / 35%);
-  color: var(--fs-ink);
-}
-.fs-paper[data-shaken] {
-  animation: fs-shake var(--settle) var(--ease);
+  background: var(--card);
+  color: var(--ink);
 }
 .fs-text {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
@@ -142,78 +131,59 @@
   color: var(--fs-none);
 }
 
-/* Stamps: in the margin, beside their claims. */
+/* How each claim stands: in the margin, beside it. */
 .fs-spots {
   display: contents;
 }
 .fs-spot {
   position: absolute;
   right: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 134px;
+  width: 138px;
+  padding-left: 16px;
   transition: top var(--move) var(--ease);
 }
 .fs-spot > .fs-number {
   position: absolute;
-  top: 14px;
-  left: -16px;
+  top: 9px;
+  left: -4px;
+}
+.fs-stamp,
+.fs-blank {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  color: var(--fs-none);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .fs-stamp {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 36px;
-  padding: 0 9px;
-  border: 3px double currentColor;
-  border-radius: 6px;
-  color: var(--fs-none);
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  white-space: nowrap;
   cursor: pointer;
-  transform: rotate(var(--turn));
-  -webkit-mask-image: var(--fs-grain);
-  mask-image: var(--fs-grain);
-  -webkit-mask-position: var(--grain) 0;
-  mask-position: var(--grain) 0;
 }
 .fs-stamp svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 .fs-stamp[data-kind="checked"] {
   color: var(--fs-ok);
 }
 .fs-stamp[data-kind="disputed"] {
-  border: 3px solid;
   color: var(--fs-no);
-  font-size: 15px;
-}
-.fs-stamp[data-kind="none"] {
-  border: 2px dashed;
-  font-size: 13px;
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 .fs-stamp[data-fell] {
-  animation: fs-land var(--settle) cubic-bezier(0.5, 0, 0.3, 1) both;
+  animation: fs-appear var(--settle) both;
 }
 .fs-blank {
-  width: 112px;
-  height: 36px;
-  border: 1.5px dashed var(--fs-edge);
-  border-radius: 6px;
+  font-weight: 400;
 }
 .fs-blank[data-busy] {
-  animation: fs-wait 1.8s ease-in-out infinite alternate;
+  color: var(--ink);
 }
 .fs-site {
+  display: block;
   max-width: 100%;
-  margin-top: 5px;
+  margin-top: -3px;
   overflow: hidden;
   color: var(--fs-none);
   font-size: 12px;
@@ -227,7 +197,7 @@ a.fs-site {
 }
 .fs-spot[data-near] .fs-site,
 a.fs-site:hover {
-  color: var(--fs-ink);
+  color: var(--ink);
 }
 
 /* Slip */
@@ -259,8 +229,8 @@ a.fs-site:hover {
   margin: 0;
 }
 .fs-slip blockquote {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 15px;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--fs-edge);
 }
 .fs-slip blockquote::before {
   content: "“";
@@ -289,7 +259,57 @@ a.fs-site:hover {
   display: block;
 }
 
+.fs-own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  width: 100%;
+}
+.fs-own label {
+  font-size: 13px;
+  color: var(--ink3);
+}
+
 /* Send, and the list */
+.fs-by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s5);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fs-by legend {
+  margin-bottom: var(--s1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.fs-send .fs-by label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.fs-by input {
+  accent-color: var(--blue);
+}
+.fs-name {
+  flex: 1 1 200px;
+  width: auto;
+}
+.fs-send .fs-quiet:empty {
+  display: none;
+}
+.fs-sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
 .fs-send {
   display: flex;
   flex-direction: column;
@@ -361,7 +381,6 @@ a.fs-site:hover {
     position: relative;
     right: auto;
     top: auto !important;
-    align-items: flex-start;
     width: auto;
     padding-left: 14px;
   }
@@ -376,43 +395,5 @@ a.fs-site:hover {
   }
   .fs-slip {
     margin: 0 calc(-1 * var(--s3));
-  }
-}
-
-@keyframes fs-land {
-  0% {
-    opacity: 0;
-    transform: rotate(calc(var(--turn) * 2.4)) scale(2.1);
-  }
-  45% {
-    opacity: 1;
-    transform: rotate(var(--turn)) scale(0.93);
-  }
-  62% {
-    transform: rotate(var(--turn)) scale(1.03);
-  }
-  100% {
-    transform: rotate(var(--turn)) scale(1);
-  }
-}
-/* The paper takes the blow of a red one. */
-@keyframes fs-shake {
-  0%,
-  40% {
-    transform: none;
-  }
-  52% {
-    transform: translate(2px, 2px) rotate(0.25deg);
-  }
-  72% {
-    transform: translate(-1px, 0) rotate(-0.12deg);
-  }
-  100% {
-    transform: none;
-  }
-}
-@keyframes fs-wait {
-  to {
-    border-color: var(--fs-none);
   }
 }
