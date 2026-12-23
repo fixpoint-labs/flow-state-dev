@@ -97,7 +97,7 @@ function Listed({ table, onOpen, onDeleted }: { table: ListedTable; onOpen: () =
         </span>
       </button>
       {asking ? (
-        <span className="dt-actions" role="group" aria-label={`Delete ${table.name}?`}>
+        <span className="dt-actions" role="group" aria-label={`Delete ${table.name} and its documents?`}>
           <Button
             look="danger"
             autoFocus
@@ -108,7 +108,7 @@ function Listed({ table, onOpen, onDeleted }: { table: ListedTable; onOpen: () =
                 .catch((error) => setProblem(errorText(error)));
             }}
           >
-            {table.sample ? "Remove sample" : "Delete table and documents"}
+            {table.sample ? "Remove sample" : "Delete table"}
           </Button>
           <Button look="quiet" onClick={() => setAsking(false)}>
             Keep

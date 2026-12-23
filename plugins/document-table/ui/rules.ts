@@ -46,8 +46,9 @@ export interface Check {
 export interface Cell {
   readonly reading: Reading | null;
   readonly check: Check | null;
-  /** When a model was last asked, until it answered. */
-  readonly since: number | null;
+  /** Set while a model reads this: by which run, since when, for which wording and which version. */
+  readonly mark: { readonly run: string; readonly at: number; readonly asked: string; readonly version: string } | null;
+  /** Why the last reading gave no answer. */
   readonly trouble: string | null;
 }
 export interface Document {
@@ -64,7 +65,7 @@ export interface Document {
   readonly file: string | null;
   readonly cells: Readonly<Record<string, Cell>>;
 }
-export const NO_CELL: Cell = { reading: null, check: null, since: null, trouble: null };
+export const NO_CELL: Cell = { reading: null, check: null, mark: null, trouble: null };
 
 /** What a table is called until the user names it. */
 export const NEW = "New table";
@@ -81,6 +82,7 @@ export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim(
 const PAGE_MARK = /^\[page (\d+)(?::[^\]\n]*)?\]$/gm;
 
 /** Letters, digits and the marks that change a figure, each with its place. PDFs break lines, hyphens and spaces anywhere, so none of those count. */
+/** `text` as {@link locate} compares it. */
 function essence(text: string, marks: boolean): { said: string; places: number[] } {
   const skip = new Set<number>();
   if (marks) for (const mark of text.matchAll(PAGE_MARK)) for (let at = 0; at < mark[0].length; at += 1) skip.add(mark.index + at);
@@ -111,10 +113,22 @@ export function locate(text: string, quote: string): { start: number; end: numbe
     const end = places[from + wanted.length - 1]! + 1;
     // "5 days" doesn't stand in "15 days", nor "1,200" in "1,200,000".
     if (digit(wanted[0]) && /\d[.,]?$/.test(text.slice(Math.max(0, start - 2), start))) continue;
+    // Nor "500 EUR" in "1 500 EUR", where a space sets the thousands apart.
+    if (/^\d{3}(?!\d)/.test(quote.trim()) && /\d[\s\u00a0\u202f'’]$/.test(text.slice(Math.max(0, start - 2), start))) continue;
     if (digit(wanted.at(-1)) && /^[.,]?\d/.test(text.slice(end, end + 2))) continue;
     return { start, end, page: pageAt(text, start) };
   }
   return null;
+}
+
+/** Every place `words` stands in `text`, for the user's own search. Spacing, line breaks and hyphens make no difference. */
+export function findAll(text: string, words: string): { start: number; end: number }[] {
+  const wanted = essence(words, false).said;
+  if (wanted.length < 2) return [];
+  const { said, places } = essence(text, true);
+  const found: { start: number; end: number }[] = [];
+  for (let from = said.indexOf(wanted); from !== -1 && found.length < 500; from = said.indexOf(wanted, from + wanted.length)) found.push({ start: places[from]!, end: places[from + wanted.length - 1]! + 1 });
+  return found;
 }
 
 function pageAt(text: string, at: number): number | null {
@@ -177,8 +191,9 @@ export function typed(text: string, kind: Kind): string | null {
   }
   if (kind === "amount") {
     const upper = said.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign: string, rest: string) => `${rest} ${{ $: "USD", "€": "EUR", "£": "GBP" }[sign]}`);
-    if (amountOf(upper) === undefined) throw new Refused("Write an amount like 12500 USD or 4.5%.");
-    return upper;
+    // Commas only between thousands: "12,50" would become 1250. And "1.250" may be either.
+    if (amountOf(upper) === undefined || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2}|\.\d{4,})?(\s*([A-Z]{3}|%))?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
+    return upper.replace(/,/g, "");
   }
   if (kind === "date") {
     if (dateOf(said) !== undefined) return said;
@@ -200,17 +215,24 @@ const figures = (text: string): number[] =>
     return apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure];
   });
 
+const SIGNS: Record<string, string> = { "€": "EUR", "£": "GBP" };
+/** Whether `quote` names other currencies and not this one. */
+const isOtherCurrency = (currency: string, quote: string): boolean => {
+  const named = [...quote.matchAll(/\b(?:USD|EUR|GBP|CAD|AUD|CHF|SEK|NOK|DKK|JPY|INR|NZD)\b|[€£]/g)].map(([one]) => SIGNS[one] ?? one);
+  return currency !== "" && currency !== "%" && named.length > 0 && !named.includes(currency);
+};
+
 /** Whether the figures of a date or an amount stand in the quoted words. Anything else was worked out from them. */
 export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
   if (kind === "amount") {
     const amount = amountOf(answer);
-    return amount !== undefined && figures(quote).includes(Math.abs(amount.figure));
+    return amount !== undefined && figures(quote).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
   }
   if (kind === "date") {
     const date = dateOf(answer);
     if (date === undefined) return false;
     const has = [...quote.matchAll(/\d+/g)].map(Number);
-    const month = has.includes(date.month) || quote.toLowerCase().includes(MONTHS[date.month - 1]!.toLowerCase());
+    const month = has.includes(date.month) || quote.replace(/\bmay\b/g, "").toLowerCase().includes(MONTHS[date.month - 1]!.toLowerCase());
     const year = has.includes(date.year) || new RegExp(`[/.-]${String(date.year).slice(2)}\\b`).test(quote);
     return year && month && (date.day === null || has.includes(date.day));
   }
@@ -241,6 +263,12 @@ export function answerOf(cell: Cell): string | null | undefined {
   return reading === null || reading.answer === check.read ? check.answer : reading.answer;
 }
 
+/** Whether two answers say the same: 500 GBP and 500.00 GBP do. */
+export function isSame(one: string | null, other: string | null, kind: Kind): boolean {
+  const [left, right] = [one, other].map((answer) => (kind === "amount" && answer !== null ? amountOf(answer) : undefined));
+  return left !== undefined && right !== undefined ? left.figure === right.figure && left.currency === right.currency : one === other;
+}
+
 /** What is wrong with a reading on its own. Empty: nothing. */
 export function doubtOf(reading: Reading, kind: Kind): string {
   if (reading.answer === null) return reading.doubt;
@@ -258,11 +286,15 @@ export const isCurrent = (cell: Cell, document: Document, question: Question): b
 export function stateOf(document: Document, question: Question, now: number): State {
   const cell = document.cells[question.id] ?? NO_CELL;
   const { reading, check } = cell;
-  if (cell.since !== null) return now - cell.since < GIVEN_UP ? { kind: "reading" } : { kind: "open" };
-  if (cell.trouble !== null) return { kind: "failed", why: cell.trouble };
-  if (reading === null || !isCurrent(cell, document, question)) return { kind: "open" };
+  const { mark } = cell;
+  // A mark for other words, or another version, is nobody reading this.
+  if (mark !== null && now - mark.at < GIVEN_UP && mark.asked === askedOf(question) && mark.version === document.version) return { kind: "reading" };
+  if (reading === null || !isCurrent(cell, document, question)) return cell.trouble === null ? { kind: "open" } : { kind: "failed", why: cell.trouble };
   if (check !== null) {
-    if (check.version === document.version && check.asked === askedOf(question)) return { kind: "checked", changed: check.answer !== reading.answer };
+    if (check.version === document.version && check.asked === askedOf(question)) {
+      if (check.read === reading.answer) return { kind: "checked", changed: !isSame(check.answer, reading.answer, question.kind) };
+      return { kind: "look", why: `It was read again and now says something else. You had: ${check.answer === null ? "Not stated" : shown(check.answer, question.kind)}.` };
+    }
     const what = check.version === document.version ? "question" : "document";
     if (reading.answer !== check.read) return { kind: "look", why: `The ${what} changed since you checked this. You had: ${check.answer === null ? "Not stated" : shown(check.answer, question.kind)}.` };
     return { kind: "look", why: `The ${what} changed since you checked this. The answer reads the same.` };
@@ -305,8 +337,8 @@ export function queue(questions: readonly Question[], documents: readonly Docume
   return ranks.flat();
 }
 
-/** The questions a model still has to answer for `document`. */
-export const unanswered = (document: Document, questions: readonly Question[], now: number): Question[] => questions.filter((question) => stateOf(document, question, now).kind === "open");
+/** The questions a model still has to answer for `document`, those that failed included. */
+export const unanswered = (document: Document, questions: readonly Question[], now: number): Question[] => questions.filter((question) => ["open", "failed"].includes(stateOf(document, question, now).kind));
 
 /** Documents in the order of their answers to `question`. Those without one come last, either way. */
 export function sorted(documents: readonly Document[], question: Question | undefined, down: boolean): Document[] {

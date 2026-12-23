@@ -69,8 +69,8 @@ describe("document-table screens", () => {
     const { view } = await open();
     view();
     fireEvent.click(await screen.findByRole("button", { name: "Open a sample" }));
-    expect(await screen.findByText("Sample.")).toBeTruthy();
-    press("Check answers");
+    expect(await screen.findByTitle("Made-up agreements to try this with")).toBeTruthy();
+    press("Check 5 marked");
     // The first is one that needs a look: its reason, and its words marked in the document.
     const panel = await screen.findByRole("complementary");
     expect(within(panel).getByText(/60 days' notice, while Schedule 2/)).toBeTruthy();
@@ -80,7 +80,14 @@ describe("document-table screens", () => {
     fireEvent.click(right);
     // The next one comes by itself.
     await waitFor(() => expect(within(screen.getByRole("complementary")).queryByText(/while Schedule 2/)).toBeNull());
-    expect(within(screen.getByRole("dialog")).getByText(/of 30 checked/, { selector: ".dt-state" }).textContent).toBe("1 of 30 checked");
+    expect(within(screen.getByRole("dialog")).getByText(/of 30 checked/, { selector: ".dt-checked" }).textContent).toBe("1 of 30 checked");
+    // Only the marked ones first, with a stop before the rest, which the export goes on calling unchecked.
+    for (let left = 4; left > 0; left -= 1) {
+      expect(screen.getByText(`${left} marked left`)).toBeTruthy();
+      press("Looks right");
+    }
+    expect(await screen.findByText("The marked answers are checked")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check the other 25" })).toBeTruthy();
     press("Remove sample");
     expect(await screen.findByRole("button", { name: "New table" }, SLOW)).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Supplier agreements")).toBeNull(), SLOW);
@@ -91,10 +98,11 @@ describe("document-table screens", () => {
     const { unmount } = view();
     fireEvent.click(await screen.findByRole("button", { name: "New table" }));
     await screen.findByText("Drop your documents here");
-    const word = docx(`<w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p>`);
-    const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png")];
+    const word = docx(`<w:tbl><w:tr><w:tc><w:p>${run("Fee")}</w:p></w:tc><w:sdt><w:sdtContent><w:tc><w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p></w:tc></w:sdtContent></w:sdt></w:tr></w:tbl>`);
+    const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png"), new File(["The fee is GBP 1 a year."], "One.txt")];
     fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files } });
     expect(await screen.findByText(/Only PDF, Word/, {}, SLOW)).toBeTruthy();
+    expect(await screen.findByText(/has the same name/, {}, SLOW)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Ask this question" }, SLOW));
 
     // The Word file reads as it stands, with its tracked change taken in.
@@ -109,10 +117,15 @@ describe("document-table screens", () => {
     press("Save answer");
     expect(await screen.findByRole("button", { name: /^550 GBP ?, checked$/ }, SLOW)).toBeTruthy();
 
+    // "Not stated" can be checked too: the document can be searched.
+    fireEvent.change(screen.getByLabelText("Find in document"), { target: { value: "fee" } });
+    expect(await screen.findByText("1 of 1")).toBeTruthy();
+
     // Escape closes what is open beside the table, then the table.
     fireEvent.keyDown(screen.getByRole("complementary"), { key: "Escape" });
     expect(screen.queryByRole("complementary")).toBeNull();
-    expect(screen.getByRole("grid")).toBeTruthy();
+    // The keyboard is back on the answer that was open.
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("550 GBP"));
     unmount();
     view();
     expect(await screen.findByText(/2 documents, 1 question. 1 of 2 checked/, {}, SLOW)).toBeTruthy();

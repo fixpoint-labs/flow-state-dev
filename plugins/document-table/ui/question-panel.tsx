@@ -85,8 +85,8 @@ export function QuestionPanel({
         <div className="dt-panel-where">
           <h3>{question !== undefined ? "Change the question" : first ? "What do you want to know?" : "Ask a question"}</h3>
           {onClose === undefined ? null : (
-            <Button look="quiet" onClick={onClose}>
-              Back
+            <Button look="quiet" onClick={onClose} aria-label="Close this question">
+              Close
             </Button>
           )}
         </div>

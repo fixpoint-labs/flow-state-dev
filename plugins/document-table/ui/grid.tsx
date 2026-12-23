@@ -6,6 +6,14 @@ import type { Beside, Order } from "./table-view";
 
 const STATE_NAME: Record<State["kind"], string> = { open: "not answered yet", reading: "being read", failed: "not answered", unchecked: "not checked", look: "needs a look", checked: "checked" };
 
+export const Tick = () => (
+  <svg className="dt-tick" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M3.5 8.5l3 3 6-7" />
+  </svg>
+);
+/** Why an answer is marked, for the pointer. */
+const whyOf = (state: State): string | undefined => (state.kind === "look" || state.kind === "failed" ? state.why : undefined);
+
 /** An answer as it stands in the table: its words, and one mark for what it counts as. */
 function Answer({ document, question, state }: { document: Document; question: Question; state: State }) {
   const cell = document.cells[question.id] ?? NO_CELL;
@@ -14,7 +22,7 @@ function Answer({ document, question, state }: { document: Document; question: Q
   return (
     <span className="dt-answer" data-state={state.kind} data-old={(old && answer !== undefined) || undefined} data-kind={question.kind}>
       {state.kind === "failed" ? (
-        <span className="dt-none">Didn't work</span>
+        <span className="dt-failed">Couldn't be read</span>
       ) : state.kind === "reading" ? (
         <span className="dt-wait" />
       ) : answer === undefined ? (
@@ -25,10 +33,8 @@ function Answer({ document, question, state }: { document: Document; question: Q
         <span className="dt-words">{shown(answer, question.kind)}</span>
       )}
       {state.kind === "checked" ? (
-        <svg className="dt-tick" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M3.5 8.5l3 3 6-7" />
-        </svg>
-      ) : state.kind === "look" || state.kind === "failed" ? (
+        <Tick />
+      ) : state.kind === "look" ? (
         <i className="dt-dot" aria-hidden="true" />
       ) : null}
       <span className="dt-hidden">, {STATE_NAME[state.kind]}</span>
@@ -39,17 +45,23 @@ function Answer({ document, question, state }: { document: Document; question: Q
 /** Taking a document out loses its answers, so it is asked twice. */
 function Remove({ name, onRemove }: { name: string; onRemove: () => void }) {
   const [asking, setAsking] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const kept = useRef(false);
+  useEffect(() => {
+    if (!asking && kept.current) opener.current?.focus();
+    kept.current = asking;
+  }, [asking]);
   return asking ? (
     <span className="dt-actions" onBlur={(event) => event.currentTarget.contains(event.relatedTarget as Node | null) || setAsking(false)}>
       <Button look="danger" autoFocus aria-label={`Remove ${name} and its answers`} onClick={onRemove}>
-        Remove
+        Remove with its answers
       </Button>
       <Button look="quiet" onClick={() => setAsking(false)}>
         Keep
       </Button>
     </span>
   ) : (
-    <button type="button" className="dt-x" aria-label={`Remove ${name}`} title="Remove" onClick={() => setAsking(true)}>
+    <button ref={opener} type="button" className="dt-x" aria-label={`Remove ${name}`} title="Remove" onClick={() => setAsking(true)}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
       </svg>
@@ -59,13 +71,17 @@ function Remove({ name, onRemove }: { name: string; onRemove: () => void }) {
 
 const about = (document: Document): string => [document.pages === null ? "" : document.pages === 1 ? "1 page" : `${document.pages} pages`, document.scans === 0 ? "" : document.scans === 1 ? "1 is a scan and can't be read" : `${document.scans} are scans and can't be read`].filter(Boolean).join(", ");
 
+const NAME_WIDTH = 220;
+/** How wide a column starts out, by what its answers look like. The table fills the space it has. */
+const WIDTH: Record<Question["kind"], number> = { yesno: 150, date: 150, amount: 150, text: 210 };
+
 type Shared = {
   readonly documents: readonly Document[];
   readonly questions: readonly Question[];
   readonly now: number;
   readonly onOpen: (spot: Spot) => void;
-  /** Open a question's form. `null`: a new one. */
-  readonly onQuestion: (question: string | null) => void;
+  /** Open a question's form. */
+  readonly onQuestion: (question: string) => void;
   readonly onRemove: (document: string) => void;
 };
 
@@ -81,7 +97,11 @@ export function Grid({ documents, questions, now, order, onOrder, open, onOpen, 
     const box = table.current?.parentElement;
     if (chosenAt === undefined || cell == null || box == null) return;
     const side = table.current!.querySelector<HTMLElement>(".dt-doc")!;
-    const across = cell.offsetLeft < box.scrollLeft + side.offsetWidth ? cell.offsetLeft - side.offsetWidth : Math.max(box.scrollLeft, cell.offsetLeft + cell.offsetWidth - box.clientWidth);
+    // Stops where a column starts, so no column is cut in half beside the names.
+    const starts = [...cell.parentElement!.children].slice(1).map((one) => (one as HTMLElement).offsetLeft - side.offsetWidth);
+    const needed = cell.offsetLeft + cell.offsetWidth - box.clientWidth;
+    const inView = cell.offsetLeft >= box.scrollLeft + side.offsetWidth && needed <= box.scrollLeft;
+    const across = inView ? box.scrollLeft : (starts.find((start) => start >= needed) ?? cell.offsetLeft - side.offsetWidth);
     const down = cell.offsetTop < box.scrollTop + side.offsetHeight ? cell.offsetTop - side.offsetHeight : Math.max(box.scrollTop, cell.offsetTop + cell.offsetHeight - box.clientHeight);
     box.scrollTo?.({ left: across, top: down });
   }, [chosenAt]);
@@ -96,8 +116,9 @@ export function Grid({ documents, questions, now, order, onOrder, open, onOpen, 
   /** Up, then down, then the order they were added in. */
   const turn = (by: string) => onOrder(order?.by !== by ? { by, down: false } : order.down ? null : { by, down: true });
   const sortOf = (by: string) => (order?.by !== by ? "none" : order.down ? "descending" : "ascending");
-  const sorter = (by: string, name: string) => (
+  const sorter = (by: string, name: string, words: string) => (
     <button type="button" className="dt-sort" data-sort={sortOf(by)} aria-label={`Sort by ${name}`} title="Sort" onClick={() => turn(by)}>
+      <span>{words}</span>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M8 3v10M4.5 9.5L8 13l3.5-3.5" />
       </svg>
@@ -105,30 +126,32 @@ export function Grid({ documents, questions, now, order, onOrder, open, onOpen, 
   );
   return (
     <div className="dt-scroll">
-      <table ref={table} className="dt-grid" role="grid" aria-label="Answers">
+      <table ref={table} className="dt-grid" role="grid" aria-label="Answers" style={{ width: `max(100%, ${NAME_WIDTH + questions.reduce((sum, question) => sum + WIDTH[question.kind], 0)}px)` }}>
+        <colgroup>
+          <col className="dt-col-name" style={{ width: NAME_WIDTH }} />
+          {questions.map((question) => (
+            <col key={question.id} style={{ width: WIDTH[question.kind] }} />
+          ))}
+        </colgroup>
         <thead>
           <tr>
             <th scope="col" className="dt-doc" aria-sort={sortOf("")}>
               <span className="dt-head">
-                <span className="dt-count">{documents.length === 1 ? "1 document" : `${documents.length} documents`}</span>
-                {sorter("", "name")}
+                {sorter("", "name", documents.length === 1 ? "1 document" : `${documents.length} documents`)}
               </span>
             </th>
             {questions.map((question) => (
               <th key={question.id} scope="col" aria-sort={sortOf(question.id)} data-kind={question.kind}>
                 <span className="dt-head">
-                  <button type="button" className="dt-question" title="Change the question" onClick={() => onQuestion(question.id)}>
-                    {question.text}
+                  {sorter(question.id, question.text, question.text)}
+                  <button type="button" className="dt-x" data-question={question.id} aria-label={`Change the question ${question.text}`} title="Change the question" onClick={() => onQuestion(question.id)}>
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M3 13l.6-2.6L10.7 3.3a1.4 1.4 0 0 1 2 2L5.6 12.4z" />
+                    </svg>
                   </button>
-                  {sorter(question.id, question.text)}
                 </span>
               </th>
             ))}
-            <th scope="col" className="dt-new">
-              <Button look="quiet" onClick={() => onQuestion(null)}>
-                Ask a question
-              </Button>
-            </th>
           </tr>
         </thead>
         <tbody>
@@ -149,11 +172,13 @@ export function Grid({ documents, questions, now, order, onOrder, open, onOpen, 
                 const state = stateOf(document, question, now);
                 const chosen = open?.kind === "answer" && open.spot.document === document.id && open.spot.question === question.id;
                 return (
-                  <td key={question.id} data-chosen={chosen || undefined}>
+                  <td key={question.id} data-chosen={chosen || undefined} data-look={state.kind === "look" || undefined}>
                     <button
                       type="button"
                       className="dt-cell"
                       data-at={`${line} ${column}`}
+                      data-cell={`${document.id} ${question.id}`}
+                      title={whyOf(state)}
                       tabIndex={stop[0] === line && stop[1] === column ? 0 : -1}
                       aria-pressed={chosen}
                       onFocus={() => setAt([line, column])}
@@ -165,12 +190,10 @@ export function Grid({ documents, questions, now, order, onOrder, open, onOpen, 
                   </td>
                 );
               })}
-              <td className="dt-new" />
             </tr>
           ))}
         </tbody>
       </table>
-      {documents.length === 0 ? <p className="dt-pad">Nothing to look at. Untick the box above to see every document.</p> : null}
     </div>
   );
 }
@@ -188,22 +211,21 @@ export function Stack({ documents, questions, now, onOpen, onQuestion, onRemove 
             <Remove name={document.name} onRemove={() => onRemove(document.id)} />
           </header>
           {questions.map((question) => (
-            <button key={question.id} type="button" className="dt-line" onClick={() => onOpen({ document: document.id, question: question.id })}>
+            <button key={question.id} type="button" className="dt-line" data-cell={`${document.id} ${question.id}`} onClick={() => onOpen({ document: document.id, question: question.id })}>
               <span className="dt-line-question">{question.text}</span>
               <Answer document={document} question={question} state={stateOf(document, question, now)} />
             </button>
           ))}
         </section>
       ))}
-      {documents.length === 0 ? <p>Nothing to look at. Untick the box above to see every document.</p> : null}
-      <div className="dt-actions">
+      <details className="dt-questions">
+        <summary>Change a question</summary>
         {questions.map((question) => (
-          <Button key={question.id} look="quiet" onClick={() => onQuestion(question.id)}>
-            Change “{question.text}”
+          <Button key={question.id} look="quiet" data-question={question.id} onClick={() => onQuestion(question.id)}>
+            {question.text}
           </Button>
         ))}
-        <Button onClick={() => onQuestion(null)}>Ask a question</Button>
-      </div>
+      </details>
     </div>
   );
 }

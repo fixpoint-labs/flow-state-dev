@@ -12,7 +12,7 @@ import { z as z3 } from "zod";
 var KINDS = ["text", "date", "amount", "yesno"];
 var MOST = { tables: 50, documents: 50, questions: 20 };
 var LONGEST = { name: 80, question: 200, answer: 400, file: 200 };
-var NO_CELL = { reading: null, check: null, since: null, trouble: null };
+var NO_CELL = { reading: null, check: null, mark: null, trouble: null };
 var Refused = class extends Error {
 };
 var askedOf = (question) => `${question.kind}:${oneLine(question.text).toLowerCase()}`;
@@ -44,6 +44,7 @@ function locate(text, quote) {
     const start = places[from];
     const end = places[from + wanted.length - 1] + 1;
     if (digit(wanted[0]) && /\d[.,]?$/.test(text.slice(Math.max(0, start - 2), start))) continue;
+    if (/^\d{3}(?!\d)/.test(quote.trim()) && /\d[\s\u00a0\u202f'’]$/.test(text.slice(Math.max(0, start - 2), start))) continue;
     if (digit(wanted.at(-1)) && /^[.,]?\d/.test(text.slice(end, end + 2))) continue;
     return { start, end, page: pageAt(text, start) };
   }
@@ -98,8 +99,8 @@ function typed(text, kind3) {
   }
   if (kind3 === "amount") {
     const upper = said.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign, rest) => `${rest} ${{ $: "USD", "\u20AC": "EUR", "\xA3": "GBP" }[sign]}`);
-    if (amountOf(upper) === void 0) throw new Refused("Write an amount like 12500 USD or 4.5%.");
-    return upper;
+    if (amountOf(upper) === void 0 || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2}|\.\d{4,})?(\s*([A-Z]{3}|%))?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
+    return upper.replace(/,/g, "");
   }
   if (kind3 === "date") {
     if (dateOf(said) !== void 0) return said;
@@ -116,22 +117,31 @@ var figures = (text) => [...text.matchAll(/\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\1\
   const figure = Number(whole.replace(",", "."));
   return apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure];
 });
+var SIGNS = { "\u20AC": "EUR", "\xA3": "GBP" };
+var isOtherCurrency = (currency, quote) => {
+  const named2 = [...quote.matchAll(/\b(?:USD|EUR|GBP|CAD|AUD|CHF|SEK|NOK|DKK|JPY|INR|NZD)\b|[€£]/g)].map(([one]) => SIGNS[one] ?? one);
+  return currency !== "" && currency !== "%" && named2.length > 0 && !named2.includes(currency);
+};
 function isQuoted(answer2, quote, kind3) {
   if (kind3 === "amount") {
     const amount = amountOf(answer2);
-    return amount !== void 0 && figures(quote).includes(Math.abs(amount.figure));
+    return amount !== void 0 && figures(quote).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
   }
   if (kind3 === "date") {
     const date = dateOf(answer2);
     if (date === void 0) return false;
     const has = [...quote.matchAll(/\d+/g)].map(Number);
-    const month = has.includes(date.month) || quote.toLowerCase().includes(MONTHS[date.month - 1].toLowerCase());
+    const month = has.includes(date.month) || quote.replace(/\bmay\b/g, "").toLowerCase().includes(MONTHS[date.month - 1].toLowerCase());
     const year = has.includes(date.year) || new RegExp(`[/.-]${String(date.year).slice(2)}\\b`).test(quote);
     return year && month && (date.day === null || has.includes(date.day));
   }
   return true;
 }
 var GIVEN_UP = 4 * 6e4;
+function isSame(one, other, kind3) {
+  const [left, right] = [one, other].map((answer2) => kind3 === "amount" && answer2 !== null ? amountOf(answer2) : void 0);
+  return left !== void 0 && right !== void 0 ? left.figure === right.figure && left.currency === right.currency : one === other;
+}
 function doubtOf(reading, kind3) {
   if (reading.answer === null) return reading.doubt;
   if (reading.at === null) return "The words given for this answer weren't found in the document.";
@@ -145,11 +155,14 @@ var isCurrent = (cell, document, question) => cell.reading !== null && cell.read
 function stateOf(document, question, now) {
   const cell = document.cells[question.id] ?? NO_CELL;
   const { reading, check: check2 } = cell;
-  if (cell.since !== null) return now - cell.since < GIVEN_UP ? { kind: "reading" } : { kind: "open" };
-  if (cell.trouble !== null) return { kind: "failed", why: cell.trouble };
-  if (reading === null || !isCurrent(cell, document, question)) return { kind: "open" };
+  const { mark } = cell;
+  if (mark !== null && now - mark.at < GIVEN_UP && mark.asked === askedOf(question) && mark.version === document.version) return { kind: "reading" };
+  if (reading === null || !isCurrent(cell, document, question)) return cell.trouble === null ? { kind: "open" } : { kind: "failed", why: cell.trouble };
   if (check2 !== null) {
-    if (check2.version === document.version && check2.asked === askedOf(question)) return { kind: "checked", changed: check2.answer !== reading.answer };
+    if (check2.version === document.version && check2.asked === askedOf(question)) {
+      if (check2.read === reading.answer) return { kind: "checked", changed: !isSame(check2.answer, reading.answer, question.kind) };
+      return { kind: "look", why: `It was read again and now says something else. You had: ${check2.answer === null ? "Not stated" : shown(check2.answer, question.kind)}.` };
+    }
     const what = check2.version === document.version ? "question" : "document";
     if (reading.answer !== check2.read) return { kind: "look", why: `The ${what} changed since you checked this. You had: ${check2.answer === null ? "Not stated" : shown(check2.answer, question.kind)}.` };
     return { kind: "look", why: `The ${what} changed since you checked this. The answer reads the same.` };
@@ -167,12 +180,12 @@ function count(questions, documents, now) {
     }
   return tally;
 }
-var unanswered = (document, questions, now) => questions.filter((question) => stateOf(document, question, now).kind === "open");
+var unanswered = (document, questions, now) => questions.filter((question) => ["open", "failed"].includes(stateOf(document, question, now).kind));
 
 // ../../plugins/document-table/kit/models.ts
 import { describeModelRoute } from "@flow-state-dev/core/models";
 var KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-var NAMES = { "openai/gpt-6-luna": "GPT-6 Luna", "anthropic/claude-haiku-5-5": "Claude Haiku 5.5", "google/gemini-3.8-flash": "Gemini 3.8 Flash" };
+var NAMES = { "openai/gpt-6-luna": "GPT-6 Luna by OpenAI", "anthropic/claude-haiku-5-5": "Claude Haiku 5.5 by Anthropic", "google/gemini-3.8-flash": "Gemini 3.8 Flash by Google" };
 var usable = () => process.env.TEAMMATES_MODEL?.trim() || KNOWN.find((model) => describeModelRoute(model).available);
 var readingModel = () => usable() ?? KNOWN[0];
 var readerName = () => {
@@ -203,7 +216,7 @@ var cellSchema = z.object({
     version: z.string()
   }).nullable(),
   check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable(),
-  since: z.number().nullable(),
+  mark: z.object({ run: z.string(), at: z.number(), asked: z.string(), version: z.string() }).nullable(),
   trouble: z.string().nullable()
 });
 var documentSchema = z.object({
@@ -257,7 +270,7 @@ async function addDocument(ctx, document, text) {
 async function replaceDocument(ctx, id2, text, from) {
   const version = versionOf(text);
   await rows(ctx).documentTableTexts.create(id2, { text, version }, { replace: true });
-  await changeDocument(ctx, id2, (now) => ({ ...now, ...from, version, cells: Object.fromEntries(Object.entries(now.cells).map(([question, cell]) => [question, { ...cell, since: null, trouble: null }])) }));
+  await changeDocument(ctx, id2, (now) => ({ ...now, ...from, version, cells: Object.fromEntries(Object.entries(now.cells).map(([question, cell]) => [question, { ...cell, mark: null, trouble: null }])) }));
 }
 async function removeDocument(ctx, id2) {
   await rows(ctx).documentTableDocuments.delete(id2);
@@ -269,7 +282,14 @@ async function removeTable(ctx, id2) {
 }
 
 // ../../plugins/document-table/kit/reader.ts
-var readInput = z2.object({ document: z2.string(), name: z2.string(), version: z2.string(), since: z2.number(), questions: z2.array(questionSchema) });
+var readInput = z2.object({
+  document: z2.string(),
+  name: z2.string(),
+  version: z2.string(),
+  /** The reading it belongs to. */
+  run: z2.string(),
+  questions: z2.array(questionSchema)
+});
 var answersSchema = z2.object({
   answers: z2.array(
     z2.object({
@@ -952,6 +972,10 @@ var add = action("add", z3.object({ table: id, name: z3.string().min(1).max(LONG
   if (documents.length >= MOST.documents) throw new Refused(`A table holds ${MOST.documents} documents at most.`);
   const document = newId("d");
   await addDocument(ctx, { id: document, table: input.table, name: input.name, addedAt: Date.now(), version: versionOf(text), ...from, cells: {} }, text);
+  if (!(await allTables(ctx)).some((table) => table.id === input.table)) {
+    await removeDocument(ctx, document);
+    throw new Refused("That table was deleted.");
+  }
   return { document, was: "added" };
 });
 var removeDoc = action("removeDocument", z3.object({ document: id }), {}, (input, ctx) => removeDocument(ctx, input.document));
@@ -1020,21 +1044,33 @@ var gather = handler({
       if (error instanceof Refused) return { jobs: [], refused: error.message };
       throw error;
     }
-    const since = Date.now();
+    const [at, run] = [Date.now(), newId("r")];
     const found = [];
     for (const document of await documentsOf(ctx, input.table)) {
       const { again } = input;
       if (again !== void 0 && again.document !== document.id) continue;
       let mine = [];
-      const wanted = (now) => again === void 0 ? unanswered(now, questions, since) : questions.filter((one) => one.id === again.question && stateOf(now, one, since).kind !== "reading");
+      const wanted = (now) => again === void 0 ? unanswered(now, questions, at) : questions.filter((one) => one.id === again.question && stateOf(now, one, at).kind !== "reading");
       if (wanted(document).length === 0) continue;
       const taken = await changeCells(ctx, document.id, questions.map((one) => one.id), (cell, question, now) => {
         mine = wanted(now);
-        return mine.some((one) => one.id === question) ? { ...cell, since, trouble: null } : cell;
+        const taking = mine.find((one) => one.id === question);
+        return taking === void 0 ? cell : { ...cell, mark: { run, at, asked: askedOf(taking), version: now.version }, trouble: null };
       });
-      if (taken !== void 0 && mine.length > 0) found.push({ document: document.id, name: document.name, version: taken.version, since, questions: mine });
+      if (taken !== void 0 && mine.length > 0) found.push({ document: document.id, name: document.name, version: taken.version, run, questions: mine });
     }
     return { jobs: found };
+  }
+});
+var begin = handler({
+  name: "document-table-begin",
+  inputSchema: readInput,
+  outputSchema: readInput,
+  resources,
+  execute: async (job, ctx) => {
+    const after = await changeCells(ctx, job.document, job.questions.map((one) => one.id), (cell) => cell.mark?.run === job.run ? { ...cell, mark: { ...cell.mark, at: Date.now() } } : cell);
+    if (!job.questions.some((one) => after?.cells[one.id]?.mark?.run === job.run)) throw new Error("Nothing of this document is left to read.");
+    return job;
   }
 });
 var noAnswer = handler({ name: "document-table-no-answer", inputSchema: z3.unknown(), outputSchema: z3.null(), execute: () => null });
@@ -1047,17 +1083,18 @@ var keep = handler({
   execute: async (said, ctx) => {
     const job = ctx.parent.input;
     const source = await textOf(ctx, job.document);
+    const readings = new Map(said === null || source === void 0 ? [] : job.questions.map((one) => [one.id, readingOf(job, source.text, said, one)]));
     await changeCells(ctx, job.document, job.questions.map((one) => one.id), (cell, id2, now) => {
-      if (cell.since !== job.since) return cell;
-      const free = { ...cell, since: null };
+      if (cell.mark?.run !== job.run) return cell;
+      const free = { ...cell, mark: null };
       if (now.version !== job.version || source?.version !== job.version) return free;
-      const reading = said === null ? void 0 : readingOf(job, source.text, said, job.questions.find((one) => one.id === id2));
+      const reading = readings.get(id2);
       return reading === void 0 ? { ...free, trouble: said === null ? "The model didn't answer." : "The model left this question out." } : { ...free, reading };
     });
     return null;
   }
 });
-var readOne = sequencer({ name: "document-table-read-one", inputSchema: readInput }).step(read.rescue([{ block: noAnswer }])).step(keep);
+var readOne = sequencer({ name: "document-table-read-one", inputSchema: readInput }).step(sequencer({ name: "document-table-ask", inputSchema: readInput }).step(begin).step(read).rescue([{ block: noAnswer }])).step(keep);
 var readAll = sequencer({ name: "readAll", inputSchema: readTable }).step(gather).tap(sequencer({ name: "document-table-each", inputSchema: jobs }).forEach((input) => input.jobs, readOne, { maxConcurrency: 4 })).step(handler({ name: "document-table-read-done", inputSchema: jobs, outputSchema: done, execute: (input) => input.refused === void 0 ? {} : { refused: input.refused } }));
 var glance = handler({
   name: "document-table-glance",

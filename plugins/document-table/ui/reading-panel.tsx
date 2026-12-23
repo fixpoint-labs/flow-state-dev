@@ -1,7 +1,7 @@
 /** An answer beside the document it came from, open at its words, and what the user makes of it. */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useOriginal, useText } from "./api";
-import { answerOf, type Document, KIND_NAME, type Kind, NO_CELL, type Question, Refused, shown, stateOf } from "./rules";
+import { answerOf, type Document, findAll, KIND_NAME, type Kind, NO_CELL, type Question, Refused, shown, stateOf } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 import { errorText } from "./shared/page";
 
@@ -12,7 +12,7 @@ export function ReadingPanel({
   question,
   now,
   left,
-  look,
+  more,
   onCheck,
   onUncheck,
   onAgain,
@@ -22,9 +22,10 @@ export function ReadingPanel({
   document: Document;
   question: Question;
   now: number;
-  /** How many answers are left to check, and how many of them are marked for a look. */
-  left: number;
-  look: number;
+  /** How many are left of this round, in words. */
+  left: string;
+  /** Whether any answer is left to check. */
+  more: boolean;
   /** The answer is right, or, with `answer`, it is this instead. */
   onCheck: (answer?: string | null) => void;
   onUncheck: () => void;
@@ -41,6 +42,8 @@ export function ReadingPanel({
   const main = useRef<HTMLButtonElement>(null);
   const label = useId();
   const editing = typing?.spot === spot ? typing : undefined;
+  /** What the user had said, when a new reading says something else. */
+  const mine = state.kind === "look" && cell.check !== null && cell.check.read !== cell.reading?.answer ? cell.check.answer : undefined;
   const settled = state.kind === "unchecked" || state.kind === "look" || state.kind === "checked";
   // The keyboard goes where the next press belongs, so a run of right answers is a run of Enters.
   // The same after a change: the field that had the keyboard is gone.
@@ -74,8 +77,8 @@ export function ReadingPanel({
       <header className="dt-panel-head">
         <div className="dt-panel-where">
           <span>{document.name}</span>
-          <Button look="quiet" onClick={onClose}>
-            Back
+          <Button look="quiet" onClick={onClose} aria-label="Close this answer">
+            Close
           </Button>
         </div>
         <h3 id={label}>{question.text}</h3>
@@ -103,7 +106,7 @@ export function ReadingPanel({
             {state.why}
           </p>
         ) : state.kind === "checked" ? (
-          <p className="dt-why">{state.changed ? `You changed this. It was read as ${cell.reading!.answer === null ? "not stated" : shown(cell.reading!.answer, question.kind)}.` : "You checked this."}</p>
+          <p className="dt-why">{cell.trouble !== null ? "Reading it again didn't work. " : ""}{state.changed ? `You changed this. It was read as ${cell.reading!.answer === null ? "not stated" : shown(cell.reading!.answer, question.kind)}.` : "You checked this."}</p>
         ) : null}
         <div className="dt-actions" key={spot}>
           {editing !== undefined ? (
@@ -118,20 +121,21 @@ export function ReadingPanel({
           ) : settled ? (
             <>
               {state.kind === "checked" ? (
-                <Button ref={main} look={left > 0 ? "primary" : undefined} onClick={left > 0 ? onNext : onClose}>
-                  {left > 0 ? "Next to check" : "Back to the table"}
+                <Button ref={main} look={more ? "primary" : undefined} onClick={more ? onNext : onClose}>
+                  {more ? "Next to check" : "Back to the table"}
                 </Button>
               ) : (
                 <Button ref={main} look="primary" onClick={() => onCheck()}>
                   Looks right
                 </Button>
               )}
+              {mine === undefined ? null : <Button onClick={() => onCheck(mine)}>Keep {mine === null ? "not stated" : shown(mine, question.kind)}</Button>}
               <Button onClick={() => setTyping({ spot, text: answer === null || answer === undefined ? "" : shown(answer, question.kind) })}>Change</Button>
-              {state.kind === "checked" ? <Button look="quiet" onClick={onUncheck}>Undo check</Button> : <Button look="quiet" onClick={onNext}>Skip</Button>}
+              {state.kind === "checked" ? <Button look="quiet" onClick={onUncheck}>Undo check</Button> : more ? <Button look="quiet" onClick={onNext}>Skip</Button> : null}
               <Button look="quiet" onClick={onAgain}>
                 Read again
               </Button>
-              {state.kind === "checked" ? null : <span className="dt-left">{look === 0 ? `${left} left` : look === left ? `${look} to look at` : `${look} to look at, ${left - look} others`}</span>}
+              {state.kind === "checked" ? null : <span className="dt-left">{left}</span>}
             </>
           ) : state.kind === "reading" ? null : (
             <Button ref={main} look="primary" onClick={onAgain}>
@@ -140,7 +144,7 @@ export function ReadingPanel({
           )}
         </div>
       </header>
-      <Source document={document} at={settled ? (cell.reading?.at ?? null) : null} spot={spot} />
+      <Source document={document} at={settled ? (cell.reading?.at ?? null) : null} missing={settled && cell.reading?.answer === null} spot={spot} />
     </aside>
   );
 }
@@ -176,7 +180,7 @@ function runOn(text: string): string[] {
   return out;
 }
 
-function Source({ document, at, spot }: { document: Document; at: { start: number; end: number; page: number | null } | null; spot: string }) {
+function Source({ document, at, missing, spot }: { document: Document; at: { start: number; end: number; page: number | null } | null; /** The answer is "not stated". */ missing: boolean; spot: string }) {
   const { value, failed, refresh } = useText(document.id);
   const openOriginal = useOriginal();
   const [problem, setProblem] = useState<string>();
@@ -185,17 +189,52 @@ function Source({ document, at, spot }: { document: Document; at: { start: numbe
   const text = value?.text ?? undefined;
   // A place in another version of the document points nowhere.
   const place = value?.version === document.version ? at : null;
+  const [words, setWords] = useState("");
+  const [turn, setTurn] = useState(0);
+  const found = useMemo(() => (text === undefined ? [] : findAll(text, words)), [text, words]);
+  const searching = words.trim().length > 1;
+  const marks = searching ? found : place === null ? [] : [place];
+  const current = searching ? found[turn % Math.max(1, found.length)] : place;
+  useEffect(() => setWords(""), [spot]);
   const pieces = useMemo(() => (text === undefined ? [] : piecesOf(text)), [text]);
   useEffect(() => {
     if (box.current === null) return;
     const to = mark.current;
     // Only this box moves: `scrollIntoView` would move the window's own frame too.
     box.current.scrollTop = to === null ? 0 : to.offsetTop - box.current.clientHeight / 3;
-  }, [spot, text, place?.start]);
+  }, [spot, text, current?.start]);
   return (
     <div className="dt-source">
       <div className="dt-source-bar">
-        <span>{place === null ? "The document" : place.page === null ? "Where it says so" : `Where it says so, page ${place.page}`}</span>
+        <span>{place !== null ? (place.page === null ? "Where it says so" : `Where it says so, page ${place.page}`) : missing ? "Nothing in it to point at. Search to make sure." : "The document"}</span>
+        <form
+          className="dt-find"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setTurn(turn + 1);
+          }}
+        >
+          {searching ? <span role="status">{found.length === 0 ? "Not found" : `${(turn % found.length) + 1} of ${found.length}`}</span> : null}
+          <input
+            type="search"
+            className="dt-field"
+            placeholder="Find in document"
+            aria-label="Find in document"
+            value={words}
+            onChange={(event) => {
+              setWords(event.target.value);
+              setTurn(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || words === "") return;
+              // Clears the search. The answer stays open.
+              event.preventDefault();
+              event.stopPropagation();
+              setWords("");
+            }}
+          />
+        </form>
         {document.file !== null && document.pages !== null ? (
           <Button
             look="quiet"
@@ -215,24 +254,32 @@ function Source({ document, at, spot }: { document: Document; at: { start: numbe
         <div className="dt-text" ref={box} tabIndex={0} role="region" aria-label={`The words of ${document.name}`}>
           {pieces.map((piece) => {
             const end = piece.start + piece.text.length;
-            const [from, to] = place === null ? [0, 0] : [Math.max(place.start, piece.start), Math.min(place.end, end)];
-            const inside = place !== null && from < to;
-            const first = inside && from === place.start;
+            const inside = marks.filter((one) => one.start < end && one.end > piece.start);
             const letters = piece.page === null ? piece.text.split("") : runOn(piece.text);
-            const words = (start: number, stop?: number) => letters.slice(start, stop).join("");
+            const said = (start: number, stop?: number) => letters.slice(start, stop).join("");
             return (
               <div key={piece.start} className="dt-page">
                 {piece.page === null ? null : <span className="dt-page-no">Page {piece.page}</span>}
                 {piece.note !== "" ? (
                   <p className="dt-none">{piece.note}</p>
-                ) : inside ? (
-                  <>
-                    {words(0, from - piece.start).trimStart()}
-                    <mark ref={first ? mark : undefined}>{words(from - piece.start, to - piece.start)}</mark>
-                    {words(to - piece.start).trimEnd()}
-                  </>
+                ) : inside.length === 0 ? (
+                  said(0).trim()
                 ) : (
-                  words(0).trim()
+                  inside.map((one, index) => {
+                    const from = Math.max(one.start - piece.start, 0);
+                    const to = Math.min(one.end - piece.start, letters.length);
+                    const before = said(index === 0 ? 0 : inside[index - 1]!.end - piece.start, from);
+                    const last = index === inside.length - 1 ? said(to).trimEnd() : "";
+                    return (
+                      <Fragment key={one.start}>
+                        {index === 0 ? before.trimStart() : before}
+                        <mark ref={one.start === current?.start && one.start >= piece.start ? mark : undefined} data-current={one.start === current?.start || undefined}>
+                          {said(from, to)}
+                        </mark>
+                        {last}
+                      </Fragment>
+                    );
+                  })
                 )}
               </div>
             );

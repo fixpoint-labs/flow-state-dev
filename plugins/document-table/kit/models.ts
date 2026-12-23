@@ -2,7 +2,7 @@
 import { describeModelRoute } from "@flow-state-dev/core/models";
 
 const KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"] as const;
-const NAMES: Record<string, string> = { "openai/gpt-6-luna": "GPT-6 Luna", "anthropic/claude-haiku-5-5": "Claude Haiku 5.5", "google/gemini-3.8-flash": "Gemini 3.8 Flash" };
+const NAMES: Record<string, string> = { "openai/gpt-6-luna": "GPT-6 Luna by OpenAI", "anthropic/claude-haiku-5-5": "Claude Haiku 5.5 by Anthropic", "google/gemini-3.8-flash": "Gemini 3.8 Flash by Google" };
 
 /** The model the server's owner pinned, or the first here with a key. */
 const usable = (): string | undefined => process.env.TEAMMATES_MODEL?.trim() || KNOWN.find((model) => describeModelRoute(model).available);

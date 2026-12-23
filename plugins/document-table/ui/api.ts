@@ -35,9 +35,12 @@ export function useDeleteTable() {
   const send = useSend();
   return useCallback(
     async (table: string) => {
+      // The uploaded files first: if that fails, the table is still there to delete again.
+      await client.sessions.delete(filesIn(table)).catch((error) => {
+        // A table that never had a file has no such conversation.
+        if ((error as { status?: number }).status !== 404) throw error;
+      });
       await send("deleteTable", { table });
-      // The uploaded files too. A table that never had one has no such conversation.
-      await client.sessions.delete(filesIn(table)).catch(() => undefined);
     },
     [client, send],
   );
@@ -70,7 +73,7 @@ export interface Adding {
   /** Files still on their way in. */
   readonly left: number;
   readonly of: number;
-  /** What couldn't be added, and what was there already, in words. */
+  /** What couldn't be added, was there already or took another's place, in words. */
   readonly said: readonly { readonly name: string; readonly why: string }[];
 }
 const NOTHING: Adding = { left: 0, of: 0, said: [] };
@@ -82,6 +85,10 @@ export function useTable(id: string) {
   const send = useSend();
   const [problem, setProblem] = useState<string>();
   const [adding, setAdding] = useState(NOTHING);
+  /** Checks that weren't stored. They stay until the user has seen them. */
+  const [lost, setLost] = useState<readonly { readonly document: string; readonly question: string; readonly why: string }[]>([]);
+  /** The last thing sent for each cell, so two quick checks land in the order they were made. */
+  const sent = useRef(new Map<string, Promise<unknown>>());
   /** Checks made here and not yet seen in a read, by cell. */
   const [mine, setMine] = useState<ReadonlyMap<string, Check | null>>(new Map());
 
@@ -126,11 +133,14 @@ export function useTable(id: string) {
     async (document: Document, question: Question, check: Check | null, action: () => Promise<unknown>) => {
       const key = `${document.id} ${question.id}`;
       setMine((now) => new Map(now).set(key, check));
-      await doing(action);
+      const turn = (sent.current.get(key) ?? Promise.resolve()).then(action).catch((error) => setLost((now) => [...now, { document: document.name, question: question.text, why: errorText(error) }]));
+      sent.current.set(key, turn);
+      await turn;
+      refresh();
       // The read that `doing` asked for shows it, or shows that it wasn't stored.
       setTimeout(() => setMine((now) => (now.get(key) === check ? new Map([...now].filter(([one]) => one !== key)) : now)), 1_500);
     },
-    [doing],
+    [refresh],
   );
   /** Say the answer shown is right, or, with `answer`, what it is instead. Throws {@link Refused} when `answer` can't be one. */
   const check = useCallback(
@@ -158,15 +168,19 @@ export function useTable(id: string) {
       setProblem(undefined);
       setAdding((now) => ({ left: now.left + files.length, of: (now.left === 0 ? 0 : now.of) + files.length, said: now.left === 0 ? [] : now.said }));
       const waiting = [...files];
+      const names = new Set<string>();
       const one = async (file: File) => {
         let why: string | undefined;
         try {
+          if (names.has(file.name.toLowerCase())) throw new Refused("Another file you just added has the same name. Rename one of them.");
+          names.add(file.name.toLowerCase());
           const words = await wordsOf(file);
           const stored = await client.upload({ data: words.data, mediaType: words.mediaType, filename: file.name });
           const { was } = await send<{ was: string }>("add", { table: id, name: file.name.slice(0, 200) }, { sessionId: filesIn(id), file: stored });
-          if (was === "same") why = "It's already here, word for word.";
+          if (was === "same") why = "is already here, word for word.";
+          if (was === "replaced") why = "took the place of the one that was here.";
         } catch (error) {
-          why = errorText(error);
+          why = `wasn't added. ${errorText(error)}`;
         }
         setAdding((now) => ({ ...now, left: now.left - 1, said: why === undefined ? now.said : [...now.said, { name: file.name, why }] }));
         refresh();
@@ -201,7 +215,7 @@ export function useTable(id: string) {
     }),
     [doing, id, readAll, refresh, send],
   );
-  return { table: value?.table, documents, reader: value?.reader ?? null, failed, refresh, problem, setProblem, adding, hush, addFiles, readAll, check, uncheck, change };
+  return { lost, clearLost: useCallback(() => setLost([]), []), table: value?.table, documents, reader: value?.reader ?? null, failed, refresh, problem, setProblem, adding, hush, addFiles, readAll, check, uncheck, change };
 }
 export type Held = ReturnType<typeof useTable>;
 

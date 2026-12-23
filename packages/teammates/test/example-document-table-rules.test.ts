@@ -5,6 +5,7 @@ import {
   csvField,
   type Document,
   evidenceCsv,
+  findAll,
   GIVEN_UP,
   isQuoted,
   type Kind,
@@ -18,6 +19,7 @@ import {
   stateOf,
   tableCsv,
   typed,
+  unanswered,
 } from "../../../plugins/document-table/ui/rules";
 
 const TEXT = "[page 1]\nThe fee is GBP 12,500.00 a\nyear. Notice is fif-\nteen (15) days.\n[page 2]\nIt ends on 28 February 2028.";
@@ -43,7 +45,14 @@ describe("finding an answer's words", () => {
     expect(locate(TEXT, "The fee is GBP 13,500.00 a year.")).toBeNull();
     expect(locate("Within 15 days.", "5 days")).toBeNull();
     expect(locate("A cap of 1,200,000", "a cap of 1,200")).toBeNull();
+    expect(locate("It costs 1 500 EUR a year", "500 EUR a year")).toBeNull();
     expect(locate(TEXT, "")).toBeNull();
+  });
+
+  it("finds every place of what the user searches for", () => {
+    expect(findAll(TEXT, "FIFTEEN").map(({ start, end }) => TEXT.slice(start, end))).toEqual(["fif-\nteen"]);
+    expect(findAll("notice, Notice, notices", "notice")).toHaveLength(3);
+    expect(findAll(TEXT, "x")).toEqual([]);
   });
 });
 
@@ -72,10 +81,30 @@ describe("what an answer counts as", () => {
     expect(state(cell({ check }), {}, other).kind).toBe("open");
   });
 
+  it("never calls a new reading checked, nor hides what the user had said", () => {
+    const check = { answer: "550 GBP", read: "12500.00 GBP", asked: "amount:what is the fee?", version: "v1" };
+    const again = cell({ check, reading: reading({ answer: "900 GBP", quote: "The fee is GBP 900" }) });
+    expect(state(again)).toMatchObject({ kind: "look", why: expect.stringContaining("550 GBP") });
+    // Without a change, the correction still stands. And 12,500 is no change to 12,500.00.
+    expect(state(cell({ check }))).toEqual({ kind: "checked", changed: true });
+    expect(state(cell({ check: { ...check, answer: "12500 GBP" } }))).toEqual({ kind: "checked", changed: false });
+  });
+
+  it("keeps a good answer when reading it again fails, and reads failed ones again with the rest", () => {
+    expect(state(cell({ trouble: "The model didn't answer." })).kind).toBe("unchecked");
+    const failed = doc({ fee: { ...NO_CELL, trouble: "The model didn't answer." } });
+    expect(stateOf(failed, fee, 1).kind).toBe("failed");
+    expect(unanswered(failed, [fee], 1)).toEqual([fee]);
+  });
+
   it("gives up on a reading that nobody finished", () => {
-    const one = doc({ fee: { ...NO_CELL, since: 1 } });
+    const mark = { run: "r", at: 1, asked: "amount:what is the fee?", version: "v1" };
+    const one = doc({ fee: { ...NO_CELL, mark } });
     expect(stateOf(one, fee, 2).kind).toBe("reading");
     expect(stateOf(one, fee, 2 + GIVEN_UP).kind).toBe("open");
+    // Nor is it being read when the run was given other words, or an older version.
+    expect(stateOf(one, { ...fee, text: "What is the yearly fee?" }, 2).kind).toBe("open");
+    expect(stateOf({ ...one, version: "v2" }, fee, 2).kind).toBe("open");
   });
 
   it("puts doubtful answers first to check, then missing ones, then the rest", () => {
@@ -90,6 +119,8 @@ describe("figures and dates", () => {
     ["88000 SEK", "is SEK 88 000 excluding VAT", "amount", true],
     ["9480.50 EUR", "EUR 9.480,50 net", "amount", true],
     ["25800 EUR", "EUR 2,150 per month", "amount", false],
+    ["48000 USD", "a fee of GBP 48,000", "amount", false],
+    ["2027-05-01", "On 1.3.2027 it may end", "date", false],
     ["2028-02-28", "ends 28 February 2028", "date", true],
     ["2028-02-28", "ends 28.02.28", "date", true],
     ["2028-05-31", "three years from 1 June 2025", "date", false],
@@ -98,12 +129,14 @@ describe("figures and dates", () => {
   });
 
   it("reads what a user types, and refuses what can't be that kind of answer", () => {
-    expect(typed("£12,500", "amount")).toBe("12,500 GBP");
+    expect(typed("£12,500", "amount")).toBe("12500 GBP");
+    expect(typed("9.5 %", "amount")).toBe("9.5 %");
     expect(typed("1 March 2027", "date")).toBe("2027-03-01");
     expect(typed("y", "yesno")).toBe("Yes");
     expect(typed("  ", "date")).toBeNull();
     expect(() => typed("31 Feb 2027", "date")).toThrow(/date like/);
-    expect(() => typed("a lot", "amount")).toThrow(/amount like/);
+    // A comma or a full stop that could be taken two ways is asked about, not guessed.
+    for (const unclear of ["a lot", "12,50 EUR", "9,5%", "1.250 EUR", "1,2345"]) expect(() => typed(unclear, "amount")).toThrow(/amount like/);
     expect(shown("12500.5 GBP", "amount")).toBe("12,500.50 GBP");
   });
 
@@ -125,7 +158,7 @@ describe("export", () => {
   });
 
   it("says how much was checked, and leaves out answers that no longer hold", () => {
-    const [heads, line] = tableCsv(table, [doc({ fee: cell({ check }), end: cell({ since: 999 }) })], 1_000).split("\r\n");
+    const [heads, line] = tableCsv(table, [doc({ fee: cell({ check }), end: cell({ mark: { run: "r", at: 999, asked: "date:when does it end?", version: "v1" } }) })], 1_000).split("\r\n");
     expect(heads).toContain("Answers checked");
     expect(line).toBe("one.pdf,12500.00 GBP,,1 of 2");
     const evidence = evidenceCsv(table, [doc({ fee: cell({ check }) })], 1_000);

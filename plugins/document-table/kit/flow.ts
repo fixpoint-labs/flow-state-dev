@@ -89,6 +89,11 @@ const add = action("add", z.object({ table: id, name: z.string().min(1).max(LONG
   if (documents.length >= MOST.documents) throw new Refused(`A table holds ${MOST.documents} documents at most.`);
   const document = newId("d");
   await addDocument(ctx, { id: document, table: input.table, name: input.name, addedAt: Date.now(), version: versionOf(text), ...from, cells: {} }, text);
+  // The table may have been deleted while the file came in. Nobody could reach the document then.
+  if (!(await allTables(ctx)).some((table) => table.id === input.table)) {
+    await removeDocument(ctx, document);
+    throw new Refused("That table was deleted.");
+  }
   return { document, was: "added" };
 });
 const removeDoc = action("removeDocument", z.object({ document: id }), {}, (input, ctx) => removeDocument(ctx, input.document));
@@ -166,21 +171,34 @@ const gather = handler({
       if (error instanceof Refused) return { jobs: [], refused: error.message };
       throw error;
     }
-    const since = Date.now();
+    const [at, run] = [Date.now(), newId("r")];
     const found: z.infer<typeof readInput>[] = [];
     for (const document of await documentsOf(ctx, input.table)) {
       const { again } = input;
       if (again !== undefined && again.document !== document.id) continue;
       let mine: Question[] = [];
-      const wanted = (now: Document): Question[] => (again === undefined ? unanswered(now, questions, since) : questions.filter((one) => one.id === again.question && stateOf(now, one, since).kind !== "reading"));
+      const wanted = (now: Document): Question[] => (again === undefined ? unanswered(now, questions, at) : questions.filter((one) => one.id === again.question && stateOf(now, one, at).kind !== "reading"));
       if (wanted(document).length === 0) continue;
       const taken = await changeCells(ctx, document.id, questions.map((one) => one.id), (cell, question, now) => {
         mine = wanted(now);
-        return mine.some((one) => one.id === question) ? { ...cell, since, trouble: null } : cell;
+        const taking = mine.find((one) => one.id === question);
+        return taking === undefined ? cell : { ...cell, mark: { run, at, asked: askedOf(taking), version: now.version }, trouble: null };
       });
-      if (taken !== undefined && mine.length > 0) found.push({ document: document.id, name: document.name, version: taken.version, since, questions: mine });
+      if (taken !== undefined && mine.length > 0) found.push({ document: document.id, name: document.name, version: taken.version, run, questions: mine });
     }
     return { jobs: found };
+  },
+});
+/** A document's turn has come: its marks start again from now. Another run may have taken it over while it waited. */
+const begin = handler({
+  name: "document-table-begin",
+  inputSchema: readInput,
+  outputSchema: readInput,
+  resources,
+  execute: async (job, ctx) => {
+    const after = await changeCells(ctx as never, job.document, job.questions.map((one) => one.id), (cell) => (cell.mark?.run === job.run ? { ...cell, mark: { ...cell.mark, at: Date.now() } } : cell));
+    if (!job.questions.some((one) => after?.cells[one.id]?.mark?.run === job.run)) throw new Error("Nothing of this document is left to read.");
+    return job;
   },
 });
 const noAnswer = handler({ name: "document-table-no-answer", inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });
@@ -194,18 +212,20 @@ const keep = handler({
   execute: async (said, ctx) => {
     const job = ctx.parent!.input;
     const source = await textOf(ctx as never, job.document);
+    // Worked out once, before the write, which may be tried more than once.
+    const readings = new Map(said === null || source === undefined ? [] : job.questions.map((one) => [one.id, readingOf(job, source.text, said, one)]));
     await changeCells(ctx as never, job.document, job.questions.map((one) => one.id), (cell: Cell, id: string, now: Document) => {
-      if (cell.since !== job.since) return cell;
-      const free = { ...cell, since: null };
+      if (cell.mark?.run !== job.run) return cell;
+      const free = { ...cell, mark: null };
       if (now.version !== job.version || source?.version !== job.version) return free;
-      const reading = said === null ? undefined : readingOf(job, source.text, said, job.questions.find((one) => one.id === id)!);
+      const reading = readings.get(id);
       return reading === undefined ? { ...free, trouble: said === null ? "The model didn't answer." : "The model left this question out." } : { ...free, reading };
     });
     return null;
   },
 });
 const readOne = sequencer({ name: "document-table-read-one", inputSchema: readInput })
-  .step(read.rescue([{ block: noAnswer }]))
+  .step(sequencer({ name: "document-table-ask", inputSchema: readInput }).step(begin).step(read).rescue([{ block: noAnswer }]))
   .step(keep);
 const readAll = sequencer({ name: "readAll", inputSchema: readTable })
   .step(gather)

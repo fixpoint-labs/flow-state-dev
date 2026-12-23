@@ -75,6 +75,8 @@ function paragraph(node: Element): string {
       else if (name === "tab") said += "\t";
       else if (name === "br" || name === "cr") said += "\n";
       else if (name === "noBreakHyphen") said += "-";
+      // A text box's own paragraphs stand inside this one.
+      else if (name === "p") said += `\n${paragraph(child)}\n`;
       // A text box is stored twice, the second time for old versions of Word.
       else if (name !== "del" && name !== "moveFrom" && name !== "instrText" && name !== "pPr" && name !== "Fallback") walk(child);
     }
@@ -90,8 +92,10 @@ async function docxWords(zip: Uint8Array): Promise<string> {
     const page = new DOMParser().parseFromString(new TextDecoder().decode(main), "application/xml");
     if (page.getElementsByTagName("parsererror").length > 0) throw new Refused(NOT_WORD);
     lines = blocks([...page.documentElement.children].find((one) => one.localName === "body"));
-    const notes = await unzipped(zip, "word/footnotes.xml");
-    if (notes !== undefined) lines.push(...blocks(new DOMParser().parseFromString(new TextDecoder().decode(notes), "application/xml").documentElement));
+    for (const name of ["word/footnotes.xml", "word/endnotes.xml"]) {
+      const notes = await unzipped(zip, name);
+      if (notes !== undefined) lines.push(...blocks(new DOMParser().parseFromString(new TextDecoder().decode(notes), "application/xml").documentElement));
+    }
   } catch (error) {
     if (error instanceof Refused) throw error;
     throw new Refused(NOT_WORD);
@@ -100,12 +104,14 @@ async function docxWords(zip: Uint8Array): Promise<string> {
   if (words === "") throw new Refused("There are no words in it.");
   return words;
 }
+/** A row's cells. A form field stands around the cell it fills. */
+const cellsOf = (row: Element): Element[] => [...row.children].flatMap((one) => (one.localName === "tc" ? [one] : ["sdt", "sdtContent", "customXml", "ins"].includes(one.localName) ? cellsOf(one) : []));
 /** The paragraphs, and each table row on one line with its cells apart. */
 function blocks(from: Element | undefined): string[] {
   const lines: string[] = [];
   for (const child of from?.children ?? []) {
     if (child.localName === "p") lines.push(paragraph(child));
-    else if (child.localName === "tr") lines.push([...child.children].filter((cell) => cell.localName === "tc").map((cell) => blocks(cell).join(" ")).join(" | "));
+    else if (child.localName === "tr") lines.push(cellsOf(child).map((cell) => blocks(cell).join(" ")).join(" | "));
     else if (child.localName !== "sectPr" && child.localName !== "del") lines.push(...blocks(child));
   }
   return lines.filter((line) => line.trim() !== "");

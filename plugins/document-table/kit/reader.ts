@@ -6,7 +6,7 @@ import { readingModel } from "./models";
 import { questionSchema, resources, textOf } from "./store";
 
 /** One document and what to ask of it. Its text is loaded where it is needed, never passed along: what a block is given is recorded. */
-export const readInput = z.object({ document: z.string(), name: z.string(), version: z.string(), since: z.number(), questions: z.array(questionSchema) });
+export const readInput = z.object({ document: z.string(), name: z.string(), version: z.string(), /** The reading it belongs to. */ run: z.string(), questions: z.array(questionSchema) });
 export type ReadInput = z.infer<typeof readInput>;
 export const answersSchema = z.object({
   answers: z.array(

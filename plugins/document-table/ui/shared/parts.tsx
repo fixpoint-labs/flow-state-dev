@@ -56,20 +56,6 @@ export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: 
   );
 }
 
-/** Says the data on screen is a sample, and removes it in one press. */
-export function SampleNote({ children, onRemove, busy }: { children: ReactNode; onRemove: () => void; busy?: boolean }) {
-  return (
-    <div className="dt-note" data-sample>
-      <span>
-        <strong>Sample.</strong> {children}
-      </span>
-      <Button onClick={onRemove} disabled={busy}>
-        Remove sample
-      </Button>
-    </div>
-  );
-}
-
 /** Words for a screen reader when something changes by itself. */
 export function Announce({ children }: { children: string }) {
   return (
@@ -83,7 +69,7 @@ export function Announce({ children }: { children: string }) {
  * `children` over the whole window, for a view the sheet is too small for. A dialog of the plugin's
  * own: Esc closes it and leaves the sheet open, since Teammates' sheet lets a dialog over it keep its Esc.
  */
-export function FullWindow({ title, bar, onClose, children }: { title: string; /** What stands in the bar, before the way out. */ bar: ReactNode; onClose: () => void; children: ReactNode }) {
+export function FullWindow({ title, bar, onClose, children }: { title: string; /** What stands in the bar, the way out included. */ bar: ReactNode; onClose: () => void; children: ReactNode }) {
   const frame = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   useEffect(() => {
@@ -128,11 +114,7 @@ export function FullWindow({ title, bar, onClose, children }: { title: string; /
   return createPortal(
     <section ref={frame} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="dt-root dt-window" style={{ gap: 0 }}>
       <header className="dt-window-bar">
-        <PluginIcon size={24} />
         {bar}
-        <Button look="quiet" onClick={onClose} aria-label="Close the table">
-          Close
-        </Button>
       </header>
       <div className="dt-window-body">{children}</div>
     </section>,

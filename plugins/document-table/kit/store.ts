@@ -26,7 +26,7 @@ const cellSchema = z.object({
     })
     .nullable(),
   check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable(),
-  since: z.number().nullable(),
+  mark: z.object({ run: z.string(), at: z.number(), asked: z.string(), version: z.string() }).nullable(),
   trouble: z.string().nullable(),
 });
 export const documentSchema = z.object({
@@ -100,7 +100,7 @@ export async function addDocument(ctx: BlockContext, document: Document, text: s
 export async function replaceDocument(ctx: BlockContext, id: string, text: string, from: Pick<Document, "pages" | "scans" | "file">): Promise<void> {
   const version = versionOf(text);
   await rows(ctx).documentTableTexts.create(id, { text, version }, { replace: true });
-  await changeDocument(ctx, id, (now) => ({ ...now, ...from, version, cells: Object.fromEntries(Object.entries(now.cells).map(([question, cell]) => [question, { ...cell, since: null, trouble: null }])) }));
+  await changeDocument(ctx, id, (now) => ({ ...now, ...from, version, cells: Object.fromEntries(Object.entries(now.cells).map(([question, cell]) => [question, { ...cell, mark: null, trouble: null }])) }));
 }
 export async function removeDocument(ctx: BlockContext, id: string): Promise<void> {
   await rows(ctx).documentTableDocuments.delete(id);

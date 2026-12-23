@@ -185,6 +185,15 @@ describe("document-table plugin", () => {
     change = () => alice.send("editQuestion", { table: id, question: questions[0]!.id, text: "What is the deposit?", kind: "amount" });
     await alice.send("readAll", { table: id });
     expect((await alice.first(id)).state.kind).toBe("open");
+    // Reworded while it is still being read, it is read again at once, not left to that run.
+    change = async () => {
+      await alice.send("editQuestion", { table: id, question: questions[0]!.id, text: "What is the yearly fee?", kind: "amount" });
+      await alice.send("readAll", { table: id });
+    };
+    await alice.send("readAll", { table: id });
+    const { cell, state } = await alice.first(id);
+    expect(state.kind).toBe("unchecked");
+    expect(cell.reading!.asked).toBe("amount:what is the yearly fee?");
   });
 
   it("says so when the model fails, and reads again on request", async () => {
@@ -200,8 +209,16 @@ describe("document-table plugin", () => {
     const { state, document, question } = await alice.first(id);
     expect(state.kind).toBe("failed");
     broken = false;
-    await alice.send("readAll", { table: id, again: { document: document.id, question: question.id } });
+    // With the rest, and by itself.
+    await alice.send("readAll", { table: id });
     expect((await alice.first(id)).state.kind).toBe("unchecked");
+    await alice.send("check", { ...(await alice.seen(id)), answer: "£550" });
+    broken = true;
+    await alice.send("readAll", { table: id, again: { document: document.id, question: question.id } });
+    expect((await alice.first(id)).state).toEqual({ kind: "checked", changed: true });
+    broken = false;
+    await alice.send("readAll", { table: id, again: { document: document.id, question: question.id } });
+    expect((await alice.first(id)).state).toEqual({ kind: "checked", changed: true });
   });
 
   it("keeps nothing from a model that answers something else, or that a document talked into using a tool", async () => {
