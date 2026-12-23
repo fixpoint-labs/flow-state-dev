@@ -1,8 +1,8 @@
 # The Newsroom
 
-Send in a tip and get back a story that was checked. Five teammates take it desk by desk: pitch, report, write, fact-check and copy-edit. Any of them can send it back, and the reason stays on the story.
+Paste an email, a release note or a post, and get it back with every claim looked up. What was wrong is corrected and marked, with the reason and the source's own words. Or say what you need and have it written from the sources.
 
-![The fact-checker has sent a story back to the reporter: a red loop on the route, the reason, and the words underlined in the draft](./screenshot.png)
+![A customer email that was checked: the corrected words are marked, and a claim nothing backs is listed for you to settle](./screenshot.png)
 
 ## Try it in two minutes
 
@@ -15,22 +15,23 @@ Send in a tip and get back a story that was checked. Five teammates take it desk
 
    In Teammates, open **Settings**, then **Plugins**, add `/tmp/the-newsroom-1.0.0.fsd-plugin`, approve it and restart Teammates.
 
-2. Open **The Newsroom** in the sidebar. A labelled sample plays: the fact-checker sends the story back. Press **See how it was fixed**.
-3. Type a tip about something in your project, such as "What changed in this project this month, about 100 words for the team newsletter", and press **Send it in**.
-4. Watch it go from desk to desk. When it is finished, press **Copy the story**, or **Ask for a change** to send it back yourself.
+2. Open **The Newsroom** in the sidebar. A labelled sample shows an email with two mistakes. Press **See it fixed**.
+3. Paste something you are about to send, with a wrong number or date in it. Say where the facts are, such as `CHANGELOG.md`, and press **Check it**.
+4. When it is finished, look at the marked changes, then press **Copy**, or **Copy with sources** for whoever has to approve it. **Ask for a change** sends it back.
 
-A real story goes back only when something is wrong. Many go straight through.
+**Write it for me** takes a request instead, such as "Release notes for 2.3, from the changelog".
 
 ## How it works
 
-- **Each teammate has its own desk's tools**, and they work only while the story is there.
-- **Sending back takes a reason and the exact words of the draft it is about.** Words that aren't in the draft are refused. The desk that gets it back has to say what it did.
-- **Teammates can send one story back three times.** After that they hand it on, and what isn't settled is listed above the finished story.
-- **Every fact has a source and a verdict** from the fact-checker. A story that rests on a wrong fact goes back. Once it can't any more, the fact is marked.
-- **A story moves while Teammates is open in a window.** Close them all and it waits, then goes on when you open one. After a crash or a restart in the middle of a teammate's work, that can take a minute and a half.
-- A teammate that ends without handing the story on is reminded once. Then the story says so, with **Try again**.
+- **Five teammates have a desk each**: pitch, report, write, fact-check and copy-edit. Your own draft skips the pitch, and reaches the writer only when something in it is wrong.
+- **Your words stay yours.** The teammates are told to correct only what a source contradicts. The marks compare the result with what you pasted, so any other change shows too.
+- **Nothing is quietly accepted.** A claim that no source backs stays in your draft and is listed above it for you to settle.
+- **Any desk can send a text back**, with the exact words that are wrong and the reason. Words that aren't in the draft are refused. After three times it goes on, and what isn't settled is listed.
+- **"Checked" is the fact-checker's word.** The quote from the source is what it copied, so you can compare it with the source yourself.
+- **It moves while Teammates is open in a window.** Close them all and it waits. After a crash in the middle of a teammate's work, going on can take a minute and a half.
+- A teammate that ends without handing the text on is reminded once. Then the text says so, with **Try again**.
 
-It keeps 12 stories, with three under way at once. Nothing is published or sent anywhere.
+It reads files in your project and web pages. It keeps 12 texts of up to 8,000 characters, with three under way at once. Bold is dropped, lists and subheadings stay. Nothing is published or sent anywhere.
 
 ## Take it out
 

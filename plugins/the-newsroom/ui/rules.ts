@@ -20,21 +20,40 @@ export const DESK: Readonly<Record<Desk, { step: string; who: string; worker: st
   copy: { step: "Copy-edit", who: "Copy editor", worker: "teammates.the-newsroom-copy", doing: "is tidying the words" },
 };
 
+/** What the text is for. `shape` is what the teammates are told about it. */
+export const KINDS = {
+  update: { name: "Team update", shape: "A short update for colleagues: what happened, what it means for them, what is next. 80 to 150 words." },
+  release: { name: "Release note", shape: "Release notes: one sentence on what this version brings, then a list with one change on each line, said as what the user can do now." },
+  email: { name: "Customer email", shape: "An email to customers. The headline is its subject line. Say what changes for them and what they have to do, if anything. 80 to 180 words." },
+  post: { name: "Blog post", shape: "A blog post for readers outside the company: 250 to 500 words, with a few subheadings." },
+  brief: { name: "Briefing", shape: "A one-page briefing for someone who has to decide: the answer first, then the facts behind it as a list, then what isn't known." },
+} as const;
+export type Kind = keyof typeof KINDS;
+export const KIND_IDS = Object.keys(KINDS) as [Kind, ...Kind[]];
+
+/** The source of what the user said, and the one for a claim in their draft that nothing backs. */
+export const YOU = "You told me";
+export const NO_SOURCE = "No source found";
+
 export interface Fact {
   readonly id: string;
   readonly text: string;
-  /** Where it comes from: an address, a file's path, or "You told me". */
+  /** Where it comes from: an address, a file's path, {@link YOU} or {@link NO_SOURCE}. */
   readonly source: string;
-  /** What the fact-checker found, once it looked. */
-  readonly check: { readonly holds: boolean; readonly note: string } | null;
+  /** What the fact-checker found, once it looked. `says` is the source's own words, as it gave them. */
+  readonly check: { readonly holds: boolean; readonly note: string; readonly says: string } | null;
 }
-/** One time a story was sent back. */
-export interface Return {
-  readonly from: Desk | "you";
-  readonly to: Desk;
+/** One thing that was wrong. */
+export interface Problem {
   /** The words of the draft it is about, exactly as they stood. Empty when there was no draft. */
   readonly quote: string;
   readonly reason: string;
+}
+/** One time a story was sent back, with everything that was wrong then. */
+export interface Return {
+  readonly from: Desk | "you";
+  readonly to: Desk;
+  readonly about: readonly Problem[];
   /** What the desk it went to did about it. */
   readonly fix: string | null;
 }
@@ -49,7 +68,11 @@ export interface Run {
 }
 export interface Story {
   readonly id: string;
+  readonly kind: Kind;
+  /** What the user asked for, or what they said about their own draft. */
   readonly tip: string;
+  /** The user's own draft as it came in, when they sent one to be checked. It skips the pitch and the writing. */
+  readonly yours: { readonly headline: string; readonly body: string } | null;
   readonly at: number;
   readonly place: Place;
   /** Goes up each time the story lands on a desk, so a late window can't start a desk it has left. */
@@ -59,7 +82,7 @@ export interface Story {
   readonly halt: { readonly by: "you" | "desk"; readonly why: string } | null;
   readonly pitch: { readonly headline: string; readonly angle: string; readonly questions: readonly string[] } | null;
   readonly facts: readonly Fact[];
-  readonly draft: { readonly headline: string; readonly body: string; readonly by: "write" | "copy" } | null;
+  readonly draft: { readonly headline: string; readonly body: string; readonly by: "you" | "write" | "copy" } | null;
   readonly returns: readonly Return[];
   /** What a desk passed on unsettled. */
   readonly open: readonly { readonly desk: Desk; readonly text: string }[];
@@ -74,9 +97,9 @@ export interface Newsroom {
 export const EMPTY: Newsroom = { stories: [], version: 0 };
 
 /** How much of each a newsroom holds. `returns` is how often teammates may send one story back. */
-export const MOST = { stories: 12, running: 3, facts: 8, questions: 4, returns: 3, tries: 2 } as const;
+export const MOST = { stories: 12, running: 3, facts: 12, questions: 4, returns: 3, problems: 5, tries: 2 } as const;
 /** How long each text may be, in characters. */
-export const LONGEST = { tip: 400, headline: 90, angle: 240, question: 140, fact: 240, source: 300, body: 4000, quote: 160, reason: 200, fix: 200, note: 200 } as const;
+export const LONGEST = { tip: 4000, headline: 90, angle: 240, question: 140, fact: 240, source: 300, body: 8000, quote: 160, reason: 200, fix: 200, note: 200, says: 240 } as const;
 /** How long a window has to start a teammate before another may, in milliseconds. */
 export const PATIENCE = 20_000;
 
@@ -86,10 +109,10 @@ export type HandOn =
   | { readonly desk: "pitch"; readonly headline: string; readonly angle: string; readonly questions: readonly string[] }
   | { readonly desk: "report"; readonly facts: readonly NewFact[] }
   | { readonly desk: "write" | "copy"; readonly headline: string; readonly body: string }
-  | { readonly desk: "check"; readonly checks: readonly { readonly fact: string; readonly holds: boolean; /** The draft says nothing about it. */ readonly unused?: boolean; readonly note?: string }[] };
+  | { readonly desk: "check"; readonly checks: readonly { readonly fact: string; readonly holds: boolean; /** The draft says nothing about it. */ readonly unused?: boolean; readonly says?: string; readonly note?: string }[] };
 
 export type Edit =
-  | { readonly do: "send"; readonly id: string; readonly tip: string }
+  | { readonly do: "send"; readonly id: string; readonly kind: Kind; readonly tip: string; readonly draft?: string }
   /** A window takes the start of the desk's turn. `after` is the turn it saw end, or null for the first. */
   | { readonly do: "take"; readonly id: string; readonly landing: number; readonly after: string | null }
   | { readonly do: "sent"; readonly id: string; readonly landing: number; readonly flow: string; readonly requestId: string }
@@ -100,7 +123,7 @@ export type Edit =
   | { readonly do: "change"; readonly id: string; readonly to: "report" | "write"; readonly reason: string }
   | { readonly do: "remove"; readonly id: string }
   | { readonly do: "handOn"; readonly id: string; readonly fix?: string; readonly open?: string; readonly work: HandOn }
-  | { readonly do: "sendBack"; readonly id: string; readonly from: Desk; readonly to: string; readonly quote?: string; readonly reason: string };
+  | { readonly do: "sendBack"; readonly id: string; readonly from: Desk; readonly to: string; readonly problems: readonly { readonly quote?: string; readonly reason: string }[] };
 
 /** An edit the rules turned down, in words for whoever made it. */
 export class Refused extends Error {}
@@ -116,17 +139,30 @@ function words(text: string | undefined, what: keyof typeof LONGEST, name: strin
   if (line.length > LONGEST[what]) refuse(`${name} is too long: ${line.length} characters, and ${LONGEST[what]} fit.`);
   return line;
 }
-/** A story's text: paragraphs of plain words. */
-function paragraphs(text: string): string {
-  const body = text
+/** `text` with its lines kept and nothing else of its spacing. */
+const lines = (text: string) =>
+  text
     .replaceAll("**", "")
-    .split(/\n\s*\n/)
-    .map((part) => part.replace(/^\s*#+\s*/, "").replace(/\s+/g, " ").trim())
-    .filter((part) => part !== "")
-    .join("\n\n");
-  if (body === "") refuse("The story has no text.");
-  if (body.length > LONGEST.body) refuse(`The story is too long: ${body.length} characters, and ${LONGEST.body} fit.`);
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim().replace(/^[*•] /, "- "))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+/** A story's text: lines of plain words, "- " for a list and "## " for a subheading. */
+function wording(text: string): string {
+  const body = lines(text);
+  if (body === "") refuse("The text is empty.");
+  if (body.length > LONGEST.body) refuse(`The text is too long: ${body.length} characters, and ${LONGEST.body} fit.`);
   return body;
+}
+/** The user's draft, with its title or subject line apart when it opens with one. */
+function theirs(text: string): { headline: string; body: string } {
+  const all = wording(text);
+  const [first = "", ...rest] = all.split("\n");
+  const title = first.replace(/^(#+ |subject: ?)/i, "");
+  const marked = title !== first;
+  if (rest.join("").trim() === "" || title.length > LONGEST.headline || title === "" || (!marked && (rest[0] !== "" || /[.,:;!?]$|^- /.test(first)))) return { headline: "", body: all };
+  return { headline: title, body: rest.join("\n").trim() };
 }
 
 const plain = (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\u00a0/g, " ");
@@ -143,7 +179,8 @@ export const inPlay = (story: Story) => story.place !== "done";
 export const sentBack = (story: Story) => story.returns.reduce((count, one) => (one.from === "you" ? 0 : count + 1), 0);
 /** The send-backs the desk that has the story still has to answer. */
 export const owed = (story: Story) => story.returns.filter((one) => one.to === story.place && one.fix === null);
-export const next = (desk: Desk): Place => DESKS[DESKS.indexOf(desk) + 1] ?? "done";
+/** Where a story goes from `desk`. The user's own draft goes from the report straight to the check, unless they asked for new facts in it. */
+export const next = (desk: Desk, story: Story): Place => (desk === "report" && story.yours !== null && story.returns.at(-1)?.from !== "you" ? "check" : (DESKS[DESKS.indexOf(desk) + 1] ?? "done"));
 export const nameOf = (who: Desk | "you") => (who === "you" ? "You" : DESK[who].who);
 
 /** Put `story` on `place`, with nobody started on it yet. */
@@ -158,7 +195,7 @@ function handOn(story: Story, edit: Extract<Edit, { do: "handOn" }>): Story {
   const { work } = edit;
   mustHave(story, work.desk);
   const owing = owed(story);
-  if (owing.length > 0 && oneLine(edit.fix ?? "") === "") refuse(`Say in \`fix\` what you did about this: “${owing.at(-1)!.reason}”`);
+  if (owing.length > 0 && oneLine(edit.fix ?? "") === "") refuse(`Say in \`fix\` what you did about this: “${owing.at(-1)!.about.map((one) => one.reason).join(" ")}”`);
   const fix = owing.length > 0 ? words(edit.fix, "fix", "The fix") : null;
   // Only the reporter may pass on a gap while the story can still go back. The other desks would repeat it, and have a better way.
   if (work.desk !== "report" && sentBack(story) < MOST.returns && oneLine(edit.open ?? "") !== "")
@@ -171,8 +208,10 @@ function handOn(story: Story, edit: Extract<Edit, { do: "handOn" }>): Story {
       // A desk that passes it on again says afresh what is open.
       open: [...story.open.filter((one) => one.desk !== work.desk), ...note],
     },
-    next(work.desk),
+    next(work.desk, story),
   );
+  /** Only the user's own draft may go without a headline. */
+  const headline = (text: string) => (story.yours?.headline === "" && oneLine(text) === "" ? "" : words(text, "headline", "The headline"));
   switch (work.desk) {
     case "pitch": {
       if (work.questions.length === 0 || work.questions.length > MOST.questions) refuse(`A pitch asks 1 to ${MOST.questions} questions.`);
@@ -182,7 +221,8 @@ function handOn(story: Story, edit: Extract<Edit, { do: "handOn" }>): Story {
       };
     }
     case "report": {
-      if (work.facts.length === 0) refuse("File at least one fact, or send the story back to pitch and say why there is none.");
+      if (work.facts.length === 0) refuse(story.yours === null ? "File at least one fact, or send the story back to pitch and say why there is none." : `File each claim in the user's draft. One that nothing backs has the source “${NO_SOURCE}”.`);
+      if (story.yours === null && work.facts.some((one) => oneLine(one.source) === NO_SOURCE)) refuse("A fact needs a source. Leave out what you couldn't find, and say in `stillOpen` that it is missing.");
       if (work.facts.length > MOST.facts) refuse(`A story takes at most ${MOST.facts} facts. File the ones it needs.`);
       return { ...moved, facts: work.facts.map((one, i) => ({ id: `f${i + 1}`, text: words(one.text, "fact", `Fact ${i + 1}`), source: words(one.source, "source", `The source of fact ${i + 1}`), check: null })) };
     }
@@ -191,35 +231,47 @@ function handOn(story: Story, edit: Extract<Edit, { do: "handOn" }>): Story {
         const found = work.checks.find((one) => one.fact === fact.id) ?? refuse(`You haven't said whether ${fact.id} holds: “${fact.text}”`);
         // A wrong fact the story doesn't use is dropped with it. One it does use goes back while it still can.
         if (!found.holds && found.unused === true) return [];
-        if (!found.holds && sentBack(story) < MOST.returns)
+        // What only the user can back is theirs to settle, so their draft doesn't go round for it.
+        const theirWord = story.yours !== null && fact.source === NO_SOURCE;
+        if (found.holds && fact.source === NO_SOURCE) refuse(`${fact.id} has no source, so it can't be confirmed.`);
+        if (!found.holds && !theirWord && sentBack(story) < MOST.returns)
           refuse(`${fact.id} doesn't hold, and this story can still be sent back. Send it back with the words of the draft that rest on it, or say it is \`unused\` when the draft says nothing about it.`);
-        return [{ ...fact, check: { holds: found.holds, note: found.holds && oneLine(found.note ?? "") === "" ? "" : words(found.note, "note", `The note on ${fact.id}`) } }];
+        if (!found.holds) return [{ ...fact, check: { holds: false, note: theirWord && oneLine(found.note ?? "") === "" ? "Nothing I could open backs this." : words(found.note, "note", `The note on ${fact.id}`), says: "" } }];
+        // Without the mark that a list or a heading starts with in the file.
+        const says = fact.source === YOU ? "" : words(found.says?.replace(/^\s*([-*•]|#+) /, ""), "says", `What the source of ${fact.id} says, in its own words,`);
+        return [{ ...fact, check: { holds: true, note: "", says } }];
       });
       return { ...moved, facts };
     }
     default:
-      return { ...moved, draft: { headline: words(work.headline, "headline", "The headline"), body: paragraphs(work.body), by: work.desk } };
+      return { ...moved, draft: { headline: headline(work.headline), body: wording(work.body), by: work.desk } };
   }
 }
 
 function sendBack(story: Story, edit: Extract<Edit, { do: "sendBack" }>): Story {
   mustHave(story, edit.from);
-  const to = DESKS.find((desk) => desk === edit.to);
-  if (to === undefined || DESKS.indexOf(to) >= DESKS.indexOf(edit.from)) return refuse(edit.from === "pitch" ? "Pitch is the first desk." : `Send it to a desk before yours: ${DESKS.slice(0, DESKS.indexOf(edit.from)).join(", ")}.`);
+  // What is wrong in the user's own draft is its words, and the writer corrects those. Looking it up again wouldn't.
+  const before = DESKS.slice(0, DESKS.indexOf(edit.from)).filter((desk) => story.yours === null || desk === "write");
+  // Whether to keep a sentence that nothing backs is the user's choice, and nothing else is left to send back by then.
+  if (story.yours !== null && edit.from === "copy") refuse("This is the user's own draft, and it was checked. Tidy the spelling and hand it on. They see for themselves what has no source.");
+  const to = before.find((desk) => desk === edit.to);
+  if (to === undefined) return refuse(before.length === 0 ? "There is no desk before yours. Hand it on." : `${story.yours === null ? "Send it to a desk before yours" : "The user's own draft goes back to the writer, who corrects it"}: ${before.join(", ")}.`);
   if (sentBack(story) >= MOST.returns) refuse(`This story has been sent back ${MOST.returns} times, which is the limit. Hand it on, and say in \`stillOpen\` what isn't settled.`);
-  const about = oneLine(edit.quote ?? "");
+  if (edit.problems.length === 0 || edit.problems.length > MOST.problems) refuse(`Say what is wrong: 1 to ${MOST.problems} problems.`);
   // From the check on there is always a draft to point at. Before that, only when the story has been round already.
   const mustQuote = edit.from === "check" || edit.from === "copy";
-  if (mustQuote && about === "") refuse("Give the exact words of the draft this is about, in `quote`.");
-  let quote = "";
-  if (about !== "" && story.draft !== null) {
-    if (about.length > LONGEST.quote) refuse(`The quote is too long: ${about.length} characters, and ${LONGEST.quote} fit. Give only the words that are wrong.`);
-    const place = locate(story.draft.body, about);
-    if (place !== null) quote = oneLine(story.draft.body.slice(...place));
-    else if (locate(story.draft.headline, about) !== null) quote = about;
-    else if (mustQuote) refuse("Those words aren't in the draft. Copy them exactly as they stand there.");
-  }
-  return land({ ...story, returns: [...story.returns, { from: edit.from, to, quote, reason: words(edit.reason, "reason", "The reason"), fix: null }] }, to);
+  const about = edit.problems.map((one): Problem => {
+    const reason = words(one.reason, "reason", "The reason");
+    const wanted = oneLine(one.quote ?? "");
+    if (mustQuote && wanted === "") refuse("Give the exact words of the draft this is about, in `quote`.");
+    if (wanted === "" || story.draft === null) return { quote: "", reason };
+    if (wanted.length > LONGEST.quote) refuse(`The quote is too long: ${wanted.length} characters, and ${LONGEST.quote} fit. Give only the words that are wrong.`);
+    const place = locate(story.draft.body, wanted);
+    if (place !== null) return { quote: oneLine(story.draft.body.slice(...place)), reason };
+    if (locate(story.draft.headline, wanted) !== null) return { quote: wanted, reason };
+    return mustQuote ? refuse(`These words aren't in the draft: “${wanted}”. Copy them exactly as they stand there.`) : { quote: "", reason };
+  });
+  return land({ ...story, returns: [...story.returns, { from: edit.from, to, about, fix: null }] }, to);
 }
 
 /** `room` after `edit`, made at `now`. Throws {@link Refused} when the rules turn it down. */
@@ -229,7 +281,14 @@ export function apply(room: Newsroom, edit: Edit, now: number): Newsroom {
     if (room.stories.some((one) => one.id === edit.id)) refuse("That story is already in.");
     if (room.stories.filter(inPlay).length >= MOST.running) refuse(`The desks have ${MOST.running} stories already. Send this one in when one is finished.`);
     if (room.stories.length >= MOST.stories) refuse(`The newsroom keeps ${MOST.stories} stories. Remove one first.`);
-    const story: Story = { id: edit.id, tip: words(edit.tip, "tip", "The tip"), at: now, place: "pitch", landing: 1, run: null, halt: null, pitch: null, facts: [], draft: null, returns: [], open: [] };
+    const yours = edit.draft === undefined ? null : theirs(edit.draft);
+    const tip = lines(edit.tip);
+    if (yours === null && tip === "") refuse("Say what it should be about.");
+    if (tip.length > LONGEST.tip) refuse(`That is too long: ${tip.length} characters, and ${LONGEST.tip} fit.`);
+    const story: Story = {
+      id: edit.id, kind: edit.kind, tip, yours, at: now, place: yours === null ? "pitch" : "report", landing: 1, run: null, halt: null,
+      pitch: null, facts: [], draft: yours === null ? null : { ...yours, by: "you" }, returns: [], open: [],
+    };
     return { stories: [story, ...room.stories], version };
   }
   const story = room.stories.find((one) => one.id === edit.id) ?? refuse("That story isn't in the newsroom any more.");
@@ -260,7 +319,7 @@ export function apply(room: Newsroom, edit: Edit, now: number): Newsroom {
       case "change": {
         if (story.place !== "done") refuse("The story is still going round. Stop it or wait until it is finished.");
         if (room.stories.filter(inPlay).length >= MOST.running) refuse(`The desks have ${MOST.running} stories already. Send this one back when one is finished.`);
-        return land({ ...story, returns: [...story.returns, { from: "you", to: edit.to, quote: "", reason: words(edit.reason, "reason", "Your note"), fix: null }] }, edit.to);
+        return land({ ...story, returns: [...story.returns, { from: "you", to: edit.to, about: [{ quote: "", reason: words(edit.reason, "reason", "Your note") }], fix: null }] }, edit.to);
       }
       case "handOn":
         return handOn(story, edit);
@@ -276,12 +335,21 @@ export function apply(room: Newsroom, edit: Edit, now: number): Newsroom {
 export function assignment(story: Story, reminder: boolean): string {
   if (story.place === "done") return "";
   if (reminder) return `The story is still on your desk (story ${story.id}). Finish your part now, then hand it on or send it back with your tools. Words alone don't move it.`;
-  const back = owed(story).map((one) => `${nameOf(one.from)} sent it back to you: “${one.reason}”${one.quote === "" ? "" : ` It is about these words in the draft: “${one.quote}”.`}`);
-  return [`A story is on your desk (story ${story.id}). The tip: “${story.tip}”.`, ...back, "Read it first, do your part, then hand it on."].join("\n");
+  const back = owed(story).flatMap((one) => one.about.map(({ reason, quote }) => `${nameOf(one.from)} sent it back to you: “${reason}”${quote === "" ? "" : ` It is about these words in the draft: “${quote}”.`}`));
+  return [`A story is on your desk (story ${story.id}).${story.yours === null ? "" : " It is the user's own draft, to be checked."}`, ...back, "Read it first, do your part, then hand it on."].join("\n");
 }
 
-/** A story's title: its newest headline, or the tip before it has one. */
-export const titleOf = (story: Story) => story.draft?.headline ?? story.pitch?.headline ?? story.tip;
+/** A story's title: its newest headline, or the first words there are. */
+export function titleOf(story: Story): string {
+  const headline = story.draft?.headline || story.pitch?.headline;
+  if (headline) return headline;
+  const first = (story.yours?.body ?? story.tip).split("\n").find((line) => line !== "")!;
+  return first.length <= 80 ? first : `${first.slice(0, 80).replace(/\s+\S*$/, "")}…`;
+}
+/** The words of the draft a desk still has to answer for. */
+export const flagged = (story: Story): readonly string[] =>
+  // A change to the facts reaches the draft only when it is written again, so a mark stays until the words go.
+  (story.place === "write" ? story.returns : owed(story)).flatMap((one) => one.about.map(({ quote }) => quote)).filter((quote) => quote !== "");
 
 /** Who has the story and what is happening, in one line. */
 export function nowOn(story: Story): string {
@@ -291,5 +359,5 @@ export function nowOn(story: Story): string {
   }
   const { who, doing } = DESK[story.place];
   if (story.halt !== null) return story.halt.by === "you" ? `You stopped it at ${who}` : `${who} got stuck`;
-  return story.run?.sent ? `${who} ${owed(story).length > 0 ? "is fixing it" : doing}` : `${who} is up next`;
+  return story.run?.sent ? `${who} ${owed(story).length > 0 ? "is fixing it" : story.yours !== null && story.place === "report" ? "is looking up each claim" : doing}` : `${who} is up next`;
 }

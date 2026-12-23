@@ -1,13 +1,12 @@
-/** The newsroom (`teammates.sheets`): a tip to send in with a sample to watch, the stories, and one story on its way round. */
-import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+/** The newsroom (`teammates.sheets`): what to write or check, the texts there are, and one text on its way round. */
+import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { type Links, newId, useReducedMotion, useSteadyScroll } from "./shared/page";
-import { PluginIcon } from "./shared/icon";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { type Stories, useAct, useKept, useStories } from "./api";
-import { Route, Slips, SmallRoute, times } from "./route";
-import { DESK, inPlay, LONGEST, nowOn, type Story, titleOf } from "./rules";
+import { Route, Slips, times } from "./route";
+import { DESK, inPlay, type Kind, KIND_IDS, KINDS, LONGEST, nowOn, type Story, titleOf } from "./rules";
 import { BOUNCED, FRAMES } from "./sample";
-import { asText, Open, Paper } from "./story";
+import { asText, Facts, Open, Paper, withSources } from "./story";
 import "./the-newsroom.css";
 
 export default function MainSheet({ openTeammate }: Links) {
@@ -25,10 +24,10 @@ export default function MainSheet({ openTeammate }: Links) {
   return (
     // A new element for each screen, so each starts at its beginning.
     <div key={story?.id ?? "front"} className="nr-root" ref={top}>
-      {failed === undefined ? null : <Problem onRetry={refresh}>{newsroom === undefined ? "The stories didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{newsroom === undefined ? "Your texts didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
       {newsroom === undefined ? (
         failed === undefined ? (
-          <Loading label="Loading the stories" />
+          <Loading label="Loading your texts" />
         ) : null
       ) : story === undefined ? (
         <Front stories={stories} list={newsroom.stories} onOpen={go} left={left.current} />
@@ -39,61 +38,90 @@ export default function MainSheet({ openTeammate }: Links) {
   );
 }
 
-/** Where a story starts: the tip, then the stories there are, or the sample while there are none. */
+/** Where a text starts: what to write or check, then the texts there are, or the sample while there are none. */
 function Front({ stories, list, onOpen, left }: { stories: Stories; list: readonly Story[]; onOpen: (id: string) => void; left: string | undefined }) {
-  const [tip, setTip] = useKept("the-newsroom.tip", "");
+  const [mode, setMode] = useKept("the-newsroom.mode", "check");
+  const [kept, setKind] = useKept("the-newsroom.kind", "update");
+  const [ask, setAsk] = useKept("the-newsroom.ask", "");
+  const [draft, setDraft] = useKept("the-newsroom.draft", "");
+  const [about, setAbout] = useKept("the-newsroom.about", "");
   const { problem, act } = useAct(stories.edit);
+  const kind = KIND_IDS.find((one) => one === kept) ?? "update";
+  const checking = mode !== "write";
+  const ready = (checking ? draft : ask).trim() !== "";
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (tip.trim() === "") return;
+    if (!ready) return;
     const id = newId("newsroom");
-    if (await act({ do: "send", id, tip })) {
-      setTip("");
-      onOpen(id);
-    }
+    if (!(await act(checking ? { do: "send", id, kind, tip: about, draft } : { do: "send", id, kind, tip: ask }))) return;
+    if (checking) {
+      setDraft("");
+      setAbout("");
+    } else setAsk("");
+    onOpen(id);
+  };
+  // A touch screen would cover the sheet with its keyboard, so only a mouse or trackpad gets the focus at once.
+  const focus = !list.some((one) => one.id === left) && window.matchMedia?.("(pointer: fine)").matches;
+  const keys = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) void send(event as unknown as FormEvent);
   };
   return (
     <div className="nr-front">
       <header className="nr-title">
-        <PluginIcon size={40} />
-        <h2>Send in a tip. Get back a story that was checked.</h2>
+        <h2>Every fact checked before you send it</h2>
+        <p>Your team looks up each claim, corrects what is wrong and shows you the source.</p>
       </header>
-      <form className="nr-tip" onSubmit={(event) => void send(event)}>
-        <label htmlFor="nr-tip">What’s the story?</label>
-        {/* A touch screen would cover the sheet with its keyboard, so only a mouse or trackpad gets the focus at once. */}
-        <textarea
-          id="nr-tip"
-          className="nr-field"
-          rows={2}
-          autoFocus={!list.some((one) => one.id === left) && window.matchMedia?.("(pointer: fine)").matches}
-          maxLength={LONGEST.tip}
-          placeholder="What changed in this project this month"
-          value={tip}
-          onChange={(event) => setTip(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) void send(event);
-          }}
-        />
-        <Button type="submit" look="primary" disabled={tip.trim() === ""}>
-          Send it in
-        </Button>
+      <form className="nr-start" onSubmit={(event) => void send(event)} onKeyDown={keys}>
+        <fieldset className="nr-modes">
+          <legend className="nr-hidden">What do you need?</legend>
+          {(["check", "write"] as const).map((one) => (
+            <label key={one}>
+              <input type="radio" name="nr-mode" checked={checking === (one === "check")} onChange={() => setMode(one)} />
+              {one === "check" ? "Check my draft" : "Write it for me"}
+            </label>
+          ))}
+        </fieldset>
+        {checking ? (
+          <>
+            <label htmlFor="nr-draft">Your draft</label>
+            <textarea id="nr-draft" className="nr-field" rows={6} autoFocus={focus} maxLength={LONGEST.body} placeholder="Paste an email, a release note or a post" value={draft} onChange={(event) => setDraft(event.target.value)} />
+            <label htmlFor="nr-about">Where to look (optional)</label>
+            <input id="nr-about" className="nr-field" maxLength={LONGEST.tip} placeholder="CHANGELOG.md, docs/plans.md or a web address" value={about} onChange={(event) => setAbout(event.target.value)} />
+          </>
+        ) : (
+          <>
+            <label htmlFor="nr-ask">What should it say?</label>
+            <textarea id="nr-ask" className="nr-field" rows={6} autoFocus={focus} maxLength={LONGEST.tip} placeholder="Version 2.3 is out. Say what is new for customers, from CHANGELOG.md." value={ask} onChange={(event) => setAsk(event.target.value)} />
+          </>
+        )}
+        <div className="nr-acts">
+          <label className="nr-kind">
+            It is a
+            <select className="nr-field" value={kind} onChange={(event) => setKind(event.target.value as Kind)}>
+              {KIND_IDS.map((one) => (
+                <option key={one} value={one}>
+                  {KINDS[one].name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="nr-space" />
+          <Button type="submit" look="primary" disabled={!ready}>
+            {checking ? "Check it" : "Write it"}
+          </Button>
+        </div>
       </form>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {list.length === 0 ? (
         <Sample />
       ) : (
-        <ul className="nr-list" aria-label="Stories">
+        <ul className="nr-list" aria-label="Your texts">
           {list.map((story) => (
             <li key={story.id}>
               <button type="button" autoFocus={story.id === left} onClick={() => onOpen(story.id)}>
-                <span className="nr-list-words">
-                  <strong>{titleOf(story)}</strong>
-                  <span data-stuck={story.halt?.by === "desk" || undefined}>
-                    {nowOn(story)}
-                    {story.returns.length === 0 ? null : <span className="nr-hidden">. Sent back {times(story.returns.length)}</span>}
-                  </span>
-                </span>
-                <SmallRoute story={story} />
+                <strong>{titleOf(story)}</strong>
+                <span>{KINDS[story.kind].name}</span>
+                <span data-stuck={story.halt?.by === "desk" || undefined}>{nowOn(story)}</span>
               </button>
             </li>
           ))}
@@ -106,7 +134,7 @@ function Front({ stories, list, onOpen, left }: { stories: Stories; list: readon
 /** How long the sample stays on one step. */
 const STEP_MS = 1_900;
 
-/** The invented story. It opens a moment before the fact-checker sends it back, does that by itself, and plays on when asked. */
+/** The invented email. It opens a moment before the fact-checker sends it back, does that by itself, and plays on when asked. */
 function Sample() {
   const still = useReducedMotion();
   const [step, setStep] = useState(0);
@@ -120,10 +148,10 @@ function Sample() {
   }, [step, playing, still, last]);
   const story = FRAMES[step]!;
   return (
-    <section className="nr-sample" aria-label="Sample story">
+    <section className="nr-sample" aria-label="Sample">
       <header>
         <p>
-          <strong>Sample.</strong> {step < BOUNCED ? "An invented story, with the fact-checker now." : step === BOUNCED ? "The fact-checker found a wrong date and sent the story back. Nobody asked it to." : "An invented story."}
+          <strong>Sample.</strong> {step === BOUNCED ? "The fact-checker found two mistakes in this draft and sent it back." : "An invented customer email."}
         </p>
         <Button
           onClick={() => {
@@ -133,13 +161,14 @@ function Sample() {
             setPlaying(step >= BOUNCED);
           }}
         >
-          {playing ? "Pause" : step === last ? "Watch again" : step <= BOUNCED ? "See how it was fixed" : "Play on"}
+          {playing ? "Pause" : step === last ? "Watch again" : step <= BOUNCED ? "See it fixed" : "Play on"}
         </Button>
       </header>
-      <Route story={story} tall />
-      <Slips story={story} />
+      <Route story={story} roomy />
       <Now story={story} />
+      <Slips story={story} />
       <Paper story={story} />
+      <Facts story={story} />
     </section>
   );
 }
@@ -150,12 +179,12 @@ function Now({ story }: { story: Story }) {
   const count = story.returns.length;
   const back = story.returns.at(-1);
   const line = nowOn(story);
-  const tail = story.place === "done" && count === 0 ? "Nothing had to go back." : "";
+  const tail = story.place === "done" && count === 0 ? "Nothing had to be corrected." : "";
   return (
     <p className="nr-now" data-working={working || undefined}>
       <strong key={line}>{line}</strong>
       {tail === "" ? null : <span>{tail}</span>}
-      <Announce>{back !== undefined && back.fix === null ? `Sent back to ${DESK[back.to].who}: ${back.reason}` : `${line}. ${tail}${story.place === "done" && count > 0 ? `Sent back ${times(count)} on the way.` : ""}`}</Announce>
+      <Announce>{back !== undefined && back.fix === null ? `Sent back to ${DESK[back.to].who}: ${back.about.map((one) => one.reason).join(" ")}` : `${line}. ${tail}${story.place === "done" && count > 0 ? `Sent back ${times(count)} on the way.` : ""}`}</Announce>
     </p>
   );
 }
@@ -169,21 +198,21 @@ function OneStory({ story, stories, onClose, openTeammate }: { story: Story; sto
   const remove = useRef<HTMLButtonElement>(null);
   const desk = story.place === "done" ? undefined : DESK[story.place];
   const done = desk === undefined;
-  // The keyboard goes on from the story's title, not from the row that was pressed.
+  // The keyboard goes on from the title, not from the row that was pressed.
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
   /** Put the keyboard on `to` once it is drawn. */
   const then = (to: RefObject<HTMLElement | null>) => requestAnimationFrame(() => to.current?.focus({ preventScroll: true }));
   return (
     <div className="nr-story">
-      <nav aria-label="This story">
+      <nav aria-label="This text">
         <Button look="quiet" onClick={onClose}>
-          ← All stories
+          ← All texts
         </Button>
         <span className="nr-space" />
         {sure ? (
-          <span role="group" aria-label="Remove this story?" className="nr-acts">
+          <span role="group" aria-label="Remove this text?" className="nr-acts">
             <Button look="danger" autoFocus onClick={() => void act({ do: "remove", id: story.id }).then((gone) => gone && onClose())}>
-              Remove this story
+              Remove this text
             </Button>
             <Button
               look="quiet"
@@ -205,12 +234,12 @@ function OneStory({ story, stories, onClose, openTeammate }: { story: Story; sto
         {titleOf(story)}
       </h2>
       <Route story={story} />
-      {done ? null : <Slips story={story} />}
       <div className="nr-status">
         <Now story={story} />
         {done ? (
           <>
-            <Copy text={asText(story)} />
+            <Copy text={asText(story)} label="Copy" look="primary" />
+            <Copy text={withSources(story)} label="Copy with sources" />
             <Button ref={change} aria-expanded={asking} onClick={() => setAsking(!asking)}>
               Ask for a change
             </Button>
@@ -244,15 +273,22 @@ function OneStory({ story, stories, onClose, openTeammate }: { story: Story; sto
       ) : null}
       {!done && story.halt === null ? <p className="nr-hint">You can leave this screen. Keep Teammates open.</p> : null}
       <Open story={story} />
+      {done ? null : <Slips story={story} />}
       <Paper story={story} />
       {done ? <Slips story={story} /> : null}
-      {titleOf(story) === story.tip ? null : <p className="nr-hint">Your tip: {story.tip}</p>}
+      <Facts story={story} />
+      {story.tip === "" || titleOf(story) === story.tip ? null : (
+        <details className="nr-asked">
+          <summary>What you asked for</summary>
+          <p>{story.tip}</p>
+        </details>
+      )}
     </div>
   );
 }
 
-/** Copies the story, and says when the browser won't. */
-function Copy({ text }: { text: string }) {
+/** Copies `text`, and says when the browser won't. */
+function Copy({ text, label, look }: { text: string; label: string; look?: "primary" }) {
   const [said, setSaid] = useState<"Copied" | "Couldn’t copy. Select the text instead.">();
   useEffect(() => {
     if (said !== "Copied") return;
@@ -262,7 +298,7 @@ function Copy({ text }: { text: string }) {
   return (
     <>
       <Button
-        look="primary"
+        look={look}
         onClick={() =>
           // Missing on a page served over plain HTTP from another machine.
           void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("no clipboard"))).then(
@@ -271,7 +307,7 @@ function Copy({ text }: { text: string }) {
           )
         }
       >
-        {said === "Copied" ? "Copied" : "Copy the story"}
+        {said === "Copied" ? "Copied" : label}
       </Button>
       {said === undefined || said === "Copied" ? null : <span role="alert">{said}</span>}
     </>

@@ -28,11 +28,11 @@ function staff(desks: Record<string, (turn: Turn) => GeneratorModelResult> = {})
   const does: Record<string, (turn: Turn) => GeneratorModelResult> = {
     pitchNewsroomStory: ({ story }) => callTool("pitchNewsroomStory", { story, headline: "Library opens", angle: "It moved.", questions: ["When?"] }),
     fileNewsroomFacts: ({ story, prompt }) => callTool("fileNewsroomFacts", { story, facts: [{ text: `It opens on ${day(prompt)}.`, source: "https://library.example/notice" }], ...(back(prompt) ? { fix: "I read the new notice." } : {}) }),
-    writeNewsroomDraft: ({ story, prompt }) => callTool("writeNewsroomDraft", { story, ...draft(prompt) }),
+    writeNewsroomDraft: ({ story, prompt }) => callTool("writeNewsroomDraft", { story, ...draft(prompt), ...(prompt.includes("own draft, to be checked") ? { fix: "Corrected the day." } : {}) }),
     passNewsroomCheck: ({ story, prompt }) =>
       back(prompt)
-        ? callTool("passNewsroomCheck", { story, checks: [{ fact: "f1", holds: true }] })
-        : callTool("sendNewsroomStoryBack", { story, to: "report", quote: "opens on Monday", reason: "The notice says Thursday." }),
+        ? callTool("passNewsroomCheck", { story, checks: [{ fact: "f1", holds: true, says: "Opening: Thursday" }] })
+        : callTool("sendNewsroomStoryBack", { story, to: prompt.includes("own draft, to be checked") ? "write" : "report", problems: [{ quote: "opens on Monday", reason: "The notice says Thursday." }] }),
     finishNewsroomCopy: ({ story, prompt }) => callTool("finishNewsroomCopy", { story, ...draft(prompt) }),
     ...desks,
   };
@@ -79,24 +79,44 @@ async function open(model?: ModelResolver) {
   return { app, window, stories };
 }
 const sendIn = async (tip = "The library moved") => {
-  fireEvent.change(await screen.findByLabelText("What’s the story?"), { target: { value: tip } });
-  fireEvent.click(screen.getByRole("button", { name: "Send it in" }));
+  fireEvent.click(await screen.findByLabelText("Write it for me"));
+  fireEvent.change(screen.getByLabelText("What should it say?"), { target: { value: tip } });
+  fireEvent.click(screen.getByRole("button", { name: "Write it" }));
 };
 const LONG = { timeout: 25_000 };
 
 describe("the-newsroom screens", () => {
+  it("corrects the user's own draft without being asked twice: what changed, why, and the source's own words", async () => {
+    const { model, starts } = staff();
+    const { window } = await open(model);
+    window();
+    fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: "The library opens on Monday. Everyone is welcome." } });
+    fireEvent.click(screen.getByRole("button", { name: "Check it" }));
+    await screen.findByRole("button", { name: "Copy with sources" }, LONG);
+    const text = screen.getByRole("article", { name: "The text" });
+    expect([...text.querySelectorAll("del")].map((one) => one.textContent)).toContain("Monday.");
+    expect([...text.querySelectorAll("ins")].map((one) => one.textContent)).toContain("Thursday.");
+    expect(screen.getByText("The notice says Thursday.")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Facts" })).getByText("Opening: Thursday")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Show changes to your draft"));
+    expect(text.querySelector("del")).toBeNull();
+    expect(text.textContent).toContain("The library opens on Thursday.");
+    // Nobody planned or wrote it again: it was looked up, checked, corrected once and checked again.
+    expect(starts).toEqual(["fileNewsroomFacts", "passNewsroomCheck", "writeNewsroomDraft", "passNewsroomCheck", "finishNewsroomCopy"]);
+  }, 40_000);
+
   it("has the fact-checker send a story back to the reporter by itself, and finishes it fixed", async () => {
     const { model, starts } = staff();
     const { window, stories } = await open(model);
     window();
     await sendIn();
-    fireEvent.click(await screen.findByRole("button", { name: "Copy the story" }, LONG).then(() => screen.getByRole("button", { name: "Ask for a change" })));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy" }, LONG).then(() => screen.getByRole("button", { name: "Ask for a change" })));
     const slip = within(screen.getByRole("list", { name: "Sent back" }));
     expect(slip.getByText("Fact-checker sent it back to Reporter")).toBeTruthy();
     expect(slip.getByText("opens on Monday")).toBeTruthy();
     expect(slip.getByText("The notice says Thursday.")).toBeTruthy();
     expect(slip.getByText(/I read the new notice/)).toBeTruthy();
-    expect(screen.getByRole("article", { name: "The story" }).textContent).toContain("The library opens on Thursday.");
+    expect(screen.getByRole("article", { name: "The text" }).textContent).toContain("The library opens on Thursday.");
     // Each desk was started once for each time it had the story. The row and the sheet both could have.
     expect(starts).toEqual(["pitchNewsroomStory", "fileNewsroomFacts", "writeNewsroomDraft", "passNewsroomCheck", "fileNewsroomFacts", "writeNewsroomDraft", "passNewsroomCheck", "finishNewsroomCopy"]);
     expect((await stories())[0]).toMatchObject({ place: "done" });
@@ -124,7 +144,7 @@ describe("the-newsroom screens", () => {
     const { model, starts } = staff();
     const { app, window, stories } = await open(model);
     // Sent in with no window open: it waits.
-    await (await app.client().flow(SLUG).send("edit", { edit: { do: "send", id: "newsroom-0a", tip: "The library moved" } }, { sessionId: "from-elsewhere" })).result();
+    await (await app.client().flow(SLUG).send("edit", { edit: { do: "send", id: "newsroom-0a", kind: "update", tip: "The library moved" } }, { sessionId: "from-elsewhere" })).result();
     const again = await app.restart();
     expect((await stories(again))[0]).toMatchObject({ place: "pitch", run: null });
     expect(starts).toEqual([]);
@@ -162,7 +182,7 @@ describe("the-newsroom screens", () => {
     const edit = async (one: object) => (await client.flow(SLUG).send("edit", { edit: one }, { sessionId: "closed-window" })).result();
     const id = "newsroom-0b";
     // All a window does up to the moment it closes: it claimed the desk and sent the turn, and never said so.
-    await edit({ do: "send", id, tip: "The library moved" });
+    await edit({ do: "send", id, kind: "update", tip: "The library moved" });
     await edit({ do: "take", id, landing: 1, after: null });
     const worker = "teammates.the-newsroom-pitch";
     const flow = ((await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[]).find((one) => one.id === worker)!.flow;
@@ -197,15 +217,15 @@ describe("the-newsroom screens", () => {
     const { window, stories } = await open(staff({ pitchNewsroomStory: () => say("Hm.") }).model);
     window();
     expect(await screen.findByText("Sample.")).toBeTruthy();
-    expect(await screen.findByText("Fact-checker sent it back to Reporter", undefined, { timeout: 3_000 })).toBeTruthy();
-    expect(document.querySelector("mark")!.textContent).toBe("reopens on Monday");
+    expect(await screen.findByText("Fact-checker sent it back to Story writer", undefined, { timeout: 3_000 })).toBeTruthy();
+    expect([...document.querySelectorAll("mark")].map((one) => one.textContent)).toEqual(["5 times faster", "included in every plan"]);
     expect(await stories()).toEqual([]);
     await sendIn("A real one");
-    fireEvent.click(await screen.findByRole("button", { name: "← All stories" }));
+    fireEvent.click(await screen.findByRole("button", { name: "← All texts" }));
     expect(await screen.findByRole("button", { name: /A real one/ })).toBeTruthy();
     expect(screen.queryByText("Sample.")).toBeNull();
-    // What was sent in doesn't come back as a half-written tip.
-    expect((screen.getByLabelText("What’s the story?") as HTMLTextAreaElement).value).toBe("");
+    // What was sent in doesn't come back as half-written.
+    expect((screen.getByLabelText("What should it say?") as HTMLTextAreaElement).value).toBe("");
   }, 20_000);
 
   it("keeps the last stories on screen when Teammates stops answering", async () => {
@@ -213,7 +233,7 @@ describe("the-newsroom screens", () => {
     let down = false;
     window({ ...app, fetcher: ((input, init) => (down ? Promise.reject(new Error("offline")) : app.fetcher(input, init))) as typeof fetch });
     await sendIn();
-    await screen.findByRole("button", { name: "← All stories" });
+    await screen.findByRole("button", { name: "← All texts" });
     down = true;
     expect(await screen.findByText(/This may be out of date/, undefined, { timeout: 8_000 })).toBeTruthy();
     expect(screen.getAllByText("The library moved").length).toBeGreaterThan(0);

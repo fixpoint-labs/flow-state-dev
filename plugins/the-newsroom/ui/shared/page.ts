@@ -2,14 +2,17 @@
  * What the plugin's screens share with the page: its connection, a live read, and a way to run
  * the plugin's actions. Only the page's own libraries.
  */
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
-/** The page's own connection: its user, address and fetcher. */
+let held: { client: Client; from: readonly unknown[] } | undefined;
+/** The page's own connection: its user, address and fetcher. One for every part drawn: live reads are shared by client, so a client each would mean a poll each. */
 export function usePageClient(): Client {
   const { userId, baseUrl, apiPath, fetcher } = useFlowContext();
-  return useMemo(() => createClient({ userId: userId!, baseUrl: baseUrl ?? "", apiPath, fetcher }), [userId, baseUrl, apiPath, fetcher]);
+  const from = [userId, baseUrl, apiPath, fetcher];
+  if (held === undefined || from.some((part, at) => part !== held!.from[at])) held = { client: createClient({ userId: userId!, baseUrl: baseUrl ?? "", apiPath, fetcher }), from };
+  return held.client;
 }
 
 /** What Chrome, Firefox and Safari say when a request can't reach its server. */

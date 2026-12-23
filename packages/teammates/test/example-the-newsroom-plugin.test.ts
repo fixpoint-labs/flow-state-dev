@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, assignment, DESK, type Desk, type Edit, EMPTY, type HandOn, locate, LONGEST, MOST, type Newsroom, nowOn, PATIENCE, Refused, sentBack, type Story } from "../../../plugins/the-newsroom/ui/rules";
+import { apply, assignment, DESK, type Desk, type Edit, EMPTY, type HandOn, locate, LONGEST, MOST, type Newsroom, NO_SOURCE, nowOn, PATIENCE, Refused, sentBack, type Story } from "../../../plugins/the-newsroom/ui/rules";
+import { changes } from "../../../plugins/the-newsroom/ui/changes";
 import { BOUNCED, FRAMES } from "../../../plugins/the-newsroom/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -15,12 +16,12 @@ const ID = "newsroom-1";
 afterEach(closePlugins);
 
 const hand = (work: HandOn, more: { fix?: string; open?: string } = {}): Edit => ({ do: "handOn", id: ID, work, ...more });
-const SEND: Edit = { do: "send", id: ID, tip: "The bridge opens again" };
+const SEND: Edit = { do: "send", id: ID, kind: "update", tip: "The bridge opens again" };
 const PITCH: HandOn = { desk: "pitch", headline: "The bridge is back", angle: "It opens after a year.", questions: ["When?"] };
 const REPORT: HandOn = { desk: "report", facts: [{ text: "It opens on Monday.", source: "notes/bridge.md" }] };
 const WRITE: HandOn = { desk: "write", headline: "Bridge opens", body: "The bridge opens on “Monday” — at last.\n\nBikes can cross too." };
-const CHECK: HandOn = { desk: "check", checks: [{ fact: "f1", holds: true }] };
-const back = (from: Desk, to: string, more: { quote?: string; reason?: string } = {}): Edit => ({ do: "sendBack", id: ID, from, to, quote: "opens on", reason: "The notice says Thursday.", ...more });
+const CHECK: HandOn = { desk: "check", checks: [{ fact: "f1", holds: true, says: "Opens Monday" }] };
+const back = (from: Desk, to: string, more: { quote?: string; reason?: string } = {}): Edit => ({ do: "sendBack", id: ID, from, to, problems: [{ quote: "opens on", reason: "The notice says Thursday.", ...more }] });
 const play = (edits: readonly Edit[], from: Newsroom = EMPTY) => edits.reduce((now, edit) => apply(now, edit, 0), from);
 const only = (now: Newsroom): Story => now.stories[0]!;
 const TO_CHECK = [SEND, hand(PITCH), hand(REPORT), hand(WRITE)];
@@ -31,7 +32,7 @@ describe("how a story goes round", () => {
     expect(only(checking).place).toBe("check");
     // The quote is found whichever quotation marks and dashes the model typed.
     const returned = play([back("check", "report", { quote: 'on "Monday" - at last' })], checking);
-    expect(only(returned)).toMatchObject({ place: "report", returns: [{ from: "check", to: "report", quote: "on “Monday” — at last", reason: "The notice says Thursday.", fix: null }] });
+    expect(only(returned)).toMatchObject({ place: "report", returns: [{ from: "check", to: "report", about: [{ quote: "on “Monday” — at last", reason: "The notice says Thursday." }], fix: null }] });
     expect(assignment(only(returned), false)).toContain("Fact-checker sent it back to you: “The notice says Thursday.”");
 
     // It can't go on until the desk says what it did about it.
@@ -76,6 +77,9 @@ describe("how a story goes round", () => {
     expect(() => play([back("check", "report", { reason: " " })], checking)).toThrow("needs a few words");
     expect(() => play([back("check", "copy")], checking)).toThrow("before yours: pitch, report, write");
     expect(() => play([hand({ desk: "check", checks: [] })], checking)).toThrow("whether f1 holds");
+    // "It holds" is worth little without the words that show it.
+    expect(() => play([hand({ desk: "check", checks: [{ fact: "f1", holds: true }] })], checking)).toThrow("in its own words");
+    expect(() => play([SEND, hand(PITCH), hand({ desk: "report", facts: [{ text: "It opens.", source: NO_SOURCE }] })])).toThrow("needs a source");
     expect(() => play([SEND, hand(PITCH), hand({ desk: "report", facts: [{ text: "It opens.", source: "" }] })])).toThrow("source of fact 1");
     expect(() => play([SEND, hand(PITCH), hand({ desk: "report", facts: [] })])).toThrow("at least one fact");
     expect(() => play([{ ...SEND, tip: "x".repeat(LONGEST.tip + 1) } as Edit])).toThrow("too long");
@@ -97,9 +101,64 @@ describe("how a story goes round", () => {
 
   it("plays the sample through the same rules, with the send-back as its second step", () => {
     expect(FRAMES[BOUNCED - 1]!.place).toBe("check");
-    expect(FRAMES[BOUNCED]).toMatchObject({ place: "report", returns: [{ quote: "reopens on Monday", fix: null }] });
+    expect(FRAMES[BOUNCED]).toMatchObject({ place: "write", returns: [{ about: [{ quote: "5 times faster" }, { quote: "included in every plan" }], fix: null }] });
     expect(FRAMES.at(-1)).toMatchObject({ place: "done", facts: [{ check: { holds: true } }, { check: { holds: true } }, { check: { holds: true } }] });
-    expect(FRAMES.at(-1)!.draft!.body).not.toContain("Monday");
+    expect(FRAMES.at(-1)!.draft!.body).not.toContain("5 times");
+  });
+
+  it("keeps the lines, lists and subheadings of a text, and drops the bold", () => {
+    const body = "Two things are  new:\n\n## For you\n* **Faster** exports\n- Sign-on\n\n\nThanks,\nAnna";
+    expect(only(play([SEND, hand(PITCH), hand(REPORT), hand({ ...WRITE, body })])).draft!.body).toBe("Two things are new:\n\n## For you\n- Faster exports\n- Sign-on\n\nThanks,\nAnna");
+  });
+});
+
+describe("the user's own draft", () => {
+  const OWN: Edit = { do: "send", id: ID, kind: "email", tip: "", draft: "Subject: The bridge\n\nHi all,\n\nIt opens on Monday. 900 people asked for it.\n\nAnna" };
+  const FOUND: HandOn = { desk: "report", facts: [{ text: "It opens on Thursday.", source: "notes/bridge.md" }, { text: "900 people asked for it.", source: NO_SOURCE }] };
+  const verdicts: HandOn = { desk: "check", checks: [{ fact: "f1", holds: true, says: "Opens Thursday" }, { fact: "f2", holds: false }] };
+
+  it("is looked up and checked first, and only goes to the writer with something to correct", () => {
+    const checking = play([OWN, hand(FOUND)]);
+    expect(only(checking)).toMatchObject({ place: "check", draft: { headline: "The bridge", by: "you" } });
+    // What nothing backs is the user's to settle, so it doesn't go round for that. It is on the finished text instead.
+    const clean = only(play([hand(verdicts)], checking));
+    expect(clean).toMatchObject({ place: "copy", facts: [{ check: { holds: true } }, { check: { holds: false, note: "Nothing I could open backs this." } }] });
+    expect(() => play([hand({ desk: "check", checks: [{ fact: "f1", holds: true, says: "x" }, { fact: "f2", holds: true, says: "x" }] })], checking)).toThrow("has no source");
+    // The copy editor doesn't cut it for them either.
+    expect(() => play([{ do: "sendBack", id: ID, from: "copy", to: "write", problems: [{ quote: "900 people asked for it", reason: "No source." }] }], play([hand(verdicts)], checking))).toThrow("hand it on");
+    const back2 = play([{ do: "sendBack", id: ID, from: "check", to: "write", problems: [{ quote: "on Monday", reason: "The notice says Thursday." }] }], checking);
+    expect(only(back2).place).toBe("write");
+    const again = only(play([hand({ desk: "write", headline: "The bridge", body: "Hi all,\n\nIt opens on Thursday." }, { fix: "Corrected the day." })], back2));
+    expect(again).toMatchObject({ place: "check", yours: { body: "Hi all,\n\nIt opens on Monday. 900 people asked for it.\n\nAnna" } });
+  });
+
+  it("was never pitched, so it can't be sent back there, and new facts the user asks for do reach the writer", () => {
+    const checking = play([OWN, hand(FOUND)]);
+    expect(() => play([{ do: "sendBack", id: ID, from: "check", to: "pitch", problems: [{ quote: "on Monday", reason: "No." }] }], checking)).toThrow("goes back to the writer, who corrects it: write");
+    // A real fact-checker sent it to the reporter three times, and nobody corrected a word.
+    expect(() => play([{ do: "sendBack", id: ID, from: "check", to: "report", problems: [{ quote: "on Monday", reason: "No." }] }], checking)).toThrow("goes back to the writer");
+    expect(() => play([{ do: "sendBack", id: ID, from: "report", to: "pitch", problems: [{ reason: "No." }] }], play([OWN]))).toThrow("no desk before yours");
+    const done = play([hand(verdicts), hand({ desk: "copy", headline: "The bridge", body: "Hi." })], checking);
+    expect(only(play([{ do: "change", id: ID, to: "report", reason: "Say where." }, hand(FOUND, { fix: "Added it." })], done)).place).toBe("write");
+  });
+
+  it("takes a first line as the headline only when it reads like one", () => {
+    const headline = (draft: string) => only(play([{ ...OWN, draft } as Edit])).draft!.headline;
+    expect(headline("# New in 2.3\nExports are faster.")).toBe("New in 2.3");
+    expect(headline("New in 2.3\n\nExports are faster.")).toBe("New in 2.3");
+    expect(headline("Hi Anna,\n\nExports are faster.")).toBe("");
+    expect(headline("Exports are faster")).toBe("");
+    expect(() => play([{ ...OWN, draft: " \n" } as Edit])).toThrow("empty");
+  });
+
+  it("shows what changed, word by word, and puts together to the new text", () => {
+    const pieces = changes("Hi,\n\nIt is 5 times faster now.", "Hi,\n\nIt is up to 3 times faster now.");
+    expect(pieces.filter((one) => one.kind !== "same")).toEqual([{ kind: "gone", text: "5 " }, { kind: "new", text: "up to 3 " }]);
+    expect(pieces.filter((one) => one.kind !== "gone").map((one) => one.text).join("")).toBe("Hi,\n\nIt is up to 3 times faster now.");
+    // A line that went doesn't swallow the change to the line above it.
+    const long = changes("- Sign-on is there for every plan\n\n900 people asked for it.\n\nBye", "- Sign-on is there for Business\n\nBye");
+    expect(long.filter((one) => one.kind !== "same").map((one) => [one.kind, one.text.trim()])).toEqual([["gone", "every plan"], ["new", "Business"], ["gone", "900 people asked for it."]]);
+    expect(changes("same", "same")).toEqual([{ kind: "same", text: "same" }]);
   });
 });
 
@@ -174,7 +233,7 @@ describe("the-newsroom plugin", () => {
     expect(only(await shown(app)).place).toBe("pitch");
 
     await turn(app, DESK.pitch.worker, "Go on");
-    expect(calls[3]!.prompt).toContain("The tip, in the user's words: The bridge opens again");
+    expect(calls[3]!.prompt).toContain("What the user asked for, in their words: The bridge opens again");
     expect(only(await shown(app))).toMatchObject({ place: "report", pitch: { headline: "The bridge is back" } });
     expect((await shown(app, "bob")).stories).toEqual([]);
 

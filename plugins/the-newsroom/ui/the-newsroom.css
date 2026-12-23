@@ -1,23 +1,18 @@
-/* The newsroom. Newsprint and red pencil have colours of their own, for Paper and for Night. */
+/* The newsroom. The colours of a correction, for Paper and for Night. */
 .nr-root {
-  --pencil: #c8321f;
-  --pencil-soft: rgb(200 50 31 / 0.1);
-  --sheet: #fffefa;
-  --print: #211e19;
-  --print-soft: #655e52;
+  --pencil: #b3372a;
+  --pencil-soft: rgb(179 55 42 / 0.08);
   --good: #2f7a4b;
-  --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --good-soft: rgb(47 122 75 / 0.12);
 }
 :root[data-theme="night"] .nr-root {
-  --pencil: #ff7a62;
-  --pencil-soft: rgb(255 122 98 / 0.13);
-  --sheet: #1e1c18;
-  --print: #efe9db;
-  --print-soft: #b1a995;
+  --pencil: #f08a78;
+  --pencil-soft: rgb(240 138 120 / 0.12);
   --good: #7cc796;
+  --good-soft: rgb(124 199 150 / 0.14);
 }
 .nr-root h2 {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.01em;
@@ -25,10 +20,9 @@
 }
 
 /* First screen */
-.nr-title {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
+.nr-title p {
+  margin-top: 4px;
+  color: var(--ink3);
 }
 .nr-front,
 .nr-story,
@@ -37,14 +31,12 @@
   flex-direction: column;
   gap: var(--s4);
 }
-.nr-tip {
-  display: grid;
-  grid-template-columns: 1fr auto;
+.nr-start {
+  display: flex;
+  flex-direction: column;
   gap: var(--s2);
-  align-items: end;
 }
-.nr-tip label {
-  grid-column: 1 / -1;
+.nr-start > label {
   font-size: 13px;
   color: var(--ink3);
 }
@@ -52,6 +44,45 @@
   display: block;
   resize: vertical;
   min-height: 56px;
+}
+.nr-modes {
+  display: flex;
+  gap: var(--s4);
+  margin: 0 0 var(--s1);
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.nr-modes label {
+  position: relative;
+  padding: 6px 0 8px;
+  color: var(--ink3);
+  cursor: pointer;
+}
+/* The words are the control. The circle itself is only there for the keyboard and a screen reader. */
+.nr-modes input {
+  position: absolute;
+  opacity: 0;
+}
+.nr-modes label:has(:checked) {
+  margin-bottom: -1px;
+  border-bottom: 2px solid var(--ink);
+  font-weight: 600;
+  color: var(--ink);
+}
+.nr-modes label:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.nr-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-kind select.nr-field {
+  width: auto;
 }
 .nr-sample {
   margin-top: var(--s2);
@@ -90,7 +121,6 @@
 }
 .nr-route ol {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -128,10 +158,13 @@
   background: var(--accent);
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
+.nr-loop {
+  animation: nr-appear var(--settle) both;
+}
 .nr-loop path {
   fill: none;
   stroke: var(--pencil);
-  stroke-width: 2.5;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -139,82 +172,20 @@
   fill: var(--pencil);
 }
 .nr-loop text {
-  fill: var(--sheet);
-  font: 600 12px var(--font-sans);
+  fill: var(--bg);
+  font: 600 11px var(--font-sans);
   text-anchor: middle;
 }
-/* Fixed: still red, but thin and hollow. */
+/* Fixed: it was settled, so it steps back. */
 .nr-loop[data-fixed] path {
-  stroke-width: 1.5;
+  stroke: var(--ink4);
 }
 .nr-loop[data-fixed] circle {
   fill: var(--bg);
-  stroke: var(--pencil);
-  stroke-width: 1.5;
+  stroke: var(--ink4);
 }
 .nr-loop[data-fixed] text {
-  fill: var(--pencil);
-}
-.nr-loop[data-draw] > path:first-child {
-  stroke-dasharray: 1;
-  animation: nr-draw 900ms var(--ease) both;
-}
-.nr-loop[data-draw] > :not(:first-child) {
-  animation: nr-appear var(--move) 700ms both;
-}
-
-/* The story on its way: a small sheet of paper */
-.nr-copy {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 26px;
-  height: 33px;
-  padding: 6px 5px;
-  border: 1px solid var(--line3);
-  border-radius: 3px;
-  background: var(--sheet);
-  box-shadow: 0 3px 8px rgb(0 0 0 / 0.16);
-  offset-distance: 100%;
-  offset-rotate: 0deg;
-}
-.nr-copy i {
-  display: block;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--print-soft);
-}
-.nr-copy i:first-child {
-  height: 4px;
-  background: var(--print);
-}
-.nr-copy[data-back] {
-  border-color: var(--pencil);
-}
-.nr-copy[data-back] i:nth-child(2) {
-  background: var(--pencil);
-}
-.nr-copy[data-moved] {
-  animation: nr-travel var(--settle) var(--ease) both;
-}
-.nr-copy[data-moved][data-back] {
-  animation-duration: 900ms;
-}
-@keyframes nr-travel {
-  from {
-    offset-distance: 0%;
-  }
-}
-@keyframes nr-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+  fill: var(--ink3);
 }
 
 /* Who has it */
@@ -289,7 +260,7 @@
   height: 20px;
   border-radius: 50%;
   background: var(--pencil);
-  color: var(--sheet);
+  color: var(--bg);
   font-size: 12px;
   font-weight: 600;
   line-height: 20px;
@@ -297,23 +268,18 @@
 }
 .nr-slip[data-fixed] .nr-slip-n {
   background: none;
-  box-shadow: inset 0 0 0 1.5px var(--pencil);
-  color: var(--pencil);
+  box-shadow: inset 0 0 0 1px var(--ink4);
+  color: var(--ink3);
 }
 .nr-slip h3 {
   font-size: 14px;
   font-weight: 600;
 }
-.nr-slip q {
-  display: inline-block;
-  margin: 4px 0;
-  font-family: var(--serif);
-  font-size: 16px;
-  color: var(--pencil);
+.nr-slip p {
+  margin-top: 4px;
 }
-.nr-slip[data-fixed] q {
-  text-decoration: line-through;
-  text-decoration-thickness: 1.5px;
+.nr-slip q {
+  color: var(--pencil);
 }
 .nr-slip .nr-fix {
   margin-top: 4px;
@@ -324,56 +290,81 @@
   color: var(--good);
 }
 
-/* The page */
+/* The text */
 .nr-paper {
-  padding: var(--s5);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--sheet);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-  color: var(--print);
-  font-family: var(--serif);
-  font-size: 16px;
+  padding: var(--s4) var(--s5) var(--s5);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  font-size: 15px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .nr-paper > p,
-.nr-paper > ul {
+.nr-paper > ul,
+.nr-paper > h4 {
   max-width: 70ch;
   margin: 0 0 var(--s3) !important;
+  white-space: pre-line;
 }
 .nr-paper > :last-child {
   margin-bottom: 0 !important;
 }
 .nr-paper ul {
   padding-left: 1.2em;
+  list-style: disc;
+}
+.nr-paper h4 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.nr-paper-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+  margin-bottom: var(--s2);
+  font-size: 13px;
+  color: var(--ink3);
 }
 .nr-paper .nr-kicker {
-  margin-bottom: 2px !important;
-  font-family: var(--font-sans);
   font-size: 13px;
-  color: var(--print-soft);
+  color: var(--ink3);
 }
 .nr-paper .nr-headline {
   margin-bottom: var(--s3);
-  font-size: 25px;
-  font-weight: 700;
-  line-height: 1.18;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.nr-changes {
+  max-width: 70ch;
+  white-space: pre-wrap;
+}
+.nr-paper span + span > ins {
+  margin-left: 2px;
+}
+.nr-paper del {
+  color: var(--pencil);
+  text-decoration-thickness: 1px;
+}
+.nr-paper ins {
+  border-radius: 2px;
+  background: var(--good-soft);
+  color: var(--good);
+  text-decoration: none;
 }
 .nr-mark {
-  padding: 0 2px;
   border-radius: 2px;
   background: var(--pencil-soft);
   color: inherit;
-  text-decoration: underline wavy var(--pencil) 1.5px;
-  text-underline-offset: 4px;
+  text-decoration: underline var(--pencil) 2px;
+  text-underline-offset: 3px;
 }
 
 .nr-blank {
   display: grid;
-  min-height: 180px;
+  min-height: 120px;
   place-items: center;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -416,6 +407,9 @@
   font-size: 13px;
   color: var(--ink3);
 }
+.nr-source q {
+  margin-left: var(--s2);
+}
 .nr-source a {
   color: var(--blue);
 }
@@ -432,7 +426,7 @@
   color: var(--ink3);
 }
 
-/* The stories */
+/* The texts */
 .nr-list {
   gap: 0;
 }
@@ -440,9 +434,10 @@
   border-top: 1px solid var(--line);
 }
 .nr-list button {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5em minmax(8em, auto);
+  gap: 0 var(--s3);
+  align-items: baseline;
   width: 100%;
   padding: var(--s3) var(--s2);
   border: 0;
@@ -456,43 +451,18 @@
 .nr-list button:hover {
   background: var(--wash2);
 }
-.nr-list-words {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.nr-list-words strong {
+.nr-list strong {
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nr-list-words span {
+.nr-list span {
   font-size: 13px;
   color: var(--ink3);
 }
-.nr-list-words span[data-stuck] {
+.nr-list span[data-stuck] {
   color: var(--red);
-}
-.nr-small {
-  flex: none;
-}
-.nr-small path {
-  fill: none;
-  stroke: var(--pencil);
-  stroke-width: 1.5;
-}
-.nr-small circle {
-  fill: var(--line3);
-}
-.nr-small circle[data-state="past"] {
-  fill: var(--ink);
-}
-.nr-small circle[data-here] {
-  fill: var(--accent);
-  stroke: var(--ink);
-  stroke-width: 1.5;
 }
 
 /* One story's buttons */
@@ -508,6 +478,14 @@
 }
 .nr-story > nav {
   margin-left: calc(-1 * var(--s3));
+}
+.nr-asked {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-asked p {
+  margin-top: 4px;
+  white-space: pre-line;
 }
 .nr-change {
   display: flex;
@@ -533,8 +511,11 @@
 }
 
 @media (max-width: 560px) {
-  .nr-tip {
-    grid-template-columns: 1fr;
+  .nr-list button {
+    grid-template-columns: 1fr auto;
+  }
+  .nr-list strong {
+    grid-column: 1 / -1;
   }
   /* Out to the sheet's own edge, so six labels fit. */
   .nr-route {
@@ -544,17 +525,11 @@
   .nr-route li {
     font-size: 12px;
   }
-  .nr-title .nr-icon {
-    display: none;
-  }
   .nr-root h2 {
     font-size: 18px;
   }
   .nr-paper {
     padding: var(--s4);
-  }
-  .nr-paper .nr-headline {
-    font-size: 21px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

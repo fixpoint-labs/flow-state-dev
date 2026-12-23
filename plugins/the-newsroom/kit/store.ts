@@ -3,22 +3,24 @@ import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { apply, DESKS, type Edit, EMPTY, type Newsroom, Refused } from "../ui/rules";
+import { apply, DESKS, type Edit, EMPTY, KIND_IDS, type Newsroom, Refused } from "../ui/rules";
 
 const id = z.string().min(1).max(60);
 const desk = z.enum(DESKS);
 const story = z.object({
   id,
+  kind: z.enum(KIND_IDS),
   tip: z.string(),
+  yours: z.object({ headline: z.string(), body: z.string() }).nullable(),
   at: z.number(),
   place: z.enum([...DESKS, "done"]),
   landing: z.number().int(),
   run: z.object({ tries: z.number().int(), at: z.number(), sent: z.object({ flow: z.string(), requestId: z.string() }).nullable() }).nullable(),
   halt: z.object({ by: z.enum(["you", "desk"]), why: z.string() }).nullable(),
   pitch: z.object({ headline: z.string(), angle: z.string(), questions: z.array(z.string()) }).nullable(),
-  facts: z.array(z.object({ id, text: z.string(), source: z.string(), check: z.object({ holds: z.boolean(), note: z.string() }).nullable() })),
-  draft: z.object({ headline: z.string(), body: z.string(), by: z.enum(["write", "copy"]) }).nullable(),
-  returns: z.array(z.object({ from: z.enum([...DESKS, "you"]), to: desk, quote: z.string(), reason: z.string(), fix: z.string().nullable() })),
+  facts: z.array(z.object({ id, text: z.string(), source: z.string(), check: z.object({ holds: z.boolean(), note: z.string(), says: z.string() }).nullable() })),
+  draft: z.object({ headline: z.string(), body: z.string(), by: z.enum(["you", "write", "copy"]) }).nullable(),
+  returns: z.array(z.object({ from: z.enum([...DESKS, "you"]), to: desk, about: z.array(z.object({ quote: z.string(), reason: z.string() })), fix: z.string().nullable() })),
   open: z.array(z.object({ desk, text: z.string() })),
 });
 /** The stories as they are stored. Their type is the rules' `Newsroom`. */
@@ -28,7 +30,7 @@ const landing = z.number().int();
 const after = z.string().nullable();
 /** The edits a screen may send. What a desk does with a story isn't among them: that takes the desk's teammate. */
 export const editSchema = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("send"), id, tip: z.string() }),
+  z.object({ do: z.literal("send"), id, kind: z.enum(KIND_IDS), tip: z.string(), draft: z.string().optional() }),
   z.object({ do: z.literal("take"), id, landing, after }),
   z.object({ do: z.literal("sent"), id, landing, flow: z.string(), requestId: z.string() }),
   z.object({ do: z.literal("stall"), id, landing, after, why: z.string() }),

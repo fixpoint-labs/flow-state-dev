@@ -12,7 +12,7 @@ function line(newsroom: Newsroom | undefined): string {
   if (stuck !== undefined && stuck.place !== "done") return `${DESK[stuck.place].who} got stuck`;
   const story = running.find((one) => one.halt === null);
   if (story !== undefined && story.place !== "done") return owed(story).length > 0 ? `Sent back to ${DESK[story.place].who}` : `${DESK[story.place].who} has it`;
-  return stories.length === 0 ? "Send in a tip" : stories.length === 1 ? "1 story" : `${stories.length} stories`;
+  return stories.length === 0 ? "Check or write a text" : stories.length === 1 ? "1 text" : `${stories.length} texts`;
 }
 
 export default function LaunchEntry() {
