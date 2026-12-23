@@ -20,8 +20,8 @@
  * *live*. A row means *registered in this organization*, and the view says so.
  */
 import type { ResourceManifest, ResourcesApi } from "@flow-state-dev/client";
-import { ClientHttpError, CollectionReadStoppedError, readEveryCollectionPage } from "@flow-state-dev/client";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { readEveryCollectionPage } from "@flow-state-dev/client";
+import { failureOf } from "@flow-state-dev/react/internal";
 
 /** The worker inventory's published key pattern. */
 export const WORKER_INVENTORY_PATTERN = "inventory/workers/*";
@@ -61,16 +61,6 @@ export type InventoryRead =
       rowsRead: number;
     };
 
-/** The server's own error text, when it sent one; otherwise the client's. */
-function describeFailure(error: unknown): { httpStatus?: number; message: string } {
-  if (error instanceof ClientHttpError) {
-    const body = error.body as { error?: unknown } | undefined;
-    const serverSaid = typeof body?.error === "string" ? body.error : undefined;
-    return { httpStatus: error.status, message: serverSaid ?? error.message };
-  }
-  return { message: errorText(error) };
-}
-
 /**
  * Read every page of one collection through the production route.
  *
@@ -100,8 +90,7 @@ export async function readEveryPage(
     const items = await readEveryCollectionPage(counted, sessionId, ref, { limit: INVENTORY_PAGE_SIZE });
     return { status: "loaded", rows: items.map((item) => item.clientData) };
   } catch (error) {
-    const said = error instanceof CollectionReadStoppedError ? { message: error.message } : describeFailure(error);
-    return { status: "failed", ...said, pagesRead, rowsRead };
+    return { status: "failed", ...failureOf(error), pagesRead, rowsRead };
   }
 }
 

@@ -16,6 +16,7 @@ import type {
 } from "../types";
 import { ClientHttpError } from "../types";
 import { backoffDelay } from "../internal/backoff";
+import { parseBody } from "../internal/http";
 
 /** Resume options a request or user stream takes. */
 export type StreamResumeOptions = {
@@ -431,7 +432,7 @@ async function consumeSSE(options: {
     if (!response.ok) {
       throw new ClientHttpError(
         `SSE request failed (${response.status}) ${response.statusText || ""}`.trim(),
-        { status: response.status, body: await response.text().catch(() => undefined) }
+        { status: response.status, body: parseBody(await response.text().catch(() => "")) }
       );
     }
 

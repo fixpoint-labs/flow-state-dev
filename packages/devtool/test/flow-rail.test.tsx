@@ -401,16 +401,16 @@ describe("the tool's three affordances, as slots", () => {
     });
     // On the row it was pressed on, announced, and not a line of its own.
     expect(instanceRow("engineer-b").parentElement!.contains(alert)).toBe(true);
-    expect(alert.textContent).toContain("Request failed (500)");
+    expect(alert.textContent).toContain("Worker is not accepting sessions");
     expect(document.querySelector('[data-leaf="engineer-b"]')!.contains(alert)).toBe(false);
 
     // The button that failed carries the reason, for whoever lands on it by
     // keyboard or pointer, not only for a screen reader that heard the alert.
     const create = screen.getByRole("button", { name: "New session" });
-    expect(create.getAttribute("title")).toBe("New session failed: Request failed (500)");
+    expect(create.getAttribute("title")).toBe("New session failed: Worker is not accepting sessions");
     const describedBy = create.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy!)?.textContent).toContain("Request failed (500)");
+    expect(document.getElementById(describedBy!)?.textContent).toContain("Worker is not accepting sessions");
   });
 
   it("names its icon buttons for assistive technology", async () => {
