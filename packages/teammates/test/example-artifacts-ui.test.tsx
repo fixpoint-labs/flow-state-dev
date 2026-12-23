@@ -22,7 +22,7 @@ const over = (app: OpenedPlugin, children: ReactNode) => (
 );
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
 
-const saved = async (app: OpenedPlugin, more: { content: string; artifact?: string; session?: string }) => {
+const saved = async (app: OpenedPlugin, more: { content: string; artifact?: string; session?: string; kind?: string }) => {
   const sent = await app.client().flow(SLUG).send("save", { title: "Weekly update", kind: "document", note: "", by: "", ...more }, { sessionId: `test-${Math.random()}` });
   return (await sent.result({ pollMs: 50 })).output as { id: string };
 };
@@ -40,7 +40,7 @@ describe("artifacts screens", () => {
   });
 
   it("keeps a reply, has Maker change it, shows what changed, and goes back", async () => {
-    const steps = [callTool("saveArtifact", { artifact: "", kind: "document", title: "", note: "", content: "" })];
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 0, kind: "document", title: "", note: "", content: "" })];
     const { resolver } = scriptedModel(steps);
     type Reply = { workerId: string; sessionId: string; replyId: string; text: string; openSheet: (key: string, id?: string) => void; ReplyButton: (props: { onClick: () => void; children: ReactNode }) => ReactNode };
     const [app, Keep, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Reply>(SLUG, "keep-button.tsx"), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
@@ -52,7 +52,7 @@ describe("artifacts screens", () => {
     expect(opened).toMatch(/^a-/);
     first.unmount();
 
-    steps.splice(0, 1, callTool("saveArtifact", { artifact: opened!, kind: "document", title: "", note: "Moved the launch", content: "# Launch plan\n\nWe launch on 21 April." }), say("Moved it by a week."));
+    steps.splice(0, 1, callTool("saveArtifact", { artifact: opened!, newest: 1, kind: "document", title: "", note: "Moved the launch", content: "# Launch plan\n\nWe launch on 21 April." }), say("Moved it by a week."));
     render(over(app, <Sheet item={opened} />));
     fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "A week later" } });
     await press("Send to Maker");
@@ -174,6 +174,40 @@ describe("artifacts screens", () => {
     windows[1]!.unmount();
     render(over(app, <Sheet item={id} />));
     expect(await screen.findByText("You have unsaved changes to version 1.")).toBeTruthy();
+  });
+
+  it("lays a design's screens out at each size, and asks for a change to one of them", async () => {
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
+    const screenOf = (name: string, words: string) => `<section data-screen="${name}" data-size="390x844 1280x800"><p>${words}</p><script>x()</script><a href="https://example.com">out</a></section>`;
+    const design = (words: string) => `<style>p{color:red}</style>${screenOf("Sign in", words)}${screenOf("Home", "Hello")}`;
+    const { id } = await saved(app, { content: design("Welcome"), kind: "design" });
+    await saved(app, { artifact: id, kind: "design", content: design("Welcome back") });
+    render(over(app, <Sheet item={id} />));
+    await press("Open Home, Phone");
+    await press("Previous screen");
+    // A picture: no script, no way out, and nothing beside the origin that would give it one.
+    const frame = document.querySelector<HTMLIFrameElement>(".af-screen iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(frame.srcdoc).toContain("Welcome back");
+    expect(frame.srcdoc).toContain("default-src 'none'");
+    expect(frame.srcdoc).not.toMatch(/<script|href=/);
+    await press("Change this screen");
+    expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("In the screen “Sign in”: ");
+    await press("Compare");
+    expect(await screen.findByText("1 changed. The same: Home")).toBeTruthy();
+  });
+
+  it("answers Maker's question in the conversation it was asked in", async () => {
+    const { resolver, calls } = scriptedModel([say("Which week do you mean?"), say("Then nothing changes.")]);
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
+    const { id } = await saved(app, { content: "# One" });
+    render(over(app, <Sheet item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Move it" } });
+    await press("Send to Maker");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Reply to Maker" }, { timeout: 10_000 }), { target: { value: "The second" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Then nothing changes.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(calls[1]!.prompt).toContain("Which week do you mean?");
   });
 
   it("opens a card at the version it names, and lists an artifact in each conversation that worked on it", async () => {

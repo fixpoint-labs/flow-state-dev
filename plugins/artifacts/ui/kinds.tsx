@@ -2,6 +2,7 @@
 import { Component, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { useFlowContext } from "@flow-state-dev/react";
 import { AppView } from "./app-view";
+import { DesignView } from "./design-view";
 import { DocumentView } from "./document-view";
 import { DrawingView } from "./drawing-view";
 import { BUILT_IN, type KindFacts } from "./rules";
@@ -22,6 +23,8 @@ export interface BuiltInProps extends KindProps {
   readonly id: string;
   /** Fill the space there is, rather than take what it needs. */
   readonly fill?: boolean;
+  /** Ask Maker for a change to one part, called `part`. Not there when it can't be changed. */
+  readonly onAsk?: (part: string) => void;
   /** Escape was pressed inside it, where the page can't hear it. */
   readonly onEscape?: () => void;
 }
@@ -31,7 +34,7 @@ interface Kind extends KindFacts {
 }
 
 type Fill = { key: string; title?: string; fields?: { plural?: string; extension?: string; mime?: string; about?: string }; url?: string; css?: string; error?: string };
-const DRAWN: Record<string, ComponentType<BuiltInProps>> = { document: DocumentView, app: AppView, drawing: DrawingView };
+const DRAWN: Record<string, ComponentType<BuiltInProps>> = { document: DocumentView, app: AppView, design: DesignView, drawing: DrawingView };
 const OWN: readonly Kind[] = BUILT_IN.map((kind) => ({ ...kind, Drawn: DRAWN[kind.id]! }));
 
 /** All of them. The built-in ones are there from the start. */

@@ -1,6 +1,6 @@
 /** Everything kept, newest change first, and the ways to add to it. */
 import { useEffect, useId, useRef, useState } from "react";
-import { useAct, useMaker, useNames } from "./api";
+import { useAct, useMaker, useNames, useSearch, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { exactly, settleOn, Sign, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
@@ -16,9 +16,9 @@ const left: { search: string; only: string; row?: { id: string; at: number } } =
 export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; onOpen: (id: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
   const names = useNames();
-  const { order, send, forget } = useMaker("");
+  const { order, send, forget, stop } = useMaker("");
   const [adding, setAdding] = useState<"ask" | "file">();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useWords("");
   const [as, setAs] = useState("");
   const [search, setSearch] = useState(left.search);
   const [picked, setOnly] = useState(left.only);
@@ -28,9 +28,15 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
   const there = kinds.filter((kind) => artifacts.some((one) => one.kind === kind.id));
   // The last of its kind may be gone.
   const only = there.some((kind) => kind.id === picked) ? picked : "";
-  const shown = artifacts.filter((one) => (only === "" || one.kind === only) && one.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const words = search.trim();
+  const places = useSearch(words);
+  const titled = (one: Listed) => one.title.toLowerCase().includes(words.toLowerCase());
+  const shown = artifacts.filter((one) => (only === "" || one.kind === only) && (titled(one) || places?.[one.id] !== undefined));
   // What the last ask made: the newest thing from the conversation it was put in.
   const made = order?.state === "done" ? artifacts.find((one) => one.sessions.includes(order.sessionId)) : undefined;
+
+  /** It answered without making anything, so with a question or a reason. */
+  const answered = order?.state === "done" && made === undefined;
 
   useEffect(() => {
     left.search = search;
@@ -59,12 +65,19 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
         <Progress
           order={order}
           onForget={forget}
+          onStop={stop}
           onAgain={(text) => {
             setDraft(text);
             setAdding("ask");
           }}
         >
-          {made === undefined ? null : (
+          {made === undefined ? (
+            answered && adding !== "ask" ? (
+              <Button look="primary" onClick={() => setAdding("ask")}>
+                Reply
+              </Button>
+            ) : null
+          ) : (
             <Button
               look="primary"
               onClick={() => {
@@ -80,16 +93,17 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
       {adding === "ask" ? (
         <div className="af-panel">
           <MakerForm
-            label="What do you need?"
-            hint="A one-page brief for the spring launch, from the notes in this folder"
-            button="Ask Maker"
+            label={answered ? "Reply to Maker" : "What do you need?"}
+            hint={answered ? "Your answer" : "A one-page brief for the spring launch, from the notes in this folder"}
+            button={answered ? "Send" : "Ask Maker"}
             text={draft}
             onText={setDraft}
             autoFocus
             busy={order?.state === "working"}
             onSend={async (text) => {
               const kind = kinds.find((one) => one.id === as);
-              await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
+              if (answered) await send(text, text, { session: order.sessionId });
+              else await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
               setAdding(undefined);
             }}
           >
@@ -139,7 +153,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
               </>
             }
           >
-            Documents, small apps and drawings, with every version. Save one from any reply, or ask for it here.
+            Documents, small apps, screen designs and drawings, with every version. Save one from any reply, or ask for it here.
           </Welcome>
         )}
         {forms}
@@ -150,7 +164,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
     <>
       {sample ? <SampleNote onRemove={() => onSample("clearSample")}>Made-up work, to look around in.</SampleNote> : null}
       <div className="af-bar">
-        {artifacts.length < MANY ? null : <input type="search" className="af-field af-search" aria-label="Search titles" placeholder="Search titles" value={search} onChange={(event) => setSearch(event.target.value)} />}
+        {artifacts.length < MANY ? null : <input type="search" className="af-field af-search" aria-label="Search" placeholder="Search titles and contents" value={search} onChange={(event) => setSearch(event.target.value)} />}
         {there.length < 2 ? null : (
           <div className="af-choice" role="group" aria-label="Kind">
             {[{ id: "", plural: "All" }, ...there].map((kind) => (
@@ -168,7 +182,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
       </div>
       {forms}
       {shown.length === 0 ? (
-        <p className="af-quiet">Nothing here matches.</p>
+        <p className="af-quiet" role="status">{places === undefined ? "Searching" : "Nothing here matches."}</p>
       ) : (
         <ul ref={list} className="af-list">
           {shown.map((one) => (
@@ -178,7 +192,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
                 <span className="af-title">
                   <span title={one.title}>{one.title}</span>
                   <span className="af-quiet">
-                    {kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by {names(one.by)}
+                    {words !== "" && !titled(one) ? places![one.id] : `${kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by ${names(one.by)}`}
                   </span>
                 </span>
                 <span className="af-quiet af-n">{one.n === 1 ? "" : `Version ${one.n}`}</span>

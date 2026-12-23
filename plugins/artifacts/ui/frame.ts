@@ -5,12 +5,13 @@
  * Two frames, one in the other, both sandboxed without the page's origin. The inner one holds the
  * app. One frame alone isn't enough: a sandboxed page may still navigate itself, and take what it
  * knows along in the address. The outer frame's policy forbids that, since it decides what its
- * child may load.
+ * child may load. A worker made from the app's own code may run: it keeps the policy of the page that
+ * made it, and has no page, frame or WebRTC of its own. Games use one.
  *
  * What is left: a browser may look up the host of an address before it refuses to go there, so
  * hostile code can still say a few letters to a server that listens. Nothing here can stop that.
  */
-const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'";
+const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-src 'none'";
 /** Scripts, and forms so a form's submit handler runs; the policy still stops the form from going anywhere. Never the page's origin, windows, dialogs or downloads. */
 export const SANDBOX = "allow-scripts allow-forms";
 

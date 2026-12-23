@@ -1,9 +1,11 @@
 /** One artifact: drawn as what it is, with its versions and everything that can be done with it. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAKER, useAct, useContent, useMaker, useNames, useOne, useOther } from "./api";
+import { MAKER, useAct, useContent, useMaker, useNames, useOne, useOther, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
 import { CompareView, type Pair } from "./compare-view";
+import { boardPage } from "./design";
+import { svgFile } from "./drawing-view";
 import { dropDraft, Edit, readDraft, type Draft } from "./edit";
 import { copyFormatted, copyText, download, downloadPng, print } from "./export";
 import { Drawn, useKinds } from "./kinds";
@@ -61,7 +63,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const kinds = useKinds();
   const names = useNames();
   const act = useAct();
-  const { order, send, forget } = useMaker(artifact.id);
+  const { order, send, forget, stop } = useMaker(artifact.id);
   const newest = latest(artifact);
   const kind = kinds.find((one) => one.id === artifact.kind);
 
@@ -71,7 +73,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const [full, setFull] = useState(false);
   const [panel, setPanel] = useState<Panel>();
   const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useWords(artifact.id);
   /** Goes up each time something writes in the request, to bring the keyboard there. */
   const [start, setStart] = useState(0);
   const [editing, setEditing] = useState<Draft & { content: string }>();
@@ -157,7 +159,9 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const name = (extension: string) => fileName(artifact.title, version.n, extension);
   const ways = (text: string): Choice[] => {
     const extension = kind?.extension ?? "txt";
-    const file: Choice = { label: `Download .${extension}`, run: () => download(name(extension), text, kind?.mime ?? "text/plain") };
+    const file: Choice = { label: `Download .${extension}`, run: () => download(name(extension), artifact.kind === "drawing" ? svgFile(text) : text, kind?.mime ?? "text/plain") };
+    if (artifact.kind === "design")
+      return [{ label: "Download all screens on a page", run: () => download(name("html"), boardPage(text, artifact.title), "text/html") }, { ...file, label: "Download source" }, { label: "Copy source", run: () => void run(() => copyText(text), "Copied.") }];
     if (artifact.kind === "document")
       return [
         { label: "Copy with formatting", run: () => void run(() => copyFormatted(drawn()!, text), "Copied. Paste it into a document or a mail.") },
@@ -172,8 +176,15 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     ];
   };
 
+  // What Maker saved since it was asked. The user, or another teammate, may have saved something too.
+  const made = order?.state !== "done" || order.from === undefined ? undefined : artifact.versions.filter((one) => one.n > (order.newest ?? newest.n) && one.session === order.sessionId).at(-1);
+  const others = made !== undefined && artifact.versions.some((one) => one.n > order!.newest! && one.n < made.n && one.session !== made.session);
+  const came = made === undefined ? undefined : { from: others ? artifact.versions[artifact.versions.indexOf(made) - 1]!.n : order!.from!, to: made.n };
+  /** Maker answered without saving anything, so with a question or a reason. */
+  const answered = order?.state === "done" && made === undefined;
+
   const change = (text: string) =>
-    send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { session: version.session, from: version.n, newest: newest.n }).then(() => {
+    send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { session: answered ? order.sessionId : version.session, from: version.n, newest: newest.n }).then(() => {
       setPicked(undefined);
       setPair(undefined);
     });
@@ -189,8 +200,6 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const escape = inWindow ? shut : undefined;
   const wide = inWindow || page;
 
-  // Maker may also answer without saving anything.
-  const came = order?.state === "done" && order.from !== undefined && newest.n > (order.newest ?? newest.n) ? { from: order.from, to: newest.n } : undefined;
   const keepCopy = () =>
     void run(async () => {
       const { id } = await act("save", { title: artifact.title, kind: artifact.kind, content, note: "", by: "" });
@@ -207,7 +216,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       )}
     </div>
   ) : (
-    <MakerForm label="Ask for a change" hint={HINTS[artifact.kind] ?? "Say what should be different"} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order?.state === "working"} start={start} />
+    <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order?.state === "working"} start={start} />
   );
   const work = (
     <>
@@ -258,7 +267,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
                   title: artifact.title,
                   text: content,
                   // Someone has to answer the comments, and the user’s own document has no maker.
-                  by: version.by || MAKER,
+                  by: names(version.by || MAKER),
                   source: { kind: "artifact", id: artifact.id },
                 });
                 if (opened.id === undefined) throw new Error(opened.refused ?? "Draft Review didn’t open it.");
@@ -286,7 +295,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
       {order === undefined || artifact.sample ? null : (
-        <Progress order={order} onForget={forget} onAgain={ask}>
+        <Progress order={order} onForget={forget} onStop={stop} onAgain={ask}>
           {came === undefined ? null : (
             <Button look="primary" onClick={() => compareWith(came)}>
               See what changed
@@ -393,6 +402,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             draft={editing}
             content={editing.content}
             newest={newest.n}
+            preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill={wide} onEscape={escape} />}
             onClose={() => {
               stopEditing();
               toHeading();
@@ -411,12 +421,12 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         ) : (
           <>
             {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
-            <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill={wide} onEscape={escape} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
+            <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill={wide} onEscape={escape} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
           </>
         )}
       </div>
       {wide ? null : asking}
-      <Announce>{came !== undefined ? `Version ${newest.n} is here.` : ""}</Announce>
+      <Announce>{came !== undefined ? `Version ${came.to} is here.` : ""}</Announce>
     </>
   );
   const inside = wide ? (
@@ -453,6 +463,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
 const HINTS: Record<string, string> = {
   document: "Cut it to one page and make the opening plainer",
   app: "Add a button that copies the result",
+  design: "Add an empty state to the first screen, and make the buttons larger on the phone",
   drawing: "Move the payment step to the left and use fewer colours",
 };
 

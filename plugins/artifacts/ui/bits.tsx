@@ -5,6 +5,7 @@ import { Button } from "./shared/parts";
 const SIGNS: Record<string, string> = {
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   app: "M4 5h16v14H4zM4 9h16M7 7h.01M10 7h.01",
+  design: "M3 5h12v14H3zM18 8h3v11h-3zM3 9h12M6 13h5",
   drawing: "M4 20V4h16v16zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01",
 };
 /** A kind's sign. The words beside it name the kind. */

@@ -3,13 +3,15 @@ import { useMemo, useState } from "react";
 import type { BuiltInProps } from "./kinds";
 import { Button } from "./shared/parts";
 
-/** The SVG as an address of its own. A picture needs the namespace, which models leave out. */
-export function pictureOf(svg: string): string {
+/** The SVG as a file of its own. Outside a page it needs the namespace, which models leave out. */
+export function svgFile(svg: string): string {
   const start = svg.search(/<svg[\s/>]/i);
   const own = start < 0 ? svg : svg.slice(start);
   const tag = /^<svg[^>]*>/i.exec(own)?.[0] ?? "";
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(/\sxmlns=/.test(tag) ? own : own.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"'))}`;
+  return /\sxmlns=/.test(tag) ? own : own.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
 }
+/** The same, as an address. */
+export const pictureOf = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgFile(svg))}`;
 
 export function DrawingView({ content, title, fill, onProblem }: BuiltInProps) {
   const source = useMemo(() => pictureOf(content), [content]);

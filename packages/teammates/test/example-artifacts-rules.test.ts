@@ -3,30 +3,40 @@ import { describe, expect, it } from "vitest";
 import { compare, shared, summary } from "../../../plugins/artifacts/ui/compare";
 import { boxed, SANDBOX } from "../../../plugins/artifacts/ui/frame";
 import { inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
-import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, moveInto, partCalled, titled, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
+import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, moveInto, partCalled, readable, around, titled, whichOf, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
 
 const version = (key: string): NewVersion => ({ key, at: 1, by: "", note: "", size: 1, session: "", reply: "" });
 const APP = "<!doctype html><title>Tip splitter</title><button>Split</button><script>1</script>";
 
 describe("what a reply offers to keep", () => {
   it("keeps the app or drawing a reply is about, without the words around it", () => {
-    expect(worthKeeping(`Here you go:\n\n\`\`\`html\n${APP}\n\`\`\`\n\nOpen it.`)).toEqual({ kind: "app", title: "Tip splitter", content: APP });
-    expect(worthKeeping('```svg\n<svg viewBox="0 0 1 1"><title>Logo</title></svg>\n```')).toMatchObject({ kind: "drawing", title: "Logo" });
+    expect(worthKeeping(`Here you go:\n\n\`\`\`html\n${APP}\n\`\`\`\n\nOpen it.`)).toEqual([{ kind: "app", title: "Tip splitter", content: APP }]);
+    expect(worthKeeping('```svg\n<svg viewBox="0 0 1 1"><title>Logo</title></svg>\n```')).toMatchObject([{ kind: "drawing", title: "Logo" }]);
   });
   it("keeps a report whole, snippets and all", () => {
     const report = `# Report\n\n${"Plain words about the work. ".repeat(30)}\n\n\`\`\`html\n${APP}\n\`\`\``;
-    expect(worthKeeping(report)).toEqual({ kind: "document", title: "Report", content: report });
+    expect(worthKeeping(report)).toEqual([{ kind: "document", title: "Report", content: report }]);
+  });
+  it("keeps each of several, and leaves out the icon beside one", () => {
+    const svg = (name: string, more = "") => `\`\`\`svg\n<svg viewBox="0 0 1 1"><title>${name}</title>${more}</svg>\n\`\`\``;
+    const long = "<path d='M0 0'/>".repeat(30);
+    expect(worthKeeping(`${svg("Before", long)}\n\nand\n\n${svg("After", long)}`).map((one) => one.title)).toEqual(["Before", "After"]);
+    expect(worthKeeping(`${svg("Icon")}\n\n${svg("Map", long)}`).map((one) => one.title)).toEqual(["Map"]);
+  });
+  it("tells a design of screens from an app", () => {
+    const design = '<style>p{}</style><section data-screen="Sign in"><p>Hi</p></section>';
+    expect([kindOf(design), kindOf(design, "a.html"), kindOf("# On <section data-screen='x'>"), worthKeeping(`\`\`\`html\n${design}\n\`\`\``)[0]?.kind]).toEqual(["design", "design", "document", "design"]);
   });
   it("offers nothing for a chat answer", () => {
-    expect(worthKeeping("Yes, that works. Shall I start?")).toBeUndefined();
-    expect(worthKeeping("```ts\nconst a = 1;\n```")).toBeUndefined();
+    expect(worthKeeping("Yes, that works. Shall I start?")).toEqual([]);
+    expect(worthKeeping("```ts\nconst a = 1;\n```")).toEqual([]);
   });
   it("keeps a document written as a block of Markdown whole, blocks inside it included", () => {
     const inside = "# Runbook\n\n```sh\nnpm start\n```\n\nThen wait until the port answers before you send anyone there.";
-    expect(worthKeeping(`Here it is:\n\n\`\`\`markdown\n${inside}\n\`\`\`\n\nAnything else?`)).toEqual({ kind: "document", title: "Runbook", content: inside });
+    expect(worthKeeping(`Here it is:\n\n\`\`\`markdown\n${inside}\n\`\`\`\n\nAnything else?`)).toEqual([{ kind: "document", title: "Runbook", content: inside }]);
   });
   it("reads a name as it is shown, and cuts a long one between words", () => {
-    expect(worthKeeping(`\`\`\`html\n<!doctype html><title>Fish &amp; chips</title><p>${"x".repeat(80)}</p>\n\`\`\``)?.title).toBe("Fish & chips");
+    expect(worthKeeping(`\`\`\`html\n<!doctype html><title>Fish &amp; chips</title><p>${"x".repeat(80)}</p>\n\`\`\``)[0]?.title).toBe("Fish & chips");
     const cut = titled("many words ".repeat(20));
     expect([cut.length <= LIMITS.title, /(many|words)$/.test(cut)]).toEqual([true, true]);
   });
@@ -41,6 +51,11 @@ describe("versions", () => {
     for (let n = 2; n <= LIMITS.versions + 1; n += 1) library = addVersion(library, "a", "document", version(`k${n}`));
     const { versions } = library.artifacts[0]!;
     expect([versions.length, versions[0]!.n, versions.at(-1)!.n]).toEqual([LIMITS.versions, 2, LIMITS.versions + 1]);
+  });
+  it("won't put a change on top of a version its maker never saw", () => {
+    let library = add(EMPTY, { id: "a", title: "A", kind: "document" }, version("k1"));
+    library = addVersion(library, "a", "document", version("k2"), 1);
+    expect(() => addVersion(library, "a", "document", version("k3"), 1)).toThrow("Its newest version is 2, not 1");
   });
   it("won't join two kinds, or an artifact with itself", () => {
     let library = add(EMPTY, { id: "a", title: "A", kind: "document" }, version("k1"));
@@ -62,6 +77,11 @@ describe("reading a document", () => {
   it("takes an underlined line for a heading, and a line on its own for a rule", () => {
     expect(parse("Costs\n---\n\nText\n\n---")).toMatchObject([{ t: "heading", level: 2, text: "Costs" }, { t: "text" }, { t: "line" }]);
   });
+  it("reads signs by name, addresses with brackets, and leaves comments out", () => {
+    expect(inline("Fish &amp; chips &#8364;5 &nope; <!-- check -->")).toEqual(["Fish & chips €5 &nope; "]);
+    expect(inline("(see https://example.com/a_(b))")).toMatchObject(["(see ", { to: "https://example.com/a_(b)" }, ")"]);
+    expect(parse("<!-- for\nus -->\n# Hi\n\n> [!NOTE]\n> Mind this.")).toMatchObject([{ t: "heading" }, { t: "quote", blocks: [{ text: "**Note**" }, { text: "Mind this." }] }]);
+  });
   it("reads tables, nested lists and checkboxes", () => {
     expect(parse("| a | b |\n| --- | ---: |\n| 1 | 2 |")).toMatchObject([{ t: "table", head: ["a", "b"], rows: [["1", "2"]] }]);
     expect(parse("- [x] one\n  - two")).toMatchObject([{ t: "list", items: [{ done: true, blocks: [{ t: "text", text: "one" }, { t: "list" }] }] }]);
@@ -73,6 +93,19 @@ describe("comparing", () => {
     const changes = compare("document", "# Plan\n\nLaunch on 14 April.\n\nOld risk entirely.", "# Plan\n\nLaunch on 21 April.\n\nSomething quite different now.");
     expect(summary(changes)).toBe("1 changed, 1 added, 1 removed");
     expect(changes.find((one) => one.is === "changed")).toMatchObject({ parts: expect.arrayContaining([{ is: "gone", text: "14" }, { is: "new", text: "21" }]) });
+  });
+  it("shows a link that goes elsewhere, and a box that was ticked", () => {
+    const link = compare("document", "See [the price](https://a.example/1).", "See [the price](https://a.example/2).");
+    expect(link).toMatchObject([{ is: "formatted", parts: expect.arrayContaining([{ is: "gone", text: "1" }, { is: "new", text: "2" }]) }]);
+    expect(compare("document", "- [ ] Call Ana", "- [x] Call Ana")).toMatchObject([{ is: "formatted", parts: expect.arrayContaining([{ is: "gone", text: "☐" }, { is: "new", text: "☑" }]) }]);
+    // The words changed too, and the address isn't lost behind them.
+    expect(JSON.stringify(compare("document", "See [the price](https://a.example/1) today.", "See [the price](https://a.example/2) now."))).toContain('"new","text":"2"');
+  });
+  it("compares a long rewrite without stopping the page", () => {
+    const text = (seed: number) => Array.from({ length: 300 }, (_, at) => Array.from({ length: 90 }, (_, word) => `w${(at * 7 + word * seed) % 900}`).join(" ")).join("\n\n");
+    const from = performance.now();
+    compare("document", text(31), text(47));
+    expect(performance.now() - from).toBeLessThan(1_500);
   });
   it("never calls two versions the same when a rule was added to one", () => {
     expect(summary(compare("document", "One\n\nTwo", "One\n\n---\n\nTwo"))).toBe("1 added");
@@ -104,5 +137,17 @@ describe("asking for a change to one part", () => {
     const long = partCalled(Array.from({ length: 400 }, (_, at) => `word${at}`).join(" "));
     expect(long).toContain("“word0 word1");
     expect(long.length).toBeLessThan(200);
+  });
+  it("says which one is meant when the words stand in several places", () => {
+    const all = "Desk Started Phone Started";
+    expect(whichOf(all, "Started", all.lastIndexOf("Started"))).toEqual({ nth: 2, of: 2 });
+    expect(partCalled("Started", { nth: 2, line: "Phone · Started", under: "Tasks" })).toBe("In the 2nd “Started”, in the line “Phone · Started”, under “Tasks”");
+  });
+});
+
+describe("searching", () => {
+  it("finds the words a page shows, not the code that draws it", () => {
+    const page = readable("app", "<style>.price{}</style><p>Costs $9 a month</p><script>price()</script>");
+    expect([around(page, "price"), around(page, "costs")]).toEqual([undefined, "Costs $9 a month"]);
   });
 });

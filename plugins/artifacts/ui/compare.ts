@@ -10,7 +10,8 @@ export type Row =
   | { readonly is: "same"; readonly line: Line }
   | { readonly is: "gone" | "new"; readonly line: Line }
   | { readonly is: "changed"; readonly line: Line; readonly parts: readonly Part[] }
-  | { readonly is: "formatted"; readonly line: Line };
+  /** The words are the same, so its parts are of how it is written. */
+  | { readonly is: "formatted"; readonly line: Line; readonly parts: readonly Part[] };
 
 /** Past this many differing entries the rest is shown as replaced: finding the shortest answer isn't worth freezing the page. */
 const FARTHEST = 1_200;
@@ -114,6 +115,22 @@ function tidy(parts: readonly Part[]): Part[] {
   return out;
 }
 
+/** How long each word of a text is in all the places it stands. Two texts share no more than the smaller of each. */
+const lengths = (text: string): ReadonlyMap<string, number> => {
+  const found = new Map<string, number>();
+  for (const token of tokens(text)) if (token.trim() !== "") found.set(token, (found.get(token) ?? 0) + token.length);
+  return found;
+};
+/** The most of two texts that can be the same, from 0 to 1, without the cost of finding out what is. */
+const atMost = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): number => {
+  let same = 0;
+  for (const [token, length] of a) same += Math.min(length, b.get(token) ?? 0);
+  const size = (one: ReadonlyMap<string, number>) => [...one.values()].reduce((sum, length) => sum + length, 0);
+  return same / Math.max(1, size(a), size(b));
+};
+/** Lines with this much in common are one line that changed. */
+const SAME = 0.45;
+
 /** How much of two lines is the same, from 0 to 1. */
 const alike = (parts: readonly Part[]): number => {
   const size = (is: Part["is"]) => parts.reduce((sum, part) => sum + (part.is === is ? part.text.trim().length : 0), 0);
@@ -140,16 +157,20 @@ export function compareLines(before: readonly Line[], after: readonly Line[]): R
 function between(gone: readonly Line[], fresh: readonly Line[]): Row[] {
   const rows: Row[] = [];
   let next = 0;
+  const held = fresh.map((line) => lengths(line.text));
   for (const line of gone) {
+    const own = lengths(line.text);
     // Looking far ahead in a long rewrite costs more than it finds.
-    const ahead = fresh.slice(next, next + 12).findIndex((one) => one.as === line.as && (one.text === line.text || alike(words(line.text, one.text)) >= 0.45));
+    const ahead = fresh.slice(next, next + 12).findIndex((one, at) => one.as === line.as && (one.text === line.text || (atMost(own, held[next + at]!) >= SAME && alike(words(line.text, one.text)) >= SAME)));
     if (ahead < 0) {
       rows.push({ is: "gone", line });
       continue;
     }
     for (const one of fresh.slice(next, next + ahead)) rows.push({ is: "new", line: one });
     const match = fresh[next + ahead]!;
-    rows.push(match.text === line.text ? { is: "formatted", line: match } : { is: "changed", line: match, parts: words(line.text, match.text) });
+    // A link that goes elsewhere now shows only in how it is written.
+    const written = match.text === line.text || match.behind !== line.behind;
+    rows.push({ is: match.text === line.text ? "formatted" : "changed", line: written ? { ...match, mark: undefined } : match, parts: written ? words(line.source, match.source) : words(line.text, match.text) });
     next += ahead + 1;
   }
   return [...rows, ...fresh.slice(next).map((line): Row => ({ is: "new", line }))];
@@ -157,7 +178,7 @@ function between(gone: readonly Line[], fresh: readonly Line[]): Row[] {
 
 /** What changed between two versions of one kind: a document by what it says, anything else by its source. */
 export function compare(kind: string, before: string, after: string): Row[] {
-  const source = (text: string): Line[] => text.split("\n").map((line) => ({ as: "code", text: line, look: line, level: 0 }));
+  const source = (text: string): Line[] => text.split("\n").map((line) => ({ as: "code", text: line, look: line, source: line, behind: "", level: 0 }));
   const read = kind === "document" ? (text: string) => linesOf(parse(text)) : source;
   return compareLines(read(before), read(after));
 }

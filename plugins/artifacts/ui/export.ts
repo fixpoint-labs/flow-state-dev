@@ -5,6 +5,8 @@ import { pictureOf } from "./drawing-view";
 function htmlOf(drawn: Element): string {
   const copy = drawn.cloneNode(true) as Element;
   for (const box of copy.querySelectorAll("input")) box.replaceWith(box.hasAttribute("checked") || box.checked ? "☑ " : "☐ ");
+  // A link within the document leads nowhere outside it.
+  for (const button of copy.querySelectorAll("button")) button.replaceWith(...button.childNodes);
   for (const one of copy.querySelectorAll("*")) for (const { name } of [...one.attributes]) if (!["href", "start", "style"].includes(name)) one.removeAttribute(name);
   return copy.innerHTML;
 }
@@ -52,7 +54,9 @@ export async function downloadPng(name: string, svg: string): Promise<void> {
   download(name, blob, "image/png");
 }
 
-const PRINT = `@page{margin:20mm}body{font:11pt/1.5 Georgia,"Times New Roman",serif;color:#111}h1,h2,h3,h4{font-family:system-ui,sans-serif;line-height:1.2;break-after:avoid}h1{font-size:20pt}h2{font-size:14pt}h3{font-size:12pt}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #bbb;padding:4pt 6pt;text-align:left;vertical-align:top}tr,pre,blockquote{break-inside:avoid}pre{white-space:pre-wrap;font-size:9pt;background:#f4f4f4;padding:6pt}code{font-family:ui-monospace,monospace;font-size:.92em}blockquote{margin-left:0;padding-left:10pt;border-left:2pt solid #bbb;color:#444}`;
+/** A table with more columns than this gets smaller letters, and one with more than the second a page on its side. */
+const COLUMNS = { small: 6, turned: 9 };
+const PRINT = `@page{margin:20mm}body{font:11pt/1.5 Georgia,"Times New Roman",serif;color:#111}h1,h2,h3,h4{font-family:system-ui,sans-serif;line-height:1.2;break-after:avoid}h1{font-size:20pt}h2{font-size:14pt}h3{font-size:12pt}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #bbb;padding:4pt 6pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}table.small{font-size:8.5pt}table.small :is(th,td){padding:3pt 4pt}tr,pre,blockquote{break-inside:avoid}pre{white-space:pre-wrap;font-size:9pt;background:#f4f4f4;padding:6pt}code{font-family:ui-monospace,monospace;font-size:.92em}blockquote{margin-left:0;padding-left:10pt;border-left:2pt solid #bbb;color:#444}`;
 /** The browser's print window for a document alone, which also saves a PDF. */
 export function print(drawn: Element, title: string): void {
   const frame = document.createElement("iframe");
@@ -64,6 +68,10 @@ export function print(drawn: Element, title: string): void {
   page.head.append(Object.assign(page.createElement("style"), { textContent: PRINT }));
   // What is put in was drawn here from Markdown, so it holds no HTML of the document's own.
   page.body.innerHTML = htmlOf(drawn);
+  // Paper doesn't scroll, so what doesn't fit would be cut off.
+  const tables = [...page.querySelectorAll("table")];
+  for (const table of tables) if ((table.rows[0]?.cells.length ?? 0) > COLUMNS.small) table.className = "small";
+  if (tables.some((table) => (table.rows[0]?.cells.length ?? 0) > COLUMNS.turned)) page.head.append(Object.assign(page.createElement("style"), { textContent: "@page{size:landscape;margin:12mm}" }));
   // A PDF takes its name from the page that prints it.
   const name = document.title;
   frame.contentWindow!.addEventListener("afterprint", () => {

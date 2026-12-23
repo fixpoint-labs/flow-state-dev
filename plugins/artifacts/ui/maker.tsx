@@ -1,6 +1,7 @@
 /** Asking Maker, and how it is going. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Order } from "./api";
+import { Words } from "./document-view";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -82,7 +83,8 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
 }
 
 /** What Maker is doing, or said when it was done. */
-export function Progress({ order, onForget, onAgain, children }: { order: Order; onForget: () => void; onAgain: (text: string) => void; children?: ReactNode }) {
+export function Progress({ order, onForget, onStop, onAgain, children }: { order: Order; onForget: () => void; onStop: () => Promise<void>; onAgain: (text: string) => void; children?: ReactNode }) {
+  const [stopping, setStopping] = useState<string>();
   if (order.state === "failed")
     return (
       <Problem
@@ -97,13 +99,25 @@ export function Progress({ order, onForget, onAgain, children }: { order: Order;
   return (
     <div className="af-note" role="status" data-working={order.state === "working" || undefined}>
       {order.state === "working" ? (
-        <span>
-          <strong>Maker is working on it.</strong> “{order.text.length > 140 ? `${order.text.slice(0, 139)}…` : order.text}”
-        </span>
+        <>
+          <span>
+            <strong>Maker is working on it.</strong> “{order.text.length > 140 ? `${order.text.slice(0, 139)}…` : order.text}”
+          </span>
+          <Button
+            look="quiet"
+            disabled={stopping === order.requestId}
+            onClick={() => {
+              setStopping(order.requestId);
+              void onStop();
+            }}
+          >
+            {stopping === order.requestId ? "Stopping" : "Stop"}
+          </Button>
+        </>
       ) : (
         <>
           <span>
-            <strong>Maker:</strong> {order.said === "" || order.said === undefined ? "Done." : order.said}
+            <strong>Maker:</strong> {order.said === "" || order.said === undefined ? "Done." : <Words>{order.said}</Words>}
           </span>
           {children}
           <Button look="quiet" onClick={onForget}>

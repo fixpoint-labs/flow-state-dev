@@ -3,6 +3,21 @@ import { Fragment, useMemo, useRef, type ReactNode } from "react";
 import type { BuiltInProps } from "./kinds";
 import { inline, parse, plain, safeLink, type Block, type Inline } from "./markdown";
 
+/** The name GitHub gives a heading, which links within a document use. */
+const nameOf = (heading: string) => heading.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+function goTo(from: HTMLElement, name: string): void {
+  let wanted = name.toLowerCase();
+  try {
+    wanted = decodeURIComponent(wanted);
+  } catch {
+    // Not an encoded address: taken as it is.
+  }
+  const nth = /^(.*)-(\d+)$/.exec(wanted);
+  const headings = [...(from.closest("[data-document]")?.querySelectorAll<HTMLElement>("[data-heading]") ?? [])];
+  const named = (one: string) => headings.filter((heading) => nameOf(heading.textContent ?? "") === one);
+  (named(wanted)[0] ?? (nth === null ? undefined : named(nth[1]!)[Number(nth[2])]))?.scrollIntoView({ block: "start" });
+}
+
 const drawn = (one: Inline, at: number): ReactNode => {
   if (typeof one === "string") return one;
   switch (one.t) {
@@ -18,7 +33,21 @@ const drawn = (one: Inline, at: number): ReactNode => {
       return <s key={at}>{one.inside.map(drawn)}</s>;
     case "link": {
       const to = safeLink(one.to);
-      if (to === undefined) return <Fragment key={at}>{one.inside.map(drawn)}</Fragment>;
+      if (one.to.startsWith("#"))
+        return (
+          <button key={at} type="button" className="af-link" onClick={(event) => goTo(event.currentTarget, one.to.slice(1))}>
+            {one.inside.map(drawn)}
+          </button>
+        );
+      // A file beside the document, or an address that must not be opened: the words, and where they point.
+      if (to === undefined)
+        return one.to === "" || /^\s*javascript:/i.test(one.to) ? (
+          <Fragment key={at}>{one.inside.map(drawn)}</Fragment>
+        ) : (
+          <span key={at} className="af-nowhere" title={`Links to ${one.to}`}>
+            {one.inside.map(drawn)}
+          </span>
+        );
       return (
         <a key={at} href={to} target="_blank" rel="noopener noreferrer">
           {one.inside.map(drawn)}
@@ -27,7 +56,8 @@ const drawn = (one: Inline, at: number): ReactNode => {
     }
   }
 };
-const Words = ({ children }: { children: string }) => <>{useMemo(() => inline(children), [children]).map(drawn)}</>;
+/** One line of Markdown, without blocks. */
+export const Words = ({ children }: { children: string }) => <>{useMemo(() => inline(children), [children]).map(drawn)}</>;
 
 function Blocks({ blocks, tight = false }: { blocks: readonly Block[]; tight?: boolean }) {
   return blocks.map((block, at): ReactNode => {
@@ -104,9 +134,18 @@ function Blocks({ blocks, tight = false }: { blocks: readonly Block[]; tight?: b
 
 /** With this much width the headings stand beside the document, else they stay folded above it. As in the stylesheet. */
 const BESIDE = 1_100;
-const unfold = (node: HTMLDetailsElement | null) => {
-  if (node !== null) node.open = node.parentElement!.clientWidth >= BESIDE;
+const settle = (fill: boolean) => (node: HTMLDetailsElement | null) => {
+  if (node === null) return;
+  if (fill && node.parentElement!.clientWidth >= BESIDE) node.open = true;
+  // It stays at the top of what scrolls. Within that one's padding the document would show above it.
+  for (let up = node.parentElement; up; up = up.parentElement) {
+    const { overflowY, paddingTop } = getComputedStyle(up);
+    if (overflowY !== "auto" && overflowY !== "scroll") continue;
+    node.style.setProperty("--af-top", `-${paddingTop || "0px"}`);
+    break;
+  }
 };
+const settled = { true: settle(true), false: settle(false) };
 
 /** A document with this many headings gets a list of them. */
 const LONG = 5;
@@ -119,12 +158,20 @@ export function DocumentView({ content, title, fill }: BuiltInProps) {
   return (
     <div className="af-paper" data-fill={fill || undefined}>
       {headings.length < LONG ? null : (
-        <details className="af-contents" ref={fill ? unfold : undefined}>
+        <details className="af-contents" ref={settled[fill ? "true" : "false"]}>
           <summary>Contents</summary>
           <ol>
             {headings.map((one, at) => (
               <li key={at} style={{ paddingLeft: Math.min(one.level - top, 3) * 14 }}>
-                <button type="button" onClick={() => root.current!.querySelectorAll(":scope > [data-heading]")[at]?.scrollIntoView({ block: "start" })}>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    root.current!.querySelectorAll(":scope > [data-heading]")[at]?.scrollIntoView({ block: "start" });
+                    const list = event.currentTarget.closest("details")!;
+                    // Above the document it would cover what was asked for.
+                    if (!fill || list.parentElement!.clientWidth < BESIDE) list.open = false;
+                  }}
+                >
                   {plain(one.text)}
                 </button>
               </li>

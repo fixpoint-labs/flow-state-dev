@@ -65,6 +65,47 @@ export function useContent(key: string) {
   return { text: held.get(key) ?? own?.text, failed: own?.failed, retry: () => setTries((n) => n + 1) };
 }
 
+/** Typing may pause this long, in milliseconds, before a search goes out. */
+const PAUSE = 250;
+/** Where the words are found inside artifacts, as the text around them by artifact id. Nothing while it looks. */
+export function useSearch(words: string): Readonly<Record<string, string>> | undefined {
+  const client = usePageClient();
+  const [found, setFound] = useState<{ words: string; places: Record<string, string> }>();
+  useEffect(() => {
+    if (words === "") return;
+    let current = true;
+    const timer = setTimeout(
+      () =>
+        client.view(viewRef(FLOW, "search"), { words } as never).then(
+          ({ value }) => current && setFound({ words, places: (value as { places: Record<string, string> }).places }),
+          // The titles are searched on the page, so they still answer.
+          () => current && setFound({ words, places: {} }),
+        ),
+      PAUSE,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [client, words]);
+  return words === "" ? {} : found?.words === words ? found.places : undefined;
+}
+
+const WORDS = "artifacts.words.";
+/** What is being written to Maker about `about`, kept while the window is open: looking at something else must not cost a long request. */
+export function useWords(about: string): readonly [string, (text: string) => void] {
+  const [text, setText] = useState(() => sessionStorage.getItem(WORDS + about) ?? "");
+  const set = useCallback(
+    (next: string) => {
+      setText(next);
+      if (next === "") sessionStorage.removeItem(WORDS + about);
+      else sessionStorage.setItem(WORDS + about, next);
+    },
+    [about],
+  );
+  return [text, set];
+}
+
 /** A teammate's name for its id; "You" for none. */
 export function useNames(): (id: string) => string {
   const team = useTeam();
@@ -151,7 +192,10 @@ function follow(client: Client, one: Order) {
     .flow(one.flow)
     .request(one.requestId)
     .result()
-    .then((result) => (result.status === "completed" ? end("done", typeof result.output === "string" ? result.output : "") : end("failed", result.error?.message ?? "Maker stopped before it was done.")))
+    .then((result) => {
+      if (result.status === "completed") return end("done", typeof result.output === "string" ? result.output : "");
+      end("failed", result.status === "aborted" ? "You stopped it." : (result.error?.message ?? "It ended early."));
+    })
     .catch((error: unknown) => {
       // Only the server can say it is over. Not reaching it says nothing about Maker, who works on.
       if (error instanceof ClientHttpError && error.status === 404 && Date.now() - one.at > ARRIVING) return end("failed", "Teammates knows nothing of it. Try it again.");
@@ -182,11 +226,11 @@ export function useMaker(about: string) {
   }, [client, all]);
   const forget = useCallback(() => setOrders((now) => now.filter((one) => one.about !== about)), [about]);
   const send = useCallback(
-    async (text: string, message: string, change?: { session: string; from: number; newest: number }) => {
-      const { flow, sessionId } = await addressOf(client, change?.session ?? "");
+    async (text: string, message: string, go: { session?: string; from?: number; newest?: number } = {}) => {
+      const { flow, sessionId } = await addressOf(client, go.session ?? "");
       // Written down first, under an id of its own: it runs even when the answer to sending it is lost.
       const requestId = newId("artifacts");
-      setOrders((now) => [...now.filter((one) => one.about !== about), { about, text, state: "working", at: Date.now(), from: change?.from, newest: change?.newest, flow, sessionId, requestId }]);
+      setOrders((now) => [...now.filter((one) => one.about !== about), { about, text, state: "working", at: Date.now(), from: go.from, newest: go.newest, flow, sessionId, requestId }]);
       try {
         await client.flow(flow).send("respond", { message }, { sessionId, requestId });
       } catch (error) {
@@ -198,5 +242,9 @@ export function useMaker(about: string) {
     },
     [client, about],
   );
-  return { order: mine, send, forget };
+  /** Have Maker stop. How it ended comes back as it always does; one that just finished is none the worse. */
+  const stop = useCallback(async () => {
+    if (mine?.state === "working") await client.flow(mine.flow).request(mine.requestId).abort().catch(() => undefined);
+  }, [client, mine]);
+  return { order: mine, send, forget, stop };
 }

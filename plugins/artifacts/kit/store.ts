@@ -59,6 +59,8 @@ export async function answering<T extends object>(work: () => Promise<T>): Promi
 export interface Saving {
   /** The artifact to add a version to; none for a new one. */
   readonly artifact?: string;
+  /** The newest version the one who saves knows of. Another by now, and it is refused, so nobody's work is undone unseen. */
+  readonly newest?: number;
   readonly title: string;
   readonly kind: string;
   readonly content: string;
@@ -69,7 +71,9 @@ export interface Saving {
 }
 
 /** Keep `one` as a new artifact, or as the next version of one. */
-export async function save(ctx: BlockContext, kinds: readonly string[], one: Saving): Promise<{ id: string; version: number }> {
+export async function save(ctx: BlockContext, kinds: readonly string[], given: Saving): Promise<{ id: string; version: number }> {
+  // Files from Windows end their lines another way, which would make every line of a comparison new.
+  const one = { ...given, content: given.content.replace(/\r\n?/g, "\n") };
   if (!kinds.includes(one.kind)) throw new Refused(`There is no kind "${one.kind}". There is ${kinds.join(", ")}.`);
   const wrong = wrongWith(one.kind, one.content);
   if (wrong !== undefined) throw new Refused(wrong);
@@ -83,7 +87,7 @@ export async function save(ctx: BlockContext, kinds: readonly string[], one: Sav
   // The content first, so a version in the list always has it.
   await contentsOf(ctx).upsert(key, { text: one.content });
   try {
-    const after = await change(ctx, (now) => (one.artifact === undefined ? add(now, { id, title: one.title, kind: one.kind }, version) : addVersion(now, id, one.kind, version)));
+    const after = await change(ctx, (now) => (one.artifact === undefined ? add(now, { id, title: one.title, kind: one.kind }, version) : addVersion(now, id, one.kind, version, one.newest)));
     return { id, version: after.artifacts.find((artifact) => artifact.id === id)!.versions.find((saved) => saved.key === key)!.n };
   } catch (error) {
     await contentsOf(ctx).delete(key);

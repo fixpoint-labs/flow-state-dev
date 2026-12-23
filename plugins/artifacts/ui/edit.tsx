@@ -1,5 +1,5 @@
 /** Changing an artifact's source by hand. What is typed outlives the screen until it is saved or dropped. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useEscape } from "./bits";
 import { LIMITS } from "./rules";
 import { newId } from "./shared/page";
@@ -33,11 +33,12 @@ export const dropDraft = ({ key }: Draft): void => {
 /** Typing may pause this long, in milliseconds, before it is written down. */
 const PAUSE = 400;
 
-export function Edit({ id, draft, content, newest, onSave, onClose }: { id: string; draft: Draft; content: string; newest: number; onSave: (text: string, note: string) => Promise<boolean>; onClose: () => void }) {
+export function Edit({ id, draft, content, newest, preview, onSave, onClose }: { id: string; draft: Draft; content: string; newest: number; preview: (text: string) => ReactNode; onSave: (text: string, note: string) => Promise<boolean>; onClose: () => void }) {
   const [text, setText] = useState(draft.text);
   const [note, setNote] = useState(draft.note);
   const [saving, setSaving] = useState(false);
   const [sure, setSure] = useState(false);
+  const [looking, setLooking] = useState(false);
   const changed = text !== content;
 
   const [key] = useState(() => `${DRAFT}${id}.${newId("draft")}`);
@@ -95,7 +96,16 @@ export function Edit({ id, draft, content, newest, onSave, onClose }: { id: stri
           </span>
         </div>
       )}
-      <textarea className="af-field" aria-label={`Source of version ${draft.from}`} value={text} readOnly={saving} spellCheck={false} autoFocus onChange={(event) => setText(event.target.value)} />
+      <div className="af-choice" role="group" aria-label="Show">
+        <button type="button" aria-pressed={!looking} onClick={() => setLooking(false)}>
+          Write
+        </button>
+        <button type="button" aria-pressed={looking} onClick={() => setLooking(true)}>
+          Preview
+        </button>
+      </div>
+      {looking ? preview(text) : null}
+      <textarea className="af-field" hidden={looking} aria-label={`Source of version ${draft.from}`} value={text} readOnly={saving} spellCheck={false} autoFocus onChange={(event) => setText(event.target.value)} />
       {sure ? (
         <div className="af-note" role="group" aria-label="Discard">
           <span>Discard your changes?</span>

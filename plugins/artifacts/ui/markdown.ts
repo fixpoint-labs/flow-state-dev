@@ -58,6 +58,14 @@ function blocksOf(lines: readonly string[], depth: number): Block[] {
       at += 1;
       continue;
     }
+    // A note to whoever writes the document, not to who reads it.
+    const noted = /^ {0,3}<!--/.test(line) ? lines.slice(at).findIndex((one) => one.includes("-->")) : -1;
+    if (noted >= 0) {
+      const rest = lines[at + noted]!.replace(/^[\s\S]*?-->/, "");
+      at += noted + 1;
+      if (rest.trim() !== "") blocks.push(...blocksOf([rest], depth + 1));
+      continue;
+    }
     const heading = HEADING.exec(line);
     if (heading !== null) {
       blocks.push({ t: "heading", level: heading[1]!.length, text: (heading[2] ?? "").trim() });
@@ -82,6 +90,9 @@ function blocksOf(lines: readonly string[], depth: number): Block[] {
       const held: string[] = [];
       // A line that goes on with a quoted paragraph needs no mark of its own.
       for (; at < lines.length && (QUOTE.test(lines[at]!) || (lines[at]!.trim() !== "" && held.at(-1)!.trim() !== "" && !interrupts(lines, at))); at += 1) held.push(lines[at]!.replace(QUOTE, ""));
+      // GitHub's `[!NOTE]`: the word says what the quote is.
+      const label = /^\[!([A-Z]+)\]\s*$/.exec(held[0]!)?.[1];
+      if (label !== undefined) held.splice(0, 1, `**${label.charAt(0)}${label.slice(1).toLowerCase()}**`, "");
       blocks.push({ t: "quote", blocks: blocksOf(held, depth + 1) });
       continue;
     }
@@ -179,12 +190,22 @@ const INLINE = new RegExp(
     /(?<![\p{L}\p{N}_])_(?=[^\s_])([^_]*?[^\s_])_(?![\p{L}\p{N}_])/u, // 10
     /~~(?=\S)([^~]*?\S)~~/u, // 11
     /( {2,}\n|\\\n|<br\s*\/?>\n?)/u, // 12
-    /(?<![\p{L}\p{N}/])(https?:\/\/[^\s<>]*[^\s<>.,:;!?'")\]*_~])/u, // 13
+    /(?<![\p{L}\p{N}/])(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:\([^\s<>()]*\)|[^\s<>().,:;!?'"\]*_~]))/u, // 13, with a bracket only where it was opened in it
+    /&(#\d{1,7}|#x[\da-f]{1,6}|[a-z]{2,8});/iu, // 14 a sign by its name
+    /<!--[\s\S]*?-->/u,
   ]
     .map((one) => one.source)
     .join("|"),
   "gu",
 );
+
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", copy: "©", reg: "®", trade: "™", hellip: "…", mdash: "—", ndash: "–", middot: "·", bull: "•", times: "×", rarr: "→", larr: "←", euro: "€", pound: "£", deg: "°" };
+/** The sign `name` stands for, or as it was written when it stands for none. */
+function signOf(name: string): string {
+  const code = name.startsWith("#") ? Number(name.replace("#x", "0x").replace("#X", "0x").replace("#", "")) : undefined;
+  if (code === undefined) return NAMED[name] ?? `&${name};`;
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : `&${name};`;
+}
 
 export function inline(text: string, depth = 0): Inline[] {
   if (depth > DEEPEST) return [text];
@@ -199,15 +220,17 @@ export function inline(text: string, depth = 0): Inline[] {
   for (const match of text.matchAll(INLINE)) {
     say(text.slice(from, match.index));
     from = match.index + match[0].length;
-    const [, sign, , code, words, to, address, strong, strong2, em, em2, strike, lineBreak, bare] = match;
+    const [, sign, , code, words, to, address, strong, strong2, em, em2, strike, lineBreak, bare, named] = match;
     if (sign !== undefined) say(sign);
     else if (code !== undefined) out.push({ t: "code", text: code.replace(/\n/g, " ").replace(/^ (.*\S.*) $/, "$1") });
     else if (words !== undefined) out.push({ t: "link", to: to ?? "", inside: words === "" ? [to ?? ""] : inline(words, depth + 1) });
     else if (address !== undefined || bare !== undefined) out.push({ t: "link", to: (address ?? bare)!, inside: [(address ?? bare)!.replace(/^mailto:/, "")] });
     else if (lineBreak !== undefined) out.push({ t: "break" });
+    else if (named !== undefined) say(signOf(named));
     else if (strike !== undefined) out.push({ t: "strike", inside: inline(strike, depth + 1) });
     else if ((strong ?? strong2) !== undefined) out.push({ t: "strong", inside: inline((strong ?? strong2)!, depth + 1) });
-    else out.push({ t: "em", inside: inline((em ?? em2)!, depth + 1) });
+    else if ((em ?? em2) !== undefined) out.push({ t: "em", inside: inline((em ?? em2)!, depth + 1) });
+    // What is left is a comment, which nobody reads.
   }
   say(text.slice(from));
   return out;
@@ -219,11 +242,21 @@ export const plain = (text: string): string => {
   return inline(text).map(words).join("");
 };
 
+/** Every address `text` links to, in order. */
+const links = (text: string): string[] => {
+  const within = (one: Inline): string[] => (typeof one === "string" || one.t === "code" || one.t === "break" ? [] : one.t === "link" ? [one.to] : one.inside.flatMap(within));
+  return inline(text).flatMap(within);
+};
+
 /** One line of a document, for comparing: what it says, how it was written, and where it stands. */
 export interface Line {
   readonly text: string;
   /** The same words with other marks count as a change of formatting. */
   readonly look: string;
+  /** As it is written, with its marks. */
+  readonly source: string;
+  /** What its words don't say: where its links go, and whether its box is ticked. */
+  readonly behind: string;
   readonly as: "heading" | "text" | "item" | "row" | "code" | "line";
   /** A heading's level, or how deep an item is nested. */
   readonly level: number;
@@ -233,7 +266,7 @@ export interface Line {
 
 /** A document as lines: each heading, paragraph, item, table row and line of code is one. */
 export function linesOf(blocks: readonly Block[], depth = 0): Line[] {
-  const line = (as: Line["as"], text: string, level = depth, mark?: string): Line => ({ as, text: as === "code" ? text : plain(text), look: `${as}${level}${mark?.replace(/\d+/, "1") ?? ""} ${text}`, level, ...(mark === undefined ? {} : { mark }) });
+  const line = (as: Line["as"], text: string, level = depth, mark?: string): Line => ({ as, text: as === "code" ? text : plain(text), look: `${as}${level}${mark?.replace(/\d+/, "1") ?? ""} ${text}`, source: `${as === "heading" ? `${"#".repeat(level)} ` : mark === undefined ? "" : `${mark} `}${text}`, behind: as === "code" ? "" : [/[☑☐]/.exec(mark ?? "")?.[0] ?? "", ...links(text)].join(" "), level, ...(mark === undefined ? {} : { mark }) });
   return blocks.flatMap((block): Line[] => {
     switch (block.t) {
       case "heading":

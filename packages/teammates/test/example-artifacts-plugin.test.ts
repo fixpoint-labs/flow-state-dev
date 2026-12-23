@@ -102,7 +102,7 @@ describe("artifacts plugin", () => {
   it("shows a sample that goes in one step, and by itself when something real is saved", async () => {
     const { save, act, list } = using(await openPlugin(SLUG));
     await act("loadSample");
-    expect((await list()).map((one) => one.sample)).toEqual([true, true, true]);
+    expect((await list()).map((one) => one.sample)).toEqual([true, true, true, true]);
     await act("clearSample");
     expect(await list()).toEqual([]);
     await act("loadSample");
@@ -111,7 +111,7 @@ describe("artifacts plugin", () => {
   });
 
   it("lets Maker save and change an artifact, and gives those tools to nobody else", async () => {
-    const steps = [callTool("saveArtifact", { artifact: "", kind: "document", title: "Brief", note: "", content: "# Brief" }), say("Made it."), say("Hello.")];
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 0, kind: "document", title: "Brief", note: "", content: "# Brief" }), say("Made it."), say("Hello.")];
     const { resolver, calls } = scriptedModel(steps);
     const app = await openPlugin(SLUG, { model: resolver });
     const session = await turn(app, MAKER, "Write a brief");
@@ -123,12 +123,27 @@ describe("artifacts plugin", () => {
     await turn(app, "teammates.writer", "Hi");
     expect(calls[2]!.tools.filter((tool) => TOOLS.includes(tool))).toEqual([]);
 
-    steps.push(callTool("readArtifact", { artifact: brief!.id, version: 0 }), callTool("saveArtifact", { artifact: brief!.id, kind: "document", title: "", note: "Made it shorter", content: "# Short" }), say("Shorter now."));
+    steps.push(callTool("readArtifact", { artifact: brief!.id, version: 0 }), callTool("saveArtifact", { artifact: brief!.id, newest: 1, kind: "document", title: "", note: "Made it shorter", content: "# Short" }), say("Shorter now."));
     await turn(app, MAKER, "Shorter");
     // What it read reached the model, and the version it was read from is untouched.
     expect(calls[4]!.prompt).toContain("# Brief");
     expect([await content(brief!.id, 1), await content(brief!.id, 2)]).toEqual(["# Brief", "# Short"]);
     expect((await one(brief!.id))!.versions[1]!.note).toBe("Made it shorter");
+  });
+
+  it("sends Maker back to the newest version when someone saved while it worked, and finds words inside", async () => {
+    const steps: ReturnType<typeof say>[] = [];
+    const { resolver, calls } = scriptedModel(steps);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const { save, content, one } = using(app);
+    const { id } = await save("# Brief");
+    await save("# Brief\r\n\r\nMy own line", { artifact: id });
+    const late = { artifact: id!, kind: "document", title: "", note: "Shorter", content: "# B" };
+    steps.push(callTool("saveArtifact", { ...late, newest: 1 }), callTool("saveArtifact", { ...late, newest: 2, content: "# B\n\nMy own line" }), say("Done."));
+    await turn(app, MAKER, "Shorter");
+    expect(calls[1]!.prompt).toContain("Not saved. Its newest version is 2, not 1");
+    expect([(await one(id!))!.versions.length, await content(id!, 2), await content(id!, 3)]).toEqual([3, "# Brief\n\nMy own line", "# B\n\nMy own line"]);
+    expect((await app.client().view(viewRef(SLUG, "search"), { words: "OWN line" } as never)).value).toEqual({ places: { [id!]: "# B My own line" } });
   });
 
   it("builds every screen it adds", async () => {

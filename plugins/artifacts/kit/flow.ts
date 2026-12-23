@@ -2,7 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { find, type KindFacts, latest, type Library, listed, moveInto, Refused, remove, rename } from "../ui/rules";
+import { around, find, type KindFacts, latest, type Library, listed, moveInto, readable, Refused, remove, rename } from "../ui/rules";
 import { sample } from "./sample";
 import { answering, artifactSchema, change, contentResources, putSample, read, readContent, resources, save } from "./store";
 
@@ -49,6 +49,26 @@ const content = defineView({
     outputSchema: z.object({ text: z.string().nullable() }),
     resources: contentResources,
     execute: async (input, ctx) => ({ text: (await readContent(ctx, input.key)) ?? null }),
+  }),
+});
+
+const search = defineView({
+  scope: "user",
+  description: "The artifacts whose newest version holds the words, each with the text around the first place.",
+  block: handler({
+    name: "search",
+    inputSchema: z.object({ words: z.string().trim().min(1).max(200) }),
+    outputSchema: z.object({ places: z.record(z.string()) }),
+    resources: contentResources,
+    execute: async (input, ctx) => {
+      const places: Record<string, string> = {};
+      // One at a time, so a full library never stands in memory at once.
+      for (const artifact of read(ctx).artifacts) {
+        const place = around(readable(artifact.kind, (await readContent(ctx, latest(artifact).key)) ?? ""), input.words);
+        if (place !== undefined) places[artifact.id] = place;
+      }
+      return { places };
+    },
   }),
 });
 
@@ -120,6 +140,6 @@ export function createFlow(kinds: readonly KindFacts[]) {
   return defineFlow({
     kind: "artifacts",
     actions: Object.fromEntries(actions.map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { list, one, content },
+    views: { list, one, content, search },
   })({ id: "artifacts" });
 }

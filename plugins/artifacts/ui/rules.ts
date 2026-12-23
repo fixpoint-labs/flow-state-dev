@@ -94,8 +94,9 @@ export function add(library: Library, artifact: Omit<Artifact, "versions" | "sam
 }
 
 /** Add a version to artifact `id`. Its kind stays: a document's next version is a document. */
-export function addVersion(library: Library, id: string, kind: string, version: NewVersion): Library {
+export function addVersion(library: Library, id: string, kind: string, version: NewVersion, newest = latest(find(library, id)).n): Library {
   const artifact = find(library, id);
+  if (latest(artifact).n !== newest) throw new Refused(`Its newest version is ${latest(artifact).n}, not ${newest}: someone saved it meanwhile. Read that version, make your change to it, and save again with newest ${latest(artifact).n}.`);
   if (artifact.kind !== kind) throw new Refused("A new version has to be the same kind of thing as the artifact it belongs to.");
   return put(library, { ...artifact, versions: kept([...artifact.versions, { ...version, note: oneLine(version.note, LIMITS.note), n: latest(artifact).n + 1 }]) });
 }
@@ -156,7 +157,16 @@ export const BUILT_IN: readonly KindFacts[] = [
     extension: "html",
     mime: "text/html",
     about:
-      "One complete HTML page with its own <style> and <script>: a calculator, a form, a mock-up of a screen, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. To copy, call navigator.clipboard.writeText on a press. alert, confirm, prompt and downloads don't work: ask and answer in the page. localStorage works but is forgotten when the page reloads.",
+      "One complete HTML page with its own <style> and <script>: a calculator, a form, a checklist, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. To copy, call navigator.clipboard.writeText on a press. alert, confirm, prompt and downloads don't work: ask and answer in the page. localStorage works but is forgotten when the page reloads.",
+  },
+  {
+    id: "design",
+    title: "Screen design",
+    plural: "Designs",
+    extension: "html",
+    mime: "text/html",
+    about:
+      'How the screens of a product look, side by side, to look at and not to use. One HTML file: first one <style> that all screens share, then <section data-screen="Sign in" data-size="390x844 1280x800"> for each screen, in the order a user meets them. data-size lists every width and height to show the screen at. Each is drawn alone as a page of that size, so the section must fill it (min-height: 100vh), and @media (max-width: 700px) gives a phone its own layout. Use at most 8 screens, and 2 sizes unless more are wanted. Write the words and values the real screen would show, never placeholder text. Set every colour and one spacing scale as variables on :root. Draw icons and pictures as inline SVG or CSS: nothing from the web loads and no script runs. Keep a screen\'s name when you change it.',
   },
   {
     id: "drawing",
@@ -168,11 +178,15 @@ export const BUILT_IN: readonly KindFacts[] = [
   },
 ];
 
+/** The start of a screen in a design. */
+const SCREEN = /<section\b[^>]*\sdata-screen\s*=/i;
+
 /** Why `content` can't be kept as `kind`, or nothing. */
 export function wrongWith(kind: string, content: string): string | undefined {
   if (content.trim() === "") return "There is nothing in it.";
   if (content.length > LIMITS.content) return `It is ${content.length.toLocaleString("en")} characters long, and a version holds ${LIMITS.content.toLocaleString("en")} at most.`;
   if (kind === "app" && !/<[a-z][^>]*>/i.test(content)) return "An app is an HTML page, and this has no HTML in it.";
+  if (kind === "design" && !SCREEN.test(content)) return 'A screen design has a <section data-screen="…"> for each screen, and this has none.';
   if (kind === "drawing" && !/<svg[\s/>]/i.test(content)) return "A drawing is an SVG, and this has no <svg> in it.";
   return undefined;
 }
@@ -206,30 +220,38 @@ function blocksIn(text: string): { language: string; content: string }[] {
 }
 
 /**
- * What is worth keeping in a reply, or nothing: the app, the drawing or the block of another kind it
- * is mostly made of, else the reply itself when it is long or built like a document.
+ * What is worth keeping in a reply, or nothing: the apps, designs, drawings and blocks of other kinds
+ * it is mostly made of, else the reply itself when it is long or built like a document.
  */
-export function worthKeeping(reply: string, kinds: readonly KindFacts[] = BUILT_IN): Found | undefined {
+export function worthKeeping(reply: string, kinds: readonly KindFacts[] = BUILT_IN): readonly Found[] {
   const text = reply.trim();
   const blocks = blocksIn(text);
   const bare = blocks.length === 0 && /^(<!doctype html|<html[\s>]|<svg[\s/>])/i.test(text) ? [{ language: "", content: text }] : [];
   const candidates = [...blocks, ...bare].flatMap(({ language, content }): Found[] => {
     if (/^(markdown|md)$/.test(language)) return [{ kind: "document", content, title: titled(heading(content) ?? heading(text) ?? "Document") }];
     if (/<svg[\s/>]/i.test(content) && /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)?<svg[\s/>]/i.test(content)) return [{ kind: "drawing", content, title: titled(inTag(content, "title") ?? heading(text) ?? "Drawing") }];
+    if (/^(html)?$/.test(language) && SCREEN.test(content)) return [{ kind: "design", content, title: titled(inTag(content, "title") ?? heading(text) ?? "Screen design") }];
     if (/^(html)?$/.test(language) && /<(!doctype|html|body|style|script)[\s>]/i.test(content)) return [{ kind: "app", content, title: titled(inTag(content, "title") ?? inTag(content, "h1") ?? heading(text) ?? "App") }];
     const other = kinds.find((kind) => !BUILT_IN.some((one) => one.id === kind.id) && language !== "" && (kind.id === language || kind.extension === language));
     return other === undefined ? [] : [{ kind: other.id, content, title: titled(heading(text) ?? other.title) }];
   });
-  const largest = candidates.sort((a, b) => b.content.length - a.content.length)[0];
+  const largest = Math.max(...candidates.map((one) => one.content.length));
+  // An icon beside an app is a part of the answer, not a thing to keep.
+  const made = candidates.filter((one) => one.content.length * 10 >= largest);
   // A long explanation with a snippet in it is a document, not an app.
-  if (largest !== undefined && largest.content.length * 2 >= text.length) return largest;
-  if (text.length < 400 && heading(text) === undefined && !/^\|.+\|\s*\n\|[\s:|-]+\|/m.test(text)) return undefined;
-  return { kind: "document", content: text, title: titled(heading(text) ?? text.replace(FENCE, "").replace(/[*_`#>|]/g, "").split(/(?<=[.!?:])\s|\n/)[0]!.trim()) || "Document" };
+  if (made.length > 0 && made.reduce((sum, one) => sum + one.content.length, 0) * 2 >= text.length)
+    return made.map((one, at) => {
+      const before = made.slice(0, at).filter((other) => other.title === one.title).length;
+      return before === 0 ? one : { ...one, title: titled(`${one.title} ${before + 1}`) };
+    });
+  if (text.length < 400 && heading(text) === undefined && !/^\|.+\|\s*\n\|[\s:|-]+\|/m.test(text)) return [];
+  return [{ kind: "document", content: text, title: titled(heading(text) ?? text.replace(FENCE, "").replace(/[*_`#>|]/g, "").split(/(?<=[.!?:])\s|\n/)[0]!.trim()) || "Document" }];
 }
 
 /** What a file or pasted text is. */
 export function kindOf(content: string, fileName = "", kinds: readonly KindFacts[] = BUILT_IN): string {
   const extension = /\.(\w+)$/.exec(fileName)?.[1]?.toLowerCase();
+  if ((extension === undefined || /^html?$/.test(extension)) && content.trimStart().startsWith("<") && SCREEN.test(content)) return "design";
   const named = kinds.find((kind) => kind.extension === extension || (kind.id === "app" && extension === "htm"));
   if (named !== undefined) return named.id;
   const start = content.trimStart();
@@ -247,14 +269,45 @@ export function fileName(title: string, n: number, extension: string): string {
   return `${base || "artifact"}-v${n}.${extension}`;
 }
 
+/** What of a page can be read: its words, without its code. */
+export const readable = (kind: string, content: string): string =>
+  kind === "app" || kind === "design" || kind === "drawing" ? content.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&(amp|lt|gt|quot|#39);/g, (_, sign: string) => SIGNS[sign]!) : content;
+
+/** The words around the first place `words` stand in `text`, or nothing when they don't. */
+export function around(text: string, words: string): string | undefined {
+  const at = text.toLowerCase().indexOf(words.toLowerCase());
+  if (at < 0) return undefined;
+  const from = Math.max(0, at - 30);
+  return `${from === 0 ? "" : "…"}${oneLine(text.slice(from, at + words.length + 90), 100)}`;
+}
+
 /** Words named from each end of a longer part. */
 const EDGE = 6;
+/** Where a part stands, when its words alone stand in more than one place. */
+export interface Place {
+  /** Which of the places with these words it is, from 1. */
+  readonly nth: number;
+  /** The whole line, item or table row it is in. */
+  readonly line: string;
+  /** The heading above it, or "". */
+  readonly under: string;
+}
+const ORDINAL = ["", "1st", "2nd", "3rd"];
 /**
- * Which part is meant, by its first and last words. Enough for Maker to find it, and short, because a
- * request counts as the user's own words and the document's are not.
+ * Which part is meant, by its first and last words, and by its place when those aren't enough. Enough
+ * for Maker to find it, and short, because a request counts as the user's own words and the document's are not.
  */
-export function partCalled(text: string): string {
+export function partCalled(text: string, place?: Place): string {
   const words = text.trim().split(/\s+/);
   const some = (from: readonly string[]) => `“${from.join(" ").slice(0, 60)}”`;
-  return words.length <= EDGE * 2 ? `In the part ${some(words)}` : `In the part from ${some(words.slice(0, EDGE))} to ${some(words.slice(-EDGE))}`;
+  const part = words.length <= EDGE * 2 ? some(words) : `from ${some(words.slice(0, EDGE))} to ${some(words.slice(-EDGE))}`;
+  if (place === undefined) return `In the part ${part}`;
+  const line = oneLine(place.line, 80);
+  return [`In the ${ORDINAL[place.nth] ?? `${place.nth}th`} ${part}`, ...(line === oneLine(text, 80) || line === "" ? [] : [`in the line “${line}”`]), ...(place.under === "" ? [] : [`under “${oneLine(place.under, 60)}”`])].join(", ");
+}
+/** Where among `all` the words `part` stand that start at `start`: which one it is, and of how many. */
+export function whichOf(all: string, part: string, start: number): { nth: number; of: number } {
+  const starts: number[] = [];
+  if (part !== "") for (let at = all.indexOf(part); at >= 0; at = all.indexOf(part, at + 1)) starts.push(at);
+  return { nth: Math.max(1, starts.filter((at) => at <= start).length), of: starts.length };
 }

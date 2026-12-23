@@ -1,6 +1,7 @@
 /** Two versions of one artifact, as what changed or side by side. */
 import { useMemo, useState } from "react";
 import { useContent } from "./api";
+import { DesignCompare } from "./design-view";
 import { compare, summary, type Row } from "./compare";
 import { Drawn, type useKinds } from "./kinds";
 import type { Artifact, Version } from "./rules";
@@ -57,6 +58,8 @@ export function CompareView({ artifact, kinds, pair, onPair, onDone, onEscape }:
         </Problem>
       ) : old.text === undefined || fresh.text === undefined ? (
         <Loading />
+      ) : side && artifact.kind === "design" ? (
+        <DesignCompare before={old.text} after={fresh.text} names={[`Version ${from.n}`, `Version ${to.n}`]} />
       ) : side ? (
         <div className="af-side">
           {([[from, old.text], [to, fresh.text]] as const).map(([version, content], at) => (
@@ -91,17 +94,20 @@ function folded(rows: readonly Row[], near: number): Stretch[] {
 }
 
 function Changes({ kind, before, after }: { kind: string; before: string; after: string }) {
-  const rows = useMemo(() => compare(kind, before, after), [kind, before, after]);
+  const seen = useMemo(() => compare(kind, before, after), [kind, before, after]);
+  // The same to a reader, but not the same: show where, rather than say that nothing changed.
+  const hidden = before !== after && seen.every((row) => row.is === "same");
+  const rows = useMemo(() => (hidden ? compare("source", before, after) : seen), [hidden, seen, before, after]);
   const [shown, setShown] = useState<ReadonlySet<number>>(new Set());
   const stretches = useMemo(() => folded(rows, kind === "document" ? NEAR : 3), [rows, kind]);
   const said = summary(rows);
   return (
     <>
       <p className="af-quiet" role="status">
-        {said}
+        {hidden ? "Nothing you would see changed, only how it is written." : said}
       </p>
       {said === "No differences" ? null : (
-        <div className="af-changes" data-source={kind === "document" ? undefined : ""}>
+        <div className="af-changes" data-source={kind === "document" && !hidden ? undefined : ""}>
           {stretches.map((stretch, at) =>
             stretch.hidden && !shown.has(at) ? (
               <button key={at} type="button" className="af-fold" onClick={() => setShown(new Set([...shown, at]))}>
@@ -125,7 +131,7 @@ function Changed({ row }: { row: Row }) {
       {SAID[row.is] === undefined ? null : <span className="af-hidden">{SAID[row.is]}</span>}
       {line.mark === undefined ? null : <span className="af-mark">{line.mark}</span>}
       <span>
-        {row.is === "changed"
+        {row.is === "changed" || row.is === "formatted"
           ? row.parts.map((part, at) => (part.is === "gone" ? <del key={at}>{part.text}</del> : part.is === "new" ? <ins key={at}>{part.text}</ins> : part.text))
           : line.text || "\u00a0"}
       </span>
