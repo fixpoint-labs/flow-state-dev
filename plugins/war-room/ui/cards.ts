@@ -5,8 +5,8 @@ import { type Room, type Theory, theoryId } from "./rules";
 export const LEAD = "teammates.war-room-lead";
 export const TEAM = [
   { id: "teammates.war-room-tracer", name: "Tracer", does: "follows what fails through the code" },
-  { id: "teammates.war-room-digger", name: "Digger", does: "goes through logs, data and settings" },
-  { id: "teammates.war-room-lookout", name: "Lookout", does: "checks services outside" },
+  { id: "teammates.war-room-digger", name: "Digger", does: "checks settings, data and records" },
+  { id: "teammates.war-room-lookout", name: "Lookout", does: "checks services and packages outside" },
 ] as const;
 
 /** A task, as far as the `inbox` view of Teammates' roster is read here. */
@@ -21,9 +21,9 @@ export interface Task {
   readonly holds: readonly { readonly id: string; readonly actor?: string; readonly ask: { readonly kind: string; readonly prompt: string } }[];
 }
 
-/** out, holds: a verdict. next, looking, asks: at work. stopped: it failed. unsettled: it ended with no verdict. */
-export type State = "out" | "holds" | "next" | "looking" | "asks" | "stopped" | "unsettled";
-export interface Card extends Pick<Theory, "id" | "text" | "by" | "verdict" | "why" | "lead"> {
+/** out, unlikely, holds: a verdict. next, looking, asks: at work. stopped: it failed. unsettled: it ended with no verdict. */
+export type State = "out" | "unlikely" | "holds" | "next" | "looking" | "asks" | "stopped" | "unsettled";
+export interface Card extends Pick<Theory, "id" | "text" | "by" | "verdict" | "why" | "how" | "lead"> {
   readonly state: State;
   readonly task: Task | undefined;
   /** What only the user can answer. `here`: the answer can be given on the card. */
@@ -51,8 +51,8 @@ export function cardsOf(room: Room, tasks: readonly Task[] = []): Card[] {
     const task = latest.get(theory.id);
     const hold = task?.status === "waiting" ? task.holds.find((one) => one.actor === "user" || one.ask.kind === "question") : undefined;
     const ask = hold === undefined ? undefined : { hold: hold.id, prompt: hold.ask.prompt, here: hold.ask.kind === "question" };
-    const { id, text, by, verdict, why, lead } = theory;
-    return { id, text, by, verdict, why, lead, task, ask, state: stateOf(theory, task, ask) };
+    const { id, text, by, verdict, why, how, lead } = theory;
+    return { id, text, by, verdict, why, how, lead, task, ask, state: stateOf(theory, task, ask) };
   };
   const known = new Set(room.theories.map((theory) => theory.id));
   const filed = [...latest.values()]

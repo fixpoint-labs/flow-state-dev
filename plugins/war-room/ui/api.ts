@@ -94,9 +94,9 @@ export const askFor = ({ broken, theories = [], log = [] }: Handed) => {
   const count = Math.min(TEAM.length, MOST.theories - theories.length);
   return [
     `A war room is open. What's broken: “${broken}”.`,
-    ...(theories.length === 0 ? [] : ["Every theory so far was ruled out, and I want new ones. File new tasks for them now, whatever was said before. Don't name a theory again that was ruled out. If a teammate found another cause while ruling its own out, name that one first."]),
+    ...(theories.length === 0 ? [] : ["None of the theories so far was it, and I want new ones. Look again and file new tasks now, whatever was said before. Don't name the same theory again. If a teammate found another cause while checking its own, start from that one."]),
     ...(notes.length === 0 ? [] : [`What the user said there: ${notes.map((one) => `“${one}”`).join(" ")}`]),
-    `Take your look, then file ${count} rival cause${count === 1 ? "" : "s"} as ${count === 1 ? "a task" : "tasks"}, all in this turn.`,
+    count === 1 ? "Find the cause, then file it as one task, in this turn." : `Find the cause, then file it and any real rivals as tasks, ${count} at most, all in this turn.`,
   ].join("\n");
 };
 
@@ -191,7 +191,7 @@ export function useDesk(room: Room | undefined): Desk {
       attempt("That didn't start.", async () => {
         if (task === undefined) throw new Error("Its task is gone.");
         if (task.status === "failed" || task.status === "cancelled") await board(at.desk, "retryTask", { id: task.id });
-        else await board(at.desk, "createTask", { followUpOf: task.id, goal: `War room: ${at.broken}. Your theory isn't settled. Read the room again, look at what is still missing, and settle it if you can.` });
+        else await board(at.desk, "createTask", { followUpOf: task.id, goal: `War room: ${at.broken}. The user wants another look at your theory. Read the room again with what they added since, look at what is still missing, and settle it afresh if you can.` });
       }),
     [attempt, board],
   );

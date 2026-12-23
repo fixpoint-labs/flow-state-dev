@@ -6,12 +6,12 @@ import { z } from "zod";
 import { type Act, apply, LONGEST, NO_ROOMS, Refused, type Rooms } from "../ui/rules";
 
 const id = z.string().min(1).max(160);
-const theory = z.object({ id, text: z.string(), by: z.string(), verdict: z.enum(["open", "out", "holds"]), why: z.string(), lead: z.string().optional(), ended: z.boolean() });
+const theory = z.object({ id, text: z.string(), by: z.string(), verdict: z.enum(["open", "unlikely", "out", "holds"]), why: z.string(), how: z.string().optional(), lead: z.string().optional(), ended: z.boolean() });
 const entry = z.object({
   id: z.string(),
   at: z.number(),
   by: z.string(),
-  kind: z.enum(["opened", "taken", "finding", "out", "holds", "back", "note", "pasted", "cause", "closed", "reopened"]),
+  kind: z.enum(["opened", "taken", "finding", "unlikely", "out", "holds", "back", "again", "note", "pasted", "cause", "closed", "reopened"]),
   text: z.string(),
   source: z.string(),
   theory: z.string().nullable().default(null),
@@ -28,13 +28,14 @@ const room = z.object({
   fixed: z.string(),
   next: z.string(),
 });
-export const roomsSchema = z.object({ rooms: z.array(room), version: z.number() });
+export const roomsSchema = z.object({ rooms: z.array(room), version: z.number(), gone: z.array(z.string()).optional() });
 
 /** The acts the screen may send. What a teammate does goes through its tools. Lengths are the rules' to refuse, in words. */
 export const actSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("open"), key: id, broken: z.string(), desk: id }),
   z.object({ do: z.literal("settle"), key: id, theory: id, verdict: z.literal("out"), why: z.string() }),
   z.object({ do: z.literal("back"), key: id, theory: id }),
+  z.object({ do: z.literal("again"), key: id, theory: id }),
   z.object({ do: z.literal("note"), key: id, text: z.string() }),
   z.object({ do: z.literal("paste"), key: id, text: z.string().max(LONGEST.pasted * 2) }),
   z.object({ do: z.literal("cause"), key: id, theory: id }),

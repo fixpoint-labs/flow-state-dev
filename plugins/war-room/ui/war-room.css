@@ -116,6 +116,11 @@
 .wr-top h2 {
   overflow-wrap: anywhere;
 }
+/* A sentence rather than a title. */
+.wr-root .wr-top h2[data-long] {
+  font-size: 18px;
+  line-height: 1.35;
+}
 .wr-top p {
   display: flex;
   flex-wrap: wrap;
@@ -222,6 +227,21 @@
   overflow-wrap: anywhere;
   animation: wr-rise var(--move) var(--ease);
 }
+.wr-how {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.wr-how summary {
+  width: fit-content;
+  color: var(--ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+.wr-how p {
+  margin-top: var(--s1);
+}
 .wr-lead {
   padding-left: var(--s2);
   border-left: 2px solid var(--done);
@@ -244,6 +264,12 @@
   border-color: var(--line);
   border-top-color: var(--line3);
   background: var(--wash);
+}
+.wr-card[data-state="unlikely"] {
+  border-top-color: var(--line3);
+}
+.wr-card[data-state="unlikely"] .wr-words {
+  color: var(--ink2);
 }
 .wr-card[data-state="holds"] {
   border-top-color: var(--done);
@@ -366,6 +392,10 @@
 .wr-timeline li[data-kind="finding"] i {
   --dot: var(--wr-live);
   --fill: var(--wr-live);
+}
+.wr-timeline li[data-kind="unlikely"] i {
+  --dot: var(--ink3);
+  --fill: var(--ink3);
 }
 .wr-timeline li[data-kind="out"] i {
   --dot: var(--red);
@@ -559,7 +589,7 @@ a.wr-source {
     align-items: start;
     gap: var(--s6);
   }
-  .wr-room[data-wide] .wr-top h2 {
+  .wr-room[data-wide] .wr-top h2:not([data-long]) {
     font-size: 26px;
   }
   .wr-room[data-wide] .wr-top p {
@@ -572,7 +602,7 @@ a.wr-source {
   .wr-room[data-wide] .wr-card h3 {
     font-size: 18px;
   }
-  .wr-room[data-wide] .wr-why {
+  .wr-room[data-wide] :is(.wr-why, .wr-how) {
     font-size: 15px;
   }
 }

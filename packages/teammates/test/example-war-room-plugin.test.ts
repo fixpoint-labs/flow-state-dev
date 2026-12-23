@@ -7,7 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { cardsOf, type Task } from "../../../plugins/war-room/ui/cards";
-import { type Act, apply, asText, LONGEST, MOST, NO_ROOMS, postmortem, Refused, type Room, roomOfTask, type Rooms, score, theoryId, update } from "../../../plugins/war-room/ui/rules";
+import { type Act, apply, asText, LONGEST, MOST, NO_ROOMS, postmortem, Refused, type Room, roomOfTask, type Rooms, score, stale, theoryId, update, waitsOnUser } from "../../../plugins/war-room/ui/rules";
 import { sampleAt, STEPS } from "../../../plugins/war-room/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -26,7 +26,7 @@ function castOf(play: (turn: Turn) => GeneratorModelResult): { resolver: ModelRe
     const messages = options.messages as { role: string; content?: unknown }[];
     const from = messages.map((m) => m.role).lastIndexOf("user");
     const prompt = messages.map((m) => text(m.content)).join("\n");
-    const worker = !tools.includes("readWarRoom") ? "chief" : !tools.includes("settleTheory") ? "lead" : /follows? the failing path/i.test(prompt) ? "tracer" : /look for records first/i.test(prompt) ? "digger" : "lookout";
+    const worker = !tools.includes("readWarRoom") ? "chief" : !tools.includes("settleTheory") ? "lead" : /failing path yourself through the code/i.test(prompt) ? "tracer" : /look hard at settings, data/i.test(prompt) ? "digger" : "lookout";
     const turn = { worker, prompt, last: text(messages[from]?.content), tools, step: messages.slice(from).filter((m) => m.role === "tool").length };
     turns.push(turn);
     return play(turn);
@@ -41,38 +41,38 @@ const on = (all: Rooms, by: string, ...acts: Act[]) => acts.reduce((now, act) =>
 const OPEN: Act = { do: "open", key: "k0", broken: "Checkout is down", desk: "desk" };
 const take = (theory: string): Act => ({ do: "take", key: `take-${theory}`, theory, text: `Theory ${theory}` });
 const find = (theory: string): Act => ({ do: "find", key: `find-${theory}`, theory, text: `Fact ${theory}`, source: "app.log" });
-const settle = (theory: string, verdict: "out" | "holds"): Act => ({ do: "settle", key: `settle-${theory}-${verdict}`, theory, verdict, why: `Reason ${theory}` });
+const settle = (theory: string, verdict: "out" | "unlikely" | "holds"): Act => ({ do: "settle", key: `settle-${theory}-${verdict}`, theory, verdict, why: `Reason ${theory}` });
 const room = (all: Rooms): Room => all.rooms.find((one) => one.id === "r")!;
 const started = () => on(on(on(NO_ROOMS, "You", OPEN), "Tracer", take("a")), "Digger", take("b"));
 
 describe("the rules of a room", () => {
-  it("plays the sample to its moment: two theories struck, one called the cause, the postmortem written", () => {
+  it("plays the sample to its moment: two theories doubted, one called the cause, the postmortem written", () => {
     const scores = STEPS.map((_step, count) => score(sampleAt(count + 1, 0)));
-    expect([...new Set(scores)]).toEqual(["Picking theories", "1 theory open", "2 theories open", "3 theories open", "1 of 3 ruled out", "One cause left", "Cause found"]);
+    expect([...new Set(scores)]).toEqual(["Finding the cause", "1 being checked", "2 being checked", "3 being checked", "One cause holds up", "Cause found"]);
     const end = postmortem(sampleAt(STEPS.length, 0));
     expect(end.cause).toMatchObject({ text: "Today’s release broke coupon codes", findings: [{ source: "src/checkout/coupon.ts" }] });
-    expect(end.out.map((one) => one.why)).toEqual(["It never came close to its limit.", "Cards are going through on every other page."]);
-    expect(end.summary).toBe("It took 6 min to call the cause. 3 theories, 2 ruled out.");
+    expect(end.unlikely.map((one) => one.why)).toEqual(["It never came close to its limit.", "Cards are going through on every other page."]);
+    expect(end.summary).toBe("It took 6 min to call the cause. 3 theories were checked.");
   });
 
   it("lets a teammate settle a theory only on something it found, and the user on their word", () => {
     const now = started();
-    expect(() => on(now, "Tracer", settle("a", "out"))).toThrow("Finding nothing doesn't settle a theory");
+    expect(() => on(now, "Tracer", settle("a", "unlikely"))).toThrow("Finding nothing doesn't settle a theory");
     // Another teammate's finding is no proof for this one.
-    expect(() => on(on(now, "Digger", find("b")), "Tracer", settle("a", "out"))).toThrow(Refused);
-    expect(room(on(now, "Tracer", find("a"), settle("a", "out"))).theories[0]).toMatchObject({ verdict: "out", why: "Reason a" });
+    expect(() => on(on(now, "Digger", find("b")), "Tracer", settle("a", "unlikely"))).toThrow(Refused);
+    expect(room(on(now, "Tracer", find("a"), settle("a", "unlikely"))).theories[0]).toMatchObject({ verdict: "unlikely", why: "Reason a" });
     expect(room(on(now, "You", settle("a", "out"))).theories[0]!.verdict).toBe("out");
   });
 
   it("keeps the user's word over a teammate's: what they ruled out stays out until they put it back", () => {
     const out = on(on(started(), "Tracer", find("a")), "You", settle("a", "out"));
-    expect(() => on(out, "Tracer", settle("a", "holds"))).toThrow("already ruled out");
+    expect(() => on(out, "Tracer", settle("a", "holds"))).toThrow("The user ruled this theory out");
     expect(() => on(out, "You", { do: "cause", key: "c", theory: "a" })).toThrow("Put it back first");
     expect(room(on(out, "You", { do: "back", key: "b", theory: "a" })).theories[0]).toMatchObject({ verdict: "open", why: "" });
   });
 
-  it("keeps the cause a teammate found while striking its own theory, until that theory is put back", () => {
-    const strike = { do: "settle", key: "s", theory: "a", verdict: "out", why: "Totals are fine", lead: "The payment timeout was cut" } as const;
+  it("keeps the cause a teammate found while doubting its own theory, until that theory is put back", () => {
+    const strike = { do: "settle", key: "s", theory: "a", verdict: "unlikely", why: "Totals are fine", how: "total() adds up at total.js:9", lead: "The payment timeout was cut" } as const;
     const out = on(on(started(), "Tracer", find("a")), "Tracer", strike);
     expect(room(out).theories[0]!.lead).toBe("The payment timeout was cut");
     expect(asText(room(out))).toContain("Totals are fine (points to: The payment timeout was cut)");
@@ -80,6 +80,8 @@ describe("the rules of a room", () => {
     // Nothing found instead is no lead, and a theory that holds has none.
     expect(room(on(started(), "You", { ...strike, lead: " " })).theories[0]!.lead).toBeUndefined();
     expect(room(on(started(), "You", { ...strike, verdict: "holds" })).theories[0]!.lead).toBeUndefined();
+    // Cut short it would become a broken theory title, so it is refused instead.
+    expect(() => on(started(), "You", { ...strike, lead: "x".repeat(LONGEST.lead + 1) })).toThrow("too long");
   });
 
   it("goes on with the same timeline when a closed room is reopened, and takes nothing while it is closed", () => {
@@ -118,7 +120,39 @@ describe("the rules of a room", () => {
     const DAY = 24 * 60;
     const closed = at(at(at(NO_ROOMS, 0, OPEN), 1, take("a")), 6, { do: "close", key: "c" });
     const again = at(at(closed, 3 * DAY, { do: "reopen", key: "o" }), 3 * DAY + 2, { do: "cause", key: "d", theory: "a" });
-    expect(postmortem(room(again)).summary).toBe("It took 8 min to call the cause. One theory, none ruled out. It was reopened once.");
+    expect(postmortem(room(again)).summary).toBe("It took 8 min to call the cause. One theory was checked. It was reopened once.");
+  });
+
+  it("offers another look at a verdict once the user added something, and starts that look from a clean card", () => {
+    const held = on(on(started(), "Tracer", find("a"), settle("a", "holds")), "Digger", { do: "ended", theory: "a" });
+    expect(stale(room(held), "a")).toBe(false);
+    const noted = on(held, "You", { do: "note", key: "n", text: "It began before the release" });
+    expect(stale(room(noted), "a")).toBe(true);
+    // A theory nobody settled, or the user ruled out themselves, has no old verdict to weigh again.
+    expect(stale(room(noted), "b")).toBe(false);
+    expect(stale(room(on(noted, "You", settle("a", "out"))), "a")).toBe(false);
+    const again = on(noted, "You", { do: "again", key: "g", theory: "a" });
+    expect(room(again).theories[0]).toMatchObject({ verdict: "open", why: "", ended: false });
+    expect(stale(room(again), "a")).toBe(false);
+    expect(waitsOnUser(room(again))).toBe(false);
+  });
+
+  it("never lets a teammate speak for the user", () => {
+    for (const source of ["You told me", "The user", "“You said so”", "user"]) expect(() => on(started(), "Tracer", { ...find("a"), source } as Act)).toThrow("What the user says");
+    expect(room(on(started(), "Tracer", { ...find("a"), source: "src/user.ts:4" } as Act)).log.at(-1)!.source).toBe("src/user.ts:4");
+  });
+
+  it("stays the user's turn when a turn that was still going starts up again after its task ended", () => {
+    const over = ["a", "b"].reduce((all, theory) => on(all, "", { do: "ended", theory }), started());
+    expect(waitsOnUser(room(over))).toBe(true);
+    expect(waitsOnUser(room(on(over, "Tracer", { ...take("a"), key: "late" } as Act)))).toBe(true);
+  });
+
+  it("says a cause holds up only when one does, never because the others fell away", () => {
+    const doubt = on(on(started(), "Tracer", find("a"), settle("a", "unlikely")), "", { do: "ended", theory: "a" });
+    expect(score(room(doubt))).toBe("1 being checked");
+    expect(score(room(on(doubt, "", { do: "ended", theory: "b" })))).toBe("No cause holds up yet");
+    expect(score(room(on(started(), "Tracer", find("a"), settle("a", "holds"))))).toBe("One cause holds up, 1 being checked");
   });
 
   it("does an act once, though it is laid over a read that has it already", () => {
@@ -244,13 +278,13 @@ const incident = ({ worker, prompt, step, last }: Turn): GeneratorModelResult =>
   if (step === 0) return callTool("readWarRoom", { broken: "Checkout is down" });
   if (worker === "tracer") {
     if (!prompt.includes("Friday")) return callTool("askUser", { questions: [{ kind: "question", prompt: "When did it start?" }] });
-    if (!prompt.includes("on the timeline")) return callTool("logFinding", { text: "It reads a field that was renamed", source: "src/total.js:9" });
-    return prompt.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only orders with a coupon fail.", instead: "" });
+    if (!prompt.includes("It's on the timeline.")) return callTool("logFinding", { text: "It reads a field that was renamed", source: "src/total.js:9" });
+    return prompt.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only orders with a coupon fail.", how: "total() reads amount, coupons carry value.", instead: "" });
   }
   // The first try has nothing to stand on, and is refused.
-  if (step === 1) return callTool("settleTheory", { verdict: "ruled out", why: "I looked.", instead: "" });
+  if (step === 1) return callTool("settleTheory", { verdict: "unlikely", why: "I looked.", how: "", instead: "" });
   if (step === 2) return callTool("logFinding", { text: `${worker} saw nothing wrong`, source: "app.log" });
-  return step === 3 ? callTool("settleTheory", { verdict: "ruled out", why: `Not it, says ${worker}.`, instead: "" }) : say("Ruled out.");
+  return step === 3 ? callTool("settleTheory", { verdict: "unlikely", why: `Not it, says ${worker}.`, how: "", instead: "" }) : say("Unlikely.");
 };
 const soon = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 15_000, interval: 100 });
 
@@ -270,7 +304,7 @@ describe("war-room plugin", () => {
     expect(turns[0]!.prompt).toContain("teammates.war-room-lead");
     await soon(async () => {
       const { theories } = await now(app);
-      expect(theories.filter((one) => one.verdict === "out" && one.ended).map((one) => one.text).sort()).toEqual([TITLES.lookout, TITLES.digger].sort());
+      expect(theories.filter((one) => one.verdict === "unlikely" && one.ended).map((one) => one.text).sort()).toEqual([TITLES.lookout, TITLES.digger].sort());
       expect(theories).toHaveLength(3);
     });
     // Told in Chief of Staff's conversation, Incident Lead opened the room and runs it from its own.
@@ -295,7 +329,7 @@ describe("war-room plugin", () => {
     const closed = await now(app);
     expect(score(closed)).toBe("Cause found");
     expect(postmortem(closed).cause).toMatchObject({ text: TITLES.tracer, findings: [{ text: "It reads a field that was renamed" }] });
-    expect(postmortem(closed).out).toHaveLength(2);
+    expect(postmortem(closed).unlikely).toHaveLength(2);
     // Another user of the same app has rooms of their own.
     expect((await shown(app, "bob")).rooms).toEqual([]);
 
@@ -324,7 +358,7 @@ describe("war-room plugin", () => {
     broken = false;
     const [task] = await theoriesOf(app);
     expect((await board(app, "retryTask", { id: task!.id })).output).toMatchObject({ ok: true });
-    await soon(async () => expect((await now(app)).theories).toMatchObject([{ verdict: "out", ended: true }]));
+    await soon(async () => expect((await now(app)).theories).toMatchObject([{ verdict: "unlikely", ended: true }]));
     expect((await now(app)).log.filter((entry) => entry.kind === "taken")).toHaveLength(1);
   }, 60_000);
 
@@ -367,10 +401,10 @@ describe("war-room plugin", () => {
       hold = task!.holds[0]!.id;
     });
     const { id } = await now(app);
-    await act(app, id, { do: "paste", key: "p1", text: "10:00 ok\n10:01 ERROR timeout after 300 ms\n10:02 ok" });
+    await act(app, id, { do: "paste", key: "p1", text: "10:00 ok\n10:01 ERROR " + "x".repeat(900) + " timeout after 300 ms\n10:02 ok" });
     const [task] = await theoriesOf(app);
     await board(app, "updateTask", { id: task!.id, answers: hold, message: "Friday" });
-    await soon(async () => expect(turns.some((turn) => turn.worker === "digger" && /1 of 3 lines\.\W+n2: 10:01 ERROR timeout after 300 ms/.test(turn.prompt))).toBe(true));
+    await soon(async () => expect(turns.some((turn) => turn.worker === "digger" && /1 of 3 lines\.\W+n2: 10:01 ERROR x{900} timeout after 300 ms/.test(turn.prompt))).toBe(true));
     const text = async (user?: string) => ((await app.client(user).view(viewRef(SLUG, "pasted"), { entry: "p1" } as never)).value as { text: string | null }).text;
     expect(await text()).toContain("timeout after 300 ms");
     expect(await text("bob")).toBeNull();
@@ -400,6 +434,8 @@ describe("war-room plugin", () => {
     go();
     await soon(async () => expect(turns.filter((turn) => turn.prompt.includes("Your room is gone")).length).toBeGreaterThanOrEqual(3));
     expect((await shown(app)).rooms).toEqual([]);
+    // Incident Lead wakes in the same conversation when its tasks end. Whatever it calls, the room stays deleted.
+    expect((await act(app, "r9", { ...OPEN, desk: (await tasksOf(app)).find((task) => task.assignee !== "teammates.war-room-lead")!.ownerSessionId } as Act)).output.refused).toBe("That room was deleted.");
   }, 40_000);
 
   it("gives its tools to its own teammates only, and only for a theory they were given", async () => {

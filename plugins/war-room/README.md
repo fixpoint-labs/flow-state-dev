@@ -1,6 +1,6 @@
 # War Room
 
-Say what's broken, paste the error or the log you have, and three teammates each check a different cause. You see what they found and where, rule causes out, and call the one it was. The timeline and the postmortem are written from the record while you work.
+Say what's broken and paste the error or the log you have. One teammate traces how it breaks through your code, others check that answer and its rivals, and you call the cause. The timeline, a status update and the postmortem come from the record while you work.
 
 ![A closed room: the cause that was called, the postmortem and the timeline](screenshot.png)
 
@@ -14,13 +14,15 @@ Say what's broken, paste the error or the log you have, and three teammates each
 
 ## How it works
 
-- **Incident Lead** takes a short look at what you pasted and at the project, picks three rival causes and gives each to a teammate, as a task. It can hand work to these three only. **Tracer** follows what fails through the code. **Digger** goes through logs, data and settings. **Lookout** checks the services outside.
-- They can read the project's files, including log files in it, and public web pages. They can't run anything or see live systems, so add what you know to the timeline, or paste a log, an error or the output of `git log -p -3`: all of them read it. A room takes five pasted texts of up to 20,000 characters. They go to the AI model, so take passwords and keys out first. Web search needs a search key in Teammates.
-- A teammate can only settle its own theory, and only after it logged something it found, with the source. Finding nothing doesn't rule a theory out. If it finds the real cause while striking its own theory, the card says what it points to.
+- **Incident Lead** follows the failing path through your project until it can say how it breaks. It puts that up as the first theory, with a rival for any other cause it saw signs of, three at most. It can hand work to three teammates only. **Tracer** checks a theory by following the code. **Digger** looks at settings, data and records. **Lookout** checks the services and packages outside.
+- A teammate says **Holds up** or **Unlikely** about its own theory, only after it logged something it found, with the source. The card says how it breaks, with files and lines. Only you rule a theory out. They can be wrong both ways, so read the reason before you act on it.
+- They see your project **as of its last commit**. Changes you haven't committed, and files git ignores, such as most logs, aren't there. Paste those, or the output of `git log -p -3`. A room takes five pasted texts of up to 20,000 characters. They go to the AI model, so take passwords and keys out first.
+- They can't run anything or see live systems. Lookout also reads public web pages, and web search needs a search key in Teammates.
+- Added something after a verdict? The card says it wasn't weighed. Press **Look again**.
 - When only you can know something, the teammate asks on its card and goes on once you answer.
-- You decide the cause. You can also rule a theory out, put it back, or add your own.
+- You decide the cause. You can rule a theory out, put it back, or add your own.
 - The postmortem is put together from the timeline, not written by a model. You add what fixed it and what you'll change.
-- When every theory is out, press **Check that** on a card that points to a cause, and its teammate takes it as a new theory. Or press **Ask for new theories**. The next ones start from what was found.
+- When nothing holds up, press **Check that** on a card that points to a cause, and its teammate takes it as a new theory. Or press **Ask for new theories**. The next ones start from what was found.
 - Close a room and reopen it days later: the same timeline goes on.
 
 One room is open at a time. War Room keeps 12 rooms, each with up to 6 theories.

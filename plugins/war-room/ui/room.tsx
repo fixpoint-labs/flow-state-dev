@@ -3,9 +3,9 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { Button } from "./shared/parts";
 import { useKept } from "./api";
 import { type Card, type State, TEAM } from "./cards";
-import { asText, type Entry, lasted, LONGEST, MOST, openFor, postmortem, type Room, said } from "./rules";
+import { asText, type Entry, lasted, LONGEST, MOST, openFor, postmortem, type Room, said, stale } from "./rules";
 
-const STATES: Readonly<Record<State, string>> = { out: "Ruled out", holds: "Holds up", next: "Up next", looking: "Checking", asks: "Asks you", stopped: "Stopped", unsettled: "Not settled" };
+const STATES: Readonly<Record<State, string>> = { unlikely: "Unlikely", out: "Ruled out", holds: "Holds up", next: "Up next", looking: "Checking", asks: "Asks you", stopped: "Stopped", unsettled: "Not settled" };
 
 /** What the user can do on a card. The sample gives none. */
 export interface Hands {
@@ -13,7 +13,7 @@ export interface Hands {
   readonly out: (card: Card, why: string) => boolean;
   readonly back: (card: Card) => void;
   readonly again: (card: Card) => Promise<boolean>;
-  /** Put the teammate that struck this theory on the cause it found instead. */
+  /** Put the teammate that doubts this theory on the cause it found instead. */
   readonly follow: (card: Card) => Promise<boolean>;
   readonly reply: (card: Card, words: string) => Promise<boolean>;
   readonly openTask?: (card: Card) => void;
@@ -21,10 +21,8 @@ export interface Hands {
 
 /** The theories side by side, each with its teammate. `waiting`: teammates without one are about to get one. */
 export function Wall({ room, cards, hands, waiting = false }: { room: Room; cards: readonly Card[]; hands?: Hands; waiting?: boolean }) {
-  const card = (one: Card) => <One key={one.id} room={room} card={one} last={one.id === last} only={holding.length === 1 && holding[0] === one} free={holding.length === 0 && cards.length < MOST.theories && !cards.some((other) => other.text === one.lead)} hands={hands} />;
-  const left = cards.filter((card) => card.state !== "out");
+  const card = (one: Card) => <One key={one.id} room={room} card={one} only={holding.length === 1 && holding[0] === one} free={holding.length === 0 && cards.length < MOST.theories && !cards.some((other) => other.text === one.lead)} hands={hands} />;
   const holding = cards.filter((card) => card.state === "holds");
-  const last = cards.length > 1 && left.length === 1 ? left[0]!.id : undefined;
   return (
     <ul className="wr-wall" aria-label="Theories" data-hands={hands !== undefined || undefined}>
       {!waiting
@@ -47,7 +45,7 @@ export function Wall({ room, cards, hands, waiting = false }: { room: Room; card
   );
 }
 
-function One({ room, card: given, last, only, free, hands }: { room: Room; card: Card; last: boolean; only: boolean; free: boolean; hands?: Hands }) {
+function One({ room, card: given, only, free, hands }: { room: Room; card: Card; only: boolean; free: boolean; hands?: Hands }) {
   // Once answered it isn't asking any more, though the next read is still to come.
   const [answered, setAnswered] = useState<string>();
   const card: Card = given.state === "asks" && given.ask!.hold === answered ? { ...given, state: "looking" } : given;
@@ -62,7 +60,7 @@ function One({ room, card: given, last, only, free, hands }: { room: Room; card:
   const closed = room.closedAt !== null;
   const says = closed && card.verdict === "open" ? "Not settled" : STATES[card.state];
   return (
-    <li tabIndex={-1} className="wr-card" data-more={more || undefined} data-state={closed && card.verdict === "open" ? "unsettled" : card.state} data-last={(last && !closed) || undefined} data-cause={cause || undefined}>
+    <li tabIndex={-1} className="wr-card" data-more={more || undefined} data-state={closed && card.verdict === "open" ? "unsettled" : card.state} data-cause={cause || undefined}>
       <p className="wr-who">
         <span className="wr-dot" aria-hidden="true" />
         <strong>{card.by}</strong> <span className="wr-state">{cause ? "The cause" : says}</span>
@@ -72,12 +70,19 @@ function One({ room, card: given, last, only, free, hands }: { room: Room; card:
         {card.state === "out" ? <span className="wr-hidden"> (ruled out)</span> : null}
       </h3>
       {card.why !== "" ? <p className="wr-why">{card.why}</p> : newest !== undefined ? <p className="wr-why" key={newest.id}>{newest.text}</p> : null}
+      {card.how === undefined ? null : (
+        <details className="wr-how">
+          <summary>{card.verdict === "holds" ? "How it breaks" : "What happens instead"}</summary>
+          <p>{card.how}</p>
+        </details>
+      )}
       {card.lead === undefined ? null : (
         <p className="wr-why wr-lead">
           <b>Points to:</b> {card.lead}
         </p>
       )}
       {card.state === "stopped" && !closed ? <p className="wr-why">{card.task?.status === "failed" ? `${card.by} ran into a problem and stopped.` : "Its work was stopped."}</p> : null}
+      {!closed && stale(room, card.id) ? <p className="wr-why wr-quiet">You added something since. {card.by} hasn’t weighed it.</p> : null}
       {card.state === "unsettled" && !closed && newest === undefined ? <p className="wr-why">Ended without finding proof either way.</p> : null}
       {card.state === "asks" && !closed && hands !== undefined ? <Asked card={card} reply={hands.reply} onAnswered={setAnswered} /> : null}
       {card.state === "out" && !more ? (
@@ -112,7 +117,7 @@ function One({ room, card: given, last, only, free, hands }: { room: Room; card:
             </Button>
           ) : (
             <>
-              {card.state === "stopped" || card.state === "unsettled" ? (
+              {card.state === "stopped" || card.state === "unsettled" || stale(room, card.id) ? (
                 <Button
                   aria-label={`Look again: “${card.text}”`}
                   disabled={busy}
@@ -124,8 +129,8 @@ function One({ room, card: given, last, only, free, hands }: { room: Room; card:
                   Look again
                 </Button>
               ) : null}
-              {card.state === "holds" || last ? (
-                <Button className="wr-call" look={only ? "primary" : undefined} aria-label={`Call it the cause: “${card.text}”`} onClick={() => hands.cause(card)}>
+              {card.verdict !== "open" || card.state === "unsettled" ? (
+                <Button className={card.state === "holds" ? "wr-call" : undefined} look={only ? "primary" : card.state === "holds" ? undefined : "quiet"} aria-label={`Call it the cause: “${card.text}”`} onClick={() => hands.cause(card)}>
                   Call it the cause
                 </Button>
               ) : null}
@@ -330,7 +335,7 @@ export function CopyText({ label, text }: { label: string; text: () => string })
   );
 }
 
-/** What happened, put together from the room's own record. The struck theories are on the wall above it. */
+/** What happened, put together from the room's own record. The other theories are on the wall above it. */
 export function Postmortem({ room, onWrite }: { room: Room; onWrite?: (part: { fixed?: string; next?: string }) => Promise<boolean> }) {
   const { summary, cause, held, open } = postmortem(room);
   return (
@@ -346,6 +351,7 @@ export function Postmortem({ room, onWrite }: { room: Room; onWrite?: (part: { f
           <p>
             <strong>{cause.text}.</strong> {cause.why}
           </p>
+          {cause.how === undefined ? null : <p>{cause.how}</p>}
           {cause.findings.length === 0 ? (
             <p className="wr-quiet">You called this one. Nothing on the timeline proves it.</p>
           ) : (

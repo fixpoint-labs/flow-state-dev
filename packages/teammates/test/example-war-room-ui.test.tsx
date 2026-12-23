@@ -50,13 +50,15 @@ const pageOf = (app: OpenedPlugin, Main: ComponentType<Page>, start?: string, fe
 };
 type Window = ReturnType<typeof windowOf>;
 const card = (at: Window, words: string) => within(at.getByRole("heading", { name: new RegExp(words) }).closest("li")!);
+/** Digger had its say. */
+const doubted = (at: Window) => waitFor(() => card(at, "The database is full").getByText("Unlikely"), SOON);
 const rooms = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Rooms;
 const openRoom = async (at: Window, broken = "Checkout is down") => {
   fireEvent.change(await at.findByLabelText("What’s broken?"), { target: { value: broken } });
   fireEvent.click(at.getByRole("button", { name: "Open the room" }));
 };
 
-/** Incident Lead hands out two theories. Digger strikes its own; Tracer asks first, then says its own holds. */
+/** Incident Lead hands out two theories. Digger doubts its own; Tracer asks first, then says its own holds. */
 const model = (play?: (lead: boolean) => GeneratorModelResult | undefined) => {
   const step: NonNullable<GeneratorModel["generateStep"]> = async ({ messages, tools = [] }) => {
     if (tools.length === 0) return say('{"items":[]}');
@@ -69,11 +71,11 @@ const model = (play?: (lead: boolean) => GeneratorModelResult | undefined) => {
       return { finishReason: "tool-calls", toolCalls: [["tracer", "The release broke coupons"], ["digger", "The database is full"]].map(([who, title]) => ({ toolCallId: who, toolName: "createTask", args: { title, goal: "War room: Checkout is down", assignee: `teammates.war-room-${who}` } })) } as GeneratorModelResult;
     }
     if (!all.includes("What is known so far")) return callTool("readWarRoom", { broken: "Checkout is down" });
-    const tracer = /Follow the failing path/.test(all);
+    const tracer = /failing path yourself through the code/.test(all);
     if (tracer && !all.includes("On Friday")) return callTool("askUser", { questions: [{ kind: "question", prompt: "When did it start?" }] });
     if (!all.includes("on the timeline.")) return callTool("logFinding", { text: tracer ? "A field was renamed" : "The disk is half empty", source: "app.log" });
-    if (tracer) return all.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only coupon orders fail.", instead: "" });
-    return all.includes("is struck out") ? say("Not it.") : callTool("settleTheory", { verdict: "ruled out", why: "There is plenty of space.", instead: "The disk got slow" });
+    if (tracer) return all.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only coupon orders fail.", how: "total() reads the old name at total.js:9.", instead: "" });
+    return all.includes("Marked as unlikely") ? say("Not it.") : callTool("settleTheory", { verdict: "unlikely", why: "There is plenty of space.", how: "", instead: "The disk got slow" });
   };
   const made: GeneratorModel = { modelId: "scripted/war-room", generate: step, generateStep: step };
   return Object.assign(() => made, { resolveId: (id: string) => id });
@@ -86,17 +88,17 @@ describe("war-room screens", () => {
     fireEvent.click(await at.findByRole("button", { name: "Show me a sample" }, SOON));
     const sample = within(await at.findByRole("region", { name: "Sample" }, SOON));
     expect(sample.getByText("Sample.")).toBeTruthy();
-    expect(await sample.findByText("One cause left", {}, SOON)).toBeTruthy();
+    expect(await sample.findByText("One cause holds up", {}, SOON)).toBeTruthy();
     expect(await sample.findByRole("region", { name: "Postmortem" }, SOON)).toBeTruthy();
-    // Nothing in a sample can be decided. A narrow screen folds the reasons away.
-    expect(sample.getAllByRole("button").map((button) => button.textContent)).toEqual(["Play again", "Hide sample", "Show why", "Show why"]);
+    // Nothing in a sample can be decided. 
+    expect(sample.getAllByRole("button").map((button) => button.textContent)).toEqual(["Play again", "Hide sample"]);
     expect((await rooms(app)).rooms).toEqual([]);
     fireEvent.click(sample.getByRole("button", { name: "Hide sample" }));
     expect(at.queryByRole("region", { name: "Sample" })).toBeNull();
     expect(at.getByRole("button", { name: "Show me a sample" })).toBeTruthy();
   }, 40_000);
 
-  it("goes from what's broken to struck theories, a question answered on its card, the cause and the postmortem", async () => {
+  it("goes from what's broken to a doubted theory, a question answered on its card, the cause and the postmortem", async () => {
     const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
     const opened = vi.fn();
     const at = windowOf(app, built, { openTask: opened });
@@ -104,7 +106,7 @@ describe("war-room screens", () => {
     await openRoom(at);
     // On screen before anyone answers.
     expect(at.getByRole("heading", { name: "Checkout is down" })).toBeTruthy();
-    expect(await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON)).toBeTruthy();
+    await doubted(at);
 
     fireEvent.change(await at.findByLabelText("Your answer to Tracer", {}, SOON), { target: { value: "On Friday" } });
     // The sidebar row says so too.
@@ -116,7 +118,9 @@ describe("war-room screens", () => {
     // Without the link there is no dead button.
     expect(second.queryByRole("button", { name: "Open task" })).toBeNull();
 
-    fireEvent.click(at.getByRole("button", { name: /^Call it the cause/ }));
+    // How it breaks is on the card, and in the postmortem after it.
+    expect(card(at, "The release broke coupons").getByText("total() reads the old name at total.js:9.")).toBeTruthy();
+    fireEvent.click(card(at, "The release broke coupons").getByRole("button", { name: /^Call it the cause/ }));
     const post = within(at.getByRole("region", { name: "Postmortem" }));
     expect(post.getByText("A field was renamed")).toBeTruthy();
     fireEvent.change(post.getByLabelText("What fixed it"), { target: { value: "Put the name back." } });
@@ -125,7 +129,7 @@ describe("war-room screens", () => {
     await waitFor(() => expect(second.getByDisplayValue("Put the name back.")).toBeTruthy(), SOON);
     const [{ log, theories }] = (await rooms(app)).rooms as [Rooms["rooms"][number]];
     expect(theories).toHaveLength(2);
-    expect(log.map((entry) => entry.kind).filter((kind) => kind !== "taken" && kind !== "finding")).toEqual(["opened", "out", "note", "holds", "cause"]);
+    expect(log.map((entry) => entry.kind).filter((kind) => kind !== "taken" && kind !== "finding")).toEqual(["opened", "unlikely", "note", "holds", "cause"]);
 
     fireEvent.click(at.getByRole("button", { name: "Reopen" }));
     expect(await second.findByRole("button", { name: "Close without a cause" }, SOON)).toBeTruthy();
@@ -174,11 +178,32 @@ describe("war-room screens", () => {
     await openRoom(at);
     fireEvent.click(await at.findByRole("button", { name: "Show “TypeError: total is undefined”" }, SOON));
     expect((await at.findByRole("region", { name: "What was pasted" }, SOON)).textContent).toContain("at checkout.js:9");
-    await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON);
+    await doubted(at);
     // Where the browser refuses to copy, the text is there to select.
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no"));
     fireEvent.click(at.getByRole("button", { name: "Copy status update" }));
-    expect(((await at.findByLabelText(/Select the text here/)) as HTMLTextAreaElement).value).toContain("Ruled out:\n- The database is full: There is plenty of space.");
+    expect(((await at.findByLabelText(/Select the text here/)) as HTMLTextAreaElement).value).toContain("Unlikely:\n- The database is full: There is plenty of space.");
+  }, 40_000);
+
+  it("keeps every word of a long description, and has a teammate look again at what was added after its verdict", async () => {
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    const at = windowOf(app, built);
+    await openRoom(at, "x".repeat(241));
+    expect(at.getByRole("alert").textContent).toContain("under 240 characters");
+    expect((at.getByLabelText("What’s broken?") as HTMLInputElement).value).toHaveLength(241);
+    expect((await rooms(app)).rooms).toEqual([]);
+    await openRoom(at);
+    await doubted(at);
+    const mine = () => card(at, "The database is full");
+    expect(mine().queryByRole("button", { name: /^Look again/ })).toBeNull();
+    fireEvent.change(at.getByLabelText("What do you know?"), { target: { value: "The disk alarm went off" } });
+    fireEvent.click(at.getByRole("button", { name: "Add" }));
+    expect(mine().getByText(/You added something since/)).toBeTruthy();
+    // Nothing is left behind for the next room, or for a reload to bring back.
+    expect((at.getByLabelText("What do you know?") as HTMLInputElement).value).toBe("");
+    expect(JSON.stringify({ ...localStorage })).not.toContain("disk alarm");
+    fireEvent.click(mine().getByRole("button", { name: /^Look again/ }));
+    await waitFor(async () => expect((await rooms(app)).rooms[0]!.log.some((entry) => entry.kind === "again" && entry.text === "The database is full")).toBe(true), SOON);
   }, 40_000);
 
   it("puts a teammate on a theory of the user's own", async () => {
@@ -287,7 +312,7 @@ describe("war-room screens", () => {
     const [app, built] = await Promise.all([openPlugin(SLUG, { model: Object.assign(() => heard, { resolveId: (id: string) => id }) }), screens()]);
     const at = windowOf(app, built);
     await openRoom(at);
-    expect(await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON)).toBeTruthy();
+    await doubted(at);
     expect(at.queryByRole("button", { name: "Ask for new theories" })).toBeNull();
     const mine = card(at, "The release broke coupons");
     fireEvent.click(await mine.findByRole("button", { name: /^Rule out/ }));
@@ -301,16 +326,16 @@ describe("war-room screens", () => {
     await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(false), SOON);
     fireEvent.click(more);
     await waitFor(() => expect(told).toHaveLength(2), SOON);
-    expect(told[1]).toContain("Every theory so far was ruled out");
+    expect(told[1]).toContain("None of the theories so far was it");
     // This is the user speaking. What a teammate found in a file or on a page would pass for the user's own words.
     for (const found of ["The disk got slow", "The disk is half empty", "app.log", "There is plenty of space"]) expect(told[1]).not.toContain(found);
   }, 40_000);
 
-  it("puts a teammate on the cause it found while striking its own theory", async () => {
+  it("puts a teammate on the cause it found while doubting its own theory", async () => {
     const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
     const at = windowOf(app, built);
     await openRoom(at);
-    const struck = within((await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON)).closest("li")!);
+    const struck = (await doubted(at), card(at, "The database is full"));
     expect(struck.getByText("The disk got slow")).toBeTruthy();
     fireEvent.click(struck.getByRole("button", { name: "Check “The disk got slow”" }));
     expect(await at.findByRole("heading", { name: /^The disk got slow/ }, SOON)).toBeTruthy();
@@ -336,13 +361,13 @@ describe("war-room screens", () => {
     const { at, address } = pageOf(app, Main);
     await openRoom(at);
     expect(at.getByRole("heading", { name: "Checkout is down" })).toBeTruthy();
-    await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON);
+    await doubted(at);
     const { id } = (await rooms(app)).rooms[0]!;
     expect(address.now).toBe(id);
     // It has the space already.
     expect(at.queryByRole("button", { name: "Full window" })).toBeNull();
     const second = pageOf(app, Main, id);
-    expect(await second.at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON)).toBeTruthy();
+    await doubted(second.at);
 
     fireEvent.click(at.getByRole("button", { name: "All rooms" }));
     expect(address.now).toBeUndefined();
