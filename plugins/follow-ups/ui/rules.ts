@@ -552,6 +552,15 @@ export const waiting = (book: Book): { changes: Change[]; fresh: Promised[] } =>
   fresh: book.promises.filter((one) => one.status === "proposed" && !book.changes.some((change) => change.promise === one.id)),
 });
 
+/** What was said of `promise` after the news of it, without settling it. On one day, notes count in the order they were added. */
+export function saidSince(book: Book, promise: Promised, { said: news }: Change): Said | undefined {
+  const last = promise.said.at(-1);
+  if (last === undefined || last.day < news.day) return undefined;
+  const at = (said: Said) => book.notes.findIndex((note) => note.id === said.note);
+  // From the notes that brought the news, only what came after it is kept.
+  return last.day > news.day || at(last) >= at(news) ? last : undefined;
+}
+
 /** How far off a due day is, in words. */
 export function dueText(due: string, today: string): string {
   const days = daysBetween(today, due);

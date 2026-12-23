@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { notesInWords, readingSchema } from "../../../plugins/follow-ups/kit/reader";
-import { apply, type Book, EMPTY, groupOf, inShort, isWhose, people, settled, titleOf, listed, locate, nudge, oldLines, plainTranscript, plusDays, pressing, toCsv, toMarkdown, toNudge, weigh, type Reading } from "../../../plugins/follow-ups/ui/rules";
+import { apply, type Book, EMPTY, groupOf, inShort, isWhose, people, settled, titleOf, listed, locate, nudge, oldLines, plainTranscript, plusDays, pressing, saidSince, toCsv, toMarkdown, toNudge, weigh, type Reading } from "../../../plugins/follow-ups/ui/rules";
 import { sampleBook, sampleTexts } from "../../../plugins/follow-ups/ui/sample";
 import { openedFollowUps, promised, reader, update } from "./example-follow-ups-reader";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -189,7 +189,13 @@ describe("what a reading may claim", () => {
     const liked = "Finance liked the Q3 numbers.";
     const after = land(looksDone, "n9", LATER, liked, { updates: [update("p1", "mentioned", liked)] });
     expect(after.changes).toMatchObject([{ kind: "done" }]);
-    expect(after.promises[0]!.said.at(-1)).toMatchObject({ day: LATER, quote: liked });
+    expect(saidSince(after, after.promises[0]!, after.changes[0]!)).toMatchObject({ day: LATER, quote: liked });
+    // Two meetings on one day: the one added later was later.
+    const mention = { updates: [update("p1", "mentioned", liked)] };
+    const second = land(looksDone, "n9", "2026-12-15", liked, mention);
+    expect(saidSince(second, second.promises[0]!, second.changes[0]!)).toMatchObject({ quote: liked });
+    const first = land(land(withNumbers, "n8", "2026-12-15", liked, mention), "n9", "2026-12-15", DONE, { updates: [update("p1", "done", DONE)] });
+    expect(saidSince(first, first.promises[0]!, first.changes[0]!)).toBeUndefined();
   });
 
   it("keeps what one document says after the news, not what it says before", () => {

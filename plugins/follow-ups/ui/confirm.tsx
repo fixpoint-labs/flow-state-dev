@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "./shared/parts";
 import { focusOn, type Held, nextCard } from "./api";
 import { changedIn, EntryForm, Owner, plainQuote, Quote } from "./entry";
-import { type Book, capital, type Change, dayText, type Promised, type Said, waiting } from "./rules";
+import { type Book, capital, type Change, dayText, type Promised, type Said, saidSince, waiting } from "./rules";
 
 /** Says what was done. With the record after it, the user can take it back. */
 export type Done = (said: string, after?: Book) => void;
@@ -85,9 +85,7 @@ export function News({ change, at, book, today, held, onDone, onOpen }: Props & 
   };
   const accept = (as?: "done" | "dropped") => answer({ do: "accept", change: change.id, ...(as === undefined ? {} : { as }) }, { done: "Closed", dropped: "Dropped", moved: "Moved" }[as ?? kind]);
   const first = promise.said[0];
-  // What was said of it later, without settling it. From the same notes, only what came after the news is kept.
-  const last = promise.said.at(-1);
-  const since = last !== undefined && (last.day > change.said.day || last.note === change.said.note) ? last : undefined;
+  const since = saidSince(book, promise, change);
   return (
     <li className="fu-card" data-kind={kind} data-id={promise.id}>
       <div className="fu-top">
