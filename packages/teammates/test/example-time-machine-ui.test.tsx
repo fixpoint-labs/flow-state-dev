@@ -196,7 +196,10 @@ describe("time-machine screens", () => {
     expect(screen.queryByRole("region", { name: "What came before: Move the list" })).toBeNull();
     fireEvent.keyDown(slider, { key: "ArrowLeft" });
     fireEvent.keyDown(slider, { key: "ArrowRight" });
-    expect(screen.getByRole("region", { name: "What came before: Move the list" })).toBeTruthy();
+    // Its failure can be gone to from there, and the card comes along.
+    fireEvent.click(part("What came before: Move the list").getByRole("button", { name: /Failed: Move the list/ }));
+    await waitFor(() => expect(slider.getAttribute("aria-valuetext")).toContain("Failed: Move the list."), later);
+    await landed();
 
     // At the end it is now, and asking what changed from there starts where the history does.
     fireEvent.keyDown(slider, { key: "End" });

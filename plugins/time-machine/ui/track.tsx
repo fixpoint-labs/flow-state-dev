@@ -66,7 +66,7 @@ export function Track({
   // Dragging. The page's sheet would close on a press that ends outside it, so the pointer is captured.
   const dragged = useRef<number | null>(null);
   const finished = useMemo(() => history.tasks.flatMap((task) => (task.steps.at(-1)!.state === "done" ? [task.steps.at(-1)!] : [])), [history.tasks]);
-  const marks = useMemo(() => [...decided, ...history.failures], [decided, history.failures]);
+  const marks = useMemo(() => [...decided, ...history.failures].filter((one) => one.at >= from), [decided, history.failures, from]);
   const under = (event: PointerEvent) => {
     const left = event.clientX - box.current!.getBoundingClientRect().left;
     if (left >= wide - EDGE - 3) return null;

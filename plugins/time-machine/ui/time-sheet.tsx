@@ -349,7 +349,10 @@ function Machine({ history, links, nameOf, sample = false, openTask }: { history
                     }}
                     onPick={(said) => pick(failure, said)}
                     onUnlink={() => pick(failure, null)}
-                    onFailure={() => glide(failure.at, GLIDE)}
+                    onFailure={() => {
+                      setFollowed(failure.key);
+                      glide(failure.at, GLIDE);
+                    }}
                     onClose={close}
                   />
                 )}
