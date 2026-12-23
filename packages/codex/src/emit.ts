@@ -89,7 +89,7 @@ export async function emitTranslatedEvent(
         blockName,
         callId: event.callId,
         output: event.output,
-        ...(event.isError ? { error: stringifyOutput(event.output) } : {}),
+        isError: event.isError,
         orphan: { name: event.name, arguments: event.arguments },
       });
     case "status":
@@ -138,14 +138,4 @@ export async function finalizeOpenItems(
   blockName: string,
 ): Promise<void> {
   await closeHarnessToolItems(ctx, state.openTools, blockName);
-}
-
-/** A tool result's payload as a message string, without throwing on a cycle. */
-function stringifyOutput(output: unknown): string {
-  if (typeof output === "string") return output;
-  try {
-    return JSON.stringify(output) ?? String(output);
-  } catch {
-    return String(output);
-  }
 }

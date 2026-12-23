@@ -182,6 +182,7 @@ export {
   harnessItemBase,
   harnessItemFields,
   harnessItemProvenance,
+  harnessToolErrorText,
   mintHarnessItemId,
   openHarnessTextItem,
   openHarnessToolItem,
