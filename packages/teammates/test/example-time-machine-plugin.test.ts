@@ -8,6 +8,7 @@ import { viewRef } from "@flow-state-dev/client";
 import {
   firstDay,
   historyOf,
+  isEmpty,
   keyTarget,
   leadsOf,
   ledTo,
@@ -149,6 +150,12 @@ describe("the past, from what was recorded", () => {
     expect(momentAt(past, [], T + 4 * HOUR).work[0]).toMatchObject({ state: "waiting", onYou: false });
   });
 
+  it("keeps saying it waits when the answer didn't free it", () => {
+    const held = (updatedAt: number, more = {}) => copy("answered", { id: "t", status: "waiting", updatedAt, holds: [hold("q", T)], ...more }, `r${updatedAt}`);
+    const steers = [steer("a", T + HOUR, "q")];
+    expect(momentAt(history(held(T), held(T + HOUR, { steers })), [], T + 2 * HOUR).work[0]).toMatchObject({ state: "waiting", onYou: false });
+  });
+
   it("knows the message that filed a task when the same turn changed it again", () => {
     const past = history(message("m1", "Do it", T - 1_000), copy("metadata_changed", { id: "t", status: "failed", createdAt: T, updatedAt: T + 3_000, startedAt: T + 1_000, completedAt: T + 3_000 }));
     expect(leadsOf(past, [], past.failures[0]!)[0]).toMatchObject({ tie: "message", said: { words: "Do it" } });
@@ -177,6 +184,11 @@ describe("the past, from what was recorded", () => {
     expect(past.tasks[0]).toMatchObject({ sessionId: "home", title: "Old one" });
     expect(past.questions[0]!.end).toMatchObject({ at: T + 2 * HOUR, loose: true });
     expect(past.said).toEqual([]);
+  });
+
+  it("has nothing to show for messages alone", () => {
+    expect(isEmpty(history(message("m", "Hello", T)))).toBe(true);
+    expect(isEmpty(history(...FAILED))).toBe(false);
   });
 
   it("covers 30 days at most, from the start of a day, and stops at each change in between", () => {

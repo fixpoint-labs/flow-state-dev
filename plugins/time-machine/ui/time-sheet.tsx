@@ -200,6 +200,9 @@ function Machine({ history, links, nameOf, openTask }: { history: History; links
   const onMove = useCallback(
     (to: number | null) => {
       setMoved(true);
+      // A card opened by a button is about where that went. From here on the handle decides.
+      setFollowed(undefined);
+      setChoosing(false);
       move(to);
     },
     [move],
@@ -229,7 +232,14 @@ function Machine({ history, links, nameOf, openTask }: { history: History; links
           <Button aria-label="Later change" title="Later change" disabled={!past} onClick={() => onMove(keyTarget("ArrowRight", at, from, now, stops) ?? null)}>
             <Chevron />
           </Button>
-          <Button disabled={!past} onClick={() => glide(null, FOLLOW / 2)}>
+          <Button
+            disabled={!past}
+            onClick={() => {
+              setFollowed(undefined);
+              setChoosing(false);
+              glide(null, FOLLOW / 2);
+            }}
+          >
             Now
           </Button>
         </div>

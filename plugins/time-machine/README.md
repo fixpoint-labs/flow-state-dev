@@ -9,7 +9,7 @@ Drag a slider back through the last 30 days and see your team's work, your decis
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/time-machine --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/time-machine-1.0.0.fsd-plugin`, approve it and restart.
 3. Press **Time Machine** in the sidebar. A sample month is open. Press **Follow it back** and land on the day the backup was skipped, eight days before the customer list was lost.
-4. Press **Now**, then drag the handle back onto the first diamond: the same card opens under your hand. **Remove sample** takes the sample away, and your own history replaces it once a teammate has work.
+4. Press **Now**, then drag the handle back onto the leftmost diamond: the same card opens under your hand. **Remove sample** takes the sample away, and your own history replaces it once a teammate has work.
 
 ## Where the past comes from
 

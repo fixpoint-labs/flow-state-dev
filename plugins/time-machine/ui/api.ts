@@ -16,8 +16,8 @@ export function useOldest(): number | null | undefined {
   return oldest === Infinity ? null : oldest;
 }
 
-/** `began`: when the read started, so it can be told whether something moved during it or since. */
-type Read = { readonly updatedAt: number; readonly began: number; readonly records: Records };
+/** `began`: when the read started, so it can be told whether something moved during it or since. `busy`: a turn was running then. */
+type Read = { readonly updatedAt: number; readonly began: number; readonly busy: boolean; readonly records: Records };
 /** How long after the last known change of a conversation a read may still have missed a part of it. */
 const SETTLES = 5_000;
 /** What was read of each conversation, by user, kept while the page is open so the sheet opens at once the next time. */
@@ -40,7 +40,7 @@ async function readConversation(client: Client, id: string, mine: boolean): Prom
 async function changedSince(client: Client, since: number) {
   const found: Awaited<ReturnType<Client["sessions"]["list"]>> = [];
   for (let offset = 0; offset < 5_000; offset += 200) {
-    const page = await client.sessions.list({ include: "dispatch-runs", limit: 200, offset });
+    const page = await client.sessions.list({ include: ["dispatch-runs", "status"], limit: 200, offset });
     found.push(...page.filter((session) => session.updatedAt >= since));
     // Newest first, so an older one ends it. A page can be short without being the last.
     if (page.length === 0 || page.some((session) => session.updatedAt < since)) break;
@@ -99,7 +99,7 @@ export function usePast(): Past {
         const stale = all.filter((session) => {
           const last = reads.get(session.id);
           if (last === undefined) return true;
-          const settled = last.updatedAt === session.updatedAt && last.began > Math.max(session.updatedAt, moved.get(session.id) ?? 0) + SETTLES;
+          const settled = !last.busy && last.updatedAt === session.updatedAt && last.began > Math.max(session.updatedAt, moved.get(session.id) ?? 0) + SETTLES;
           // One that keeps changing is read again only now and then: a long one is a lot to read.
           return !settled && Date.now() - last.began > 3_000;
         });
@@ -110,7 +110,7 @@ export function usePast(): Past {
           if (session === undefined || !live.current) return;
           const began = Date.now();
           try {
-            reads.set(session.id, { updatedAt: session.updatedAt, began, records: await readConversation(client, session.id, session.parentSessionId == null) });
+            reads.set(session.id, { updatedAt: session.updatedAt, began, busy: session.requestStatus === "in_progress", records: await readConversation(client, session.id, session.parentSessionId == null) });
           } catch {
             unread += 1;
           }

@@ -148,8 +148,13 @@ describe("time-machine screens", () => {
     fireEvent.keyDown(slider, { key: "ArrowLeft" });
     expect(screen.queryByRole("region", { name: "What came before: Move the list" })).toBeNull();
 
+    // Opened with the button, the card still leaves with the handle.
+    fireEvent.keyDown(slider, { key: "End" });
+    fireEvent.click(screen.getAllByRole("button", { name: "Follow it back" })[0]!);
+    await landed();
     fireEvent.keyDown(slider, { key: "End" });
     expect(screen.getByText("Today")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "What came before: Move the list" })).toBeNull();
   }, 30_000);
 
   it("keeps the user's own link, and shows it in a second window", async () => {

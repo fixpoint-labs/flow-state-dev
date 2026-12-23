@@ -40,6 +40,8 @@ export interface Task {
   readonly steps: readonly { readonly at: number; readonly state: State }[];
   /** When each try after the first began. */
   readonly tries: readonly { readonly at: number; readonly n: number }[];
+  /** When it was last seen waiting. */
+  readonly waited?: number;
   /** The task this one is part of. */
   readonly parent?: string;
   /** The message of the user's that started it. */
@@ -59,7 +61,8 @@ export interface History {
   readonly failures: readonly Failure[];
 }
 export const NOTHING: History = { tasks: [], questions: [], said: [], failures: [] };
-export const isEmpty = (history: History): boolean => history.tasks.length === 0 && history.said.length === 0 && history.questions.length === 0;
+/** Whether there is nothing worth going back to. Messages alone don't count: nothing would show. */
+export const isEmpty = (history: History): boolean => history.tasks.length === 0 && history.said.every((one) => one.kind === "message") && history.questions.length === 0;
 
 /** What the user tied by hand: a failure, and what they had said that led to it. */
 export interface Link {
@@ -296,9 +299,10 @@ export function historyOf(records: readonly Records[]): History {
         questions.set(key, { key, at, prompt, ...whose, ...(end === undefined ? {} : { end }) });
       }
     }
+    const waited = snapshots.filter((task) => task.status === "waiting").reduce((most, task) => Math.max(most, time(task.updatedAt) ?? 0), 0);
     // The live list leaves it out.
     const parent = snapshots.map((task) => text(task.parent)).filter((one) => one !== undefined).at(-1);
-    return [{ key: id, id, sessionId, title, steps, tries: [...tries].map(([n, at]) => ({ n, at })).sort(byTime), ...(who === undefined ? {} : { who }), ...(parent === undefined ? {} : { parent }), ...(origin === undefined ? {} : { origin }) }];
+    return [{ key: id, id, sessionId, title, steps, tries: [...tries].map(([n, at]) => ({ n, at })).sort(byTime), waited, ...(who === undefined ? {} : { who }), ...(parent === undefined ? {} : { parent }), ...(origin === undefined ? {} : { origin }) }];
   });
 
   // A stop in a conversation, with no task behind it.
@@ -361,7 +365,7 @@ export function momentAt(history: History, links: readonly Link[], at: number): 
       continue;
     }
     // What it waited for was answered since: it no longer waits, even if the board hadn't got to it yet.
-    const freed = step.state === "waiting" && !waiting.has(task.key) && history.questions.some((one) => one.task === task.key && one.end !== undefined && one.end.at >= step.at && one.end.at <= at);
+    const freed = step.state === "waiting" && !waiting.has(task.key) && history.questions.some((one) => one.task === task.key && one.end !== undefined && one.end.at >= step.at && one.end.at <= at && !((task.waited ?? 0) >= one.end.at));
     const state = freed ? "queued" : step.state;
     const n = lastBy(task.tries, at)?.n;
     const failure = step.state === "failed" ? history.failures.find((one) => one.task === task.key && one.at === step.at) : undefined;
