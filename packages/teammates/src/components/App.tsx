@@ -77,8 +77,6 @@ import { useLineRenderers } from "./lines";
 // FIX-2624.
 /** The harness kit's readiness view, on the flow it serves it on, read by scope with no session. */
 const READINESS_VIEW = harnessReadinessViewRef("harnesses");
-/** No harness rows: the readiness read hasn't answered yet. */
-const NO_HARNESSES: readonly never[] = [];
 
 /** What `?` lists: every key the lab has. */
 const KEYS = [
@@ -596,7 +594,7 @@ export function App() {
             }}
           />
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
-          <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses ?? NO_HARNESSES} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
+          <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={workers.find((w) => w.id === filer)} workers={workers} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
         </FillLinksProvider>
       </TaskAnchorsProvider>

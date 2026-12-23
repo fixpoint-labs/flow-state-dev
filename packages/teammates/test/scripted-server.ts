@@ -9,8 +9,8 @@
  * here draws an entry. The goal check (`goals/teammates-lab/`) and the
  * contract test (`test/contract/`) prove the real host; this proves the UI.
  *
- * Three teammates, each with one conversation, and one hidden coding
- * worker, whose tasks run on the harness the server filled. Your first ask to
+ * Three teammates, each with one conversation, and a hidden
+ * coder for each coding agent. Your first ask to
  * Lead makes it message researcher; researcher looks the fact up and
  * replies. The stand-in files no tasks: a conversation's tasks are read
  * through the coding board view, which a test serves from `stub-server.ts`
@@ -57,6 +57,7 @@ type ScriptedTeammate = {
   /** Who it hands work to, as its settings say. */
   delegates?: "all" | string[];
   delegatesExcept?: string[];
+  preferredCoder?: string | null;
 };
 
 /** A file's teammate's core instructions, as the stand-in's files hold them. */
@@ -145,7 +146,9 @@ const ROSTER: ScriptedTeammate[] = [
   { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", delegates: "all", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
   { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team. File it a task for a fact or a lookup." },
   { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy. File it a task for a draft." },
-  { id: "teammates.coder", name: "Coder", role: "Runs coding tasks in the background, on the coder picked in Code with.", takesTasks: true },
+  { id: "teammates.claude-code", name: "Claude Code", role: "Runs coding tasks in the background, on Claude Code.", takesTasks: true, harness: "claude-code" },
+  { id: "teammates.codex", name: "Codex", role: "Runs coding tasks in the background, on Codex.", takesTasks: true, harness: "codex" },
+  { id: "teammates.cursor", name: "Cursor", role: "Runs coding tasks in the background, on Cursor.", takesTasks: true, harness: "cursor" },
 ];
 const LEAD = "teammates.chief-of-staff";
 const RESEARCHER = "teammates.researcher";
@@ -504,7 +507,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       teamName: null,
       forkedFrom: null,
       edited: teammate.edited === true,
-      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }) },
+      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
     }));
   const hire = ({ id, description, instructions, settings }: { id: string; description?: string; instructions?: string; settings?: Partial<ScriptedTeammate> }) => {
     if (workers.has(id) && !fired.has(id)) throw new Error(`"${id}" is already on your roster`);
@@ -533,7 +536,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     if (instructions !== undefined) w.teammate = { ...w.teammate, instructions };
     if (additionalInstructions !== undefined) w.teammate = { ...w.teammate, additionalInstructions };
     if (name !== undefined) w.teammate = { ...w.teammate, name: name === null ? id.slice(id.lastIndexOf(".") + 1) : name };
-    // The look and default harness the form changed, as the roster's settings patch merges them.
+    // The look and coder settings the form changed, as the roster's settings patch merges them.
     if (settingsPatch !== undefined) w.teammate = { ...w.teammate, ...settingsPatch };
     if (!w.teammate.own) w.teammate = { ...w.teammate, edited: true };
     notify();
@@ -611,8 +614,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
-      // The lab's `harness` setting names Cursor: the readiness view marks it chosen.
-      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false, chosen: true },
+      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false },
     ],
     // Only a teammate has a conversation; it runs while a turn of its does.
     workerSessions: ({ worker: id }) => {
@@ -753,8 +755,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       };
     },
     resource: () => ({
-      // The worker inventory, the one resource the page lists: a conversation's door takes a turn's fields.
-      listAll: async () => [{ value: { kind: "agent", doorTakesTask: false, doorTakesFields: true } }],
+      // The worker inventory, the one resource the page lists.
+      listAll: async () => [{ value: { kind: "agent", doorTakesTask: false } }],
       async send(action: string, input: any) {
         rosterWrites.push({ action, input });
         if (action === "hire") return hire(input);

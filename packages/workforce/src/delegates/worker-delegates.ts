@@ -32,6 +32,7 @@ import { filingSessionIdOf } from "../conversation-board/filing-session";
 import { turnConfigOf, verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import type { WorkerInstallation } from "../workers/installation";
+import { readRosterEntries, type RosterEntry, type RosterResources } from "../workers/roster-view";
 import { DELEGATE_TAKES, createDelegateCheck, flowTakes, type DelegateTakes } from "./delegate-check";
 import { declarationOfFlow } from "../task-input/declaration";
 import { ADD_DELEGATE, ALL_DELEGATES, LIST_DELEGATES, MAX_DELEGATES, REMOVE_DELEGATE, SET_FALLBACK } from "./delegate-keys";
@@ -161,6 +162,35 @@ export async function withRoster(
   if (defaults.all !== true) return defaults;
   const roster = await installation.roster(ctx);
   return { ...defaults, delegates: roster.map((worker) => worker.id) };
+}
+
+// FIX-3351 D1.
+/** One worker the running worker can hand work to, as {@link turnDelegates} answers it. */
+export interface TurnDelegate {
+  /** The delegate's worker id. */
+  readonly worker: string;
+  /** Its roster entry now, settings included; absent when it is no longer on the user's roster. */
+  readonly entry?: RosterEntry;
+}
+
+/**
+ * Who the worker this turn runs as can hand work to now, as the board checks a
+ * filing, each with its roster entry: what an app's prompt line about them
+ * reads. Empty on a turn that loaded no worker.
+ *
+ * @param installation The installation the worker was hired on.
+ * @param ctx The running block's context, on a flow that carries the installation's resources.
+ */
+export async function turnDelegates(installation: WorkerInstallation, ctx: BlockContext): Promise<TurnDelegate[]> {
+  const defaults = await withRoster(installation, ctx, delegateDefaultsOf(turnConfigOf(ctx)));
+  const { delegates } = currentDelegates(ctx.session.state, defaults);
+  if (delegates.length === 0) return [];
+  const resources = ctx.resources as unknown as RosterResources;
+  const roster = new Map((await readRosterEntries({ resources }, installation)).map((entry) => [entry.id, entry]));
+  return delegates.map(({ worker }) => {
+    const entry = roster.get(worker);
+    return entry === undefined ? { worker } : { worker, entry };
+  });
 }
 
 /**

@@ -23,7 +23,7 @@ import { canHandTo, settingsForCoders } from "../../src/lib/coder-ticks";
 
 const LEAD = "teammates.chief-of-staff";
 const RESEARCHER = "teammates.researcher";
-const CODER = "teammates.coder";
+const CODER = "teammates.codex";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -61,7 +61,7 @@ async function openHost({ data, repo }: ReturnType<typeof folder>) {
     },
     "memory/observe": () => ({ output: { items: [] } }),
   }) as ModelResolver;
-  const flowState = await openTeammates({ store: join(data, "teammates.sqlite"), model: "test/scripted", userId: "you", workdir: repo, runsRoot: join(data, "runs"), scriptedHarnessStepMs: 50, harness: "cursor", modelResolver });
+  const flowState = await openTeammates({ store: join(data, "teammates.sqlite"), model: "test/scripted", userId: "you", workdir: repo, runsRoot: join(data, "runs"), scriptedHarnessStepMs: 50, modelResolver });
   let open = true;
   const close = async () => {
     if (open) await (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.();

@@ -25,7 +25,8 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-const CODER = "teammates.coder";
+const CLAUDE = "teammates.claude-code";
+const CODEX = "teammates.codex";
 
 function lab() {
   const server = scriptedServer({ speed: 0.05 });
@@ -48,7 +49,7 @@ const edit = async (name: string) => {
   fireEvent.click(await screen.findByRole("button", { name: "Edit teammate" }));
   return within(await screen.findByRole("form", { name: `Edit ${name}` }));
 };
-const coderTick = async () => (await screen.findByRole("checkbox", { name: "Coder" })) as HTMLInputElement;
+const coderTick = async () => (await screen.findByRole("checkbox", { name: "Codex" })) as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
 
 describe("Can hand coding to, in Edit teammate", () => {
@@ -61,20 +62,20 @@ describe("Can hand coding to, in Edit teammate", () => {
     fireEvent.click(tick);
     expect(tick.checked).toBe(false);
     fireEvent.click(save());
-    await waitFor(() => expect(server.rosterWrites).toEqual([{ action: "edit", input: { id: "teammates.chief-of-staff", settingsPatch: { delegatesExcept: [CODER] } } }]));
-    // What the conversation offers follows: no picker for where its coding tasks start.
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^Code with/ })).toBeNull());
+    await waitFor(() => expect(server.rosterWrites).toEqual([{ action: "edit", input: { id: "teammates.chief-of-staff", settingsPatch: { delegatesExcept: [CODEX] } } }]));
+    // The header follows: one coder fewer.
+    await waitFor(() => expect(screen.getByTestId("context-coders").getAttribute("title")).toBe("2 of 2 coders ready"));
   });
 
-  it("is off for Researcher, and ticking it lists the coder and gives its conversation Code with", async () => {
+  it("is off for Researcher, and ticking it lists the coder and counts it in the header", async () => {
     const server = lab();
     await edit("Researcher");
     const tick = await coderTick();
     expect(tick.checked).toBe(false);
     fireEvent.click(tick);
     fireEvent.click(save());
-    await waitFor(() => expect(server.rosterWrites).toEqual([{ action: "edit", input: { id: "teammates.researcher", settingsPatch: { delegates: [CODER] } } }]));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^Code with/ })).not.toBeNull());
+    await waitFor(() => expect(server.rosterWrites).toEqual([{ action: "edit", input: { id: "teammates.researcher", settingsPatch: { delegates: [CODEX] } } }]));
+    await waitFor(() => expect(screen.getByTestId("context-coders").getAttribute("title")).toBe("0 of 1 coders ready"));
   });
 
   it("has nothing to save once a tick is put back", async () => {
@@ -94,6 +95,46 @@ describe("Can hand coding to, in Edit teammate", () => {
     await edit("Lead");
     await screen.findByText("Front desk");
     expect(screen.queryByText("Can hand coding to")).toBeNull();
+  });
+});
+
+// FIX-3351 D3. Only a coder the teammate can hand work to can be preferred, and none is until the user says.
+describe("Preferred coder, in Edit teammate", () => {
+  const preferred = async () => (await screen.findByRole("combobox", { name: "Preferred coder" })) as HTMLSelectElement;
+  const offered = (select: HTMLSelectElement) => [...select.options].map((option) => option.textContent);
+  const saved = (server: ReturnType<typeof scriptedServer>) => server.rosterWrites.map((write) => (write.input as { settingsPatch: unknown }).settingsPatch);
+
+  it("offers the ticked coders, starts on none, and saves the one picked", async () => {
+    const server = lab();
+    await edit("Lead");
+    fireEvent.click(await coderTick());
+    const select = await preferred();
+    expect(offered(select)).toEqual(["None: it asks when several are ready", "Claude Code", "Cursor"]);
+    expect(select.value).toBe("");
+    fireEvent.change(select, { target: { value: CLAUDE } });
+    fireEvent.click(save());
+    await waitFor(() => expect(saved(server)).toEqual([{ delegatesExcept: [CODEX], preferredCoder: CLAUDE }]));
+  });
+
+  it("goes back to none", async () => {
+    const server = lab();
+    await edit("Lead");
+    fireEvent.change(await preferred(), { target: { value: CLAUDE } });
+    fireEvent.click(save());
+    await waitFor(() => expect(saved(server)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Edit Lead" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Edit teammate" }));
+    await waitFor(async () => expect((await preferred()).value).toBe(CLAUDE));
+    fireEvent.change(await preferred(), { target: { value: "" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(saved(server)[1]).toEqual({ preferredCoder: null }));
+  });
+
+  it("isn't offered to a teammate with no coder ticked", async () => {
+    lab();
+    await edit("Researcher");
+    await coderTick();
+    expect(screen.queryByRole("combobox", { name: "Preferred coder" })).toBeNull();
   });
 });
 
@@ -118,7 +159,7 @@ describe("Can hand coding to, in Hire a teammate", () => {
     const server = lab();
     fireEvent.click(await fillHire());
     fireEvent.click(screen.getByRole("button", { name: "Hire" }));
-    await waitFor(() => expect(hired(server)).toMatchObject({ settings: { delegates: [CODER] } }));
+    await waitFor(() => expect(hired(server)).toMatchObject({ settings: { delegates: [CODEX] } }));
   });
 });
 

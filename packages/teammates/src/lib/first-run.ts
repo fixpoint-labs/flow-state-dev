@@ -5,7 +5,7 @@
  */
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { displayName, suggestionsOf, takesTasks } from "./roster";
+import { displayName, settingOf, suggestionsOf, takesTasks } from "./roster";
 
 /** `workers` with the ones a plugin added last, so a line that names one names the user's own team first. */
 export function ownTeamFirst(workers: readonly RosterEntry[], context: AppContext | undefined): RosterEntry[] {
@@ -61,11 +61,13 @@ export function starterLines(worker: RosterEntry, delegates: readonly RosterEntr
   const own = suggestionsOf(worker);
   if (own.length > 0) return own;
   const talker = delegates.find((w) => !takesTasks(w));
-  const coder = delegates.find(takesTasks);
+  const coders = delegates.filter(takesTasks);
+  // A coder is named only when it is the one a task would go to; otherwise the teammate says which.
+  const coder = coders.find((w) => w.id === settingOf(worker, "preferredCoder")) ?? (coders.length === 1 ? coders[0] : undefined);
   if (delegates.length === 0) return ["What can you help me with?", "What have you worked on so far?"];
   return [
     "What can the team do for me?",
     ...(talker === undefined ? [] : [`Ask ${displayName(talker)} to look into something for me`]),
-    ...(coder === undefined ? [] : [`Have ${displayName(coder)} make a small change in the working folder`]),
+    ...(coders.length === 0 ? [] : [coder === undefined ? "Make a small change in the working folder" : `Have ${displayName(coder)} make a small change in the working folder`]),
   ];
 }

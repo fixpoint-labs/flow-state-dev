@@ -48,11 +48,10 @@ import {
   type ResolvedWorkerFlow,
   type WorkerFlowEntry
 } from "../hire";
-import { isWorkerFlowBuilder, type WorkerFlowBuilder } from "./worker-flow";
+import { isWorkerFlowBuilder, withoutRetired, type RetiredSetting, type WorkerFlowBuilder } from "./worker-flow";
 import { takesTasks } from "../worker-roles";
 import type { PackageManifest, WorkerManifest } from "../manifest";
 import { taskChainSchema } from "../conversation-board/chain";
-import { serverFieldsStamp } from "../conversation-board/held-task";
 import { settleRefusedSession } from "../conversation-board/refused-session";
 import { reportRefusedFailures } from "../error-reporter/refused-failures";
 import { payMessageDebts } from "../messages/delivery";
@@ -124,9 +123,9 @@ export interface WorkerInstallationOptions {
   /** The packages a user's own worker may hold by name (the org's library). */
   packages?: readonly PackageManifest[];
   /**
-   * The app's session fields, a schema and a `written` each, by name ({@link SessionFields}):
+   * The app's session fields, a schema each, by name ({@link SessionFields}):
    * declared on every worker flow's session through {@link WorkerInstallation.session},
-   * written by the server only: at open, by each turn for a turn field, and at each hand-over for an open one. Omitted, none.
+   * written by the server only: at open, and at each hand-over. Omitted, none.
    */
   sessionFields?: SessionFields;
   /**
@@ -286,7 +285,7 @@ export interface WorkerInstallation extends WorkerGrants {
   /**
    * The app's session fields ({@link WorkerInstallationOptions.sessionFields}):
    * {@link session} declares them on every worker flow, and each hand-over
-   * carries the filer's open values down. Empty when the app declares none.
+   * carries the filer's values down. Empty when the app declares none.
    */
   readonly sessionFields: SessionFields;
   /** The create check a worker flow declares as `session.createCheck`. */
@@ -396,9 +395,8 @@ function declaredExcept(declared: Readonly<Record<string, unknown>>): Pick<Roste
  * row stores (`settingsOfCopy`). A setting its flow retired is left out, so a
  * worker stored before it was retired still runs.
  */
-function declaredOf(row: WorkerResourceState, retired: readonly string[], file?: WorkerManifest): Record<string, unknown> {
-  const declared: Record<string, unknown> = { ...settingsOfCopy(row, file), flow: row.flow };
-  for (const key of retired) delete declared[key];
+function declaredOf(row: WorkerResourceState, retired: readonly RetiredSetting[], file?: WorkerManifest): Record<string, unknown> {
+  const declared: Record<string, unknown> = { ...withoutRetired(settingsOfCopy(row, file), retired), flow: row.flow };
   delete declared.description;
   return declared;
 }
@@ -472,8 +470,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         standardOnly: entry.standardOnly,
         ...(entry.roles === undefined ? {} : { roles: entry.roles }),
         showSettings: entry.showSettings,
-        retiredSettings: entry.retiredSettings,
-        ...(entry.settingsOnSave === undefined ? {} : { settingsOnSave: entry.settingsOnSave })
+        retiredSettings: entry.retiredSettings
       };
       built.set(entry, flow);
     }
@@ -494,7 +491,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   /**
    * What a task's input is checked against, for this installation: each
    * flow's declaration, and a worker's flow and declared configuration (its
-   * row's settings, or its file's front matter, marked `fromFile`), read now. Registered, so a
+   * row's settings, or its file's front matter), read now. Registered, so a
    * raw ledger handle in one of its sessions checks what it files.
    */
   const taskInputSource: TaskInputSource = {
@@ -502,14 +499,13 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     workerOf: async (ctx, id) => {
       const found = lookupWorker(id, (await workerCollection(ctx as WorkerTurnContext, "taskInputSchema").getOptional(id))?.state);
       if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow), copiedFile(id, found.row)) };
-      if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared, fromFile: true };
+      if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared };
       return undefined;
-    },
-    serverStamp: (ctx) => serverFieldsStamp(ctx, sessionFields)
+    }
   };
   // BP-034.
   /** The settings `flow` retired, which a stored row is read without. */
-  const retiredOf = (flow: string): readonly string[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
+  const retiredOf = (flow: string): readonly RetiredSetting[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
   let resolvedFlows: Record<string, ResolvedWorkerFlow> | undefined;
   const workerFlows = (): Record<string, ResolvedWorkerFlow> => {
     if (resolvedFlows === undefined) {
@@ -743,7 +739,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         };
       }
     }
-    // The app's session fields: written by the server at open or by a turn, or born with a hand-over. Refused
+    // The app's session fields: written by the server at open, or born with a hand-over. Refused
     // here too, not only by `serverOwned`, which a flow that declares its own list replaces.
     for (const key of Object.keys(sessionFields)) {
       if (input.state[key] !== undefined && input.via !== "dispatch") {

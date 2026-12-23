@@ -120,7 +120,7 @@ import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { workerRoutineVerbs } from "../routines/routines";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { doorFields, setSessionFieldsAction } from "../workers/session-fields";
+import { setSessionFieldsAction } from "../workers/session-fields";
 import { setWorkProjectAction } from "../project-work/work-project";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import {
@@ -1519,8 +1519,6 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     .step(openPost)
     .step(routeByPolicy)
     .tap(finishRouting);
-  // The user's turn fields, beside the message, when the app declares any.
-  const turnFields = doorFields(doorInputSchema.strict(), installation.sessionFields);
 
   /**
    * Open a round after the user's post: the answers going back out, routed
@@ -1741,8 +1739,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       ...sessionBoard.actions,
       // The session names its worker, so a turn whose input carries any other key is refused.
       [RESPOND_ACTION]: {
-        ...doorTask(turnFields.inputSchema),
-        block: turnFields.writing(door),
+        ...doorTask(doorInputSchema.strict()),
+        block: door,
         userMessage: (input: DoorInput) => input.message,
         concurrency: REPLY_CONCURRENCY
       },

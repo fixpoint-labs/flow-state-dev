@@ -62,7 +62,8 @@ const rosterSchema = z.array(rosterEntrySchema);
 export type RosterView = ViewDefinition<BlockDefinition<z.ZodObject<Record<string, never>>, typeof rosterSchema>, "user">;
 
 type StoredEntry = { path: string; state: Record<string, unknown> };
-type RosterResources = {
+/** The worker collections {@link readRosterEntries} reads. */
+export type RosterResources = {
   [WORKERS_RESOURCE]: Pick<ResourceCollectionRef, "list">;
   [STANDARD_WORKERS_RESOURCE]: Pick<ProjectedResourceCollectionRef, "list">;
 };
