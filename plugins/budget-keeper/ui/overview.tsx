@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Books, type Period, startOf, type Task } from "./api";
 import type { Trying } from "./blind";
-import { cheaperFor, type Cost, headline, heldBack, inForce, modelName, money, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, type Verdict } from "./rules";
+import { cheaperFor, comparable, type Cost, headline, heldBack, inForce, modelName, money, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, type Verdict } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -49,6 +49,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   );
   // The one move worth pointing at: what would save the most and your picks don't speak against.
   const best = [...options].flatMap(([worker, found]) => (found[0] === undefined || heldBack(found[0].verdict) ? [] : [{ worker, ...found[0] }])).sort((a, b) => b.usd - a.usd)[0];
+  const tryBest = best !== undefined && comparable(books.list, books.modelOf(best.worker), best.model);
   const now = Date.now();
   const last = shown.tries.at(-1);
   const open = shown.tries.findLast((one) => ["ready", "running"].includes(stateOf(one, now))) ?? (last !== undefined && stateOf(last, now) === "failed" ? last : undefined);
@@ -100,18 +101,20 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
               </strong>
             </p>
             <p className="bk-dim">
-              About {money(best.usd)} off {period === "month" ? "this month" : "these 7 days"}. {best.verdict.judged === 0 ? "See if you can tell the difference first." : `${heldUp(best.verdict)}.`}
+              About {money(best.usd)} off {period === "month" ? "this month" : "these 7 days"}. {best.verdict.judged > 0 ? `${heldUp(best.verdict)}.` : tryBest ? "See if you can tell the difference first." : "Budget Keeper can't compare these two models."}
             </p>
           </div>
           <span className="bk-actions">
-            {best.verdict.judged === 0 ? null : (
-              <Button look="primary" disabled={busy !== undefined} onClick={() => void act("move", () => books.move(best.worker, best.model))}>
+            {best.verdict.judged === 0 && tryBest ? null : (
+              <Button look={tryBest ? "primary" : undefined} disabled={busy !== undefined} onClick={() => void act("move", () => books.move(best.worker, best.model))}>
                 Switch
               </Button>
             )}
-            <Button look={best.verdict.judged === 0 && moved.length === 0 ? "primary" : undefined} onClick={() => onTry({ worker: best.worker, to: best.model, period })}>
-              {best.verdict.judged === 0 ? "Compare them blind" : "Compare another job"}
-            </Button>
+            {tryBest ? (
+              <Button look={best.verdict.judged === 0 && moved.length === 0 ? "primary" : undefined} onClick={() => onTry({ worker: best.worker, to: best.model, period })}>
+                {best.verdict.judged === 0 ? "Compare them blind" : "Compare another job"}
+              </Button>
+            ) : null}
           </span>
         </section>
       ) : (
@@ -282,9 +285,11 @@ function CostEntry({ cost, name, books, options, onTry, period, byTokens }: { co
                   <span>
                     {modelName(one.model)} <span className="bk-dim">{percent(one.saves)} cheaper · {heldUp(one.verdict)}</span>
                   </span>
-                  <Button onClick={() => onTry({ worker: cost.worker, to: one.model, period })} aria-label={`Compare ${modelName(one.model)} blind for ${name}`}>
-                    Compare blind
-                  </Button>
+                  {comparable(books.list, books.modelOf(cost.worker), one.model) ? (
+                    <Button onClick={() => onTry({ worker: cost.worker, to: one.model, period })} aria-label={`Compare ${modelName(one.model)} blind for ${name}`}>
+                      Compare blind
+                    </Button>
+                  ) : null}
                 </li>
               ))}
             </ul>

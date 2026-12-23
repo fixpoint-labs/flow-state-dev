@@ -288,6 +288,18 @@ describe("budget-keeper plugin", () => {
     expect((await record(app, "bob")).tries).toEqual([]);
   });
 
+  it("runs no model the server doesn't allow, whoever asks and whatever price they typed", async () => {
+    const { resolver, calls } = models();
+    const app = await openPlugin(SLUG, { model: resolver });
+    await edit(app, { do: "price", model: UNKNOWN, price: [1, 1] });
+    const PRO = "openai/gpt-5.5-pro"; // Listed, at $180 written.
+    for (const pair of [{ to: UNKNOWN }, { from: UNKNOWN }, { from: PRO }, { to: `openrouter:${PRO}` }, { to: "intent/chat" }]) {
+      expect((await run(app, "try", { ...attempt("t1"), ...pair })).output.refused, JSON.stringify(pair)).toBe("Budget Keeper can't compare these two models.");
+    }
+    expect(calls).toEqual([]);
+    expect((await record(app)).tries).toEqual([]);
+  });
+
   it("says which model didn't answer, and still counts what the other used", async () => {
     const app = await openPlugin(SLUG, { model: models(new Set([CHEAP])).resolver });
     const { status, output } = await run(app, "try", attempt("t1"));

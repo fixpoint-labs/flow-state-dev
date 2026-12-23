@@ -2,7 +2,8 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { apply, begin, finish, LONGEST, plainId, type Tokens } from "../ui/rules";
+import { LISTED } from "../ui/listed";
+import { apply, begin, comparable, finish, LONGEST, plainId, Refused, type Tokens } from "../ui/rules";
 import { fetchPrices } from "./prices";
 import { askedSchema, editSchema, keep, keepList, listSchema, priceResources, readList, readShown, resources, shownSchema } from "./store";
 
@@ -87,12 +88,17 @@ const start = handler({
   name: "budget-keeper-start",
   inputSchema: tryInput,
   outputSchema: answered.extend({ asked: tryInput }),
-  resources,
+  resources: { ...resources, ...priceResources },
   execute: async (asked, ctx) => {
     const { instructions: _kept, ...entry } = asked;
     // Which answer comes first is drawn here and stays here until there is a pick.
     const first = crypto.getRandomValues(new Uint8Array(1))[0]! % 2 === 0 ? "from" : "to";
-    return { ...(await keep(ctx, (now) => begin(now, { ...entry, first, at: Date.now() }))), asked } as never;
+    const allowed = comparable(readList(ctx) ?? LISTED, asked.from, asked.to);
+    const started = await keep(ctx, (now) => {
+      if (!allowed) throw new Refused("Budget Keeper can't compare these two models.");
+      return begin(now, { ...entry, first, at: Date.now() });
+    });
+    return { ...started, asked } as never;
   },
 });
 

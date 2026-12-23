@@ -124,6 +124,19 @@ describe("budget-keeper screens", () => {
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(DEAR), later);
   });
 
+  it("offers the switch but no comparison for a model the server won't compare", async () => {
+    const PRO = "openai/gpt-5.5-pro"; // Listed at $180 written, over what the server will run for a comparison.
+    team.models = [CHEAP, DEAR, PRO];
+    const { app, show } = await open();
+    await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: PRO } } as never, { sessionId: "set" })).result();
+    await work(app, WRITER);
+    show();
+    expect(await screen.findByText(/can't compare these two models/, {}, later)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Compare/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+    await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);
+  });
+
   it("keeps a budget, a typed price, and shows both in another window", async () => {
     const { app, show } = await open();
     await work(app, WRITER);

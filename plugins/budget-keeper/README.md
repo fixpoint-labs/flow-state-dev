@@ -21,7 +21,7 @@ To compare cheaper models with your own team, list them in **Settings**, under *
 - **A task's cost** reads "up to" when more than one model may have worked on it, since a task records one sum.
 - **"As good or better in 2 of 3 comparisons"** counts the times you picked the cheaper model or couldn't tell. It is your judgement on those jobs, not a test of quality.
 
-A blind comparison sends one job to both models with the teammate's instructions, but without its tools or files. Both calls cost money, and are added to your total on a line of their own once you pick.
+A blind comparison sends one job to both models with the teammate's instructions, but without its tools or files. Both calls cost money, and are added to your total on a line of their own once you pick. Only models on the public price list can be compared, up to $10 read and $50 written for a million tokens.
 
 **Switch** changes the teammate's model, as editing the teammate does. **Switch back** gives it the model it ran on before. If it had none of its own, it now has that one by name, and won't follow a later change to the team's model.
 

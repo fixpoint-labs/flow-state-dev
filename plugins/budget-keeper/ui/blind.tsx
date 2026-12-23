@@ -2,7 +2,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Books, type Period, useKept } from "./api";
 import { heldUp } from "./overview";
-import { cheaperFor, costAt, heldBack, type JobPrice, jobPrices, LONGEST, modelName, percent, pickedSide, sameModel, type ShownTry, spendOf, stateOf, verdictOf } from "./rules";
+import { cheaperFor, comparable, costAt, heldBack, type JobPrice, jobPrices, LONGEST, modelName, percent, pickedSide, sameModel, type ShownTry, spendOf, stateOf, verdictOf } from "./rules";
 import { SAMPLE_JOB } from "./sample";
 import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";
@@ -103,7 +103,7 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
   const name = books.teamOf(worker).name;
   const from = books.modelOf(worker);
   const cost = spendOf(books.usage[period], books.prices).costs.find((one) => one.worker === worker);
-  const options = cost === undefined ? [] : cheaperFor(cost, from, books.available, books.prices, books.shown.tries);
+  const options = cost === undefined ? [] : cheaperFor(cost, from, books.available, books.prices, books.shown.tries).filter((one) => comparable(books.list, from, one.model));
   const [model, setModel] = useState(() => to ?? options[0]?.model ?? "");
   const [typed, setTyped] = useKept(books.sample ? "budget-keeper.sample-job" : `budget-keeper.job.${books.user}.${worker}`, "");
   const job = books.sample ? SAMPLE_JOB : typed;

@@ -137,6 +137,21 @@ export function pricesOf(own: Kept["own"], list: PriceList): Prices {
   };
 }
 
+/** The dearest a compared model may be, in dollars a million tokens: read, written. */
+const DEAREST: Price = [10, 50];
+/**
+ * Whether two models may be compared. A comparison names its models in the request and runs them on the
+ * server's keys, so both must be on the server's own `list` at no more than `DEAREST`. A price a user
+ * typed doesn't count: it would let them name any model.
+ */
+export function comparable(list: PriceList, from: string, to: string): boolean {
+  const listed = pricesOf({}, list);
+  return [from, to].every((model) => {
+    const price = listed(model)?.price;
+    return price !== undefined && price[0] <= DEAREST[0] && price[1] <= DEAREST[1];
+  });
+}
+
 export const costAt = ([read, written]: Price, { input, output }: Tokens): number => (input * read + output * written) / 1_000_000;
 
 // ---- Who costs what
