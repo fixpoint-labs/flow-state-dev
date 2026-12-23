@@ -46,7 +46,7 @@
   <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
   <text class="t-lbl" x="32" y="156">BUILT FIRST</text>
   <text class="mark plus" x="228" y="162">+</text><text class="t-b" x="248" y="161">Nothing</text><text class="t-s" x="248" y="179">works as a plugin today</text>
-  <text class="mark minus" x="592" y="162">−</text><text class="t-b" x="612" y="161">A limit on what a session can do</text><text class="t-s" x="612" y="179">FIX-3370, not approved yet</text>
+  <text class="mark minus" x="592" y="162">−</text><text class="t-b" x="612" y="161">A limit on what a session can do</text><text class="t-s" x="612" y="179">FIX-3370, not built yet</text>
   <text class="t-lbl" x="32" y="222">A TASK IN THE THREAD</text>
   <text class="mark minus" x="228" y="224">−</text><text class="t-b" x="248" y="223">Can happen</text><text class="t-s" x="248" y="241">the tool is still there, and it’s off your Tasks tab</text>
   <text class="mark plus" x="592" y="224">+</text><text class="t-b" x="612" y="223">Can’t happen</text><text class="t-s" x="612" y="241">the call is refused</text>

@@ -20,7 +20,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | | |
 |---|---|
 | **Instead of** | Waiting for [FIX-3370](https://github.com/fixpoint-labs/flow-state-dev/pull/6759), which would open a session with `createTask` turned off |
-| **Because** | It works today with no framework change ([Settled](#settled)). FIX-3370 is a general need and isn't approved yet |
+| **Because** | It works today with no framework change ([Settled](#settled)). FIX-3370's spec is approved, but it isn't built |
 | **Locks in** | Two briefs. In a thread: talk it through, and pass work on with `tell`. In the main conversation: a message from a thread is the user asking, so file it. That second brief is given only when the server's record of the sender (`fromSession`) is a thread in this user's list, opened from this conversation. **The message's words never decide it**, so another conversation or teammate can't pose as the user by copying them. Until FIX-3370, a model can still file from the thread |
 
 ![How work leaves a thread: a brief now, chosen, beside waiting until createTask can be turned off. Decides it: what has to be built first. Price: the teammate can still file the task in the thread](figures/d1-brief.svg)
@@ -63,9 +63,9 @@ It comes down to finding one again: the button alone hides it behind a long scro
 
 ## Decided, not asked
 
-- **It turns `createTask` off for new threads when FIX-3370 lands**, in the form that spec settles: likely a
-  list in the session's own state that the teammate's flow reads. The plugin already sets that state when it
-  opens a thread. Older threads keep only the brief.
+- **It turns `createTask` off for new threads when FIX-3370 ships**, by opening them with
+  `disabledTools: ["createTask"]` in the session's state. Before then the teammate's flow drops that key without an
+  error, so the plugin sets it only once it works. Older threads keep only the brief.
 - **It lives in `plugins/threads/`, and you add it.** On by default needs an off switch, which
   the app doesn't have (FIX-3297). Until there is a page to find plugins on, you pack it and add the file.
 - **One thread per reply, kept true by the list.** The first session recorded wins, and a message goes
