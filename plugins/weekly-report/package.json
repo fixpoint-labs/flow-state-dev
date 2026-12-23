@@ -1,0 +1,11 @@
+{
+  "name": "weekly-report",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A weekly status update drafted from what your team really did, that says what became of last week's promises.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

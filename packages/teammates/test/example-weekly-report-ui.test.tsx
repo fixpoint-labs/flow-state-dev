@@ -1,0 +1,133 @@
+/** The `weekly-report` plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { viewRef } from "@flow-state-dev/client";
+import { FlowProvider } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
+import { readingModelOf } from "./example-weekly-report-model";
+
+const SLUG = "weekly-report";
+const SLOW = { timeout: 8_000 };
+beforeAll(() => provideHostLibraries({}));
+afterEach(async () => {
+  cleanup();
+  await closePlugins();
+});
+const page = (app: OpenedPlugin, children: React.ReactNode) =>
+  render(
+    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+      {children}
+    </FlowProvider>,
+  );
+const press = (name: string | RegExp, at: HTMLElement = document.body) => fireEvent.click(within(at).getByRole("button", { name }));
+
+describe("weekly-report screens", () => {
+  it("drafts a real week, opens the evidence, and is edited, approved and copied", async () => {
+    const model = readingModelOf(
+      (records) => records.map((record) => (record.includes("$40") ? { text: "Compared hosting; the smallest plan costs $40", quote: "costs $40 a month", doubt: false, worth: true } : { text: "x", quote: "", doubt: false, worth: true })),
+      [callTool("createTask", { assignee: "teammates.writer", title: "Compare hosting", goal: "Compare hosting prices." }), say("Filed."), say("The smallest costs $40 a month."), say("Done.")],
+    );
+    const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen<{ openTask?: (task: unknown) => void }>(SLUG, "report-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
+    await workforce.send(session.id, "Compare hosting, please");
+    await waitFor(async () => {
+      const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { status: string }[] };
+      expect(tasks.map((task) => task.status)).toEqual(["done"]);
+    }, SLOW);
+
+    const openTask = vi.fn();
+    page(app, [<Launch key="l" />, <Sheet key="s" openTask={openTask} />]);
+    expect(await screen.findByText(/This week: 1 finished task\./, undefined, SLOW)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Draft the report" }));
+    const line = (await screen.findByRole("textbox", { name: "Line: Compared hosting; the smallest plan costs $40" }, SLOW)) as HTMLTextAreaElement;
+
+    press(/^Finished .*costs \$40 a month/);
+    expect(document.querySelector("mark")!.textContent).toBe("costs $40 a month");
+    press("Open the task");
+    expect(openTask).toHaveBeenCalledWith({ sessionId: session.id, taskId: expect.any(String) });
+
+    fireEvent.change(line, { target: { value: "Hosting will cost $40 a month" } });
+    fireEvent.blur(line);
+    fireEvent.change(screen.getByRole("textbox", { name: "A line of your own" }), { target: { value: "Met the client" } });
+    fireEvent.submit(screen.getByRole("textbox", { name: "A line of your own" }).closest("form")!);
+    fireEvent.change(screen.getByRole("textbox", { name: "A promise for next time" }), { target: { value: "Sign the hosting contract" } });
+    fireEvent.submit(screen.getByRole("textbox", { name: "A promise for next time" }).closest("form")!);
+    press("Approve");
+    expect(await screen.findByRole("button", { name: "Reopen" })).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await waitFor(() => expect(within(document.body).getAllByText("Approved").length).toBe(2), SLOW);
+
+    const writeText = vi.fn(async (_text: string) => undefined);
+    const clipboard = vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ writeText } as unknown as Clipboard);
+    try {
+      press("Copy Markdown");
+      await waitFor(() => expect(writeText).toHaveBeenCalled());
+      expect(writeText.mock.calls[0]![0]).toMatch(/## Done\n\n- Hosting will cost \$40 a month\n- Met the client\n\n## Next\n\n- Sign the hosting contract\n$/);
+      writeText.mockRejectedValueOnce(new Error("no"));
+      press("Copy Markdown");
+      expect(((await screen.findByRole("textbox")) as HTMLTextAreaElement).value).toContain("Hosting will cost");
+    } finally {
+      clipboard.mockRestore();
+    }
+  }, 40_000);
+
+  it("shows a labelled sample that stores nothing, and asks about a promise nobody can answer for", async () => {
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx")]);
+    page(app, <Sheet />);
+    expect(await screen.findByText(/Nothing is on record for this week yet/, undefined, SLOW)).toBeTruthy();
+    press("Show me a sample");
+    expect(screen.getByText("Sample.")).toBeTruthy();
+    const hire = screen.getByRole("group", { name: "What became of: Agree a start date with the support contractor" });
+    press("Approve");
+    expect(screen.getByRole("alert").textContent).toContain("One promise needs an answer first");
+    expect(document.activeElement?.closest("li")?.textContent).toContain("Answer this before you approve.");
+    press("Dropped", hire);
+    expect(screen.queryByRole("alert")).toBeNull();
+    press("Promise it again");
+    expect(screen.getByRole("textbox", { name: "Promise: Move all customers to the new database" })).toBeTruthy();
+    press("Remove: Fixed the sign-up form on small phones");
+    press("Undo");
+    expect(screen.getByRole("textbox", { name: "Line: Fixed the sign-up form on small phones" })).toBeTruthy();
+    press("Approve");
+    expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
+    press("Remove sample");
+    expect(await screen.findByRole("button", { name: "Start a blank report" })).toBeTruthy();
+    expect((await app.client().view(viewRef(SLUG, "shelf"), {} as never)).value).toEqual({ reports: [], held: [] });
+  });
+
+  it("shows a change made in another window, and says so when a save fails", async () => {
+    // Loaded twice: each window has a copy of the plugin's code to itself.
+    const [app, Sheet, Other] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx"), loadScreen(SLUG, "report-sheet.tsx")]);
+    let broken = false;
+    const fetcher: typeof fetch = (input, init) => (broken && /\/weekly-report\/.*\/actions\//.test(String(input instanceof Request ? input.url : input)) ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init));
+    const [a, b] = [page(app, <Sheet />), page({ ...app, fetcher }, <Other />)];
+    fireEvent.click(await within(a.container).findByRole("button", { name: "Start a blank report" }, SLOW));
+    const add = async (at: HTMLElement, text: string) => {
+      const field = await within(at).findByRole("textbox", { name: "A line of your own" }, SLOW);
+      fireEvent.change(field, { target: { value: text } });
+      fireEvent.submit(field.closest("form")!);
+    };
+    await add(a.container, "From one window");
+    expect(await within(b.container).findByRole("textbox", { name: "Line: From one window" }, SLOW)).toBeTruthy();
+    broken = true;
+    await add(b.container, "Never saved");
+    expect((await within(b.container).findByRole("alert", undefined, SLOW)).textContent).toContain("wasn't confirmed");
+    expect(within(b.container).queryByRole("textbox", { name: "Line: Never saved" })).toBeNull();
+  }, 30_000);
+
+  it("keeps a reply from a conversation, and says it has it", async () => {
+    const [app, Keep, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx"), loadScreen(SLUG, "report-sheet.tsx")]);
+    const openSheet = vi.fn();
+    const ReplyButton = (props: { onClick: () => void; children: React.ReactNode }) => <button onClick={props.onClick}>{props.children}</button>;
+    page(app, <Keep workerId="teammates.writer" sessionId="s" replyId="r1" text={"## Result\n\nThe **contract** is signed."} openSheet={openSheet} ReplyButton={ReplyButton} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add to weekly report" }));
+    fireEvent.click(await screen.findByRole("button", { name: "In weekly report" }, SLOW));
+    expect(openSheet).toHaveBeenCalledWith("weekly-report/main");
+    page(app, <Sheet />);
+    expect(await screen.findByText(/This week: 1 reply you kept\./, undefined, SLOW)).toBeTruthy();
+  });
+});
