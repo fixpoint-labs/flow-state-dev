@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · [Decisions](DECISIONS.md) · [Rules](BUSINESS-RULES.md) · **Plan** · [Docs](DOCS.md) · [Evolution](EVOLUTION.md)
 
 Written for the implementing agent. Discipline: rename, read both names where a record outlives a
-deploy, sweep. **No behaviour changes** ([ER-8](../../epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
+deploy, sweep. **No behaviour changes** ([ER-8](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
 Starts when FIX-1875 and FIX-1872 have both merged. Rule IDs are [BUSINESS-RULES.md](BUSINESS-RULES.md)'s.
 
 ## Surfaces
@@ -48,7 +48,7 @@ what the earlier PR renamed.
 
 ## Pinned names
 
-The rename map. The closure's script reads this table ([ER-11](../../epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
+The rename map. The closure's script reads this table ([ER-11](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
 A name FIX-1875 or FIX-1872 already renamed keeps their choice (WR-22).
 
 | Old | New | Stored? |

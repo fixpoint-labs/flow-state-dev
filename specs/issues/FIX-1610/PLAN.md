@@ -76,7 +76,7 @@ Everything else is yours to name.
 | The holder reads only the channel's lines and route records. No model call, no run status | D1. Run status is FIX-1609's |
 | `routed` and `recent` come from the fan-out, never the post or the caller; the public `run` action takes no lines | BP-031 · BR-26 |
 | The lines reach the turn only through the answer's `context` slot | D4. The heard turn stays FIX-1590's (BR-13) |
-| No new key on a seat's settings | A hand-written kind schema refuses at boot on a new key ([FIX-1589 D3](../FIX-1589/DECISIONS.md#d3)) |
+| No new key on a seat's settings | A hand-written kind schema refuses at boot on a new key ([FIX-1589 D3](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1589/DECISIONS.md#d3)) |
 | Compose core's `evaluator` and `generator` as they are | Layer rule. A needed core change stops the work and is raised |
 | The scripted evaluation lives in the one script file and the one resolver | ER-7 |
 | No kitchen-sink roster, channel, desk or README change | FIX-1611's |
