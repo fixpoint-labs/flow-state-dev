@@ -361,9 +361,10 @@ export function App() {
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
-      // The teammates in the order the list draws them; the ends hold.
-      const at = teammates.findIndex((w) => w.id === selected);
-      const next = teammates[at === -1 ? (by === 1 ? 0 : teammates.length - 1) : at + by];
+      // The teammates in the order the sidebar draws them: the team list, then Experts. The ends hold.
+      const drawn = [...groups.team, ...groups.delegates];
+      const at = drawn.findIndex((w) => w.id === selected);
+      const next = drawn[at === -1 ? (by === 1 ? 0 : drawn.length - 1) : at + by];
       if (next !== undefined) selectWorker(next.id);
     },
     help: () => setKeysOpen(true),
