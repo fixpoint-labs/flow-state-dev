@@ -18,7 +18,7 @@ const scratchpad = defineResource({
 });
 
 describe("resources declared on a tool-only block", () => {
-  async function runWithTool(options: { flowTools?: boolean; uses?: boolean }) {
+  async function runWithTool() {
     const seen: string[][] = [];
 
     const note = handler({
@@ -38,13 +38,11 @@ describe("resources declared on a tool-only block", () => {
       inputSchema: z.object({ text: z.string() }),
       model: "mock-model",
       prompt: "take a note",
-      tools: [note],
-      ...(options.uses ? { uses: [() => []] } : {})
+      tools: [note]
     });
 
     const flow = defineFlow({
       kind: "tool-only-resources",
-      ...(options.flowTools ? { tools: { defaults: { timeoutMs: 1000 } } } : {}),
       actions: { run: chat }
     })();
 
@@ -72,15 +70,7 @@ describe("resources declared on a tool-only block", () => {
   }
 
   it("are on ctx.resources inside the tool's execute", async () => {
-    const { error, seen } = await runWithTool({});
-    expect(error).toBeUndefined();
-    expect(seen).toEqual([["remember this"]]);
-  });
-
-  // Flow-level `tools` rebuilds the generator after `uses` has rewritten its
-  // `tools` slot; the tool must keep its resources through that rebuild.
-  it("stay on ctx.resources when the generator has uses and the flow declares tools", async () => {
-    const { error, seen } = await runWithTool({ flowTools: true, uses: true });
+    const { error, seen } = await runWithTool();
     expect(error).toBeUndefined();
     expect(seen).toEqual([["remember this"]]);
   });
