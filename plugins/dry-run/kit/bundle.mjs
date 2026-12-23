@@ -315,7 +315,7 @@ ${plan.steps.map((one, i) => `${i + 1}. [${quoted(roleOf(plan, one.who).name)}] 
 
 // ../../plugins/dry-run/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var id = z.string().max(80);
 var prop = z.enum(PROPS);
@@ -342,7 +342,7 @@ var resources = {
 var refOf = (ctx) => ctx.resources.dryRun;
 var readPlan = (ctx) => refOf(ctx).state;
 async function change(ctx, edit2, now = Date.now()) {
-  return await updateStateWith(refOf(ctx), (held) => {
+  const next = (held) => {
     try {
       const plan = apply(held, edit2(held), now);
       return { state: plan, result: { plan } };
@@ -350,7 +350,8 @@ async function change(ctx, edit2, now = Date.now()) {
       if (!(error instanceof Refused)) throw error;
       return { state: held, result: { plan: held, refused: error.message } };
     }
-  });
+  };
+  return await retryOnConflict(() => updateStateWith(refOf(ctx), next));
 }
 
 // ../../plugins/dry-run/kit/flow.ts

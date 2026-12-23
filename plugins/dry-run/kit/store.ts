@@ -1,6 +1,6 @@
 /** Where the plan lives: one record per user, shared by the screens and the calls that act it out. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Edit, NO_PLAN, type Plan, PROPS, Refused } from "../ui/rules";
@@ -42,7 +42,7 @@ export interface Changed {
 }
 /** Make `edit` on the plan as it is now, in one step. A refusal comes back in words. */
 export async function change(ctx: BlockContext, edit: (now: Plan) => Edit, now = Date.now()): Promise<Changed> {
-  return (await updateStateWith(refOf(ctx) as never, (held: Plan) => {
+  const next = (held: Plan) => {
     try {
       const plan = apply(held, edit(held), now);
       return { state: plan, result: { plan } } as never;
@@ -50,5 +50,7 @@ export async function change(ctx: BlockContext, edit: (now: Plan) => Edit, now =
       if (!(error instanceof Refused)) throw error;
       return { state: held, result: { plan: held, refused: error.message } } as never;
     }
-  })) as Changed;
+  };
+  // Six steps can be answered at once, and a write alone gives up after three tries.
+  return (await retryOnConflict(() => updateStateWith(refOf(ctx) as never, next))) as Changed;
 }
