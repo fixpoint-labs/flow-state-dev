@@ -31,7 +31,7 @@ export function sampleWatch(now = Date.now()): Watch {
     return { id: `sample-${i}`, page: `sample-page-${who}`, rival, url, at, since: at - DAY, edits, more: 0, reading: { headline, matters, why, kind, response }, tries: 1, seen: i > 0, handover: null };
   });
   const small: Small[] = [
-    { rival: "Ostrelle", at: today, before: "Loved by 8,412 shops", after: "Loved by 8,440 shops", why: "A counter went up a little" },
+    { rival: "Ostrelle", at: today, before: "Loved by 8,412 shops", after: "Loved by 8,440 shops", why: "A counter moved a little" },
     { rival: "Tallyfern", at: today, before: "Last updated 1 December", after: "Last updated today", why: "Only a date or time" },
     { rival: "Brindlewick", at: today - DAY, before: "", after: "3 lines moved", why: "Only changed places" },
     { rival: "Brindlewick", at: today - 3 * DAY, before: "“We sleep better”, says Ada", after: "", why: "Keeps coming and going" },

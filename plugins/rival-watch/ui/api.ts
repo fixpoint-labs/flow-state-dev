@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { errorText, messageTeammate, useLive, usePageClient, useRun, useTeam } from "./shared/page";
-import { type Act, apply, type Change, LONGEST, messageFor, Refused, type Watch } from "./rules";
+import { type Act, apply, type Change, isNews, LONGEST, messageFor, Refused, type Watch } from "./rules";
 
 const FLOW = "rival-watch";
 export interface Row {
@@ -50,8 +50,9 @@ const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** What a check found, against the watch before it. */
 function outcome(before: Watch, after: Watch): string {
   const known = new Set(before.changes.map((one) => one.id));
-  const news = after.changes.filter((one) => !known.has(one.id));
-  return news.length === 0 ? "Nothing new." : news.length === 1 ? "1 page changed." : `${news.length} pages changed.`;
+  const found = after.changes.filter((one) => !known.has(one.id));
+  const news = found.filter(isNews);
+  return news.length === 0 ? (found.length === 0 ? "Nothing new." : "Only minor changes.") : news.length === 1 ? "1 page changed." : `${news.length} pages changed.`;
 }
 
 /** The user's stored watch. */

@@ -8,6 +8,7 @@
 export interface Edit {
   readonly before: readonly string[];
   readonly after: readonly string[];
+  /** What the lines stand under: a table row's column names, the plan or heading, or else the line above. */
   readonly above: string;
   readonly below: string;
   /** Lines of this edit that weren't kept, on each side. */
@@ -63,8 +64,8 @@ export interface Small {
   readonly why: string;
 }
 export interface Trouble {
-  /** `gone`: most of the text is missing, and only the user can say whether that is right. */
-  readonly kind: "failed" | "gone";
+  /** `gone`: most of the text is missing. `moved`: the address leads to another page. Only the user can say whether that is right. */
+  readonly kind: "failed" | "gone" | "moved";
   readonly said: string;
   readonly since: number;
 }
@@ -98,7 +99,7 @@ export interface Watch {
 export const NOTHING: Watch = { pages: [], changes: [], small: [], about: "", timeZone: "UTC", paused: false, checking: 0, version: 0 };
 
 /** How much is kept: pages, changes and small changes in all, edits in a change, lines in an edit, and lines of a page. */
-export const MOST = { pages: 10, changes: 120, small: 40, edits: 6, linesInEdit: 10, lines: 2000 } as const;
+export const MOST = { pages: 10, changes: 120, small: 40, edits: 6, priceEdits: 20, linesInEdit: 10, lines: 2000 } as const;
 export const LONGEST = { rival: 40, url: 500, about: 200, headline: 80, why: 180, response: 320, request: 600, answer: 6000, line: 400 } as const;
 /** The hour each morning's check is due, in the user's own time zone. */
 export const HOUR = 8;
@@ -128,9 +129,14 @@ export const keyOf = (line: string): string =>
 const wordsIn = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.split(/\s+/).filter(Boolean).length, 0);
 export const countWords = wordsIn;
 
+/** Currencies written as letters. */
+const CODES = "usd|eur|gbp|cad|aud|nzd|chf|sek|nok|dkk|pln|czk|huf|ron|inr|jpy|cny|brl|mxn|zar|sgd|hkd|ils|aed|krw|kr|rs|zł";
+const AMOUNT = `(?:\\p{Sc}|(?<![\\p{L}\\d])(?:${CODES})) ?\\d[\\d.,]*|\\d[\\d.,]* ?(?:\\p{Sc}|(?:${CODES})(?!\\p{L}))`;
+const HAS_AMOUNT = new RegExp(AMOUNT, "iu");
+
 /** Words that make a line worth telling whatever else is true of it: money, limits, plans, time to try. */
-const WEIGHTY = /[\p{Sc}%✓✔☑✅✗✘✕✖❌☒]|\bzł|\b(usd|eur|gbp|chf|sek|nok|dkk|inr|kr|rs|contacts?|e-?mails?|messages?|requests?|minutes?|[gmt]b|storage|includ\w+|available|shut\w*|free|trial|plans?|tiers?|seats?|users?|members?|projects?|limits?|unlimited|credits?|pric\w+|discounts?|off|per|month(ly)?|year(ly)?|annual(ly)?|billed|refunds?|enterprise|deprecat\w+|sunset\w*|retir\w+|ends?|ending|support|sla)\b/iu;
-const isWeighty = (line: string) => WEIGHTY.test(line);
+const WEIGHTY = /[\p{Sc}%✓✔☑✅✗✘✕✖❌☒]|\b(contacts?|e-?mails?|messages?|requests?|minutes?|[gmt]b|storage|includ\w+|available|shut\w*|free|trial|plans?|tiers?|seats?|users?|members?|projects?|limits?|unlimited|credits?|pric\w+|discounts?|off|per|month(ly)?|year(ly)?|annual(ly)?|billed|refunds?|enterprise|deprecat\w+|sunset\w*|retir\w+|ends?|ending|support|sla)\b/iu;
+const isWeighty = (line: string) => WEIGHTY.test(line) || HAS_AMOUNT.test(line);
 
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 const DATES = new RegExp(
@@ -153,17 +159,26 @@ const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
 
 const numbersIn = (line: string) => (line.match(NUMBER) ?? []).map((text) => Number(text.replaceAll(",", "")));
 
+/** What a page says to show how popular it is. A number without such words may be a price or a limit. */
+const POPULAR = /\b(trusted|loved|used by|join(ed)?|happy|answered|served|processed|delivered|downloads?|installs?|reviews?|ratings?|stars?|followers?)\b/i;
+const CROWD = /\b(customers|companies|businesses|teams|shops|stores|people)\b/i;
+/** Whether `line` counts something up. Limits are round numbers and say "up to"; a crowd's number is neither. */
+const isCounter = (line: string) => !/\b(up to|max|maximum|at most)\b/i.test(line) && (POPULAR.test(line) || (CROWD.test(line) && numbersIn(line).every((one) => one < 1000 || one % 100 !== 0)));
+
+/** A page saying when it was last looked after: the date is no news, although the line speaks of prices. */
+const CARED_FOR = /^[\p{L} ]{0,30}\b(updated|reviewed|checked|verified)\b(?!.*[\p{Sc}%])/iu;
+
 /** Why the change from `before` to `after` is too small to tell; `undefined` when it isn't, and whenever there is doubt. */
 export function tooSmall(before: string, after: string): string | undefined {
-  if (isWeighty(before) || isWeighty(after)) return undefined;
+  if ([before, after].some((line) => isWeighty(line) && !CARED_FOR.test(line))) return undefined;
   if (withoutDates(before) !== before || withoutDates(after) !== after) {
     if (keyOf(withoutDates(before)) === keyOf(withoutDates(after))) return "Only a date or time";
   }
   if (before === "" || after === "") return undefined;
-  if (keyOf(before.replace(NUMBER, "#")) === keyOf(after.replace(NUMBER, "#"))) {
+  if (isCounter(before) && keyOf(before.replace(NUMBER, "#")) === keyOf(after.replace(NUMBER, "#"))) {
     const [was, is] = [numbersIn(before), numbersIn(after)];
-    const crept = was.every((one, i) => one === is[i] || (one >= 1000 && is[i]! >= one && (is[i]! - one) / one < 0.1));
-    if (crept) return "A counter went up a little";
+    const crept = was.every((one, i) => one === is[i] || (one >= 1000 && Math.abs(is[i]! - one) / one < 0.1));
+    if (crept) return "A counter moved a little";
   }
   return undefined;
 }
@@ -207,29 +222,70 @@ export function likeness(a: string, b: string): number {
   return shared / Math.max(left.size, right.size);
 }
 
-/** The nearest line above `at` that has no number or price in it: the plan or heading a price stands under. */
-function headingOf(lines: readonly string[], at: number): string {
-  for (let i = at - 1; i >= 0; i -= 1) if (!/[\d\p{Sc}]/u.test(lines[i]!)) return keyOf(lines[i]!);
-  return "";
+const PLAN = /^(?!for )(?:\S+ ){0,2}(?:free|basic|starter|solo|personal|standard|plus|pro|professional|premium|growth|team|teams|business|scale|enterprise)(?: (?:plan|tier))?$/i;
+/** A line that is a price: an amount, or the one word "Free", outside a table and outside running text. */
+const isPriceLine = (line: string) => line.length <= 60 && !line.includes("|") && (HAS_AMOUNT.test(line) || /^free$/i.test(line));
+/** Whether a line may be a plan's name: it is one of the usual names, or the page's own heading. */
+type Names = (line: string) => boolean;
+const namesFrom = (headings: readonly string[]): Names => {
+  const known = new Set(headings.map(keyOf));
+  return (line) => PLAN.test(line) || (known.has(keyOf(line)) && !HAS_AMOUNT.test(line));
+};
+/** The most lines between a plan's name and a price of it. */
+const CARD = 6;
+/** For each price in `lines`, where the plan it belongs to is named: by a name close above, or else by the nearest line no other card repeats. */
+function plansOf(lines: readonly string[], isName: Names): Map<number, number> {
+  const keys = lines.map(keyOf);
+  const times = new Map<string, number>();
+  for (const key of keys) times.set(key, (times.get(key) ?? 0) + 1);
+  const plans = new Map<number, number>();
+  lines.forEach((line, at) => {
+    if (!hasPrice(line)) return;
+    let nearest: number | undefined;
+    for (let i = at - 1; i >= 0; i -= 1) {
+      if (isName(lines[i]!) && at - i <= CARD) {
+        nearest = i;
+        break;
+      }
+      // Past another price it is another card, unless the two stand together, as an old price and a new one do.
+      if (isPriceLine(lines[i]!) && nearest !== undefined) break;
+      if (!/[\d\p{Sc}]/u.test(lines[i]!) && times.get(keys[i]!) === 1) nearest ??= i;
+      if (nearest !== undefined && at - i >= CARD) break;
+    }
+    if (nearest !== undefined) plans.set(at, nearest);
+  });
+  return plans;
 }
-const PLAN = /^(?:\S+ ){0,2}(?:free|basic|starter|solo|personal|standard|plus|pro|professional|premium|growth|team|teams|business|scale|enterprise)(?: \S+)?$/i;
-/** The nearest plan or price above `at`: the plan a feature belongs to. */
-function planOf(lines: readonly string[], at: number): string {
-  for (let i = at - 1; i >= 0; i -= 1) if (hasPrice(lines[i]!) || PLAN.test(lines[i]!)) return keyOf(lines[i]!);
-  return "";
+/** The first row of the table the row at `at` is in: the names of its columns. A table may have a heading between two rows. */
+function columnsOf(lines: readonly string[], at: number): number | undefined {
+  let first: number | undefined;
+  for (let i = at - 1; i >= 0 && (lines[i]!.includes("|") || lines[i - 1]?.includes("|")); i -= 1) if (lines[i]!.includes("|")) first = i;
+  return first;
 }
 /**
  * Of the lines that didn't stay, the ones that only changed places: one gone for one come. A plan that
  * loses a line another plan still has really lost it. A feature that went to
  * another plan, or a price without its heading, didn't just move. In a table the row names it already.
  */
-function movedLines(before: readonly string[], after: readonly string[], pairs: readonly (readonly [number, number])[]): [Set<number>, Set<number>] {
+function movedLines(before: readonly string[], after: readonly string[], plans: readonly [Map<number, number>, Map<number, number>], pairs: readonly (readonly [number, number])[], isName: Names): [Set<number>, Set<number>] {
   const [keptBefore, keptAfter] = [new Set(pairs.map(([i]) => i)), new Set(pairs.map(([, j]) => j))];
+  const planAt = (lines: readonly string[], i: number) => {
+    const plan = plans[lines === before ? 0 : 1].get(i);
+    return plan === undefined ? "" : keyOf(lines[plan]!);
+  };
+  /** The plan a feature belongs to. */
+  const planOver = (lines: readonly string[], at: number) => {
+    for (let i = at - 1; i >= 0; i -= 1) {
+      if (isName(lines[i]!)) return keyOf(lines[i]!);
+      if (hasPrice(lines[i]!)) return planAt(lines, i);
+    }
+    return "";
+  };
   const placeOf = (lines: readonly string[], i: number) => {
     const line = lines[i]!;
     // A plan's own name, with its price under it, may stand anywhere.
-    const free = line.includes("|") || PLAN.test(line) || hasPrice(lines[i + 1] ?? "");
-    return `${keyOf(line)}\n${hasPrice(line) ? (line.includes("|") ? "" : headingOf(lines, i)) : free ? "" : planOf(lines, i)}`;
+    const free = line.includes("|") || isName(line) || hasPrice(lines[i + 1] ?? "");
+    return `${keyOf(line)}\n${hasPrice(line) ? (line.includes("|") ? "" : planAt(lines, i)) : free ? "" : planOver(lines, i)}`;
   };
   const came = new Map<string, number[]>();
   after.forEach((_, j) => {
@@ -245,21 +301,48 @@ function movedLines(before: readonly string[], after: readonly string[], pairs: 
   return [from, to];
 }
 
-/** What changed from `before` to `after`, and what of it is too small to tell. */
-export function compare(before: readonly string[], after: readonly string[], comings: Comings = {}): Compared {
+/** The first place from `from` up to `to` that isn't in `moved`. */
+const firstFrom = (from: number, to: number, moved: ReadonlySet<number>): number | undefined => {
+  for (let i = from; i < to; i += 1) if (!moved.has(i)) return i;
+  return undefined;
+};
+/** Somebody's words about the product: an amount in there is no price. */
+const isQuote = (line: string) => /^["“„«‘]/.test(line);
+
+/** What changed from `before` to `after`, and what of it is too small to tell. `headings`: the lines of either that were headings. */
+export function compare(before: readonly string[], after: readonly string[], comings: Comings = {}, headings: readonly string[] = []): Compared {
   const [keysBefore, keysAfter] = [before.map(keyOf), after.map(keyOf)];
   const edits: Edit[] = [];
   const small: { before: string; after: string; why: string }[] = [];
   const counted = new Map(Object.entries(comings));
-  const pairs = stayed(keysBefore, keysAfter);
-  const [movedFrom, movedTo] = movedLines(before, after, pairs);
+  const isName = namesFrom(headings);
+  const plans = [plansOf(before, isName), plansOf(after, isName)] as const;
+  // A price stays only with its plan: the same amount under another plan is a changed price.
+  const placed = (lines: readonly string[], keys: readonly string[], of: Map<number, number>) => keys.map((key, i) => (isPriceLine(lines[i]!) ? `${key}\n${of.has(i) ? keys[of.get(i)!] : ""}` : key));
+  const pairs = stayed(placed(before, keysBefore, plans[0]), placed(after, keysAfter, plans[1]));
+  const [movedFrom, movedTo] = movedLines(before, after, plans, pairs, isName);
+  const nameOver = (lines: readonly string[], at: number) => {
+    for (let i = at - 1; i >= 0; i -= 1) if (isName(lines[i]!)) return i;
+    return undefined;
+  };
+  /** What the changed line at `at` stands under, if that says more than the line above it does. */
+  const under = (lines: readonly string[], of: Map<number, number>, at: number | undefined, from: number) => {
+    if (at === undefined) return undefined;
+    const top = lines[at]!.includes("|") ? columnsOf(lines, at) : isPriceLine(lines[at]!) ? of.get(at) : isName(lines[at]!) ? undefined : nameOver(lines, at);
+    return top === undefined || top >= from ? undefined : lines[top];
+  };
   const isCut = before.length >= MOST.lines || after.length >= MOST.lines;
   let [a, b] = [0, 0];
   for (const [nextA, nextB] of [...pairs, [before.length, after.length] as const]) {
+    // Beside a line that stayed, an equal price is the same one, although its plan got another name.
+    let [endA, endB] = [nextA, nextB];
+    while (a < endA && b < endB && keysBefore[a] === keysAfter[b]) (a += 1), (b += 1);
+    while (a < endA && b < endB && keysBefore[endA - 1] === keysAfter[endB - 1]) (endA -= 1), (endB -= 1);
+    const firsts = [firstFrom(a, endA, movedFrom), firstFrom(b, endB, movedTo)] as const;
     const gone: string[] = [];
     const come: string[] = [];
-    for (let i = a; i < nextA; i += 1) if (!movedFrom.has(i)) gone.push(before[i]!);
-    for (let j = b; j < nextB; j += 1) if (!movedTo.has(j)) come.push(after[j]!);
+    for (let i = a; i < endA; i += 1) if (!movedFrom.has(i)) gone.push(before[i]!);
+    for (let j = b; j < endB; j += 1) if (!movedTo.has(j)) come.push(after[j]!);
     if (isCut && nextA === before.length && nextB === after.length) {
       // Past the most lines kept, a line at the end can come or go by the cut alone. One in another's place can't.
       const both = Math.min(gone.length, come.length);
@@ -271,7 +354,7 @@ export function compare(before: readonly string[], after: readonly string[], com
       counted.delete(key);
       counted.set(key, times + 1);
     }
-    const flickers = (line: string) => (Object.hasOwn(comings, keyOf(line)) ? comings[keyOf(line)]! : 0) >= 2 && !isWeighty(line);
+    const flickers = (line: string) => (Object.hasOwn(comings, keyOf(line)) ? comings[keyOf(line)]! : 0) >= 2 && (!isWeighty(line) || isQuote(line));
     // Each line that went, beside the new line it most likely became.
     const left = [...come];
     const stay: string[] = [];
@@ -287,7 +370,7 @@ export function compare(before: readonly string[], after: readonly string[], com
       if (why !== undefined) small.push({ before: "", after: line, why });
       return why === undefined;
     });
-    if (stay.length > 0 || fresh.length > 0) edits.push({ before: stay, after: fresh, above: before[a - 1] ?? after[b - 1] ?? "", below: before[nextA] ?? after[nextB] ?? "", cut: { before: 0, after: 0 } });
+    if (stay.length > 0 || fresh.length > 0) edits.push({ before: stay, after: fresh, above: under(before, plans[0], firsts[0], a) ?? under(after, plans[1], firsts[1], b) ?? before[a - 1] ?? after[b - 1] ?? "", below: before[endA] ?? after[endB] ?? "", cut: { before: 0, after: 0 } });
     if (nextA < before.length && nextB < after.length && before[nextA] !== after[nextB]) small.push({ before: before[nextA]!, after: after[nextB]!, why: "Only punctuation or capitals" });
     [a, b] = [nextA + 1, nextB + 1];
   }
@@ -301,18 +384,25 @@ export function compare(before: readonly string[], after: readonly string[], com
 /** Whether `after` lost so much of `before` that it may be a block or error page rather than news. */
 export const lostMost = (before: readonly string[], after: readonly string[]): boolean => wordsIn(before) >= 20 && wordsIn(after) < wordsIn(before) * 0.4;
 
-const PRICE = /\p{Sc} ?\d|\d ?\p{Sc}|\bfree\b/iu;
+const PRICE = new RegExp(`${AMOUNT}|\\bfree\\b`, "iu");
 /** Whether `line` names a price, free included. */
 export const hasPrice = (line: string): boolean => PRICE.test(line);
-/** A few lines that say what the page offers now: its prices first. */
-export const tellingLines = (lines: readonly string[]): string[] => {
-  const short = lines.filter((line) => line.length <= 90);
-  return [...new Set([...short.filter(hasPrice), ...short])].slice(0, 4);
+/** A few lines that say what the page offers now: its prices with their plans, or else what stands from `heading` on. */
+export const tellingLines = (lines: readonly string[], heading?: string, headings: readonly string[] = []): string[] => {
+  const isName = namesFrom(headings);
+  const plans = plansOf(lines, isName);
+  const prices = lines.flatMap((line, i) => (isPriceLine(line) && !isQuote(line) && !(isName(line) && HAS_AMOUNT.test(lines[i + 1] ?? "")) ? [plans.has(i) ? `${fit(lines[plans.get(i)!]!, 40)}: ${line}` : line] : []));
+  const short = lines.slice(Math.max(0, heading === undefined ? 0 : lines.indexOf(heading))).filter((line) => line.length <= 90);
+  return [...new Set(prices.length > 0 ? prices : short.slice(0, 4))].slice(0, 6);
 };
 
 /** `edits` cut down to what is kept and shown, the weightiest first, and how many were left out. */
-export function keepEdits(edits: readonly Edit[]): { edits: Edit[]; more: number } {
-  const weight = (edit: Edit) => (isWeighty([...edit.before, ...edit.after].join(" ")) ? 1 : 0);
+export function keepEdits(all: readonly Edit[]): { edits: Edit[]; more: number } {
+  // A page often holds its prices twice, for a wide screen and for a narrow one.
+  const edits = [...new Map(all.map((edit) => [JSON.stringify([edit.above, edit.before, edit.after]), edit])).values()];
+  const money = edits.filter(changesAmount).length;
+  const most = Math.max(MOST.edits, Math.min(money, MOST.priceEdits));
+  const weight = (edit: Edit) => (changesAmount(edit) ? 2 : isWeighty([...edit.before, ...edit.after].join(" ")) ? 1 : 0);
   /** The most telling lines, in their own order. */
   const cut = (lines: readonly string[]) => {
     if (lines.length <= MOST.linesInEdit) return lines;
@@ -322,11 +412,11 @@ export function keepEdits(edits: readonly Edit[]): { edits: Edit[]; more: number
   };
   const ranked = edits.map((edit, i) => ({ edit, i })).sort((x, y) => weight(y.edit) - weight(x.edit) || x.i - y.i);
   return {
-    edits: ranked.slice(0, MOST.edits).map(({ edit }) => {
+    edits: ranked.slice(0, most).map(({ edit }) => {
       const [before, after] = [cut(edit.before), cut(edit.after)];
       return { ...edit, before, after, cut: { before: edit.before.length - before.length, after: edit.after.length - after.length } };
     }),
-    more: Math.max(0, edits.length - MOST.edits),
+    more: Math.max(0, edits.length - most),
   };
 }
 
@@ -396,9 +486,11 @@ export function fit(text: string, most: number): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), most / 2)).replace(/[\s,;:]+$/, "")}…`;
 }
 
-const amountsIn = (lines: readonly string[]) => lines.flatMap((line) => line.match(/\p{Sc} ?\d[\d.,]*|\d[\d.,]* ?\p{Sc}|\bfree (?:plan|tier|trial)\b|^free$/giu) ?? []).map(keyOf).sort().join();
+const AMOUNTS = new RegExp(`${AMOUNT}|\\bfree (?:plan|tier|trial)\\b|^free$`, "giu");
+const amountsIn = (lines: readonly string[]) => lines.flatMap((line) => (isQuote(line) ? [] : (line.match(AMOUNTS) ?? []))).map(keyOf).sort().join();
+const changesAmount = (edit: Edit): boolean => amountsIn(edit.before) !== amountsIn(edit.after);
 /** Whether an amount of money came, went or changed. */
-export const movesMoney = (change: Change): boolean => change.edits.some((edit) => amountsIn(edit.before) !== amountsIn(edit.after));
+export const movesMoney = (change: Change): boolean => change.edits.some(changesAmount);
 /** A change worth telling: not yet read, found to matter, or about money. No model can wave a price away. */
 export const isNews = (change: Change): boolean => change.reading === null || change.reading.matters || movesMoney(change);
 const quote = (line: string) => `“${fit(line, 34)}”`;

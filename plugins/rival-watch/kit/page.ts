@@ -10,7 +10,7 @@ import { request as overHttps } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { brotliDecompress, gunzip, inflate } from "node:zlib";
 import { promisify } from "node:util";
-import { countWords, LONGEST, MOST } from "../ui/rules";
+import { countWords, hasPrice, LONGEST, MOST } from "../ui/rules";
 
 const TIME = 20_000;
 const BYTES = 3 * 1024 * 1024;
@@ -100,6 +100,8 @@ function hop(url: URL, signal: AbortSignal): Promise<Got> {
 
 /** A page's title or main heading that says it is for signing in. */
 const SIGN_IN_TITLE = /<(title|h1)\b[^>]*>(?:(?!<\/\1)[\s\S]){0,200}?\b(log|sign)[ -]?in\b/i;
+/** The same for a page that isn't there, sent as if it were. */
+const NOT_THERE = /<(title|h1)\b[^>]*>(?:(?!<\/\1)[\s\S]){0,200}?(\b404\b|\bnot found\b|\bpage (?:doesn['’]t|does not|no longer) exist)/i;
 const SIGN_IN = /(^|[/_.-])(log-?in|sign-?in|sso|auth|captcha|challenge)([/_.?-]|$)/i;
 
 function inWords(error: unknown): Unreadable {
@@ -111,8 +113,33 @@ function inWords(error: unknown): Unreadable {
   return new Unreadable("The site didn't answer.");
 }
 
+const MOST_HEADINGS = 200;
+/** What a page said, and where it was in the end. */
+export interface Read {
+  readonly lines: string[];
+  /** Its host and path once every redirect was followed. */
+  readonly where: string;
+  /** The page's main heading, when it is one of the lines. */
+  readonly heading: string | undefined;
+  /** Every heading: plans are named in them. */
+  readonly headings: string[];
+}
+/** The headings in `html` of the levels `levels`. */
+export function headingsIn(html: string, levels = "1-6"): string[] {
+  const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  const opens = new RegExp(`<h([${levels}])[\\s>]`, "g");
+  const found: string[] = [];
+  for (let open = opens.exec(lower); open !== null && found.length < MOST_HEADINGS; open = opens.exec(lower)) {
+    const to = lower.indexOf(`</h${open[1]}`, open.index);
+    if (to < 0) break;
+    found.push(...linesOf(html.slice(open.index, to)).slice(0, 1));
+    opens.lastIndex = to;
+  }
+  return found;
+}
+
 /** The lines a visitor reads at `address`. Throws {@link Unreadable} for anything that isn't the page itself. */
-export async function readPage(address: string): Promise<string[]> {
+export async function readPage(address: string): Promise<Read> {
   const signal = AbortSignal.timeout(TIME);
   let url = new URL(address);
   try {
@@ -137,8 +164,9 @@ export async function readPage(address: string): Promise<string[]> {
       }
       const lines = /html/i.test(got.type) ? linesOf(text) : tidy(text.split("\n"));
       if (/type\s*=\s*["']?password/i.test(text) && (countWords(lines) < 60 || SIGN_IN_TITLE.test(text))) throw new Unreadable("The page asks visitors to sign in.");
+      if (countWords(lines) < 300 && NOT_THERE.test(text)) throw new Unreadable("The page isn't there any more (not found).");
       if (countWords(lines) < FEWEST_WORDS) throw new Unreadable("Almost no text came back. The page may need a browser to draw itself, or a sign-in.");
-      return lines;
+      return { lines, where: (url.host.replace(/^www\./, "") + url.pathname).replace(/\/$/, ""), heading: headingsIn(text, "1")[0], headings: headingsIn(text) };
     }
   } catch (error) {
     throw inWords(error);
@@ -148,7 +176,9 @@ export async function readPage(address: string): Promise<string[]> {
 // --- From HTML to lines ------------------------------------------------------------------------
 
 /** Parts with nothing to read, or the same on every page of a site. */
-const SKIP = new Set(["script", "style", "noscript", "svg", "template", "iframe", "nav", "footer", "select", "textarea", "title", "object", "video", "audio", "canvas", "dialog", "math"]);
+const SKIP = new Set(["script", "style", "noscript", "svg", "template", "iframe", "nav", "textarea", "title", "object", "video", "audio", "canvas", "dialog", "math"]);
+/** Read only when a price is inside: a card can have a footer, and seats can be picked from a list. */
+const ASIDE = new Set(["footer", "select"]);
 /** Their insides aren't tags. */
 const RAW = new Set(["script", "style", "textarea", "title", "noscript", "iframe"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -195,6 +225,18 @@ export function linesOf(html: string): string[] {
   };
   /** The part being left out, and how many of its own kind are open inside it. */
   let skipping: { name: string; depth: number } | undefined;
+  /** The outermost part that isn't on show. It stays when it holds a price: yearly prices wait behind a switch. */
+  let aside: { name: string; depth: number; lines: number; text: string } | undefined;
+  const settle = () => {
+    if (aside === undefined) return;
+    const { lines: from, text: before } = aside;
+    const own = lines.length === from ? text.slice(before.length) : text;
+    if (![...lines.slice(from), own].some((line) => /\d/.test(line) && hasPrice(decoded(line)))) {
+      lines.length = from;
+      text = before;
+    } else if (lines.length === from) text = `${before} ${own} `;
+    aside = undefined;
+  };
   for (let at = 0; at < html.length; ) {
     const open = html.indexOf("<", at);
     if (open < 0) {
@@ -237,6 +279,9 @@ export function linesOf(html: string): string[] {
       if (skipping.depth === 0) skipping = undefined;
       continue;
     }
+    if (aside?.name === name && !empty && (aside.depth += closes ? -1 : 1) === 0) settle();
+    // Small figures set high: the cents of a price, or the number of a footnote.
+    if (name === "sup" && !closes && /\d$/.test(text)) text += /^\d\d\s*</.test(html.slice(at, at + 12)) ? "." : " ";
     if (name === "tr" || name === "table") row = !closes && name === "tr";
     if (row && (name === "td" || name === "th")) text += closes ? "" : " | ";
     // A whole page laid out in a cell is still told line by line.
@@ -244,8 +289,10 @@ export function linesOf(html: string): string[] {
     else if (!INLINE.has(name)) flush();
     // Links side by side are words apart.
     else if (name === "a") text += " ";
-    if (!closes && !empty && (SKIP.has(name) || (!LOOSE.has(name) && hides(tag)))) skipping = { name, depth: 1 };
+    if (!closes && !empty && SKIP.has(name)) skipping = { name, depth: 1 };
+    else if (!closes && !empty && aside === undefined && (ASIDE.has(name) || (!LOOSE.has(name) && hides(tag)))) aside = { name, depth: 1, lines: lines.length, text };
   }
+  settle();
   flush();
   return tidy(lines.map(decoded));
 }
@@ -253,14 +300,25 @@ export function linesOf(html: string): string[] {
 /** Lines as they are kept: spaces evened out, empty ones dropped, long ones cut at their sentences. */
 function tidy(raw: readonly string[]): string[] {
   const lines: string[] = [];
+  /** A currency sign that stands alone goes with the number after it. */
+  let sign = "";
   for (const one of raw) {
     // Control marks and marks that turn text around could make a line read as something else.
-    const line = one
+    let line = one
       .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "")
       .replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ")
       .replace(/ ([.,;:!?)])/g, "$1")
       .replace(/^[| ]+/, "")
       .trim();
+    if (/^\p{Sc}$/u.test(line)) {
+      sign = line;
+      continue;
+    }
+    if (sign !== "" && line !== "") {
+      if (/^\d/.test(line)) line = sign + line;
+      sign = "";
+    }
+    if (/^(skip|jump) to (the )?(main )?(content|navigation)$/i.test(line)) continue;
     if (!/[\p{L}\p{N}✓✔✗✘✕✖]/u.test(line)) continue;
     for (const part of line.length > 240 ? line.split(/(?<=[.!?]) /) : [line]) for (let i = 0; i < part.length; i += LONGEST.line) lines.push(part.slice(i, i + LONGEST.line));
     if (lines.length >= MOST.lines) return lines.slice(0, MOST.lines);

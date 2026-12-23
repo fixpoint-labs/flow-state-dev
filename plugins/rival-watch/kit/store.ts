@@ -3,7 +3,8 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Act, apply, compare, keepEdits, KINDS, lostMost, NOTHING, type Outcome, Refused, tellingLines, countWords, type Watch } from "../ui/rules";
+import { type Act, apply, compare, fit, keepEdits, KINDS, lostMost, NOTHING, type Outcome, Refused, tellingLines, countWords, type Watch } from "../ui/rules";
+import type { Read } from "./page";
 
 const lines = z.array(z.string());
 export const readingSchema = z.object({ headline: z.string(), matters: z.boolean(), why: z.string(), kind: z.enum(KINDS), response: z.string() });
@@ -21,7 +22,7 @@ export const watchSchema = z.object({
       readAt: z.number(),
       triedAt: z.number(),
       tries: z.number(),
-      trouble: z.object({ kind: z.enum(["failed", "gone"]), said: z.string(), since: z.number() }).nullable(),
+      trouble: z.object({ kind: z.enum(["failed", "gone", "moved"]), said: z.string(), since: z.number() }).nullable(),
       facts: lines,
     }),
   ),
@@ -56,6 +57,11 @@ const textSchema = z.object({
   last: outcomeSchema.nullable(),
   /** A reading that lost most of the text, until the user says whether it is right. */
   doubted: lines.nullable(),
+  /** Where the text was read, and where the doubted one was. */
+  where: z.string().nullable().default(null),
+  doubtedWhere: z.string().nullable().default(null),
+  /** The headings of the text, and of the doubted one while there is one. */
+  headings: lines.default([]),
 });
 type Text = z.infer<typeof textSchema>;
 
@@ -101,41 +107,44 @@ export async function change(ctx: BlockContext, act: Act, now = Date.now()): Pro
 }
 
 /** Keep `page`'s first text. */
-export const startText = (ctx: BlockContext, page: string, read: string[], now: number) =>
-  held(ctx).rivalWatchText.create(page, { lines: read, readAt: now, version: 1, comings: {}, last: null, doubted: null }, { replace: true });
+export const startText = (ctx: BlockContext, page: string, read: Read, now: number) =>
+  held(ctx).rivalWatchText.create(page, { lines: read.lines, readAt: now, version: 1, comings: {}, last: null, doubted: null, where: read.where, doubtedWhere: null, headings: read.headings }, { replace: true });
 export const dropText = (ctx: BlockContext, page: string) => held(ctx).rivalWatchText.delete(page);
 
 /** What a new reading of `text` comes to, and the text to keep. */
-function settle(text: Text, page: string, read: readonly string[], now: number): { text: Text; outcome: Outcome } {
-  const found = compare(text.lines, read, text.comings);
+function settle(text: Text, page: string, { lines: read, where, heading, headings }: Omit<Read, "where"> & { where: string | null }, now: number): { text: Text; outcome: Outcome } {
+  const found = compare(text.lines, read, text.comings, [...text.headings, ...headings]);
   const version = text.version + 1;
   const kept = keepEdits(found.edits);
   const last = {
     kind: "read" as const,
     words: countWords(read),
-    facts: tellingLines(read),
+    facts: tellingLines(read, heading, headings),
     change: kept.edits.length === 0 ? null : { id: `${page}-${version}`, page, at: now, since: text.readAt, ...kept },
     small: found.small.slice(0, 12).map((one) => ({ ...one, at: now })),
   };
-  return { text: { lines: [...read], readAt: now, version, comings: { ...found.comings }, last: last as Text["last"], doubted: null }, outcome: last };
+  return { text: { lines: [...read], readAt: now, version, comings: { ...found.comings }, last: last as Text["last"], doubted: null, where, doubtedWhere: null, headings }, outcome: last };
 }
 
 /**
  * Keep a new reading of `page` and say what it came to. The comparison and the new text land in one
  * step, so of two checks at once only one finds the change.
  */
-export async function keepReading(ctx: BlockContext, page: string, read: string[] | "doubted", now: number): Promise<Outcome | undefined> {
+export async function keepReading(ctx: BlockContext, page: string, read: Read | "doubted", now: number): Promise<Outcome | undefined> {
   const ref = await held(ctx).rivalWatchText.getOptional(page);
   if (ref === undefined) return undefined;
   return update(ref, (text): { state: Text; result: Outcome | undefined } => {
     if (read === "doubted") {
       if (text.doubted === null) return { state: text, result: undefined };
-      const { text: next, outcome } = settle(text, page, text.doubted, now);
+      const { text: next, outcome } = settle(text, page, { lines: text.doubted, where: text.doubtedWhere, heading: undefined, headings: text.headings }, now);
       return { state: next, result: outcome };
     }
-    if (lostMost(text.lines, read)) {
-      const outcome: Outcome = { kind: "trouble", trouble: { kind: "gone", said: "Most of this page's text is gone. It may be an error page, or they may have cut it." } };
-      return { state: { ...text, doubted: read }, result: outcome };
+    const moved = text.where !== null && text.where !== read.where;
+    if (moved || lostMost(text.lines, read.lines)) {
+      const outcome: Outcome = moved
+        ? { kind: "trouble", trouble: { kind: "moved", said: `This address now leads to another page: ${fit(read.where, 120)}.` } }
+        : { kind: "trouble", trouble: { kind: "gone", said: "Most of this page's text is gone. It may be an error page, or they may have cut it." } };
+      return { state: { ...text, doubted: read.lines, doubtedWhere: read.where, headings: [...new Set([...text.headings, ...read.headings])].slice(-400) }, result: outcome };
     }
     const { text: next, outcome } = settle(text, page, read, now);
     return { state: next, result: outcome };

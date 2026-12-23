@@ -28,7 +28,7 @@ function Side({ edit, side }: { edit: Edit; side: "before" | "now" }) {
   );
 }
 
-const FIRST = 2;
+const FIRST = 3;
 export function Compare({ change }: { change: Change }) {
   const [all, setAll] = useState(false);
   const edits = all ? change.edits : change.edits.slice(0, FIRST);

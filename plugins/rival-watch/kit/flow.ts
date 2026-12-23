@@ -62,8 +62,7 @@ async function look(ctx: BlockContext, pages: readonly Page[]): Promise<void> {
     try {
       const missed = await leftBehind(ctx, page.id);
       if (missed !== undefined) await change(ctx, { do: "outcome", page: page.id, outcome: missed });
-      const lines = await readPage(page.url);
-      const outcome = await keepReading(ctx, page.id, lines, Date.now());
+      const outcome = await keepReading(ctx, page.id, await readPage(page.url), Date.now());
       if (outcome !== undefined) await change(ctx, { do: "outcome", page: page.id, outcome });
     } catch (error) {
       // One page never fails the others. For a page stopped meanwhile this does nothing.
@@ -143,11 +142,11 @@ const watchPage = handler({
       const rival = input.rival.replace(/\s+/g, " ").trim() || freshRival(url);
       if (rival.length > LONGEST.rival) return refuse(`Keep the name to ${LONGEST.rival} characters.`);
       if (readWatch(ctx).pages.some((page) => page.url === url)) return refuse("You already watch that page.");
-      const lines = await readPage(url);
+      const read = await readPage(url);
       const now = Date.now();
-      const page: Page = { id: `p${crypto.randomUUID().slice(0, 8)}`, rival, url, added: now, words: countWords(lines), readAt: now, triedAt: now, tries: 0, trouble: null, facts: tellingLines(lines) };
+      const page: Page = { id: `p${crypto.randomUUID().slice(0, 8)}`, rival, url, added: now, words: countWords(read.lines), readAt: now, triedAt: now, tries: 0, trouble: null, facts: tellingLines(read.lines, read.heading, read.headings) };
       // The text first: a page on the list always has something to be compared with.
-      await startText(ctx, page.id, lines, now);
+      await startText(ctx, page.id, read, now);
       const changed = await change(ctx, { do: "watch", page, timeZone: input.timeZone }, now);
       if (changed.refused !== undefined) await dropText(ctx, page.id);
       return changed as never;
@@ -196,7 +195,7 @@ const waiting = defineView({
     resources,
     execute: (_input, ctx) => {
       const { pages, changes } = readWatch(ctx);
-      return changes.filter((entry) => isNews(entry) && !entry.seen).length + pages.filter((page) => page.trouble?.kind === "gone").length;
+      return changes.filter((entry) => isNews(entry) && !entry.seen).length + pages.filter((page) => page.trouble !== null && page.trouble.kind !== "failed").length;
     },
   }),
 });

@@ -111,7 +111,7 @@ describe("rival-watch screens", () => {
       await waitFor(() => expect(copied).toHaveBeenCalled());
       const text = copied.mock.calls[0]![0];
       expect(text.match(/^- \*\*/gm)).toHaveLength(2);
-      expect(text).toContain("  - Before: `$15 per user, billed monthly`\n  - Now: `$19 per user, billed monthly`");
+      expect(text).toContain("  - Before: `Pro`: `$15 per user, billed monthly`\n  - Now: `Pro`: `$19 per user, billed monthly`");
       fireEvent.change(first.getByLabelText("Type"), { target: { value: "product" } });
       expect(first.getByText("No changes match these filters.")).toBeTruthy();
       expect(first.queryByRole("button", { name: "Export CSV" })).toBeNull();
@@ -186,6 +186,18 @@ describe("rival-watch screens", () => {
     expect(headline(first)).toBeUndefined();
     press(first, "Yes, the page is that short now");
     await waitFor(() => expect(headline(first)).toBeTruthy(), SLOW);
+
+    rival.redirect("/pricing", "/other");
+    press(first, "Check now");
+    expect(await first.findByText(/^This address now leads to another page/, {}, SLOW)).toBeTruthy();
+    expect(first.getByRole("button", { name: "Yes, compare with that page" })).toBeTruthy();
+    // One press on Stop only asks: the text to compare with goes for good.
+    press(first, /^Stop checking Tallyfern/);
+    press(first, "Keep");
+    expect(first.queryByRole("button", { name: "Stop checking" })).toBeNull();
+    press(first, /^Stop checking Tallyfern/);
+    press(first, "Stop checking");
+    expect(await first.findByText(/Tallyfern is no longer checked/, {}, SLOW)).toBeTruthy();
   }, 60_000);
 
   it("as a page, keeps the open change in the address and its details beside the log", async () => {
@@ -212,7 +224,7 @@ describe("rival-watch screens", () => {
     expect(title()).toBe("Tallyfern dropped its free plan");
 
     // With a page and no change yet, the pages are what there is to see.
-    await watchTallyfern(on, /^Says now: Free/);
+    await watchTallyfern(on, /^Says now: Free: \$0 · Pro: \$19/);
     rival.set("/pricing", pricing({ free: false }));
     press(on, "Check now");
     await waitFor(() => expect(title()).toBe("Tallyfern dropped its free plan"), SLOW);

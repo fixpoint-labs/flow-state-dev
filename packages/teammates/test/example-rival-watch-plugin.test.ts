@@ -4,9 +4,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
-import { apply, canHandOver, compare, freshRival, HANDING_ENDS, isDue, isNews, keepEdits, keyOf, lastDue, messageFor, pattern, tooSmall, type Change, type Page, type Watch } from "../../../plugins/rival-watch/ui/rules";
+import { apply, canHandOver, compare, freshRival, HANDING_ENDS, isDue, isNews, keepEdits, keyOf, lastDue, messageFor, pattern, tellingLines, tooSmall, type Change, type Page, type Watch } from "../../../plugins/rival-watch/ui/rules";
 import { toCsv, toMarkdown } from "../../../plugins/rival-watch/ui/export";
-import { isPublic, linesOf } from "../../../plugins/rival-watch/kit/page";
+import { headingsIn, isPublic, linesOf } from "../../../plugins/rival-watch/kit/page";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 import { pricing, readerModel, serveRival, type Rival } from "./example-rival-watch-rival";
 
@@ -95,7 +95,7 @@ describe("rival-watch plugin", () => {
     rival.set("/pricing", pricing({ updated: "December 24, 2026", teams: "12,502", swap: true }));
     const { watch } = await run(app, "check", { which: "all" });
     expect(watch.changes).toEqual([]);
-    expect(watch.small.map((entry) => entry.why).sort()).toEqual(["A counter went up a little", "Only a date or time", "Only changed places"]);
+    expect(watch.small.map((entry) => entry.why).sort()).toEqual(["A counter moved a little", "Only a date or time", "Only changed places"]);
     expect(model.prompts).toEqual([]);
   }, 60_000);
 
@@ -125,6 +125,26 @@ describe("rival-watch plugin", () => {
     // A sign-up field beside the prices doesn't make a page one for signing in.
     rival.set("/pricing", pricing({}).replace("</h1>", `</h1><input type="password"><p>${"We answer every question within a day. ".repeat(12)}</p>`));
     expect((await run(app, "check", { which: "all" })).watch.pages[0]!.trouble).toBeNull();
+  }, 60_000);
+
+  it("asks first when an address leads to another page, and when a page is gone without saying so", async () => {
+    const app = await openPlugin(SLUG, { model: readerModel().resolver });
+    await watchIt(app);
+    rival.set("/home", pricing({ free: false }));
+    rival.redirect("/pricing", "/home");
+    const { pages, changes } = (await run(app, "check", { which: "all" })).watch;
+    expect(pages[0]!.trouble).toMatchObject({ kind: "moved", said: `This address now leads to another page: ${new URL(rival.url("/home")).host}/home.` });
+    expect(changes).toEqual([]);
+    // Back at its own address before anybody answered: nothing happened.
+    rival.set("/pricing", pricing());
+    expect((await run(app, "check", { which: "all" })).watch).toMatchObject({ changes: [], pages: [{ trouble: null }] });
+    rival.redirect("/pricing", "/home");
+    await run(app, "check", { which: "all" });
+    expect((await run(app, "accept", { page: pages[0]!.id })).watch).toMatchObject({ changes: [{ edits: [{ before: expect.arrayContaining(["Free", "$0"]) }] }], pages: [{ trouble: null }] });
+    // From now on that is the page.
+    expect((await run(app, "check", { which: "all" })).watch.pages[0]!.trouble).toBeNull();
+    rival.set("/home", `<title>Page not found</title><h1>Oops</h1><p>${"Try one of our other pages, or go back home. ".repeat(8)}</p>`);
+    expect((await run(app, "check", { which: "all" })).watch.pages[0]!.trouble!.said).toBe("The page isn't there any more (not found).");
   }, 60_000);
 
   it("finds a change once when two checks run at once, and shows it when the model fails", async () => {
@@ -207,10 +227,10 @@ describe("rival-watch when things go wrong", () => {
     const { keepReading, leftBehind } = await kit("store");
     // The two places a check writes to, one of them lost.
     const holder = <T,>(state: T) => ({ state, async updateState(how: (state: T) => T | Promise<T>) { return (this.state = await how(this.state)); } });
-    const text = holder({ lines: ["Free", "$0", "Pro"], readAt: 1, version: 1, comings: {}, last: null, doubted: null });
+    const text = holder({ lines: ["Free", "$0", "Pro"], readAt: 1, version: 1, comings: {}, last: null, doubted: null, where: null, doubtedWhere: null, headings: [] });
     const watch = holder({ changes: [] as { id: string }[] });
     const ctx = { resources: { rivalWatch: watch, rivalWatchText: { getOptional: async () => text } } } as never;
-    const outcome = await keepReading(ctx, "p1", ["Pro"], 2);
+    const outcome = await keepReading(ctx, "p1", { lines: ["Pro"], where: "tallyfern.example/pricing", heading: undefined, headings: [] }, 2);
     expect(outcome).toMatchObject({ kind: "read", change: { id: "p1-2", edits: [{ before: ["Free", "$0"] }] } });
     expect(await leftBehind(ctx, "p1")).toMatchObject({ change: { id: "p1-2" } });
     watch.state = { changes: [{ id: "p1-2" }] };
@@ -253,6 +273,58 @@ describe("rival-watch rules", () => {
     expect(news(["Baker", "$19", "Exports", "Miller", "$49", "Help"], ["Miller", "$49", "Help", "Baker", "$19", "Exports"])).toEqual([]);
   });
 
+  it("holds a price to its plan, whatever stands between them", () => {
+    const cards = (prices: string[], card: (name: string, price: string) => string) => linesOf(["Starter", "Growth", "Scale"].map((name, i) => card(name, prices[i]!)).join(""));
+    const shapes = [
+      (name: string, price: string) => `<h3>${name}</h3><p>${price}</p>`,
+      (name: string, price: string) => `<h3>${name}</h3><p>Billed monthly</p><p>${price}</p><p>per seat</p>`,
+      (name: string, price: string) => `<h3>${name}</h3><p>For ${name} teams</p><p>Billed monthly</p><p>1 seat</p><p>From</p><div>${price[0]}</div><div>${price.slice(1)}</div><p>a month</p>`,
+    ];
+    for (const card of shapes) {
+      // Every plan went up a rung: two of the old amounts are still on the page, under other plans.
+      const rung = compare(cards(["$19", "$39", "$79"], card), cards(["$39", "$79", "$119"], card)).edits;
+      expect(rung.map(({ above, before, after }) => [above, ...before, ...after])).toEqual([["Starter", "$19", "$39"], ["Growth", "$39", "$79"], ["Scale", "$79", "$119"]]);
+      const swapped = compare(cards(["$19", "$39", "$79"], card), cards(["$39", "$19", "$79"], card)).edits;
+      expect(swapped.map(({ above, before, after }) => [above, ...before, ...after])).toEqual([["Starter", "$19", "$39"], ["Growth", "$39", "$19"]]);
+    }
+    // Plans may have any name: the page's headings tell them from the features above.
+    const html = (feature: string, price: string) => `<h3>Baker</h3><p>For one oven</p><p>$19</p><li>Email support</li><li>Team inbox</li><h3>Miller</h3><p>For two</p><p>${price}</p><li>Help</li>${feature}`;
+    const [was, is] = [html("", "$39"), html("<li>Calls</li>", "$45")];
+    expect(headingsIn(was)).toEqual(["Baker", "Miller"]);
+    expect(compare(linesOf(was), linesOf(is), {}, headingsIn(was)).edits).toMatchObject([{ above: "Miller", before: ["$39"], after: ["$45"] }, { after: ["Calls"] }]);
+    expect(tellingLines(linesOf(was), undefined, headingsIn(was))).toEqual(["Baker: $19", "Miller: $39"]);
+    // A feature that went to another plan is news, although it has a plan's word in it.
+    expect(compare(["Pro", "$19", "Team inbox", "Exports", "Scale", "$49"], ["Pro", "$19", "Exports", "Scale", "$49", "Team inbox"]).edits.length).toBeGreaterThan(0);
+    // A plan with a new name kept its price.
+    expect(compare(["Baker", "$19", "a month"], ["Artisan", "$19", "a month"]).edits).toMatchObject([{ before: ["Baker"], after: ["Artisan"] }]);
+  });
+
+  it("keeps every changed price, however much else changed", () => {
+    const page = (word: string, price: string) => [...Array.from({ length: 9 }, (_, i) => [`Plan part ${"abcdefghi"[i]}`, `${word} ${"abcdefghi"[i]} storage`]).flat(), "Enterprise", price];
+    const { edits, more } = keepEdits(compare(page("Basic", "$40"), page("Flexible", "$55")).edits);
+    expect(edits[0]).toMatchObject({ above: "Enterprise", before: ["$40"], after: ["$55"] });
+    expect(more).toBe(4);
+    const change = { rival: "Tallyfern", url: "https://tallyfern.example/pricing", at: 0, reading: null, edits, more } as unknown as Change;
+    for (const text of [toCsv([change]), toMarkdown([change])]) {
+      expect(text).toContain("(4 more changes on the page not shown)");
+      expect(text).toMatch(/Enterprise`?: `?\$55/);
+    }
+  });
+
+  it("reads prices that wait behind a switch, in a card's footer and in a list, and tells a table's columns", () => {
+    const page = (year: string) => linesOf(`<h3>Pro</h3><p>$20 a month</p><div hidden><p>${year} a month, billed yearly</p></div><div hidden><p>Thanks!</p></div><section><h3>Team</h3><footer>$49</footer></section><select><option>10 seats: $90</option></select><footer>Jobs</footer>`);
+    expect(page("$16")).toEqual(["Pro", "$20 a month", "$16 a month, billed yearly", "Team", "$49", "10 seats: $90"]);
+    expect(compare(page("$16"), page("$19")).edits).toMatchObject([{ above: "Pro", before: ["$16 a month, billed yearly"], after: ["$19 a month, billed yearly"] }]);
+    expect(linesOf("<p>$19<sup>99</sup></p><p>$19<sup>1</sup></p><p>Now <span aria-hidden='true'>→</span> open</p>")).toEqual(["$19.99", "$19 1", "Now open"]);
+    const table = (cell: string) => ["Starter | Growth", "Contacts | 100 | 1000", `API access | ${cell} | ✓`];
+    expect(compare(table("✓"), table("—")).edits).toMatchObject([{ above: "Starter | Growth" }]);
+  });
+
+  it("says what a page offers: each price with its plan, or its text from the heading on", () => {
+    expect(tellingLines(["Spring sale!", "Starter", "From", "$19", "Growth", "From", "$39"])).toEqual(["Starter: $19", "Growth: $39"]);
+    expect(tellingLines(["Come to our summit", "Help desk for shops", "Answers in minutes"], "Help desk for shops")).toEqual(["Help desk for shops", "Answers in minutes"]);
+  });
+
   it("sees a changed price at the end of a page too long to keep whole, and not the cut itself", () => {
     const long = Array.from({ length: 1999 }, (_, i) => `Line ${i} of a long page`);
     expect(compare([...long, "$19"], [...long, "$49"]).edits).toMatchObject([{ before: ["$19"], after: ["$49"] }]);
@@ -272,6 +344,7 @@ describe("rival-watch rules", () => {
     expect(isNews(made("$19 per user", "$24 per user"))).toBe(true);
     expect(isNews(made("Free", "Starter"))).toBe(true);
     expect(isNews(made("$19 per user", "$19 for each user"))).toBe(false);
+    expect(isNews(made("“We saved $4,000 a month”", "“Worth every minute”"))).toBe(false);
     expect(isNews(made("Join our webinar", "Join our free webinar"))).toBe(false);
   });
 
@@ -306,12 +379,19 @@ describe("rival-watch rules", () => {
       ["10,000 shoppers", "9,500 shoppers"],
       ["10,000 contacts", "10,500 contacts"],
       ["1,490 kr", "1,590 kr"],
+      ["1,188", "1,248"],
+      ["CAD 1,200", "CAD 1,290"],
+      ["1,490 PLN", "1,590 PLN"],
+      ["Up to 10,000 events", "Up to 10,900 events"],
+      ["Up to 12,500 customers", "Up to 12,900 customers"],
       ["Version 1.2.30", "Version 2.0.10"],
       ["Shuts down March 1, 2027", "Shuts down January 1, 2027"],
       ["Open in 4 countries", "Open in 5 countries"],
     ] as const)
       expect(tooSmall(before, after), before).toBeUndefined();
-    expect(tooSmall("Trusted by 12,431 teams", "Trusted by 12,502 teams")).toBe("A counter went up a little");
+    expect(tooSmall("Trusted by 12,431 teams", "Trusted by 12,502 teams")).toBe("A counter moved a little");
+    expect(tooSmall("Trusted by 12,502 teams", "Trusted by 12,431 teams")).toBe("A counter moved a little");
+    expect(tooSmall("Prices last reviewed December 1, 2026", "Prices last reviewed December 4, 2026")).toBe("Only a date or time");
     expect(tooSmall("Updated 3 days ago", "Updated 2 hours ago")).toBe("Only a date or time");
     expect(tooSmall("© 2025 Tallyfern", "© 2026 Tallyfern")).toBe("Only a date or time");
   });
@@ -356,6 +436,9 @@ describe("rival-watch rules", () => {
     linesOf("<div ".repeat(400_000));
     linesOf("<!--".repeat(400_000));
     linesOf("<nav>".repeat(400_000));
+    linesOf("<div hidden>".repeat(200_000));
+    linesOf("a<select>$1".repeat(200_000));
+    headingsIn("<h2>".repeat(400_000));
     expect(performance.now() - began).toBeLessThan(3_000);
   });
 
@@ -365,7 +448,7 @@ describe("rival-watch rules", () => {
       rival: "Tallyfern",
       url: "https://tallyfern.example/pricing",
       reading: { headline: `${hostile} (headline)`, why: `${hostile} (why)`, matters: true, kind: "plan", response: `${hostile} (response)` },
-      edits: [{ before: [`${hostile} (before)`], after: [`${hostile} (after)`], above: `${hostile} (above)`, below: `${hostile} (below)` }],
+      edits: [{ before: [`${hostile} (before)`], after: [`${hostile} (after)`], above: `${hostile} (above)`, below: `${hostile} (below)`, cut: { before: 0, after: 0 } }],
     } as unknown as Change;
     const message = messageFor(change, "Draft a reply.", "Books for bakers");
     // A teammate who takes the rival for us writes an advertisement for it.
@@ -390,7 +473,7 @@ describe("rival-watch rules", () => {
   });
 
   it("exports a page's text as text: no formula, no link", () => {
-    const change = { rival: "Tallyfern", url: "https://tallyfern.example/pricing", at: 0, reading: null, edits: [{ above: "", before: ['=HYPERLINK("https://evil.example")'], after: ["![x](https://evil.example/p.png)", "See `https://evil.example/offer"], below: "" }] } as unknown as Change;
+    const change = { rival: "Tallyfern", url: "https://tallyfern.example/pricing", at: 0, reading: null, edits: [{ above: "", before: ['=HYPERLINK("https://evil.example")'], after: ["![x](https://evil.example/p.png)", "See `https://evil.example/offer"], below: "", cut: { before: 0, after: 0 } }], more: 0 } as unknown as Change;
     expect(toCsv([change])).toContain(`"'=HYPERLINK(""https://evil.example"")"`);
     // Every address a page wrote stands in a code span, where Markdown makes no link, not even of a bare one.
     const outside = (text: string) => text.replace(/`[^`\n]*`/g, "");

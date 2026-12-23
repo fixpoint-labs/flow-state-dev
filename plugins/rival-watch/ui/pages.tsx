@@ -45,6 +45,7 @@ export function AddPage({ held, typed, first }: { held: Held; typed: Typed; firs
 
 function PageEntry({ page, held }: { page: Page; held: Held }) {
   const { trouble } = page;
+  const [sure, setSure] = useState(false);
   return (
     <li className="rw-page">
       <span className="rw-page-words">
@@ -55,19 +56,32 @@ function PageEntry({ page, held }: { page: Page; held: Held }) {
         <small>Read {inLine(stampOf(page.readAt))}</small>
         {page.facts.length === 0 ? null : <span className="rw-facts">Says now: {page.facts.join(" · ")}</span>}
       </span>
-      <Button look="quiet" aria-label={`Stop checking ${page.rival}, ${page.url}`} onClick={async () => (await held.stop(page.id)) && focusOn("#rw-pages", ".rw-add input")}>
-        Stop
-      </Button>
+      {sure ? null : (
+        <Button look="quiet" aria-label={`Stop checking ${page.rival}, ${page.url}`} onClick={() => setSure(true)}>
+          Stop
+        </Button>
+      )}
+      {sure ? (
+        <p className="rw-trouble">
+          <span>Stop checking this page? Its changes stay in the log. Added again, it starts from what it says that day.</span>
+          <Button look="danger" onClick={async () => (await held.stop(page.id)) && focusOn("#rw-pages", ".rw-add input")}>
+            Stop checking
+          </Button>
+          <Button autoFocus onClick={() => (setSure(false), focusOn("#rw-pages"))}>
+            Keep
+          </Button>
+        </p>
+      ) : null}
       {trouble === null ? null : (
         <p className="rw-trouble">
           <span>
             {trouble.said} {trouble.kind === "failed" ? "It will be tried again." : "Nothing is logged until you confirm."}
           </span>
-          {trouble.kind === "gone" ? (
+          {trouble.kind === "failed" ? null : (
             <Button disabled={held.busy !== undefined} onClick={async () => (await held.accept(page.id)) && focusOn(".rw-entry[data-open] > button", "#rw-pages")}>
-              Yes, the page is that short now
+              {trouble.kind === "gone" ? "Yes, the page is that short now" : "Yes, compare with that page"}
             </Button>
-          ) : null}
+          )}
         </p>
       )}
     </li>
