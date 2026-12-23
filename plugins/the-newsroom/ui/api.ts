@@ -16,15 +16,23 @@ export interface Stories {
   readonly edit: (edit: ScreenEdit) => Promise<string | undefined>;
 }
 
+const CHANGED = "the-newsroom:changed";
+
 export function useStories(): Stories {
   const { value, failed, refresh } = useLive<Newsroom>("the-newsroom", "show");
   const run = useRun("the-newsroom");
   const [answered, setAnswered] = useState<Newsroom>();
+  // The sidebar row and the sheet read for themselves. A change by one is news to the other at once.
+  useEffect(() => {
+    window.addEventListener(CHANGED, refresh);
+    return () => window.removeEventListener(CHANGED, refresh);
+  }, [refresh]);
   const edit = useCallback(
     async (one: ScreenEdit) => {
       try {
         const done = await run<{ newsroom: Newsroom; refused?: string }>("edit", { edit: one });
         setAnswered((last) => (last === undefined || done.newsroom.version > last.version ? done.newsroom : last));
+        if (done.refused === undefined) window.dispatchEvent(new Event(CHANGED));
         return done.refused;
       } catch (error) {
         // It may have been stored and only the answer lost, so the next read decides.
@@ -53,9 +61,9 @@ export function useKept(key: string, first: string): [string, (value: string) =>
   return [value, keep];
 }
 
-/** Runs an edit from a button: whether it is under way, and why it was turned down. */
+/** Runs an edit from a button, one at a time, and why it was turned down. The button isn't disabled meanwhile: that would take the keyboard off it. */
 export function useAct(edit: Stories["edit"]) {
-  const [busy, setBusy] = useState(false);
+  const busy = useRef(false);
   const [problem, setProblem] = useState<string>();
   const here = useRef(true);
   useEffect(() => {
@@ -64,16 +72,15 @@ export function useAct(edit: Stories["edit"]) {
   }, []);
   const act = useCallback(
     async (one: ScreenEdit): Promise<boolean> => {
-      setBusy(true);
+      if (busy.current) return false;
+      busy.current = true;
       setProblem(undefined);
       const refused = await edit(one);
-      if (here.current) {
-        setBusy(false);
-        setProblem(refused);
-      }
+      busy.current = false;
+      if (here.current) setProblem(refused);
       return refused === undefined;
     },
     [edit],
   );
-  return { busy, problem, act };
+  return { problem, act };
 }

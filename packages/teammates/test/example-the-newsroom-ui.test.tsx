@@ -101,7 +101,7 @@ describe("the-newsroom screens", () => {
     await sendIn();
     expect(await screen.findByText("It said: What a lovely tip.", undefined, LONG)).toBeTruthy();
     expect(starts).toEqual(["pitchNewsroomStory", "pitchNewsroomStory"]);
-    await waitFor(() => expect(screen.getAllByText("Pitch editor stopped").length).toBeGreaterThan(1), { timeout: 5_000 });
+    await waitFor(() => expect(screen.getAllByText("Pitch editor got stuck").length).toBeGreaterThan(1), { timeout: 5_000 });
     talks = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(starts).toContain("fileNewsroomFacts"), LONG);
@@ -128,12 +128,16 @@ describe("the-newsroom screens", () => {
     const slow = Object.assign(
       (() => {
         const base = (model as unknown as () => GeneratorModel)();
-        const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => (await held, base.generateStep!(options));
+        const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+          // Like a real one, it gives up when its turn is aborted.
+          await Promise.race([held, new Promise((_, no) => options.signal?.addEventListener("abort", () => no(options.signal!.reason), { once: true }))]);
+          return base.generateStep!(options);
+        };
         return { ...base, generate: step, generateStep: step };
       }) as never as ModelResolver,
       { resolveId: (id: string) => id },
     );
-    const { window, stories } = await open(slow);
+    const { app, window, stories } = await open(slow);
     const opened: string[] = [];
     window(undefined, (id) => opened.push(id));
     await sendIn();
@@ -141,9 +145,11 @@ describe("the-newsroom screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Pitch editor" }));
     expect(opened).toEqual(["teammates.the-newsroom-pitch"]);
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect((await screen.findAllByText("Stopped. Pitch editor has it")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("You stopped it at Pitch editor")).length).toBeGreaterThan(0);
+    // The teammate's own turn ends too, not only the words on the screen.
+    const { flow, requestId } = (await stories())[0]!.run!.sent!;
+    await waitFor(async () => expect((await app.client().flow(flow).request(requestId).status()).status).toBe("aborted"), { timeout: 5_000 });
     await act(async () => release());
-    await new Promise((done) => setTimeout(done, 1_500));
     expect((await stories())[0]).toMatchObject({ place: "pitch", halt: { by: "you" } });
     fireEvent.click(screen.getByRole("button", { name: "Carry on" }));
     await waitFor(async () => expect((await stories())[0]!.place).not.toBe("pitch"), LONG);

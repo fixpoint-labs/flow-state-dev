@@ -6,13 +6,14 @@ Send in a tip and get back a story that was checked. Five teammates take it desk
 
 ## Try it in two minutes
 
-1. Pack and add it, then restart Teammates:
+1. Pack it:
 
    ```bash
    cd packages/teammates
-   pnpm exec tsx cli/bin.ts pack ../../plugins/the-newsroom --out /tmp
-   pnpm exec tsx cli/bin.ts add /tmp/the-newsroom-1.0.0.fsd-plugin
+   node bin/teammates.mjs pack ../../plugins/the-newsroom --out /tmp
    ```
+
+   In Teammates, open **Settings**, then **Plugins**, add `/tmp/the-newsroom-1.0.0.fsd-plugin`, approve it and restart Teammates.
 
 2. Open **The Newsroom** in the sidebar. A labelled sample plays: the fact-checker sends the story back. Press **See how it was fixed**.
 3. Type a tip about something in your project, such as "What changed in this project this month, about 100 words for the team newsletter", and press **Send it in**.
@@ -26,11 +27,11 @@ A real story goes back only when something is wrong. Many go straight through.
 - **Sending back takes a reason and the exact words of the draft it is about.** Words that aren't in the draft are refused. The desk that gets it back has to say what it did.
 - **Teammates can send one story back three times.** After that they hand it on, and what isn't settled is listed above the finished story.
 - **Every fact has a source and a verdict** from the fact-checker. A fact it couldn't confirm is marked.
-- **A story moves while Teammates is open in a window.** Close them all and it waits, then goes on when you open one.
+- **A story moves while Teammates is open in a window.** Close them all and it waits, then goes on when you open one. After a crash or a restart in the middle of a teammate's work, that can take a minute and a half.
 - A teammate that ends without handing the story on is reminded once. Then the story says so, with **Try again**.
 
 It keeps 12 stories, with three under way at once. Nothing is published or sent anywhere.
 
 ## Take it out
 
-Remove it in Plugin Manager. It leaves no routines or tasks behind.
+Remove it in **Settings**, then **Plugins**, and restart. It leaves no routines or tasks behind.

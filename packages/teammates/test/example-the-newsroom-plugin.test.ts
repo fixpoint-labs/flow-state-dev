@@ -51,10 +51,11 @@ describe("how a story goes round", () => {
     expect(() => room([back("copy", "write")], copy)).toThrow("limit");
     const done = only(room([hand({ ...WRITE, desk: "copy" })], copy));
     expect(done).toMatchObject({ place: "done", facts: [{ check: { holds: false, note: "The notice says Thursday." } }], open: [{ desk: "check", text: "The day is in doubt." }] });
-    expect(nowOn(done)).toBe("Finished, with something still open");
-    // Before the limit only the reporter's open point is kept: the others can send it back instead.
-    const early = only(room([SEND, hand(PITCH), hand(REPORT, { open: "Nobody says why." }), hand(WRITE, { open: "Nobody says why it closed." })]));
-    expect(early.open).toEqual([{ desk: "report", text: "Nobody says why." }]);
+    expect(nowOn(done)).toBe("Finished. Check a few things first");
+    // Before the limit only the reporter may leave a point open: the others are told to send it back instead.
+    const early = room([SEND, hand(PITCH), hand(REPORT, { open: "Nobody says why." })]);
+    expect(only(early).open).toEqual([{ desk: "report", text: "Nobody says why." }]);
+    expect(() => room([hand(WRITE, { open: "Nobody says why it closed." })], early)).toThrow("can still be sent back");
     // A change the user asks for starts the count again.
     expect(sentBack(only(room([{ do: "change", id: ID, to: "write", reason: "Shorter." }], { stories: [done], version: 0 })))).toBe(0);
   });
@@ -113,7 +114,7 @@ describe("who starts a desk", () => {
     expect(only(second).run!.tries).toBe(2);
     expect(() => room([take("r2")], second)).toThrow(Refused);
     const stalled = room([{ do: "stall", id: ID, landing: 1, after: "r2", why: "It ended." }], second);
-    expect(nowOn(only(stalled))).toBe("Pitch editor stopped");
+    expect(nowOn(only(stalled))).toBe("Pitch editor got stuck");
     expect(only(room([{ do: "resume", id: ID }], stalled))).toMatchObject({ place: "pitch", landing: 2, run: null, halt: null });
   });
 

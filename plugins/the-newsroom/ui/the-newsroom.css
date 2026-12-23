@@ -109,7 +109,7 @@
   left: 50%;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--line3);
+  border: 2px solid var(--ink4);
   border-radius: 50%;
   background: var(--bg);
   transform: translateX(-50%);
@@ -143,8 +143,17 @@
   font: 600 12px var(--font-sans);
   text-anchor: middle;
 }
-.nr-loop[data-fixed] {
-  opacity: 0.5;
+/* Fixed: still red, but thin and hollow. */
+.nr-loop[data-fixed] path {
+  stroke-width: 1.5;
+}
+.nr-loop[data-fixed] circle {
+  fill: var(--bg);
+  stroke: var(--pencil);
+  stroke-width: 1.5;
+}
+.nr-loop[data-fixed] text {
+  fill: var(--pencil);
 }
 .nr-loop[data-draw] > path:first-child {
   stroke-dasharray: 1;
@@ -246,13 +255,9 @@
     opacity: 0.35;
   }
 }
-.nr-hint,
-.nr-was {
+.nr-hint {
   font-size: 13px;
   color: var(--ink3);
-}
-.nr-was {
-  margin-top: calc(-1 * var(--s2)) !important;
 }
 
 /* Why it went back */
@@ -291,7 +296,9 @@
   text-align: center;
 }
 .nr-slip[data-fixed] .nr-slip-n {
-  opacity: 0.5;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--pencil);
+  color: var(--pencil);
 }
 .nr-slip h3 {
   font-size: 14px;
@@ -323,7 +330,7 @@
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--sheet);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -12px rgb(0 0 0 / 0.18);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   color: var(--print);
   font-family: var(--serif);
   font-size: 16px;
@@ -364,7 +371,19 @@
   text-underline-offset: 4px;
 }
 
-/* What it stands on */
+.nr-blank {
+  display: grid;
+  min-height: 180px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink4);
+}
+.nr-root h2:focus {
+  outline: none;
+}
+
+/* The facts */
 .nr-facts h3,
 .nr-open h3 {
   margin-bottom: var(--s2);
@@ -517,8 +536,19 @@
   .nr-tip {
     grid-template-columns: 1fr;
   }
+  /* Out to the sheet's own edge, so six labels fit. */
+  .nr-route {
+    width: calc(100% + 24px);
+    margin: 0 -12px;
+  }
   .nr-route li {
-    font-size: 11px;
+    font-size: 12px;
+  }
+  .nr-title .nr-icon {
+    display: none;
+  }
+  .nr-root h2 {
+    font-size: 18px;
   }
   .nr-paper {
     padding: var(--s4);

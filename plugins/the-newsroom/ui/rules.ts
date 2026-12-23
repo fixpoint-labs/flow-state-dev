@@ -159,9 +159,10 @@ function handOn(story: Story, edit: Extract<Edit, { do: "handOn" }>): Story {
   const owing = owed(story);
   if (owing.length > 0 && oneLine(edit.fix ?? "") === "") refuse(`Say in \`fix\` what you did about this: “${owing.at(-1)!.reason}”`);
   const fix = owing.length > 0 ? words(edit.fix, "fix", "The fix") : null;
-  // Later desks repeat what the reporter left open, and have a better way than a note: they can send it back. Until they can't.
-  const heard = work.desk === "report" || sentBack(story) >= MOST.returns;
-  const note = !heard || oneLine(edit.open ?? "") === "" ? [] : [{ desk: work.desk, text: words(edit.open, "note", "The open point") }];
+  // Only the reporter may pass on a gap while the story can still go back. The other desks would repeat it, and have a better way.
+  if (work.desk !== "report" && sentBack(story) < MOST.returns && oneLine(edit.open ?? "") !== "")
+    refuse("This story can still be sent back. Do that if something is wrong. If the reporter has already said what is missing, hand it on without `stillOpen`.");
+  const note = oneLine(edit.open ?? "") === "" ? [] : [{ desk: work.desk, text: words(edit.open, "note", "The open point") }];
   const moved = land(
     {
       ...story,
@@ -279,8 +280,11 @@ export const titleOf = (story: Story) => story.draft?.headline ?? story.pitch?.h
 
 /** Who has the story and what is happening, in one line. */
 export function nowOn(story: Story): string {
-  if (story.place === "done") return story.open.length > 0 || story.facts.some((one) => one.check?.holds === false) ? "Finished, with something still open" : "Finished";
+  if (story.place === "done") {
+    const doubts = story.open.length + story.facts.filter((one) => one.check?.holds === false).length;
+    return doubts === 0 ? "Finished" : `Finished. Check ${doubts === 1 ? "one thing" : "a few things"} first`;
+  }
   const { who, doing } = DESK[story.place];
-  if (story.halt !== null) return story.halt.by === "you" ? `Stopped. ${who} has it` : `${who} stopped`;
-  return story.run?.sent ? `${who} ${doing}` : `On its way to ${who}`;
+  if (story.halt !== null) return story.halt.by === "you" ? `You stopped it at ${who}` : `${who} got stuck`;
+  return story.run?.sent ? `${who} ${owed(story).length > 0 ? "is fixing it" : doing}` : `${who} is up next`;
 }

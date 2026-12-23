@@ -102,24 +102,31 @@ export function useSteadyScroll() {
     if (node === null) return;
     let place = 0;
     let touched = -Infinity;
+    /** The button is down: on the scrollbar, say, which sends nothing while it is dragged. */
+    let pressed = false;
     for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-    const onInput = () => void (touched = performance.now());
     const hold = (scrolled: HTMLElement) => {
       if (scrolled.scrollTop === place) return;
-      if (performance.now() - touched < BY_HAND_MS) place = scrolled.scrollTop;
+      if (pressed || performance.now() - touched < BY_HAND_MS) place = scrolled.scrollTop;
       else scrolled.scrollTop = place;
     };
     const onScroll = (event: Event) => {
       const at = event.target;
       if (at instanceof HTMLElement && at !== node && at.contains(node)) hold(at);
     };
-    const inputs = ["wheel", "touchmove", "keydown", "pointerdown", "pointermove"] as const;
-    // A press or a drag of the scrollbar moves it for as long as the button is down.
-    const listeners = inputs.map((name) => [name, (event: Event) => (name !== "pointermove" || (event as PointerEvent).buttons > 0) && onInput()] as const);
-    for (const [name, listen] of listeners) window.addEventListener(name, listen, { capture: true, passive: true });
+    const onInput = (event: Event) => {
+      touched = performance.now();
+      if (event instanceof PointerEvent) pressed = event.type === "pointerdown";
+    };
+    // The end of a scrollbar's drag isn't always told, but the next move without a button is.
+    const onMove = (event: PointerEvent) => void (event.buttons === 0 && (pressed = false));
+    const inputs = ["wheel", "touchmove", "keydown", "pointerdown", "pointerup", "pointercancel"] as const;
+    for (const name of inputs) window.addEventListener(name, onInput, { capture: true, passive: true });
+    window.addEventListener("pointermove", onMove, true);
     document.addEventListener("scroll", onScroll, true);
     undo.current = () => {
-      for (const [name, listen] of listeners) window.removeEventListener(name, listen, true);
+      for (const name of inputs) window.removeEventListener(name, onInput, true);
+      window.removeEventListener("pointermove", onMove, true);
       document.removeEventListener("scroll", onScroll, true);
     };
   }, []);

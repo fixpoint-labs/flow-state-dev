@@ -8,7 +8,7 @@ export function Paper({ story }: { story: Story }) {
     <>
       {draft !== null ? (
         <article className="nr-paper" aria-label={story.place === "done" ? "The story" : "The draft"}>
-          <p className="nr-kicker">{story.place === "done" ? "Final" : "Draft"}</p>
+          {story.place === "done" ? null : <p className="nr-kicker">Draft</p>}
           <h3 className="nr-headline">
             <Marked text={draft.headline} story={story} />
           </h3>
@@ -29,10 +29,14 @@ export function Paper({ story }: { story: Story }) {
             ))}
           </ul>
         </article>
-      ) : null}
+      ) : (
+        <div className="nr-blank">
+          <p>The pitch will appear here.</p>
+        </div>
+      )}
       {facts.length === 0 ? null : (
         <section className="nr-facts" aria-label="Facts">
-          <h3>What it stands on</h3>
+          <h3>The facts</h3>
           <ul>
             {facts.map((fact) => (
               <li key={fact.id} data-check={fact.check === null ? "none" : fact.check.holds ? "holds" : "open"}>
@@ -90,13 +94,17 @@ function Source({ source }: { source: string }) {
 
 /** What a finished story still leaves open. */
 export function Open({ story }: { story: Story }) {
-  const doubts = story.facts.filter((one) => one.check?.holds === false).length;
-  if (story.place !== "done" || (story.open.length === 0 && doubts === 0)) return null;
+  const doubts = story.facts.filter((one) => one.check?.holds === false);
+  if (story.place !== "done" || story.open.length + doubts.length === 0) return null;
   return (
     <div className="nr-open">
       <h3>Before you use it</h3>
       <ul>
-        {doubts === 0 ? null : <li>{doubts === 1 ? "One fact isn't confirmed. It is marked below." : `${doubts} facts aren't confirmed. They are marked below.`}</li>}
+        {doubts.map((one) => (
+          <li key={one.id}>
+            <strong>Not confirmed:</strong> {one.text}
+          </li>
+        ))}
         {story.open.map((one) => (
           <li key={`${one.desk} ${one.text}`}>
             {one.text} <span>{nameOf(one.desk)}</span>

@@ -66,8 +66,9 @@ function handOn(story3, edit2) {
   const owing = owed(story3);
   if (owing.length > 0 && oneLine(edit2.fix ?? "") === "") refuse(`Say in \`fix\` what you did about this: \u201C${owing.at(-1).reason}\u201D`);
   const fix2 = owing.length > 0 ? words(edit2.fix, "fix", "The fix") : null;
-  const heard = work.desk === "report" || sentBack(story3) >= MOST.returns;
-  const note = !heard || oneLine(edit2.open ?? "") === "" ? [] : [{ desk: work.desk, text: words(edit2.open, "note", "The open point") }];
+  if (work.desk !== "report" && sentBack(story3) < MOST.returns && oneLine(edit2.open ?? "") !== "")
+    refuse("This story can still be sent back. Do that if something is wrong. If the reporter has already said what is missing, hand it on without `stillOpen`.");
+  const note = oneLine(edit2.open ?? "") === "" ? [] : [{ desk: work.desk, text: words(edit2.open, "note", "The open point") }];
   const moved = land(
     {
       ...story3,
