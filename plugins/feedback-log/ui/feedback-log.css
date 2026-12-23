@@ -436,6 +436,13 @@
   align-items: center;
   gap: var(--s1);
 }
+.fl-change > .fl-inline {
+  min-width: 0;
+  max-width: 100%;
+}
+.fl-inline .fl-select {
+  min-width: 0;
+}
 .fl-inline .fl-field {
   flex: 1 1 160px;
   width: auto;
@@ -792,6 +799,9 @@ a.fl-btn {
   .fl-quote-acts {
     justify-content: flex-start;
     margin-left: calc(var(--s3) * -1);
+  }
+  .fl-quote-acts:has([aria-expanded="true"]) {
+    margin-left: 0;
   }
   .fl-lines .fl-chip {
     display: table;

@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { copy, dayWords, many, today, useLog, usePage, useReleases } from "./api";
 import { Proof } from "./quote";
 import type { FoundTheme, Letter, ReleasePage } from "./release-rules";
-import { LONGEST } from "./rules";
+import { LONGEST, type Shown } from "./rules";
 import { errorText, newId } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
 
@@ -22,6 +22,8 @@ export function Releases() {
         </Button>
       </div>
     );
+  // What to mark comes before whom to tell.
+  const marking = shown.releases.filter((one) => one.on !== null && one.toMark > 0);
   return (
     <>
       <header className="fl-review-head">
@@ -30,27 +32,36 @@ export function Releases() {
           Check a release
         </Button>
       </header>
+      <Checked title="To mark as shipped" list={marking} />
       {shown.toTell > 0 ? <Letters /> : null}
-      {shown.releases.length === 0 ? null : (
-        <ul className="fl-lines" aria-label="Checked releases">
-          {shown.releases.map((one) => (
-            <li key={one.id}>
-              <span>
-                <button type="button" className="fl-title" onClick={() => go({ release: one.id })}>
-                  {one.title}
-                </button>
-                <small>{one.on === null ? "Not out yet" : dayWords(one.on)}</small>
-              </span>
-              <span className="fl-num">
-                Answers {one.answered} of {many(one.against, "theme")}
-                {one.toMark === 0 ? null : <span className="fl-chip" data-tone="new">{one.on === null ? "Not out yet" : `${one.toMark} to mark as shipped`}</span>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Checked title="Checked releases" list={shown.releases.filter((one) => !marking.includes(one))} />
       {shown.toTell > 0 ? null : <p className="fl-none">{shown.themes.some((one) => one.state === "shipped") ? "Everyone who asked for something you shipped has been told." : "Mark what a release answers as shipped, and the customers to tell are listed here."}</p>}
     </>
+  );
+}
+function Checked({ title, list }: { title: string; list: Shown["releases"] }) {
+  const { go } = useLog();
+  if (list.length === 0) return null;
+  return (
+    <section aria-label={title}>
+      <h3 className="fl-heading">{title}</h3>
+      <ul className="fl-lines">
+        {list.map((one) => (
+          <li key={one.id}>
+            <span>
+              <button type="button" className="fl-title" onClick={() => go({ release: one.id })}>
+                {one.title}
+              </button>
+              <small>{one.on === null ? "Not out yet" : dayWords(one.on)}</small>
+            </span>
+            <span className="fl-num">
+              Answers {one.answered} of {many(one.against, "theme")}
+              {one.toMark === 0 ? null : <span className="fl-chip" data-tone="new">{one.on === null ? "Not out yet" : `${one.toMark} to mark as shipped`}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -258,14 +269,14 @@ function Letters() {
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <ul>
         {letters.slice(0, room).map((one) => (
-          <LetterCard key={one.id} letter={one} writing={writing !== undefined} onWrite={() => void write(one.id)} />
+          <LetterCard key={one.id} letter={one} writing={writing} onWrite={() => void write(one.id)} />
         ))}
       </ul>
       {letters.length > room ? <Button onClick={() => setRoom(room + PAGE)}>Show more</Button> : null}
     </section>
   );
 }
-function LetterCard({ letter, writing, onWrite }: { letter: Letter; writing: boolean; onWrite: () => void }) {
+function LetterCard({ letter, writing, onWrite }: { letter: Letter; /** The customer whose reply is being written, or all. */ writing?: string; onWrite: () => void }) {
   const { act, go, notice } = useLog();
   // Leaving the box saves it, often by the press on a button below: that press waits for it, and isn't lost to it.
   const saved = useRef<Promise<unknown>>(undefined);
@@ -308,8 +319,8 @@ function LetterCard({ letter, writing, onWrite }: { letter: Letter; writing: boo
       )}
       <div className="fl-group-acts">
         {letter.reply === null ? (
-          <Button disabled={writing} onClick={onWrite} aria-label={`Draft a reply to ${letter.name}`}>
-            Draft reply
+          <Button disabled={writing !== undefined} onClick={onWrite} aria-label={writing === letter.id ? undefined : `Draft a reply to ${letter.name}`}>
+            {writing === letter.id ? "Writing" : "Draft reply"}
           </Button>
         ) : (
           <>
@@ -322,8 +333,8 @@ function LetterCard({ letter, writing, onWrite }: { letter: Letter; writing: boo
                 </a>
               ))}
             <Button onClick={() => void copy(text).then((held) => notice(held ? `Copied the reply to ${letter.name}.` : "The browser didn’t allow copying."))}>Copy reply</Button>
-            <Button look="quiet" disabled={writing} onClick={() => void Promise.resolve(saved.current).then(onWrite)}>
-              Draft again
+            <Button look="quiet" disabled={writing !== undefined} onClick={() => void Promise.resolve(saved.current).then(onWrite)}>
+              {writing === letter.id ? "Writing" : "Draft again"}
             </Button>
           </>
         )}

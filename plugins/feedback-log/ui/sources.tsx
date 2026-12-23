@@ -2,6 +2,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { dayWords, many, useLog, usePage, useReadOn } from "./api";
 import { dayAt, type SourceLine, type SourcePage } from "./rules";
+import { Quote } from "./quote";
 import { errorText } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
 
@@ -83,6 +84,7 @@ export function SourcePageView({ id, at, onGone }: { id: string; at?: string; on
   if (page === undefined) return failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This source didn’t load.</Problem>;
   if (page === null) return <p className="fl-none">This source isn’t in the log any more.</p>;
   const { source, entries } = page;
+  const skipped = entries.flatMap((entry) => entry.requests).filter((one) => one.state === "skipped");
   const notes = [source.repeated === 0 ? null : `${many(source.repeated, "repeat was", "repeats were")} left out: already in the log.`, source.invented === 0 ? null : `${many(source.invented, "suggestion was", "suggestions were")} dropped: the words aren’t in the text.`].filter((one) => one !== null);
   return (
     <article className="fl-page">
@@ -124,6 +126,16 @@ export function SourcePageView({ id, at, onGone }: { id: string; at?: string; on
           </p>
         </section>
       ))}
+      {skipped.length === 0 ? null : (
+        <section aria-label="Left out">
+          <h3 className="fl-heading">Left out</h3>
+          <ul>
+            {skipped.map((one) => (
+              <Quote key={one.id} one={one} />
+            ))}
+          </ul>
+        </section>
+      )}
       <footer className="fl-manage">
         <Button look="quiet" aria-expanded={removing} onClick={() => setRemoving(!removing)}>
           Remove source

@@ -121,7 +121,7 @@ function resolve(log, said, source, newId2) {
   };
   const company = nameKey(said.customer);
   if (company !== "") {
-    const known2 = log.customers.find((one) => nameKey(one.name) === company && (one.company || company.includes(" ")) || one.was.includes(company));
+    const known2 = log.customers.find((one) => nameKey(one.name) === company && (one.company || company.includes(" "))) ?? log.customers.find((one) => one.was.includes(company));
     return known2 === void 0 ? make(said.customer, true) : join2(known2.id);
   }
   if (email !== "") {
@@ -291,6 +291,8 @@ function taken(log, id2, part, entries, found, now, newId2) {
   const root = customerRoots(log);
   const sameAs = (id3, entry, customer, quote, date) => `${customer === null ? `${id3} ${entry}` : root(customer)?.id ?? customer}\0${plain(quote).words.trim()}\0${date ?? ""}`;
   const had = new Set(log.requests.map((one) => sameAs(one.source, one.entry, one.customer, one.quote, one.date)));
+  const files = new Set(log.sources.filter((one) => one.kind === "csv").map((one) => one.id));
+  const pasted = new Set(log.requests.filter((one) => !files.has(one.source)).map((one) => sameAs(one.source, one.entry, one.customer, one.quote, null)));
   for (const one of found) {
     const entry = here.has(one.entry) ? entries[one.entry] : void 0;
     const place = entry === void 0 ? void 0 : find(entry.text, one.quote);
@@ -308,11 +310,13 @@ function taken(log, id2, part, entries, found, now, newId2) {
     const date = source.kind === "csv" ? entry.date ?? inText : inText ?? entry.date;
     const who = resolve(next, { customer: entry.customer || stands(one.company), person, email }, id2, newId2);
     const its = sameAs(id2, one.entry, who.id, quote, date);
-    if (had.has(its)) {
+    const undated = sameAs(id2, one.entry, who.id, quote, null);
+    if (had.has(its) || source.kind !== "csv" && inText === null && pasted.has(undated)) {
       repeated += 1;
       continue;
     }
     had.add(its);
+    if (source.kind !== "csv") pasted.add(undated);
     next = { ...who.log, requests: [...who.log.requests, { id: newId2(), source: id2, entry: one.entry, quote, gist: clip(one.gist, LONGEST.gist) || clip(quote, LONGEST.gist), customer: who.id, person: clip(person, LONGEST.name), email, date, theme: null, state: "suggested", placed: false }] };
   }
   if (next.requests.length > MOST.requests) return log;
@@ -384,8 +388,12 @@ var titled = (log, title, but) => {
   return name;
 };
 function toldOf(log) {
-  const [root, theme] = [customerRoots(log), themeRoots(log)];
-  return (its) => new Set(log.themes.filter((one) => one.id === its.id || one.into !== null && one.state === "shipped" && theme(one.id)?.id === its.id).flatMap((one) => one.told.map((id2) => root(id2)?.id)));
+  const root = customerRoots(log);
+  const known = /* @__PURE__ */ new Map();
+  return ({ id: id2, told }) => {
+    if (!known.has(id2)) known.set(id2, new Set(told.map((one) => root(one)?.id)));
+    return known.get(id2);
+  };
 }
 function untold(log, customer) {
   const told = toldOf(log);
@@ -461,12 +469,15 @@ function apply(log, edit2, now, newId2) {
       const [from, into] = [themeOf(log, edit2.id), themeOf(log, edit2.into)];
       if (from.id === into.id) throw new Refused("Those are one theme already.");
       if (into.state === "proposed") throw new Refused("Accept that theme first.");
-      return { log: setTheme(log, from.id, (one) => ({ ...one, into: into.id, state: one.state === "proposed" ? "open" : one.state })), undo: { do: "splitTheme", id: from.id } };
+      const told = from.state === "shipped" && into.state === "shipped" ? from.told.filter((one) => !into.told.includes(one)) : [];
+      const merged = setTheme(log, from.id, (one) => ({ ...one, into: into.id, state: one.state === "proposed" ? "open" : one.state }));
+      return { log: setTheme(merged, into.id, (one) => ({ ...one, told: [...one.told, ...told] })), undo: { do: "splitTheme", id: from.id, told } };
     }
     case "splitTheme": {
       const theme = log.themes.find((one) => one.id === edit2.id);
       if (theme === void 0) throw new Refused("That theme isn't here any more.");
-      return { log: setTheme(log, theme.id, (one) => ({ ...one, into: null })), ...theme.into === null ? {} : { undo: { do: "mergeTheme", id: theme.id, into: theme.into } } };
+      const from = theme.into === null || edit2.told === void 0 ? log : setTheme(log, theme.into, (one) => ({ ...one, told: one.told.filter((id2) => !edit2.told.includes(id2)) }));
+      return { log: setTheme(from, theme.id, (one) => ({ ...one, into: null })), ...theme.into === null ? {} : { undo: { do: "mergeTheme", id: theme.id, into: theme.into } } };
     }
     case "link": {
       const theme = themeOf(log, edit2.id);
@@ -769,17 +780,18 @@ function headingsOver(above, listed) {
   const lines = above.split("\n");
   const out = [];
   let level = Infinity;
+  const empty = (i) => i < 0 || lines[i].trim() === "";
   for (let i = lines.length - 1; i >= 0 && level > 1; i -= 1) {
     let line = lines[i];
     let its = /^\s*(#+)\s/.exec(line)?.[1].length;
     const ruled = /^\s*(=|-){3,}\s*$/.exec(line);
     if (ruled !== null) {
-      if (i === 0 || lines[i - 1].trim() === "") continue;
+      if (empty(i - 1) || BULLET.test(lines[i - 1])) continue;
       line = lines[i -= 1];
       its = ruled[1] === "=" ? 1 : 2;
     }
     if (line.trim() === "") continue;
-    const plain2 = level === Infinity && !BULLET.test(line) && (/:\s*$/.test(line) || (listed ? !/^\s/.test(line) : line.trim().length <= 60 && !/[.!?,;]\s*$/.test(line)));
+    const plain2 = level === Infinity && !BULLET.test(line) && (/:\s*$/.test(line) || (listed ? !/^\s/.test(line) : empty(i - 1) && line.trim().length <= 60 && !/[.!?,;]\s*$/.test(line)));
     if (its === void 0 ? !plain2 : its >= level) continue;
     level = its ?? 7;
     out.unshift(bare(line).replace(/:$/, ""));
@@ -1360,7 +1372,7 @@ var editInput = z4.discriminatedUnion("do", [
   z4.object({ do: z4.literal("editTheme"), id, title: words, about: words }),
   z4.object({ do: z4.literal("removeTheme"), id }),
   z4.object({ do: z4.literal("mergeTheme"), id, into: id }),
-  z4.object({ do: z4.literal("splitTheme"), id }),
+  z4.object({ do: z4.literal("splitTheme"), id, told: z4.array(id).max(MOST.requests).optional() }),
   z4.object({ do: z4.literal("link"), id, link: linkSchema }),
   z4.object({ do: z4.literal("ship"), id, on: z4.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }),
   z4.object({ do: z4.literal("release"), id, themes: z4.array(id).min(1).max(MOST.themes), on: day, out: z4.boolean() }),

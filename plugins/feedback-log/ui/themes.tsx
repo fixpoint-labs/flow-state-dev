@@ -64,12 +64,12 @@ export function Themes() {
   return (
     <>
       <p className="fl-week">
-        {shown.week.requests === 0 ? "Nobody asked for anything in the last seven days." : `Asked in the last seven days: ${many(shown.week.requests, "request")} from ${many(shown.week.customers, "customer")}.`}
+        {shown.week.requests === 0 ? (shown.review.count === 0 ? "Nobody asked for anything in the last seven days." : null) : `Asked in the last seven days: ${many(shown.week.requests, "request")} from ${many(shown.week.customers, "customer")}.`}
         {shown.review.count === 0 ? null : (
           <>
             {" "}
             <button type="button" className="fl-link" onClick={() => go({ tab: "review" })}>
-              {many(shown.review.count, "more waits", "more wait")} for review
+              {shown.week.requests === 0 ? many(shown.review.count, "request waits", "requests wait") : many(shown.review.count, "more waits", "more wait")} for review
             </button>
             .
           </>

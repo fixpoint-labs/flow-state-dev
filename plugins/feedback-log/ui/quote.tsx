@@ -84,6 +84,12 @@ export function Quote({ one, heading = true, extra }: { one: RequestLine; headin
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(one.customer?.name ?? "");
   const id = useId();
+  // One press while it waits for review. Once it counts, leaving it out is a change like the others.
+  const leave = (
+    <Button look="quiet" disabled={busy} aria-label={`Leave out: ${one.gist}`} onClick={() => void act({ do: "skip", requests: [one.id] }, "Left out of the log.")}>
+      Leave out
+    </Button>
+  );
   const person = [one.person === one.customer?.name ? "" : one.person].filter(Boolean);
   return (
     <li className="fl-quote">
@@ -105,9 +111,7 @@ export function Quote({ one, heading = true, extra }: { one: RequestLine; headin
         <Button look="quiet" aria-expanded={open} aria-controls={id} aria-label={`Change: ${one.gist}`} onClick={() => setOpen(!open)}>
           Change
         </Button>
-        <Button look="quiet" disabled={busy} aria-label={`Leave out: ${one.gist}`} onClick={() => void act({ do: "skip", requests: [one.id] }, "Left out of the log.")}>
-          Leave out
-        </Button>
+        {one.state === "suggested" ? leave : null}
       </div>
       {open ? (
         <div className="fl-change" id={id}>
@@ -125,6 +129,7 @@ export function Quote({ one, heading = true, extra }: { one: RequestLine; headin
               Set customer
             </Button>
           </form>
+          {one.state === "counted" ? leave : null}
         </div>
       ) : null}
     </li>

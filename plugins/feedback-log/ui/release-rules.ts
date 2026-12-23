@@ -28,18 +28,20 @@ function headingsOver(above: string, listed: boolean): string[] {
   const lines = above.split("\n");
   const out: string[] = [];
   let level = Infinity;
+  const empty = (i: number) => i < 0 || lines[i]!.trim() === "";
   for (let i = lines.length - 1; i >= 0 && level > 1; i -= 1) {
     let line = lines[i]!;
     let its = /^\s*(#+)\s/.exec(line)?.[1]!.length;
     const ruled = /^\s*(=|-){3,}\s*$/.exec(line);
     if (ruled !== null) {
       // A line drawn under a heading, or only a line.
-      if (i === 0 || lines[i - 1]!.trim() === "") continue;
+      if (empty(i - 1) || BULLET.test(lines[i - 1]!)) continue;
       line = lines[(i -= 1)]!;
       its = ruled[1] === "=" ? 1 : 2;
     }
     if (line.trim() === "") continue;
-    const plain = level === Infinity && !BULLET.test(line) && (/:\s*$/.test(line) || (listed ? !/^\s/.test(line) : line.trim().length <= 60 && !/[.!?,;]\s*$/.test(line)));
+    // An unmarked line is a heading over a list, or over the lines right under it when it is the first of them.
+    const plain = level === Infinity && !BULLET.test(line) && (/:\s*$/.test(line) || (listed ? !/^\s/.test(line) : empty(i - 1) && line.trim().length <= 60 && !/[.!?,;]\s*$/.test(line)));
     if (its === undefined ? !plain : its >= level) continue;
     // Under a plain one, any marked heading still counts.
     level = its ?? 7;

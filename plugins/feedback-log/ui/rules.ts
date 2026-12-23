@@ -260,7 +260,8 @@ function resolve(log: Log, said: Said, source: string, newId: () => string): { l
   };
   const company = nameKey(said.customer);
   if (company !== "") {
-    const known = log.customers.find((one) => (nameKey(one.name) === company && (one.company || company.includes(" "))) || one.was.includes(company));
+    // A name somebody goes by now, before one that somebody went by.
+    const known = log.customers.find((one) => nameKey(one.name) === company && (one.company || company.includes(" "))) ?? log.customers.find((one) => one.was.includes(company));
     return known === undefined ? make(said.customer, true) : join(known.id);
   }
   if (email !== "") {
@@ -468,6 +469,9 @@ export function taken(log: Log, id: string, part: number, entries: readonly Entr
   const root = customerRoots(log);
   const sameAs = (id: string, entry: number, customer: string | null, quote: string, date: string | null) => `${customer === null ? `${id} ${entry}` : (root(customer)?.id ?? customer)}\u0000${plain(quote).words.trim()}\u0000${date ?? ""}`;
   const had = new Set(log.requests.map((one) => sameAs(one.source, one.entry, one.customer, one.quote, one.date)));
+  // Notes grow and are pasted again. Where the text names no day, the day of pasting makes nothing new.
+  const files = new Set(log.sources.filter((one) => one.kind === "csv").map((one) => one.id));
+  const pasted = new Set(log.requests.filter((one) => !files.has(one.source)).map((one) => sameAs(one.source, one.entry, one.customer, one.quote, null)));
   for (const one of found) {
     const entry = here.has(one.entry) ? entries[one.entry]! : undefined;
     const place = entry === undefined ? undefined : find(entry.text, one.quote);
@@ -487,11 +491,13 @@ export function taken(log: Log, id: string, part: number, entries: readonly Entr
     const date = source.kind === "csv" ? (entry.date ?? inText) : (inText ?? entry.date);
     const who = resolve(next, { customer: entry.customer || stands(one.company), person, email }, id, newId);
     const its = sameAs(id, one.entry, who.id, quote, date);
-    if (had.has(its)) {
+    const undated = sameAs(id, one.entry, who.id, quote, null);
+    if (had.has(its) || (source.kind !== "csv" && inText === null && pasted.has(undated))) {
       repeated += 1;
       continue;
     }
     had.add(its);
+    if (source.kind !== "csv") pasted.add(undated);
     next = { ...who.log, requests: [...who.log.requests, { id: newId(), source: id, entry: one.entry, quote, gist: clip(one.gist, LONGEST.gist) || clip(quote, LONGEST.gist), customer: who.id, person: clip(person, LONGEST.name), email, date, theme: null, state: "suggested", placed: false }] };
   }
   // Past the limit the part stays unread, and the source says why.
@@ -570,7 +576,7 @@ export type Edit =
   | { readonly do: "editTheme"; readonly id: string; readonly title: string; readonly about: string }
   | { readonly do: "removeTheme"; readonly id: string }
   | { readonly do: "mergeTheme"; readonly id: string; readonly into: string }
-  | { readonly do: "splitTheme"; readonly id: string }
+  | { readonly do: "splitTheme"; readonly id: string; /** Customers the merge had counted as told. */ readonly told?: readonly string[] }
   | { readonly do: "link"; readonly id: string; readonly link: Link | null }
   | { readonly do: "ship"; readonly id: string; readonly on: string | null }
   /** Ship these themes with a release that is out on `on`, or, with `out` false, take that back. */
@@ -609,10 +615,14 @@ const titled = (log: Log, title: string, but?: string): string => {
   return name;
 };
 
-/** The customers who know that a theme shipped. One merged into it counts when that had shipped too. */
+/** The customers who know that a theme shipped. */
 export function toldOf(log: Log): (theme: Theme) => ReadonlySet<string | undefined> {
-  const [root, theme] = [customerRoots(log), themeRoots(log)];
-  return (its) => new Set(log.themes.filter((one) => one.id === its.id || (one.into !== null && one.state === "shipped" && theme(one.id)?.id === its.id)).flatMap((one) => one.told.map((id) => root(id)?.id)));
+  const root = customerRoots(log);
+  const known = new Map<string, ReadonlySet<string | undefined>>();
+  return ({ id, told }) => {
+    if (!known.has(id)) known.set(id, new Set(told.map((one) => root(one)?.id)));
+    return known.get(id)!;
+  };
 }
 /** The themes that shipped, that `customer` asked for and hasn't been told of. */
 export function untold(log: Log, customer: string): string[] {
@@ -695,12 +705,16 @@ export function apply(log: Log, edit: Edit, now: number, newId: () => string): {
       const [from, into] = [themeOf(log, edit.id), themeOf(log, edit.into)];
       if (from.id === into.id) throw new Refused("Those are one theme already.");
       if (into.state === "proposed") throw new Refused("Accept that theme first.");
-      return { log: setTheme(log, from.id, (one) => ({ ...one, into: into.id, state: one.state === "proposed" ? "open" : one.state })), undo: { do: "splitTheme", id: from.id } };
+      // Who was told of the one knows of both, unless the other is still to come.
+      const told = from.state === "shipped" && into.state === "shipped" ? from.told.filter((one) => !into.told.includes(one)) : [];
+      const merged = setTheme(log, from.id, (one) => ({ ...one, into: into.id, state: one.state === "proposed" ? "open" : one.state }));
+      return { log: setTheme(merged, into.id, (one) => ({ ...one, told: [...one.told, ...told] })), undo: { do: "splitTheme", id: from.id, told } };
     }
     case "splitTheme": {
       const theme = log.themes.find((one) => one.id === edit.id);
       if (theme === undefined) throw new Refused("That theme isn't here any more.");
-      return { log: setTheme(log, theme.id, (one) => ({ ...one, into: null })), ...(theme.into === null ? {} : { undo: { do: "mergeTheme", id: theme.id, into: theme.into } }) };
+      const from = theme.into === null || edit.told === undefined ? log : setTheme(log, theme.into, (one) => ({ ...one, told: one.told.filter((id) => !edit.told!.includes(id)) }));
+      return { log: setTheme(from, theme.id, (one) => ({ ...one, into: null })), ...(theme.into === null ? {} : { undo: { do: "mergeTheme", id: theme.id, into: theme.into } }) };
     }
     case "link": {
       const theme = themeOf(log, edit.id);
