@@ -71,7 +71,7 @@ import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput } from "./coding-task-input";
@@ -351,9 +351,10 @@ async function frozenRunSettingsFor(
     // A chain's record is told by the chain it names, below.
     const record = await readRunRecord(ctx, runTopic(epic, taskIssueSegment(root), spec.name));
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-    const settings = frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chainRoot } : {}) });
+    const claimed = { taskId: task.id, incarnationId: task.incarnationId ?? null };
+    const settings = frozenRunSettingsOf(record, { ...claimed, ...(chained ? { chainRoot } : {}) });
     // On a record another task of the chain wrote last, a model of the task's own says it was claimed before.
-    return settings === undefined ? undefined : { settings, own: !chained || Object.hasOwn(record?.frozenModels ?? {}, task.id) };
+    return settings === undefined ? undefined : { settings, own: !chained || keptModelOf(record, claimed) !== undefined };
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);
