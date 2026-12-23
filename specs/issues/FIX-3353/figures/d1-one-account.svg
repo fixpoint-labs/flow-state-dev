@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D1, how a coding task hears the app's review of its pull request. Chosen: it hears any review Teammates posted, by the review's id. Instead of: a second GitHub account for the agents, plus the person's login on the reviewers list. It comes down to the first row: with one GitHub account the chosen option gets a fix, while the alternative posts a review nothing acts on. The price is the second row: adding the plugin trusts it to steer coding tasks, where the alternative asks the person to list who is trusted. The third row: no setup against two steps. Locks in one exception to the rule that a task never hears its own account. Flips if every install gives agents their own account anyway."
+<svg viewBox="0 0 940 420" role="img" aria-label="D1, how a coding task hears the app's review of its pull request. Chosen: it hears the reviews Teammates itself posts, recognised by their exact text and account. Instead of: a second GitHub account for the agents, plus the person's login on the reviewers list. It comes down to the first row: with one GitHub account the chosen option gets a fix, while the alternative posts a review nothing acts on. The price is the second row: adding the plugin lets its reviews wake a coder, an exception to the rule that only listed accounts do. The third row: no setup against two steps. Locks in that exception. Flips if every install gives agents their own account anyway."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -42,7 +42,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">By the id of the review Teammates posted</text>
+    <text class="t-h c-code" x="228" y="112">It hears what Teammates itself posts</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">A second account, and a reviewers list</text>
@@ -63,14 +63,14 @@
   </g>
 
   <g id="row-2">
-    <text class="t-lbl" x="32" y="222">WHO MAY STEER</text>
-    <text class="t-lbl" x="32" y="235">THE TASK</text>
+    <text class="t-lbl" x="32" y="222">WHO MAY WAKE</text>
+    <text class="t-lbl" x="32" y="235">A CODER</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Adding the plugin is the permission</text>
+    <text class="t-b" x="248" y="223">Listed accounts, and an added reviewer</text>
     <text class="t-s" x="248" y="241">a bad reviewer sends it after bad fixes</text>
     <text class="mark plus" x="592" y="224">+</text>
-    <text class="t-b" x="612" y="223">Only logins the person listed</text>
-    <text class="t-s" x="612" y="241">trust is given by name, separately</text>
+    <text class="t-b" x="612" y="223">Only the accounts you listed</text>
+    <text class="t-s" x="612" y="241">your rule, with no exception</text>
     <line class="row" x1="16" y1="256" x2="924" y2="256"/>
   </g>
 
@@ -88,8 +88,8 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">One exception to “a task never hears its own account”</text>
-    <text class="t-s" x="32" y="389">every later change to those screens has to keep it</text>
+    <text class="t-b" x="32" y="371">An exception to “only listed accounts wake a coder”</text>
+    <text class="t-s" x="32" y="389">every later change to that rule has to keep it</text>
   </g>
 
   <g id="flips-if">

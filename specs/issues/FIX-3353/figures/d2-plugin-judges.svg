@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a reviewer plugin is handed. Chosen: the diff as text, and Teammates posts its answer. Instead of: a function that calls GitHub for this pull request. It comes down to the first row: the worst a bad reviewer can do is post a wrong comment, where the alternative lets it post anything on the pull request, an approval included. The price is the second row: the reviewer sees only the diff, not the rest of the repository. The third row: an author writes one block, against writing the reading, posting and retry code too. Locks in a public contract for what a reviewer is given and returns. Flips if the first reviewer we want must read files outside the diff."
+<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a reviewer plugin is handed. Chosen: the diff as text, and our code posts its answer. Instead of: a function that calls GitHub for this pull request. It comes down to the first row: the worst a misleading diff can cause is a wrong review, where the alternative lets a fooled reviewer post anything on the pull request, an approval included. The price is the second row: the reviewer sees only the diff, not the rest of the repository. The third row: an author writes one block, against writing the reading, posting and failure handling too. Locks in a public contract for what a reviewer is given and returns. Flips if the first reviewer we want must read files outside the diff."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -42,7 +42,7 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">The diff as text; Teammates posts</text>
+    <text class="t-h c-code" x="228" y="112">The diff as text; our code posts</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">A function that calls GitHub</text>
@@ -51,14 +51,14 @@
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">A BAD</text>
-    <text class="t-lbl" x="32" y="169">REVIEWER</text>
+    <text class="t-lbl" x="32" y="156">A MISLEADING</text>
+    <text class="t-lbl" x="32" y="169">DIFF CAN CAUSE</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Posts a wrong comment, at worst</text>
+    <text class="t-b" x="248" y="161">A wrong review</text>
     <text class="t-s" x="248" y="179">one per head, never an approval</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Posts anything it likes there</text>
+    <text class="t-b" x="612" y="161">Any post the reviewer is fooled into</text>
     <text class="t-s" x="612" y="179">approvals included; limits are up to it</text>
   </g>
 
@@ -78,10 +78,10 @@
     <text class="t-lbl" x="32" y="280">AN AUTHOR</text>
     <text class="t-lbl" x="32" y="293">WRITES</text>
     <text class="mark plus" x="228" y="282">+</text>
-    <text class="t-b" x="248" y="281">One block: a diff in, comments out</text>
+    <text class="t-b" x="248" y="281">One block: a diff in, findings out</text>
     <text class="t-s" x="248" y="299">the first-party one is a single model call</text>
     <text class="mark minus" x="592" y="282">−</text>
-    <text class="t-b" x="612" y="281">Reading, posting and retrying too</text>
+    <text class="t-b" x="612" y="281">Reading, posting and failures too</text>
     <text class="t-s" x="612" y="299">each plugin gets the hard parts right, or not</text>
     <line class="row" x1="16" y1="314" x2="924" y2="314"/>
   </g>

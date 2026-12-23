@@ -2,55 +2,57 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Two decisions are the sign-off. Three things were settled before this spec and are listed under
+Two decisions are the sign-off. What was settled before this spec is under
 [decided, not asked](#decided-not-asked).
 
 ```mermaid
 flowchart TD
-  I["FIX-3353"] --> D1["D1 · the task hears a review Teammates posted"]
+  I["FIX-3353"] --> D1["D1 · the task hears the reviews Teammates posts"]
   D1 -.->|"two setup steps, silent without them"| X1["a second GitHub account"]
   D1 -.->|"breaks the epic's ER-7"| X2["the workstream tells the task the findings"]
-  I --> D2["D2 · the plugin judges, Teammates reads and posts"]
-  D2 -.->|"a reviewer can post anything, anywhere"| X3["hand the plugin a GitHub call function"]
+  I --> D2["D2 · the plugin judges, our code reads and posts"]
+  D2 -.->|"a fooled reviewer can post anything"| X3["hand the plugin a GitHub call function"]
 ```
 
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 <a name="d1"></a>
-## D1 · The task hears a review Teammates posted, whatever account posted it
+## D1 · A coding task hears the reviews Teammates itself posts; adding a reviewer plugin grants it
 
-With one GitHub account, the review and the coding task's own comments carry the same name. The
-task drops whatever that name does, so that it never answers itself. The review is dropped with it.
+Your rule is that only the accounts you list wake a coder ([FIX-2789](https://linear.app/fixpoint-labs/issue/FIX-2789),
+[FIX-2873](../FIX-2873/DECISIONS.md)). This is a deliberate exception to it. A task also ignores its
+own GitHub account, so that it never answers itself, and with one account the app's review looks
+like the task's own action.
 
 | | |
 |---|---|
-| **Instead of** | Requiring a second GitHub account for the agents, and the person's own login on the reviewers list |
-| **Because** | Most people have one account. Two accounts aren't enough by themselves: the reviewers list, empty at first, drops the review too. Miss either step and reviews appear that nothing acts on, with no error |
-| **How it knows** | By the ids of the review and its comments, which Teammates writes down when it posts. Never by words in the review, which anyone can copy |
-| **Locks in** | Adding a reviewer plugin is trusting it to steer your coding tasks. The rule "a task never hears its own account" has one exception, which every later change to those screens must keep |
+| **Instead of** | A second GitHub account for the agents, and your own login on the reviewers list |
+| **Because** | Most people have one account. A second account alone isn't enough: the list, empty at first, drops the review too. Miss either step and reviews appear that nothing acts on, with no error |
+| **How it knows** | By a digest of the review's exact text, saved before it is posted, and the account that posted it. Not by the review's id: anyone who can write to the repository can edit a review, and GitHub still names the first author. An edited one no longer matches, so it gets no exception |
+| **Locks in** | Adding a reviewer plugin is trusting it to steer your coding tasks. Every later change to who may wake a coder has to keep this exception |
 
-![D1 trade-off: the task hears reviews Teammates posted, chosen, beside requiring a second GitHub account and a reviewers list entry. Decided by what happens with one account: a fix, or silence. The price is that adding the plugin trusts it to steer coding tasks](figures/d1-one-account.svg)
+![D1 trade-off: the task hears the reviews Teammates posts, chosen, beside requiring a second GitHub account and a reviewers list entry. Decided by what happens with one account: a fix, or silence. The price is that adding the plugin trusts it to steer coding tasks](figures/d1-one-account.svg)
 
 It comes down to one account: with the alternative, the review is posted and nothing happens.
 
 **What would change my mind:** you want agents on their own GitHub account in every install
-anyway, or adding a plugin shouldn't by itself be enough to steer a task.
+anyway, or adding a plugin shouldn't by itself be enough to wake a coder.
 
 <a name="d2"></a>
-## D2 · The plugin only judges; Teammates reads the diff and posts
+## D2 · A reviewer plugin only judges; our code reads the diff and posts
 
 | | |
 |---|---|
 | **Instead of** | Handing the plugin a function that calls GitHub for this pull request |
-| **Because** | The limits hold for every reviewer, not only ours: comments, never an approval; one review per head; one pull request; a first line that says which plugin wrote it, since it appears under the person's name. A reviewer is then one block |
-| **Locks in** | What a reviewer plugin is given (title, description, changed files with their diffs, files left out) and returns (a summary, comments by file and line). Other people's plugins will depend on it. A reviewer that needs the whole repository, or to run tests, needs a wider contract later |
+| **Because** | A diff is text written by others, and can mislead a reviewer. Here the worst a diff can cause is a wrong review: one per head, never an approval, on that pull request only. Its first line says which plugin wrote it, since it appears under your name |
+| **Locks in** | What a judge is given (title, description, changed files with their diffs, files left out) and returns (a summary, and findings by file and line). Other people's plugins, and hosts without Teammates, will depend on it. One that needs the whole repository, or to run tests, needs a wider contract later |
 
-![D2 trade-off: the plugin judges and Teammates posts, chosen, beside handing the plugin a GitHub call function. Decided by what a bad reviewer can do: write a wrong comment, or post anything on the pull request. The price is a reviewer that sees only the diff](figures/d2-plugin-judges.svg)
+![D2 trade-off: the plugin judges and our code posts, chosen, beside handing the plugin a GitHub call function. Decided by what a misleading diff can cause: a wrong review, or anything the reviewer is fooled into posting. The price is a reviewer that sees only the diff](figures/d2-plugin-judges.svg)
 
-It comes down to a bad reviewer: here the worst it can do is a wrong comment.
+It comes down to a misleading diff: here it can cause a wrong review and nothing else.
 
-This limits what a reviewer is *handed*. A plugin's kit is code in the Teammates process, so it
-isn't a sandbox. The show-and-ask when a plugin is added stays the gate for that.
+That is about the diff, not the plugin. A plugin's own code runs in the Teammates process, with no
+sandbox. The show-and-ask when you add one is the gate for that.
 
 **What would change my mind:** the first reviewer we want has to read files outside the diff.
 
@@ -59,76 +61,88 @@ isn't a sandbox. The show-and-ask when a plugin is added stays the gate for that
 - **Settled by Jake, 2026-12-22.** The reviewer is its own first-party plugin in top-level
   `plugins/`. It neither waits for nor builds on #6581. Teammates gets one slot; filling it turns
   the workstream on; unfilled, nothing changes.
-- **The slot replaces the option.** Two ways in would need a rule for when both are used.
-- **The slot takes one fill.** It is a list only so that two can be refused by name at start.
-- **"Did the app post this?" is one check with one writer.** The act writes the ids; the
-  own-account screen, the trusted-reviewers screen and the reply rule all ask it. Every rewrite of
-  a task's follow keeps the ids, a refollow included.
-- **The id is written before the review is visible.** The five-minute poll remembers what it
-  refused, so an id written late is a review lost. The expected route is GitHub's pending review:
-  create, note the ids, submit. If the person has an unsent review of their own on that pull
-  request, GitHub refuses a second. The round then fails and says so; theirs is never deleted.
-- **Always `COMMENT`.** An author can't approve their own pull request, and a model's approval
-  could satisfy a merge rule.
-- **The diff is untrusted text.** The reviewer has no tools and answers in a fixed shape.
-  Teammates checks that shape; a comment on a line outside the diff goes in the summary. A
-  misleading diff can still produce a misleading review, which the task then reads.
-- **Bounds.** One model call per round. New heads and retries share the
-  workstream's three rounds; then the person is asked. The diff is cut to a
-  budget by whole files, and the review lists the files left out. If no file fits, nothing is
-  posted.
-- **A failed review returns a line, never throws.** The workstream logs it, sees no review on the
-  head and goes round again. A throw would leave it waiting with nobody told.
-- **`reviewed` counts only the app's review.** Today any submitted review on the head passes it, so
-  a failed review beside someone else's would count as done.
-- **The head is read again before posting.** Moved or closed: nothing is posted.
-- **The model is the install's default.** The plugin names none.
+- **One reviewer contract, in Workforce.** `pullRequestWorkstream({ review })` takes the judge.
+  Workforce reads, checks, posts and records, beside `operatorGitHub` and `reviewReplies`, whose
+  authenticated post it shares. Teammates passes the slot's fill through. Were `review` still an
+  act that posts, a host's own review would never be on record, so `reviewed` would never pass.
+- **The slot replaces the option, and takes one fill.** Two are refused by name at start.
+- **One body, no line comments.** Each line comment is its own event: another wake, another of the
+  task's 30 deliveries an hour, and a conversation. Some repositories block a merge on open ones,
+  and Teammates gives its coding runs no way to answer.
+- **The body stays under the 4,000 characters an event carries**, so what is digested is what the
+  task reads. Findings that don't fit are left out whole, and it ends "N more findings not shown".
+- **The digest allows for GitHub's own changes.** Line endings and trailing spaces are normalized
+  first, on both sides. The round trip is being measured on real GitHub. If GitHub changes more,
+  the review isn't recognised and the person is asked: loud, not silent.
+- **The record is keyed by pull request, off the follow**, whose row each refollow replaces. It is
+  org-scoped and server-only, like the index routing reads: routing runs as the service, which
+  can't read a user's rows. Each entry names its user, and admits only that user's follow; its
+  head; its account; and whether it has findings. **One writer:** the act, before it posts.
+  **Read** once per event before the screens run, in routing and again at delivery, and by the
+  `reviewed` judge. Both screens read the mark that lookup sets; no event can carry it in.
+- **No findings, no wake.** The review is posted and counts as reviewed. The mark is set only for
+  one with findings.
+- **`reviewed` counts only the app's review.** Today any submitted review on the head passes it.
+- **A failed review asks the person at once, with the reason.** Rounds loop with no delay, so
+  three tries would all go on the same missing key. The act returns the reason and never throws;
+  the judge reads it and asks. "One more round" tries again.
+- **GitHub down is the same case.** Today the judge throws after the act is marked done. The next
+  event on the pull request runs the judge again, finds no review and goes round, so the head is
+  reviewed then. With no later event it is never reviewed, and nobody is told. So `reviewed`
+  retries its reads for a short while, then asks.
+- **Bounds.** Large diffs are cut by whole files; if none fits, the review says so and lists them.
+  The head is read again before posting: moved or closed, nothing is posted. Always `COMMENT`, since a
+  model's approval could satisfy a merge rule. The model is the install's default.
 
 ## Considered and dropped
 
 | Alternative | Why not |
 |---|---|
-| The workstream tells the task the findings | Breaks [ER-7](../../epics/FIX-3307/DECISIONS.md): reviews reach the task by GitHub only. Two paths would wake it twice |
-| Mark the review with hidden text and look for that | Anyone who can comment can copy it |
-| Let the task hear everything from its own account | It would answer its own replies |
-| Build the reviewer into Teammates, no plugin | Simplest, but it spends model money on every push for people who didn't ask |
-| Post from a GitHub App | A second identity to register. Same setup cost as a second account |
+| Recognise the review by its id | Survives an edit by someone else, who could then steer the task. An id also exists only after posting, unless we use GitHub's pending reviews, which nobody has tried here |
+| Hear the account's own reviews, but not its comments | The closest simpler option: no record. But a coding run that posts a review against its brief would steer itself, and could pass `reviewed` |
+| Mark the review with hidden text | Anyone who can comment can copy it |
+| Line comments as well, for people to read | They repeat the body, and leave conversations open |
+| Tell the task the findings directly | Breaks [ER-7](../../epics/FIX-3307/DECISIONS.md): reviews reach the task by GitHub only |
+| Build the reviewer in, no plugin | It spends model money on every push for people who didn't ask |
 
 ## Settled
 
 - **A plugin's fill can turn the workstream on, though that kit is built before fills are
-  resolved** — **CONFIRMED** by [`poc/slot-to-workstream`](poc/slot-to-workstream/README.md).
-  Filled: served. Unfilled: not. Two fills: refused, naming both.
+  resolved** — **CONFIRMED** by [`poc/slot-to-workstream`](poc/slot-to-workstream/README.md). Its
+  fill is a whole act, the old shape, so it says nothing about the judge-only contract.
 - **One account drops the review** — **CONFIRMED**, same POC: `the subscriber's own action`.
 - **Two accounts alone fix it** — **REFUTED**, same POC: `"operator" isn't a trusted reviewer`.
-  D1's alternative costs two steps because of this.
 - **A pull request's author can post a `COMMENT` review on it** — **CONFIRMED** from existing
-  pull requests in this repository, read through GitHub's REST API.
-- **The existing goal still passes with the reviewer handed in by a slot fill** — **PASS**, all three
-  legs of `goals/workstream-kit/pull-request-reviewed-to-merge/`, with a scripted reviewer and a
-  scripted GitHub. Its control wasn't re-run on the patched host.
-- **Not checked:** the pending-review route on live GitHub. If it fails, the id must be written
-  before visibility another way; D1 stands.
+  pull requests in this repository.
 
 <a name="analysis"></a>
 ## Analysis
 
-2026-12-23 · watermark 2026-12-20 (the epic's last analysis) · **Right approach.** Run by the
-author, not a fresh agent: none could be started from this session.
+2026-12-23 · by a fresh agent, reported through the coordinator · **Right direction; how the review
+is recognised was wrong.** This replaces the author's own pass on the draft.
 
-1. **Reuse** — the slot and the act compose existing pieces; the record is new, because no
-   setting on a subscription separates the app's review from the task's own comments.
-2. **Prior art** — not researched; no decision turned on it.
-3. **Other shapes** — five, in *Considered and dropped*.
-4. **New factors** — #6581 is no longer the reviewer, and FIX-3316's closure host uses the option
-   this removes. Folded.
-5. **Necessity** — without it, an installed Teammates can't use the epic's workstream.
-6. **Ergonomics** — two commands for a person, one block for an author.
-7. **Concerns** — no address for first-party plugins outside a checkout. Recorded in the debt.
+1. **Reuse** — reuse the workspace package's diff budgets. Folded.
+2. **Prior art** — nothing reported.
+3. **Other shapes** — one body, not line comments; a digest, not ids. Folded.
+4. **New factors** — D1 is an exception to FIX-2789. Folded.
+5. **Necessity** — not questioned.
+6. **Ergonomics** — the author's snippet used an API that doesn't exist. Folded.
+7. **Concerns** — failures that burn rounds or go silent: folded. Distribution: FIX-3399.
 
 ## How it got here
 
-- **Draft** — framed as making the workstream reachable from an install. A slot replaces the
-  option, and Teammates posts and recognises its own review.
+- **Draft** — a slot replaces the option; Teammates posts, and recognises its review by id.
+- **Review 1** — recognised by exact text, because an edit keeps the id. One body, because each
+  line comment woke the task. One reviewer contract, in Workforce. The record left the follow's
+  row, because a refollow replaces it. A failure asks at once, because it could go silent.
+
+## For the implementer
+
+- Reuse `packages/workspace`'s patch and file budgets (`MAX_PATCH_CHARS`, `MAX_DIFF_FILES`).
+- `.changeset/fix-3315-pull-request-workstream.md` advertises the old `review` and
+  `pullRequestReview`. Update it.
+- A plugin that installs its own `workstreams` kit clashes with Teammates': a kit installs once.
+- No packed plugin imports `teammates/kit` yet. Test that first.
+- Test recognition after a refollow made the way production makes it.
 
 **Open: none.**

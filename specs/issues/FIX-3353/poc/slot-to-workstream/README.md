@@ -32,5 +32,6 @@ With the patch applied, `goals/workstream-kit/pull-request-reviewed-to-merge/run
 three legs. Its control wasn't re-run there.
 
 It does not show the final slot contract: here the fill is the whole act, as the option took, and
-in the spec the plugin only judges ([D2](../../DECISIONS.md#d2)). Nor does it load a packed plugin,
+in the spec the plugin only judges ([D2](../../DECISIONS.md#d2)). So its pass, and the goal's, cover the
+slot reaching the workstream and nothing past it. Nor does it load a packed plugin,
 or build the fix for the dropped review.
