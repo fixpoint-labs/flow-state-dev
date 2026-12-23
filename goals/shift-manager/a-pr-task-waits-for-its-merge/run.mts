@@ -22,7 +22,7 @@
  * loads it. Must FAIL a:open (the accept completes the task); b:reached and
  * c:reached go red with it.
  *
- * Run: pnpm tsx goals/shift-manager/a-pr-task-waits-for-its-merge/run.mts
+ * Run: pnpm tsx --tsconfig goals/tsconfig.json goals/shift-manager/a-pr-task-waits-for-its-merge/run.mts
  */
 // Traces off before anything reads the flag, as the Lab's other in-process checks run it.
 process.env.FSDEV_TRACE_OBSERVABILITY = "0";
@@ -198,12 +198,12 @@ await declared.it("a coding task accepted with Open a PR stays open until its pu
     const wait = externalOf(accepted);
     let waiting = false;
     if (accepted?.status !== "waiting" || wait === undefined) {
-      fail("a:open", `after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
+      fail("a:open", `after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not waiting on its pull request`);
     } else if (!(wait.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
       fail("a:open", `the wait names no pull request 7: ${show(wait.source)}`);
     } else {
       waiting = true;
-      notes.push(`a: Open a PR pushed the run's branch and opened #7; in_progress on attempt ${accepted.attempts}, hold ${wait.id}`);
+      notes.push(`a: Open a PR pushed the run's branch and opened #7; waiting on attempt ${accepted.attempts}, hold ${wait.id}`);
     }
 
     // ---- b: a line: one run on the same attempt and session, its commit pushed onto #7 with no review asked (FIX-2781).
@@ -212,7 +212,7 @@ await declared.it("a coding task accepted with Open a PR stays open until its pu
       const branch = github.pullRequest(7)?.branch ?? "";
       const tipBefore = github.remoteTip(branch);
       await line(fixture.line);
-      const again = await until(id, (r) => r?.status !== "waiting" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
+      const again = await until(id, (r) => !["queued", "running", "waiting"].includes(r?.status) || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
       const runs = coder.runs.length - runsBefore;
       const hold = externalOf(again);
       const opened = Object.keys(github.pullRequests());
@@ -236,7 +236,7 @@ await declared.it("a coding task accepted with Open a PR stays open until its pu
       }
     } else fail("b:reached", "not reached, the task never waited");
 
-    // ---- c: GitHub says merged; a line completes the task with PR 7 on its output, and runs nothing.
+    // ---- c: GitHub says merged; a line is answered by one run (FIX-2884), and the task completes with PR 7 on its output.
     if (waiting) {
       github.set(7, "merged");
       const runsBefore = coder.runs.length;
@@ -248,8 +248,8 @@ await declared.it("a coding task accepted with Open a PR stays open until its pu
       else if (!((done.output?.pullRequests ?? []) as any[]).some((p) => p.number === 7 && p.state === "merged" && p.url === stubPullRequestUrl(7))) {
         fail("c:completed", `the output names no merged PR 7: ${show(done.output?.pullRequests)}`);
       }
-      if (runs !== 0) fail("c:no-run", `${runs} harness runs after the merge, not 0`);
-      if (done?.status === "done" && runs === 0) notes.push(`c: completed with ${show(done.output?.pullRequests)}, no run`);
+      if (runs !== 1) fail("c:one-answer", `${runs} harness runs after the merge, not the 1 that answers the line`);
+      if (done?.status === "done" && runs === 1) notes.push(`c: completed with ${show(done.output?.pullRequests)}, one run answered the line`);
     } else fail("c:reached", "not reached, the task was not waiting");
 
     notes.push(`gh: ${github.ghCalls().length} calls, ssh: ${github.sshCalls().length}`);
