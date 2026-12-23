@@ -12,10 +12,13 @@
  *   a:record   a row opens one contract, and a second window on the same address shows that contract
  *   a:back     Back returns to the contract before
  *   a:waiting  the tab counts three waiting, and two once one is approved, with no reload
+ *   a:many     in a short window every tab is still reachable: More lists the rest by name, and one
+ *              picked there opens and takes a place on the rail
  *
  * Controls:
  *   GOAL_CONTROL=forget-record  the address leaves the record out: must FAIL a:record and a:back
  *   GOAL_CONTROL=first-count    the tab keeps the first count it read: must FAIL a:waiting
+ *   GOAL_CONTROL=no-more        the rail draws every tab whatever the height: must FAIL a:many
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-page-in-teammates/run.mts
  * GOAL_SHOTS=<folder> also saves a picture of the table and of one contract.
@@ -28,14 +31,16 @@ import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../team
 
 const FORGET_RECORD: PagePatch[] = [{ file: "src/lib/address.ts", from: "set(ITEM, address.item);", to: "set(ITEM, undefined);", why: "the address leaves the open record out" }];
 const FIRST_COUNT: PagePatch[] = [
-  { file: "src/components/WorkersList.tsx", from: "const count: unknown = read.value;", to: "const held = useState<{ first?: unknown }>({})[0];\n  held.first ??= read.value;\n  const count: unknown = held.first;", why: "a tab keeps the first count it read" },
+  { file: "src/components/RailTabs.tsx", from: "const count: unknown = read.value;", to: "const held = useState<{ first?: unknown }>({})[0];\n  held.first ??= read.value;\n  const count: unknown = held.first;", why: "a tab keeps the first count it read" },
 ];
+const NO_MORE: PagePatch[] = [{ file: "src/components/RailTabs.tsx", from: "if (tabs.length <= places)", to: "if (tabs.length > 0)", why: "the rail draws every tab whatever the height" }];
 
 await goal("app-kit › a plugin's page is a place in Teammates", { model: "n/a", issue: "FIX-3345" })
   .control("forget-record", { mustFail: ["a:record", "a:back"] })
   .control("first-count", { mustFail: ["a:waiting"] })
+  .control("no-more", { mustFail: ["a:many"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildTeammatesPages(scratch, control === "forget-record" ? FORGET_RECORD : control === "first-count" ? FIRST_COUNT : [], say);
+    const pages = buildTeammatesPages(scratch, control === "forget-record" ? FORGET_RECORD : control === "first-count" ? FIRST_COUNT : control === "no-more" ? NO_MORE : [], say);
     const folder = join(scratch, "folder");
     const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: "u_goal" });
     const port = await freePort();
@@ -72,7 +77,7 @@ await goal("app-kit › a plugin's page is a place in Teammates", { model: "n/a"
     const seen = [await tabs.count(), await table.locator("tbody tr").count(), await page.locator(".contracts-row:visible").count(), await page.locator("textarea").count()];
     // The rail and the list take 328px of 1440; the page has the rest, as no teammate's panel is beside it.
     const wide = main !== null && Math.round(main.width) >= 1440 - 340;
-    if (equal("tab", [...seen, wide], [2, 3, 3, 0, true], "tabs on the rail, contracts in the table, rows on the left, composers, and whether the page has the main area's full width")) evidence(`tab: the table is ${Math.round(main!.width)}px wide beside its list`);
+    if (equal("tab", [...seen, wide], [10, 3, 3, 0, true], "tabs on the rail, contracts in the table, rows on the left, composers, and whether the page has the main area's full width")) evidence(`tab: the table is ${Math.round(main!.width)}px wide beside its list`);
     if (shots !== undefined) await page.screenshot({ path: join(shots, "page-table.png") });
 
     const before = await waiting();
@@ -96,6 +101,20 @@ await goal("app-kit › a plugin's page is a place in Teammates", { model: "n/a"
     await page.locator(".contracts-row", { hasText: "Acme Ltd" }).getByText("Approved").waitFor({ timeout: 10_000 });
     await page.waitForTimeout(4_000);
     if (equal("waiting", [before, await waiting()], ["3", "2"], "the tab's count before and after one approval")) evidence("waiting: 3, then 2 after an approval");
+
+    await page.setViewportSize({ width: 1440, height: 460 });
+    await page.waitForTimeout(500);
+    const more = page.locator("[data-rail-more]");
+    const names = () => tabs.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")));
+    const onRail = await names();
+    await more.click({ timeout: 3_000 }).catch(() => undefined);
+    const under = await page.locator("[data-rail-more-tab]").allTextContents();
+    if (shots !== undefined) await page.screenshot({ path: join(shots, "many-tabs.png") });
+    await page.getByRole("menuitem", { name: "Incidents" }).click({ timeout: 3_000 }).catch(() => undefined);
+    await page.waitForTimeout(500);
+    const after = [new URL(page.url()).searchParams.get("page"), (await names()).includes("Incidents")];
+    const inReach = await tabs.last().evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight - 80);
+    if (equal("many", [onRail.filter((name) => name !== "More").length + under.length, under.length > 0, ...after, inReach], [10, true, "incidents", true, true], "tabs on the rail and under More, whether More has any, the page picked there, whether it is on the rail now, and whether the rail's last button is above Settings")) evidence(`many: ${onRail.length - 1} on the rail and ${under.length} under More`);
     check("errors", errors.length === 0, `the page logged ${JSON.stringify(errors)}`);
   })
   .run();

@@ -2,7 +2,7 @@
  * The goal's Teammates: the lab's own host (`packages/teammates/host.mts`) over the folder
  * `fsdev dev` runs in, on a scripted model, with one plugin, `contracts`: a page of contracts, the
  * sidebar that lists them and opens it, and a flow that keeps which ones are approved and counts
- * the rest for the tab.
+ * the rest for the tab. A second, `library`, only adds pages.
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -49,6 +49,15 @@ const contracts = defineKit({
   install: () => ({ flows: [defineFlow({ kind: "contracts", actions: { approve: { inputSchema: approve.inputSchema, block: approve } }, views: { list, waiting } })({ id: "contracts" })] }),
 });
 
+/** Eight more plugins' pages, so that a short window can't fit every tab. */
+const PAGES = [["policies", "Policies", "scale"], ["invoices", "Invoices", "receipt"], ["reviews", "Reviews", "clipboard-check"], ["research", "Research", "flask"], ["roadmap", "Roadmap", "route"], ["interviews", "Interviews", "quote"], ["incidents", "Incidents", "bell"], ["glossary", "Glossary", "book-open"]] as const;
+const library = defineKit({
+  name: "library",
+  requires: [teammates],
+  contributes: () => ({ [teammates.slots.pages]: Object.fromEntries(PAGES.map(([key, title, icon], at) => [key, { title, icon, order: 200 + at, entry: ui("contracts-page") }])) }),
+  install: () => ({ flows: [] }),
+});
+
 const answer = (block: string | undefined) => ({ text: block === "memory/observe" ? JSON.stringify({ items: [] }) : block?.startsWith("agent-answer") ? "Done." : "{}", finishReason: "stop" });
 const model = (modelId: string, block?: string) => ({ modelId, generate: async () => answer(block), generateStep: async () => answer(block) });
 
@@ -64,5 +73,5 @@ export default await openTeammates({
   runsRoot: `${dirname(store)}/runs`,
   scriptedHarnessStepMs: 200,
   modelResolver: Object.assign(model, { resolveId: (id: string) => id }) as never,
-  kits: [contracts()],
+  kits: [contracts(), library()],
 });

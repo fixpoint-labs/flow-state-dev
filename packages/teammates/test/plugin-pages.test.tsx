@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { teammates } from "../kit.mts";
 import { App } from "../src/components/App";
 import type { TeammatesPageProps, TeammatesReplyButtonProps, TeammatesSheetProps, TeammatesSidebarProps } from "../src/components/fill-props";
+import { fitTabs } from "../src/components/RailTabs";
+import { TEAM_TAB, type RailTab } from "../src/components/rail-tabs";
 import { NARROW_QUERY } from "../src/lib/sidebar";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, POPUP_READ, stubServer, TestProvider } from "./stub-server";
@@ -258,4 +260,30 @@ it("refuses an icon Teammates doesn't have, naming the ones it does, and a count
   expect(page.safeParse({ ...fill, icon: "table", waiting: "contracts-flow/waiting", rail: false }).success).toBe(true);
   expect(page.safeParse({ ...fill, icon: "tabel" }).error?.message).toContain("clipboard-list");
   expect(page.safeParse({ ...fill, waiting: "contracts-flow" }).error?.message).toContain("<flow>/<view>");
+});
+
+describe("more tabs than the window is tall enough for", () => {
+  const plugins = Array.from({ length: 20 }, (_, at): RailTab => ({ key: `p${at}`, kind: "page", title: `Plugin ${at}` }));
+  const all = [TEAM_TAB, ...plugins];
+  const keys = (tabs: readonly RailTab[]) => tabs.map((tab) => tab.key);
+
+  it("keeps every tab on the rail or under More, and the button's own place free", () => {
+    const { shown, more } = fitTabs(all, 13 + 10 * 40, () => false);
+    expect(keys([...shown, ...more])).toEqual(keys(all));
+    expect(shown).toHaveLength(9);
+    // Exactly as many as fit need no button.
+    expect(fitTabs(all.slice(0, 10), 13 + 10 * 40, () => false).more).toEqual([]);
+  });
+
+  it("puts the open tab on the rail, in the last place, so it is never only under More", () => {
+    const { shown, more } = fitTabs(all, 13 + 10 * 40, (tab) => tab.key === "p15");
+    expect(shown.at(-1)?.key).toBe("p15");
+    expect(shown).toHaveLength(9);
+    expect(keys(more)).toContain("p7");
+    expect(new Set([...shown, ...more]).size).toBe(all.length);
+  });
+
+  it("keeps Team and a plugin's tab in a window too short for any", () => {
+    expect(keys(fitTabs(all, 40, () => false).shown)).toEqual([TEAM_TAB.key, "p0"]);
+  });
 });

@@ -1,8 +1,7 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon, UsersIcon } from "lucide-react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { useView, type ItemLine } from "@flow-state-dev/react";
-import { namedViewRef } from "../../server/named-view-ref.ts";
 import { useAppClient, useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
@@ -21,11 +20,11 @@ import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms"
 import { SidebarBodiesContext, type SidebarBodies } from "./sidebar-bodies";
 import { PluginSidebars, SidebarSections } from "./SidebarSections";
 import type { TeammatesSidebarProps } from "./fill-props";
-import { TabIcon } from "./TabIcon";
 import { DEFAULT_SIDEBAR } from "../lib/rail";
 import type { RailTab } from "./rail-tabs";
 import { drawsLine } from "./lines";
 import { TeammatesLogo } from "./TeammatesLogo";
+import { RAIL_BUTTON, RAIL_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
 
 /** No page is open and nothing opens one. */
@@ -39,7 +38,7 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  *
  * The rail (`rail`) holds the Teammates mark, the teammates you pinned (`pins`, from a
  * conversation's header; ⌥0 opens the first), its tabs (Team, then each plugin's sidebar or page
- * below a divider; ⌥1–⌥9), and Settings and the panel's fold at its foot. Team's tab or a
+ * below a divider; ⌥1–⌥9; those that don't fit are under *More*), and Settings and the panel's fold at its foot. Team's tab or a
  * pin carries a dot when something it holds waits on you. Clicking the open sidebar folds the
  * panel; any other opens it on that sidebar, with the page it names in the main area. A page's tab
  * opens the page and leaves the panel as it is. Without the rail, Settings and the fold sit in the
@@ -244,7 +243,7 @@ export function WorkersList({
             <span title="Teammates" className="mb-1 flex size-9 items-center justify-center text-foreground">
               <TeammatesLogo className="size-6" />
             </span>
-            {/* Pins and sidebars scroll when there are more than fit; Settings and the fold stay in reach below them. */}
+            {/* Many pins scroll; Settings and the fold stay in reach below them. */}
             <div data-rail-entries className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
               {pinned.length === 0 ? null : (
                 <>
@@ -278,32 +277,13 @@ export function WorkersList({
                 </>
               )}
               <RailDivider />
-              <ul aria-label="Tabs" className="flex flex-col items-center gap-1">
-                {tabs.map((tab, at) => {
-                  const team = tab.kind === "sidebar" && tab.key === DEFAULT_SIDEBAR;
-                  // A page's tab is on while its page is open; a sidebar's, while the panel shows it.
-                  const on = tab.kind === "page" ? page?.key === tab.key : tab.key === open && !collapsed;
-                  return (
-                    <li key={`${tab.kind}:${tab.key}`} className="flex flex-col items-center gap-1">
-                      {/* Plugins' tabs sit below a divider, after the default one. */}
-                      {at === 1 ? <RailDivider dashed /> : null}
-                      <RailTip side="right" label={tab.title} hint={team ? "Your teammates and what each is doing" : undefined} note={at < 9 ? `⌥${at + 1}` : undefined}>
-                      <button
-                        type="button"
-                        {...(tab.kind === "page" ? { "data-rail-page": tab.key, "aria-current": on ? ("page" as const) : undefined } : { "data-rail-sidebar": tab.key, "aria-pressed": on })}
-                        aria-label={tab.title}
-                        onClick={() => pick(tab)}
-                        className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
-                      >
-                        {team ? <UsersIcon aria-hidden className="size-4" /> : <TabIcon icon={tab.icon} title={tab.title} />}
-                        {team ? <RailDot waits={workers.some((w) => waitsOn(w.id))} asks={false} /> : null}
-                        {tab.waiting === undefined ? null : <WaitingCount view={tab.waiting} />}
-                      </button>
-                      </RailTip>
-                    </li>
-                  );
-                })}
-              </ul>
+              {/* A page's tab is on while its page is open; a sidebar's, while the panel shows it. */}
+              <RailTabs
+                tabs={tabs}
+                isOn={(tab) => (tab.kind === "page" ? page?.key === tab.key : tab.key === open && !collapsed)}
+                onPick={pick}
+                needsYou={workers.some((w) => waitsOn(w.id))}
+              />
             </div>
             {settingsButton}
             {foldButton}
@@ -406,42 +386,6 @@ export function WorkersList({
     </RailTips>
   );
 }
-
-/** A thin rule between the rail's groups; dashed before the plugins' tabs. */
-function RailDivider({ dashed = false }: { dashed?: boolean }) {
-  return <span aria-hidden className={cn("my-1 block w-6 border-t border-border", dashed && "border-dashed border-border-strong")} />;
-}
-
-/** A rail entry's corner dot: the attention colour when something waits on you, else the brand's when there is something new. */
-function RailDot({ waits, asks }: { waits: boolean; asks: boolean }) {
-  if (waits) return <span aria-label="needs you" data-needs-you className="absolute top-0.5 right-0.5 block size-2.5 rounded-full bg-attention ring-2 ring-sidebar" />;
-  if (asks) return <span aria-label="something new" data-rail-new className="absolute top-0.5 right-0.5 block size-2 rounded-full bg-brand ring-2 ring-sidebar" />;
-  return null;
-}
-
-/** How many things in a plugin's tab wait on the user, as the view it names counts them; nothing at zero. A view that can't be read, or answers no number, is reported on the console. */
-function WaitingCount({ view }: { view: string }) {
-  const { pollIntervalMs } = useAppClient();
-  const ref = useMemo(() => namedViewRef(view), [view]);
-  const read = useView(ref, {} as never, { pollIntervalMs });
-  const count: unknown = read.value;
-  const problem = read.stale && read.failure !== undefined ? read.failure.message : count !== undefined && typeof count !== "number" ? "it didn't answer a number" : undefined;
-  useEffect(() => {
-    if (problem !== undefined) console.warn(`teammates: a rail tab counts what waits with the view "${view}", which can't be read: ${problem}`);
-  }, [view, problem]);
-  if (typeof count !== "number" || !(count > 0)) return null;
-  return (
-    <span aria-label={`${count} waiting on you`} data-rail-waiting className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention px-1 font-mono text-xs leading-none font-semibold text-attention-foreground ring-2 ring-sidebar">
-      {count > 99 ? "99+" : count}
-    </span>
-  );
-}
-
-/** A rail entry: one 36px square. */
-const RAIL_BUTTON =
-  "flex size-9 shrink-0 items-center justify-center rounded-md border border-transparent text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
-/** The rail entry that is open now. */
-const RAIL_ON = "border-border bg-card text-foreground shadow-(--shadow-card)";
 
 /** The sun/moon switch between Paper and Night; it owns the theme's state, so a switch redraws only itself. */
 function ThemeSwitch() {
