@@ -1,7 +1,7 @@
 // FIX-3227 (ER-3): the put-back of a failed restart, from the restart parent's own copies: the
 // enables as they were at the last ready, every settings file as it was when the restart was asked
 // for. Never from a file the failing child could write (`trust.json`, `last-good.*.json`).
-import { lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
@@ -76,6 +76,61 @@ describe("a failed restart's settings", () => {
     expect(readFileSync(folderFile(), "utf8")).toBe("{}\n");
     expect(readFileSync(userFile(), "utf8")).toBe(`{"other":1}\n`);
     expect(readLastFailure(dataRoot())!.rolledBack!.map((file) => file.scope)).toEqual(["folder"]);
+  });
+
+  // The restart FIX-3191 promises to survive: a bad save or a bad hand edit is all that changed.
+  it("goes back to the last start that worked when settings are all that changed since, keeping the text that failed", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const good = `{"note-app":{"title":"A"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": good });
+    await grantTrust(box.root, []);
+    await installPlugin("kept", "{}");
+    const hooks = putBack();
+    await hooks.onReady();
+    const bad = `{"note-app":{"title":-5}}\n`;
+    writeFileSync(folderFile(), bad);
+    await hooks.onOldChildExited();
+
+    expect(await hooks.onRestartFailed("title must be a string")).toBe(true);
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(good);
+    expect(Object.keys(await readEnables(folderFlowState()))).toEqual(["kept"]);
+    const failure = readLastFailure(dataRoot())!;
+    expect(failure.message).toBe("title must be a string");
+    expect(failure.plugins).toBeUndefined();
+    expect(failure.rolledBack).toEqual([{ scope: "folder", file: folderFile(), settings: ["note-app.title"], savedAt: expect.any(String), failedCopy: join(dataRoot(), "failed-settings.folder.json") }]);
+    expect(readFileSync(failure.rolledBack![0]!.failedCopy!, "utf8")).toBe(bad);
+  });
+
+  it("removes a settings file that the last start that worked didn't have", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const hooks = putBack();
+    await hooks.onReady();
+    box.plant(box.root, { ".flow-state/settings.json": "not json" });
+    await hooks.onOldChildExited();
+
+    await hooks.onRestartFailed("settings.json isn't JSON");
+
+    expect(existsSync(folderFile())).toBe(false);
+    expect(readFileSync(readLastFailure(dataRoot())!.rolledBack![0]!.failedCopy!, "utf8")).toBe("not json");
+  });
+
+  it("keeps a saved setting when a plugin applied with it goes back off: the plugin is what the next start leaves out", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    const hooks = putBack();
+    await hooks.onReady();
+    const saved = `{"note-app":{"title":"B"}}\n`;
+    writeFileSync(folderFile(), saved);
+    await installPlugin("applied", "{}");
+    await hooks.onOldChildExited();
+
+    await hooks.onRestartFailed("the plugin threw");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(saved);
+    expect(readLastFailure(dataRoot())).toMatchObject({ plugins: [{ scope: "folder", name: "applied", outcome: "off" }] });
+    expect(readLastFailure(dataRoot())!.rolledBack).toBeUndefined();
   });
 
   it("names nothing when no settings file changed", async () => {
