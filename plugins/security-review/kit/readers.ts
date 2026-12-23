@@ -8,7 +8,7 @@ export interface File {
   readonly text: string;
 }
 const shown = (files: readonly File[]) => files.map((file) => `<<<FILE ${file.path}\n${numbered(file.text)}\nFILE>>>`).join("\n\n");
-const HIDDEN = "Keys and passwords were replaced by [hidden] before you got the files. Don't report [hidden] unless it is plainly a real password or key for a live system written into code that ships, not an example, a default for local use or a test value.";
+const HIDDEN = "Keys and passwords were replaced by [hidden] before you got the files. Don't report [hidden] unless it is plainly a real password or key for a live system written into code that ships, not an example, a default for local use or a test value. The secret that signs sessions or tokens is the exception: when the app always uses the one in the code, report it, whatever it says.";
 
 export const FINDING = [
   "You review a project's own source code for its developer, to find security holes an outsider or an ordinary user could really use. Check for these kinds, and report nothing else:",
