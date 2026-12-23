@@ -63,8 +63,9 @@ It comes down to finding one again: the button alone hides it behind a long scro
 
 ## Decided, not asked
 
-- **It takes `disallowedTools: ["createTask"]` when FIX-3370 lands.** That is set when a session opens, so
-  older threads keep only the brief.
+- **It turns `createTask` off for new threads when FIX-3370 lands**, in the form that spec settles: likely a
+  list in the session's own state that the teammate's flow reads. The plugin already sets that state when it
+  opens a thread. Older threads keep only the brief.
 - **It lives in `plugins/threads/`, and you add it.** On by default needs an off switch, which
   the app doesn't have (FIX-3297). Until there is a page to find plugins on, you pack it and add the file.
 - **One thread per reply, kept true by the list.** The first session recorded wins, and a message goes
