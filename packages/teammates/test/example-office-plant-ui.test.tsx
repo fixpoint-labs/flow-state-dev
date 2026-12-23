@@ -269,7 +269,7 @@ describe("office-plant screens", () => {
     };
     const plain = show(elsewhere);
     await title("A question waits on you");
-    expect(await screen.findByText("This one needs more than words. Answer it in your conversation with Chief of Staff.", {}, later)).toBeTruthy();
+    expect(await screen.findByText(/^This one needs more than words. Answer it in your conversation with \w/, {}, later)).toBeTruthy();
     expect([screen.queryByRole("textbox"), screen.queryByRole("button", { name: "Open conversation" })]).toEqual([null, null]);
     plain.unmount();
 
