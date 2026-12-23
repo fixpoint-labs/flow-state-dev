@@ -1,5 +1,5 @@
 /** How runbooks and runs are said: durations, dates, and Markdown to take away. */
-import { currentOf, type Entry, overruled, phaseOf, type Phase, type Run, type Runbook, type Step, sentBack, type Took, tookAll, tookOf } from "./rules";
+import { currentOf, dayOf, type Entry, noonOf, overruled, phaseOf, type Phase, pressing, type Run, type Runbook, type Step, sentBack, type Took, tookAll, tookOf } from "./rules";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -16,6 +16,21 @@ export const count = (n: number, one: string, many = `${one}s`): string => `${n}
 /** How much of a time waited for the user, after the time itself. */
 export const waited = ({ all, you }: Took): string => (you < MINUTE ? "" : you > all * 0.95 ? "nearly all of it waiting for you" : `${long(you)} of it waiting for you`);
 export const oldestFirst = (runs: readonly Run[]): readonly Run[] => runs.filter((run) => run.ended === null).sort((a, b) => a.entries[currentOf(a)]!.openedAt! - b.entries[currentOf(b)]!.openedAt!);
+/** The runs under way as the lists show them: what is late or due today, the longest due first, then what waits for the user, then the rest. */
+export function sorted(runs: readonly Run[], yours: (run: Run) => boolean, today: string): { readonly due: readonly Run[]; readonly yours: readonly Run[]; readonly others: readonly Run[] } {
+  const open = oldestFirst(runs);
+  const rest = open.filter((run) => pressing(run, today) === undefined);
+  const due = open.filter((run) => !rest.includes(run)).sort((a, b) => pressing(a, today)!.due.localeCompare(pressing(b, today)!.due));
+  return { due, yours: rest.filter(yours), others: rest.filter((run) => !yours(run)) };
+}
+/** When a step is due, as the user reads it. */
+export const dueWords = (due: string, today: string): string => (due < today ? `late, due ${day(noonOf(due).getTime())}` : due === today ? "due today" : due === dayOf(noonOf(today, 1)) ? "due tomorrow" : `due ${day(noonOf(due).getTime())}`);
+/** What presses in a run, naming the step: "Step 4 is late, due Dec 20". */
+export function pressWords(run: Run, today: string): string | undefined {
+  const press = pressing(run, today);
+  return press === undefined ? undefined : `Step ${press.at + 1} is ${dueWords(press.due, today)}`;
+}
+export const daysWords = (days: number): string => (days === 0 ? "due the day it starts" : `due ${count(days, "day")} after the start`);
 /** Who does a step, as the user reads it. */
 export const whoOf = (step: Step, entry?: Entry): string => (step.owner === null || entry?.mine != null ? "You" : step.ownerName);
 
@@ -43,7 +58,7 @@ export function runbookMarkdown(runbook: Runbook): string {
     `# ${runbook.name}`,
     runbook.about,
     ...runbook.steps.map((step, at) =>
-      [`${at + 1}. **${step.title}** (${whoOf(step)}${step.approval ? ", waits for approval" : ""})`, step.how === "" ? "" : step.how.split("\n").map((line) => `   ${line}`).join("\n"), step.proof === "" ? "" : `   Done when: ${step.proof}`].filter(Boolean).join("\n"),
+      [`${at + 1}. **${step.title}** (${whoOf(step)}${step.approval ? ", waits for approval" : ""}${step.days === null ? "" : `, ${daysWords(step.days)}`})`, step.how === "" ? "" : step.how.split("\n").map((line) => `   ${line}`).join("\n"), step.proof === "" ? "" : `   Done when: ${step.proof}`].filter(Boolean).join("\n"),
     ),
   ].filter(Boolean).join("\n\n");
 }
@@ -59,7 +74,7 @@ export function runMarkdown(run: Run, now: number): string {
       const took = tookOf(run, at, now);
       const mine = step.owner === null || entry.mine !== null;
       const over = overruled(step, entry);
-      const how = entry.done === null ? "Not done" : `${mine ? "Done by you" : entry.done.by === "you" ? `Done by ${step.ownerName}, approved by you` : `Done by ${step.ownerName}, proof found in the result`} on ${moment(entry.done.at)}${took === undefined ? "" : `, took ${long(took.all)}`}`;
+      const how = entry.done === null ? "Not done" : `${mine ? "Done by you" : entry.done.by === "you" ? `Done by ${step.ownerName}, approved by you` : `Done by ${step.ownerName}, proof found in the result`} on ${moment(entry.done.at)}${took === undefined ? "" : `, took ${long(took.all)}`}${entry.due === null ? "" : `, due ${day(noonOf(entry.due).getTime())}`}`;
       return [
         `## ${at + 1}. ${step.title}`,
         `${how}.`,

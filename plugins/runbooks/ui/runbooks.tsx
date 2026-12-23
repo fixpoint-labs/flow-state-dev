@@ -5,15 +5,15 @@
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type Draft, type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf, useYours } from "./api";
-import { Book, reached } from "./book";
+import { Book, Pressing, reached } from "./book";
 import { blankWriting, dropWriting, Editor, keepWriting, keptWriting, writingFrom, writingOf } from "./editor";
 import { Notes } from "./notes";
-import { type Run, type Runbook, currentOf, tookAll } from "./rules";
+import { type Run, type Runbook, currentOf, dayOf, tookAll } from "./rules";
 import { RunScreen } from "./run";
 import { sampleOf } from "./sample";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { count, day, long, oldestFirst, standing } from "./words";
+import { count, day, long, sorted, standing } from "./words";
 import "./runbooks.css";
 
 export type Open = (item?: string) => void;
@@ -167,19 +167,17 @@ function StoredRun({ id, runs, links }: { id: string; runs: readonly Run[]; link
 }
 const before = (runs: readonly Run[], run: Run): Run | undefined => runs.filter((one) => one.runbook === run.runbook && one.id !== run.id && one.startedAt < run.startedAt && one.ended?.how === "done").sort((a, b) => b.startedAt - a.startedAt)[0];
 
-/** Runs that wait for the user, then the others under way, then every runbook. */
+/** Runs with a step that is late or due today, then those that wait for the user, then the others under way, then every runbook. */
 function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Open }) {
   const isYours = useYours(shelf, now);
-  const open = oldestFirst(shelf.runs);
-  const yours = open.filter(isYours);
-  const others = open.filter((run) => !isYours(run));
-  const list = (name: string, runs: readonly Run[], mark: boolean) =>
+  const { due, yours, others } = sorted(shelf.runs, isYours, dayOf(now));
+  const list = (name: string, runs: readonly Run[]) =>
     runs.length === 0 ? null : (
       <section className="rb-section">
         <h3>{name}</h3>
         <ul className="rb-list">
           {runs.map((run) => (
-            <li key={run.id} data-yours={mark || undefined}>
+            <li key={run.id} data-yours={isYours(run) || undefined}>
               <button type="button" className="rb-open" onClick={() => onOpen(`run.${run.id}`)}>
                 <strong>
                   {run.runbookName} <span>{run.name}</span>
@@ -187,6 +185,7 @@ function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Op
                 <small>
                   {standing(run, now)}: {run.steps[reached(run)]?.title}. Open for {long(now - run.entries[currentOf(run)]!.openedAt!)}.
                 </small>
+                <Pressing run={run} now={now} />
                 <Progress run={run} />
               </button>
             </li>
@@ -196,8 +195,9 @@ function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Op
     );
   return (
     <>
-      {list("Waiting for you", yours, true)}
-      {list("Under way", others, false)}
+      {list("Late or due today", due)}
+      {list("Waiting for you", yours)}
+      {list("Under way", others)}
       <section className="rb-section">
         <h3>Runbooks</h3>
         <div className="rb-scroll">

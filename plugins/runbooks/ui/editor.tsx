@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Answered, type Draft, type Hand } from "./api";
 import { blanks, checked, learned, MOST, type Run, type Runbook, type Step } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
+import { daysWords } from "./words";
 import { errorText } from "./shared/calls";
 import { newId, useRun } from "./shared/page";
 
@@ -18,14 +19,14 @@ export interface Writing {
 const keyOf = (which: string) => `runbooks.writing.${which}`;
 /** Which kept writing `writing` is: one for a new runbook, and one for each that is being changed. */
 const which = (writing: Writing) => (writing.seen === 0 ? "new" : writing.id);
-const emptyStep = (): Step => ({ id: newId("step"), title: "", how: "", owner: null, ownerName: "", proof: "", approval: false });
+const emptyStep = (): Step => ({ id: newId("step"), title: "", how: "", owner: null, ownerName: "", proof: "", approval: false, days: null });
 
 export const blankWriting = (): Writing => ({ id: newId("book"), name: "", about: "", steps: [emptyStep()], seen: 0 });
 export const writingOf = ({ id, name, about, steps, version }: Runbook): Writing => ({ id, name, about, steps, seen: version });
 export function writingFrom(draft: Draft, hands: readonly Hand[]): Writing {
   const steps = draft.steps.map((step) => {
     const hand = hands.find((one) => one.id === step.owner);
-    return { step: { id: newId("step"), title: step.title, how: step.how, proof: step.proof, owner: hand?.id ?? null, ownerName: hand?.name ?? "", approval: hand !== undefined }, from: step.from };
+    return { step: { id: newId("step"), title: step.title, how: step.how, proof: step.proof, owner: hand?.id ?? null, ownerName: hand?.name ?? "", approval: hand !== undefined, days: null }, from: step.from };
   });
   return { id: newId("book"), name: draft.name, about: draft.about, steps: steps.map((one) => one.step), seen: 0, from: Object.fromEntries(steps.map((one) => [one.step.id, one.from])) };
 }
@@ -242,6 +243,7 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
             <small>
               {step.owner === null ? "You" : step.ownerName}
               {step.approval ? ", then your approval" : ""}
+              {step.days == null ? "" : `, ${daysWords(step.days)}`}
               {from === "" ? <em> Not in your notes</em> : null}
               {gone ? <em> No longer on your team</em> : null}
             </small>
@@ -293,6 +295,11 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
           <label className="rb-label">
             <span>Details</span>
             <textarea className="rb-field" rows={3} value={step.how} placeholder="Optional. Where to look, what to avoid." onChange={(event) => onChange({ how: event.target.value })} />
+          </label>
+          <label className="rb-label">
+            <span>Due how many days after the start?</span>
+            <small>Optional. 0 is the day the run starts. You can change the date in each run.</small>
+            <input className="rb-field rb-short" type="number" inputMode="numeric" min={0} max={MOST.days} value={step.days ?? ""} onChange={(event) => onChange({ days: event.target.value === "" ? null : Number(event.target.value) })} />
           </label>
           {step.owner === null ? null : (
             <label className="rb-check">

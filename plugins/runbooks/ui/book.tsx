@@ -3,11 +3,11 @@ import { useState } from "react";
 import type { Answered } from "./api";
 import { Copy } from "./copy";
 import { Prose } from "./prose";
-import { blanks, currentOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf } from "./rules";
+import { blanks, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf } from "./rules";
 import { Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
 import { newId, useRun } from "./shared/page";
-import { count, day, long, runbookMarkdown, standing, waited, whoOf } from "./words";
+import { count, day, daysWords, long, pressWords, runbookMarkdown, standing, waited, whoOf } from "./words";
 
 const COLUMNS = 5;
 
@@ -37,6 +37,7 @@ export function Book({ runbook, runs, now, onEdit, onRun, onRemoved, unsaved, st
                 <button type="button" className="rb-open" onClick={() => onRun(run.id)}>
                   <strong>{run.name}</strong>
                   <small>{standing(run, now)}</small>
+                  <Pressing run={run} now={now} />
                 </button>
               </li>
             ))}
@@ -58,6 +59,7 @@ export function Book({ runbook, runs, now, onEdit, onRun, onRemoved, unsaved, st
                   <small>
                     {whoOf(step)}
                     {step.approval ? ", then your approval" : ""}
+                    {step.days === null ? "" : ` · ${daysWords(step.days)}`}
                     {step.proof === "" ? "" : ` · Done when: ${step.proof}`}
                   </small>
                 </div>
@@ -87,7 +89,7 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
     setBusy(true);
     setProblem(undefined);
     try {
-      const { run, refused } = await send<Answered<{ run?: Run }>>("start", { runbook: runbook.id, id, name: (name.trim() || fallback).slice(0, LONGEST.name), values });
+      const { run, refused } = await send<Answered<{ run?: Run }>>("start", { runbook: runbook.id, id, name: (name.trim() || fallback).slice(0, LONGEST.name), values, day: dayOf(Date.now()) });
       if (run === undefined) setProblem(refused ?? "That didn’t start. Try again.");
       else onRun(run.id);
     } catch (error) {
@@ -240,6 +242,12 @@ function Remove({ runbook, busyRuns, runs, onRemoved }: { runbook: Runbook; busy
       )}
     </footer>
   );
+}
+
+/** What is late or due today in a run, or nothing. */
+export function Pressing({ run, now }: { run: Run; now: number }) {
+  const words = pressWords(run, dayOf(now));
+  return words === undefined ? null : <small className="rb-due">{words}.</small>;
 }
 
 /** Which step a run is at, for the bar under its name. */

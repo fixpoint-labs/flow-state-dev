@@ -7,6 +7,7 @@ Write a process down once, and run it the same way every time: a release, a new 
 - **Start from notes.** Paste how it went last time and get a draft. Each step shows the words it came from, and says so when it has none.
 - **Teammates do their steps as real tasks.** Their result comes back to the run, and is compared with the proof you asked for. "Found in the result" always quotes words that are really there.
 - **You decide.** Approve a result, send it back with a note, or do the step yourself. A step of your own that needs proof can't be ticked off without it.
+- **Due dates.** Give a step a number of days after the start. What is late or due today comes first, and counts on the Runbooks tab. A run can have a date of its own.
 - **Next time is better.** Leave a note on a step, and the next run shows it there, along with what you sent back. A teammate who does the step is told your note.
 - **Compare runs.** See the last five side by side: how long each step took, how long it waited for you, and what was sent back. If you approve a result without its proof, the record says so. Copy any run as a record.
 
@@ -24,6 +25,8 @@ Runbooks opens in the main area with a list beside it. On a version of Teammates
 - Steps run one after the other. There are no branches or conditions.
 - A teammate's step is started while Teammates is open in a window. The result is kept, and compared with its proof, with or without one.
 - A later teammate gets an earlier result only after you approved it.
+- If Teammates goes down while a teammate is on a step, the step starts again by itself. That can take two minutes.
+- Nothing is sent when a step gets late. You see it when you look at Teammates.
 - Write what changes every time in curly braces, like `{client}`. You fill it in at the start of each run.
 - Chief of Staff and Coder can't be given a step.
 - The 20 latest finished runs of each runbook are kept.

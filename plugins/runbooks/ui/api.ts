@@ -104,9 +104,9 @@ export function useRunOf(id: string): { readonly held: Held | null | undefined; 
         return false;
       }
       // The record is what counts. Calling the task off comes after it, so a lost connection can't leave the step half taken.
-      const at = run == null ? -1 : currentOf(run);
-      if (run != null && at !== -1 && (edit.do === "stop" || edit.do === "takeOver")) {
-        await callOff(client, run, at).catch((error: unknown) => setProblem(`Done here, but ${run.steps[at]!.ownerName}’s task may still be running. ${errorText(error)}`));
+      // By the run as it was answered: another window may have moved it on since this one read it.
+      if (after !== undefined && (edit.do === "stop" || edit.do === "takeOver")) {
+        await callOff(client, after).catch((error: unknown) => setProblem(`Done here, but the teammate’s task may still be running. ${errorText(error)}`));
       }
       return true;
     } catch (error) {
@@ -175,7 +175,7 @@ export function useKeepMoving(shelf: Shelf | undefined, now: number): void {
             const { run: after } = await edit({ do: "filed", at, turn, taskId });
             // Stopped or taken over while it was being filed, or filed by another window that thought this one gone.
             const mineStill = after?.entries[at];
-            if (after !== undefined && (currentOf(after) !== at || mineStill!.mine !== null || mineStill!.attempts[turn - 1]?.taskId !== taskId)) await callOff(client, mine, at, taskId);
+            if (after !== undefined && (currentOf(after) !== at || mineStill!.mine !== null || mineStill!.attempts[turn - 1]?.taskId !== taskId)) await callOff(client, mine, taskId);
           } catch (error) {
             await edit({ do: "trouble", at, turn, by: WINDOW, why: errorText(error) });
           }

@@ -4,7 +4,7 @@
  */
 
 export const LONGEST = { name: 80, title: 160, how: 2_000, proof: 240, note: 1_000, evidence: 4_000, result: 20_000, notes: 20_000, value: 200 } as const;
-export const MOST = { runbooks: 50, steps: 40, underWay: 10, finished: 20 } as const;
+export const MOST = { runbooks: 50, steps: 40, underWay: 10, finished: 20, days: 365 } as const;
 /** How long a window has to file a task it reserved before another may take over. */
 export const CLAIM_MS = 30_000;
 /** How long the check may take before the screen stops waiting for it. */
@@ -24,6 +24,8 @@ export interface Step {
   readonly proof: string;
   /** A teammate's step waits for the user before the next one starts. */
   readonly approval: boolean;
+  /** Due so many days after the run starts, or `null` for no date. */
+  readonly days: number | null;
 }
 export interface Runbook {
   readonly id: string;
@@ -84,6 +86,8 @@ export interface Entry {
   readonly before: readonly Done[];
   /** The user's note for next time. */
   readonly lesson: string;
+  /** The day it is due, as 2027-01-31. */
+  readonly due: string | null;
 }
 export interface Run {
   readonly id: string;
@@ -102,6 +106,17 @@ const fits = (text: string, most: number, what: string): string => {
   if (text.length > most) throw new Refused(`${what} is too long. Keep it under ${most.toLocaleString("en")} characters.`);
   return text;
 };
+/** The day `at` falls on where this runs, as 2027-01-31. Days in this form sort as text. */
+export const dayOf = (at: number | Date): string => {
+  const date = new Date(at);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n, i) => String(n).padStart(i === 0 ? 4 : 2, "0")).join("-");
+};
+/** Noon of `day`, so many days on. Noon is there in every time zone, whatever the clocks do. */
+export const noonOf = (day: string, on = 0): Date => {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year!, month! - 1, date! + on, 12);
+};
+const isDay = (day: string): boolean => /^2\d{3}-\d\d-\d\d$/.test(day) && dayOf(noonOf(day)) === day;
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 // --- Runbooks --------------------------------------------------------------------------------
@@ -118,6 +133,7 @@ export function checked(draft: Omit<Runbook, "updatedAt" | "version">): Omit<Run
     if (title === "") throw new Refused(`Say what step ${at + 1} is.`);
     const proof = fits(oneLine(step.proof), LONGEST.proof, `What proves step ${at + 1}`);
     if (step.owner !== null && proof === "") throw new Refused(`Say what proves step ${at + 1} is done. ${step.ownerName}’s result is checked against it.`);
+    if (step.days !== null && !(Number.isInteger(step.days) && step.days >= 0 && step.days <= MOST.days)) throw new Refused(`Step ${at + 1} can be due 0 to ${MOST.days} days after the start.`);
     return { ...step, title, proof, how: fits(step.how.trim(), LONGEST.how, `The details of step ${at + 1}`), approval: step.owner !== null && step.approval };
   });
   return { id: draft.id, name, about: fits(oneLine(draft.about), LONGEST.proof, "The description"), steps };
@@ -155,7 +171,7 @@ const withAttempt = (run: Run, at: number, last: Attempt): Run => {
 };
 
 /** A run of `runbook`, open at its first step, with a copy of the steps as they are now. */
-export function begin(runbook: Runbook, start: { id: string; name: string; values: Readonly<Record<string, string>> }, now: number): Run {
+export function begin(runbook: Runbook, start: { id: string; name: string; values: Readonly<Record<string, string>>; /** The day it is for the user. */ day: string }, now: number): Run {
   const values: Record<string, string> = {};
   for (const name of blanks(runbook.steps)) {
     const value = fits(oneLine(start.values[name] ?? ""), LONGEST.value, `“${name}”`);
@@ -164,8 +180,9 @@ export function begin(runbook: Runbook, start: { id: string; name: string; value
   }
   const name = fits(oneLine(start.name), LONGEST.name, "The name");
   if (name === "") throw new Refused("Give this run a name.");
+  if (!isDay(start.day)) throw new Refused("That isn’t a day.");
   const steps = runbook.steps.map((step) => ({ ...step, title: filled(step.title, values), how: filled(step.how, values), proof: filled(step.proof, values) }));
-  const entries = steps.map((step): Entry => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: "" }));
+  const entries = steps.map((step): Entry => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: "", due: step.days === null ? null : dayOf(noonOf(start.day, step.days)) }));
   return moveOn({ id: start.id, runbook: runbook.id, runbookName: runbook.name, name, values, steps, entries, startedAt: now, ended: null, version: 1 }, now);
 }
 
@@ -182,6 +199,7 @@ export type RunEdit =
   | { readonly do: "submit"; readonly at: number; readonly evidence: string }
   | { readonly do: "reopen"; readonly at: number }
   | { readonly do: "lesson"; readonly at: number; readonly text: string }
+  | { readonly do: "due"; readonly at: number; readonly day: string | null }
   | { readonly do: "stop"; readonly why: string };
 /** What only the server says: how a task ended, and what the check found. */
 export type Heard =
@@ -220,6 +238,12 @@ function change(run: Run, edit: RunEdit | Heard, now: number): Run {
   if (run.ended !== null) {
     if (edit.do === "heard" || edit.do === "checked" || edit.do === "filed" || edit.do === "trouble") return run;
     throw new Refused("This run has ended.");
+  }
+  if (edit.do === "due") {
+    const entry = run.entries[edit.at];
+    if (entry === undefined || entry.done !== null) throw new Refused("This step is already done.");
+    if (edit.day !== null && !isDay(edit.day)) throw new Refused("That isn’t a day.");
+    return withEntry(run, edit.at, { ...entry, due: edit.day });
   }
   if (edit.do === "stop") return { ...run, ended: { at: now, how: "stopped", why: fits(oneLine(edit.why), LONGEST.note, "The reason") } };
 
@@ -314,6 +338,12 @@ export function phaseOf(run: Run, at: number, now: number): Phase {
 const YOURS: readonly Phase[] = ["yours", "decide", "failed", "stuck"];
 /** The run can't go on without the user. */
 export const needsYou = (run: Run, now: number): boolean => run.ended === null && YOURS.includes(phaseOf(run, currentOf(run), now));
+
+/** The step of `run` that presses most: not done, and due on `today` or before it. It may come after the one the run is at. */
+export function pressing(run: Run, today: string): { readonly at: number; readonly due: string } | undefined {
+  if (run.ended !== null) return undefined;
+  return run.entries.flatMap((entry, at) => (entry.done === null && entry.due !== null && entry.due <= today ? [{ at, due: entry.due }] : [])).sort((a, b) => a.due.localeCompare(b.due))[0];
+}
 
 // --- What a result has to hold ---------------------------------------------------------------
 

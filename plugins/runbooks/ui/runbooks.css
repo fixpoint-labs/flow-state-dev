@@ -139,7 +139,7 @@
 .rb-side li small {
   font-weight: 400;
 }
-.rb-side [data-yours] li strong::before {
+.rb-side li[data-yours] strong::before {
   display: inline-block;
   width: 8px;
   height: 8px;
@@ -684,4 +684,17 @@ li[data-phase="locked"] .rb-step-line strong {
   50% {
     opacity: 0.35;
   }
+}
+
+/* A step that is late or due today, in words as well as colour */
+.rb-root .rb-due,
+.rb-step-line [data-late] {
+  color: var(--red);
+  font-weight: 500;
+}
+.rb-due {
+  font-size: 13px;
+}
+.rb-short {
+  width: 170px;
 }

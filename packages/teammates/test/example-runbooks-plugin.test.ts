@@ -9,7 +9,7 @@ import { hands, RELEASE, scriptedTeam, SLUG, step, type Script } from "./example
 afterEach(closePlugins);
 
 /** The page's own way to file a step. By its path at run time: the plugin's sources aren't part of this package's typecheck. */
-const { fileStep } = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/work.ts"))) as { fileStep: (client: Client, run: unknown, at: number) => Promise<string> };
+const { callOff, fileStep } = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/work.ts"))) as { fileStep: (client: Client, run: unknown, at: number) => Promise<string>; callOff: (client: Client, run: unknown) => Promise<void> };
 
 const until = async <T,>(read: () => Promise<T | undefined | false | null>): Promise<T> => {
   for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((next) => setTimeout(next, 50))) {
@@ -121,6 +121,22 @@ describe("runbooks plugin", () => {
     expect(run.entries[0]).toMatchObject({ done: null, before: [{ evidence: "https://example.com/1" }] });
   }, 40_000);
 
+  it("calls off the task that is going when a run is stopped, not the one another window last saw", async () => {
+    let turn = 0;
+    let finish = (_text: string) => {};
+    const { app, mine } = await open({ work: () => ((turn += 1) === 1 ? "The first list" : new Promise<string>((resolve) => (finish = resolve))) });
+    const first = await handOver(app);
+    await checkedOf(app, 0);
+    await mine.edit({ do: "back", at: 0, turn: 1, note: "Shorter" });
+    const second = await handOver(app);
+    await until(async () => turn === 2);
+    await callOff(app.client(), (await mine.edit({ do: "stop", why: "" })).run);
+    finish("Too late"); // Else the host waits for it when it closes.
+    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; status: string }[] };
+    const statusOf = (id: string) => tasks.find((one) => one.id === id)?.status;
+    expect([statusOf(first.taskId), statusOf(second.taskId)]).toEqual(["done", "cancelled"]);
+  }, 40_000);
+
   it("lets no other task finish a step, even one that carries its mark", async () => {
     const { app, mine } = await open({ work: () => "Forged" });
     // The step is reserved in one conversation, and the task is filed in another.
@@ -170,6 +186,22 @@ describe("runbooks plugin", () => {
     expect(kept).toHaveLength(20);
     expect(kept).toContain("run-1");
     expect(kept).not.toContain("run-2");
+  }, 40_000);
+
+  it("counts a step's due date from the user's own day, lets this run have another, and counts what is late on the tab", async () => {
+    const book = { ...RELEASE, steps: RELEASE.steps.map((one, i) => ({ ...one, days: i === 1 ? 3 : null })) };
+    const { app, mine } = await open({ work: () => "" }, book);
+    const waiting = async () => (await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value;
+    // Over the end of a month, and only the step that has a date.
+    expect((await mine.run()).entries.map((one: { due: string | null }) => one.due)).toEqual([null, "2026-02-02", null]);
+    // Nothing waits for the user: a teammate has the first step. But a later one is long due.
+    expect(await waiting()).toBe(1);
+    await mine.edit({ do: "due", at: 1, day: "2999-01-01" });
+    expect(await waiting()).toBe(0);
+    expect((await mine.edit({ do: "due", at: 1, day: "2027-02-30" })).refused).toBeDefined();
+    expect((await mine.run()).entries[1].due).toBe("2999-01-01");
+    expect((await mine.start("run-2", { version: "1.9" }, "tomorrow")).refused).toBeDefined();
+    expect((await mine.save({ ...book, id: "other", steps: [{ ...book.steps[0], days: 1.5 }] })).refused).toContain("days after the start");
   }, 40_000);
 
   it("shows nobody another user's runs, and gives its tool to Runbook Clerk alone", async () => {

@@ -9,7 +9,7 @@ import { z as z3 } from "zod";
 
 // ../../plugins/runbooks/ui/rules.ts
 var LONGEST = { name: 80, title: 160, how: 2e3, proof: 240, note: 1e3, evidence: 4e3, result: 2e4, notes: 2e4, value: 200 };
-var MOST = { runbooks: 50, steps: 40, underWay: 10, finished: 20 };
+var MOST = { runbooks: 50, steps: 40, underWay: 10, finished: 20, days: 365 };
 var CLAIM_MS = 3e4;
 var CHECK_MS = 6e4;
 var Refused = class extends Error {
@@ -18,6 +18,15 @@ var fits = (text, most, what) => {
   if (text.length > most) throw new Refused(`${what} is too long. Keep it under ${most.toLocaleString("en")} characters.`);
   return text;
 };
+var dayOf = (at2) => {
+  const date = new Date(at2);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n, i) => String(n).padStart(i === 0 ? 4 : 2, "0")).join("-");
+};
+var noonOf = (day, on = 0) => {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date + on, 12);
+};
+var isDay = (day) => /^2\d{3}-\d\d-\d\d$/.test(day) && dayOf(noonOf(day)) === day;
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 function checked(draft2) {
   const name = fits(oneLine(draft2.name), LONGEST.name, "The name");
@@ -30,6 +39,7 @@ function checked(draft2) {
     if (title === "") throw new Refused(`Say what step ${at2 + 1} is.`);
     const proof = fits(oneLine(step.proof), LONGEST.proof, `What proves step ${at2 + 1}`);
     if (step.owner !== null && proof === "") throw new Refused(`Say what proves step ${at2 + 1} is done. ${step.ownerName}\u2019s result is checked against it.`);
+    if (step.days !== null && !(Number.isInteger(step.days) && step.days >= 0 && step.days <= MOST.days)) throw new Refused(`Step ${at2 + 1} can be due 0 to ${MOST.days} days after the start.`);
     return { ...step, title, proof, how: fits(step.how.trim(), LONGEST.how, `The details of step ${at2 + 1}`), approval: step.owner !== null && step.approval };
   });
   return { id: draft2.id, name, about: fits(oneLine(draft2.about), LONGEST.proof, "The description"), steps };
@@ -63,8 +73,9 @@ function begin(runbook, start2, now) {
   }
   const name = fits(oneLine(start2.name), LONGEST.name, "The name");
   if (name === "") throw new Refused("Give this run a name.");
+  if (!isDay(start2.day)) throw new Refused("That isn\u2019t a day.");
   const steps = runbook.steps.map((step) => ({ ...step, title: filled(step.title, values), how: filled(step.how, values), proof: filled(step.proof, values) }));
-  const entries = steps.map((step) => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: "" }));
+  const entries = steps.map((step) => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: "", due: step.days === null ? null : dayOf(noonOf(start2.day, step.days)) }));
   return moveOn({ id: start2.id, runbook: runbook.id, runbookName: runbook.name, name, values, steps, entries, startedAt: now, ended: null, version: 1 }, now);
 }
 var currentOf = (run2) => run2.ended !== null ? -1 : run2.entries.findIndex((entry) => entry.done === null);
@@ -93,6 +104,12 @@ function change(run2, edit2, now) {
   if (run2.ended !== null) {
     if (edit2.do === "heard" || edit2.do === "checked" || edit2.do === "filed" || edit2.do === "trouble") return run2;
     throw new Refused("This run has ended.");
+  }
+  if (edit2.do === "due") {
+    const entry2 = run2.entries[edit2.at];
+    if (entry2 === void 0 || entry2.done !== null) throw new Refused("This step is already done.");
+    if (edit2.day !== null && !isDay(edit2.day)) throw new Refused("That isn\u2019t a day.");
+    return withEntry(run2, edit2.at, { ...entry2, due: edit2.day });
   }
   if (edit2.do === "stop") return { ...run2, ended: { at: now, how: "stopped", why: fits(oneLine(edit2.why), LONGEST.note, "The reason") } };
   const at2 = currentOf(run2);
@@ -177,6 +194,10 @@ function phaseOf(run2, at2, now) {
 }
 var YOURS = ["yours", "decide", "failed", "stuck"];
 var needsYou = (run2, now) => run2.ended === null && YOURS.includes(phaseOf(run2, currentOf(run2), now));
+function pressing(run2, today) {
+  if (run2.ended !== null) return void 0;
+  return run2.entries.flatMap((entry, at2) => entry.done === null && entry.due !== null && entry.due <= today ? [{ at: at2, due: entry.due }] : []).sort((a, b) => a.due.localeCompare(b.due))[0];
+}
 var plain = (text) => text.replace(/^\s*(#{1,6}\s|>|[-*•]\s|\d+[.)]\s|\|)|\|\s*$/gm, " ").replace(/\*\*|`/g, "").replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
 function holds(text, words) {
   const looked = plain(words);
@@ -287,7 +308,7 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z as z2 } from "zod";
 var idSchema = z2.string().regex(/^[\w-]{1,60}$/);
-var stepSchema = z2.object({ id: idSchema, title: z2.string(), how: z2.string(), owner: z2.string().nullable().default(null), ownerName: z2.string(), proof: z2.string(), approval: z2.boolean() });
+var stepSchema = z2.object({ id: idSchema, title: z2.string(), how: z2.string(), owner: z2.string().nullable().default(null), ownerName: z2.string(), proof: z2.string(), approval: z2.boolean(), days: z2.number().nullable().default(null) });
 var runbookSchema = z2.object({ id: idSchema, name: z2.string(), about: z2.string(), steps: z2.array(stepSchema), updatedAt: z2.number(), version: z2.number() });
 var shelfSchema = z2.object({ runbooks: z2.array(runbookSchema) });
 var resultSchema = z2.object({ how: z2.enum(["completed", "errored", "cancelled"]), text: z2.string(), at: z2.number() });
@@ -320,7 +341,8 @@ var runSchema = z2.object({
       held: z2.number(),
       done: doneSchema.nullable().default(null),
       before: z2.array(doneSchema),
-      lesson: z2.string()
+      lesson: z2.string(),
+      due: z2.string().nullable().default(null)
     })
   ),
   startedAt: z2.number(),
@@ -342,6 +364,7 @@ var editSchema = z2.discriminatedUnion("do", [
   z2.object({ do: z2.literal("submit"), at, evidence: z2.string() }),
   z2.object({ do: z2.literal("reopen"), at }),
   z2.object({ do: z2.literal("lesson"), at, text: z2.string() }),
+  z2.object({ do: z2.literal("due"), at, day: z2.string().nullable() }),
   z2.object({ do: z2.literal("stop"), why: z2.string() })
 ]);
 var resources = {
@@ -415,7 +438,7 @@ var save = handler2({
 var remove = handler2({ name: "remove", inputSchema: z3.object({ id: idSchema }), outputSchema: z3.object({ refused }), resources, execute: (input, ctx) => removeRunbook(ctx, input.id) });
 var start = handler2({
   name: "start",
-  inputSchema: z3.object({ runbook: idSchema, id: idSchema, name: z3.string(), values: z3.record(z3.string(), z3.string()) }),
+  inputSchema: z3.object({ runbook: idSchema, id: idSchema, name: z3.string(), values: z3.record(z3.string(), z3.string()), day: z3.string() }),
   // The run after it, so the window that did it needn't wait for its next read.
   outputSchema: ran,
   resources,
@@ -440,8 +463,8 @@ var run = defineView({
 });
 var waiting = defineView({
   scope: "user",
-  description: "How many runs wait for the user.",
-  block: handler2({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources, execute: async (_input, ctx) => (await readRuns(ctx)).filter((one) => needsYou(one, Date.now())).length })
+  description: "How many runs wait for the user, or have a step that is late or due today.",
+  block: handler2({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources, execute: async (_input, ctx) => (await readRuns(ctx)).filter((one) => needsYou(one, Date.now()) || pressing(one, dayOf(Date.now())) !== void 0).length })
 });
 var actions = { save, remove, start, edit, draft };
 var createFlow = () => defineFlow({
@@ -565,7 +588,7 @@ import { z as z5 } from "zod";
 var STANDS = { yours: "waiting for the user to do it", decide: "waiting for the user's decision on the result", failed: "the teammate's task ended without a result, the user decides", stuck: "it couldn't be started, the user decides", working: "being worked on", starting: "about to start", checking: "its result is being checked" };
 var readRunbookRuns = handler4({
   name: "readRunbookRuns",
-  description: "Read the user's runbooks and where each run stands: its step, who has it, and since when.",
+  description: "Read the user's runbooks and where each run stands: its step, who has it, since when, and what is late.",
   inputSchema: z5.object({}),
   outputSchema: z5.object({ said: z5.string() }),
   resources,
@@ -577,7 +600,8 @@ var readRunbookRuns = handler4({
     const open = runs.filter((run2) => run2.ended === null).map((run2) => {
       const at2 = currentOf(run2);
       const step = run2.steps[at2];
-      return `- ${run2.runbookName}, ${run2.name}: step ${at2 + 1} of ${run2.steps.length}, "${step.title}" (${step.owner === null ? "the user's" : step.ownerName}), ${STANDS[phaseOf(run2, at2, now)] ?? ""}, open since ${new Date(run2.entries[at2].openedAt ?? run2.startedAt).toISOString()}`;
+      const press = pressing(run2, dayOf(now));
+      return `- ${run2.runbookName}, ${run2.name}: step ${at2 + 1} of ${run2.steps.length}, "${step.title}" (${step.owner === null ? "the user's" : step.ownerName}), ${STANDS[phaseOf(run2, at2, now)] ?? ""}, open since ${new Date(run2.entries[at2].openedAt ?? run2.startedAt).toISOString()}${press === void 0 ? "" : `, step ${press.at + 1} ${press.due < dayOf(now) ? "is late, it was" : "is"} due ${press.due}`}`;
     });
     return { said: [`Now: ${new Date(now).toISOString()}`, "Runbooks:", ...books.length === 0 ? ["none yet"] : books, "Under way:", ...open.length === 0 ? ["nothing"] : open].join("\n") };
   }

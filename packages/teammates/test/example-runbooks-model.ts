@@ -8,7 +8,7 @@ export const SLUG = "runbooks";
 
 export interface Script {
   /** A teammate's answer to the task it was given, or an error to fail it with. */
-  work: (task: string) => string;
+  work: (task: string) => string | Promise<string>;
   /** The check's answer for a result. By default it quotes the first line. */
   judge?: (asked: string) => { met: boolean; quote: string; missing: string } | Error;
   draft?: (asked: string) => unknown;
@@ -27,7 +27,7 @@ export function scriptedTeam(script: Script): { resolver: ModelResolver; heard: 
     const prompt = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
     const kind = prompt.includes("You check one step of a process") ? "judge" : prompt.includes("You turn someone's notes") ? "draft" : tools.length > 0 && prompt.includes("of the user’s runbook") ? "work" : "other";
     heard.push({ kind, tools, prompt });
-    if (kind === "work") return say(script.work(prompt));
+    if (kind === "work") return say(await script.work(prompt));
     if (kind === "draft") return say(JSON.stringify(script.draft?.(prompt)));
     if (kind === "judge") {
       const result = /<result>\n([\s\S]*)\n<\/result>/.exec(prompt)?.[1] ?? "";
@@ -41,7 +41,7 @@ export function scriptedTeam(script: Script): { resolver: ModelResolver; heard: 
   return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }), heard };
 }
 
-export const step = (id: string, title: string, owner: "Researcher" | "Writer" | null, more: Partial<{ proof: string; approval: boolean; how: string }> = {}) => ({
+export const step = (id: string, title: string, owner: "Researcher" | "Writer" | null, more: Partial<{ proof: string; approval: boolean; how: string; days: number }> = {}) => ({
   id,
   title,
   how: "",
@@ -49,6 +49,7 @@ export const step = (id: string, title: string, owner: "Researcher" | "Writer" |
   ownerName: owner ?? "",
   proof: owner === null ? "" : "The list itself",
   approval: owner !== null,
+  days: null,
   ...more,
 });
 export const RELEASE = {
@@ -73,7 +74,8 @@ export function hands(client: Client) {
   return {
     act,
     save: (runbook: object = RELEASE, seen = 0) => act("save", { runbook, seen }),
-    start: (id = "run-1", values: Record<string, string> = { version: "1.8" }) => act("start", { runbook: "release", id, name: "1.8", values }),
+    /** `day`: the day it is for the user. */
+    start: (id = "run-1", values: Record<string, string> = { version: "1.8" }, day = "2026-01-30") => act("start", { runbook: "release", id, name: values.version, values, day }),
     edit: (edit: object, id = "run-1") => act("edit", { id, edit }),
     run: async (id = "run-1"): Promise<Shown> => ((await client.view(viewRef(SLUG, "run"), { id } as never)).value as Shown).run as Shown,
     shelf: async (): Promise<Shown> => (await client.view(viewRef(SLUG, "shelf"), {} as never)).value as Shown,

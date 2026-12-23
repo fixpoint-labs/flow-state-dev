@@ -6,7 +6,7 @@ import { z } from "zod";
 import { applyRun, begin, checked, type Heard, MOST, outlived, Refused, type Run, type Runbook, type RunEdit } from "../ui/rules";
 
 export const idSchema = z.string().regex(/^[\w-]{1,60}$/);
-export const stepSchema = z.object({ id: idSchema, title: z.string(), how: z.string(), owner: z.string().nullable().default(null), ownerName: z.string(), proof: z.string(), approval: z.boolean() });
+export const stepSchema = z.object({ id: idSchema, title: z.string(), how: z.string(), owner: z.string().nullable().default(null), ownerName: z.string(), proof: z.string(), approval: z.boolean(), days: z.number().nullable().default(null) });
 export const runbookSchema = z.object({ id: idSchema, name: z.string(), about: z.string(), steps: z.array(stepSchema), updatedAt: z.number(), version: z.number() });
 const shelfSchema = z.object({ runbooks: z.array(runbookSchema) });
 const resultSchema = z.object({ how: z.enum(["completed", "errored", "cancelled"]), text: z.string(), at: z.number() });
@@ -40,6 +40,7 @@ export const runSchema = z.object({
       done: doneSchema.nullable().default(null),
       before: z.array(doneSchema),
       lesson: z.string(),
+      due: z.string().nullable().default(null),
     }),
   ),
   startedAt: z.number(),
@@ -63,6 +64,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("submit"), at, evidence: z.string() }),
   z.object({ do: z.literal("reopen"), at }),
   z.object({ do: z.literal("lesson"), at, text: z.string() }),
+  z.object({ do: z.literal("due"), at, day: z.string().nullable() }),
   z.object({ do: z.literal("stop"), why: z.string() }),
 ]);
 
@@ -125,7 +127,7 @@ export const removeRunbook = (ctx: BlockContext, runbook: string) =>
     return {};
   });
 
-export const startRun = (ctx: BlockContext, input: { runbook: string; id: string; name: string; values: Record<string, string> }) =>
+export const startRun = (ctx: BlockContext, input: { runbook: string; id: string; name: string; values: Record<string, string>; day: string }) =>
   refusing(async () => {
     // Pressed twice, or sent again after its answer was lost.
     const already = await readRun(ctx, input.id);

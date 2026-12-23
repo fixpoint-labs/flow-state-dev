@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
 import { useInbox, useNow } from "./api";
-import { canReopen, currentOf, type Entry, learned, overruled, phaseOf, type Phase, type Run, sentBack, type Step, tookAll, tookOf } from "./rules";
+import { canReopen, currentOf, dayOf, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, sentBack, type Step, tookAll, tookOf } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
 import { type Links, usePageClient } from "./shared/page";
 import { Prose } from "./prose";
 import { answerWait, type Wait, waitsOf } from "./work";
-import { long, moment, runMarkdown, standing, waited, whoOf } from "./words";
+import { dueWords, long, moment, pressWords, runMarkdown, standing, waited, whoOf } from "./words";
 import { Copy } from "./copy";
 
 interface At {
@@ -34,6 +34,7 @@ export function RunScreen({ held, last, others, links }: { held: Held; /** The f
   }, [run.version]);
   const took = tookAll(run, now);
   const at = currentOf(run);
+  const press = pressing(run, dayOf(now));
   return (
     <>
       <header className="rb-run-head">
@@ -44,6 +45,8 @@ export function RunScreen({ held, last, others, links }: { held: Held; /** The f
           Started {moment(run.startedAt)}.{run.ended === null || waited(took) === "" ? "" : ` It took ${long(took.all)}, ${waited(took)}.`}
           {run.ended?.how === "stopped" && run.ended.why !== "" ? ` Stopped because: ${run.ended.why}` : ""}
         </p>
+        {/* The open step says it itself. */}
+        {press === undefined || press.at === at ? null : <p className="rb-due">{pressWords(run, dayOf(now))}.</p>}
       </header>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <ol className="rb-steps" ref={root}>
@@ -93,11 +96,15 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
     here && took !== undefined ? `open for ${long(took.all)}` : "",
     before !== undefined && phase !== "left" ? `last time ${long(before)}` : "",
   ];
+  const due = entry.due === null || phase === "left" ? "" : phase !== "done" ? dueWords(entry.due, dayOf(now)) : dayOf(entry.done!.at) > entry.due ? "done late" : "";
   const open = here || shown;
   const line = (
     <>
       <strong>{step.title}</strong>
-      <small>{words.filter(Boolean).join(" · ")}</small>
+      <small>
+        {words.filter(Boolean).join(" · ")}
+        {due === "" ? null : <span data-late={(phase !== "done" && entry.due! <= dayOf(now)) || undefined}> · {due}</span>}
+      </small>
     </>
   );
   return (
@@ -124,6 +131,7 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
             )}
             {here || phase === "locked" ? <LastTime {...props} /> : null}
             <Body {...props} phase={phase} />
+            {here || phase === "locked" ? held.fixed ? null : <Due {...props} /> : null}
             {phase === "locked" || held.fixed ? null : <Lesson {...props} />}
           </div>
         ) : null}
@@ -406,6 +414,58 @@ function Working(props: At & { name: React.ReactNode; taskId: string; sessionId:
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <TakeOver held={held} at={at} />
     </>
+  );
+}
+
+/** The day a step is due, in this run alone. */
+function Due({ held, entry, at }: At) {
+  const [open, setOpen] = useState<boolean>();
+  const [day, setDay] = useState("");
+  const keep = async (next: string | null) => {
+    if (await held.act({ do: "due", at, day: next })) setOpen(false);
+  };
+  if (!open) {
+    return (
+      <div className="rb-lesson-line">
+        <Button
+          look="quiet"
+          autoFocus={open === false}
+          onClick={() => {
+            setDay(entry.due ?? dayOf(Date.now()));
+            setOpen(true);
+          }}
+        >
+          {entry.due === null ? "Set a due date" : "Change the due date"}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <form
+      className="rb-say"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void keep(day);
+      }}
+    >
+      <label className="rb-label">
+        <span>Due</span>
+        <input className="rb-field rb-short" type="date" autoFocus required value={day} onChange={(event) => setDay(event.target.value)} />
+      </label>
+      <div className="rb-actions">
+        <Button type="submit" disabled={held.busy || day === ""}>
+          Set the date
+        </Button>
+        {entry.due === null ? null : (
+          <Button look="quiet" disabled={held.busy} onClick={() => void keep(null)}>
+            No due date
+          </Button>
+        )}
+        <Button look="quiet" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 

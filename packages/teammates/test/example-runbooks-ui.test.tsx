@@ -119,6 +119,33 @@ describe("runbooks screens", () => {
     await waitFor(async () => expect((await hands(app.client()).run()).entries[0].done).toMatchObject({ by: "you", evidence: "I made the list" }), LONG);
   }, 60_000);
 
+  it("puts a run with a late step before what waits for the user, until the date is moved", async () => {
+    const { resolver } = scriptedTeam({ work: () => "The list" });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const mine = hands(app.client());
+    // The first step is the user's, so both runs wait for them.
+    const [changes, notes, support] = RELEASE.steps;
+    await mine.save({ ...RELEASE, steps: [{ ...support, days: null }, { ...changes, days: 2 }, notes] });
+    const far = "2999-01-01";
+    await mine.start("run-a", { version: "early" }, far);
+    await mine.start("run-b", { version: "overdue" }, "2026-01-30");
+    await openWindow(app);
+    await within(screen.getByRole("navigation")).findByText("1 late, 2 waiting for you", {}, LONG);
+    const names = () => screen.getAllByRole("button", { name: /^Product release (early|overdue)/ }).map((one) => /early|overdue/.exec(one.textContent!)![0]);
+    // It was opened after the other, and still comes first.
+    expect(names()).toEqual(["overdue", "early"]);
+    await press(/Product release overdue/);
+    expect(await screen.findByText(/^Step 2 is late, due Feb 1/, {}, LONG)).toBeTruthy();
+
+    // The date is on the later step, which isn't open yet.
+    await press(/List what changed/);
+    fireEvent.click(await screen.findByRole("button", { name: "Change the due date" }, LONG));
+    await write("Due", far);
+    await press("Set the date");
+    await waitFor(() => expect(screen.queryByText(/is late/)).toBeNull(), LONG);
+    await within(screen.getByRole("navigation")).findByText("2 waiting for you", {}, LONG);
+  }, 60_000);
+
   it("shows the user's note from the last run on the step, and tells the teammate", async () => {
     const { resolver, heard } = scriptedTeam({ work: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
