@@ -123,15 +123,15 @@ describe("a customer's file", () => {
   });
   it("finds the questions in forms as large customers make them", async () => {
     const sheets = await readWorkbook(zip(workbook()));
-    const { rows, marks } = sheets[1]!;
-    const columns = findColumns(rows)!;
+    const { rows: cells, marks } = sheets[1]!;
+    const columns = findColumns(cells)!;
     expect(columns).toEqual({ question: 1, choice: 2, answer: 3 });
-    const asked = questionsOf(rows, columns, marks);
+    const asked = questionsOf(cells, columns, marks);
     // The country is filled in by the form. The headings over each section name it, and are no questions.
     expect(asked.map((one) => [one.section, one.question])).toEqual([["", "Company name"], ["Required questions", "Is customer data encrypted at rest?"], ["Required questions", "Are backups encrypted?"], ["Access", "Do you use SSO?"], ["Access", "Do you review access?"], ["Access", "How do you remove access?"]]);
     expect(marks.options(4, 2)).toEqual(["Yes", "No", "Partial"]);
     // Words go where there is no list to choose from.
-    expect(looseOf(rows, columns, marks, asked)).toEqual([1, 9]);
+    expect(looseOf(cells, columns, marks, asked)).toEqual([1, 9]);
     // A number for each question isn't the question, and a column of sections is read as one.
     const list = [["Control ID", "Domain", "Security question", "Vendor response"], ["C-1", "Access", "Is MFA on?", ""], ["C-2", "", "Is SSO on?", ""]];
     expect(questionsOf(list, findColumns(list)!)).toMatchObject([{ section: "Access", question: "Is MFA on?" }, { section: "Access", question: "Is SSO on?" }]);
@@ -144,9 +144,9 @@ describe("a customer's file", () => {
   });
   it("writes answers into the customer's file and changes nothing else in it", async () => {
     const before = workbook();
-    const { rows, marks } = (await readWorkbook(zip(before)))[1]!;
-    const columns = findColumns(rows)!;
-    const loose = looseOf(rows, columns, marks, questionsOf(rows, columns, marks));
+    const { rows: cells, marks } = (await readWorkbook(zip(before)))[1]!;
+    const columns = findColumns(cells)!;
+    const loose = looseOf(cells, columns, marks, questionsOf(cells, columns, marks));
     const out = [
       { row: 1, choice: null, answer: "Fennel & Co <UK>" },
       { row: 4, choice: "Yes", answer: "=1+1" },
@@ -181,11 +181,11 @@ describe("a customer's file", () => {
   it("never writes over a formula, or one answer into a cell that covers several questions", async () => {
     const sheet = `<x:worksheet><x:sheetData><x:row r="1">${["Question", "Answer"].map((text, at) => cell(`${"AB"[at]}1`, text)).join("").replace(/<(\/?)(\w)/g, "<$1x:$2")}</x:row><x:row r="3"><x:c r="B3"><x:f>A9</x:f></x:c></x:row></x:sheetData><x:mergeCells><x:mergeCell ref="B4:B5"/></x:mergeCells></x:worksheet>`;
     const book = zip({ ...workbook(), "xl/worksheets/sheet2.xml": sheet });
-    const out = [1, 2, 3, 4].map((row) => ({ row, choice: null, answer: `Row ${row + 1}` }));
+    const out = [1, 2, 3, 4].map((at) => ({ row: at, choice: null, answer: `Row ${at + 1}` }));
     const made = await fillWorkbook(book, [{ name: "Security", columns: { question: 0, choice: null, answer: 1 }, loose: [], out }]);
     expect(made.left).toEqual([{ at: 0, row: 2, sheet: "Security", cell: "B3", why: "formula" }, { at: 0, row: 4, sheet: "Security", cell: "B5", why: "merged" }]);
     // Rows the file left out are put in, in order.
-    expect((await readWorkbook(made.bytes))[1]!.rows.map((row) => row[1] ?? "")).toEqual(["Answer", "Row 2", "", "Row 4"]);
+    expect((await readWorkbook(made.bytes))[1]!.rows.map((line) => line[1] ?? "")).toEqual(["Answer", "Row 2", "", "Row 4"]);
   });
   it("reads a Word document a paragraph at a time", async () => {
     const text = await readWord(zip({ "word/document.xml": "<w:document><w:body><w:p><w:r><w:t>Backups are </w:t></w:r><w:r><w:t>daily.</w:t></w:r></w:p><w:p><w:r><w:t>Keys rotate.</w:t></w:r></w:p></w:body></w:document>" }));

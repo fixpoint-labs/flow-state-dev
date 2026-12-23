@@ -116,9 +116,9 @@ describe("questionnaires screens", () => {
       expect(await screen.findByText(/^One sheet stays as it came: Read me\./, {}, { timeout: 8_000 })).toBeTruthy();
       press("Download the filled-in Excel file");
       expect(await screen.findByText(/^Downloaded\./, {}, { timeout: 8_000 })).toBeTruthy();
-      const { rows } = (await readWorkbook(new Uint8Array(await made!.arrayBuffer())))[1]!;
+      const { rows: cells } = (await readWorkbook(new Uint8Array(await made!.arrayBuffer())))[1]!;
       // The one approved answer, and nothing for the rest.
-      expect(rows.slice(4, 6).map((row) => row.slice(2, 4))).toEqual([["Yes", "With AES-256."], []]);
+      expect(cells.slice(4, 6).map((line) => line.slice(2, 4))).toEqual([["Yes", "With AES-256."], []]);
     } finally {
       Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
     }
