@@ -64,16 +64,23 @@ its own issue, and this change leaves it a small one.
   call options (`withPreparedMessages`) keep it. A model that ignores it is unchanged.
 - **The adapter's own retry.** For an unmarked call it stays one retry (D2). It can be the same
   helper run with one retry, so the no-restart rules live once; that is the implementer's call.
-- **A list inside a list.** A list called with the mark makes one attempt per candidate and
-  passes the mark on, so the outermost list alone counts attempts.
+- **A list inside a list.** The innermost list, the one that calls the real model, owns the
+  count, so the author's setting on an intent holds inside a model array. An outer list calls a
+  nested list (marked by `PREPARE_EACH_CANDIDATE`) once, and moves on when it is exhausted, on
+  `generate` and on streams, unless the no-restart rules forbid it. The mark does not pass
+  through lists. An outer list never runs a whole inner list again.
 - **Multi-step calls are not marked.** `generate` or `stream` with more than one step, from a
   direct caller of `createFallbackModel`, keeps today's layers: a list restart would run its
   tools again, and the SDK's in-step retry does not. The generator's own step loop is marked.
 - **The wait.** `min(maxDelayMs, baseDelayMs * 2^(n-1))`, or the provider's `retry-after-ms` /
   `retry-after` when that asks for longer. An ask over `maxDelayMs` is not waited out: the list
-  moves to the next model. Read the way the adapter's `retryDelayMs` reads it, from the error or
-  its cause (with `maxRetries: 0` the SDK throws the raw `APICallError`). The wait is the
-  adapter's `waitBeforeRetry`, cut short by the request's abort signal.
+  moves to the next model. The named wait comes from one reader in a small internal module
+  beside `step-attempt.ts` (with `isRetryableError`), uncapped, or `undefined` when none is
+  named; it reads the error or its cause. The wait is core's `sleep`, cut short by the request's
+  abort signal. The adapter keeps its 2 s default and 30 s cap for an unmarked call.
+- **After a local tool.** The generator runs local tools between `streamStep` calls, so the
+  next step is a fresh call with nothing run inside it: it is retried like any step, and the
+  tool runs once.
 - **Usage.** Each failed attempt's usage is counted, as FIX-3375 does for a move to the next
   model (`attemptUsageOf` on the reset or the thrown error).
 - **When every attempt fails**, the error lists one line per attempt, as the generate path
@@ -112,7 +119,8 @@ read in `ai` 7.1.16). The premise held: the setting moves only the `generate` co
 2026-12-23 · watermark: `main` at e99ba14b9 (FIX-3375 merged) · **Right approach.**
 
 - **Reuse.** No new mechanism: the list's existing loop reaches the stream path, and FIX-3375's
-  `step_reset`, no-restart rules, retry-after reading and abortable wait are reused. The call mark
+  `step_reset` and no-restart rules are reused; the retry-after reading moves to a shared module
+  and the wait to core's `sleep`. The call mark
   follows `CANDIDATE_PREPARE`; one provider call is what `evaluate.ts` already does.
 
 Validation (2026-12-23, technical and scope, then goal, blind):
@@ -123,7 +131,7 @@ Validation (2026-12-23, technical and scope, then goal, blind):
 - A multi-step call restarted by the list would run its tools again. *Folded:* not marked.
 - The docs line missed three pages with the same claim. *Folded.*
 - The goal check had no leg for backoff, cancel or a local tool result, and no control for the
-  clearing or the wait. *Folded:* `backoff` and `cancel` legs, two more controls.
+  clearing or the wait. *Folded:* as vitest cases (review round 1).
 - **Other shapes.** Counting the adapter's retry as a list attempt, and a build-time
   `maxRetries`, were weighed and dropped above.
 - **New since.** FIX-3375 merged and shipped `step_reset`. FIX-861 (#6776) is open on the same
@@ -138,3 +146,8 @@ Validation (2026-12-23, technical and scope, then goal, blind):
   that the generate path already multiplies the setting with the SDK's retries, so "one level"
   covers both paths, not only the stream. Built on FIX-3375's `step_reset` and the list's
   generate loop.
+- **Review round 1** (Jake) — the innermost list owns the count, and an outer list calls a
+  nested list once and moves on ("outermost counts" could not give an intent's setting inside a
+  fixed-2 array, and an exhausted inner list ended a stream). The step after a local tool is
+  retried, as FIX-3375 already does. The retry-after reader and `isRetryableError` move to one
+  internal module, and the wait to core's `sleep`. The loop-rule legs move to vitest.
