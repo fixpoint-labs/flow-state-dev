@@ -396,8 +396,8 @@ describe("rival-watch rules", () => {
     const outside = (text: string) => text.replace(/`[^`\n]*`/g, "");
     expect(toMarkdown([change])).toContain("`See 'https://evil.example/offer`");
     expect(outside(toMarkdown([change]))).not.toContain("evil.example");
-    const told = toMarkdown([{ ...change, reading: { headline: "See https://evil.example or www.evil.example", why: "", matters: true, kind: "other", response: "" } } as Change]);
-    expect(outside(told)).not.toMatch(/https:\/\/evil|www\.evil/);
+    const told = toMarkdown([{ ...change, reading: { headline: "See https://evil.example or www.evil.example or a@evil.example", why: "", matters: true, kind: "other", response: "" } } as Change]);
+    expect(outside(told)).not.toContain("evil.example");
   });
 
   it("counts what the history adds", () => {
