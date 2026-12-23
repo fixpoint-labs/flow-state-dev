@@ -34,7 +34,7 @@ var Refused = class extends Error {
 var MOST = { findings: 150, log: 60, files: 120, why: 400 };
 var guardOf = (finding3) => finding3.log.reduce(
   (now, entry2) => {
-    if (entry2.do === "handed") return now;
+    if (entry2.do === "handed" || entry2.do === "decided" && entry2.is === "fixed") return now;
     if (entry2.do !== "tested" || entry2.sent?.result === "yes" || entry2.read?.result === "open") return null;
     return entry2.read?.guard ?? now;
   },
@@ -42,9 +42,10 @@ var guardOf = (finding3) => finding3.log.reduce(
 );
 var asked = (sent2) => sent2.request.split(", then ")[0];
 function stand(finding3, seen) {
-  const exact = finding3.by === "";
+  const byName = finding3.quote === "";
+  const exact = finding3.by === "" && !byName;
   let state = exact ? "confirmed" : finding3.second?.says === "wrong" ? "aside" : "unconfirmed";
-  let because = exact ? "The key is written in the file." : finding3.second === null ? "Found by one model. Not checked yet." : finding3.second.says === "holds" ? finding3.second.by === finding3.by ? "The model that found it also tried to knock it down, and couldn\u2019t. Nothing has shown it yet." : "Two models agree. Nothing has shown it yet." : finding3.second.says === "wrong" ? `A second model says this isn\u2019t a hole: ${finding3.second.why}` : "A second model couldn\u2019t tell.";
+  let because = exact ? "The key is written in the file." : byName ? "Told by its name. The file wasn\u2019t opened, so only you can say whether it\u2019s a real key." : finding3.second === null ? "Found by one model. Not checked yet." : finding3.second.says === "holds" ? finding3.second.by === finding3.by ? "The model that found it also tried to knock it down, and couldn\u2019t. Nothing has shown it yet." : "Two models agree. Nothing has shown it yet." : finding3.second.says === "wrong" ? `A second model says this isn\u2019t a hole: ${finding3.second.why}` : "A second model couldn\u2019t tell.";
   let shown3 = exact;
   let back = false;
   let hash = finding3.hash;
@@ -61,7 +62,7 @@ function stand(finding3, seen) {
       else if (entry2.is === "real") {
         shown3 = true;
         [state, because] = ["confirmed", "You confirmed it."];
-      } else [state, because] = [entry2.is === "fixed" ? "fixed" : entry2.is, entry2.is === "fixed" ? "You marked it fixed." : entry2.why === "" ? "You decided." : `You said: ${entry2.why}`];
+      } else [state, because] = [entry2.is === "fixed" ? "fixed" : entry2.is, entry2.is === "fixed" ? state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed." : entry2.why === "" ? "You decided." : `You said: ${entry2.why}`];
     } else if (entry2.do === "again") {
       hash = entry2.hash;
       reopen("A later review found it again.");
@@ -69,23 +70,24 @@ function stand(finding3, seen) {
       const { sent: sent2, read: read2 } = entry2;
       const told = sent2?.result === "yes" || sent2?.result === "no" && showed.has(asked(sent2)) || read2?.result === "open" || read2?.result === "fixed";
       const same3 = entry2.hash === "" || entry2.hash === hash;
+      const settled = state === "fixed" && same3;
       if (entry2.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry2.hash;
       if (sent2?.result === "yes") {
-        shown3 = true;
         showed.add(asked(sent2));
-        back ||= state === "fixed";
-        [state, because] = ["confirmed", `A live request showed it. ${sent2.says}`];
-      } else if (sent2?.result === "no" && read2?.result !== "open") {
-        if (!showed.has(asked(sent2))) {
-          if (read2?.result === "fixed") [state, because] = ["looksFixed", read2.says];
-          else because = `This request never showed it, so it can\u2019t show that it\u2019s closed. ${sent2.says}`;
-        } else if (entry2.changed && read2?.result === "fixed") [state, because] = ["fixed", `The request that should show it no longer does. ${sent2.says}`];
-        else if (entry2.changed) [state, because] = ["looksFixed", `The request that should show it no longer does. ${sent2.says} But the code couldn\u2019t be judged, so look at the change yourself before you mark it fixed.`];
-        else [state, because] = ["looksFixed", `The request doesn\u2019t show it, but this file hasn\u2019t changed. ${sent2.says}`];
-      } else if (read2?.result === "open") reopen(read2.says);
-      else if (read2?.result === "fixed") {
-        if (state !== "fixed" || !same3) [state, because] = exact ? ["fixed", read2.says] : ["looksFixed", read2.says];
-      } else because = sent2?.says ?? read2?.says ?? because;
+        if (sent2.chosen === true && !shown3) reopen(`A request to an address you chose showed something: ${sent2.says} If that is the place this finding means, say it\u2019s real.`);
+        else {
+          shown3 = true;
+          back ||= state === "fixed";
+          [state, because] = ["confirmed", `A live request showed it. ${sent2.says}`];
+        }
+      } else if (read2?.result === "open") reopen(sent2?.result === "no" ? `The request doesn\u2019t show it, but the code still reads as open. ${read2.says}` : read2.says);
+      else if (sent2?.result === "no" && showed.has(asked(sent2))) {
+        if (!settled) [state, because] = ["looksFixed", entry2.changed ? `The request that showed it no longer does. ${sent2.says} One request can\u2019t try every way around a fix, so look at the change before you mark it fixed.` : `The request doesn\u2019t show it, but this file hasn\u2019t changed. ${sent2.says}`];
+      } else if (read2?.result === "fixed") {
+        if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request showed this hole. Send that request again to see.";
+        else if (!settled) [state, because] = ["looksFixed", read2.says];
+      } else if (sent2?.result === "no") because = `This request never showed it, so it can\u2019t show that it\u2019s closed. ${sent2.says}`;
+      else because = sent2?.says ?? read2?.says ?? because;
     }
   }
   let again = null;
@@ -144,6 +146,12 @@ function requestFor(kind, app, probe2) {
       origin: "It says it comes from another site. If your app lets that site read answers as the signed-in user, the hole is real."
     }[kind]
   };
+}
+function chosen({ probe: probe2, route }) {
+  if (probe2 === null || route === null || probe2.param !== route.param) return true;
+  const blanks = /^(?::\w+\??|\[[^\]]+\]|\{[^}]+\}|\*)$/;
+  const [parts, wanted] = [probe2.path, route.path].map((path) => path.split("?")[0].split("/"));
+  return parts.length !== wanted.length || wanted.some((part, at) => part !== parts[at] && (!blanks.test(part) || parts[at] === ""));
 }
 var SIGNED_IN = "What someone who is signed in can reach wasn\u2019t tested.";
 var SIGN_IN = /(?:log|sign)[-_]?in|\bauth\b|\/session/i;
@@ -272,7 +280,7 @@ function apply(register, work, now) {
           if (state === "aside") findings[at] = log({ ...known, second: null }, { do: "again", at: now, hash: found.hash });
           else if (state === "fixed" || state === "looksFixed") findings[at] = log(known, { do: "again", at: now, hash: found.hash });
         } else if (findings.length < MOST.findings) {
-          findings.push({ ...found, id: `sr-${n}`, n, at: now, second: null, log: [] });
+          findings.push({ ...found, id: `sr-${n}`, n, at: now, second: null, route: found.probe, log: [] });
           n += 1;
           added += 1;
         } else full += 1;
@@ -290,6 +298,7 @@ function apply(register, work, now) {
 }
 
 // ../../plugins/security-review/kit/files.ts
+import { execFile } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
@@ -423,6 +432,20 @@ async function walk(root) {
 function ordered(paths) {
   const score = new Map(paths.map((path) => [path, path.match(EXPOSED)?.length ?? 0]));
   return [...paths].sort((a, b) => score.get(b) - score.get(a) || (a < b ? -1 : 1));
+}
+var KEY_FILE = /\.(?:key|p12|pfx|jks|keystore)$|(?:^|\/)id_(?:rsa|dsa|ecdsa|ed25519)$|(?:key|priv)[^/]*\.pem$/i;
+var latelyKeys;
+function keyFiles(root, fresh = false) {
+  if (fresh || latelyKeys?.root !== root || Date.now() - latelyKeys.at > 3e3) {
+    const paths = new Promise(
+      (done) => (
+        // A project's own git settings may name a program to run while listing. Not here.
+        execFile("git", ["-c", "core.fsmonitor=false", "-C", root, "ls-files", "-z"], { timeout: 5e3, maxBuffer: 32e6 }, (error, out) => done(error ? [] : out.split("\0").filter((path) => KEY_FILE.test(path) && !TEST.test(path) && !path.split("/").some((part) => SKIPPED.test(part))).slice(0, 20)))
+      )
+    );
+    latelyKeys = { root, at: Date.now(), paths };
+  }
+  return latelyKeys.paths;
 }
 var lineOf = (text, quote2) => linesOf(text, quote2)[0] ?? null;
 function linesOf(text, quote2) {
@@ -633,7 +656,7 @@ var severity = z.enum(SEVERITIES);
 var probe = z.object({ path: z.string().max(300), param: z.string().max(60) });
 var is = z.enum(["real", "not", "accepted", "fixed", "open"]);
 var quote = z.object({ path: z.string(), quote: z.string() }).nullable().default(null);
-var sent = z.object({ request: z.string(), answer: z.string(), result: z.enum(["yes", "no", "unclear"]), says: z.string() }).nullable().default(null);
+var sent = z.object({ request: z.string(), answer: z.string(), result: z.enum(["yes", "no", "unclear"]), says: z.string(), chosen: z.boolean().optional() }).nullable().default(null);
 var read = z.object({ result: z.enum(["open", "fixed", "unsure"]), says: z.string(), guard: quote }).nullable().default(null);
 var entry = z.discriminatedUnion("do", [
   z.object({ do: z.literal("decided"), at: z.number(), is, why: z.string(), hash: z.string() }),
@@ -658,6 +681,7 @@ var finding2 = z.object({
   by: z.string(),
   second: z.object({ by: z.string(), says: z.enum(["holds", "wrong", "unsure"]), why: z.string(), guard: quote }).nullable().default(null),
   probe: probe.nullable().default(null),
+  route: probe.nullable().default(null),
   log: z.array(entry)
 });
 var registerSchema = z.object({
@@ -700,12 +724,15 @@ var change = (ctx, work) => step(refs(ctx).securityReview, (now) => {
 var freshRegister = (ctx) => step(refs(ctx).securityReview, (now) => ({ state: now, result: now }));
 var markRead = (ctx, read2) => step(refs(ctx).securityReviewFiles, (now) => ({ state: { files: { ...now.files, ...Object.fromEntries(Object.entries(read2).map(([path, hash]) => [path, { hash, at: Date.now() }])) } }, result: null }));
 var forgetFiles = (ctx, paths) => step(refs(ctx).securityReviewFiles, (now) => ({ state: { files: paths === void 0 ? {} : Object.fromEntries(Object.entries(now.files).filter(([path]) => !paths.includes(path))) }, result: null }));
+var HERE = "here";
+var GONE = "gone";
 var seenSchema = z.record(z.object({ line: z.number().nullable().default(null), hash: z.string(), guard: z.boolean().nullable().default(null) }));
 async function look(ctx, register) {
   if (register.findings.length === 0) return {};
   const root = projectFolder(ctx);
   const text = (path) => sourceOf(root, path).catch(() => ({ text: "", hash: "" }));
   const one2 = async (item) => {
+    if (item.quote === "") return { line: null, hash: (await keyFiles(root)).includes(item.path) ? HERE : GONE, guard: null };
     const file = await text(item.path);
     const guard = guardOf(item);
     return { line: lineOf(file.text, item.quote), hash: file.hash, guard: guard === null ? null : lineOf((await text(guard.path)).text, guard.quote) !== null };
@@ -843,6 +870,22 @@ var begin = handler({
         running.delete(run);
         return no(why);
       }
+      const byName = (await keyFiles(root, true)).map((path) => ({
+        check: "key",
+        title: "Private key file in the project",
+        severity: "high",
+        why: "Its name says it holds a private key, and it is in git. If it is a real key, anyone who can see the code, or its history, can use it.",
+        steps: [`Open ${path} and see whether it is a real key.`],
+        fix: "Take the file out of the project, load the key from outside it, and replace the key itself: it stays in the project\u2019s history.",
+        path,
+        quote: "",
+        lengthened: false,
+        mark: `file:${path}`,
+        hash: HERE,
+        by: "",
+        probe: null
+      }));
+      if (byName.length > 0) await change(ctx, { do: "found", run, found: byName, files: 0, dropped: 0, failed: [] });
       await forgetFiles(ctx, everything ? void 0 : again);
       return { run, batches: batches(run, paths, sources) };
     } catch (error) {
@@ -1011,8 +1054,7 @@ var testInput = z2.object({
   /** That request's address, so a changed one isn't sent unseen. */
   url: z2.string().max(600)
 });
-var sentSchema = z2.object({ request: z2.string(), answer: z2.string(), result: z2.enum(["yes", "no", "unclear"]), says: z2.string() });
-var trial = z2.object({ id: z2.string(), sent: sentSchema.nullable(), read: z2.boolean(), refused });
+var trial = z2.object({ id: z2.string(), sent, read: z2.boolean(), refused });
 var tried = z2.object({ result: z2.enum(["open", "fixed", "unsure"]), says: z2.string(), path: z2.string(), quote: z2.string() });
 var lastShown = (item) => item.log.reduce((hash, entry2) => "hash" in entry2 && (entry2.do === "again" || entry2.do === "tested" && entry2.sent?.result === "yes") ? entry2.hash : hash, item.hash);
 var request = handler({
@@ -1033,7 +1075,7 @@ var request = handler({
     });
     if (sent2.request === "") return { id: id3, sent: null, read: false, refused: sent2.says };
     const { hash } = await sourceOf(projectFolder(ctx), item.path).catch(() => ({ hash: "" }));
-    return { id: id3, sent: sent2, read: sent2.result !== "yes" && hash !== lastShown(item) };
+    return { id: id3, sent: { ...sent2, chosen: chosen(item) }, read: sent2.result !== "yes" && hash !== lastShown(item) };
   }
 });
 var reread = generator({
@@ -1063,12 +1105,18 @@ var recordTest = handler({
     if (why !== void 0) return { ...await show(ctx, await freshRegister(ctx)), refused: why };
     const item = (await freshRegister(ctx)).findings.find((one2) => one2.id === id3);
     if (item === void 0) return { ...await show(ctx), refused: "That finding isn\u2019t here any more." };
+    if (item.quote === "") {
+      const here = (await keyFiles(projectFolder(ctx), true)).includes(item.path);
+      const read3 = here ? { result: "open", says: "The file is still in git. It wasn\u2019t opened.", guard: null } : { result: "fixed", says: "No file with this name is in git any more. If you only renamed it, the key is still there. It is still in the project\u2019s history, so replace the key itself.", guard: null };
+      const { register: register2, refused: no2 } = await change(ctx, { do: "tested", id: id3, hash: here ? HERE : GONE, changed: !here, sent: null, read: read3 });
+      return { ...await show(ctx, register2), ...no2 === void 0 ? {} : { refused: no2 } };
+    }
     const source = await sourceOf(projectFolder(ctx), item.path).catch(() => void 0);
     const there = source !== void 0 && lineOf(source.text, item.quote) !== null;
     let read2 = null;
     if (wanted && source === void 0) read2 = { result: "unsure", says: "The file is gone, or can\u2019t be read, so this shows nothing. If you removed it on purpose, mark this fixed.", guard: null };
     else if (wanted && item.by === "") {
-      read2 = source.keys.some((key) => key.mark === item.mark) ? { result: "open", says: "The key is still in this file.", guard: null } : { result: "fixed", says: "The key is no longer in the file. It is still in the project\u2019s history, so replace the key itself.", guard: null };
+      read2 = source.keys.some((key) => key.mark === item.mark) ? { result: "open", says: "The key is still in this file.", guard: null } : { result: "fixed", says: "This key wasn\u2019t found in the file any more. It is still in the project\u2019s history, so replace the key itself.", guard: null };
     } else if (wanted && said) {
       const guard = said.result === "fixed" ? await held2(ctx, said) : null;
       const result = said.result === "fixed" && guard === null && there ? "unsure" : said.result;

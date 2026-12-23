@@ -1,4 +1,5 @@
 /** The `security-review` plugin in the real Teammates host, over a small project and a real local web app. Its screens: `example-security-review-ui.test.tsx`. */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,7 +9,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { hideKeys } from "../../../plugins/security-review/kit/keys";
-import { type Answer, appAddress, apply, type Finding, judgeAnswer, NO_REGISTER, type Register, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
+import { type Answer, appAddress, apply, chosen, type Finding, judgeAnswer, NO_REGISTER, type Register, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
 import { markdown, report } from "../../../plugins/security-review/ui/report";
 import { SAMPLE, SAMPLE_PROJECT } from "../../../plugins/security-review/ui/sample";
 import { callTool, closePlugins, type ModelCall, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -143,7 +144,10 @@ describe("security-review plugin", () => {
     guarded = true;
     expect(only(await it.show()).again).toContain("changed");
     now = await it.test("sr-1", url);
-    expect(only(now)).toMatchObject({ state: "fixed", again: null });
+    // A test can say it looks fixed. The word is the user's.
+    expect(only(now)).toMatchObject({ state: "looksFixed", again: null });
+    await it.run("edit", { do: "decide", id: "sr-1", is: "fixed", why: "", hash: now.seen["sr-1"]!.hash });
+    expect(only(await it.show())).toMatchObject({ state: "fixed", again: null });
 
     // Another change to the file leaves it fixed. Taking the guard out doesn't.
     write("src/invoices.ts", `// a note\n${GUARDED}`);
@@ -188,8 +192,33 @@ describe("security-review plugin", () => {
 
     write("src/mail.ts", "const id = process.env.MAIL_KEY;\n");
     const calls = it.told.length;
-    expect(only(await it.test("sr-1"))).toMatchObject({ state: "fixed" });
+    expect(only(await it.test("sr-1"))).toMatchObject({ state: "looksFixed" });
     expect(it.told).toHaveLength(calls);
+  });
+
+  it("points out a private key file in git by its name alone, and leaves whether it is real to the user", async () => {
+    const it = await open({ find: () => [] });
+    const git = (...args: string[]) => execFileSync("git", ["-C", repo(), ...args]);
+    write("src/a.ts", "export const a = 1;\n");
+    write("certs/server.key", "the-key-itself");
+    write("certs/server.crt.pem", "public");
+    write("certs/local.key", "never-added");
+    write("test/fixtures/fake.key", "for-tests");
+    git("add", "certs/server.key", "certs/server.crt.pem", "test/fixtures/fake.key");
+    await it.review();
+    const now = await it.show();
+    expect(now.register.findings.map((finding) => finding.path)).toEqual(["certs/server.key"]);
+    // A name proves nothing.
+    expect(only(now)).toMatchObject({ state: "unconfirmed", again: null });
+    expect(JSON.stringify(now) + it.told.join()).not.toContain("the-key-itself");
+    expect(only(await it.test("sr-1"))).toMatchObject({ state: "unconfirmed" });
+    git("rm", "-q", "--cached", "certs/server.key");
+    const gone = only(await it.test("sr-1"));
+    expect(gone).toMatchObject({ state: "looksFixed", again: null });
+    expect(gone.because).toContain("replace the key itself");
+    git("add", "certs/server.key");
+    await new Promise((done) => setTimeout(done, 3_050));
+    expect(only(await it.show()).again).not.toBeNull();
   });
 
   it("reads only what changed and what relies on it, and leaves what the user closed closed", async () => {
@@ -284,7 +313,7 @@ describe("security-review plugin", () => {
     expect(only(await it.show())).toMatchObject({ state: "confirmed", back: true });
   });
 
-  it("doesn't call a redirect fixed while another spelling of the address gets through", async () => {
+  it("doesn't say a redirect looks fixed while another spelling of the address gets through", async () => {
     let check = (_to: string) => true;
     const web = await serve((req, res) => {
       const to = new URL(req.url!, "http://x").searchParams.get("to")!;
@@ -311,10 +340,30 @@ describe("security-review plugin", () => {
     }
     check = (to) => /^\/(?![/\\])[\w/-]*$/.test(to);
     write("src/go.ts", `// stricter\n${source('ok(req.query.to) ? req.query.to : "/"')}`);
-    expect(only(await it.test("sr-1", url))).toMatchObject({ state: "fixed" });
+    expect(only(await it.test("sr-1", url))).toMatchObject({ state: "looksFixed" });
   });
 
-  it("leaves it to the user when the request is refused but the code couldn't be judged", async () => {
+  it("doesn't confirm by a request to an address the user typed in, nor call a hole closed by a reading alone once a request showed it", async () => {
+    let up = true;
+    const web = await serve((req, res) => void (!up ? req.socket.destroy() : req.url === "/pricing" || req.url === "/api/invoices" ? res.writeHead(200, { "content-type": "application/json" }).end('[{"id":1}]') : res.writeHead(404).end()));
+    const it = await open({ find: () => [claim({})], test: () => ({ result: "fixed", says: "It reads as closed.", path: "src/invoices.ts", quote: "if (!req.user) return res.status(401).end();" }) });
+    write("src/invoices.ts", OPEN);
+    await it.review();
+    await it.run("edit", { do: "app", app: web.origin });
+    await it.run("edit", { do: "probe", id: "sr-1", probe: { path: "/pricing", param: "" } });
+    const typed = only(await it.test("sr-1", `${web.origin}/pricing`));
+    expect(typed.state).toBe("unconfirmed");
+    expect(typed.because).toContain("an address you chose");
+    // The address the review read in the code is the finding's own.
+    await it.run("edit", { do: "probe", id: "sr-1", probe: { path: "/api/invoices", param: "" } });
+    expect(only(await it.test("sr-1", `${web.origin}/api/invoices`)).state).toBe("confirmed");
+    write("src/invoices.ts", GUARDED);
+    expect(only(await it.test("sr-1")).state).toBe("confirmed");
+    up = false;
+    expect(only(await it.test("sr-1", `${web.origin}/api/invoices`)).state).toBe("confirmed");
+  });
+
+  it("says what a refused request doesn't show, whatever a reading of the code says", async () => {
     let guarded = false;
     const web = await serve((req, res) => void (req.url !== "/api/invoices" ? res.writeHead(404).end() : guarded ? res.writeHead(401).end() : res.writeHead(200, { "content-type": "application/json" }).end('[{"id":1}]')));
     const it = await open({ find: () => [claim({})], test: () => ({ result: "unsure", says: "Can't tell.", path: "", quote: "" }) });
@@ -337,7 +386,7 @@ describe("security-review plugin", () => {
     const { register, seen } = await it.show();
     expect(register.findings.map((finding) => seen[finding.id]!.line)).toEqual([1, 4]);
     write("src/a.ts", `const b = {\n  id: "${two}",\n};\n`);
-    expect(stand((await it.test("sr-1")).register.findings[0]!)).toMatchObject({ state: "fixed" });
+    expect(stand((await it.test("sr-1")).register.findings[0]!)).toMatchObject({ state: "looksFixed" });
     write("src/a.ts", `const b = {\n  id: "${two}",\n};\n${"// pad\n".repeat(20_000)}`);
     expect(stand((await it.test("sr-2")).register.findings[1]!)).toMatchObject({ state: "confirmed" });
   });
@@ -477,6 +526,16 @@ describe("security-review rules", () => {
     for (const no of ["example.com", "http://localhost.example.com", "http://127.0.0.1.nip.io", "http://10.0.0.1", "http://0.0.0.0", "http://user:pw@localhost:3000", "https://localhost:3000", "file:///etc/passwd", "http://169.254.169.254"]) expect(() => appAddress(no), no).toThrow();
   });
 
+  it("doesn't take an address the user typed in for the finding's own", () => {
+    const route = { path: "/invoices/:id", param: "" };
+    expect(chosen({ route, probe: { path: "/invoices/12", param: "" } })).toBe(false);
+    for (const path of ["/pricing", "/invoices/", "/invoices/12/pdf"]) expect(chosen({ route, probe: { path, param: "" } }), path).toBe(true);
+    expect(chosen({ route: null, probe: { path: "/search", param: "q" } })).toBe(true);
+    const shown = { do: "tested", at: 1, hash: "b", changed: false, sent: { ...sent("yes"), chosen: true }, read: null } as const;
+    expect(stand({ ...finding, log: [shown] }).state).toBe("unconfirmed");
+    expect(stand({ ...finding, log: [shown, { do: "decided", at: 2, is: "real", why: "", hash: "b" }] }).state).toBe("confirmed");
+  });
+
   it("offers the request about reading answers only for headers, not for a form another site can send", () => {
     expect(liveFor({ check: "origin", quote: 'res.header("Access-Control-Allow-Origin", from)' })).toBe("origin");
     expect(liveFor({ check: "origin", quote: "app.use(session({ secret, resave: true }))" })).toBeNull();
@@ -504,9 +563,9 @@ describe("security-review rules", () => {
     const test = (result: "yes" | "no", changed: boolean) => ({ do: "tested", at: 1, hash: "b", changed, sent: sent(result), read: null }) as const;
     expect(stand({ ...finding, log: [test("no", true)] }).state).toBe("unconfirmed");
     expect(stand({ ...finding, log: [test("yes", false), test("no", false)] }).state).toBe("looksFixed");
-    expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "fixed", says: "", guard: null } }] }).state).toBe("fixed");
-    // A reading that couldn't tell leaves the last word to the user.
-    expect(stand({ ...finding, log: [test("yes", false), test("no", true)] }).state).toBe("looksFixed");
+    expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "fixed", says: "", guard: null } }] }).state).toBe("looksFixed");
+    // A reading alone, or with an app that doesn't answer, doesn't outweigh the request that showed it.
+    for (const none of [null, { ...sent("no"), result: "unclear" as const }]) expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), sent: none, read: { result: "fixed", says: "", guard: null } }] }).state).toBe("confirmed");
     // The code still being open outweighs an answer that changed for another reason.
     expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "open", says: "", guard: null } }] }).state).toBe("confirmed");
     // A reading alone is never proof.
@@ -523,7 +582,7 @@ describe("security-review rules", () => {
   it("takes no other app's word for a fix", () => {
     const at = (port: number, result: "yes" | "no", changed: boolean) => ({ do: "tested", at: 1, hash: "b", changed, sent: { ...sent(result), request: `GET http://localhost:${port}/api/invoices` }, read: null }) as const;
     expect(stand({ ...finding, log: [at(3000, "yes", false), at(4000, "no", true)] }).state).toBe("confirmed");
-    expect(stand({ ...finding, log: [at(3000, "yes", false), { ...at(3000, "no", true), read: { result: "fixed", says: "", guard: null } }] }).state).toBe("fixed");
+    expect(stand({ ...finding, log: [at(3000, "yes", false), { ...at(3000, "no", true), read: { result: "fixed", says: "", guard: null } }] }).state).toBe("looksFixed");
   });
 
   it("keeps asking for another test of a changed fix until one can tell, and doesn't report it as fixed", () => {

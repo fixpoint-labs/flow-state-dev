@@ -4,14 +4,14 @@ import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, guardOf, NO_REGISTER, Refused, type Register, type Seen, SEVERITIES, type Work } from "../ui/rules";
-import { lineOf, projectFolder, sourceOf } from "./files";
+import { keyFiles, lineOf, projectFolder, sourceOf } from "./files";
 
 const id = z.string().min(1).max(60);
 export const severity = z.enum(SEVERITIES as ["high", "medium", "low"]);
 export const probe = z.object({ path: z.string().max(300), param: z.string().max(60) });
 export const is = z.enum(["real", "not", "accepted", "fixed", "open"]);
 const quote = z.object({ path: z.string(), quote: z.string() }).nullable().default(null);
-const sent = z.object({ request: z.string(), answer: z.string(), result: z.enum(["yes", "no", "unclear"]), says: z.string() }).nullable().default(null);
+export const sent = z.object({ request: z.string(), answer: z.string(), result: z.enum(["yes", "no", "unclear"]), says: z.string(), chosen: z.boolean().optional() }).nullable().default(null);
 const read = z.object({ result: z.enum(["open", "fixed", "unsure"]), says: z.string(), guard: quote }).nullable().default(null);
 const entry = z.discriminatedUnion("do", [
   z.object({ do: z.literal("decided"), at: z.number(), is, why: z.string(), hash: z.string() }),
@@ -36,6 +36,7 @@ const finding = z.object({
   by: z.string(),
   second: z.object({ by: z.string(), says: z.enum(["holds", "wrong", "unsure"]), why: z.string(), guard: quote }).nullable().default(null),
   probe: probe.nullable().default(null),
+  route: probe.nullable().default(null),
   log: z.array(entry),
 });
 export const registerSchema = z.object({
@@ -94,6 +95,9 @@ export const markRead = (ctx: BlockContext, read: Readonly<Record<string, string
 export const forgetFiles = (ctx: BlockContext, paths?: readonly string[]): Promise<null> =>
   step(refs(ctx).securityReviewFiles, (now: Files) => ({ state: { files: paths === undefined ? {} : Object.fromEntries(Object.entries(now.files).filter(([path]) => !paths.includes(path))) }, result: null }));
 
+/** What stands in for the fingerprint of a key file, which is never opened. */
+export const HERE = "here";
+export const GONE = "gone";
 export const seenSchema = z.record(z.object({ line: z.number().nullable().default(null), hash: z.string(), guard: z.boolean().nullable().default(null) }));
 /** What the project's files say now about each finding. */
 export async function look(ctx: BlockContext, register: Register): Promise<Record<string, Seen>> {
@@ -101,6 +105,7 @@ export async function look(ctx: BlockContext, register: Register): Promise<Recor
   const root = projectFolder(ctx);
   const text = (path: string) => sourceOf(root, path).catch(() => ({ text: "", hash: "" }));
   const one = async (item: Register["findings"][number]): Promise<Seen> => {
+    if (item.quote === "") return { line: null, hash: (await keyFiles(root)).includes(item.path) ? HERE : GONE, guard: null };
     const file = await text(item.path);
     const guard = guardOf(item);
     return { line: lineOf(file.text, item.quote), hash: file.hash, guard: guard === null ? null : lineOf((await text(guard.path)).text, guard.quote) !== null };

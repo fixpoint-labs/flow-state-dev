@@ -52,6 +52,8 @@ export interface Sent {
   /** Whether it shows the hole. */
   readonly result: Result;
   readonly says: string;
+  /** It went to an address the user typed in, not one the review read in the code. */
+  readonly chosen?: boolean;
 }
 /** Code quoted word for word, checked by the server. */
 export interface Quote {
@@ -85,6 +87,7 @@ export interface Finding {
   readonly steps: readonly string[];
   readonly fix: string;
   readonly path: string;
+  /** Empty for a key file: it is told by its name, and never opened. */
   readonly quote: string;
   /** The file's fingerprint when this was found. */
   readonly hash: string;
@@ -96,6 +99,8 @@ export interface Finding {
   /** What a second model said when told to knock it down. */
   readonly second: { readonly by: string; readonly says: "holds" | "wrong" | "unsure"; readonly why: string; readonly guard: Quote | null } | null;
   readonly probe: Probe | null;
+  /** The address as the review read it in the code. */
+  readonly route: Probe | null;
   readonly log: readonly Entry[];
 }
 export interface Review {
@@ -175,7 +180,7 @@ export interface Standing {
 export const guardOf = (finding: Finding): Quote | null =>
   finding.log.reduce<Quote | null>(
     (now, entry) => {
-      if (entry.do === "handed") return now;
+      if (entry.do === "handed" || (entry.do === "decided" && entry.is === "fixed")) return now;
       if (entry.do !== "tested" || entry.sent?.result === "yes" || entry.read?.result === "open") return null;
       return entry.read?.guard ?? now;
     },
@@ -186,11 +191,14 @@ const asked = (sent: Sent): string => sent.request.split(", then ")[0]!;
 
 /** A finding's state, worked out from its history each time and never stored. */
 export function stand(finding: Finding, seen?: Seen): Standing {
-  const exact = finding.by === "";
+  const byName = finding.quote === "";
+  const exact = finding.by === "" && !byName;
   let state: State = exact ? "confirmed" : finding.second?.says === "wrong" ? "aside" : "unconfirmed";
   let because = exact
     ? "The key is written in the file."
-    : finding.second === null
+    : byName
+      ? "Told by its name. The file wasn’t opened, so only you can say whether it’s a real key."
+      : finding.second === null
       ? "Found by one model. Not checked yet."
       : finding.second.says === "holds"
         ? finding.second.by === finding.by
@@ -216,7 +224,7 @@ export function stand(finding: Finding, seen?: Seen): Standing {
       else if (entry.is === "real") {
         shown = true;
         [state, because] = ["confirmed", "You confirmed it."];
-      } else [state, because] = [entry.is === "fixed" ? "fixed" : entry.is, entry.is === "fixed" ? "You marked it fixed." : entry.why === "" ? "You decided." : `You said: ${entry.why}`];
+      } else [state, because] = [entry.is === "fixed" ? "fixed" : entry.is, entry.is === "fixed" ? (state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed.") : entry.why === "" ? "You decided." : `You said: ${entry.why}`];
     } else if (entry.do === "again") {
       hash = entry.hash;
       reopen("A later review found it again.");
@@ -224,27 +232,27 @@ export function stand(finding: Finding, seen?: Seen): Standing {
       const { sent, read } = entry;
       const told = sent?.result === "yes" || (sent?.result === "no" && showed.has(asked(sent))) || read?.result === "open" || read?.result === "fixed";
       const same = entry.hash === "" || entry.hash === hash;
+      const settled = state === "fixed" && same;
       // A test that couldn't tell leaves a closed finding waiting for one that can.
       if (entry.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry.hash;
+      // No test says "fixed": it tries one way in, or takes a model's word. The user has the last one.
       if (sent?.result === "yes") {
-        shown = true;
         showed.add(asked(sent));
-        back ||= state === "fixed";
-        [state, because] = ["confirmed", `A live request showed it. ${sent.says}`];
-      } else if (sent?.result === "no" && read?.result !== "open") {
-        // A request that never showed the hole can't show that it is closed.
-        if (!showed.has(asked(sent))) {
-          if (read?.result === "fixed") [state, because] = ["looksFixed", read.says];
-          else because = `This request never showed it, so it can’t show that it’s closed. ${sent.says}`;
-        } else if (entry.changed && read?.result === "fixed") [state, because] = ["fixed", `The request that should show it no longer does. ${sent.says}`];
-        // One request shows one way in. Without a reading of the code, the rest is the user's to judge.
-        else if (entry.changed) [state, because] = ["looksFixed", `The request that should show it no longer does. ${sent.says} But the code couldn’t be judged, so look at the change yourself before you mark it fixed.`];
-        else [state, because] = ["looksFixed", `The request doesn’t show it, but this file hasn’t changed. ${sent.says}`];
-      } else if (read?.result === "open") reopen(read.says);
-      else if (read?.result === "fixed") {
-        // What showed a fix showed it of that version. Of another, this is only a reading.
-        if (state !== "fixed" || !same) [state, because] = exact ? ["fixed", read.says] : ["looksFixed", read.says];
-      } else because = sent?.says ?? read?.says ?? because;
+        if (sent.chosen === true && !shown) reopen(`A request to an address you chose showed something: ${sent.says} If that is the place this finding means, say it’s real.`);
+        else {
+          shown = true;
+          back ||= state === "fixed";
+          [state, because] = ["confirmed", `A live request showed it. ${sent.says}`];
+        }
+      } else if (read?.result === "open") reopen(sent?.result === "no" ? `The request doesn’t show it, but the code still reads as open. ${read.says}` : read.says);
+      else if (sent?.result === "no" && showed.has(asked(sent))) {
+        if (!settled) [state, because] = ["looksFixed", entry.changed ? `The request that showed it no longer does. ${sent.says} One request can’t try every way around a fix, so look at the change before you mark it fixed.` : `The request doesn’t show it, but this file hasn’t changed. ${sent.says}`];
+      } else if (read?.result === "fixed") {
+        // A reading doesn't outweigh a request that showed the hole.
+        if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request showed this hole. Send that request again to see.";
+        else if (!settled) [state, because] = ["looksFixed", read.says];
+      } else if (sent?.result === "no") because = `This request never showed it, so it can’t show that it’s closed. ${sent.says}`;
+      else because = sent?.says ?? read?.says ?? because;
     }
   }
   let again: string | null = null;
@@ -272,10 +280,11 @@ export const groupOf = ({ state, again }: Standing): Group => (again !== null ? 
 /** How many findings the user has something to do about: open ones, and closed ones that need another test. */
 export const waitingFor = (standings: readonly Standing[]): number => standings.filter((one) => ["open", "again"].includes(groupOf(one))).length;
 
-/** The worst first, and in a severity the confirmed ones first. */
+/** The worst first, in a severity the confirmed ones first, and then those of one kind together: they often share a cause. */
 export function sorted(findings: readonly Finding[], standing: ReadonlyMap<string, Standing>): Finding[] {
   const rank = (finding: Finding) => SEVERITIES.indexOf(finding.severity) * 2 + (standing.get(finding.id)?.state === "confirmed" ? 0 : 1);
-  return [...findings].sort((a, b) => rank(a) - rank(b) || a.n - b.n);
+  const kind = (finding: Finding) => CHECKS.findIndex((check) => check.id === finding.check);
+  return [...findings].sort((a, b) => rank(a) - rank(b) || kind(a) - kind(b) || a.n - b.n);
 }
 
 // --- The live request ----------------------------------------------------------------------
@@ -343,6 +352,13 @@ export function requestFor(kind: Kind, app: string, probe: Probe): Request {
       origin: "It says it comes from another site. If your app lets that site read answers as the signed-in user, the hole is real.",
     }[kind],
   };
+}
+/** Whether the finding's address is the user's own choice: not the one the review read, with its blanks filled in. */
+export function chosen({ probe, route }: Pick<Finding, "probe" | "route">): boolean {
+  if (probe === null || route === null || probe.param !== route.param) return true;
+  const blanks = /^(?::\w+\??|\[[^\]]+\]|\{[^}]+\}|\*)$/;
+  const [parts, wanted] = [probe.path, route.path].map((path) => path.split("?")[0]!.split("/")) as [string[], string[]];
+  return parts.length !== wanted.length || wanted.some((part, at) => part !== parts[at] && (!blanks.test(part) || parts[at] === ""));
 }
 /** Words in a path that suggest a request changes something. */
 export const soundsRisky = (path: string): boolean => /(?:^|[/_.-])(?:delete|remove|destroy|logout|signout|reset|send|run|pay|cancel|approve|publish|sync|import|clear)/i.test(path);
@@ -434,7 +450,7 @@ export function judgeAnswer(kind: Kind, app: string, answer: Answer, missing: An
 // --- Changing the register -----------------------------------------------------------------
 
 /** A finding as a review brings it, its code already found in the file. */
-export type Found = Omit<Finding, "id" | "n" | "at" | "log" | "second"> & {
+export type Found = Omit<Finding, "id" | "n" | "at" | "log" | "second" | "route"> & {
   /** Its lines stand in the file more than once, so lines before them were added. */
   readonly lengthened: boolean;
 };
@@ -519,7 +535,7 @@ export function apply(register: Register, work: Work, now: number): Register {
           if (state === "aside") findings[at] = log({ ...known, second: null }, { do: "again", at: now, hash: found.hash });
           else if (state === "fixed" || state === "looksFixed") findings[at] = log(known, { do: "again", at: now, hash: found.hash });
         } else if (findings.length < MOST.findings) {
-          findings.push({ ...found, id: `sr-${n}`, n, at: now, second: null, log: [] });
+          findings.push({ ...found, id: `sr-${n}`, n, at: now, second: null, route: found.probe, log: [] });
           n += 1;
           added += 1;
         } else full += 1;

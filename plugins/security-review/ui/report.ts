@@ -16,14 +16,14 @@ export const NOT_COVERED = [
   "Anything that shows only when signed in, or takes more than one GET request.",
   "Tests, generated files, folders whose name starts with a dot, and the project’s .env and key files, which are never opened.",
 ];
-/** Closed once, by a fix or a second model, on code that has changed since. It counts as neither. */
-const undone = ({ state, again }: Standing): boolean => again !== null && (state === "fixed" || state === "aside");
+/** Closed once, by a fix, a test or a second model, on code that has changed since. It counts as neither. */
+const undone = ({ state, again }: Standing): boolean => again !== null && (state === "fixed" || state === "looksFixed" || state === "aside");
 /** What the reviews so far have to say about each check. */
 export function perCheck(register: Register, standing: ReadonlyMap<string, Standing>, read: number) {
   return CHECKS.map((check) => {
     const mine = register.findings.filter((finding) => finding.check === check.id).map((finding) => standing.get(finding.id)!);
     const due = mine.filter(undone).length;
-    const open = mine.filter((one) => OPEN.includes(one.state)).length;
+    const open = mine.filter((one) => OPEN.includes(one.state) && !undone(one)).length;
     const fixed = mine.filter((one) => one.state === "fixed" && !undone(one)).length;
     const other = mine.length - open - fixed - due;
     const parts = [open > 0 ? `${open} open` : "", due > 0 ? `${due} to test again` : "", fixed > 0 ? `${fixed} fixed` : "", other > 0 ? `${other} set aside or closed` : ""].filter(Boolean);
@@ -46,7 +46,7 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
       { is: "h3", text: `SR-${finding.n}: ${finding.title}` },
       { is: "p", text: `${SEVERITY_WORDS[finding.severity]} severity. ${STATE_WORDS[state]}. ${checkOf(finding.check).name} (CWE-${checkOf(finding.check).cwe}), in ${finding.path}${line ? `, line ${line}` : ""}.` },
       { is: "p", text: finding.why },
-      ...(state === "fixed" ? [] : [{ is: "code", text: finding.quote } as const, { is: "p", text: `Suggested fix: ${finding.fix}` } as const]),
+      ...(state === "fixed" ? [] : [...(finding.quote === "" ? [] : [{ is: "code", text: finding.quote } as const]), { is: "p", text: `Suggested fix: ${finding.fix}` } as const]),
       { is: "p", text: `Basis: ${because}${again === null ? "" : ` To test again: ${again}`}` },
       ...(finding.log.length === 0 ? [] : [{ is: "list", items: [`${day(finding.at)}: found`, ...finding.log.map((entry) => `${day(entry.at)}: ${entryWords(entry).what}${entry.do === "tested" && entry.sent !== null ? ` (${entry.sent.request} → ${entry.sent.answer})` : ""}`)] } as const]),
     ];
@@ -59,15 +59,15 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
     { is: "p", text: `${day(now)}. ${count(read, "file")} of ${project.files.toLocaleString("en-US")} read as they are now.${models}` },
     {
       is: "p",
-      text: `${count(confirmed.length, "confirmed hole")} still open, ${unconfirmed.length} unconfirmed, ${looks.length === 0 ? "" : `${looks.length} that look fixed but weren’t shown to be, `}${fixed.length} fixed, ${accepted.length} accepted as a risk, ${dismissed.length} dismissed.${due === 0 ? "" : ` ${count(due, "finding")} should be tested again because the code changed.`} A review finds some holes, not all: nothing found doesn’t mean nothing is there.`,
+      text: `${count(confirmed.length, "confirmed hole")} still open, ${unconfirmed.length} unconfirmed, ${looks.length === 0 ? "" : `${looks.length} that look fixed, `}${fixed.length} fixed, ${accepted.length} accepted as a risk, ${dismissed.length} dismissed.${due === 0 ? "" : ` ${count(due, "finding")} should be tested again because the code changed.`} A review finds some holes, not all: nothing found doesn’t mean nothing is there.`,
     },
     { is: "table", head: ["Severity", "Confirmed", "Unconfirmed", "Closed, to test again", "Fixed", "Accepted"], lines: SEVERITIES.map((severity) => [SEVERITY_WORDS[severity], tally(confirmed, severity), tally(unconfirmed, severity), tally(reopened, severity), tally(fixed, severity), tally(accepted, severity)]) },
     ...part("Confirmed", "", confirmed),
     ...part("Unconfirmed", "Found by a model. Nothing has shown yet that these are real.", unconfirmed),
-    ...part("Closed, to test again", "These were fixed or set aside, and the code that decided it has changed since. Count them as open until a test says otherwise.", reopened),
-    ...part("Look fixed", "The code reads as if these are closed. Nothing has shown it yet.", looks),
+    ...part("Closed, to test again", "These were fixed, looked fixed or were set aside, and the code that decided it has changed since. Count them as open until they are looked at again.", reopened),
+    ...part("Look fixed", "A request or a reading of the code no longer shows these. Nobody has confirmed that they are closed.", looks),
     ...part("Accepted risks", "", accepted),
-    ...part("Fixed", "", fixed),
+    ...part("Fixed", "Marked fixed by the person who runs this review. What that rests on is with each one.", fixed),
     ...(dismissed.length === 0
       ? []
       : [

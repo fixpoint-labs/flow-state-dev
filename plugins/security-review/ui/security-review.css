@@ -256,6 +256,15 @@
   font-weight: 500;
   text-wrap: pretty;
 }
+.sr-alike {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
 .sr-item-note {
   color: var(--ink3);
   font-size: 12px;
@@ -766,6 +775,11 @@
 }
 .sr-body[data-wide] .sr-item-note {
   grid-column: 2 / -1;
+  grid-row: 3;
+}
+.sr-body[data-wide] .sr-item > .sr-state {
+  grid-column: 3;
+  grid-row: 2;
 }
 .sr-body[data-wide] .sr-item-where {
   grid-column: 2;

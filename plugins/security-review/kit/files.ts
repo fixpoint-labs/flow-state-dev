@@ -2,6 +2,7 @@
  * The project's source, read only and with its keys hidden. Only the folder Teammates is open on,
  * never a file that holds secrets, and never through a link that leads out.
  */
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, type Dirent, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
@@ -136,6 +137,21 @@ async function walk(root: string): Promise<Listed> {
 function ordered(paths: readonly string[]): string[] {
   const score = new Map(paths.map((path) => [path, path.match(EXPOSED)?.length ?? 0]));
   return [...paths].sort((a, b) => score.get(b)! - score.get(a)! || (a < b ? -1 : 1));
+}
+
+/** Files that hold a private key by their name. A public certificate has other ones. */
+const KEY_FILE = /\.(?:key|p12|pfx|jks|keystore)$|(?:^|\/)id_(?:rsa|dsa|ecdsa|ed25519)$|(?:key|priv)[^/]*\.pem$/i;
+let latelyKeys: { root: string; at: number; paths: Promise<string[]> } | undefined;
+/** Private key files that git tracks, told by their names alone: none is opened. Empty outside git. */
+export function keyFiles(root: string, fresh = false): Promise<string[]> {
+  if (fresh || latelyKeys?.root !== root || Date.now() - latelyKeys.at > 3_000) {
+    const paths = new Promise<string[]>((done) =>
+      // A project's own git settings may name a program to run while listing. Not here.
+      execFile("git", ["-c", "core.fsmonitor=false", "-C", root, "ls-files", "-z"], { timeout: 5_000, maxBuffer: 32_000_000 }, (error, out) => done(error ? [] : out.split("\0").filter((path) => KEY_FILE.test(path) && !TEST.test(path) && !path.split("/").some((part) => SKIPPED.test(part))).slice(0, 20))),
+    );
+    latelyKeys = { root, at: Date.now(), paths };
+  }
+  return latelyKeys.paths;
 }
 
 /** The line `quote` starts on in `text`, whatever its spacing, or null when it isn't there. */

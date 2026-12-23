@@ -9,13 +9,13 @@ import { basename } from "node:path";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { CHECKS, checkOf, type Edit, type Finding, type Found, guardOf, holds, liveFor, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
-import { around, holdsCode, lineOf, listSource, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
+import { CHECKS, checkOf, chosen, type Edit, type Finding, type Found, guardOf, holds, liveFor, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
+import { around, holdsCode, keyFiles, lineOf, listSource, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
 import { KEY_ID } from "./keys";
 import { sendLive } from "./live";
 import { readers, secondFor } from "./models";
 import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing } from "./readers";
-import { change, forgetFiles, freshRegister, is, look, markRead, probe, readFiles, readRegister, registerSchema, resources, seenSchema, severity } from "./store";
+import { change, forgetFiles, freshRegister, GONE, HERE, is, look, markRead, probe, readFiles, readRegister, registerSchema, resources, seenSchema, sent, severity } from "./store";
 
 const refused = z.string().optional();
 const shown = z.object({ register: registerSchema, seen: seenSchema, running: z.boolean() });
@@ -169,6 +169,22 @@ const begin = handler({
         running.delete(run);
         return no(why);
       }
+      const byName = (await keyFiles(root, true)).map((path): Found => ({
+        check: "key",
+        title: "Private key file in the project",
+        severity: "high",
+        why: "Its name says it holds a private key, and it is in git. If it is a real key, anyone who can see the code, or its history, can use it.",
+        steps: [`Open ${path} and see whether it is a real key.`],
+        fix: "Take the file out of the project, load the key from outside it, and replace the key itself: it stays in the project’s history.",
+        path,
+        quote: "",
+        lengthened: false,
+        mark: `file:${path}`,
+        hash: HERE,
+        by: "",
+        probe: null,
+      }));
+      if (byName.length > 0) await change(ctx, { do: "found", run, found: byName, files: 0, dropped: 0, failed: [] });
       // Until this review has read a file that relies on a changed one, that file is due, whatever stops the review.
       await forgetFiles(ctx, everything ? undefined : again);
       return { run, batches: batches(run, paths, sources) };
@@ -360,8 +376,7 @@ const stop = handler({
 // --- Testing one finding again --------------------------------------------------------------
 
 const testInput = z.object({ id: z.string().min(1).max(60), /** Send the live request the user has on screen. */ send: z.boolean(), /** That request's address, so a changed one isn't sent unseen. */ url: z.string().max(600) });
-const sentSchema = z.object({ request: z.string(), answer: z.string(), result: z.enum(["yes", "no", "unclear"]), says: z.string() });
-const trial = z.object({ id: z.string(), sent: sentSchema.nullable(), read: z.boolean(), refused });
+const trial = z.object({ id: z.string(), sent, read: z.boolean(), refused });
 const tried = z.object({ result: z.enum(["open", "fixed", "unsure"]), says: z.string(), path: z.string(), quote: z.string() });
 
 /** The file's fingerprint when the hole was last shown. */
@@ -385,7 +400,7 @@ const request = handler({
     if (sent.request === "") return { id, sent: null, read: false, refused: sent.says };
     // A request that shows the hole says it all. Otherwise the code is read too, to put on record what closes it.
     const { hash } = await sourceOf(projectFolder(ctx), item.path).catch(() => ({ hash: "" }));
-    return { id, sent, read: sent.result !== "yes" && hash !== lastShown(item) };
+    return { id, sent: { ...sent, chosen: chosen(item) }, read: sent.result !== "yes" && hash !== lastShown(item) };
   },
 });
 const reread = generator({
@@ -415,13 +430,19 @@ const recordTest = handler({
     if (why !== undefined) return { ...((await show(ctx, await freshRegister(ctx))) as object), refused: why } as never;
     const item = (await freshRegister(ctx)).findings.find((one) => one.id === id);
     if (item === undefined) return { ...((await show(ctx)) as object), refused: "That finding isn’t here any more." } as never;
+    if (item.quote === "") {
+      const here = (await keyFiles(projectFolder(ctx), true)).includes(item.path);
+      const read: Read = here ? { result: "open", says: "The file is still in git. It wasn’t opened.", guard: null } : { result: "fixed", says: "No file with this name is in git any more. If you only renamed it, the key is still there. It is still in the project’s history, so replace the key itself.", guard: null };
+      const { register, refused: no } = await change(ctx, { do: "tested", id, hash: here ? HERE : GONE, changed: !here, sent: null, read });
+      return { ...((await show(ctx, register)) as object), ...(no === undefined ? {} : { refused: no }) } as never;
+    }
     const source = await sourceOf(projectFolder(ctx), item.path).catch(() => undefined);
     const there = source !== undefined && lineOf(source.text, item.quote) !== null;
     let read: Read | null = null;
     if (wanted && source === undefined) read = { result: "unsure", says: "The file is gone, or can’t be read, so this shows nothing. If you removed it on purpose, mark this fixed.", guard: null };
     else if (wanted && item.by === "") {
       // The exact rule answers for itself, wherever in the file the key stands now.
-      read = source!.keys.some((key) => key.mark === item.mark) ? { result: "open", says: "The key is still in this file.", guard: null } : { result: "fixed", says: "The key is no longer in the file. It is still in the project’s history, so replace the key itself.", guard: null };
+      read = source!.keys.some((key) => key.mark === item.mark) ? { result: "open", says: "The key is still in this file.", guard: null } : { result: "fixed", says: "This key wasn’t found in the file any more. It is still in the project’s history, so replace the key itself.", guard: null };
     } else if (wanted && said) {
       const guard = said.result === "fixed" ? await held(ctx, said) : null;
       // "Fixed" counts only with the code that does it, or when the old code is gone.

@@ -32,4 +32,4 @@ export function entryWords(entry: Entry): { what: string; more: string } {
       return { what: { open: "Read again: still there", fixed: "Read again: looks fixed", unsure: "Read again: can’t tell" }[entry.read?.result ?? "unsure"], more: entry.read?.says ?? "" };
   }
 }
-export const foundWords = (finding: Finding) => (finding.by === "" ? "Found by an exact rule" : `Found by ${modelName(finding.by)}`);
+export const foundWords = (finding: Finding) => (finding.quote === "" ? "Found by its name" : finding.by === "" ? "Found by an exact rule" : `Found by ${modelName(finding.by)}`);

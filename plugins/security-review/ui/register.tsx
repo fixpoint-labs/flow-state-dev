@@ -90,7 +90,7 @@ function First({ held, onSample }: { held: Held; onSample: () => void }) {
     <>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       <Welcome
-        title="Find the security holes in your project, and prove they’re fixed"
+        title="Find the security holes in your project, and see them closed"
         actions={
           <>
             {cant === undefined ? (
@@ -117,7 +117,7 @@ function First({ held, onSample }: { held: Held; onSample: () => void }) {
           )
         }
       >
-        It reads the code against eleven checks and keeps every finding until a test shows it’s closed.
+        It reads the code against eleven checks and keeps every finding until you say it’s closed.
       </Welcome>
     </>
   );
@@ -187,7 +187,7 @@ function Register({ held, links, place: { item, onItem }, onWindow, onRemove }: 
     // The rest of the list would lie between the keyboard and what it opened.
     if (wide && byKeyboard) setTimeout(() => pane.current?.querySelector<HTMLElement>("h2")?.focus(), 60);
   };
-  const one = (finding: Finding, onBack?: () => void) => <FindingPage key={finding.id} held={held} finding={finding} links={links} onBack={onBack} />;
+  const one = (finding: Finding, onBack?: () => void) => <FindingPage key={finding.id} held={held} finding={finding} links={links} onBack={onBack} onOpen={(id) => onItem(id)} />;
   // Where there is less space, a finding takes the list's place.
   const alone = !wide && tab === "findings" && chosen !== undefined;
   return (
@@ -436,7 +436,7 @@ function Item({ finding, held, current, short, onOpen }: { finding: Finding; hel
           {state === "unconfirmed" && finding.second?.says === "unsure" ? <span className="sr-item-note">The second model couldn’t tell</span> : null}
         </span>
         <span className="sr-state" data-state={state}>
-          {again !== null && state === "fixed" ? "Was fixed" : checking ? "Being checked" : back ? `${STATE_WORDS[state]}, came back` : STATE_WORDS[state]}
+          {again !== null && state === "fixed" ? "Was fixed" : again !== null && state === "looksFixed" ? "Looked fixed" : checking ? "Being checked" : back ? `${STATE_WORDS[state]}, came back` : STATE_WORDS[state]}
         </span>
       </button>
     </li>

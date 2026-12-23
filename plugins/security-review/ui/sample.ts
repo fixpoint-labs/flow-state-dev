@@ -6,7 +6,7 @@ const AT = Date.now() - 9 * DAY;
 const READER = "openai/gpt-6-sol";
 const SECOND = "anthropic/claude-sonnet-5-6";
 const holds = (why: string) => ({ by: SECOND, says: "holds" as const, why, guard: null });
-const make = (n: number, finding: Omit<Finding, "id" | "n" | "at" | "hash" | "mark" | "by" | "log"> & { by?: string; log?: Entry[] }): Finding => ({ id: `sr-${n}`, n, at: AT, hash: "a", mark: "", by: READER, log: [], ...finding });
+const make = (n: number, finding: Omit<Finding, "id" | "n" | "at" | "hash" | "mark" | "by" | "route" | "log"> & { by?: string; log?: Entry[] }): Finding => ({ id: `sr-${n}`, n, at: AT, hash: "a", mark: "", by: READER, route: finding.probe, log: [], ...finding });
 
 const FINDINGS: Finding[] = [
   make(1, {
@@ -36,6 +36,7 @@ const FINDINGS: Finding[] = [
     log: [
       { do: "tested", at: AT + 3_700_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/search?q=sr%3Csr-check%3E", answer: "200, text/html, 1,204 characters", result: "yes", says: "The made-up tag came back in the page as it was sent." }, read: null },
       { do: "tested", at: AT + 2 * DAY, hash: "b", changed: true, sent: { request: "GET http://localhost:3000/search?q=sr%3Csr-check%3E", answer: "200, text/html, 1,210 characters", result: "no", says: "The made-up tag came back escaped, so a browser shows it as text." }, read: { result: "fixed", says: "The query now goes through escapeHtml.", guard: { path: "server/pages/search.ts", quote: "escapeHtml(req.query.q)" } } },
+      { do: "decided", at: AT + 2 * DAY + 60_000, is: "fixed", why: "", hash: "b" },
     ],
   }),
   make(3, {

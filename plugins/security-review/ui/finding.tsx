@@ -1,7 +1,7 @@
 /** One finding: what state it is in and why, the one next step, its evidence, and its history. */
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
-import { appAddress, checkOf, type Finding, guardOf, type Is, liveFor, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
+import { appAddress, checkOf, type Finding, groupOf, guardOf, type Is, liveFor, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
 import { Copy } from "./copy";
 import { Said } from "./said";
 import { Announce, Button } from "./shared/parts";
@@ -9,7 +9,7 @@ import { errorText, type Links, usePageClient } from "./shared/page";
 import { entryWords, foundWords, modelName, moment, SEVERITY_WORDS } from "./words";
 import { giveToCoder, useCoder, useTasks } from "./work";
 
-export function FindingPage({ held, finding, links, onBack }: { held: Held; finding: Finding; links: Links; onBack: (() => void) | undefined }) {
+export function FindingPage({ held, finding, links, onBack, onOpen }: { held: Held; finding: Finding; links: Links; onBack: (() => void) | undefined; onOpen: (id: string) => void }) {
   const { state, because, again } = held.standing.get(finding.id)!;
   const check = checkOf(finding.check);
   const seen = held.seen[finding.id];
@@ -24,8 +24,9 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
   const live = liveFor(finding) !== null && (open || state === "fixed");
   // Exactly one filled button: what moves this finding on.
   const sent = finding.log.some((entry) => entry.do === "tested" && entry.sent !== null);
-  const next = (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (finding.probe !== null || sent) && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
+  const next = state === "looksFixed" && again === null ? "mark" : (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (finding.probe !== null || sent) && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
   const guard = guardOf(finding);
+  const alike = held.register.findings.filter((one) => one.id !== finding.id && one.check === finding.check && ["open", "again"].includes(groupOf(held.standing.get(one.id)!)));
   const gone = seen !== undefined && seen.line === null;
   const say = useNews(finding, STATE_WORDS[state], because);
   const back = () => title.current?.focus();
@@ -41,7 +42,7 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
       <header>
         <div className="sr-tags">
           <span className="sr-state" data-state={state}>
-            {again !== null && state === "fixed" ? "Was fixed" : STATE_WORDS[state]}
+            {again !== null && state === "fixed" ? "Was fixed" : again !== null && state === "looksFixed" ? "Looked fixed" : STATE_WORDS[state]}
           </span>
           <label className="sr-pick">
             <span className="sr-hidden">Severity</span>
@@ -63,16 +64,24 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
         </p>
         {again === null ? null : (
           <p className="sr-again">
-            {again} {next === "live" ? "Send the request again." : "Read the code again."}
+            {again} {next === "live" ? "Send the request again." : finding.quote === "" ? "Look for the file again." : "Read the code again."}
           </p>
         )}
         <Announce>{say}</Announce>
       </header>
 
-      <Part title={gone ? "The code when it was found" : "The code"}>
-        {gone ? <p className="sr-quiet">These lines aren’t in the file any more.</p> : null}
-        <Code path={finding.path} line={seen?.line ?? null} text={finding.quote} />
-      </Part>
+      {finding.quote === "" ? (
+        <Part title="The file">
+          <p>
+            <code>{finding.path}</code>
+          </p>
+        </Part>
+      ) : (
+        <Part title={gone ? "The code when it was found" : "The code"}>
+          {gone ? <p className="sr-quiet">These lines aren’t in the file any more.</p> : null}
+          <Code path={finding.path} line={seen?.line ?? null} text={finding.quote} />
+        </Part>
+      )}
       {guard !== null && (state === "fixed" || state === "looksFixed") ? (
         <Part title="What closed it">
           <Code path={guard.path} line={null} text={guard.quote} />
@@ -94,6 +103,21 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
               </li>
             ))}
           </ol>
+        </Part>
+      )}
+      {alike.length === 0 ? null : (
+        <Part title="Open findings of the same kind">
+          <p className="sr-quiet">Some may be the same hole seen from another file. After a fix, look at these too.</p>
+          <ul className="sr-alike">
+            {alike.map((one) => (
+              <li key={one.id}>
+                <button type="button" className="sr-link" onClick={() => onOpen(one.id)}>
+                  {one.title}
+                </button>{" "}
+                <span className="sr-quiet">{one.path}</span>
+              </li>
+            ))}
+          </ul>
         </Part>
       )}
       <Part title="Where this comes from">
@@ -200,11 +224,11 @@ function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; 
     <div className="sr-steps">
       {closed || held.sample || (state === "aside" && again === null) ? null : (
         <Button look={next === "test" ? "primary" : undefined} aria-disabled={held.testing !== undefined || undefined} onClick={() => held.testing === undefined && held.test(finding.id, null)}>
-          {testing ? "Reading the code…" : "Read the code again"}
+          {finding.quote === "" ? "Look for the file again" : testing ? "Reading the code…" : "Read the code again"}
         </Button>
       )}
       {state === "unconfirmed" || state === "aside" ? <Button onClick={() => void decide("real")}>It’s real</Button> : null}
-      {state === "looksFixed" || ((state === "confirmed" || state === "unconfirmed") && again !== null) ? <Button onClick={() => void decide("fixed")}>Mark fixed</Button> : null}
+      {state === "looksFixed" || ((state === "confirmed" || state === "unconfirmed") && held.seen[finding.id]?.hash !== finding.hash) ? <Button look={next === "mark" ? "primary" : undefined} onClick={() => void decide("fixed")}>Mark fixed</Button> : null}
       {state === "unconfirmed" || state === "confirmed" || state === "aside" ? (
         <Button look="quiet" onClick={() => setSaying("not")}>
           Not a problem
