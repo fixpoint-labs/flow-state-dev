@@ -143,15 +143,17 @@ describe("fact-stamp screens", () => {
     expect(await screen.findByRole("heading", { name: /^1 disputed/ }, later)).toBeTruthy();
   }, 40_000);
 
-  it("says when a check stopped early, and goes on from there; a draft removed elsewhere leaves the list", async () => {
-    const { app, Desk, page } = await open(twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["holds 500 jobs"] }), say("I stopped."), READ, put("d", "c1", "The queue holds 500 jobs."), say("Done.")], [SAME]));
+  it("asks Checker to go on once when it stops early, then says so and leaves it to the user; a draft removed elsewhere leaves the list", async () => {
+    const models = twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["holds 500 jobs"] }), say("I stopped."), say("I stopped again."), READ, put("d", "c1", "The queue holds 500 jobs."), say("Done.")], [SAME]);
+    const { app, Desk, page } = await open(models);
     write("notes.md", NOTES);
     await add(app);
     const opened: string[] = [];
     page(<Desk item="d" openTeammate={(id: string) => opened.push(id)} />);
     // Kept, but Checker was never told.
     fireEvent.click(await screen.findByRole("button", { name: "Check this draft" }, { timeout: 10_000 }));
-    await screen.findByText("Checker stopped before the end.", {}, { timeout: 12_000 });
+    await screen.findByText("Checker stopped before the end.", {}, { timeout: 20_000 });
+    expect(models.finder).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "Open Checker" }));
     expect(opened).toEqual(["teammates.fact-stamp-checker"]);
     fireEvent.click(screen.getByRole("button", { name: "Check the rest" }));
@@ -159,7 +161,7 @@ describe("fact-stamp screens", () => {
 
     await (await app.client().flow(SLUG).send("edit", { do: "remove", id: "d" }, { sessionId: "elsewhere" })).result();
     expect(await screen.findByText("That draft isn’t here any more.", {}, later)).toBeTruthy();
-  }, 45_000);
+  }, 60_000);
 
   it("says so when a change can't be saved, and keeps the draft typed", async () => {
     const { app, Desk, page } = await open();

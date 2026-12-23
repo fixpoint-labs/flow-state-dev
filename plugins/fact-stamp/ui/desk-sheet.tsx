@@ -267,7 +267,14 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
   }, [fresh, asked, now]);
   const { left } = tally(draft);
   const open = !draft.read || left > 0;
-  const busy = open && (at || fresh);
+  // Models sometimes end their turn early. When this screen saw it start, Checker is asked to go on, once; after that it is up to the user.
+  const [seen, setSeen] = useState(false);
+  const [helped, setHelped] = useState(false);
+  useEffect(() => {
+    if (at || fresh) setSeen(true);
+  }, [at, fresh]);
+  const goOn = seen && !helped && draft.read && left > 0 && !at && !fresh && stumble === undefined && draft.trouble === null;
+  const busy = open && (at || fresh || goOn);
   const done = !busy && settled;
 
   const attempt = async (work: () => Promise<string | undefined | void>) => {
@@ -287,6 +294,17 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
     setNow(Date.now());
     if (!(await attempt(() => check(draft)))) setAsked(0);
   };
+  const onward = useRef(again);
+  onward.current = again;
+  useEffect(() => {
+    if (!goOn) return;
+    // Longer than a read takes, so the last stamps and a failure have landed by then.
+    const timer = setTimeout(() => {
+      setHelped(true);
+      void onward.current();
+    }, 2_500);
+    return () => clearTimeout(timer);
+  }, [goOn]);
   const reword = async (claim: Claim, wording?: string) => {
     if (await attempt(() => held.edit({ do: "reword", id: draft.id, claim: claim.id, wording }))) await again();
   };
