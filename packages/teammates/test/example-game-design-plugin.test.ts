@@ -2,7 +2,6 @@
 import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, SANDBOX, standalone } from "../../../plugins/game-design/ui/frame";
 import { aheadOf, apply, type Built, carriedBy, type Game, notesFor, playedWith, Refused, tallyOf, unitless, wordsOf, wrongWith } from "../../../plugins/game-design/ui/rules";
 import { sample } from "../../../plugins/game-design/kit/sample";
