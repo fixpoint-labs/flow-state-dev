@@ -13,11 +13,14 @@ knows only what the plan tells it, so the thing nobody asked for shows up on sta
 4. Write your own plan underneath, one step a line with who does it, and press **Act it out**. For example:
 
    ```
-   1. Marketing writes the email about the new terms
-   2. Design makes the picture
-   3. Marketing sends the new terms to every customer
-   4. Support answers questions
+   1. Product writes the new contract terms and gives them to Marketing
+   2. Design makes the picture and sends it to Marketing
+   3. Marketing writes the email and shows it to Support
+   4. Marketing sends the new contract terms to every customer
+   5. Support answers questions
    ```
+
+   This one has a single fault: it should stop at step four, because nobody asked Legal. A model decides, so now and then it finds something else too.
 
 A teammate's reply that holds a list of three steps or more gets a **Dry run this** button. It fills
 the plan in; you start it.

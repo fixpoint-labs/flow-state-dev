@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, asText, cast, type Edit, falls, fixed, fromTheDark, judge, known, looksLikePlan, LONGEST, MOST, NO_PLAN, onStage, type Plan, reason, Refused, type Ruling, running, sceneOf, settle, TOO_LONG, unanswered, type Verdict } from "../../../plugins/dry-run/ui/rules";
+import { apply, asText, cast, type Edit, falls, fixed, fromTheDark, judge, known, looksLikePlan, LONGEST, MOST, NO_PLAN, onStage, type Plan, reason, Refused, type Ruling, running, sceneOf, settle, TOO_LONG, unanswered, type Verdict, unmarked } from "../../../plugins/dry-run/ui/rules";
 import { SAMPLE } from "../../../plugins/dry-run/ui/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 import { MODEL, NEED, players, READING, RULING, send, start, stored, TEXT } from "./example-dry-run-model";
@@ -123,6 +123,13 @@ describe("what stops a plan", () => {
     // And the other way round: nobody says they are stuck when they aren't.
     expect(settle(now, 3, { doing: "I can't send it yet. I'm waiting on Billing.", needs: [] }, []).said).toBe("Done. On we go.");
     expect(settle(now, 3, { doing: "I can't wait to send it.", needs: [] }, []).said).toBe("I can't wait to send it.");
+  });
+});
+
+describe("a reply turned into a plan", () => {
+  it("loses its Markdown marks and keeps its words, numbers and bullets", () => {
+    expect(unmarked("## The plan\n1. **Pick** three *cold* teas\n   1. See [the list](https://a.b/c)\n- [ ] Run `build_all`\n> __Then__ rest\n---\n* 2 * 3 is snake_case_name\n")).toBe("The plan\n1. Pick three cold teas\n   1. See the list\n- Run build_all\nThen rest\n* 2 * 3 is snake_case_name");
+    expect(unmarked("| Step | Who |\n|---|:--|\n| Write it | Ana |\n| Send it | Ben |")).toBe("Step, Who\nWrite it, Ana\nSend it, Ben");
   });
 });
 

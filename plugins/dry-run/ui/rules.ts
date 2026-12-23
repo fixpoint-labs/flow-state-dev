@@ -380,6 +380,21 @@ export function whoFor(plan: Plan, step: Step): string | null {
 /** Whether a reply holds a plan worth playing: a list of three steps or more. */
 export const looksLikePlan = (text: string): boolean => (text.replace(/```[\s\S]*?```/g, "").match(/^\s{0,3}(?:\d{1,2}[.)]|[-*•]|\|)\s+\S.{8,}/gm) ?? []).length >= 3;
 
+/** A reply as plain text, one step a line: its Markdown marks taken off, its numbers and bullets kept. */
+export const unmarked = (text: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !/^\s*```/.test(line) && !(line.includes("---") && /^[\s:|-]+$/.test(line)))
+    .join("\n")
+    .replace(/^\s*\|(.*)\|\s*$/gm, (_row, cells: string) => cells.split("|").map((cell) => cell.trim()).filter((cell) => cell !== "").join(", "))
+    .replace(/^(\s*)(?:#{1,6}|>)\s+/gm, "$1")
+    .replace(/^(\s*[-*•])\s+\[[ xX]\]\s+/gm, "$1 ")
+    .replace(/!?\[([^\]]+)\]\([^)\s]*\)/g, "$1")
+    .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(?<![\w*])([*_])(?=[^\s*_])([^*_\n]+?)(?<=\S)\1(?![\w*])/g, "$2")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .trim();
+
 // --- Reading a plan ------------------------------------------------------------------------
 
 /** What the model that reads the plan says. */
