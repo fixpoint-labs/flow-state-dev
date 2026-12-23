@@ -129,7 +129,7 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
 - **History.** The stored message is the rewound text, and the next step's messages come from
   the attempt that finished, the only call result the adapter returns. No history change.
 - **Spend.** A withdrawn attempt was billed. Each attempt is its own call with its own
-  usage, and both go to the request's spend ledger (and so to `tokenBudget`). Most providers report usage only
+  usage, and both are reported through the existing per-step spend report (`onGeneratorModelResult`, `request-spend-ledger.ts`), so they reach `tokenBudget`. No new ledger. Most providers report usage only
   at the end of a stream, so a cut-off attempt usually reports none; then the trace marks the
   attempt as unmetered, and the budget cannot see it. The bound is one extra call per step.
 - **The trace.** The generator's model-call trace records the adapter's withdrawn attempt:
