@@ -1,6 +1,6 @@
 /** Where Voice Print keeps things: the voice every writing teammate reads, and the drafts only the screens do. One of each per user. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Drafts, LONGEST, MOST, NO_DRAFTS, NO_VOICE, Refused, type Voice } from "../ui/rules";
@@ -42,12 +42,15 @@ export const readVoice = (ctx: BlockContext): Voice => refs(ctx).voicePrint.stat
 /** The drafts, as this turn loaded them. */
 export const readDrafts = (ctx: BlockContext): Drafts => refs(ctx).voicePrintDrafts.state;
 
-/** Change one record in one step, so two windows never lose each other's change. A refusal is thrown, and nothing is stored. */
+/** Change one record in one step, so two windows never lose each other's change, however busy it gets. A refusal is thrown, and nothing is stored. */
 const change = <T extends object>(ref: unknown, next: (now: T) => T): Promise<T> =>
-  updateStateWith(ref as never, (now: T) => {
-    const state = next(now);
-    return { state, result: state } as never;
-  }) as Promise<T>;
+  retryOnConflict(
+    () =>
+      updateStateWith(ref as never, (now: T) => {
+        const state = next(now);
+        return { state, result: state } as never;
+      }) as Promise<T>,
+  );
 /** Change the rules. Answers with what is stored now; a `Refused` is thrown, and nothing is stored. */
 export const changeVoice = (ctx: BlockContext, next: (now: Voice) => Voice) => change(refs(ctx).voicePrint, next);
 /** Change the drafts, in the same way. */

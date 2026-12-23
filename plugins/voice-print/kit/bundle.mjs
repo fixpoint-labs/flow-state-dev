@@ -329,7 +329,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/voice-print/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var proof = z.object({ draft: z.string().max(80), title: z.string().max(80), edit: z.number(), before: z.string().max(LONGEST.quote), after: z.string().max(LONGEST.quote) });
 var ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(LONGEST.rule), learned: z.string().max(LONGEST.rule).nullable().default(null), proofs: z.array(proof).max(MOST.proofs) });
@@ -361,10 +361,12 @@ var resources = {
 var refs = (ctx) => ctx.resources;
 var readVoice = (ctx) => refs(ctx).voicePrint.state;
 var readDrafts = (ctx) => refs(ctx).voicePrintDrafts.state;
-var change = (ref, next) => updateStateWith(ref, (now) => {
-  const state = next(now);
-  return { state, result: state };
-});
+var change = (ref, next) => retryOnConflict(
+  () => updateStateWith(ref, (now) => {
+    const state = next(now);
+    return { state, result: state };
+  })
+);
 var changeVoice = (ctx, next) => change(refs(ctx).voicePrint, next);
 var changeDrafts = (ctx, next) => change(refs(ctx).voicePrintDrafts, next);
 async function told(make) {
