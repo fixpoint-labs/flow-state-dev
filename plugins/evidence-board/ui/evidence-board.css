@@ -45,6 +45,7 @@
 
 /* The page has no space of its own around what is drawn in it. */
 .eb-page {
+  --ground: var(--bg);
   max-width: 1240px;
   padding: 20px 24px 40px;
 }
@@ -294,7 +295,7 @@
   z-index: 1;
   top: 0;
   border-bottom: 1px solid var(--line3);
-  background: var(--card);
+  background: var(--ground, var(--card));
 }
 .eb-corner {
   align-self: end;
