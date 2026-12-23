@@ -600,7 +600,7 @@ var index_default = defineKit({
     mainScreen(input, {
       slug: "runbooks",
       title: "Runbooks",
-      icon: "list-checks",
+      icon: "route",
       waiting: "runbooks/waiting",
       page: ui("main-page.tsx"),
       sidebar: ui("main-list.tsx"),
