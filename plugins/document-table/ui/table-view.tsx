@@ -62,7 +62,7 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
   const held = useTable(id);
   const { table, documents, adding } = held;
   const deleteTable = useDeleteTable();
-  const [beside, setBeside] = useState<Beside>(null);
+  const [asked, setBeside] = useState<Beside>(null);
   const [order, setOrder] = useState<Order>(null);
   const [only, setOnly] = useState(false);
   const [over, setOver] = useState(false);
@@ -72,6 +72,10 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
   const picker = useRef<HTMLInputElement>(null);
   const [space, body, setBody] = useSpace();
   const questions = table?.questions ?? [];
+  // What was open may have been removed, here or in another window.
+  const has = (question: string) => questions.some((one) => one.id === question);
+  const gone = asked?.kind === "answer" ? !has(asked.spot.question) || !documents.some((one) => one.id === asked.spot.document) : asked?.kind === "question" && asked.id !== null && !has(asked.id);
+  const beside = gone ? null : asked;
   const now = useNow(documents.some((document) => questions.some((question) => document.cells[question.id]?.mark != null)));
   const counts = count(questions, documents, now);
   const marked = counts.look + counts.failed;
@@ -160,24 +164,14 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
             <>
               <Name key={table.name} name={table.name} fresh={documents.length === 0 && table.name === NEW} onRename={held.change.rename} />
               {table.sample ? (
-                <span className="dt-tag dt-sample" title="Made-up agreements to try this with">
-                  Sample
-                  <button
-                    type="button"
-                    className="dt-x"
-                    aria-label="Remove sample"
-                    title="Remove sample"
-                    onClick={() =>
-                      void deleteTable(id)
-                        .then(onClose)
-                        .catch((error) => held.setProblem(errorText(error)))
-                    }
-                  >
-                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-                    </svg>
-                  </button>
-                </span>
+                <Sample
+                  files={documents.filter((one) => one.file !== null).length}
+                  onRemove={() =>
+                    void deleteTable(id)
+                      .then(onClose)
+                      .catch((error) => held.setProblem(errorText(error)))
+                  }
+                />
               ) : null}
               <span className="dt-state">
                 {reading > 0 ? <span className="dt-working">Reading {reading === 1 ? "1 document" : `${reading} documents`}</span> : null}
@@ -329,6 +323,10 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
                   held.check(open.document!, open.question!, answer);
                   if (round !== undefined) next(round, openAt);
                 }}
+                onKeep={() => {
+                  held.keep(open.document!, open.question!);
+                  if (round !== undefined) next(round, openAt);
+                }}
                 onUncheck={() => held.uncheck(open.document!, open.question!)}
                 onAgain={() => void held.readAll({ document: open.document!.id, question: open.question!.id })}
                 onNext={() => next(round ?? (counts.look > 0 ? "marked" : "rest"), openAt)}
@@ -336,7 +334,7 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
               />
             ) : beside?.kind === "done" ? (
               <aside className="dt-panel" aria-label="Checking">
-                <Done of={beside.of} left={beside.of === "marked" ? counts.look : rest} rest={rest} all={counts.checked === counts.cells} onClose={close} onGo={start} />
+                <Done of={beside.of} left={beside.of === "marked" ? counts.look : rest} rest={rest} marked={counts.look} all={counts.checked === counts.cells} onClose={close} onGo={start} />
               </aside>
             ) : null}
           </div>
@@ -347,19 +345,45 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
   );
 }
 
+/** Says the table is made up, and takes it away in one press. It asks first when the user put files of their own in it. */
+function Sample({ files, onRemove }: { files: number; onRemove: () => void }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <span className="dt-sample">
+      <span className="dt-tag" title="Made-up agreements to try this with">
+        Sample
+      </span>
+      {asking ? (
+        <span className="dt-actions" onBlur={(event) => event.currentTarget.contains(event.relatedTarget as Node | null) || setAsking(false)}>
+          <Button look="danger" autoFocus onClick={onRemove}>
+            Remove with your {files === 1 ? "file" : `${files} files`}
+          </Button>
+          <Button look="quiet" onClick={() => setAsking(false)}>
+            Keep
+          </Button>
+        </span>
+      ) : (
+        <Button look="quiet" aria-label="Remove sample" onClick={files > 0 ? () => setAsking(true) : onRemove}>
+          Remove
+        </Button>
+      )}
+    </span>
+  );
+}
+
 /** The end of a round of checking: what was gone through, and what wasn't. */
-function Done({ of, left, rest, all, onClose, onGo }: { of: "marked" | "rest"; /** Skipped in this round. */ left: number; rest: number; all: boolean; onClose: () => void; onGo: (through: "marked" | "rest") => void }) {
+function Done({ of, left, rest, marked, all, onClose, onGo }: { of: "marked" | "rest"; /** Skipped in this round. */ left: number; rest: number; marked: number; all: boolean; onClose: () => void; onGo: (through: "marked" | "rest") => void }) {
   const skipped = left > 0;
   return (
     <div className="dt-empty">
-      <h3>{all ? "Every answer is checked" : skipped ? `You skipped ${left}` : of === "marked" ? "The marked answers are checked" : "Every answer that was read is checked"}</h3>
+      <h3>{all ? "Every answer is checked" : skipped ? `You skipped ${left}` : marked > 0 ? `${marked === 1 ? "1 marked answer still needs" : `${marked} marked answers still need`} a look` : of === "marked" ? "The marked answers are checked" : "Every answer that was read is checked"}</h3>
       <p>
         {all
           ? "The export says so too, answer by answer."
           : of === "marked" && rest > 0
             ? `${rest === 1 ? "1 other hasn't" : `${rest} others haven't`} been checked. Nothing about them looked wrong, and the export says they are unchecked.`
-            : skipped
-              ? "The export says they are unchecked."
+            : skipped || marked > 0
+              ? "The export says so."
               : ""}
       </p>
       <span className="dt-actions">
@@ -367,6 +391,7 @@ function Done({ of, left, rest, all, onClose, onGo }: { of: "marked" | "rest"; /
           Back to the table
         </Button>
         {skipped ? <Button onClick={() => onGo(of)}>Go through {left === 1 ? "it" : "them"} again</Button> : null}
+        {of === "rest" && marked > 0 ? <Button onClick={() => onGo("marked")}>Check {marked} marked</Button> : null}
         {of === "marked" && rest > 0 ? <Button onClick={() => onGo("rest")}>Check the {rest === 1 ? "other one" : `other ${rest}`}</Button> : null}
       </span>
     </div>

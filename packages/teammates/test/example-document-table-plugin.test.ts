@@ -168,6 +168,9 @@ describe("document-table plugin", () => {
     const { state, cell } = await alice.first(id);
     expect(cell.reading!.answer).toBe("600 GBP");
     expect(state).toMatchObject({ kind: "look", why: expect.stringContaining("550 GBP") });
+    // What they had said can be kept against the new text.
+    await alice.send("check", { ...(await alice.seen(id)), keep: true });
+    expect((await alice.first(id)).cell.check).toMatchObject({ answer: "550 GBP", read: "600 GBP" });
     expect((await alice.table(id)).documents).toHaveLength(1);
   });
 

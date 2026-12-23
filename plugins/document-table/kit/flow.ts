@@ -134,15 +134,16 @@ const removeQuestion = action("removeQuestion", z.object({ table: id, question: 
 
 const check = action(
   "check",
-  /** `asked` and `version`: the question and document the user had in front of them. `answer`: what they typed, or `null` for not stated. Left out: the answer shown is right. */
-  z.object({ document: id, question: id, asked: z.string(), version: z.string(), read: z.string().nullable(), answer: z.string().nullable().optional(), kind }),
+  /** `asked` and `version`: the question and document the user had in front of them. `answer`: what they typed, or `null` for not stated. Left out: the answer shown is right. `keep`: what they had said before still holds. */
+  z.object({ document: id, question: id, asked: z.string(), version: z.string(), read: z.string().nullable(), answer: z.string().nullable().optional(), keep: z.literal(true).optional(), kind }),
   {},
   async (input, ctx) => {
     const answer = input.answer === undefined ? undefined : input.answer === null ? null : typed(input.answer, input.kind);
     const after = await changeCells(ctx, input.document, [input.question], (cell, _question, document) => {
       if (document.version !== input.version || cell.reading === null || cell.reading.asked !== input.asked || cell.reading.answer !== input.read) throw new Refused("This answer changed while you were looking. Look again.");
       // Saying an earlier correction still holds keeps the correction.
-      const kept = cell.check !== null && cell.check.read === input.read ? cell.check.answer : input.read;
+      if (input.keep === true && cell.check === null) throw new Refused("What you had said was taken back in another window. Look again.");
+      const kept = cell.check !== null && (input.keep === true || cell.check.read === input.read) ? cell.check.answer : input.read;
       return { ...cell, check: { answer: answer === undefined ? kept : answer, read: input.read, asked: input.asked, version: input.version } };
     });
     if (after === undefined) throw new Refused("That document was removed.");
@@ -202,7 +203,7 @@ const begin = handler({
   },
 });
 const noAnswer = handler({ name: "document-table-no-answer", inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });
-/** Keep what the model said of one document. Answers to a question or a text that changed meanwhile are dropped. */
+/** Keep what the model said of one document. Answers to a text that changed meanwhile are dropped. One to a question that changed is kept with the wording it answers, so it counts for nothing. */
 const keep = handler({
   name: "document-table-keep",
   inputSchema: answersSchema.nullable(),

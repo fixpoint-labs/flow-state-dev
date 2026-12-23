@@ -16,11 +16,13 @@ afterEach(async () => {
   await closePlugins();
 });
 
-/** A model that suggests one question, and answers it from a line "The fee is GBP n a year." */
+/** A model that suggests one question, and answers it from a line "The fee is GBP n a year.", once `held` lets it. */
+let held: Promise<void> | undefined;
 const model: GeneratorModel = (() => {
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     const prompt = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
     if (!prompt.includes("<questions>")) return say(JSON.stringify({ questions: [{ text: "What is the fee?", kind: "amount" }], items: [] }));
+    await held;
     const fee = /The fee is GBP (\d+) a year\./.exec(prompt.slice(prompt.indexOf("<document ")));
     return say(JSON.stringify({ answers: [{ question: 1, stated: fee !== null, quote: fee?.[0] ?? "", answer: fee === null ? "" : `${fee[1]} GBP`, doubt: "" }] }));
   };
@@ -93,6 +95,23 @@ describe("document-table screens", () => {
     await waitFor(() => expect(screen.queryByText("Supplier agreements")).toBeNull(), SLOW);
   });
 
+  it("doesn't call a table done while marked answers were skipped, and closes an answer whose document is removed", async () => {
+    const { view } = await open();
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: "Open a sample" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check 5 marked" }));
+    for (let left = 5; left > 0; left -= 1) press("Skip");
+    fireEvent.click(await screen.findByRole("button", { name: "Check the other 25" }));
+    for (let left = 25; left > 0; left -= 1) press("Looks right");
+    expect(await screen.findByText("5 marked answers still need a look")).toBeTruthy();
+    press("Check 5 marked");
+    const name = screen.getByRole("complementary").querySelector(".dt-panel-where span")!.textContent!;
+    press(`Remove ${name}`);
+    press(`Remove ${name} and its answers`);
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull(), SLOW);
+    expect(document.querySelector("[data-beside]")).toBeNull();
+  });
+
   it("takes in text and Word files, suggests a question, fills the table, and keeps a corrected answer", async () => {
     const { view } = await open();
     const { unmount } = view();
@@ -120,6 +139,15 @@ describe("document-table screens", () => {
     // "Not stated" can be checked too: the document can be searched.
     fireEvent.change(screen.getByLabelText("Find in document"), { target: { value: "fee" } });
     expect(await screen.findByText("1 of 1")).toBeTruthy();
+    // A new reading that comes in while the user searches leaves the keyboard in the search.
+    let answer = () => {};
+    held = new Promise((done) => (answer = done));
+    press("Read again");
+    await screen.findByText("Reading…", {}, SLOW);
+    screen.getByLabelText("Find in document").focus();
+    answer();
+    await screen.findByRole("button", { name: "Read again" }, SLOW);
+    expect(document.activeElement).toBe(screen.getByLabelText("Find in document"));
 
     // Escape closes what is open beside the table, then the table.
     fireEvent.keyDown(screen.getByRole("complementary"), { key: "Escape" });

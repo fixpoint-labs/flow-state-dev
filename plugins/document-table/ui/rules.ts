@@ -124,7 +124,9 @@ export function locate(text: string, quote: string): { start: number; end: numbe
 /** Every place `words` stands in `text`, for the user's own search. Spacing, line breaks and hyphens make no difference. */
 export function findAll(text: string, words: string): { start: number; end: number }[] {
   const wanted = essence(words, false).said;
-  if (wanted.length < 2) return [];
+  // "§ 7" and "(b)" are mostly signs, which don't count above: those are looked for as they were typed.
+  if (wanted.length < 2 && words.trim().length < 2) return [];
+  if (wanted.length < 2) return [...text.matchAll(new RegExp([...words.replace(/\s/g, "")].map((one) => one.replace(/[.*+?^${}()|[\]\\\/]/u, "\\$&")).join("\\s*"), "giu"))].slice(0, 500).map((one) => ({ start: one.index, end: one.index + one[0].length }));
   const { said, places } = essence(text, true);
   const found: { start: number; end: number }[] = [];
   for (let from = said.indexOf(wanted); from !== -1 && found.length < 500; from = said.indexOf(wanted, from + wanted.length)) found.push({ start: places[from]!, end: places[from + wanted.length - 1]! + 1 });
@@ -191,8 +193,8 @@ export function typed(text: string, kind: Kind): string | null {
   }
   if (kind === "amount") {
     const upper = said.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign: string, rest: string) => `${rest} ${{ $: "USD", "€": "EUR", "£": "GBP" }[sign]}`);
-    // Commas only between thousands: "12,50" would become 1250. And "1.250" may be either.
-    if (amountOf(upper) === undefined || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2}|\.\d{4,})?(\s*([A-Z]{3}|%))?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
+    // Commas only between thousands: "12,50" would become 1250. And "1.250 EUR" may be either; "4.125%" and "0.125" can't.
+    if (amountOf(upper) === undefined || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(\s*([A-Z]{3}|%))?$/.test(upper) || /^-?0*[1-9]\d*\.\d{3}(\s*[A-Z]{3})?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
     return upper.replace(/,/g, "");
   }
   if (kind === "date") {
@@ -215,10 +217,18 @@ const figures = (text: string): number[] =>
     return apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure];
   });
 
-const SIGNS: Record<string, string> = { "€": "EUR", "£": "GBP" };
+const NAMED: readonly (readonly [RegExp, string])[] = [
+  [/€|\beuros?\b/i, "EUR"],
+  [/£|\bpounds?\b/i, "GBP"],
+];
+const DOLLARS = ["USD", "CAD", "AUD", "NZD"];
 /** Whether `quote` names other currencies and not this one. */
 const isOtherCurrency = (currency: string, quote: string): boolean => {
-  const named = [...quote.matchAll(/\b(?:USD|EUR|GBP|CAD|AUD|CHF|SEK|NOK|DKK|JPY|INR|NZD)\b|[€£]/g)].map(([one]) => SIGNS[one] ?? one);
+  // A code may stand right against its figure, as in "EUR500".
+  const named = [...quote.matchAll(/(?<![A-Z])(?:USD|EUR|GBP|CAD|AUD|CHF|SEK|NOK|DKK|JPY|INR|NZD)(?![A-Z])/g)].map(([code]) => code);
+  for (const [words, code] of NAMED) if (words.test(quote)) named.push(code);
+  // A bare "$" may be any of them.
+  if (/\$|\bdollars?\b/i.test(quote) && !named.some((one) => DOLLARS.includes(one))) named.push(...DOLLARS);
   return currency !== "" && currency !== "%" && named.length > 0 && !named.includes(currency);
 };
 
@@ -226,7 +236,9 @@ const isOtherCurrency = (currency: string, quote: string): boolean => {
 export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
   if (kind === "amount") {
     const amount = amountOf(answer);
-    return amount !== undefined && figures(quote).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
+    // 5% isn't 5 USD.
+    const said = amount?.currency === "%" ? quote : quote.replace(/\d+(?:[.,]\d+)?\s*%/g, " ");
+    return amount !== undefined && figures(said).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
   }
   if (kind === "date") {
     const date = dateOf(answer);

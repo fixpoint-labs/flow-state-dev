@@ -14,6 +14,7 @@ export function ReadingPanel({
   left,
   more,
   onCheck,
+  onKeep,
   onUncheck,
   onAgain,
   onNext,
@@ -28,6 +29,8 @@ export function ReadingPanel({
   more: boolean;
   /** The answer is right, or, with `answer`, it is this instead. */
   onCheck: (answer?: string | null) => void;
+  /** What the user had said still holds, whatever the new reading says. */
+  onKeep: () => void;
   onUncheck: () => void;
   onAgain: () => void;
   onNext: () => void;
@@ -48,8 +51,13 @@ export function ReadingPanel({
   // The keyboard goes where the next press belongs, so a run of right answers is a run of Enters.
   // The same after a change: the field that had the keyboard is gone.
   const changing = editing !== undefined;
+  const before = useRef<{ spot: string; changing: boolean }>(undefined);
   useEffect(() => {
     setRefusal(undefined);
+    const arrived = before.current?.spot === spot && before.current.changing === changing;
+    before.current = { spot, changing };
+    // An answer that comes in while the user types elsewhere leaves the keyboard there: the next space would check it unseen.
+    if (arrived && globalThis.document.activeElement !== globalThis.document.body) return;
     if (!changing) main.current?.focus({ preventScroll: true });
   }, [spot, settled, changing]);
 
@@ -106,8 +114,9 @@ export function ReadingPanel({
             {state.why}
           </p>
         ) : state.kind === "checked" ? (
-          <p className="dt-why">{cell.trouble !== null ? "Reading it again didn't work. " : ""}{state.changed ? `You changed this. It was read as ${cell.reading!.answer === null ? "not stated" : shown(cell.reading!.answer, question.kind)}.` : "You checked this."}</p>
+          <p className="dt-why">{state.changed ? `You changed this. It was read as ${cell.reading!.answer === null ? "not stated" : shown(cell.reading!.answer, question.kind)}.` : "You checked this."}</p>
         ) : null}
+        {settled && cell.trouble !== null ? <p className="dt-why">Reading it again didn't work. This is the answer from before.</p> : null}
         <div className="dt-actions" key={spot}>
           {editing !== undefined ? (
             <>
@@ -129,7 +138,7 @@ export function ReadingPanel({
                   Looks right
                 </Button>
               )}
-              {mine === undefined ? null : <Button onClick={() => onCheck(mine)}>Keep {mine === null ? "not stated" : shown(mine, question.kind)}</Button>}
+              {mine === undefined ? null : <Button onClick={onKeep}>Keep {mine === null ? "not stated" : shown(mine, question.kind)}</Button>}
               <Button onClick={() => setTyping({ spot, text: answer === null || answer === undefined ? "" : shown(answer, question.kind) })}>Change</Button>
               {state.kind === "checked" ? <Button look="quiet" onClick={onUncheck}>Undo check</Button> : more ? <Button look="quiet" onClick={onNext}>Skip</Button> : null}
               <Button look="quiet" onClick={onAgain}>

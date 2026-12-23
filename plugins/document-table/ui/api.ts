@@ -142,6 +142,15 @@ export function useTable(id: string) {
     },
     [refresh],
   );
+  /** Say that what the user had said before still holds, though the document now reads differently. */
+  const keep = useCallback(
+    (document: Document, question: Question) => {
+      const cell = document.cells[question.id] ?? NO_CELL;
+      const seen = { asked: askedOf(question), version: document.version, read: cell.reading?.answer ?? null };
+      void store(document, question, { ...seen, answer: cell.check?.answer ?? null }, () => send("check", { document: document.id, question: question.id, kind: question.kind, ...seen, keep: true }));
+    },
+    [send, store],
+  );
   /** Say the answer shown is right, or, with `answer`, what it is instead. Throws {@link Refused} when `answer` can't be one. */
   const check = useCallback(
     (document: Document, question: Question, answer?: string | null) => {
@@ -215,7 +224,7 @@ export function useTable(id: string) {
     }),
     [doing, id, readAll, refresh, send],
   );
-  return { lost, clearLost: useCallback(() => setLost([]), []), table: value?.table, documents, reader: value?.reader ?? null, failed, refresh, problem, setProblem, adding, hush, addFiles, readAll, check, uncheck, change };
+  return { lost, clearLost: useCallback(() => setLost([]), []), table: value?.table, documents, reader: value?.reader ?? null, failed, refresh, problem, setProblem, adding, hush, addFiles, readAll, check, keep, uncheck, change };
 }
 export type Held = ReturnType<typeof useTable>;
 

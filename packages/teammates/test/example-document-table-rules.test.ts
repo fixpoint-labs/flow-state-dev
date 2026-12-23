@@ -53,6 +53,9 @@ describe("finding an answer's words", () => {
     expect(findAll(TEXT, "FIFTEEN").map(({ start, end }) => TEXT.slice(start, end))).toEqual(["fif-\nteen"]);
     expect(findAll("notice, Notice, notices", "notice")).toHaveLength(3);
     expect(findAll(TEXT, "x")).toEqual([]);
+    expect(findAll("See clause 4(b) and § 7.", "(B)")).toHaveLength(1);
+    expect(findAll("See clause 4(b) and § 7.", "§7")).toHaveLength(1);
+    expect(findAll("See clause 4(b) and § 7.", "§ 7")).toHaveLength(1);
   });
 });
 
@@ -120,6 +123,12 @@ describe("figures and dates", () => {
     ["9480.50 EUR", "EUR 9.480,50 net", "amount", true],
     ["25800 EUR", "EUR 2,150 per month", "amount", false],
     ["48000 USD", "a fee of GBP 48,000", "amount", false],
+    ["500 EUR", "The fee is $500 a year", "amount", false],
+    ["500 CAD", "The fee is $500 a year", "amount", true],
+    ["500 USD", "500 euros", "amount", false],
+    ["500 USD", "EUR500", "amount", false],
+    ["5 USD", "a charge of 5%", "amount", false],
+    ["5 %", "a charge of 5%", "amount", true],
     ["2027-05-01", "On 1.3.2027 it may end", "date", false],
     ["2028-02-28", "ends 28 February 2028", "date", true],
     ["2028-02-28", "ends 28.02.28", "date", true],
@@ -131,6 +140,8 @@ describe("figures and dates", () => {
   it("reads what a user types, and refuses what can't be that kind of answer", () => {
     expect(typed("£12,500", "amount")).toBe("12500 GBP");
     expect(typed("9.5 %", "amount")).toBe("9.5 %");
+    expect(typed("4.125%", "amount")).toBe("4.125%");
+    expect(typed("0.125", "amount")).toBe("0.125");
     expect(typed("1 March 2027", "date")).toBe("2027-03-01");
     expect(typed("y", "yesno")).toBe("Yes");
     expect(typed("  ", "date")).toBeNull();

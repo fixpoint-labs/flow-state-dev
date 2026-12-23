@@ -138,10 +138,6 @@
 .dt-window-bar .dt-state + .dt-actions {
   margin-left: 0;
 }
-.dt-tag.dt-sample {
-  gap: 0;
-  padding: 0 0 0 8px;
-}
 .dt-name input {
   max-width: 100%;
   padding: 4px 8px;

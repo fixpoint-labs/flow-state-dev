@@ -99,7 +99,7 @@ function typed(text, kind3) {
   }
   if (kind3 === "amount") {
     const upper = said.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign, rest) => `${rest} ${{ $: "USD", "\u20AC": "EUR", "\xA3": "GBP" }[sign]}`);
-    if (amountOf(upper) === void 0 || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2}|\.\d{4,})?(\s*([A-Z]{3}|%))?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
+    if (amountOf(upper) === void 0 || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(\s*([A-Z]{3}|%))?$/.test(upper) || /^-?0*[1-9]\d*\.\d{3}(\s*[A-Z]{3})?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
     return upper.replace(/,/g, "");
   }
   if (kind3 === "date") {
@@ -117,15 +117,22 @@ var figures = (text) => [...text.matchAll(/\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\1\
   const figure = Number(whole.replace(",", "."));
   return apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure];
 });
-var SIGNS = { "\u20AC": "EUR", "\xA3": "GBP" };
+var NAMED = [
+  [/€|\beuros?\b/i, "EUR"],
+  [/£|\bpounds?\b/i, "GBP"]
+];
+var DOLLARS = ["USD", "CAD", "AUD", "NZD"];
 var isOtherCurrency = (currency, quote) => {
-  const named2 = [...quote.matchAll(/\b(?:USD|EUR|GBP|CAD|AUD|CHF|SEK|NOK|DKK|JPY|INR|NZD)\b|[€£]/g)].map(([one]) => SIGNS[one] ?? one);
+  const named2 = [...quote.matchAll(/(?<![A-Z])(?:USD|EUR|GBP|CAD|AUD|CHF|SEK|NOK|DKK|JPY|INR|NZD)(?![A-Z])/g)].map(([code]) => code);
+  for (const [words, code] of NAMED) if (words.test(quote)) named2.push(code);
+  if (/\$|\bdollars?\b/i.test(quote) && !named2.some((one) => DOLLARS.includes(one))) named2.push(...DOLLARS);
   return currency !== "" && currency !== "%" && named2.length > 0 && !named2.includes(currency);
 };
 function isQuoted(answer2, quote, kind3) {
   if (kind3 === "amount") {
     const amount = amountOf(answer2);
-    return amount !== void 0 && figures(quote).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
+    const said = amount?.currency === "%" ? quote : quote.replace(/\d+(?:[.,]\d+)?\s*%/g, " ");
+    return amount !== void 0 && figures(said).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
   }
   if (kind3 === "date") {
     const date = dateOf(answer2);
@@ -1009,14 +1016,15 @@ var removeQuestion = action("removeQuestion", z3.object({ table: id, question: i
 });
 var check = action(
   "check",
-  /** `asked` and `version`: the question and document the user had in front of them. `answer`: what they typed, or `null` for not stated. Left out: the answer shown is right. */
-  z3.object({ document: id, question: id, asked: z3.string(), version: z3.string(), read: z3.string().nullable(), answer: z3.string().nullable().optional(), kind: kind2 }),
+  /** `asked` and `version`: the question and document the user had in front of them. `answer`: what they typed, or `null` for not stated. Left out: the answer shown is right. `keep`: what they had said before still holds. */
+  z3.object({ document: id, question: id, asked: z3.string(), version: z3.string(), read: z3.string().nullable(), answer: z3.string().nullable().optional(), keep: z3.literal(true).optional(), kind: kind2 }),
   {},
   async (input, ctx) => {
     const answer2 = input.answer === void 0 ? void 0 : input.answer === null ? null : typed(input.answer, input.kind);
     const after = await changeCells(ctx, input.document, [input.question], (cell, _question, document) => {
       if (document.version !== input.version || cell.reading === null || cell.reading.asked !== input.asked || cell.reading.answer !== input.read) throw new Refused("This answer changed while you were looking. Look again.");
-      const kept = cell.check !== null && cell.check.read === input.read ? cell.check.answer : input.read;
+      if (input.keep === true && cell.check === null) throw new Refused("What you had said was taken back in another window. Look again.");
+      const kept = cell.check !== null && (input.keep === true || cell.check.read === input.read) ? cell.check.answer : input.read;
       return { ...cell, check: { answer: answer2 === void 0 ? kept : answer2, read: input.read, asked: input.asked, version: input.version } };
     });
     if (after === void 0) throw new Refused("That document was removed.");
