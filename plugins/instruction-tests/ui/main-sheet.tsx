@@ -7,6 +7,7 @@ export default function MainSheet({ item }: { item?: string }) {
   const top = useStartAtTop();
   const root = useRef<HTMLDivElement>(null);
   const toTop = useCallback(() => top(root.current), [top]);
+  // Starts the sheet at its beginning, and lets go of it when it closes.
   useEffect(() => {
     toTop();
     return () => top(null);

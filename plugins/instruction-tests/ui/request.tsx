@@ -24,6 +24,7 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
   const [busy, setBusy] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const added = useRef<string>(undefined);
+  // The form replaces what was pressed, so the keyboard and a screen reader go on from its title.
   useEffect(() => title.current?.focus(), []);
   const session = from?.session;
   const replyId = from?.reply;

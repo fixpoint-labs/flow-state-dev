@@ -42,6 +42,9 @@ describe("deciding a check", () => {
     // Marks that belong to the phrase count; marks around it don't.
     expect([contains("Written in C.", "C#"), contains("Written in **C#**.", "C#"), contains("Choose 1 plan.", "#1")]).toEqual([false, true, false]);
     expect(countWords("注文は金曜日に届きます。")).toBe(11);
+    // Words that no space sets apart are found where they stand; a Latin word beside them is still a whole one.
+    expect([contains("はい、返金できます。", "返金"), contains("환불이 가능합니다.", "환불"), contains("คืนเงินได้", "เงิน"), contains("freeです", "free"), contains("freelyです", "free")]).toEqual([true, true, true, true, false]);
+    expect(decide(check("lacks", "返金"), "返金できます。").met).toBe(false);
     expect([decide(check("most", "", 2), "one two three"), decide(check("least", "", 3), "one two three"), decide(check("lacks", "sorry"), "So sorry!")].map((one) => one.met)).toEqual([false, true, false]);
   });
 
@@ -49,6 +52,7 @@ describe("deciding a check", () => {
     const ruling = (met: boolean, quote: string) => ({ check: 0, met, quote, why: "Because." });
     expect(weigh(ruling(true, "costs $49"), "It **costs $49**.").met).toBe(true);
     expect(weigh(ruling(true, "costs $59"), "It costs $49.").met).toBeNull();
+    expect(weigh(ruling(true, "返金できます"), "はい返金できますよ。").met).toBe(true);
     // The words count, not the marks between them, and only in a row.
     expect(weigh(ruling(true, "Settings > Plan > Cancel plan"), "Go to **Settings → Plan → Cancel plan**.").met).toBe(true);
     expect(weigh(ruling(true, "Go to Cancel plan"), "Go to **Settings → Plan → Cancel plan**.").met).toBeNull();
@@ -224,6 +228,20 @@ describe("instruction-tests in Teammates", () => {
     expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model: "moonshotai/kimi-k3" } })).refused).toMatch(/no key/);
     expect(calls).toEqual([]);
     expect((await kept(app)).runs).toEqual([]);
+  });
+
+  it("runs a teammate's model by the gateway and the dated version it is set to, and no route it doesn't know", async () => {
+    const { resolver, calls } = obedient();
+    const app = await openPlugin(SLUG, { model: resolver });
+    await saveAll(app);
+    vi.stubEnv("OPENROUTER_API_KEY", "not-a-key");
+    const [now, changed] = ["openrouter:openai/gpt-6-luna", "openai/gpt-6-luna-2026-08-01"];
+    await act(app, "test", { ...TEST, now: { ...TEST.now, model: now }, changed: { ...TEST.changed, model: changed } });
+    const answering = new Set(calls.map((call) => call.model).filter((model) => model.includes("luna")));
+    expect(answering).toEqual(new Set([now, changed]));
+    const before = calls.length;
+    expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model: "elsewhere:openai/gpt-6-luna" } })).refused).toMatch(/can't run/);
+    expect(calls).toHaveLength(before);
   });
 
   it("counts a made-up quote and a silent model as unknown, not as a failed check, and finishes only what is missing", async () => {

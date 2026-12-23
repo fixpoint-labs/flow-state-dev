@@ -110,7 +110,9 @@ export interface Kept {
 }
 export const EMPTY: Kept = { saved: [], runs: [], version: 0 };
 
+/** The most characters each text may have. Of a longer answer only the start is kept, but its checks read all of it. */
 export const LONGEST = { request: 6_000, material: 24_000, instructions: 24_000, words: 240, answer: 16_000, quote: 300 } as const;
+/** How many saved requests and kept results a teammate can have, and how many checks a request can. */
 export const MOST = { requests: 12, checks: 5, runs: 30 } as const;
 /** How often each version answers a request, and how often once the two differ. */
 export const ROUNDS = [3, 6] as const;
@@ -127,6 +129,12 @@ const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 export const countWords = (text: string): number =>
   (text.match(UNSPACED)?.length ?? 0) + text.replace(UNSPACED, " ").split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
+/** Scripts whose words join up without a space, or take endings straight after them, so where a word ends can't be told from its neighbours. */
+const JOINED = "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}";
+/** A letter or digit that would make a word longer. */
+const LETTER = `(?![${JOINED}])[\\p{L}\\p{N}]`;
+const EDGE = new RegExp(`^${LETTER}`, "u");
+const EACH_JOINED = new RegExp(`[${JOINED}]`, "gu");
 const MARKUP = /[*_`#>]+/g;
 /** Text with its markup, spacing, quote marks and capitals evened out, so the same words compare equal. */
 const even = (text: string, keepMarks = false): string =>
@@ -136,19 +144,19 @@ const even = (text: string, keepMarks = false): string =>
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-/** Whether `phrase` stands in `text` as whole words: "free" isn't in "freely". */
+/** Whether `phrase` stands in `text` as whole words: "free" isn't in "freely". In Chinese, Japanese, Korean, Thai and the like, anywhere will do. */
 export function contains(text: string, phrase: string): boolean {
   // "C#" and "snake_case" are looked for as they are written.
   const keepMarks = phrase.search(MARKUP) !== -1;
   const wanted = even(phrase, keepMarks);
   if (wanted === "") return false;
-  const edge = (char: string) => /[\p{L}\p{N}]/u.test(char);
-  const source = `${edge(wanted[0]!) ? "(?<![\\p{L}\\p{N}])" : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${edge(wanted.at(-1)!) ? "(?![\\p{L}\\p{N}])" : ""}`;
+  const letters = [...wanted];
+  const source = `${EDGE.test(letters[0]!) ? `(?<!${LETTER})` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)!) ? `(?!${LETTER})` : ""}`;
   return new RegExp(source, "u").test(even(text, keepMarks));
 }
 /** Whether a quote's words really stand in `text`, in a row. Punctuation is left out: a judge rarely copies an arrow or a dash as it was. */
 export function quoted(text: string, quote: string): boolean {
-  const bare = (from: string) => ` ${(even(from).match(/[\p{L}\p{N}$€£%]+/gu) ?? []).join(" ")} `;
+  const bare = (from: string) => ` ${(even(from).replace(EACH_JOINED, " $& ").match(/[\p{L}\p{N}$€£%]+/gu) ?? []).join(" ")} `;
   return bare(quote).trim() !== "" && bare(text).includes(bare(quote));
 }
 

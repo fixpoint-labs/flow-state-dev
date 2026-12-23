@@ -30,7 +30,7 @@ var MODELS = [
   "moonshotai/kimi-k3.1-pro",
   "spacexai/grok-4.7"
 ];
-var plain = (model) => model.toLowerCase().replace(/^[a-z-]+:(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{2}-?\d{2}-?\d{2}$/, "");
+var plain = (model) => model.toLowerCase().replace(/^(vercel|openrouter):(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{2}-?\d{2}-?\d{2}$/, "");
 var sameModel = (a, b) => plain(a) === plain(b);
 var listed = (model) => MODELS.find((one) => sameModel(one, model));
 function modelName(model) {
@@ -50,18 +50,22 @@ var Refused = class extends Error {
 };
 var UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
 var countWords = (text) => (text.match(UNSPACED)?.length ?? 0) + text.replace(UNSPACED, " ").split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+var JOINED = "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}";
+var LETTER = `(?![${JOINED}])[\\p{L}\\p{N}]`;
+var EDGE = new RegExp(`^${LETTER}`, "u");
+var EACH_JOINED = new RegExp(`[${JOINED}]`, "gu");
 var MARKUP = /[*_`#>]+/g;
 var even = (text, keepMarks = false) => (keepMarks ? text : text.replace(MARKUP, "")).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 function contains(text, phrase) {
   const keepMarks = phrase.search(MARKUP) !== -1;
   const wanted = even(phrase, keepMarks);
   if (wanted === "") return false;
-  const edge = (char) => /[\p{L}\p{N}]/u.test(char);
-  const source = `${edge(wanted[0]) ? "(?<![\\p{L}\\p{N}])" : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${edge(wanted.at(-1)) ? "(?![\\p{L}\\p{N}])" : ""}`;
+  const letters = [...wanted];
+  const source = `${EDGE.test(letters[0]) ? `(?<!${LETTER})` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)) ? `(?!${LETTER})` : ""}`;
   return new RegExp(source, "u").test(even(text, keepMarks));
 }
 function quoted(text, quote) {
-  const bare = (from) => ` ${(even(from).match(/[\p{L}\p{N}$€£%]+/gu) ?? []).join(" ")} `;
+  const bare = (from) => ` ${(even(from).replace(EACH_JOINED, " $& ").match(/[\p{L}\p{N}$€£%]+/gu) ?? []).join(" ")} `;
   return bare(quote).trim() !== "" && bare(text).includes(bare(quote));
 }
 function decide(check2, text) {
@@ -275,10 +279,9 @@ function begin(input, saved, at) {
 import { describeModelRoute } from "@flow-state-dev/core/models";
 var JUDGES = ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6", "google/gemini-3.8-flash", "openai/gpt-6-luna", "anthropic/claude-haiku-5-5"];
 function runnable(model) {
-  const found = listed(model);
-  if (found === void 0) throw new Refused(`Instruction Tests can't run ${modelName(model)}.`);
-  if (!describeModelRoute(found).available) throw new Refused(`There is no key here for ${modelName(found)}.`);
-  return found;
+  if (listed(model) === void 0) throw new Refused(`Instruction Tests can't run ${modelName(model)}.`);
+  if (!describeModelRoute(model).available) throw new Refused(`There is no key here for ${modelName(model)}.`);
+  return model;
 }
 function pickJudge() {
   const found = JUDGES.find((model) => describeModelRoute(model).available);

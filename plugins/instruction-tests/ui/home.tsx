@@ -93,6 +93,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const here = useRef(true);
+  // Whether this is still on screen when a test has started: only then does its result open.
   useEffect(() => {
     here.current = true;
     return () => void (here.current = false);

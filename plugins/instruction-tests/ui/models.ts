@@ -23,11 +23,11 @@ export const MODELS = [
   "spacexai/grok-4.7",
 ] as const;
 
-/** One spelling for the ways a model id is written: route, dots and dates aside. */
+/** One spelling for the ways a model id is written: gateway, dots and dates aside. A route of the app's own keeps its name, since what it leads to isn't known here. */
 const plain = (model: string): string =>
   model
     .toLowerCase()
-    .replace(/^[a-z-]+:(?=.*\/)/, "")
+    .replace(/^(vercel|openrouter):(?=.*\/)/, "")
     .replace(/\./g, "-")
     .replace(/-20\d{2}-?\d{2}-?\d{2}$/, "");
 export const sameModel = (a: string, b: string): boolean => plain(a) === plain(b);
