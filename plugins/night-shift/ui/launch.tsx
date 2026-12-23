@@ -1,16 +1,16 @@
 /** The sidebar row that opens the plugin (`teammates.sectionItems`). */
 import { Launch } from "./shared/parts";
 import "./night-shift.css";
-import { useNightRead, useSeen } from "./api";
+import { useListRead, useSeen } from "./api";
 import type { ReactNode } from "react";
-import { isMoving, type Night, NO_NIGHT } from "./rules";
+import { isMoving, type JobList, NO_JOBS } from "./rules";
 
-/** At most four words: what is in the tray, how far the night is, or what it wants. */
-function useLine(night: Night): ReactNode {
-  const { seen } = useSeen(night);
+/** At most four words: what waits to start, how far the jobs are, or what they want. */
+function useLine(list: JobList): ReactNode {
+  const { seen } = useSeen(list);
   const many = seen.length;
-  if (many === 0) return "Tray is empty";
-  if (night.startedAt === null) return many === 1 ? "1 job in the tray" : `${many} in the tray`;
+  if (many === 0) return "No jobs";
+  if (list.startedAt === null) return `${many} ready to start`;
   const need = seen.filter((one) => one.is === "needs").length;
   if (need > 0) return <mark className="ns-chip">{need === 1 ? "1 needs you" : `${need} need you`}</mark>;
   const unsent = seen.filter((one) => one.is === "unsent").length;
@@ -21,6 +21,6 @@ function useLine(night: Night): ReactNode {
 }
 
 export default function LaunchEntry() {
-  const { value } = useNightRead();
-  return <Launch name="Night Shift" line={useLine(value ?? NO_NIGHT)} />;
+  const { value } = useListRead();
+  return <Launch name="Job List" line={useLine(value ?? NO_JOBS)} />;
 }

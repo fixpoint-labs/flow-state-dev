@@ -1,8 +1,8 @@
-/** Hears every task's ending on the server, so a job's is kept with no window open and before Owl reads it. */
+/** Hears every task's ending on the server, so a job's is kept with no window open and before the checker reads it. */
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { wordsOf } from "../ui/rules";
-import { editNight, resources } from "./store";
+import { editList, resources } from "./store";
 
 const settled = z.object({
   notice: z.object({ ending: z.string(), output: z.unknown().optional(), error: z.string().optional() }).passthrough(),
@@ -21,7 +21,7 @@ export const hearEnding = handler({
     const how = z.enum(["completed", "errored", "cancelled"]).safeParse(notice.ending);
     // Anybody else's task, or one that is about to run again.
     if (!job.success || !how.success) return;
-    await editNight(ctx, {
+    await editList(ctx, {
       do: "ended",
       id: job.data.job,
       key: job.data.key,

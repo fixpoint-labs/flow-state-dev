@@ -22,11 +22,16 @@ export function Launch({ name, line }: { name: string; line: ReactNode }) {
 }
 
 /** Something failed: what, and a way on. */
-export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
+export function Problem({ children, onRetry, onClose }: { children: ReactNode; onRetry?: () => void; onClose?: () => void }) {
   return (
     <div role="alert" className="ns-note" data-tone="problem">
       <span>{children}</span>
       {onRetry === undefined ? null : <Button onClick={onRetry}>Try again</Button>}
+      {onClose === undefined ? null : (
+        <Button look="quiet" onClick={onClose}>
+          Dismiss
+        </Button>
+      )}
     </div>
   );
 }

@@ -1,24 +1,17 @@
-/** One job on the card: where it stands, its one line, and what the user can do about it. */
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+/** One job on the list: where it stands, what came of it and the words that show it, and what the user can do about it. */
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Held, useKept } from "./api";
-import { isMoving, type Job, plain, type Seen, type Standing } from "./rules";
+import { judge } from "./export";
+import { isMoving, type Job, plain, type Seen, STATUS } from "./rules";
 import { Button } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { clock } from "./sky";
 
-const WORD: Readonly<Record<Standing, string>> = { tray: "In the tray", unsent: "Not started", queued: "Starting", working: "Working", checking: "Checking", needs: "Needs you", blocked: "Blocked", done: "Done", unchecked: "Finished, not checked" };
-
-function Mark({ is }: { is: Standing }) {
-  return (
-    <svg className="ns-mark" data-is={is} viewBox="0 0 20 20" aria-hidden>
-      <circle cx="10" cy="10" r="8.5" />
-      {is === "done" ? <path d="m6 10.3 2.8 2.800L14.2 7.3" /> : null}
-      {is === "unchecked" ? <path d="M6.5 10h7" /> : null}
-      {is === "blocked" || is === "unsent" ? <path d="m7 7 6 6m0-6-6 6" /> : null}
-      {is === "needs" ? <path d="M7.7 7.800a2.4 2.4 0 1 1 3.4 2.200c-.8.4-1.1.8-1.1 1.600m0 2.600v.1" /> : null}
-    </svg>
-  );
-}
+/** The time, with the day once that isn't today. */
+const when = (at: number): string => {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+};
 
 /** A button that can't be undone: the first press asks, in its place. */
 export function Sure({ label, question, yes, no, busy, describedBy, onYes }: { label: string; question: string; yes: string; no: string; busy: boolean; describedBy?: string; onYes: () => void }) {
@@ -47,107 +40,179 @@ export function Sure({ label, question, yes, no, busy, describedBy, onYes }: { l
   );
 }
 
-/** Takes the user's answer. What was typed stays when it doesn't go through. */
-function Answer({ keep, question, yesNo, busy, primary, onAnswer }: { keep: string; question: string; yesNo: boolean; busy: boolean; primary: boolean; onAnswer: (answer: string | boolean) => Promise<boolean> }) {
+/** Takes the user's words. What was typed stays when it doesn't go through. */
+function Words({ keep, label, placeholder, send, busy, primary, focus = false, onSend, children }: { keep: string; label: string; placeholder: string; send: string; busy: boolean; primary: boolean; focus?: boolean; onSend: (words: string) => Promise<boolean>; children?: ReactNode }) {
   const [text, setText] = useKept(keep, "");
-  const look = primary ? "primary" : undefined;
-  if (yesNo)
-    return (
-      <div className="ns-acts">
-        <Button look={look} disabled={busy} onClick={() => void onAnswer(true)}>
-          Yes, go ahead
-        </Button>
-        <Button disabled={busy} onClick={() => void onAnswer(false)}>
-          No
-        </Button>
-      </div>
-    );
-  const send = async (event: FormEvent) => {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focus) field.current?.focus();
+  }, [focus]);
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (text.trim() !== "" && !busy && (await onAnswer(text.trim()))) setText("");
+    if (text.trim() !== "" && !busy && (await onSend(text.trim()))) setText("");
   };
   return (
-    <form className="ns-answer" onSubmit={(event) => void send(event)}>
-      <input className="ns-field" aria-label={`Your answer to: ${question}`} placeholder="Your answer" value={text} maxLength={2_000} onChange={(event) => setText(event.target.value)} />
-      <Button type="submit" look={look} disabled={busy || text.trim() === ""}>
-        {busy ? "Sending" : "Answer"}
+    <form className="ns-answer" onSubmit={(event) => void submit(event)}>
+      <input ref={field} className="ns-field" aria-label={label} placeholder={placeholder} value={text} maxLength={2_000} onChange={(event) => setText(event.target.value)} />
+      <Button type="submit" look={primary ? "primary" : undefined} disabled={busy || text.trim() === ""}>
+        {busy ? "Sending" : send}
       </Button>
+      {children}
     </form>
   );
 }
 
-export type EntryProps = { one: Seen; held?: Held; primary?: boolean; links?: Links; onEdit?: (job: Job) => void; onDrop?: (job: Job) => void; };
+/** What can be done with a job that has ended. */
+function Ended({ one, held, busy, title, onDrop }: { one: Seen; held: Held; busy: boolean; title: string; onDrop: () => void }) {
+  const { job, is } = one;
+  const [noting, setNoting] = useState<boolean>();
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (noting === false) opener.current?.focus();
+  }, [noting]);
+  if (noting === true)
+    return (
+      <Words keep={`night-shift.note ${job.id} ${job.turn}`} label={`What should change in: ${job.text}`} placeholder="What should change?" send="Send" busy={busy} primary={false} focus onSend={(words) => held.send(job, words)}>
+        <Button look="quiet" onClick={() => setNoting(false)}>
+          Cancel
+        </Button>
+      </Words>
+    );
+  return (
+    <div className="ns-acts">
+      {is === "blocked" || is === "unchecked" || is === "unsent" ? (
+        <Button disabled={busy} onClick={() => void held.send(job)} aria-describedby={title}>
+          {busy ? "Sending" : is === "unsent" ? "Start it now" : "Try again"}
+        </Button>
+      ) : null}
+      {job.ending === null || is === "needs" ? null : (
+        <Button ref={opener} look={is === "done" ? undefined : "quiet"} disabled={busy} onClick={() => setNoting(true)} aria-describedby={title}>
+          Send back
+        </Button>
+      )}
+      {job.ending === null || (is === "done" && !job.settled) ? null : (
+        <Button look="quiet" disabled={busy} onClick={() => void held.settle(job, !job.settled)} aria-describedby={title}>
+          {job.settled ? "Undo mark as done" : "Mark as done"}
+        </Button>
+      )}
+      <Button look="quiet" disabled={busy} onClick={onDrop} aria-describedby={title}>
+        Remove
+      </Button>
+    </div>
+  );
+}
+
+/** One line of the list, when the open job is drawn whole beside it. */
+export function Line({ one, open, onOpen }: { one: Seen; open: boolean; onOpen: () => void }) {
+  const { job, is, line, at } = one;
+  return (
+    <li>
+      <button type="button" className="ns-line" data-is={is} aria-current={open || undefined} onClick={onOpen}>
+        <span className="ns-status">{STATUS[is]}</span>
+        <span className="ns-line-words">
+          <strong>{job.text}</strong>
+          {line === "" ? null : <span>{line}</span>}
+        </span>
+        <span className="ns-entry-who">
+          <span>{job.toName}</span>
+          {at === null ? null : <span className="ns-time">{when(at)}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** `beside`: it stands on its own beside the list, with its answer open. */
+export type EntryProps = { one: Seen; held?: Held; primary?: boolean; beside?: boolean; links?: Links; onEdit?: (job: Job) => void };
 /** Without `held` it is only to look at. */
-export function Entry({ one, held, primary = false, links = {}, onEdit, onDrop }: EntryProps) {
+export function Entry({ one, held, primary = false, beside = false, links = {}, onEdit }: EntryProps) {
   const { job, is, line, at, wait } = one;
+  const Root = beside ? "article" : "li";
   const title = useId();
   const busy = held?.busy.has(job.id) ?? false;
+  /** Its task is still going, or stopped on a question of its own. */
   const open = is === "queued" || is === "working" || is === "checking" || wait !== null;
-  const ended = !isMoving(is);
-  const said = job.ending === null ? "" : plain(job.ending.said);
+  const said = job.ending === null || open ? "" : plain(job.ending.said);
+  const quote = isMoving(is) || wait !== null || job.signed?.quote === job.signed?.line ? null : (job.signed?.quote ?? null);
+  const answer = (
+    <div className="ns-said" tabIndex={0} role="group" aria-label={`Answer from ${job.toName}`}>
+      {said}
+    </div>
+  );
+  const by = judge(one);
   const { openTask, openTeammate } = links;
   const elsewhere = wait?.takes === "elsewhere" ? wait : undefined;
   const go = elsewhere === undefined ? undefined : openTask !== undefined && job.taskId !== null ? () => openTask({ sessionId: elsewhere.sessionId, taskId: job.taskId! }) : openTeammate === undefined ? undefined : () => openTeammate(job.to);
+  /** Its question is answered here, so calling it off stands beside that. */
+  const answering = is === "needs" && elsewhere === undefined;
+  const drop = () => void held?.drop(job);
+  const callOff = <Sure label="Call off" question="Stop this job?" yes="Stop it" no="Keep it going" busy={busy} describedBy={title} onYes={drop} />;
   return (
-    <li className="ns-entry" data-is={is} aria-labelledby={title}>
-      {is === "tray" ? null : <Mark is={is} />}
+    <Root className="ns-entry" data-is={is} data-beside={beside || undefined} aria-labelledby={title}>
+      <span className="ns-status">{STATUS[is]}</span>
       <div className="ns-entry-body">
-        {/* In the morning the news comes first, and the job it answers below. */}
-        {ended ? (
-          <p className="ns-entry-news" key={line}>
-            {line}
-          </p>
-        ) : null}
         <h3 id={title}>{job.text}</h3>
-        {ended || is === "tray" ? null : (
-          <p className="ns-entry-line" key={line}>
-            {line}
+        {line === "" ? null : <p className="ns-entry-line">{line}</p>}
+        {quote === null ? null : (
+          <blockquote className="ns-quote">
+            <span className="ns-hidden">From {job.toName}'s answer: </span>“{quote}”
+          </blockquote>
+        )}
+        {by === "" ? null : (
+          <p className="ns-by" data-by={by}>
+            {by === "You" ? "Marked done by you" : is === "done" ? "Checked by Job Checker" : "Job Checker's reading"}
           </p>
         )}
-        {ended || is === "tray" ? (
-          <p className="ns-entry-who">
-            {is === "tray" ? null : <strong>{WORD[is]}</strong>}
-            <span>{job.toName}</span>
-            {at === null ? null : <span className="ns-time">{clock(at)}</span>}
-          </p>
-        ) : null}
-        {held === undefined ? null : (
+        {said === "" || said === line ? null : beside ? (
+          answer
+        ) : (
+          <details>
+            <summary>Read the full answer</summary>
+            {answer}
+          </details>
+        )}
+        {held === undefined ? null : is === "ready" ? (
+          <div className="ns-acts">
+            <Button look="quiet" disabled={busy} onClick={() => onEdit?.(job)} aria-describedby={title}>
+              Edit
+            </Button>
+            <Button look="quiet" disabled={busy} onClick={drop} aria-describedby={title}>
+              Remove
+            </Button>
+          </div>
+        ) : (
           <>
-            {is === "needs" && elsewhere === undefined ? (
-              <Answer key={wait?.id ?? job.turn} keep={`night-shift.answer ${wait?.id ?? `${job.id} ${job.turn}`}`} question={line} yesNo={wait?.takes === "yes-no"} busy={busy} primary={primary} onAnswer={(answer) => (wait === null ? held.send(job, String(answer)) : held.answer(job, wait, answer))} />
+            {is === "needs" && wait?.takes === "yes-no" ? (
+              <div className="ns-acts">
+                <Button look={primary ? "primary" : undefined} disabled={busy} onClick={() => void held.answer(job, wait, true)}>
+                  Yes, go ahead
+                </Button>
+                <Button disabled={busy} onClick={() => void held.answer(job, wait, false)}>
+                  No
+                </Button>
+                {callOff}
+              </div>
+            ) : answering ? (
+              <Words key={wait?.id ?? job.turn} keep={`night-shift.answer ${wait?.id ?? `${job.id} ${job.turn}`}`} label={`Your answer to: ${line}`} placeholder="Your answer" send="Answer" busy={busy} primary={primary} onSend={(words) => (wait === null ? held.send(job, words) : held.answer(job, wait, words))}>
+                {open ? callOff : null}
+              </Words>
             ) : null}
-            {elsewhere !== undefined && go === undefined ? <p className="ns-entry-who">Open Owl in the sidebar to answer this one.</p> : null}
-            {said === "" || said === line ? null : (
-              <details>
-                <summary>Read the full answer</summary>
-                <div className="ns-said" tabIndex={0} role="group" aria-label={`Answer from ${job.toName}`}>
-                  {said}
-                </div>
-              </details>
+            {elsewhere === undefined ? null : go === undefined ? <p className="ns-by">Open Job Checker in the sidebar to answer this one.</p> : null}
+            {open && !answering ? (
+              <div className="ns-acts">
+                {go === undefined ? null : <Button onClick={go}>See the question</Button>}
+                {callOff}
+              </div>
+            ) : open ? null : (
+              <Ended key={`${job.id} ${job.turn}`} one={one} held={held} busy={busy} title={title} onDrop={drop} />
             )}
-            <div className="ns-acts" data-aside={is === "tray" || (open && wait === null) || undefined}>
-              {go === undefined ? null : <Button onClick={go}>See the question</Button>}
-              {is === "blocked" || is === "unsent" || is === "unchecked" ? (
-                <Button disabled={busy} onClick={() => void held.send(job)} aria-describedby={title}>
-                  {busy ? "Sending" : is === "unsent" ? "Start it now" : "Try again"}
-                </Button>
-              ) : null}
-              {onEdit === undefined || is !== "tray" ? null : (
-                <Button look="quiet" disabled={busy} onClick={() => onEdit(job)} aria-describedby={title}>
-                  Edit
-                </Button>
-              )}
-              {is === "done" ? null : open && job.taskId !== null ? (
-                <Sure label="Call off" question="Stop this job?" yes="Stop it" no="Keep it going" busy={busy} describedBy={title} onYes={() => onDrop?.(job)} />
-              ) : (
-                <Button look="quiet" disabled={busy} onClick={() => onDrop?.(job)} aria-describedby={title}>
-                  {open ? "Call off" : "Remove"}
-                </Button>
-              )}
-            </div>
           </>
         )}
       </div>
-    </li>
+      <p className="ns-entry-who">
+        <span>{job.toName}</span>
+        {at === null ? null : <span className="ns-time">{when(at)}</span>}
+      </p>
+    </Root>
   );
 }
