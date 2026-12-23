@@ -31,7 +31,7 @@ describe("draft-review screens", () => {
     expect(screen.getByText("Nothing to review")).toBeTruthy();
     fireEvent.click(await button("Show me a sample"));
     expect(await screen.findByText("Sample.")).toBeTruthy();
-    expect(screen.getByText("Nobody asked for this")).toBeTruthy();
+    expect(screen.getByText("You didn't ask for this")).toBeTruthy();
     fireEvent.click(await button("Remove sample"));
     expect(await button("Paste a document")).toBeTruthy();
     // It never reached the user's own data.

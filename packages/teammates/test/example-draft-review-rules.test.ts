@@ -1,8 +1,8 @@
 /** Draft Review's promise, on its rules alone: nothing changes unseen, and code, not the model, says which comment a change belongs to. */
 import { describe, expect, it } from "vitest";
 import { cut, parse } from "../../../plugins/draft-review/ui/markdown";
-import { draw } from "../../../plugins/draft-review/ui/redline";
-import { type Answer, apply, begin, type Change, changesOf, documentOf, faultsOf, isUnasked, landed, latest, openOf, placeOf, Refused, type Review, sending, type Span, textOf } from "../../../plugins/draft-review/ui/rules";
+import { draw, sourceOf } from "../../../plugins/draft-review/ui/redline";
+import { type Answer, apply, begin, type Change, changesOf, documentOf, faultsOf, isUnasked, landed, latest, isOpen, openOf, placeOf, Refused, refit, type Review, sending, type Span, textOf } from "../../../plugins/draft-review/ui/rules";
 import { sample } from "../../../plugins/draft-review/ui/sample";
 
 const DOC = `# Launch plan
@@ -96,7 +96,7 @@ describe("a new version", () => {
         { action: "replace", paragraph: 9, text: "1. One\n2. One and a half", comments: [2] },
       ],
     });
-    const undo = (of: Review, changes: readonly Change[]) => apply(of, changes.map((one) => ({ do: "undo" as const, change: one.id, on: true })), 5);
+    const undo = (of: Review, changes: readonly Change[]) => apply(of, [{ do: "undo", changes: changes.map((one) => one.id), on: true }], 5);
     const one = documentOf(latest(undo(review, [by(review, "Monday")])).blocks);
     expect(one).toContain("**Friday**");
     expect(one).toContain("$25");
@@ -121,17 +121,117 @@ describe("a new version", () => {
   });
 });
 
+/** `text` with one paragraph replaced, for no comment, and the version that makes. */
+function rewritten(text: string, to: string, paragraph = 1): Review {
+  const review = sending(apply(begin({ id: "r", text }, 1), [{ do: "comment", id: "c1", version: 1, span: null, text: "Look" }], 2), { round: "one", request: "", since: 3 });
+  return landed(review, "one", { answers: answered("unchanged"), changes: [{ action: "replace", paragraph, text: to, comments: [] }] }, 4);
+}
+/** What a reader sees marked, in the words or under them. */
+const seen = (review: Review) => latest(review).blocks.flatMap((block) => {
+  const { pieces, hidden, old } = draw(block);
+  return [...pieces.filter((one) => one.tone !== "same").map((one) => one.change), ...hidden.map((one) => one.id), ...(old === undefined ? [] : [old.change])];
+});
+describe("nothing changes unseen", () => {
+  it.each([
+    ["a heading's level", "## Plan", "### Plan"],
+    ["a list's number", "1. First", "2. First"],
+    ["where a link goes", "See [it](https://a.b).", "See [it](https://a.c)."],
+    ["a table's alignment", "| a |\n| --- |\n| b |", "| a |\n| ---: |\n| b |"],
+    ["a line", "Before", "---"],
+  ])("shows a change of %s", (_what, before, after) => {
+    const review = rewritten(before, after);
+    const [change] = changesOf(latest(review));
+    expect(documentOf(latest(review).blocks)).toBe(after);
+    expect(seen(review)).toContain(change!.id);
+    expect(sourceOf(change!)).not.toEqual({ gone: "", put: "" });
+  });
+  it("keeps the old spacing when nobody asked for another, and gives back the exact text on undo", () => {
+    expect(documentOf(latest(rewritten("Alpha.  Beta.", "Alpha. Beta.")).blocks)).toBe("Alpha.  Beta.");
+    for (const [before, after] of [["Alpha. Beta.", "Beta."], ["Beta.", "Alpha. Beta."], ["A. B. C.", "A. C."], ["- a\n  - b. c.", "- a\n  - c."]] as const) {
+      const review = rewritten(before, after, before.startsWith("-") ? 2 : 1);
+      const undone = apply(review, [{ do: "undo", changes: changesOf(latest(review)).map((one) => one.id), on: true }], 5);
+      expect(documentOf(latest(undone).blocks)).toBe(before);
+    }
+  });
+  it("keeps a nested item nested when the answer lost its indent", () => {
+    expect(documentOf(latest(rewritten("- a\n  - b", "- c", 2)).blocks)).toBe("- a\n  - c");
+  });
+  it("keeps a paragraph put between two lines of one list from running into them", () => {
+    let review = sending(apply(begin({ id: "r", text: "- a\n- b" }, 1), [{ do: "comment", id: "c1", version: 1, span: null, text: "x" }], 2), { round: "one", request: "", since: 3 });
+    review = landed(review, "one", { answers: answered("changed"), changes: [{ action: "insert_after", paragraph: 1, text: "Between", comments: [1] }] }, 4);
+    expect(documentOf(latest(review).blocks)).toBe("- a\n\nBetween\n\n- b");
+  });
+  it("doesn't let a removal hide behind a comment that was only answered", () => {
+    const review = round(["Item two"], { answers: answered("needs_info"), changes: [{ action: "remove", paragraph: 4, text: "", comments: [] }] });
+    expect(changesOf(latest(review)).every(isUnasked)).toBe(true);
+  });
+  it("doesn't let a comment on the whole document explain a change it isn't named for", () => {
+    const review = round([null], { answers: answered("changed"), changes: [{ action: "replace", paragraph: 4, text: "- Item 2", comments: [] }] });
+    expect(changesOf(latest(review)).every(isUnasked)).toBe(true);
+  });
+});
+
+describe("a second round", () => {
+  /** Version 2 has "$25" for a comment and "Monday" for nobody; then another comment is sent. */
+  const second = (settle: (review: Review) => Review, changes: Answer["changes"]) => {
+    let review = settle(round(["$20 a month"], { answers: answered("changed"), changes: [{ action: "replace", paragraph: 2, text: P2.replace("$20", "$25").replace("Friday", "Monday"), comments: [] }] }));
+    review = apply(review, [{ do: "comment", id: "d1", version: 2, span: spanOf(review, "Item two"), text: "Drop it" }], 5);
+    return landed(sending(review, { round: "two", request: "", since: 6 }), "two", { answers: answered("changed"), changes }, 7);
+  };
+  it("still shows what you haven't looked at, with its undo", () => {
+    const review = second((one) => one, []);
+    const change = by(review, "Monday");
+    expect(isOpen(review, change)).toBe(true);
+    expect(seen(review)).toContain(change.id);
+    expect(textOf(latest(apply(review, [{ do: "undo", changes: [change.id], on: true }], 8)).blocks[1]!)).toContain("Friday");
+  });
+  it("takes what you kept as the text", () => {
+    const review = second((one) => apply(one, changesOf(latest(one)).filter(isUnasked).map((change) => ({ do: "keep" as const, change: change.id, on: true })), 5), []);
+    expect(changesOf(latest(review)).some((one) => one.after.includes("Monday"))).toBe(false);
+    expect(documentOf(latest(review).blocks)).toContain("Monday");
+  });
+  it("compares words changed twice with the ones you last agreed to", () => {
+    const review = second((one) => one, [{ action: "replace", paragraph: 2, text: P2.replace("$20", "$25").replace("Friday", "Tuesday"), comments: [] }]);
+    expect(by(review, "Tuesday").before).toContain("Friday");
+  });
+});
+
+describe("where a comment stands", () => {
+  const two = begin({ id: "r", text: "Alpha beta.\n\nGamma delta.\n\nLast." }, 1);
+  const across: Span = { block: "p1", from: 6, last: "p2", to: 5 };
+  it("keeps words over two paragraphs while they stand", () => {
+    let review = apply(two, [{ do: "comment", id: "c1", version: 1, span: across, text: "Join" }], 2);
+    review = landed(sending(review, { round: "one", request: "", since: 3 }), "one", { answers: answered("unchanged"), changes: [] }, 4);
+    expect(placeOf(review, review.comments[0]!)).toEqual({ span: across, moved: false });
+  });
+  it("keeps the words themselves once their paragraph is gone, for a reply too", () => {
+    let review = apply(two, [{ do: "comment", id: "c1", version: 1, span: { block: "p3", from: 0, last: "p3", to: 5 }, text: "Drop" }], 2);
+    review = landed(sending(review, { round: "one", request: "", since: 3 }), "one", { answers: answered("changed"), changes: [{ action: "remove", paragraph: 3, text: "", comments: [1] }] }, 4);
+    // Its removal is still marked where it was; its words are nowhere.
+    review = apply(review, [{ do: "reply", id: "c1", text: "No, bring it back" }], 5);
+    expect(review.comments[0]).toMatchObject({ span: null, quote: "Last.", state: "draft" });
+  });
+  it("finds a half-written comment's words in the next version, or says they are gone", () => {
+    const span: Span = { block: "p2", from: 6, last: "p2", to: 11 };
+    expect(refit(latest(begin({ id: "x", text: "A.\n\nNew gamma delta." }, 1)).blocks, span, "delta")).toMatchObject({ block: "p2", from: 10, to: 15 });
+    expect(refit(latest(begin({ id: "x", text: "A." }, 1)).blocks, span, "delta")).toBeNull();
+  });
+});
+
 describe("what the reviser may answer", () => {
   const sent = () => sending(apply(begin({ id: "r", text: DOC }, 1), [{ do: "comment", id: "c1", version: 1, span: null, text: "Shorter" }], 2), { round: "one", request: "", since: 3 });
   it("names a paragraph that isn't there, one changed twice, and a comment left out", () => {
     const change = (paragraph: number) => ({ action: "replace" as const, paragraph, text: "x", comments: [] });
     expect(faultsOf(sent(), { answers: [], changes: [change(99), change(2), change(2)] })).toEqual([expect.stringContaining("no paragraph 99"), expect.stringContaining("Paragraph 2 is changed more than once"), "Comment 1 has no answer."]);
   });
+  it("can't make the document longer than a review holds", () => {
+    expect(faultsOf(sent(), { answers: answered("changed"), changes: [{ action: "insert_after", paragraph: 1, text: "x".repeat(60_000), comments: [1] }] })).toEqual([expect.stringContaining("It can hold 60000")]);
+  });
 });
 
 describe("the user's say", () => {
   it("locks an approved version, and starts another round as a new one", () => {
-    let review = apply(begin({ id: "r", text: DOC }, 1), [{ do: "approve", version: 1 }], 2);
+    let review = apply(begin({ id: "r", text: DOC }, 1), [{ do: "approve", version: 1, text: DOC }], 2);
     expect(() => apply(review, [{ do: "comment", id: "c", version: 1, span: null, text: "Late" }], 3)).toThrow(Refused);
     review = apply(review, [{ do: "again" }], 3);
     expect(latest(review).n).toBe(2);
@@ -139,9 +239,19 @@ describe("the user's say", () => {
     expect(documentOf(review.versions[0]!.blocks)).toBe(DOC);
   });
   it("counts the user's own edit as neither asked for nor unasked", () => {
-    const review = apply(begin({ id: "r", text: DOC }, 1), [{ do: "rewrite", version: 1, block: "p2", text: P2.replace("$20", "$30") }], 2);
+    const review = apply(begin({ id: "r", text: DOC }, 1), [{ do: "rewrite", version: 1, block: "p2", from: P2, text: P2.replace("$20", "$30") }], 2);
     expect(changesOf(latest(review))).toMatchObject([{ yours: true }]);
     expect(openOf(review).unasked).toBe(0);
+  });
+  it("keeps the user's edit beside a change in the same paragraph, and refuses one made on older words", () => {
+    let review = round(["$20 a month"], { answers: answered("changed"), changes: [{ action: "replace", paragraph: 2, text: P2.replace("$20", "$25"), comments: [1] }] });
+    const from = P2.replace("$20", "$25");
+    review = apply(review, [{ do: "rewrite", version: 2, block: "p2", from, text: from.replace("Friday", "Sunday") }], 5);
+    expect(changesOf(latest(review)).map((one) => one.yours).sort()).toEqual([false, true]);
+    expect(() => apply(review, [{ do: "rewrite", version: 2, block: "p2", from, text: "Mine" }], 6)).toThrow("changed while you were editing");
+  });
+  it("approves only the text the user saw", () => {
+    expect(() => apply(begin({ id: "r", text: DOC }, 1), [{ do: "approve", version: 1, text: "Something else" }], 2)).toThrow("changed in another window");
   });
   it("refuses a comment on a version that isn't the newest", () => {
     const review = round([null], { answers: answered("unchanged"), changes: [] });

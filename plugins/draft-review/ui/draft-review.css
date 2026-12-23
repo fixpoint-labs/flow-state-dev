@@ -133,6 +133,8 @@
 }
 .rv-margin {
   position: relative;
+  overflow: clip;
+  overflow-clip-margin: 8px;
 }
 .rv-beside {
   position: absolute;
@@ -279,7 +281,7 @@
 .rv-paper mark {
   border-radius: 2px;
   background: var(--accent-soft);
-  box-shadow: 0 1.5px 0 var(--accent);
+  box-shadow: 0 1.5px 0 color-mix(in srgb, var(--accent) 65%, var(--ink));
   color: inherit;
   cursor: pointer;
 }
@@ -430,7 +432,13 @@
 .rv-writer .rv-field {
   resize: vertical;
 }
-.rv-writer .rv-field[data-mono] {
+.rv-writer .rv-field[data-paragraph] {
+  field-sizing: content;
+  max-height: 60vh;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.rv-writer .rv-field[data-paragraph="code"] {
   font: 13px/1.55 var(--font-mono);
 }
 
@@ -498,19 +506,46 @@
   background: var(--bg);
   list-style: none;
 }
-.rv-list li {
+.rv-reviews {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--s4);
+  container-type: inline-size;
+}
+.rv-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: var(--s1) var(--s2);
+  column-gap: var(--s2);
   padding-right: var(--s2);
+}
+.rv-sure {
+  grid-column: 2 / -1;
+  gap: var(--s2);
+}
+/* Too narrow for one line: the state goes under the title, and Delete stays at the end of the first. */
+@container (max-width: 480px) {
+  .rv-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rv-list .rv-state {
+    grid-row: 2;
+    justify-self: start;
+    margin: 0 0 var(--s3) var(--s3);
+  }
+  .rv-list li:has(.rv-state) .rv-open {
+    padding-bottom: var(--s1);
+  }
+  .rv-sure {
+    grid-column: 1 / -1;
+    padding: 0 0 var(--s3) var(--s3);
+  }
 }
 .rv-list li + li {
   border-top: 1px solid var(--line);
 }
 .rv-open {
   display: flex;
-  flex: 1 1 220px;
   flex-direction: column;
   min-width: 0;
   padding: var(--s3);
@@ -570,6 +605,50 @@
     transition: none;
   }
 }
-.rv-paper del + ins {
+.rv-paper :is(del:not([data-calm]), del[data-active]) + ins {
   margin-left: 3px;
+}
+
+/* A change the user said yes to reads as text; its old words come back while it is picked. */
+.rv-paper ins[data-calm]:not([data-active]) {
+  background: none;
+  text-decoration-color: var(--line3);
+  text-decoration-thickness: 1px;
+}
+.rv-paper :is(del, .rv-source)[data-calm]:not([data-active]) {
+  display: none;
+}
+.rv-source {
+  margin-top: 2px;
+  color: var(--ink3);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.rv-source :is(del, ins) {
+  font-family: var(--font-mono);
+}
+.rv-words del {
+  color: var(--ink3);
+  text-decoration-color: var(--red);
+}
+.rv-words ins {
+  background: var(--donebg);
+  text-decoration: none;
+}
+
+/* Beside the document only the note that is picked shows all it has. */
+.rv-margin .rv-card:not([data-active]) :is(.rv-said, .rv-answer p) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.rv-margin .rv-card:not([data-active]) .rv-more {
+  display: none;
+}
+.rv-more {
+  display: contents;
+}
+.rv-review:not([data-wide]) .rv-bar [data-look="primary"] {
+  order: -1;
 }

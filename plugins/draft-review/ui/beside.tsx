@@ -1,4 +1,4 @@
-/** Notes in the margin, each level with the words it is about, and none over another. */
+/** Notes in the margin, each level with the words it is about, and none over another. The one picked always is; the others make room. */
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 const GAP = 10;
@@ -52,12 +52,10 @@ export function Margin({ notes, active, paper }: { notes: readonly Beside[]; act
     let tops = down(0, []);
     const pick = all.findIndex((note) => note.id === on);
     if (pick > 0 && tops[pick]! > wish[pick]!) {
-      // The one picked stands level with its words, and those before it make room as far as they can.
-      const moved = [...tops];
-      moved[pick] = wish[pick]!;
-      for (let at = pick - 1; at >= 0; at -= 1) moved[at] = Math.min(moved[at]!, moved[at + 1]! - height(at) - GAP);
-      const short = Math.min(0, moved[0]!);
-      tops = down(pick + 1, moved.map((top) => top - short).slice(0, pick + 1));
+      // Those before it move up, out of sight if they must: picking one of them brings it back.
+      tops[pick] = wish[pick]!;
+      for (let at = pick - 1; at >= 0; at -= 1) tops[at] = Math.min(tops[at]!, tops[at + 1]! - height(at) - GAP);
+      tops = down(pick + 1, tops.slice(0, pick + 1));
     }
     const end = all.length === 0 ? 0 : tops.at(-1)! + height(all.length - 1);
     setPlaced((now) => (now.height === end && all.every((note, at) => now.tops.get(note.id) === tops[at]) && now.tops.size === all.length ? now : { tops: new Map(all.map((note, at) => [note.id, tops[at]!])), height: end, before: new Set(now.tops.keys()) }));

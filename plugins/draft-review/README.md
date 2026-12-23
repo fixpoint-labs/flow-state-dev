@@ -8,7 +8,7 @@ What you can do:
 
 - **Start from a reply.** Press **Review** under any long reply from a teammate, or paste a document of your own.
 - **Comment on words, or on all of it.** Comments stay yours until you press **Send**. You can also edit a paragraph yourself.
-- **See what nobody asked for.** A change that no comment explains is marked **Nobody asked for this**, and one press undoes it. Everything that isn't marked is the same text as before, letter for letter.
+- **See what nobody asked for.** A change that no comment explains is marked **You didn't ask for this**, and one press undoes it. Everything that isn't marked is the same text as before, letter for letter. What you haven't looked at stays marked through the next round.
 - **Settle each answer.** Accept it, reply and send it again, or undo the change. Earlier versions stay readable.
 - **Approve.** An approved version is locked. Copy it, download it as Markdown, or start another round. With the Artifacts plugin installed, you can save it there too.
 
@@ -21,7 +21,7 @@ What you can do:
 
 ## How a round works
 
-Your comments and the document go to a model that has no tools and sees no conversation. It gives back only the paragraphs it changes. The plugin puts those into the document and works out itself which comment each change belongs to, from where the comment's words stand. When the model says a change elsewhere was for one of your comments, you see that as its claim: **Also changed, for “…”**.
+Your comments and the document go to a model that has no tools and sees no conversation. It gives back only the paragraphs it changes. The plugin puts those into the document and works out itself which comment each change belongs to, from where the comment's words stand. When the model says a change elsewhere was for one of your comments, you see that as its claim: **Also changed for “…”**.
 
 The model can't look anything up. When a comment needs a fact that isn't in the document, the answer says **Needs something from you**.
 

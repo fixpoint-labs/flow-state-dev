@@ -59,8 +59,21 @@ function Reviews({ onOpen }: { onOpen: (id: string) => void }) {
   const [pasting, setPasting] = useState(false);
   const [asking, setAsking] = useState<string>();
   const [problem, setProblem] = useState<string>();
+  // The button that had the keyboard is gone, so it goes to one that is left.
+  const list = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState<{ on: string }>();
+  useEffect(() => {
+    if (focus !== undefined) list.current?.querySelector<HTMLElement>(focus.on)?.focus({ preventScroll: true });
+  }, [focus]);
+  const keep = (id: string) => {
+    setAsking(undefined);
+    setFocus({ on: `[data-review="${CSS.escape(id)}"] .rv-delete` });
+  };
   const remove = async (id: string) => {
     setAsking(undefined);
+    const all = [...list.current!.querySelectorAll<HTMLElement>("[data-review]")].map((one) => one.dataset.review!);
+    const next = all[all.indexOf(id) + 1] ?? all[all.indexOf(id) - 1];
+    setFocus({ on: next === undefined ? ".rv-btn" : `[data-review="${CSS.escape(next)}"] .rv-open` });
     try {
       await run("remove", { id });
       setProblem(undefined);
@@ -96,17 +109,17 @@ function Reviews({ onOpen }: { onOpen: (id: string) => void }) {
   const rows = (lines: readonly Line[]) => (
     <ul className="rv-list">
       {lines.map((line) => (
-        <li key={line.id}>
+        <li key={line.id} data-review={line.id}>
           <button type="button" className="rv-open" onClick={() => onOpen(line.id)}>
             <span className="rv-title">{line.title}</span>
             <span className="rv-meta">{[line.by, `version ${line.version}`, ago(line.at)].filter((one) => one !== "").join(", ")}</span>
           </button>
           {asking === line.id ? (
-            <Sure onYes={() => void remove(line.id)} onNo={() => setAsking(undefined)} />
+            <Sure onYes={() => void remove(line.id)} onNo={() => keep(line.id)} />
           ) : (
             <>
               <State line={line} />
-              <Button look="quiet" aria-label={`Delete “${line.title}”`} onClick={() => setAsking(line.id)}>Delete</Button>
+              <Button look="quiet" className="rv-delete" aria-label={`Delete “${line.title}”`} onClick={() => setAsking(line.id)}>Delete</Button>
             </>
           )}
         </li>
@@ -114,7 +127,7 @@ function Reviews({ onOpen }: { onOpen: (id: string) => void }) {
     </ul>
   );
   return (
-    <>
+    <div ref={list} className="rv-reviews">
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {failed === undefined ? null : <Problem onRetry={refresh}>This may be out of date. Teammates isn't answering.</Problem>}
       <div className="rv-tools">
@@ -130,7 +143,7 @@ function Reviews({ onOpen }: { onOpen: (id: string) => void }) {
           {rows(approved)}
         </section>
       )}
-    </>
+    </div>
   );
 }
 function Sure({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
@@ -138,8 +151,8 @@ function Sure({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
   useEffect(() => no.current?.focus(), []);
   useEscape(true, onNo);
   return (
-    <span className="rv-actions" role="group" aria-label="Delete this review and all its versions?">
-      <span className="rv-meta">Delete every version?</span>
+    <span className="rv-actions rv-sure" role="group" aria-label="Delete this review and all its versions?">
+      <span className="rv-meta">Delete this review?</span>
       <button ref={no} type="button" className="rv-btn" onClick={onNo}>Keep</button>
       <Button look="danger" onClick={onYes}>Delete</Button>
     </span>
@@ -147,8 +160,15 @@ function Sure({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
 }
 
 const PASTED = "draft-review:pasted";
+function pasted(): string {
+  try {
+    return localStorage.getItem(PASTED) ?? "";
+  } catch {
+    return ""; // A browser that keeps nothing.
+  }
+}
 function Paste({ onStart, onCancel }: { onStart: (from: Start) => Promise<void>; onCancel: () => void }) {
-  const [text, setText] = useState(() => localStorage.getItem(PASTED) ?? "");
+  const [text, setText] = useState(pasted);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -156,7 +176,8 @@ function Paste({ onStart, onCancel }: { onStart: (from: Start) => Promise<void>;
   useEffect(() => {
     // Kept over a reload, which closes the sheet.
     try {
-      localStorage.setItem(PASTED, text);
+      if (text === "") localStorage.removeItem(PASTED);
+      else localStorage.setItem(PASTED, text);
     } catch {
       // Too long for this browser to keep. It is still in the box.
     }
@@ -167,7 +188,7 @@ function Paste({ onStart, onCancel }: { onStart: (from: Start) => Promise<void>;
     setBusy(true);
     try {
       await onStart({ text });
-      localStorage.removeItem(PASTED);
+      setText("");
     } catch (error) {
       setProblem(errorText(error));
       setBusy(false);

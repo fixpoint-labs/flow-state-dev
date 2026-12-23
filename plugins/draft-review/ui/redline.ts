@@ -1,6 +1,6 @@
 /** What a changed paragraph looks like: its words, with those taken out and those put in. Pure. */
-import { type Marks, type Parsed, parse } from "./markdown";
-import { isChange, textOf, type Block } from "./rules";
+import { cut, type Marks, type Parsed, parse } from "./markdown";
+import { type Block, type Change, isChange, textOf } from "./rules";
 
 export interface Piece extends Marks {
   readonly text: string;
@@ -17,6 +17,8 @@ export interface Drawn {
   readonly pieces: readonly Piece[];
   /** The old paragraph, when it changed too much to mix with the new one: drawn whole, struck through, above it. */
   readonly old?: { readonly parsed: Parsed; readonly change: string };
+  /** Changes that can't be seen in the words, like a link's address or a heading's level, as Markdown. */
+  readonly hidden: readonly Change[];
 }
 
 interface Token extends Marks {
@@ -121,22 +123,21 @@ const piecesOf = (steps: readonly (Step & { change?: string })[]): Piece[] => {
   return out;
 };
 
+/** Where the links in a text go. */
+const addresses = (text: string) => [...text.matchAll(/\]\(([^)]*)\)/g)].map((one) => one[1]).join("\n");
+
 /** The paragraph with its changes marked, or as it reads now when `marked` is false. */
 export function draw(block: Block, marked = true): Drawn {
   const now = parse(textOf(block));
   const live = block.parts.filter(isChange).filter((change) => !change.out);
-  const clean = (change?: string): Piece[] => piecesOf(tokens(now).map((token) => ({ tone: change === undefined ? ("same" as const) : ("new" as const), token, ...(change === undefined ? {} : { change }) })));
-  if (!marked || live.length === 0) return { now, pieces: clean() };
+  const news = tokens(now);
+  if (!marked || live.length === 0) return { now, pieces: piecesOf(news.map((token) => ({ tone: "same" as const, token }))), hidden: [] };
   const before = block.parts.map((part) => (isChange(part) ? part.before : part)).join("");
   const was = parse(before);
-  if (before === "") return { now, pieces: clean(live[0]!.id) };
-  if (textOf(block) === "") return { now, pieces: [], old: { parsed: was, change: live[0]!.id } };
-  if (was.kind !== now.kind || was.rows !== now.rows || was.columns !== now.columns || (was.kind === "code" && live.length === 1)) return { now, pieces: clean(live[0]!.id), old: { parsed: was, change: live[0]!.id } };
-
-  // Compare part by part, so a word only ever matches one in the same change.
   const olds = tokens(was);
-  const news = tokens(now);
   const steps: (Step & { change?: string })[] = [];
+  // Old and new can't be read as one text: all of it is new, and the old stands before it.
+  const apart = before === "" || textOf(block) === "" || was.kind !== now.kind || was.rows !== now.rows || was.columns !== now.columns || (was.kind === "code" && block.parts.length === 1);
   let oldEnd = 0;
   let newEnd = 0;
   let i = 0;
@@ -148,8 +149,33 @@ export function draw(block: Block, marked = true): Drawn {
     const b: Token[] = [];
     while (i < olds.length && olds[i]!.source < oldEnd) a.push(olds[i++]!);
     while (j < news.length && news[j]!.source < newEnd) b.push(news[j++]!);
-    if (isChange(part) && !part.out) steps.push(...compare(a, b).map((step) => ({ ...step, change: part.id })));
+    const mine = isChange(part) && !part.out ? part.id : undefined;
+    if (apart) steps.push(...b.map((token) => ({ tone: "new" as const, token, change: mine ?? live[0]!.id })));
+    // Compare part by part, so a word only ever matches one in the same change.
+    else if (mine !== undefined) steps.push(...compare(a, b).map((step) => ({ ...step, change: mine })));
     else steps.push(...b.map((token) => ({ tone: "same" as const, token })));
   }
-  return { now, pieces: piecesOf(steps) };
+  const old = apart && was.plain.trim() !== "" ? { parsed: was, change: live[0]!.id } : undefined;
+  const seen = new Set([...steps.filter((step) => step.tone !== "same").map((step) => step.change), old?.change]);
+  const mark = !apart && block.parts.length === 1 && before.slice(0, was.prefix) !== textOf(block).slice(0, now.prefix);
+  const hidden = live.filter((change) => !seen.has(change.id) || mark || (change.before !== "" && change.after !== "" && addresses(change.before) !== addresses(change.after)));
+  return { now, pieces: piecesOf(steps), ...(old === undefined ? {} : { old }), hidden };
+}
+
+/** `a` and `b` without what they share at both ends. */
+function trimmed(a: readonly string[], b: readonly string[]): { readonly gone: string; readonly put: string } {
+  let from = 0;
+  while (from < a.length && from < b.length && a[from] === b[from]) from += 1;
+  let back = 0;
+  while (back < a.length - from && back < b.length - from && a.at(-1 - back) === b.at(-1 - back)) back += 1;
+  const rest = (words: readonly string[]) => words.slice(from, words.length - back).join("").trim();
+  return { gone: rest(a), put: rest(b) };
+}
+/** What a change does to the Markdown itself. Both are empty when it only spaces the same text differently. */
+export const sourceOf = (change: Change) => trimmed(change.before.trim().split(/(\s+)/), change.after.trim().split(/(\s+)/));
+/** A change in a few words: what went and what came, without what both share. */
+export function shortOf(change: Change): { readonly gone: string; readonly put: string } {
+  const words = (source: string) => cut(source.trim()).map((one) => parse(one.text).plain).join(" ").match(/[\p{L}\p{N}]+|\s+|./gu) ?? [];
+  const short = trimmed(words(change.before), words(change.after));
+  return short.gone === "" && short.put === "" ? sourceOf(change) : short;
 }

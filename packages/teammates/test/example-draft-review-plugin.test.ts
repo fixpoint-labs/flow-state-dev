@@ -46,9 +46,9 @@ describe("draft-review plugin", () => {
     expect(unasked.map((one) => one.after.trim())).toEqual(["Late numbers wait a week."]);
     expect(await read(alice, "waiting")).toBe(1);
 
-    const undone = (await edit(alice, "r1", [{ do: "undo", change: unasked[0]!.id, on: true }])).review!;
+    const undone = (await edit(alice, "r1", [{ do: "undo", changes: [unasked[0]!.id], on: true }])).review!;
     expect(documentOf(latest(undone).blocks)).toBe(TEXT.replace("Friday", "Thursday"));
-    await edit(alice, "r1", [{ do: "accept", ids: ["c1", "c2"], on: true }, { do: "approve", version: 2 }]);
+    await edit(alice, "r1", [{ do: "accept", ids: ["c1", "c2"], on: true }, { do: "approve", version: 2, text: documentOf(latest(undone).blocks) }]);
     expect(await read(alice, "waiting")).toBe(0);
     // What another plugin can read of it.
     expect(await read(alice, "document", { id: "r1" })).toMatchObject({ approved: 2, text: TEXT.replace("Friday", "Thursday") });
@@ -119,7 +119,7 @@ describe("draft-review plugin", () => {
     expect(await act(app.client(), "open", from)).toEqual(first);
     expect(await read(app.client("bob"), "list")).toEqual({ reviews: [] });
     expect(await reviewOf(app.client("bob"), first.id)).toBeNull();
-    expect((await edit(app.client("bob"), first.id, [{ do: "approve", version: 1 }])).refused).toContain("deleted");
+    expect((await edit(app.client("bob"), first.id, [{ do: "approve", version: 1, text: "" }])).refused).toContain("deleted");
     app = await app.restart();
     expect(await reviewOf(app.client(), first.id)).toMatchObject({ title: "Weekly report", by: "Writer" });
     await act(app.client(), "remove", { id: first.id });

@@ -24,6 +24,8 @@ export interface Held {
   readonly edit: (edits: readonly Edit[]) => Promise<boolean>;
   readonly send: () => void;
   readonly stop: () => void;
+  /** Stop was pressed before the server had begun the round. It ends as soon as it has. */
+  readonly stopping: boolean;
   readonly problem: string | undefined;
   readonly clearProblem: () => void;
   readonly sample: boolean;
@@ -45,7 +47,7 @@ export function useSample(first: Review): Held {
       return false;
     }
   }, []);
-  return { review, versions: review.versions, edit, send: () => setProblem("This is a sample, so nothing is sent."), stop: () => {}, problem, clearProblem: () => setProblem(undefined), sample: true };
+  return { review, versions: review.versions, edit, send: () => setProblem("This is a sample, so nothing is sent."), stop: () => {}, stopping: false, problem, clearProblem: () => setProblem(undefined), sample: true };
 }
 
 /** `review` with edits not yet answered on top. One that no longer fits is left out: the server says why. */
@@ -63,7 +65,11 @@ interface Entry {
   readonly at: number;
 }
 
-/** A stored review, live. Edits are drawn at once and sent one after the other, in the order they were made. */
+/**
+ * A stored review, live. Edits are drawn at once and sent one after the other, in the order they were made.
+ * `pending` holds those not answered yet, which a read that lands meanwhile would hide; `answered` the last
+ * answer, which can be newer than a read that began before it; `going` a round sent but not begun.
+ */
 export function useReview(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
   const client = usePageClient();
   const run = useRun(FLOW);
@@ -152,15 +158,25 @@ export function useReview(id: string): { readonly held: Held | undefined; readon
     });
   }, [client, id, refresh]);
 
+  const [halted, setHalted] = useState<string>();
   const stop = useCallback(() => {
     const waiting = shown.current?.waiting;
     if (waiting === undefined || waiting === null) return;
+    // Not begun: there is nothing to stop yet, so it is stopped below once there is.
+    if (waiting.request === "") return setHalted(waiting.round);
     void edit([{ do: "stopped", round: waiting.round, why: null }]);
-    if (waiting.request !== "") void client.flow(FLOW).request(waiting.request).abort().catch(() => {});
+    void client.flow(FLOW).request(waiting.request).abort().catch(() => {});
   }, [client, edit]);
 
   const begun = base?.waiting?.round;
+  // The server has begun the round, so from here on its own word is drawn.
   useEffect(() => setGoing((now) => (now?.round === begun ? undefined : now)), [begun]);
+  // Stop, pressed too early, takes effect now.
+  useEffect(() => {
+    if (halted === undefined || halted !== begun || shown.current?.waiting?.request === "") return;
+    setHalted(undefined);
+    stop();
+  }, [halted, begun, review, stop]);
 
   // A round whose run ended without a word, as when Teammates was closed, would wait for ever.
   const waiting = base?.waiting;
@@ -196,7 +212,7 @@ export function useReview(id: string): { readonly held: Held | undefined; readon
     return review === undefined || known.some((one) => one.n === latest(review).n) ? known : [...known, { n: latest(review).n, at: latest(review).at }];
   }, [value, review]);
   return {
-    held: review === undefined ? undefined : { review, versions, edit, send, stop, problem, clearProblem: () => setProblem(undefined), sample: false },
+    held: review === undefined ? undefined : { review, versions, edit, send, stop, stopping: halted !== undefined && review.waiting?.round === halted, problem, clearProblem: () => setProblem(undefined), sample: false },
     gone: value !== undefined && value.review === null,
     failed,
     refresh,

@@ -38,7 +38,7 @@ export interface Parsed {
   readonly from: readonly number[];
 }
 
-const FENCE = /^\s*(`{3,}|~{3,})/;
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/;
 const HEADING = /^ {0,3}(#{1,6})[ \t]+/;
 const RULE = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])[ \t]+/;
@@ -81,6 +81,8 @@ export function cut(text: string): Cut[] {
 
 type Piece = { readonly text: string; readonly from: readonly number[] };
 const slice = (piece: Piece, start: number, end: number): Piece => ({ text: piece.text.slice(start, end), from: piece.from.slice(start, end) });
+/** How far a mark may stand from the one that closes it. Without an end, text full of marks takes minutes. */
+const FAR = 4_000;
 type Out = { runs: Run[]; from: number[] };
 
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
@@ -105,8 +107,8 @@ function inline(piece: Piece, marks: Marks, cell: string | undefined, out: Out):
       continue;
     }
     if (char === "`") {
-      const ticks = /^`+/.exec(text.slice(at))![0];
-      const close = new RegExp(`(?<!\`)${ticks}(?!\`)`).exec(text.slice(at + ticks.length));
+      const ticks = /^`+/.exec(text.slice(at, at + FAR))![0];
+      const close = new RegExp(`(?<!\`)${ticks}(?!\`)`).exec(text.slice(at + ticks.length, at + FAR));
       if (close !== null) {
         put(plainFrom, at);
         const start = at + ticks.length;
@@ -118,7 +120,7 @@ function inline(piece: Piece, marks: Marks, cell: string | undefined, out: Out):
       continue;
     }
     if (char === "[" || (char === "!" && text[at + 1] === "[")) {
-      const link = /^!?\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+["'][^)]*["'])?\s*\)/.exec(text.slice(at));
+      const link = /^!?\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+["'][^)]*["'])?\s*\)/.exec(text.slice(at, at + FAR));
       if (link !== null && link[1] !== "") {
         put(plainFrom, at);
         const start = at + (char === "!" ? 2 : 1);
@@ -128,7 +130,7 @@ function inline(piece: Piece, marks: Marks, cell: string | undefined, out: Out):
       }
     }
     if (char === "h" && marks.href === undefined && !WORDLY.test(text[at - 1] ?? " ")) {
-      const address = /^https?:\/\/[^\s<>]*[^\s<>.,;:!?"')\]*_]/.exec(text.slice(at))?.[0];
+      const address = /^https?:\/\/[^\s<>]*[^\s<>.,;:!?"')\]*_]/.exec(text.slice(at, at + FAR))?.[0];
       if (address !== undefined) {
         put(plainFrom, at);
         put(at, at + address.length, { href: address });
@@ -136,11 +138,11 @@ function inline(piece: Piece, marks: Marks, cell: string | undefined, out: Out):
         continue;
       }
     }
-    const mark = /^(\*\*\*|\*\*|__|~~|\*|_)/.exec(text.slice(at))?.[0];
+    const mark = /^(\*\*\*|\*\*|__|~~|\*|_)/.exec(text.slice(at, at + 3))?.[0];
     if (mark !== undefined && /\S/.test(text[at + mark.length] ?? " ") && !(mark.startsWith("_") && WORDLY.test(text[at - 1] ?? " "))) {
       const start = at + mark.length;
       let close = -1;
-      for (let look = text.indexOf(mark, start + 1); look !== -1; look = text.indexOf(mark, look + 1)) {
+      for (let look = text.indexOf(mark, start + 1); look !== -1 && look < start + FAR; look = text.indexOf(mark, look + 1)) {
         const single = mark.length === 1 && (text[look + 1] === mark || text[look - 1] === mark);
         if (/\s/.test(text[look - 1]!) || text[look - 1] === "\\" || single || (mark.startsWith("_") && WORDLY.test(text[look + mark.length] ?? " "))) continue;
         close = look;

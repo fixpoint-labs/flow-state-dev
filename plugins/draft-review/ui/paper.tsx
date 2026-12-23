@@ -1,7 +1,7 @@
 /** The document: its paragraphs as they read, with changes marked, words picked out, and whatever belongs beside them. */
 import { Fragment, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { Marks, Parsed } from "./markdown";
-import { draw, type Drawn, type Piece } from "./redline";
+import { draw, type Drawn, type Piece, sourceOf } from "./redline";
 import { type Block, type Change, changesOf, isUnasked, textOf, type Version } from "./rules";
 
 /** Words picked out in one paragraph, by the note they belong to. */
@@ -16,6 +16,7 @@ interface Drawing {
   readonly active: string | undefined;
   readonly noteOf: (change: string) => string | undefined;
   readonly changes: ReadonlyMap<string, Change>;
+  readonly calm: (change: Change) => boolean;
   readonly onPick: (note: string) => void;
 }
 
@@ -36,13 +37,14 @@ const styled = (piece: Marks, words: ReactNode): ReactNode => {
 
 /** A run of words, cut where a mark starts or ends. */
 function Words({ piece, drawing }: { piece: Piece; drawing: Drawing }) {
-  const { marks, active, noteOf, changes, onPick } = drawing;
+  const { marks, active, noteOf, changes, calm, onPick } = drawing;
   const change = piece.change === undefined ? undefined : changes.get(piece.change);
   const note = piece.change === undefined ? undefined : noteOf(piece.change);
   const unasked = change !== undefined && isUnasked(change) && !change.kept ? "" : undefined;
+  const settled = change !== undefined && calm(change) ? "" : undefined;
   if (piece.tone === "gone")
     return (
-      <del data-unasked={unasked} data-active={note !== undefined && note === active ? "" : undefined} onClick={note === undefined ? undefined : () => onPick(note)}>
+      <del data-unasked={unasked} data-calm={settled} data-active={note !== undefined && note === active ? "" : undefined} onClick={note === undefined ? undefined : () => onPick(note)}>
         {styled(piece, piece.text)}
       </del>
     );
@@ -63,7 +65,7 @@ function Words({ piece, drawing }: { piece: Piece; drawing: Drawing }) {
       );
     if (piece.tone === "same") return <Fragment key={from}>{marked}</Fragment>;
     return (
-      <ins key={from} data-unasked={unasked} data-active={note !== undefined && note === active ? "" : undefined} onClick={note === undefined || top !== undefined ? undefined : () => onPick(note)}>
+      <ins key={from} data-unasked={unasked} data-calm={settled} data-active={note !== undefined && note === active ? "" : undefined} onClick={note === undefined || top !== undefined ? undefined : () => onPick(note)}>
         {marked}
       </ins>
     );
@@ -122,15 +124,27 @@ const asPieces = (parsed: Parsed): Piece[] => {
   });
 };
 
+/** A change that can't be seen in the words, as the Markdown it changed. */
+function Source({ change, drawing }: { change: Change; drawing: Drawing }) {
+  const { gone, put } = sourceOf(change);
+  const note = drawing.noteOf(change.id);
+  return (
+    <p className="rv-source" data-calm={drawing.calm(change) ? "" : undefined} data-active={note !== undefined && note === drawing.active ? "" : undefined} onClick={note === undefined ? undefined : () => drawing.onPick(note)}>
+      {gone === "" && put === "" ? "Only the spacing changed" : <>In the Markdown: {gone === "" ? null : <del>{gone}</del>} {put === "" ? null : <ins>{put}</ins>}</>}
+    </p>
+  );
+}
+
 function Body({ drawn, drawing }: { drawn: Drawn; drawing: Drawing }) {
-  const { old, now, pieces } = drawn;
+  const { old, now, pieces, hidden } = drawn;
   const quiet: Drawing = { ...drawing, marks: [] };
   const oldPieces = old === undefined ? [] : asPieces(old.parsed);
   const note = old === undefined ? undefined : drawing.noteOf(old.change);
+  const was = old === undefined ? undefined : drawing.changes.get(old.change);
   return (
     <>
       {old === undefined ? null : (
-        <del className="rv-old" data-active={note !== undefined && note === drawing.active ? "" : undefined} onClick={note === undefined ? undefined : () => drawing.onPick(note)}>
+        <del className="rv-old" data-calm={was !== undefined && drawing.calm(was) ? "" : undefined} data-active={note !== undefined && note === drawing.active ? "" : undefined} onClick={note === undefined ? undefined : () => drawing.onPick(note)}>
           <Shape parsed={old.parsed} cellOf={(cell) => <Pieces pieces={oldPieces.filter((piece) => piece.cell === cell)} drawing={quiet} />}>
             <Pieces pieces={oldPieces} drawing={quiet} />
           </Shape>
@@ -141,6 +155,7 @@ function Body({ drawn, drawing }: { drawn: Drawn; drawing: Drawing }) {
           <Pieces pieces={pieces} drawing={drawing} />
         </Shape>
       )}
+      {hidden.map((change) => <Source key={change.id} change={change} drawing={drawing} />)}
     </>
   );
 }
@@ -153,6 +168,8 @@ export interface PaperProps {
   readonly active?: string;
   readonly noteOf?: (change: string) => string | undefined;
   readonly onPick?: (note: string) => void;
+  /** The user said yes to it: drawn quietly. */
+  readonly calm?: (change: Change) => boolean;
   /** What stands under a paragraph. */
   readonly under?: (block: Block) => ReactNode;
   /** What is drawn in a paragraph's place. */
@@ -163,7 +180,7 @@ export interface PaperProps {
 }
 
 const NONE: readonly Mark[] = [];
-export function Paper({ version, marked, marks, active, noteOf = () => undefined, onPick = () => {}, under, instead, onKey, paper }: PaperProps) {
+export function Paper({ version, marked, marks, active, noteOf = () => undefined, onPick = () => {}, calm = () => false, under, instead, onKey, paper }: PaperProps) {
   const changes = new Map(changesOf(version).map((change) => [change.id, change]));
   const shown = version.blocks.filter((block) => textOf(block).trim() !== "" || (marked && block.parts.some((part) => typeof part !== "string" && !part.out)));
   const keys = (event: KeyboardEvent<HTMLDivElement>, block: Block) => {
@@ -187,7 +204,7 @@ export function Paper({ version, marked, marks, active, noteOf = () => undefined
   return (
     <div ref={paper} className="rv-paper">
       {shown.map((block, index) => {
-        const drawing: Drawing = { marks: marks?.get(block.id) ?? NONE, active, noteOf, changes, onPick };
+        const drawing: Drawing = { marks: marks?.get(block.id) ?? NONE, active, noteOf, changes, calm, onPick };
         const other = instead?.(block);
         return (
           <Fragment key={block.id}>
