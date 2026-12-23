@@ -1,0 +1,605 @@
+/* The wall. Every class starts with "pw-"; colours are Teammates' variables. A prototype brings its own. */
+.pw-root {
+  container-type: inline-size;
+}
+.pw-title {
+  max-width: 24ch;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+/* A new idea */
+.pw-new {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s2);
+}
+.pw-new label {
+  grid-column: 1 / -1;
+  font-weight: 500;
+}
+.pw-new .pw-field,
+.pw-new .pw-btn {
+  min-height: 40px;
+}
+.pw-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+  color: var(--ink2);
+}
+.pw-show {
+  align-self: flex-start;
+}
+
+/* Ideas */
+.pw-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.pw-ideas .pw-btn span {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pw-btn[aria-pressed="true"] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.pw-one {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.pw-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.pw-head h2 {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+/* The wall and its lines */
+.pw-wall {
+  position: relative;
+  isolation: isolate;
+}
+.pw-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.pw-lines path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 70%, var(--ink3));
+  stroke-width: 2;
+  stroke-dasharray: 1;
+  animation: pw-draw var(--settle) var(--ease) both;
+}
+.pw-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s6) var(--s4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* As tall as the row, so its buttons stand level whatever the notes say. */
+.pw-grid > li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pw-grid .pw-card {
+  flex: 1;
+}
+.pw-card > .pw-card-acts {
+  flex: none;
+  margin-top: auto;
+}
+.pw-asked {
+  position: relative;
+  display: -webkit-box;
+  overflow: hidden;
+  margin-bottom: var(--s2) !important;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pw-asked strong {
+  font-weight: 600;
+}
+
+/* A version */
+.pw-card,
+.pw-large {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.pw-paper {
+  position: relative;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line2), var(--shadow-card);
+}
+.pw-card[data-picked] .pw-paper,
+.pw-large[data-picked] .pw-paper {
+  box-shadow: 0 0 0 3px var(--ink), var(--shadow-card);
+}
+.pw-stage {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: inherit;
+}
+.pw-stage iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+  transition: opacity var(--quick) linear;
+}
+.pw-blank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding: var(--s3);
+  color: var(--ink2);
+  font-size: 13px;
+  text-align: center;
+}
+.pw-blank .pw-loading {
+  align-self: stretch;
+}
+.pw-building svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pw-building svg * {
+  fill: none;
+  stroke: var(--line3);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 640;
+  animation: pw-sketch 3.6s var(--ease) infinite alternate;
+}
+.pw-building svg :nth-child(2) {
+  animation-delay: 0.5s;
+}
+.pw-building svg :nth-child(3) {
+  animation-delay: 1s;
+}
+.pw-building svg :nth-child(4) {
+  animation-delay: 1.3s;
+}
+.pw-building p {
+  position: absolute;
+  right: 0;
+  bottom: 12px;
+  left: 0;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+.pw-building p span {
+  display: block;
+  color: var(--ink3);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.pw-card[data-landed] .pw-paper {
+  animation: pw-land var(--settle) var(--spring) both;
+}
+
+.pw-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s2);
+  min-width: 0;
+}
+.pw-words h3 {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.pw-number {
+  margin-right: 2px;
+  color: var(--ink3);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+.pw-words > p {
+  flex: 1 1 100%;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.pw-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.pw-by::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--team-slate-tile);
+  box-shadow: 0 0 0 1px var(--line3);
+  content: "";
+}
+.pw-by[data-by="showoff"]::before {
+  background: var(--team-orchid-tile);
+}
+.pw-by[data-by="tinkerer"]::before {
+  background: var(--team-teal-tile);
+}
+.pw-picked {
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.pw-words > .pw-broken {
+  color: var(--red);
+}
+.pw-broken button,
+.pw-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.pw-card-acts {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s1);
+}
+.pw-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pw-tick input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.pw-gone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s4) var(--s3);
+  border: 1px dashed var(--line3);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--ink3);
+  font-size: 13px;
+  text-align: center;
+}
+.pw-off {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.pw-off summary {
+  cursor: pointer;
+}
+.pw-off ul {
+  margin: var(--s1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pw-bar {
+  position: sticky;
+  bottom: var(--s3);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--s1);
+  max-width: 100%;
+  padding: 6px;
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line2), var(--shadow-card);
+  font-size: 13px;
+}
+
+/* In a conversation */
+.pw-chat {
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.pw-chat-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Large, and side by side */
+.pw-viewer {
+  --tall: calc(100dvh - 250px);
+  display: grid;
+  grid-template-columns: auto minmax(260px, 340px);
+  justify-content: center;
+  align-items: start;
+  gap: var(--s5) var(--s6);
+  margin: auto;
+}
+.pw-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--s5);
+  min-width: 0;
+}
+.pw-large {
+  flex: none;
+  gap: var(--s3);
+  width: min(480px, var(--tall) * 0.75);
+}
+.pw-viewer[data-count="2"] .pw-large {
+  width: min(400px, var(--tall) * 0.75, (100vw - 440px) / 2);
+}
+.pw-viewer[data-count="3"] {
+  grid-template-columns: 1fr;
+}
+.pw-viewer[data-count="3"] .pw-large {
+  width: min(400px, var(--tall) * 0.75, (100vw - 80px) / 3);
+}
+.pw-viewer[data-count="3"] .pw-side {
+  justify-self: center;
+}
+.pw-large h3 {
+  font-size: 18px;
+}
+.pw-large .pw-words > p {
+  font-size: 14px;
+}
+.pw-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+  min-width: 0;
+}
+.pw-flip {
+  display: none;
+}
+.pw-story h3,
+.pw-change > label,
+.pw-change legend {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pw-story ol {
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pw-story li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0 0 var(--s3) 20px;
+}
+.pw-story li::before {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+}
+.pw-story li[aria-current]::before {
+  background: var(--ink);
+}
+.pw-story li:not(:last-child)::after {
+  position: absolute;
+  top: 18px;
+  bottom: -4px;
+  left: 4px;
+  width: 2px;
+  background: var(--line2);
+  content: "";
+}
+.pw-story li span {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.pw-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.pw-change textarea {
+  resize: vertical;
+}
+.pw-change fieldset {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: var(--s2) 0;
+  padding: 0;
+  border: 0;
+}
+.pw-change fieldset label {
+  display: grid;
+  grid-template-columns: auto 90px 1fr;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 34px;
+  cursor: pointer;
+}
+.pw-change fieldset input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.pw-change small,
+.pw-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.pw-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin-left: calc(var(--s3) * -1);
+}
+.pw-code {
+  flex: 1 1 100%;
+  padding-left: var(--s3);
+  font-size: 13px;
+}
+
+/* A narrow sheet: two to a line and no lines between them; each says what it came from. */
+@container (max-width: 560px) {
+  .pw-new {
+    grid-template-columns: 1fr;
+  }
+  .pw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s5) var(--s3);
+  }
+  .pw-grid > li {
+    grid-row: auto !important;
+    grid-column: auto !important;
+  }
+  .pw-lines {
+    display: none;
+  }
+}
+/* A phone: one to a line, or a prototype is too small to use. */
+@container (max-width: 380px) {
+  .pw-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pw-head {
+    gap: 0 var(--s1);
+  }
+}
+@media (pointer: coarse) {
+  .pw-tick,
+  .pw-off summary,
+  .pw-link,
+  .pw-broken button,
+  .pw-change fieldset label {
+    min-height: 44px;
+  }
+  .pw-off summary {
+    line-height: 44px;
+  }
+  .pw-tick input,
+  .pw-change fieldset input {
+    width: 20px;
+    height: 20px;
+  }
+  /* Smaller, and an iPhone zooms in on focus. */
+  .pw-root .pw-field {
+    font-size: 16px;
+  }
+}
+@media (max-width: 900px) {
+  .pw-viewer,
+  .pw-viewer[data-count="3"] {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+  .pw-viewer .pw-large,
+  .pw-viewer[data-count="2"] .pw-large,
+  .pw-viewer[data-count="3"] .pw-large {
+    width: min(100%, 400px);
+  }
+  /* One at a time in the same spot, so a difference shows as a change. */
+  .pw-flip {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s1);
+  }
+  .pw-large:not([data-front]):not(:only-child) {
+    display: none;
+  }
+}
+
+@keyframes pw-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pw-sketch {
+  from {
+    stroke-dashoffset: 640;
+  }
+  60%,
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pw-land {
+  from {
+    transform: translateY(-14px) scale(1.04) rotate(-1.5deg);
+  }
+}

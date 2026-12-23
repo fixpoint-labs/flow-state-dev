@@ -1,0 +1,73 @@
+/**
+ * The closed box a prototype runs in, and the memory of which ones were running when the page
+ * stopped answering.
+ *
+ * Two frames, one in the other, both sandboxed without the app's origin. The inner one holds the
+ * code. One frame alone isn't enough: a sandboxed page may still navigate itself, and take what it
+ * knows along in the address. The outer frame's policy forbids that, since it decides what its
+ * child may load.
+ *
+ * What is left: a browser may look up the host of an address before it refuses to go there, so
+ * hostile code can still say a few letters to a server that listens. Nothing here can stop that.
+ */
+const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'";
+/** Scripts, and forms so a form's submit handler runs; the policy still stops the form from going anywhere. Never the app's origin, windows, dialogs or downloads. */
+export const SANDBOX = "allow-scripts allow-forms";
+
+const policy = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`;
+const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+
+// Runs before the prototype's own code. No policy covers WebRTC, so it goes, and so does any frame made
+// inside, which would bring a fresh one, and the shadow trees one could hide in. It passes on Escape,
+// which a frame keeps to itself. It tells the page of an
+// error, and in its first moments whether words or controls are cut off or squeezed: a model can't see
+// what it drew, so the page then gives it a larger canvas.
+const PRELUDE = `<script>(function(){var up=parent.parent,open=true;
+function tight(){var squeezed=false,cut=[].some.call(document.body.querySelectorAll("*"),function(e){if(e.closest("svg")||!e.getClientRects().length)return false;var c=getComputedStyle(e);if(c.visibility==="hidden"||c.opacity==="0")return false;
+var words=e.matches("button,input,select,textarea")||[].some.call(e.childNodes,function(n){return n.nodeType===3&&n.data.trim()}),r=e.getBoundingClientRect();if(words&&(r.right>innerWidth+2||r.bottom>innerHeight+2||r.left<-2||r.top<-2))return true;
+squeezed=squeezed||e.children.length>0&&!/auto|scroll/.test(c.overflowY)&&c.display!=="inline"&&e.scrollHeight>e.clientHeight+6&&[].some.call(e.children,function(k){return getComputedStyle(k).position!=="absolute"&&k.getBoundingClientRect().bottom>r.bottom+6})});return cut?"cut":squeezed?"squeezed":""}
+function look(){if(open&&document.body)tell({prototype:"fit",tight:tight(),tall:innerHeight})}addEventListener("resize",function(){setTimeout(look,30)});["RTCPeerConnection","webkitRTCPeerConnection","RTCDataChannel","WebTransport"].forEach(function(n){try{Object.defineProperty(window,n,{value:undefined,writable:false,configurable:false})}catch(e){}});
+["attachShadow","setHTMLUnsafe"].forEach(function(n){try{delete Element.prototype[n]}catch(e){}});new MutationObserver(function(){[].forEach.call(document.querySelectorAll("iframe,frame,object,embed"),function(e){e.remove()})}).observe(document,{childList:true,subtree:true});
+addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({prototype:"escape"})});
+function tell(m){up.postMessage(m,"*")}addEventListener("error",function(e){tell({prototype:"error",text:String(e.message||"Something broke")})});addEventListener("unhandledrejection",function(e){tell({prototype:"error",text:String(e.reason&&e.reason.message||e.reason)})});addEventListener("load",function(){setTimeout(function(){look();tell({prototype:"ready"})},50);setTimeout(function(){open=false},1500)})})()</script>`;
+
+/** The document of the outer frame, with the prototype inside. */
+export function boxed(html: string): string {
+  const inner = `<!doctype html>${policy}${PRELUDE}${html}`;
+  return `<!doctype html>${policy}<style>html,body,iframe{display:block;margin:0;border:0;width:100%;height:100%;overflow:hidden}</style><iframe title="Prototype" sandbox="${SANDBOX}" srcdoc="${quoted(inner)}"></iframe>`;
+}
+
+/** What a prototype's own frame said, or nothing when the message came from anywhere else. */
+export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { ready: true } | { escape: true } | { tight: "" | "squeezed" | "cut"; tall: number } | { error: string } | undefined {
+  const outer = frame?.contentWindow;
+  // Asking a closed frame for a child it doesn't have yet throws.
+  if (!outer?.length || event.source !== outer[0]) return undefined;
+  const said = event.data as { prototype?: unknown; text?: unknown; tight?: unknown; tall?: unknown } | null;
+  if (said?.prototype === "ready") return { ready: true };
+  if (said?.prototype === "escape") return { escape: true };
+  if (said?.prototype === "fit") return { tight: said.tight === "cut" || said.tight === "squeezed" ? said.tight : "", tall: Number(said.tall) };
+  if (said?.prototype === "error") return { error: String(said.text).replace(/\s+/g, " ").slice(0, 120) };
+  return undefined;
+}
+
+// An endless loop in a frame can stop the whole page, and would again each time the wall opens. So a
+// running version leaves a mark that only a page that still answers can renew or take away.
+const KEY = "prototype-wall.running.";
+/** A mark older than this, in milliseconds, was left by a page that stopped answering. */
+const COLD = 5_000;
+/** The frames on this page that run a version: on the wall, and large. The last one to settle takes the mark away. */
+const running = new Map<string, Set<object>>();
+export const mark = (id: string, frame: object): void => {
+  running.set(id, (running.get(id) ?? new Set()).add(frame));
+  localStorage.setItem(KEY + id, String(Date.now()));
+};
+export const unmark = (id: string, frame: object): void => {
+  running.get(id)?.delete(frame);
+  if (!running.get(id)?.size) forgive(id);
+};
+/** Let a version run again. */
+export const forgive = (id: string): void => localStorage.removeItem(KEY + id);
+export const stoppedThePage = (id: string): boolean => {
+  const left = localStorage.getItem(KEY + id);
+  return left !== null && Date.now() - Number(left) > COLD;
+};
