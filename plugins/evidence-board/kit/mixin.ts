@@ -1,123 +1,143 @@
-/** What Sleuth and Skeptic can do to the board. Neither can cut a string: that is the person's. */
+/** What Analyst can do to the board. It can't set evidence aside or decide: those are the user's. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Board, type Edit, freeSpot, freshId, LONGEST, Refused, signed, standings, sum, verdict } from "../ui/rules";
+import { type Board, dependsOn, type Edit, freshId, LONGEST, type Question, Refused, type Side, signed, standings, verdict } from "../ui/rules";
 import { editBoard, readBoard, resources } from "./store";
 
-const answer = z.object({ said: z.string() });
+const BY = "Analyst";
+const result = z.object({ said: z.string() });
+const questionId = z.string().describe("The question's id.");
 
-/** The teammate whose turn this is, by the name its cards carry. */
-const nameOf = (ctx: BlockContext): string => {
-  const worker = String((ctx.session?.state as { workerId?: unknown } | undefined)?.workerId ?? "");
-  return worker.endsWith("-skeptic") ? "Skeptic" : worker.endsWith("-sleuth") ? "Sleuth" : "A teammate";
-};
-
-/** The board as a teammate reads it: every id a tool takes, and every sum. */
-export function boardInWords(board: Board): string {
-  if (board.question === "") return "The board is empty. No question has been set.";
-  const { ranked } = standings(board);
-  const clue = (id: string) => board.cards.find((card) => card.id === id);
-  const line = (id: string) => {
-    const card = clue(id)!;
-    return `clue ${card.id} (${card.weight}, from ${card.source || "no source given"}): ${card.text}`;
-  };
-  const loose = board.cards.filter((card) => card.kind === "clue" && !board.ties.some((tie) => tie.clue === card.id));
+/** One question as Analyst reads it: every id a tool takes, and every score. */
+export function inWords(question: Question): string {
+  const { all } = standings(question);
+  const does = (side: Side, marks: Readonly<Record<string, Side>>) => all.filter((one) => marks[one.answer.id] === side).map((one) => one.answer.id);
   return [
-    `Question: ${board.question}`,
-    `Now: ${verdict(board)}.`,
-    ...ranked.flatMap((one) => [
-      `Theory ${one.theory.id}, strength ${signed(one.strength)} (${sum(board, one)})${one.fallen ? ", fallen" : ""}: ${one.theory.text}`,
-      ...one.ties.map((tie) => `  string ${tie.id} ${tie.side === "for" ? "supports" : "argues against"}, ${line(tie.clue)}${tie.doubt === null ? "" : ` [doubted by ${tie.doubt.by}: ${tie.doubt.why}]`}`),
-    ]),
-    ...loose.map((card) => `Not tied: ${line(card.id)}`),
+    `Question ${question.id}: ${question.text}`,
+    `Now: ${verdict(question)}. ${dependsOn(question)}`.trim(),
+    ...(question.decision === null ? [] : [`The user decided on answer ${question.decision.answer}.`]),
+    ...all.map((one) => `Answer ${one.answer.id}, score ${signed(one.score)}: ${one.answer.text}`),
+    ...question.evidence.map(
+      (piece) =>
+        `Evidence ${piece.id} (${piece.weight}${piece.aside ? ", set aside" : ""}; supports ${does("for", piece.marks).join(", ") || "none"}; against ${does("against", piece.marks).join(", ") || "none"}; from ${piece.source || "no source given"}): ${piece.text}${piece.doubt === null ? "" : ` [doubted by ${piece.doubt.by}: ${piece.doubt.why}]`}`,
+    ),
   ].join("\n");
 }
+
+/** An answer as the board shows it: a heading, so without a full stop. */
+const asHeading = (text: string) => text.trim().replace(/\.$/, "");
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 const said = async (ctx: BlockContext, plan: (now: Board) => readonly Edit[], done: (board: Board) => string) => {
   const { board, refused } = await editBoard(ctx, plan);
   return { said: refused === undefined ? done(board) : `Not done. ${refused}` };
 };
+/** What the evidence says about `question` after a change, for the tool's answer. */
+const now = (board: Board, question: string): string => verdict(board.questions.find((one) => one.id === question)!);
 
 const readEvidenceBoard = handler({
   name: "readEvidenceBoard",
-  description: "Read the evidence board: its question, every theory with its strength, and every clue and string with its id. Read it before you change it.",
-  inputSchema: z.object({}),
-  outputSchema: answer,
+  description: "Read the evidence board. With a question's id: its answers, scores and evidence, each with its id. With an empty id: the list of questions. Read a question before you change it.",
+  inputSchema: z.object({ question: z.string().describe("The question's id, or an empty string for the list.") }),
+  outputSchema: result,
   resources,
-  execute: (_input, ctx) => ({ said: boardInWords(readBoard(ctx)) }),
-});
-
-const startEvidenceBoard = handler({
-  name: "startEvidenceBoard",
-  description: "Put a question on the evidence board. Only works while the board is empty.",
-  inputSchema: z.object({ question: z.string().describe(`The question, at most ${LONGEST.question} characters.`) }),
-  outputSchema: answer,
-  resources,
-  execute: (input, ctx) =>
-    said(
-      ctx,
-      () => [{ do: "start", question: input.question }],
-      () => "The question is on the board.",
-    ),
-});
-
-const pinTheory = handler({
-  name: "pinTheory",
-  description: "Pin a theory on the evidence board: one possible answer to its question.",
-  inputSchema: z.object({ text: z.string().describe(`The answer as a short statement, at most ${LONGEST.theory} characters.`) }),
-  outputSchema: answer,
-  resources,
-  execute: (input, ctx) => {
-    const id = freshId("t");
-    return said(ctx, () => [{ do: "pin", card: { id, kind: "theory", text: input.text, by: nameOf(ctx) } }], () => `Pinned as theory ${id}.`);
+  execute: ({ question }, ctx) => {
+    const { questions } = readBoard(ctx);
+    if (question.trim() === "") return { said: questions.map((one) => `Question ${one.id}: ${one.text} Now: ${verdict(one)}.`).join("\n") || "There are no questions yet." };
+    const found = questions.find((one) => one.id === question);
+    return { said: found === undefined ? "There is no such question. Pass an empty id for the list." : inWords(found) };
   },
 });
 
-const pinEvidence = handler({
-  name: "pinEvidence",
-  description: "Pin one clue on the evidence board and tie it to the theory it supports or argues against. Only pin what you actually found, with where you found it.",
+const openEvidenceQuestion = handler({
+  name: "openEvidenceQuestion",
+  description: "Put a new question on the evidence board with its possible answers. Only for a question that isn't there yet.",
   inputSchema: z.object({
-    text: z.string().describe(`What you found, one fact, at most ${LONGEST.clue} characters.`),
-    source: z.string().describe("Where it comes from: the page's full address, or the file's path."),
-    weight: z.enum(["solid", "shaky"]).describe("solid: seen first-hand in a source worth trusting. shaky: second-hand, partial or an opinion."),
-    theory: z.string().describe("The id of the theory it bears on."),
-    side: z.enum(["for", "against"]).describe("for: it supports the theory. against: it argues against it."),
+    text: z.string().describe(`The question, at most ${LONGEST.question} characters.`),
+    answers: z.array(z.string()).min(2).max(5).describe(`Answers that can't all be true, each a short statement of at most ${LONGEST.answer} characters.`),
   }),
-  outputSchema: answer,
+  outputSchema: result,
   resources,
   execute: (input, ctx) => {
-    const id = freshId("c");
+    const id = freshId("q");
+    const answers = input.answers.map((text) => ({ id: freshId("a"), text: asHeading(text), by: BY }));
     return said(
       ctx,
-      (now) => {
-        if (input.source.trim() === "") throw new Refused("A clue needs its source.");
-        const theory = now.cards.find((card) => card.id === input.theory && card.kind === "theory");
-        const spot = freeSpot(now.cards, "clue", theory);
-        return [
-          { do: "pin", card: { id, kind: "clue", text: input.text, source: input.source, weight: input.weight, by: nameOf(ctx), ...spot } },
-          { do: "tie", tie: { id: freshId("s"), clue: id, theory: input.theory, side: input.side } },
-        ];
+      ({ questions }) => {
+        const there = questions.find((one) => plain(one.text) === plain(input.text));
+        if (there !== undefined) throw new Refused(`That question is on the board already, as ${there.id}. Use that one, with addPossibleAnswer for its answers.`);
+        return [{ do: "open", id, text: input.text }, ...answers.map((answer) => ({ do: "addAnswer" as const, question: id, answer }))];
       },
-      (board) => `Pinned as clue ${id}. ${verdict(board)}.`,
+      (board) => inWords(board.questions.find((one) => one.id === id)!),
+    );
+  },
+});
+
+const addPossibleAnswer = handler({
+  name: "addPossibleAnswer",
+  description: "Add one more possible answer to a question on the evidence board.",
+  inputSchema: z.object({ question: questionId, text: z.string().describe(`The answer as a short statement, at most ${LONGEST.answer} characters.`) }),
+  outputSchema: result,
+  resources,
+  execute: (input, ctx) => {
+    const id = freshId("a");
+    return said(
+      ctx,
+      () => [{ do: "addAnswer", question: input.question, answer: { id, text: asHeading(input.text), by: BY } }],
+      () => `Added as answer ${id}.`,
+    );
+  },
+});
+
+const addEvidence = handler({
+  name: "addEvidence",
+  description: "Add one piece of evidence to a question and judge it against every answer. Only add what you actually found, with where you found it.",
+  inputSchema: z.object({
+    question: questionId,
+    text: z.string().describe(`What you found, one fact, at most ${LONGEST.evidence} characters.`),
+    source: z.string().describe("Where it comes from: the page's full address, or the file's path."),
+    weight: z.enum(["strong", "weak"]).describe("strong: first-hand, and hard to explain if the answer it supports were wrong. weak: everything else, such as second-hand, partial, an opinion, or only a coincidence in time."),
+    supports: z.array(z.string()).describe("The ids of the answers it makes more likely. Empty for none."),
+    against: z.array(z.string()).describe("The ids of the answers it makes less likely. Empty for none."),
+  }),
+  outputSchema: result,
+  resources,
+  execute: (input, ctx) => {
+    const id = freshId("e");
+    return said(
+      ctx,
+      () => {
+        if (input.source.trim() === "") throw new Refused("Evidence needs its source.");
+        const twice = input.supports.find((one) => input.against.includes(one));
+        if (twice !== undefined) throw new Refused(`Evidence can't both support ${twice} and argue against it.`);
+        const marks = Object.fromEntries([...input.supports.map((one) => [one, "for"] as const), ...input.against.map((one) => [one, "against"] as const)]);
+        return [{ do: "addEvidence", question: input.question, evidence: { id, text: input.text, source: input.source, weight: input.weight, by: BY, marks } }];
+      },
+      (board) => `Added as evidence ${id}. ${now(board, input.question)}.`,
     );
   },
 });
 
 const doubtEvidence = handler({
   name: "doubtEvidence",
-  description: "Fray one string on the evidence board: say why the clue may not bear on the theory. The person decides whether to cut it.",
-  inputSchema: z.object({ string: z.string().describe("The string's id."), why: z.string().describe(`The reason, one plain sentence, at most ${LONGEST.why} characters.`) }),
-  outputSchema: answer,
+  description: "Say why a piece of evidence may not deserve to count. The user decides whether to set it aside.",
+  inputSchema: z.object({ question: questionId, evidence: z.string().describe("The evidence's id."), why: z.string().describe(`The reason, one plain sentence, at most ${LONGEST.why} characters.`) }),
+  outputSchema: result,
   resources,
-  execute: (input, ctx) => said(ctx, () => [{ do: "doubt", id: input.string, doubt: { by: nameOf(ctx), why: input.why } }], () => "The string is frayed, with your reason on it. The person decides whether to cut it."),
+  execute: (input, ctx) =>
+    said(
+      ctx,
+      () => [{ do: "changeEvidence", question: input.question, id: input.evidence, doubt: { by: BY, why: input.why } }],
+      () => "Your doubt is on the board. The user decides whether to set the evidence aside.",
+    ),
 });
 
 export const mixin = defineMixin({
   name: "evidenceBoard",
   resources,
   presets: {
-    tools: { tools: [readEvidenceBoard, startEvidenceBoard, pinTheory, pinEvidence, doubtEvidence] },
+    tools: { tools: [readEvidenceBoard, openEvidenceQuestion, addPossibleAnswer, addEvidence, doubtEvidence] },
     default: ["tools"],
   },
 });

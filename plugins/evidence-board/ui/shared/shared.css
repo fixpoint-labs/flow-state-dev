@@ -1,6 +1,6 @@
 /*
  * The look every plugin of this set shares: spacing, buttons, the icon tile, the first screen,
- * loading and error states, the sample note, the full-window view and motion. Colour comes only
+ * loading and error states, the sample note and motion. Colour comes only
  * from Teammates' theme variables, so Paper and Night both work.
  */
 .eb-root,
@@ -11,8 +11,8 @@
   --s4: 16px;
   --s5: 24px;
   --s6: 40px;
-  --accent: var(--team-coral-tile);
-  --accent-soft: var(--team-coral-surface);
+  --accent: var(--team-iris-tile);
+  --accent-soft: var(--team-iris-surface);
   --quick: 120ms;
   --move: 240ms;
   --settle: 420ms;
@@ -40,14 +40,6 @@
 .eb-root :focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
-}
-.eb-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 /* Icon tile. The hairline keeps a pale icon's edge on a pale page. */
@@ -196,37 +188,6 @@
   height: 14px;
   border-radius: var(--radius-sm);
   background: var(--wash2);
-}
-
-/* Full window */
-.eb-window {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-}
-.eb-window-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  border-bottom: 1px solid var(--line);
-}
-.eb-window-bar h2 {
-  flex: 1;
-  font-size: 15px;
-  font-weight: 600;
-}
-.eb-window-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--s4);
 }
 
 @keyframes eb-appear {

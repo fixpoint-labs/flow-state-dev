@@ -2,7 +2,7 @@
  * What the plugin's screens share with the page: its connection, a live read, a way to run the
  * plugin's actions, and a way to put a message to a teammate. Only the page's own libraries.
  */
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback, useRef } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
@@ -50,25 +50,14 @@ export function useRun(flow: string) {
   );
 }
 
-const ROSTER = "workforce-roster";
-type Listed = { id: string; flow: string; name: string | null; standard: boolean };
-
-/** The id of `worker`'s one conversation with this user, as Teammates computes it, so both open the same one. */
-async function conversationId(userId: string, orgId: string, flow: string, worker: string): Promise<string> {
-  const text = JSON.stringify(["worker-session/1", userId, orgId, flow, [["worker", worker]]]);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  return `wks_${Array.from(digest.subarray(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
-
 /**
- * Put `message` to teammate `worker` in its own conversation, as if they typed it there.
- * Resolves once it was taken, not once it is answered: `client.flow(flow).request(requestId).result()` waits for that.
+ * Put `message` to teammate `worker` in its conversation `sessionId`, which is made when it isn't
+ * there yet, as if the user typed it. Resolves with the teammate's answer once it finished.
  */
-export async function messageTeammate(client: Client, worker: string, message: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
-  const [roster, { orgId }] = await Promise.all([client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]), client.flow(ROSTER).identity()]);
-  const found = roster.find((entry) => entry.id === worker && !entry.standard) ?? roster.find((entry) => entry.id === worker);
+export async function messageTeammate(client: Client, worker: string, sessionId: string, message: string): Promise<string> {
+  const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
+  const found = roster.find((entry) => entry.id === worker);
   if (found === undefined) throw new Error("That teammate isn't on your team any more.");
-  const sessionId = await conversationId(client.userId, orgId, found.flow, worker);
   await client
     .flow(found.flow)
     .createSession({ sessionId, state: { workerId: worker } })
@@ -76,20 +65,9 @@ export async function messageTeammate(client: Client, worker: string, message: s
       if (error.status !== 409) throw error; // 409: the conversation is already there.
     });
   const sent = await client.flow(found.flow).send("respond", { message }, { sessionId });
-  return { flow: found.flow, sessionId, requestId: sent.id };
-}
-
-const REDUCED = "(prefers-reduced-motion: reduce)";
-/** Whether the user asked for less motion. CSS covers itself; use this for motion made in code. */
-export function useReducedMotion(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const query = window.matchMedia(REDUCED);
-      query.addEventListener("change", changed);
-      return () => query.removeEventListener("change", changed);
-    },
-    () => window.matchMedia(REDUCED).matches,
-  );
+  const done = await sent.result({ pollMs: 500 });
+  if (done.status !== "completed") throw new Error(done.error?.message ?? "It couldn't finish. Its conversation says why.");
+  return typeof done.output === "string" ? done.output.trim() : "";
 }
 
 /** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */

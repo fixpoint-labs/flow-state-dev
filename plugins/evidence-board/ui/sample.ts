@@ -1,28 +1,17 @@
 /** The sample on the first screen. It is made up, lives in the page only, and is never stored. */
-import { apply, type Board, type NewCard, type NewTie, NO_BOARD } from "./rules";
+import { apply, type Board, EMPTY, type NewEvidence } from "./rules";
 
-const cards: NewCard[] = [
-  { id: "form", kind: "theory", text: "The new signup form is broken", x: 420, y: 40 },
-  { id: "price", kind: "theory", text: "The price change put people off", x: 756, y: 78 },
-  { id: "week", kind: "theory", text: "It was just a slow week", x: 24, y: 60 },
-  { id: "log", kind: "clue", text: "214 failed signups in the error log", source: "Error log, Tuesday", weight: "solid", x: 226, y: 296, by: "Sleuth" },
-  { id: "mail", kind: "clue", text: "Two people wrote in: “the button does nothing”", source: "Support inbox", x: 430, y: 490, by: "You" },
-  { id: "desk", kind: "clue", text: "Signups on laptops fell just as much", source: "Weekly numbers", x: 548, y: 300, by: "Skeptic" },
-  { id: "exit", kind: "clue", text: "More people leave on the pricing page", source: "Page visits", x: 776, y: 330, by: "Sleuth" },
-  { id: "chat", kind: "clue", text: "“Too expensive now” came up in three calls", source: "Sales notes", x: 704, y: 492, by: "You" },
-  { id: "hols", kind: "clue", text: "Monday was a holiday", source: "Calendar", x: 24, y: 460, by: "You" },
+const answers = [
+  { id: "form", text: "The new signup form is broken" },
+  { id: "price", text: "The price change put people off" },
+  { id: "week", text: "It was only a slow week" },
 ];
-const ties: NewTie[] = [
-  { id: "s1", clue: "log", theory: "form", side: "for", doubt: { by: "Skeptic", why: "All 214 came from our own test account." } },
-  { id: "s2", clue: "mail", theory: "form", side: "for" },
-  { id: "s3", clue: "desk", theory: "form", side: "against" },
-  { id: "s4", clue: "exit", theory: "price", side: "for" },
-  { id: "s5", clue: "chat", theory: "price", side: "for" },
-  { id: "s6", clue: "hols", theory: "week", side: "for" },
+const evidence: NewEvidence[] = [
+  { id: "log", text: "214 failed signups in the error log", source: "Error log, Tuesday", weight: "strong", by: "Analyst", marks: { form: "for", week: "against" }, doubt: { by: "Analyst", why: "All 214 come from one address, our own test account." } },
+  { id: "exit", text: "Twice as many people leave on the pricing page", source: "Page visits, last 14 days", weight: "strong", by: "Analyst", marks: { price: "for", week: "against" } },
+  { id: "mail", text: "Two people wrote that the button does nothing", source: "Support inbox", by: "You", marks: { form: "for" } },
+  { id: "both", text: "Signups fell on laptops and phones alike", source: "Weekly numbers", by: "Analyst", marks: { form: "for" } },
+  { id: "holiday", text: "Monday was a holiday", source: "Calendar", by: "You", marks: { week: "for" } },
 ];
 
-export const SAMPLE: Board = apply(NO_BOARD, [
-  { do: "start", question: "Why did signups drop last week?" },
-  ...cards.map((card) => ({ do: "pin" as const, card })),
-  ...ties.map((tie) => ({ do: "tie" as const, tie })),
-]);
+export const SAMPLE: Board = apply(EMPTY, [{ do: "open", id: "sample", text: "Why did signups drop last week?" }, ...answers.map((answer) => ({ do: "addAnswer" as const, question: "sample", answer })), ...evidence.map((piece) => ({ do: "addEvidence" as const, question: "sample", evidence: piece }))]);

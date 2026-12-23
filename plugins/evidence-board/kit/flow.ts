@@ -16,7 +16,7 @@ const edit = handler({
 
 const show = defineView({
   scope: "user",
-  description: "The evidence board: its question, cards and strings.",
+  description: "The evidence board: the user's questions, with their answers and evidence.",
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: boardSchema, resources, execute: (_input, ctx) => readBoard(ctx) as never }),
 });
 

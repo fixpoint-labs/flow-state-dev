@@ -1,28 +1,41 @@
 # Evidence Board
 
-A detective's string board for a messy question. Pin theories and clues, tie them together with string, and see which theory holds. Cut one string and the leading theory can fall.
+Weigh a decision before you make it. List the possible answers to a question, judge each piece of evidence against every answer, and see which answer it favors, what that depends on and what is still missing.
 
-![A theory falling after its string was cut](screenshot.png)
+![A question with its answers, the evidence for and against each, and what the lead depends on](screenshot.png)
+
+Use it for a choice between options, or for a "why did this happen" with several possible causes.
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/evidence-board --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/evidence-board-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Evidence Board** in the sidebar. A sample is open. Cut the frayed string and watch the leader fall. **Undo** ties it again.
-4. Type your own question and press **Start a board**.
+3. Press **Evidence Board** in the sidebar. A sample is open. Set the doubted evidence aside and the favored answer changes.
+4. Type a question of your own, press **Start**, then **Have Analyst start**. Or add the answers and evidence yourself.
 
-## How it works
+## What it does
 
-- A solid clue counts 3, a shaky one 1. A string can support a theory or argue against it. The highest sum leads, and the sum is always shown.
-- A theory with nothing left to hold it up falls.
-- Drag a card to move it. Drag from a pin to tie. Cut with the scissors on a string, or draw across it.
-- **Sleuth** looks for clues on the web and in your project, and pins each with its source. Web search needs a search key in Teammates; without one, Sleuth can still open pages it knows and read your project.
-- **Skeptic** attacks the leader and frays the string it trusts least, with a reason. It can't cut: you do.
+- **Weighs.** Strong evidence counts 3, weak evidence 1, for or against each answer. The highest sum above zero is favored, and every sum is shown. Press a cell to change what a piece of evidence does to an answer.
+- **Says what the answer depends on.** It names the evidence that would change the answer if it turned out wrong.
+- **Lists what is missing:** answers without evidence, evidence without a source, doubts to settle, and a favorite nobody has argued against.
+- **Remembers the decision.** Press **Decide** and say why. If later evidence no longer backs it, the board and the sidebar say so.
+- **Copy write-up** gives you the question, the decision, the reasons and the sources in Markdown.
 
-Everything on the board also works from the list beside it, with the keyboard, and in a narrow window.
+**Weigh the evidence**, under any teammate's reply, takes that reply to a question: Analyst checks it, or you add it as weak evidence.
 
-The board holds one question, 5 theories and 16 clues.
+## Analyst
+
+One teammate comes with the plugin.
+
+- **Find evidence** has Analyst look in your project's files and on the web for facts that tell the answers apart, each with its source. Web search needs a search key in Teammates; without one, Analyst can still open pages it knows and read your project.
+- **Challenge the answer** has it try to prove the favored answer wrong, in a conversation that hasn't seen the search, so it doesn't defend its own work.
+
+Analyst can add answers, evidence and doubts. Setting evidence aside and deciding stay with you. Chief of Staff knows about Analyst, and can hand it a question from the chat.
+
+How strong a piece of evidence is, and what it says about an answer, is a judgment, Analyst's too. Read the sources before you rely on it.
+
+The board holds 20 questions, each with 5 answers and 30 pieces of evidence.
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Your board's data stays in the app's own store and nothing shows it.
+**Settings**, **Plugins**, **Remove**. Analyst goes with it. Your questions stay in the app's own store, and nothing shows them.
