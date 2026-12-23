@@ -10,7 +10,7 @@ the sign-off surface. Everything else here is context for them.
 ```mermaid
 flowchart TD
   I["FIX-3375 · provider error mid-answer"] --> D1["D1 · retry once, retryable errors only"]
-  D1 -.->|"rejected · the turn fails when one more try would finish it"| X1["skip · fail the turn as today"]
+  D1 -.->|"rejected · the turn fails when one more try would finish it"| X1["skip · fail the turn"]
   I --> D2["D2 · replace the half answer in place"]
   D2 -.->|"rejected · the reply shows two answers, one marked"| X2["keep it as an incomplete item"]
   I --> D3["D3 · fallback list clears and moves on, unless an FSD tool ran"]
@@ -26,11 +26,11 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 | | |
 |---|---|
-| **Instead of** | Skipping stream retries: a provider error after output started fails the turn, with the half answer kept and the error named, as today. Also, inside "retry": the SDK's automatic `streamRetries: N` |
+| **Instead of** | Skipping stream retries: a provider error after output started fails the turn, with the half answer kept and the error named. (Today is worse than either: the turn ends as if it had finished, see *Ending a failed attempt*.) Also, inside "retry": the SDK's automatic `streamRetries: N` |
 | **Because** | The errors a provider sends mid-answer are mostly load errors (overloaded, a 5xx relayed in the stream) that a second call clears, and the turn has already paid for its earlier steps; failing it throws them away. AI SDK 7.1 reruns only the failing step and keeps earlier steps and their tool results. One retry, and only when the provider marks the error retryable, because `streamRetries: N` retries every mid-answer error part, retryable or not (POC case C), and a content refusal should not be asked twice. Philosophy tenet 2: the framework absorbs what serves every app; an app cannot do this itself, since the seam is inside the adapter |
 | **Locks in** | Every generator on the AI SDK adapter retries a retryable mid-answer error once, with no option to turn it off. A second model call's cost on that path. The person sees the half answer vanish and the new one stream (D2). While a retry is possible the SDK holds a step's tool-input parts until the step ends, so live tool-argument progress arrives in one burst at step end, on every generator. One retry is also the SDK's ceiling for a retry `onError` asks for (one per step), so more than one would need an SDK change. Skipping stays a one-line change in the adapter if it is ever wanted |
 
-![D1: what a turn does when the provider errors mid-answer. Retry once, retryable errors only, chosen, beside skip and fail the turn as today. Decides it: an overloaded error that a second call clears no longer loses the turn and its earlier steps. Price: one more model call on that path, and text that vanishes and restarts. Tie: a non-retryable error or a dropped connection fails the turn either way. Flips if: mid-answer errors from our providers are mostly not transient](figures/d1-retry-once.svg)
+![D1: what a turn does when the provider errors mid-answer. Retry once, retryable errors only, chosen, beside skip and fail the turn. Decides it: an overloaded error that a second call clears no longer loses the turn and its earlier steps. Price: one more model call on that path, and text that vanishes and restarts. Tie: a non-retryable error or a dropped connection fails the turn either way. Flips if: mid-answer errors from our providers are mostly not transient](figures/d1-retry-once.svg)
 
 It comes down to the turn that one more call would finish: skipping fails it, and the person retries by hand at the cost of the whole turn.
 
@@ -61,7 +61,7 @@ learn to fold it.
 | | |
 |---|---|
 | **Instead of** | Failing the turn when a fallback list's model fails after output started, with the half answer kept. That was FIX-3372's first allowed outcome, and the one the code comment in `executeStreamWithFallback` describes ("an error after content has been emitted surfaces"), though the code moves on |
-| **Because** | A list exists so a second model can answer when the first can't; with the half answer cleared (D2's rewind), moving on no longer shows two answers, which was the only reason to stop. It is also what the code does today, minus the doubled text. Not after an FSD tool ran in the failed call: on the SDK-owned multi-step path a tool's effects already happened, and the next model would run it again |
+| **Because** | A list exists so a second model can answer when the first can't; with the half answer cleared (D2's rewind), moving on no longer shows two answers, which was the only reason to stop. It is also what the code does today for an error the call throws, minus the doubled text. Not after an FSD tool ran in the failed call: on the SDK-owned multi-step path a tool's effects already happened, and the next model would run it again |
 | **Locks in** | A fallback list spends its next model on a mid-answer retryable error, after the adapter's own one retry (D1). The guard "no FSD tool ran in this call" on the stream path |
 
 ![D3: what a fallback list does when a model fails mid-answer. Clear the half answer and move on, unless an FSD tool ran, chosen, beside fail the turn. Decides it: a working second model answers instead of the turn failing. Price: a second model call on that path. Tie: after an FSD tool ran, the turn fails either way. Flips if: lists are meant to fail fast once output starts](figures/d3-fallback-moves-on.svg)
@@ -102,8 +102,17 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
   the pipeline's buffering can do before the adapter has read the failed attempt's last
   parts, so the tail of attempt one would land after the rewind. The marker travels in
   order with the parts. A flag set in `onError` has the same problem.
+- **Ending a failed attempt.** Today a mid-answer error part does not throw: the SDK settles
+  the step with finish reason `error` and the half text (checked on 7.1.16), the adapter logs
+  the part and yields a normal `finish`, and the turn completes with the half answer. After
+  this change, an error part that is not retried (not retryable, or the one retry used) ends
+  the call with a `ModelStreamError` whose cause is the provider's error, so the turn fails
+  with the error named and the fallback list sees a throw it can move on from. Only the
+  `error` finish that an error part causes; what FSD does with `length` and other incomplete
+  finishes is a separate product decision, not this spec's.
 - **Which errors.** Core's `isRetryableError` (`fallbackModel.ts`), the rule the fallback
-  list already uses, asked in the adapter's `onError`. It reads an error's `isRetryable`,
+  list already uses, made to read through a `ModelStreamError` to its cause (today it reads
+  only the wrapper, so a wrapped provider error never counts as retryable), asked in the adapter's `onError`. It reads an error's `isRetryable`,
   which the SDK's exported `StreamProviderError` carries (the SDK builds it from a
   provider's error part, reading `isRetryable`, the status code, or a message such as
   "overloaded"). One rule, not a third: the mechanism list already flags two
@@ -121,6 +130,11 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
 - **History.** The stored message is the rewound text, and the next step's messages come from
   the SDK's settled result, which already holds only the finished attempt (POC). No history
   change.
+- **Spend.** A withdrawn attempt was billed. Whatever usage the provider reported for it is
+  added to the request's spend ledger (and so to `tokenBudget`), not only the recovered
+  attempt's, which is all the SDK's settled `usage` holds. Most providers report usage only
+  at the end of a stream, so a cut-off attempt usually reports none; then the trace marks the
+  attempt as unmetered, and the budget cannot see it. The bound is one extra call per step.
 - **The trace.** The generator's model-call trace records the adapter's withdrawn attempt:
   the error and that a retry followed. Shape is the implementer's. Why a fallback list
   moved on is FIX-3373's.
@@ -146,7 +160,7 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
 - **A new item event (`content.reset`).** One more event every reader must learn, for what
   `content.added` on an existing index already means.
 - **`streamRetries: 2`, the SDK's automatic mode.** Retries non-retryable errors (POC case C).
-- **Skip (D1's other side).** Recorded on the card: zero cost, and the turn fails as today.
+- **Skip (D1's other side).** Recorded on the card: zero cost, and the turn fails.
 
 ## Open / Settled
 
@@ -175,7 +189,16 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
 
 ## Notes from review
 
-None yet.
+Round 1 (PR 6767, automated reviewers). For the implementer to weigh:
+
+- On the AI SDK adapter only the `streamStep` path runs. If the legacy `stream` path proves
+  unneeded for mid-answer retry, require `streamStep` for it rather than build a second
+  rewind shape (Cursor).
+- On `model: [a, b]` a mid-answer error can cost the adapter's retry and then the next model:
+  two extra calls. Intended (D3); say so in the implementation PR (Cursor).
+- Copy `applyContentDone`'s queued-delta delete into `applyContentAdded`, with a unit test
+  beside the frame-batching case `reset.mts` shows (Cursor).
+- Keep the marker check cheap per part and do no logging in the per-delta loop (Cursor).
 
 ## Analysis
 
@@ -204,6 +227,10 @@ Validation (2026-12-23, technical and scope, then goal, blind):
   the SDK shows both attempts' text with no seam, so the spec is the withdrawal FSD needs
   (built on `content.added` and the SDK's per-attempt transform call) with the retry and
   FIX-3372's fallback case on top.
+- **Review round 1** — two facts corrected the direction's base: a mid-answer error part
+  today ends the turn as if finished (it does not fail), so a non-retried one now fails the
+  turn with the error named; and retryability reads through `ModelStreamError` to its cause.
+  A withdrawn attempt's reported usage is counted. Greptile and Cursor.
 - **Analysis and validation** — `content.added` replaces a part in every reader (the engine
   snapshot and both `fsdev` readers joined the client), the seam became a marker in the
   stream, retryability reuses `isRetryableError`, and the goal check grew a frame check and a

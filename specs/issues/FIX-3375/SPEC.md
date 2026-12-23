@@ -6,15 +6,15 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **is reading an answer when the provider sends "overloaded" partway through** | The turn fails. The half answer stays, with an error under it | The model step runs once more. The half answer is cleared from the reply, the new answer streams in its place, and the turn completes ([D1](DECISIONS.md#d1), [D2](DECISIONS.md#d2)) |
-| **hits the same error twice in a row, or an error the provider marks as not worth retrying** | The turn fails with the half answer kept | The same: the turn fails with the half answer kept and the error named. One retry only, and only for errors the provider marks retryable |
-| **runs a generator with a fallback list (`model: ["a", "b"]`) and `a` fails mid-answer** | `b` starts its answer after `a`'s half answer: the person sees the start of one answer and then a second, whole one (FIX-3372) | `a`'s half answer is cleared, then `b` answers in its place ([D3](DECISIONS.md#d3)) |
-| **watches the answer in `fsdev chat`, or reads `fsdev run`'s output** | Both attempts' text runs together on one line (`partial1Final answer.`) | `fsdev chat` ends the half line and prints the new answer on a fresh line after a short "retrying" note: a terminal can't take printed text back. `fsdev run` writes a `content_added` line carrying the part, so a reader that joins `content_delta` lines starts that part over |
+| **is reading an answer when the provider sends "overloaded" partway through** | The turn ends as if it had finished: the half answer is the reply, with no error. The SDK settles the step with finish reason `error`, and FSD acts on no finish reason | The model step runs once more. The half answer is cleared from the reply, the new answer streams in its place, and the turn completes ([D1](DECISIONS.md#d1), [D2](DECISIONS.md#d2)) |
+| **hits the same error twice in a row, or an error the provider marks as not worth retrying** | The same: the turn ends as if it had finished, with the half answer as the reply | The turn fails, with the half answer kept and the error named. One retry only, and only for errors the provider marks retryable |
+| **runs a generator with a fallback list (`model: ["a", "b"]`) and `a` fails mid-answer** | An error sent in the stream: `a`'s half answer is the reply, and `b` is never tried (the list moves on only when the call throws). An error the call throws after output (a timeout, a failed fetch): `b` answers after `a`'s half answer, so two answers show (FIX-3372) | `a`'s half answer is cleared, then `b` answers in its place ([D3](DECISIONS.md#d3)) |
+| **watches the answer in `fsdev chat`, or reads `fsdev run`'s output** | No retry today. When a fallback list moves on after output, both models' text runs together on one line | `fsdev chat` ends the half line and prints the new answer on a fresh line after a short "retrying" note: a terminal can't take printed text back. `fsdev run` writes a `content_added` line carrying the part, so a reader that joins `content_delta` lines starts that part over |
 | **loses the connection mid-answer (no error sent by the provider)** | The turn fails with the half answer kept | The same. The SDK does not retry a dropped connection, and neither does this change |
 
 ## The goal, and how we'll know it's met
 
-**A provider error in the middle of a streamed answer no longer ends the turn when one more try can finish it, and whatever finishes, the person and the model's history see one answer, never two overlapping ones.**
+**A provider error in the middle of a streamed answer no longer ends the turn when one more try can finish it; when it can't, the turn fails with the error named instead of passing a half answer off as the reply; and whatever finishes, the person and the model's history see one answer, never two overlapping ones.**
 
 | Is it the right goal? | |
 |---|---|
@@ -32,6 +32,8 @@ flowchart LR
   O -.->|"under the control"| X["must FAIL · half answer in each reading"]
 ```
 
+The check grades four readings of the same turn, each on its own line: the stored message, the client's live view, `fsdev run`'s output lines, and the next request the server receives. It never reads the adapter's internals.
+
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/model-failures/a-mid-answer-error-recovers-with-one-answer/` · real `fsdev run`, real AI SDK, `@ai-sdk/openai-compatible` against a local HTTP server that speaks the OpenAI streaming format · run by the implementer at completion · verdict in the implementation PR |
@@ -42,9 +44,9 @@ flowchart LR
 
 ## What changes
 
-![A streamed model step fails partway. Today the half answer stays and the turn fails, or a fallback model's answer starts after it. After, the step is retried once (or the next model is tried); before the new attempt streams, FSD clears this step's text from the message, so the person sees one answer](figures/what-changes.svg)
+![A streamed model step fails partway. Today the half answer is passed off as the reply, or a fallback model's answer starts after it. After, the step is retried once (or the next model is tried); before the new attempt streams, FSD clears this step's text from the message, so the person sees one answer](figures/what-changes.svg)
 
-Before a model step starts again, FSD takes back the text that step had shown. One retry for a retryable mid-answer error, and the same clean-up when a fallback list moves on.
+Before a model step starts again, FSD takes back the text that step had shown. One retry for a retryable mid-answer error, and the same clean-up when a fallback list moves on. An error that is not retried now fails the turn with the error named; today it ends the turn as if the half answer were the reply.
 
 One side effect a person can see: while a retry is possible, the SDK holds back a step's tool-input parts until the step ends, so an app that shows a tool call's arguments as they form gets them in one burst at the end of the step instead ([D1](DECISIONS.md#d1) prices it).
 
@@ -110,7 +112,7 @@ The SDK reruns the step when its `onError` asks for a retry (`streamRetries: 0` 
 
 | The debt | |
 |---|---|
-| **Removes** | The doubled answer on a fallback list (FIX-3372) |
+| **Removes** | The doubled answer on a fallback list (FIX-3372). A mid-answer provider error passed off as a finished answer |
 | **Adds** | One stream chunk kind on a public type: permanent by design. A fourth way to try a model call again: permanent by design; it is the only one that works after output started |
 | **Leaves** | A `GeneratorModel` not built on the AI SDK adapter gets no mid-answer retry (it can still yield `step_reset`). The block `retry` policy reruns a whole generator after a failure and starts a second message, so the doubled-answer shape remains there; not changed here, filed as FIX-3376. A stall mid-answer still fails the turn (FIX-861 D2) |
 
@@ -122,7 +124,7 @@ The SDK reruns the step when its `onError` asks for a retry (`streamRetries: 0` 
 
 **[The debt](#whats-already-here-and-the-debt), net down a little:** one chunk kind and one retry in, FIX-3372's doubled answer out. If wrong: the chunk kind turns out to need a payload (which step), an additive field.
 
-1. **[D1](DECISIONS.md#d1) · Retry a mid-answer provider error once, instead of failing the turn as today.** If wrong: a provider whose mid-answer errors are not transient costs one wasted call each time, the person sees text appear, vanish and restart, and tool-input progress arrives in a burst at step end for nothing.
+1. **[D1](DECISIONS.md#d1) · Retry a mid-answer provider error once, instead of failing the turn.** If wrong: a provider whose mid-answer errors are not transient costs one wasted call each time, the person sees text appear, vanish and restart, and tool-input progress arrives in a burst at step end for nothing.
 2. **[D2](DECISIONS.md#d2) · The half answer is replaced in place; the reply shows only the answer that finished.** If wrong: someone wanted to see what was cut off, which then lives only in the trace.
 3. **[D3](DECISIONS.md#d3) · A fallback list that fails mid-answer clears the half answer and moves on, unless an FSD tool already ran.** If wrong: a list that should fail fast mid-answer now spends a second model call.
 
