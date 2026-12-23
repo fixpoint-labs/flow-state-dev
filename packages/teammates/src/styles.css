@@ -296,6 +296,7 @@
   [data-plugin-icon="none"] { @apply p-0.5 text-text-3; }
   [data-plugin-row] > span:first-of-type { @apply mr-auto font-medium text-foreground; }
   [data-plugin-row] > span + span { @apply basis-full text-xs text-destructive; }
+  [data-waits-for-approval] { @apply basis-full text-xs text-text-3; }
   [data-plugin-install] { @apply flex flex-col gap-3; }
   [data-plugin-install] > button { @apply self-start; }
   [data-plugin-install] form { @apply flex items-end gap-2; }
