@@ -28,8 +28,8 @@ import type { Task } from "../schema/task";
 import type { TaskEnding } from "../collection/ending";
 import { taskTitle } from "../derived-title";
 
-/** The endings a filer hears about. `retried` appears only on markers an older build stored. */
-export type NoticeEnding = "completed" | "errored" | "retried" | "cancelled";
+/** The endings a filer hears about. */
+export type NoticeEnding = "completed" | "errored" | "cancelled";
 
 /** One notice, the same whether the ending's writer or the filer's pass sends it. */
 export interface TaskNotice {
@@ -83,7 +83,6 @@ interface OwedMarker {
   readonly attempt: number;
   readonly ending: NoticeEnding;
   readonly error?: string;
-  readonly question?: string;
   /** When it falls due (epoch ms). Absent on a marker stored by an older version: due at once. */
   readonly due?: number;
   /** Held for the request whose wait lapsed: sent by nothing until released. */
@@ -461,8 +460,6 @@ export function noticeText(
       return `${named} completed by ${worker}: ${summary(notice.output ?? null)}`;
     case "errored":
       return `${named} failed for good with ${worker}: ${notice.error ?? "no error was recorded"}${cascade}`;
-    case "retried":
-      return `${named} failed with ${worker} and runs again: ${notice.error ?? "no error was recorded"}`;
     case "cancelled":
       return `${named} was cancelled${cascade}`;
   }
@@ -514,7 +511,7 @@ export function noticeMetadata(
   };
 }
 
-const ENDINGS: readonly NoticeEnding[] = ["completed", "errored", "retried", "cancelled"];
+const ENDINGS: readonly NoticeEnding[] = ["completed", "errored", "cancelled"];
 
 function lineOf(value: unknown): NoticeLine | undefined {
   if (value === null || typeof value !== "object") return undefined;
