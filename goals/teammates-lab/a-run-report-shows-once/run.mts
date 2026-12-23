@@ -298,6 +298,8 @@ await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "
         const view = popup(rootId);
         const result = await until(() => view.root.querySelector("section[aria-label='Result']"));
         grade("2 Result card", oneWay(result ?? null, two));
+        // Its own steps are read from the run's session, so they can follow the Result in.
+        await until(() => view.root.querySelector("[data-step]:not([data-step=result])"), 5_000);
         const steps = [...view.root.querySelectorAll("[data-step]")];
         const resultAt = steps.findIndex((s) => s.getAttribute("aria-label") === "Result");
         if (resultAt !== 0) fail("result-first", `root popup: the Result is step ${resultAt} of ${steps.length}`);

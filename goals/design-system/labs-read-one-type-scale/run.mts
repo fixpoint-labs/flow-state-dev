@@ -69,7 +69,7 @@ import { NO_MODEL } from "../../lib/task-signals.mts";
 type LabName = "shift-manager" | "teammates" | "claude-code-style";
 const LABS: Record<LabName, { name: string; dir: string }> = {
   "shift-manager": { name: "Shift Manager", dir: repoPath("packages", "shift-manager") },
-  teammates: { name: "Teammates", dir: repoPath("labs", "teammates") },
+  teammates: { name: "Teammates", dir: repoPath("packages", "teammates") },
   "claude-code-style": { name: "Claude Code-style", dir: repoPath("labs", "claude-code-style") },
 };
 
@@ -173,8 +173,10 @@ function buildLab(lab: LabName, dropped: LabName | undefined): { pages: string; 
       .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
   );
   const diff: string[] = [];
+  const styles = join(root, "src", "styles.css");
+  // Teammates' stylesheet names the registry it scans for classes from the repository's root.
+  writeFileSync(styles, readFileSync(styles, "utf8").replaceAll('@source "../../../packages/', `@source "${REPO_ROOT}/packages/`));
   if (dropped === lab) {
-    const styles = join(root, "src", "styles.css");
     const css = readFileSync(styles, "utf8");
     if (css.split(TYPE_IMPORT).length !== 2) throw new Error(`setup [${lab}]: the drop-import control has no "${TYPE_IMPORT.trim()}" line to remove in src/styles.css`);
     writeFileSync(styles, css.replace(TYPE_IMPORT, ""));
