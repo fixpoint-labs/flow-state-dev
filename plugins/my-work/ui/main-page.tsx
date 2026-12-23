@@ -4,6 +4,6 @@ import { Office } from "./office";
 import type { Links } from "./shared/page";
 
 export default function MainPage({ item, openPage, ...links }: Links & { item?: string; openPage: (key: string, item?: string) => void }) {
-  const page = useMemo(() => ({ view: item === "floor" ? "floor" : "work", onView: (view: string) => openPage("the-office", view === "floor" ? "floor" : undefined) }), [item, openPage]);
+  const page = useMemo(() => ({ view: item === "floor" ? "floor" : "work", onView: (view: string) => openPage("my-work", view === "floor" ? "floor" : undefined) }), [item, openPage]);
   return <Office page={page} {...links} />;
 }

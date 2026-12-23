@@ -1,14 +1,14 @@
-/** The `the-office` example plugin: what is packed, what it adds to Teammates, and the rules its desks are drawn by. Its screens: `example-the-office-ui.test.tsx`. */
+/** The `my-work` example plugin: what is packed, what it adds to Teammates, and the rules its desks are drawn by. Its screens: `example-my-work-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
-import { type Ask, deskOf, type Facts, flights, headline, inOrder, LEAD, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/the-office/ui/rules";
-import { type Conversation, jobsOf, type Line, sessionsOf } from "../../../plugins/the-office/ui/jobs";
+import { type Ask, behind, deskOf, type Facts, flights, headline, inOrder, LEAD, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/my-work/ui/rules";
+import { type Conversation, jobsOf, type Line, sessionsOf } from "../../../plugins/my-work/ui/jobs";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
-const SLUG = "the-office";
+const SLUG = "my-work";
 afterEach(closePlugins);
 
-describe("the-office plugin", () => {
+describe("my-work plugin", () => {
   it("is packed as committed", async () => {
     const { files, committed, built } = await packExample(SLUG);
     expect(built).toEqual(committed);
@@ -19,8 +19,8 @@ describe("the-office plugin", () => {
   it("adds one row and one sheet, and no teammate", async () => {
     const app = await openPlugin(SLUG);
     const mine = async (slot: string) => (await app.fills(slot)).filter((fill) => fill.key.includes(SLUG));
-    expect(await mine("sectionItems")).toMatchObject([{ key: "workers/the-office", fields: { opens: "the-office/main" } }]);
-    expect(await mine("sheets")).toMatchObject([{ key: "the-office/main", title: "The Office" }]);
+    expect(await mine("sectionItems")).toMatchObject([{ key: "workers/my-work", fields: { opens: "my-work/main" } }]);
+    expect(await mine("sheets")).toMatchObject([{ key: "my-work/main", title: "My Work" }]);
     const team = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string }[];
     expect(team.map((one) => one.id)).toContain(LEAD);
     expect(team.filter((one) => one.id.includes(SLUG))).toEqual([]);
@@ -53,6 +53,16 @@ const ended = (status: string, ago: number, over: Partial<Task> = {}) => task({ 
 const question = (over: Partial<Ask> = {}): Ask => ({ id: "h1", source: { kind: "task", flowId: "f", sessionId: "s1", taskId: "1" }, ask: { kind: "question", prompt: "Which one?" }, openedAt: NOW - 5_000, answerable: true, ...over });
 const hold = (midway: boolean) => ({ id: "h1", actor: "user", source: { kind: "task" }, ask: { kind: "question", prompt: "Which one?" }, midway });
 const on = (id: string, ask = question()) => [{ task: { board: "s1.tasks", taskId: id }, holds: [ask] }];
+
+describe("what waits behind a question", () => {
+  it("counts the open tasks it holds up, straight or through another, on its own board only", () => {
+    const on = (id: string, over: Partial<Task> = {}) => task({ id, status: "queued", boardRef: "s1.tasks", ...over });
+    const asked = on("1", { status: "waiting" });
+    const rest = [on("2", { deps: ["1"] }), on("3", { deps: ["2"] }), on("4"), on("5", { deps: ["1"], status: "cancelled" }), on("6", { deps: ["1"], ownerSessionId: "s2", boardRef: "s2.tasks" })];
+    expect(behind(asked, [asked, ...rest])).toBe(2);
+    expect(behind(asked, [asked, on("4")])).toBe(0);
+  });
+});
 
 describe("a desk", () => {
   it("is at work while its task moves, and who handed it out waits for it", () => {

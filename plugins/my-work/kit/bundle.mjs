@@ -1,9 +1,9 @@
-// ../../plugins/the-office/kit/index.ts
+// ../../plugins/my-work/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../plugins/the-office/kit/main-screen.ts
+// ../../plugins/my-work/kit/main-screen.ts
 var MAIN_SCREEN_SLOTS = {
   pages: "teammates.pages",
   sidebars: "teammates.sidebars",
@@ -30,15 +30,15 @@ function mainScreen(input, screen) {
   };
 }
 
-// ../../plugins/the-office/kit/index.ts
+// ../../plugins/my-work/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
-  name: "the-office",
+  name: "my-work",
   requires: [TEAMMATES],
   contributes: (input) => mainScreen(input, {
-    slug: "the-office",
-    title: "The Office",
+    slug: "my-work",
+    title: "My Work",
     icon: "briefcase",
     page: ui("main-page.tsx"),
     fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }

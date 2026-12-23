@@ -1,7 +1,7 @@
 /** What the office is drawn from, live, and what its buttons send. All of it is Teammates' own: the plugin keeps nothing. */
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { Client } from "@flow-state-dev/client";
-import { useLive } from "./shared/page";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type Client, type LiveRead, viewRef } from "@flow-state-dev/client";
+import { errorText, useLive, usePageClient } from "./shared/page";
 import { lookOf } from "./bot";
 import { type Ask, type Facts, inOrder, type Task, type Teammate, type Waiting } from "./rules";
 
@@ -46,9 +46,42 @@ export interface Office {
   readonly refresh: () => void;
 }
 
+type Board = { readonly tasks: Task[]; readonly items: Waiting[] };
+/**
+ * Every task, finished ones too. Any change to any task asks for all of them again, which is work for
+ * Teammates once there are hundreds. So a change after a quiet moment is read at once, and those that follow share a read.
+ */
+function useBoard() {
+  const client = usePageClient();
+  const [value, setValue] = useState<Board>();
+  const [failed, setFailed] = useState<string>();
+  const live = useRef<LiveRead>(undefined);
+  useEffect(() => {
+    let why = "Teammates isn’t answering.";
+    const own = client.live<Board>([], {
+      topicsFromResult: true,
+      read: async () => {
+        try {
+          const read = await client.view(viewRef(TEAM, "inbox"), { done: true } as never);
+          return { value: read.value as Board, topics: read.topics, hears: read.hears };
+        } catch (error) {
+          why = errorText(error);
+          throw error;
+        }
+      },
+      pace: { quietMs: 0, minIntervalMs: 2_000 },
+      onValue: setValue,
+      onStale: (stale) => setFailed(stale ? why : undefined),
+    });
+    live.current = own;
+    return () => own.close();
+  }, [client]);
+  return { value, failed, refresh: useCallback(() => live.current?.refresh(), []) };
+}
+
 export function useOffice(): Office {
   const roster = useLive<Listed[]>(TEAM, "roster");
-  const board = useLive<{ tasks: Task[]; items: Waiting[] }>(TEAM, "inbox", { done: true });
+  const board = useBoard();
   const [presence, setAll] = useState<Readonly<Record<string, Presence>>>({});
   const setPresence = useCallback(
     (worker: string, next: Presence | undefined) =>
@@ -132,17 +165,54 @@ export const isTyped = (ask: Ask) => ask.ask.kind === "question" || (ask.ask.kin
 /** The kinds of question a line of words, or a yes or no, can answer. The others want a form, which their conversation has. */
 export const answerableHere = (ask: Ask) => ask.answerable && (isTyped(ask) || ask.ask.kind === "approval");
 
-/** Answer `ask` as Teammates' own Inbox does. Throws the reason when it wasn't taken. */
-export async function answer(client: Client, { id, source }: Ask, said: { text: string } | { yes: boolean }): Promise<void> {
+/** Nothing says whether the answer was taken: it may have been, with only the reply lost. */
+class Unconfirmed extends Error {
+  constructor() {
+    super("Teammates didn’t confirm your answer. If the question stays here, send it again.");
+  }
+}
+const PATIENCE = 30_000;
+/** Only a no from Teammates itself is a refusal. Anything else that goes wrong on the way says nothing about the answer. */
+const lost = (error: unknown): never => {
+  const { status, body } = (error ?? {}) as { status?: unknown; body?: { error?: unknown; message?: unknown } };
+  if (typeof status !== "number" || status < 400 || status >= 500) throw new Unconfirmed();
+  // Teammates' own words, without the code in front.
+  const why = [body?.error, body?.message].find((one): one is string => typeof one === "string" && one !== "");
+  throw why === undefined ? error : new Error(why.replace(/^[a-z_]+: /, ""));
+};
+
+/** Answer `ask` as Teammates' own Inbox does. Throws the reason when it was refused, and says so when nothing confirms it. */
+export function answer(client: Client, ask: Ask, said: { text: string } | { yes: boolean }): Promise<void> {
+  let timer: ReturnType<typeof setTimeout>;
+  const tooLong = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Unconfirmed()), PATIENCE)));
+  return Promise.race([send(client, ask, said), tooLong]).finally(() => clearTimeout(timer));
+}
+async function send(client: Client, { id, source }: Ask, said: { text: string } | { yes: boolean }): Promise<void> {
   if (source.flowId === null) throw new Error("This one can only be answered in its conversation.");
   const flow = client.flow(source.flowId);
   if (source.kind === "suspension") {
-    await flow.request(source.requestId!).answer({ suspensionId: source.suspensionId!, ...("yes" in said ? { action: said.yes ? "approve" : "reject" } : { action: "submit", data: said.text }) });
+    await flow
+      .request(source.requestId!)
+      .answer({ suspensionId: source.suspensionId!, ...("yes" in said ? { action: said.yes ? "approve" : "reject" } : { action: "submit", data: said.text }) })
+      .catch(lost);
     return;
   }
-  const sent = await flow.send(source.action!, { id: source.taskId, answers: id, ...("yes" in said ? { done: said.yes } : { message: said.text }) }, { sessionId: source.sessionId! });
-  const done = await sent.result({ pollMs: 150, timeoutMs: 30_000 });
-  // A refusal is an answer too: `ok: false`, and why.
+  const sent = await flow.send(source.action!, { id: source.taskId, answers: id, ...("yes" in said ? { done: said.yes } : { message: said.text }) }, { sessionId: source.sessionId! }).catch(lost);
+  const done = await sent.result({ pollMs: 150, timeoutMs: PATIENCE }).catch(lost);
+  // The request being through isn't the answer being taken: `ok` says that, and `error` why not.
   const output = done.output as { ok?: boolean; error?: string } | undefined;
   if (done.status !== "completed" || output?.ok === false) throw new Error(output?.error ?? done.error?.message ?? "That answer wasn't taken.");
+  if (output?.ok !== true) throw new Unconfirmed();
+}
+
+/** An answer being written, kept while this tab is open, so a reload or another view doesn't lose it. */
+export function useDraft(id: string): [string, (text: string) => void] {
+  const key = `my-work.draft.${id}`;
+  const [text, setText] = useState(() => sessionStorage.getItem(key) ?? "");
+  const write = (next: string) => {
+    setText(next);
+    if (next === "") sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, next);
+  };
+  return [text, write];
 }

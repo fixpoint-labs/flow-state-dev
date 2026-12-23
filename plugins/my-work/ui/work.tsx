@@ -4,7 +4,7 @@ import { useSessionFeed } from "@flow-state-dev/react";
 import { type Office, useKeptList } from "./api";
 import { type Handed, isSilent, type Job, jobsOf, type Line, sessionsOf, type Trail } from "./jobs";
 import { ENDING, Long, Question, Rescue, Result, TaskTitle, useSend } from "./panel";
-import { type Facts, isAbout, isOpen, keyOf, span, type Desk, type Task, type Teammate, to } from "./rules";
+import { behind, type Facts, isAbout, isOpen, keyOf, span, type Desk, type Task, type Teammate, to } from "./rules";
 import { type Links, messageTeammate, usePageClient } from "./shared/page";
 import { Announce, Button } from "./shared/parts";
 import { Face } from "./stage";
@@ -30,8 +30,8 @@ const stamp = (job: Job) => `${job.key}@${job.endedAt}`;
 
 export function useWork({ facts, presence }: Office, now: number): Work {
   const [heard, setHeard] = useState<Readonly<Record<string, Heard>>>({});
-  const [handed, addHanded] = useKeptList<Handed>("the-office.handed", 40);
-  const [done, addDone] = useKeptList<string>("the-office.read", 400);
+  const [handed, addHanded] = useKeptList<Handed>("my-work.handed", 40);
+  const [done, addDone] = useKeptList<string>("my-work.read", 400);
   const hear = useCallback(
     (session: string, next: Heard | undefined) =>
       setHeard((all) => {
@@ -142,16 +142,22 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
     read(those);
     list.current?.focus({ preventScroll: true });
   };
+  // A question that goes takes the keyboard with it. It stays with the list, not in the next field: what you were writing must not land in another question.
+  const inside = useRef(false);
+  const waiting = asks.map(({ ask }) => ask.id).join();
+  useEffect(() => {
+    if (inside.current && (document.activeElement === null || document.activeElement === document.body)) list.current?.focus({ preventScroll: true });
+  }, [waiting]);
   const nothing = asks.length + under.length + ended.length === 0;
   return (
-    <div className="of-work" ref={list} tabIndex={-1} data-empty={nothing || undefined}>
+    <div className="of-work" ref={list} tabIndex={-1} onFocus={() => (inside.current = true)} onBlur={(event) => (inside.current = event.relatedTarget === null)} data-empty={nothing || undefined}>
       <div className="of-column">
       {asks.length === 0 ? null : (
         <Section title="Needs you" count={asks.length}>
           {asks.map(({ ask, task, who }) => (
             <li key={ask.id} className="of-card" data-tone="needs">
               <Who who={who} note={`waiting ${span(now - ask.openedAt)}`} />
-              <Question ask={ask} about={task} name={who.name} sample={false} openTask={openTask} openTeammate={openTeammate} />
+              <Question ask={ask} about={task} name={who.name} sample={false} blocks={task === undefined ? 0 : behind(task, facts.tasks)} openTask={openTask} openTeammate={openTeammate} />
             </li>
           ))}
         </Section>

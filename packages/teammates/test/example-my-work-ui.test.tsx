@@ -1,15 +1,16 @@
-/** The `the-office` example plugin's screens, built as the page builds them, over the real host. How it looks and what flies are tried in a browser. */
+/** The `my-work` example plugin's screens, built as the page builds them, over the real host. How it looks and what flies are tried in a browser. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
-import { LEAD } from "../../../plugins/the-office/ui/rules";
+import { LEAD } from "../../../plugins/my-work/ui/rules";
 import { callTool, closePlugins, loadScreen, type ModelCall, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
-const SLUG = "the-office";
+const SLUG = "my-work";
 const RESEARCHER = "teammates.researcher";
 const WRITER = "teammates.writer";
 /** The name of the teammate who hands out work, as its own file gives it. */
@@ -19,7 +20,8 @@ beforeAll(() => provideHostLibraries({}));
 // Most of these are about the drawing. The office itself opens on the list of work.
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("the-office.view", "floor");
+  sessionStorage.clear();
+  localStorage.setItem("my-work.view", "floor");
 });
 afterEach(async () => {
   cleanup();
@@ -68,7 +70,7 @@ const request = async (text: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Hand it over" }));
 };
 
-describe("the-office screens", () => {
+describe("my-work screens", () => {
   it("comes alive desk by desk from one big request, goes quiet, and opens the answer", async () => {
     const facts = gate();
     const post = gate();
@@ -85,7 +87,7 @@ describe("the-office screens", () => {
     expect(screen.getByRole("heading", { name: "All quiet" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Try this one:.*Researcher.*Writer/ }));
     expect(screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/).value).toMatch(/^Write a short welcome note/);
-    expect(screen.getByText("See your team at work")).toBeTruthy();
+    expect(screen.getByText("Nothing needs you")).toBeTruthy();
 
     await request("Launch week");
     await desk(/^Researcher\. At work: Size up rivals/);
@@ -346,14 +348,14 @@ describe("the-office screens", () => {
     const { app, show } = await open();
     let down = true;
     show((input, init) => (down ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
-    expect(await screen.findByText("The office didn't load.", {}, later)).toBeTruthy();
+    expect(await screen.findByText("Your work didn't load.", {}, later)).toBeTruthy();
     down = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await desk(/^Researcher\. Free/);
   }, 20_000);
 
   describe("the list of work", () => {
-    beforeEach(() => localStorage.removeItem("the-office.view"));
+    beforeEach(() => localStorage.removeItem("my-work.view"));
     const section = (name: string) => screen.findByRole("region", { name }, { timeout: 15_000 });
 
     it("follows a request from its pieces to its answer, until you are done with it", async () => {
@@ -407,7 +409,7 @@ describe("the-office screens", () => {
       expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
       // It is as wide as it gets already.
       expect(screen.queryByRole("button", { name: "Full window" })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Floor" }));
+      fireEvent.click(screen.getByRole("button", { name: "Office" }));
       expect(openPage).toHaveBeenLastCalledWith(SLUG, "floor");
       rerender(page("floor"));
       await desk(/^Researcher\. Free/);
@@ -426,6 +428,47 @@ describe("the-office screens", () => {
       fireEvent.click(screen.getByRole("button", { name: "Answer" }));
       expect(within(await section("Ready for you")).getByText("Lisbon has three.")).toBeTruthy();
       expect(heard.some((all) => all.includes("Lisbon, for 40"))).toBe(true);
+    }, 60_000);
+
+    /** Two questions on one task. */
+    const twice = () =>
+      open(teamModel(({ last, steps }) => (last.includes("Find a venue") && steps === 0 ? callTool("createTask", { assignee: WRITER, title: "Find a venue", goal: "Search", askUser: ["Which city?", "How many?"].map((prompt) => ({ kind: "question", prompt })) }) : say("On it."))));
+    const field = (label: string) => screen.findByLabelText<HTMLInputElement>(label, {}, { timeout: 15_000 });
+
+    it("keeps a half-written answer over a reload, and never moves it to another question", async () => {
+      const { app, show } = await twice();
+      const page = show();
+      await request("Find a venue");
+      fireEvent.change(await field("Which city?"), { target: { value: "Lis" } });
+      // Two questions on one task are two.
+      expect(await screen.findByText("2 things need you", {}, later)).toBeTruthy();
+      page.unmount();
+      show();
+      const city = await field("Which city?");
+      expect(city.value).toBe("Lis");
+      city.focus();
+      // Answered in another window.
+      const { items } = (await app.client().view(viewRef("workforce-roster", "inbox"))).value as { items: { holds: { ask: { prompt: string }; id: string; source: { flowId: string; sessionId: string; action: string; taskId: string } }[] }[] };
+      const { id, source } = items.flatMap(({ holds }) => holds).find(({ ask }) => ask.prompt === "Which city?")!;
+      await app.client().flow(source.flowId).send(source.action, { id: source.taskId, answers: id, message: "Porto" }, { sessionId: source.sessionId });
+      await waitFor(() => expect(screen.queryByLabelText("Which city?")).toBeNull(), later);
+      expect((await field("How many?")).value).toBe("");
+      // The keyboard is still in the list, and in no field.
+      expect(document.activeElement?.className).toBe("of-work");
+    }, 60_000);
+
+    it.each([
+      ["was refused, and why", () => new Response(JSON.stringify({ error: "already_answered: Someone answered this first." }), { status: 409, headers: { "content-type": "application/json" } }), "Someone answered this first."],
+      ["wasn't confirmed, when the reply was lost", () => Promise.reject(new TypeError("Failed to fetch")), "Teammates didn’t confirm your answer. If the question stays here, send it again."],
+    ])("says when an answer %s, and keeps the words", async (_, reply, words) => {
+      const { app, show } = await twice();
+      show(async (input, init) => (init?.method === "POST" && String(input).includes("updateTask") ? reply() : app.fetcher(input, init)));
+      await request("Find a venue");
+      const city = await field("Which city?");
+      fireEvent.change(city, { target: { value: "Lisbon" } });
+      fireEvent.click(within(city.closest("form")!).getByRole("button", { name: "Answer" }));
+      expect(await screen.findByText(words, {}, later)).toBeTruthy();
+      expect([city.value, city.readOnly]).toEqual(["Lisbon", false]);
     }, 60_000);
 
     it("puts a question where you see it, and takes a change back to whoever did the work", async () => {

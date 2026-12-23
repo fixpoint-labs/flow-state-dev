@@ -1,4 +1,4 @@
-/** The Office, on its own page or in a sheet: the request box, and under it the list of work or the drawn office. */
+/** My Work, on its own page or in a sheet: the request box, and under it the list of work or the drawn office. */
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion, useStartAtTop } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
@@ -9,7 +9,7 @@ import { type Desk, type Facts, type Flight, headline, LEAD } from "./rules";
 import { SAMPLE_ANSWER, SAMPLE_REQUEST, useSample } from "./sample";
 import { Stage, useDesks } from "./stage";
 import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
-import "./the-office.css";
+import "./my-work.css";
 
 /** Its own page keeps the open view in the address, and is wide already. */
 interface Page {
@@ -19,13 +19,13 @@ interface Page {
 export function Office({ page, ...links }: Links & { page?: Page }) {
   const office = useOffice();
   const [sample, setSample] = useState(false);
-  const [size, setSize] = useKept("the-office.size", "sheet");
+  const [size, setSize] = useKept("my-work.size", "sheet");
   const full = page !== undefined || size === "full";
   const top = useStartAtTop();
   const { facts, failed, refresh, setPresence } = office;
   // Kept up here so they last when the office moves into the full window and back.
   const opened = useOpenDesk();
-  const [kept, keep] = useKept("the-office.view", "work");
+  const [kept, keep] = useKept("my-work.view", "work");
   const { view, onView } = page ?? { view: kept, onView: keep };
   const work = useWork(office, useNow(2_000));
   const request = useRequest(office.presence[LEAD]?.conversation, work.hand);
@@ -37,7 +37,7 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
   }, [back, sample]);
   const body = (
     <>
-      {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "The office didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "Your work didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
       {sample ? (
         <SampleOffice
           full={full}
@@ -47,7 +47,7 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
           }}
         />
       ) : facts === undefined ? (
-        failed === undefined ? <Loading label="Loading the office" /> : null
+        failed === undefined ? <Loading label="Loading your work" /> : null
       ) : (
         <RealOffice onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} full={full} sampleButton={sampleButton} onFull={() => setSize("full")} onSample={() => setSample(true)} {...links} />
       )}
@@ -61,8 +61,8 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
       ))}
       {full && page === undefined ? (
         <>
-          <p className="of-elsewhere">The office is open over the whole window.</p>
-          <FullWindow title="The Office" onClose={() => setSize("sheet")}>
+          <p className="of-elsewhere">Your work is open over the whole window.</p>
+          <FullWindow title="My Work" onClose={() => setSize("sheet")}>
             {body}
           </FullWindow>
         </>
@@ -103,7 +103,7 @@ interface Sent {
 function useRequest(conversation: string | undefined, onHand: (one: Handed) => void) {
   const client = usePageClient();
   const still = useReducedMotion();
-  const [text, setText] = useKept("the-office.request", "");
+  const [text, setText] = useKept("my-work.request", "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [sent, setSent] = useState<Sent>();
@@ -256,7 +256,7 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
               Work
             </button>
             <button type="button" aria-pressed={onFloor} onClick={() => onView("floor")}>
-              Floor
+              Office
             </button>
           </span>
           {full ? null : (

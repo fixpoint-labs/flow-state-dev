@@ -32,6 +32,9 @@ export interface Task {
   readonly run: { readonly sessionId: string; readonly requestId?: string } | null;
   readonly error: string | null;
   readonly holds: readonly Hold[];
+  readonly boardRef?: string;
+  /** The tasks of the same board it waits for. */
+  readonly deps?: readonly string[];
   /** What was said to it since. One that `answers` a hold closes it, and the hold stays listed. */
   readonly steers?: readonly { readonly answers?: string }[];
   readonly createdAt: number | null;
@@ -97,6 +100,16 @@ export const handedOver = (task: Task) => from(task) !== to(task);
 /** Task ids are only unique in their own conversation. */
 export const keyOf = (task: Task) => `${task.ownerSessionId}/${task.id}`;
 export const isAbout = ({ task: held }: Pick<Waiting, "task">, task: Task) => held !== null && held.taskId === task.id && held.board.startsWith(`${task.ownerSessionId}.`);
+/** How many open tasks can't start until `task` is done, straight or through another. Ids are only unique on one board. */
+export function behind(task: Task, tasks: readonly Task[]): number {
+  const open = tasks.filter((one) => isOpen(one) && one.ownerSessionId === task.ownerSessionId && one.boardRef === task.boardRef);
+  const held = new Set([task.id]);
+  for (let before = 0; before !== held.size; ) {
+    before = held.size;
+    for (const one of open) if (one.deps?.some((id) => held.has(id))) held.add(one.id);
+  }
+  return held.size - 1;
+}
 const at = (task: Task) => task.completedAt ?? task.updatedAt ?? task.createdAt ?? 0;
 
 /** Chief of Staff first, then the team in the order Teammates lists it: a desk doesn't move when its state changes. */

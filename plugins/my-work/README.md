@@ -1,4 +1,4 @@
-# The Office
+# My Work
 
 One place for the work you hand to your team. It shows what needs you, what is ready to read and what is under way, whichever conversation it is in.
 
@@ -6,9 +6,9 @@ One place for the work you hand to your team. It shows what needs you, what is r
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/the-office --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/the-office-1.0.0.fsd-plugin`, approve it and restart.
-3. Open **The Office**: a tab on the left rail where Teammates has pages for plugins, else a row in the sidebar. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
+1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/my-work --out /tmp`
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/my-work-1.0.0.fsd-plugin`, approve it and restart.
+3. Open **My Work**: a tab on the left rail where Teammates has pages for plugins, else a row in the sidebar. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, read it under **Ready for you**. Press **Ask for a change** to send it back, or **Done** to put it away.
 
@@ -16,16 +16,16 @@ One place for the work you hand to your team. It shows what needs you, what is r
 
 | Part | What is in it |
 | --- | --- |
-| Needs you | Every question and approval from your team, with a box to answer it there |
+| Needs you | Every question and approval from your team, with a box to answer it there, and how many tasks wait behind it |
 | Ready for you | Each finished request with its answer, the pieces it was made from, and any that failed with the reason |
 | Under way | Each open request, its pieces, and a warning when one has stopped responding |
 | Earlier | What you marked as done in the past week |
 
 A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work.
 
-## The floor
+## The office
 
-Press **Floor** to see the same team as a drawn office, one desk each. **Watch a sample** plays 25 seconds of it with an invented team.
+Press **Office** to see the same team as a drawn office, one desk each. **Watch a sample** plays 25 seconds of it with an invented team.
 
 | You see | It means |
 | --- | --- |
@@ -43,4 +43,4 @@ Everything here comes from your team, its tasks and its conversations as they ar
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. The Office keeps nothing on the server. Your browser keeps what you marked as done, the requests you made here, a request you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread.
+**Settings**, **Plugins**, **Remove**. My Work keeps nothing on the server. Your browser keeps what you marked as done, the requests you made here, requests and answers you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread.

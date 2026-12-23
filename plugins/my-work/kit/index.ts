@@ -1,4 +1,4 @@
-/** The Office: a page with the work you handed to your team. It keeps no data: it shows what Teammates already knows. */
+/** My Work: a page with the work you handed to your team. It keeps no data: it shows what Teammates already knows. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
@@ -10,12 +10,12 @@ const TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS } as const;
 const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 
 export default defineKit({
-  name: "the-office",
+  name: "my-work",
   requires: [TEAMMATES],
   contributes: (input) =>
     mainScreen(input, {
-      slug: "the-office",
-      title: "The Office",
+      slug: "my-work",
+      title: "My Work",
       icon: "briefcase",
       page: ui("main-page.tsx"),
       fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") },

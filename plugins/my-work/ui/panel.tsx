@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import { useSessionFeed } from "@flow-state-dev/react";
 import { errorText, type Links, messageTeammate, usePageClient } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
-import { answer, answerableHere, isTyped, type Presence } from "./api";
+import { answer, answerableHere, isTyped, type Presence, useDraft } from "./api";
 import { Rich } from "./rich";
 import { type Desk, from, keyOf, LEAD, span, type Task, type Teammate, to } from "./rules";
 import { Face, stateWord } from "./stage";
@@ -168,19 +168,23 @@ export function useSend() {
   return { busy, problem, sent, run };
 }
 
-export function Question({ ask, about, name, sample, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean } & Links) {
+/** `blocks`: how many open tasks can’t start until it is answered. */
+export function Question({ ask, about, name, sample, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; blocks?: number } & Links) {
   const client = usePageClient();
   const { busy, problem, sent, run } = useSend();
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft(ask.id);
   const field = `of-answer-${ask.id}`;
   const typed = !sample && !sent && answerableHere(ask) && isTyped(ask);
-  const say = (said: Parameters<typeof answer>[2]) => void run(() => answer(client, ask, said));
+  const say = (said: Parameters<typeof answer>[2]) => {
+    if (!busy) void run(() => answer(client, ask, said)).then((ok) => ok && setText(""));
+  };
   // A No to an approval kept on the task cancels it, unless whoever asked said otherwise. One asked midway doesn't say which.
   const cancels = ask.source.kind === "task" && about?.holds.find((hold) => hold.id === ask.id)?.ask.onReject !== "continue";
   return (
     <div className="of-question" {...(typed ? {} : { role: "group", "aria-label": ask.ask.prompt })}>
       {typed ? <label htmlFor={field}>{ask.ask.prompt}</label> : <p className="of-asked">{ask.ask.prompt}</p>}
       {about === undefined ? null : <Quiet>About “{about.title}”</Quiet>}
+      {blocks === 0 ? null : <Quiet>{blocks === 1 ? "1 more task waits behind this." : `${blocks} more tasks wait behind this.`}</Quiet>}
       {sample ? (
         <Quiet>In the sample, this one answers itself.</Quiet>
       ) : sent ? (
@@ -213,7 +217,7 @@ export function Question({ ask, about, name, sample, openTask, openTeammate }: {
             if (text.trim() !== "") say({ text: text.trim() });
           }}
         >
-          <input id={field} className="of-field" value={text} placeholder="Your answer" onChange={(event) => setText(event.target.value)} />
+          <input id={field} className="of-field" value={text} placeholder="Your answer" readOnly={busy} onChange={(event) => setText(event.target.value)} />
           <Button type="submit" look="primary" disabled={busy || text.trim() === ""}>
             {busy ? "Sending" : "Answer"}
           </Button>
