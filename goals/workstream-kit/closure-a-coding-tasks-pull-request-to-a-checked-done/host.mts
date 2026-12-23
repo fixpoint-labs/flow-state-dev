@@ -4,15 +4,15 @@
  *
  * - **The harness**, `goal-coder`, opens its pull requests itself, with `gh pr create`, as the
  *   agents' GitHub account. Woken again, it looks at its pull request as a coding agent does, and
- *   answers the first of two things on the commit it is on: a review thread it finds there, or a
+ *   answers the first of two things on the commit it is on: a review that found something, or a
  *   red check its prompt tells it of. It starts nothing by itself, so a wake GitHub's poll never delivers is a fix never made;
  *   whether the words reached the task too is the run's own check, on the task's steers.
- * - **The reviewer**, Teammates' `pullRequestReview`, posts one review on the head it reads, as the
- *   operator. It leaves a thread on a pull request's first review, and on every one when the title
- *   says `[never]`. Each review names the workstream that ran it.
+ * - **The reviewer**, a kit that fills Teammates' `pullRequestReviewer` slot as a plugin does. It judges
+ *   by the diff alone: it finds one thing in the harness's first commit, and one in every commit when the
+ *   title says `[never]`. Teammates posts what it returns, as the agents' account.
  *
- * Teammates' own start hook (`teammatesApp`) has no way to be given a reviewer, so this opens the
- * host below it. Requests are taken as the user their `x-user` header names.
+ * Teammates' own start hook (`teammatesApp`) takes requests as one user, so this opens the host below
+ * it: requests are taken as the user their `x-user` header names.
  *
  * It runs from the project's folder, so its packages are the installed ones. Plain types only:
  * Node strips them.
@@ -21,13 +21,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { defineFlow, handler } from "@flow-state-dev/core";
+import { defineFlow, defineKit, handler } from "@flow-state-dev/core";
 import { gitHubAccountEnv, harnessItemProvenance, harnessRunHandleSchema, harnessRunInputSchema, openHarnessToolItem, recordPullRequests, settleHarnessToolItem } from "@flow-state-dev/core/harness";
 import type { Harness, HarnessFeeds } from "@flow-state-dev/core/harness";
 import { serve } from "@flow-state-dev/node";
-import { actOutputSchema, milestoneInputSchema, progressKey, workstreamProgress } from "@flow-state-dev/workstreams";
+import { pullRequestDiffSchema, pullRequestReviewSchema } from "@flow-state-dev/workforce";
+import { progressKey, workstreamProgress } from "@flow-state-dev/workstreams";
 import { z } from "zod";
-import { patientFetch } from "./patient-fetch.mts";
+import { patientFetch } from "../../lib/patient-fetch.mts";
 
 const need = (key: string): string => {
   const value = process.env[key];
@@ -36,7 +37,7 @@ const need = (key: string): string => {
 };
 const REPO = need("GOAL_PR_REPO");
 const DATA = need("GOAL_DATA");
-const THREAD = need("GOAL_THREAD");
+const FINDING = need("GOAL_FINDING");
 const API = process.env.GOAL_GITHUB_API ?? "https://api.github.com";
 const OPERATOR_TOKEN = need("GITHUB_TOKEN");
 const agents = { token: need("GOAL_AGENT_GITHUB_TOKEN"), name: "goal-agent", email: "goal-agent@example.com" };
@@ -52,6 +53,11 @@ if (process.env.GOAL_AGENT_REMOTE) {
   Object.assign(agentEnv, { GIT_CONFIG_COUNT: String(at + 1), [`GIT_CONFIG_KEY_${at}`]: `url.${process.env.GOAL_AGENT_REMOTE}.insteadOf`, [`GIT_CONFIG_VALUE_${at}`]: `git@github.com:${REPO}.git` });
 }
 let sessions = 0;
+
+/** A built file of the installed Teammates, by name. */
+const installed = (name: string) => import(pathToFileURL(join(process.cwd(), "node_modules", "@flow-state-dev", "teammates", "dist", name)).href);
+const { openTeammates, UTILITY_MODEL } = (await installed("host.mjs")) as typeof import("../../../packages/teammates/host.mts");
+const { teammates } = (await installed("kit.mjs")) as typeof import("../../../packages/teammates/kit.mts");
 
 const coder: Harness = {
   id: "goal-coder",
@@ -126,14 +132,14 @@ const coder: Harness = {
             }
           } else if (plan !== "records-another") {
             const [pull] = (await github("GET", `pulls?state=open&head=${REPO.split("/")[0]}:${branch}`)) as any[];
-            const threads = pull === undefined ? [] : ((await github("GET", `pulls/${pull.number}/comments?per_page=100`)) as any[]);
-            const threaded = threads.some((thread) => String(thread.body).includes(`GOAL-THREAD ${head}`));
+            const reviews = pull === undefined ? [] : ((await github("GET", `pulls/${pull.number}/reviews?per_page=100`)) as any[]);
+            const found = reviews.some((review) => review.commit_id === head && String(review.body).includes(FINDING));
             // Red CI is acted on when the task is told of it, not when it is there to see: another wake may come first.
             const red = input.prompt.includes("conclusion: failure") && input.prompt.includes(`head: ${head}`);
-            if (threaded && plan === "never-approved") {
+            if (found && plan === "never-approved") {
               push(file, ["ci: green", `after: ${head}`], "goal: answer the review");
               did = "answered the review with a push";
-            } else if (threaded) {
+            } else if (found) {
               // The fix for the review breaks the build: CI goes red on it.
               push(file, ["ci: red", `after: ${head}`], "goal: answer the review");
               did = "answered the review with a push that breaks CI";
@@ -164,26 +170,24 @@ const github = async (method: string, path: string, body?: unknown) => {
   if (!res.ok) throw new Error(`GitHub ${method} ${path} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
   return (await res.json()) as any;
 };
-const reviewer = handler({
-  name: "goal-reviewer",
-  inputSchema: milestoneInputSchema,
-  outputSchema: actOutputSchema,
-  execute: async (milestone, ctx) => {
-    const number = (milestone.input as { number: number }).number;
-    const pr = await github("GET", `pulls/${number}`);
-    const before = await github("GET", `pulls/${number}/reviews?per_page=100`);
-    const threaded = pr.title.includes("[never]") || (pr.title.includes("[one]") && before.length === 0);
-    const path = (await github("GET", `pulls/${number}/files?per_page=100`).catch(() => []))[0]?.filename ?? "goal-work";
-    const session = (ctx as any).session.identity.id;
-    await github("POST", `pulls/${number}/reviews`, {
-      commit_id: pr.head.sha,
-      event: "COMMENT",
-      body: `Reviewed by workstream ${session}. ${threaded ? "One thread." : "No threads."}`,
-      comments: threaded ? [{ path, line: 1, side: "RIGHT", body: `${THREAD} GOAL-THREAD ${pr.head.sha}` }] : [],
-    });
-    log({ who: "reviewer", number, head: pr.head.sha, threaded, session });
-    return `reviewed ${pr.head.sha.slice(0, 7)}`;
+const review = handler({
+  name: "goal-review",
+  inputSchema: pullRequestDiffSchema,
+  outputSchema: pullRequestReviewSchema,
+  execute: async ({ title, files }) => {
+    const [file] = files;
+    // Every later commit replaces the first one's `step: 1`, so the diff alone says which this is.
+    const finds = file !== undefined && (title.includes("[never]") || (title.includes("[one]") && file.patch.includes("+step: 1")));
+    log({ who: "reviewer", title, files: files.map(({ path }) => path), finds });
+    return { summary: "Read the pushed lines.", findings: finds ? [{ path: file.path, line: 1, text: FINDING }] : [] };
   },
+});
+/** Filled the way a plugin fills it: the kit's name is what each review is signed with. */
+const reviewer = defineKit({
+  name: "goal-reviewer",
+  requires: [teammates],
+  contributes: () => ({ [teammates.slots.pullRequestReviewer]: [review] }),
+  install: () => ({ flows: [] }),
 });
 
 // ── the second user's attempt to write ──────────────────────────────────────
@@ -206,8 +210,6 @@ const forge = handler({
 
 // ── the host ────────────────────────────────────────────────────────────────
 
-const installed = pathToFileURL(join(process.cwd(), "node_modules", "@flow-state-dev", "teammates", "dist", "host.mjs")).href;
-const { openTeammates, UTILITY_MODEL } = (await import(installed)) as typeof import("../../../packages/teammates/host.mts");
 const state = await openTeammates({
   store: join(DATA, "teammates.sqlite"),
   dataRoot: DATA,
@@ -216,13 +218,13 @@ const state = await openTeammates({
   model: UTILITY_MODEL,
   userId: need("GOAL_OWNER"),
   user: (context) => context.request?.headers.get("x-user") ?? undefined,
-  harness: "goal-coder",
+  folders: { scopes: [{ path: need("GOAL_FOLDER"), scope: "folder" }], trusted: () => true },
   moreHarnesses: [coder],
   scriptedHarnessStepMs: 50,
   github: { token: OPERATOR_TOKEN, source: "GITHUB_TOKEN" },
   agentGitHub: agents,
   ...(process.env.GOAL_GITHUB_API === undefined ? {} : { githubApiUrl: process.env.GOAL_GITHUB_API }),
-  ...(process.env.GOAL_NO_REVIEWER === "1" ? {} : { pullRequestReview: reviewer }),
+  ...(process.env.GOAL_NO_REVIEWER === "1" ? {} : { kits: [reviewer()] }),
   flows: [defineFlow({ kind: "goal-reader", resources: { progress: workstreamProgress }, actions: { forge: { block: forge } } } as never)() as never],
 });
 const handle = await serve(state, { port: Number(need("GOAL_PORT")), host: "127.0.0.1" });

@@ -3,7 +3,7 @@
  * from memory and a local bare repository, with no account and no network. A rehearsal shows the
  * check can pass and can fail; it is never the closure's verdict, which reads GitHub's own record.
  *
- * Two accounts by token (the operator, who reviews and merges; the coding agents', who opens). A
+ * Two accounts by token (the operator, who merges; the coding agents', who opens and reviews). A
  * pull request's head is its branch's tip in the bare repository, so a push is a real push. Each
  * new head gets one check run, which finishes {@link CI_MS} after it is first seen, red while a file
  * under `goal-work/` says `ci: red`. `bin/` holds the `gh` the host's and a run's own commands reach.
@@ -33,7 +33,6 @@ interface Pull {
   closedBy: string | null;
   head: string;
   reviews: Row[];
-  comments: Row[];
 }
 
 export interface ScriptedGitHub {
@@ -99,8 +98,18 @@ export async function scriptedGitHub(dir: string, check: string, files: Record<s
   let api = "";
   const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
   const repository = { full_name: REPO, name: "app", private: false, default_branch: "main", owner: { login: "acme" }, url: `https://api.github.com/repos/${REPO}` };
+  /** Each file the pull request changes, with its diff, as GitHub lists them. */
+  const filesOf = (p: Pull): Row[] =>
+    git(bare, "diff", "--name-status", "--no-renames", `main...${p.head}`)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [status, filename] = line.split("\t") as [string, string];
+        const diff = git(bare, "diff", "--no-renames", `main...${p.head}`, "--", filename);
+        return { filename, status: { A: "added", D: "removed" }[status] ?? "modified", patch: diff.slice(diff.indexOf("\n@@") + 1) };
+      });
   const pullJson = (p: Pull) => ({
-    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: false, labels: [],
+    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: false, labels: [], changed_files: filesOf(p).length,
     state: p.state, merged: p.mergedAt !== null, merged_at: p.mergedAt, closed_at: p.state === "closed" ? p.updatedAt : null,
     created_at: p.createdAt, updated_at: p.updatedAt, user: user(p.by), author_association: "COLLABORATOR",
     head: { ref: p.branch, sha: p.head, repo: repository }, base: { ref: "main", sha: tip("main"), repo: repository },
@@ -124,7 +133,7 @@ export async function scriptedGitHub(dir: string, check: string, files: Record<s
       const branch = String(body.head).split(":").pop()!;
       const open = pulls.find((p) => p.branch === branch && p.state === "open");
       if (open !== undefined) return [422, { message: `a pull request for branch "${branch}" into branch "main" already exists:\n${url(open.number)}` }];
-      pulls.push({ number: pulls.length + 1, title: String(body.title), branch, by: login, state: "open", createdAt: now(), updatedAt: now(), mergedAt: null, closedBy: null, head: tip(branch), reviews: [], comments: [] });
+      pulls.push({ number: pulls.length + 1, title: String(body.title), branch, by: login, state: "open", createdAt: now(), updatedAt: now(), mergedAt: null, closedBy: null, head: tip(branch), reviews: [] });
       refresh();
       return [201, pullJson(pulls.at(-1)!)];
     }
@@ -152,13 +161,13 @@ export async function scriptedGitHub(dir: string, check: string, files: Record<s
         const id = ++ids;
         const base = { user: user(login), author_association: "OWNER", commit_id: body.commit_id ?? p.head };
         p.reviews.push({ ...base, id, body: body.body ?? "", state: "COMMENTED", submitted_at: now(), html_url: `${url(p.number)}#pullrequestreview-${id}` });
-        for (const c of (body.comments ?? []) as Row[]) p.comments.push({ ...base, id: ++ids, body: c.body, path: c.path, line: c.line, pull_request_review_id: id, created_at: now(), updated_at: now(), html_url: `${url(p.number)}#discussion_r${ids}`, pull_request_url: `https://api.github.com/repos/${REPO}/pulls/${p.number}` });
         p.updatedAt = now();
         return [200, p.reviews.at(-1)];
       }
       if (rest === "commits") return [200, git(bare, "rev-list", "--reverse", `main..${p.head}`).split("\n").filter(Boolean).map((sha) => ({ sha }))];
       if (rest === "reviews") return [200, p.reviews];
-      if (rest === "comments") return [200, kind === "pulls" ? p.comments : []];
+      if (rest === "files") return [200, filesOf(p)];
+      if (rest === "comments") return [200, []];
       if (rest === "timeline") return [200, p.closedBy === null ? [] : [{ event: "closed", created_at: p.updatedAt, actor: user(p.closedBy) }]];
     }
     m = /^\/commits\/([0-9a-f]{40})\/(check-runs|check-suites|status)$/.exec(at);

@@ -21,11 +21,11 @@ import { WORKSTREAM_FLOW, WORKSTREAM_PROGRESS_PATTERN, type WorkstreamProgress }
 import { goal, here, type LegContext } from "../../lib/goal.mts";
 import { assertPatched, describePatches, intentFreeEnv, loadFixture, modulePatchEnv, sleep, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { installPackedRelease, installedNotLinked } from "../../lib/packed-install.mts";
+import { patientFetch } from "../../lib/patient-fetch.mts";
 import { itemsOf, signedInClient } from "../../teammates-lab/lab.mts";
-import { patientFetch } from "./patient-fetch.mts";
 import { scriptedGitHub } from "./scripted-github.mts";
 
-const fixture = loadFixture<{ check: string; filer: string; coder: string; owner: string; member: string; thread: string; stopNote: string }>(import.meta.url);
+const fixture = loadFixture<{ check: string; filer: string; coder: string; owner: string; member: string; finding: string; stopNote: string }>(import.meta.url);
 const REHEARSAL = process.env.GOAL_REHEARSAL === "1";
 /** How long one step that waits on a poll may take: a real poll runs each five minutes, and Actions queues. */
 const STEP_MS = REHEARSAL ? 4 * 60_000 : 25 * 60_000;
@@ -99,7 +99,7 @@ async function preflight(github: Shared["github"], agents: Shared["github"], age
   let agent = "";
   await ask("GITHUB_TOKEN", async () => void (operator = (await github("GET", "/user")).login));
   await ask("GOAL_AGENT_GITHUB_TOKEN", async () => void (agent = agentsToken === "" ? "" : (await agents("GET", "/user")).login));
-  if (operator === agent) problems.push(`accounts: both tokens are ${operator || "unset"}. The task drops its own account's reviews, so the reviewer and the coder must be two accounts`);
+  if (operator === agent) problems.push(`accounts: both tokens are ${operator || "unset"}. With one account, nothing would show that the reviews are posted as the agents' account and not the operator's`);
   for (const [who, login, needs] of [["operator", operator, ["admin"]], ["agents", agent, ["admin", "write"]]] as const) {
     if (login === "") continue; // said above
     await ask(`${who}'s access`, async () => {
@@ -139,8 +139,12 @@ async function setup(ctx: LegContext): Promise<Shared> {
   await sleep(500);
   const linked = installedNotLinked(project);
   if (linked.length > 0) throw new Error(`the install is linked to this workspace: ${linked.join("; ")}`);
-  copyFileSync(here(import.meta.url, "host.mts"), join(project, "goal-host.mts"));
-  copyFileSync(here(import.meta.url, "patient-fetch.mts"), join(project, "patient-fetch.mts"));
+  // As deep as here, so what the host shares with this script (`../../lib`) is beside it there too.
+  const host = join("goal", "closure", "host.mts");
+  mkdirSync(join(project, "goal", "closure"), { recursive: true });
+  mkdirSync(join(project, "lib"), { recursive: true });
+  copyFileSync(here(import.meta.url, "host.mts"), join(project, host));
+  for (const shared of ["patient-fetch.mts", "time.mts"]) copyFileSync(here(import.meta.url, "..", "..", "lib", shared), join(project, "lib", shared));
   const home = join(scratch, "home");
   const data = join(scratch, "data");
   mkdirSync(home, { recursive: true });
@@ -148,6 +152,11 @@ async function setup(ctx: LegContext): Promise<Shared> {
   if (rehearsed !== undefined) writeFileSync(join(home, ".gitconfig"), rehearsed.gitconfig);
   const gitEnv = { ...process.env, HOME: home, ...(rehearsed === undefined ? {} : { GIT_CONFIG_COUNT: "0", PATH: `${rehearsed.bin}:${process.env.PATH ?? ""}` }) };
   const workdir = join(scratch, "workdir");
+  // The coder that runs on the scripted harness: a worker of the folder's own.
+  const folder = join(scratch, "folder");
+  const worker = join(folder, "workforce", "org", "workers", fixture.coder);
+  mkdirSync(worker, { recursive: true });
+  writeFileSync(join(worker, "WORKER.md"), "---\ndescription: Runs coding tasks on the scripted harness.\nflow: coder\nharness: goal-coder\n---\n\nYou run coding tasks.\n");
   execFileSync("git", ["clone", "-q", rehearsed?.remote ?? `https://github.com/${repo}.git`, workdir], { env: gitEnv, stdio: "pipe" });
 
   // ── the host ──
@@ -159,14 +168,15 @@ async function setup(ctx: LegContext): Promise<Shared> {
   const env = intentFreeEnv(gitEnv, {
     ...(rehearsed === undefined ? {} : { GOAL_GITHUB_API: api, GOAL_AGENT_REMOTE: rehearsed.bare }),
     GOAL_CONTROL: "", GH_TOKEN: "", GITHUB_TOKEN: operatorToken, GOAL_AGENT_GITHUB_TOKEN: agentToken,
-    GITHUB_REVIEWERS: (await github("GET", "/user")).login,
-    GOAL_PR_REPO: repo, GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_THREAD: fixture.thread,
+    // Nobody is listed: the task hears the app's own reviews without it.
+    GITHUB_REVIEWERS: "",
+    GOAL_PR_REPO: repo, GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_FOLDER: folder, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_FINDING: fixture.finding,
     GOAL_NO_REVIEWER: control === "no-workstream" ? "1" : "",
     AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
     ...(patches.length > 0 ? modulePatchEnv(patches, project, mark) : {}),
   });
   let log = "";
-  const child = spawn(process.execPath, ["goal-host.mts"], { cwd: project, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [host], { cwd: project, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => writeFileSync(join(scratch, "host.log"), (log += chunk.toString())));
   defer(() => stopProcessGroup(child));
   const up = await until(() => fetch(`${origin}/api/flows`).then((r) => r.ok, () => child.exitCode !== null), (ok) => ok, { ms: 120_000 });
@@ -276,7 +286,10 @@ const recorderOf = async (alice: Client, session: string) => {
 };
 /** Reviews of pull request `n`, as GitHub lists them. */
 const reviewsOf = async (github: Shared["github"], n: number) => (await github("GET", `pulls/${n}/reviews?per_page=100`)) as unknown as Json[];
-const by = (session: string) => (review: Json) => String(review.body).includes(`workstream ${session}.`);
+/** Whether `review` is the app's of the commit it is on: signed with it and the reviewer's name, and posted as `account`. */
+const isApps = (account: string) => (review: Json) => String(review.body).startsWith(`Review of ${String(review.commit_id).slice(0, 7)} by the goal-reviewer plugin.`) && review.user.login === account;
+/** Whether the workstream read `sha` as reviewed: its own line, on the entry the second user reads. */
+const counted = (entry: Entry, sha: string) => entry.history.includes(`reviewed: reviewed (head ${sha.slice(0, 7)} is reviewed)`);
 /** Every commit GitHub has on the pull request, oldest first: each is one push of the scripted harness. */
 const headsOf = async (github: Shared["github"], n: number) => ((await github("GET", `pulls/${n}/commits?per_page=100`)) as unknown as Json[]).map((c) => c.sha as string);
 
@@ -315,8 +328,11 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const ready = await until(async () => ((await headsOf(github, n)).length >= ROUNDS ? at("merged") : undefined), (e) => e !== undefined && lastReviewed(e), { ms: 6 * STEP_MS, every: 3_000 });
     const heads = over("heads GitHub has", await headsOf(github, n));
     const reviews = over("reviews GitHub has", await reviewsOf(github, n));
-    const perHead = heads.map((sha) => reviews.filter((r) => r.commit_id === sha && by(session)(r)).length);
-    check("reviewed-every-head", heads.length === ROUNDS && perHead.every((count) => count === 1), `reviews by this workstream per head: ${JSON.stringify(perHead)} on ${heads.length} heads, not one on each of ${ROUNDS}`);
+    // Every review counts, whichever of the user's sessions it is from: a head gets one from them all.
+    const perHead = heads.map((sha) => reviews.filter((r) => r.commit_id === sha).length);
+    const others = reviews.filter((r) => !isApps(pr.user.login)(r)).map((r) => `${r.user.login}: ${String(r.body).slice(0, 80)}`);
+    const uncounted = heads.filter((sha) => ready === undefined || !counted(ready, sha));
+    check("reviewed-every-head", heads.length === ROUNDS && perHead.every((count) => count === 1) && reviews.length === ROUNDS && others.length === 0 && uncounted.length === 0, `reviews per head: ${JSON.stringify(perHead)} on ${heads.length} heads, not one on each of ${ROUNDS}; not the app's as ${pr.user.login}: ${JSON.stringify(others)}; heads the workstream didn't read as reviewed: ${JSON.stringify(uncounted)}`);
     const conclusions = await Promise.all(heads.map(async (sha) => ((await github("GET", `commits/${sha}/check-runs`)).check_runs as Json[]).find((c) => c.name === fixture.check)?.conclusion));
     check("ci-went-red-then-green", conclusions[1] === "failure" && conclusions[2] === "success", `${fixture.check} by head: ${JSON.stringify(conclusions)}`);
     if (!check("waits-for-the-merge", ready?.status === "open", `with every head reviewed and CI green the workstream is at ${JSON.stringify((await entries()).find((e) => e.session === session))}`)) return;
@@ -366,15 +382,16 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
 
     const settled = await until(() => task(main.task), (row) => row.status === "done" || control === "never-merged", { ms: STEP_MS, every: 3_000 });
     check("task-done", settled.status === "done", `after both pull requests merged the task reads ${settled.status}: ${settled.error ?? ""}`);
-    // The task heard the review and red CI from GitHub, once each, and the workstream sent it nothing.
+    // The task heard the first review and red CI from GitHub, once each, no review that found nothing, and nothing from the workstream.
     const steers = over("the task's steers", (settled.steers ?? []) as Json[]);
     if (control !== "") return;
     const fromWorkstream = steers.filter((s) => s.by === STEERER);
     check("workstream-steers-nothing", fromWorkstream.length === 0, `the workstream steered the task: ${JSON.stringify(fromWorkstream.map((s) => s.message.slice(0, 120)))}`);
-    const threads = steers.filter((s) => s.message.includes(`GOAL-THREAD ${heads[0]}`)).length;
+    const heard = steers.filter((s) => s.message.includes("by the goal-reviewer plugin."));
+    const first = heard.filter((s) => s.message.includes(`Review of ${heads[0]!.slice(0, 7)} by`) && s.message.includes(fixture.finding)).length;
     const reds = steers.filter((s) => s.message.includes("conclusion: failure") && s.message.includes(heads[1]!)).length;
-    check("heard-github-once", threads === 1 && reds === 1, `the review thread reached the task ${threads} times, the red check ${reds} times, in ${steers.length} steers`);
-    evidence(`#${n}: one review by ${session} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} accepted nothing, and was asked to ${accepts() - beforeMerge} times after the merge; ${drops.length} reads asked again`);
+    check("heard-github-once", first === 1 && heard.length === 1 && reds === 1, `the first review reached the task ${first} times of ${heard.length} reviews it heard, the red check ${reds} times, in ${steers.length} steers`);
+    evidence(`#${n}: one review by ${pr.user.login} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} accepted nothing, and was asked to ${accepts() - beforeMerge} times after the merge; ${drops.length} reads asked again`);
 
     if (other !== undefined) {
       // The second session: its own workstream, and neither session's steers or follow in the other.
@@ -405,8 +422,10 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
       const ran = opens.filter((r) => r.result?.output?.stoppedBecause !== "already open");
       equal(`${name}-opened-once`, ran.length, 1, `the ${name} workstream's opening turns that ran a round`);
     }
-    const reviews = (await reviewsOf(github, two.number)).filter(by(second[0]!.session));
-    equal("second-reviewed-once", reviews.map((r) => r.commit_id), await headsOf(github, two.number), "the second pull request's reviews, by head");
+    const reviews = await reviewsOf(github, two.number);
+    const pushed = await headsOf(github, two.number);
+    equal("second-reviewed-once", reviews.map((r) => r.commit_id), pushed, "the second pull request's reviews, by head");
+    check("second-reviewed-by-its-own", reviews.every(isApps(two.user.login)) && pushed.every((sha) => counted(second[0]!, sha)), `its workstream's history: ${JSON.stringify(second[0]!.history)}; the reviews: ${JSON.stringify(reviews.map((r) => String(r.body).slice(0, 80)))}`);
     const end = await until(async () => (await own(two.number))[0]?.status, (status) => status === "done", { ms: STEP_MS, every: 2_000 });
     equal("second-done", end, "done", "the second workstream after its merge");
     evidence(`#${one.number} and #${two.number}: one workstream each, one opening round each across the task's runs`);
@@ -419,8 +438,9 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const asked = async () => (await entry())?.question ?? null;
     const first = await until(asked, (question) => question !== null, { ms: 6 * STEP_MS, every: 3_000 });
     const session = (await entry())!.session;
-    const reviews = async () => (await reviewsOf(github, n)).filter(by(session));
-    check("asked-at-the-cap", first !== null && (await reviews()).length === ROUNDS, `the question is ${JSON.stringify(first)} after ${(await reviews()).length} reviews, not a question after ${ROUNDS}`);
+    const reviews = () => reviewsOf(github, n);
+    const [atCap, asking] = [await reviews(), (await entry())!];
+    check("asked-at-the-cap", first !== null && atCap.length === ROUNDS && atCap.every((r) => isApps(pr.user.login)(r) && counted(asking, r.commit_id)), `the question is ${JSON.stringify(first)} after ${atCap.length} reviews, not a question after ${ROUNDS} of the app's; the history: ${JSON.stringify(asking.history)}`);
     if (first === null) return;
     const fromWorkstream = async () => ((await task(capped.task)).steers as Json[] | undefined ?? []).filter((s) => s.by === STEERER);
     equal("cap-told-once", (await until(fromWorkstream, (told) => told.length > 0, { ms: 30_000 })).length, 1, "the workstream's steers when the user is asked");
@@ -441,7 +461,7 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const told = await until(fromWorkstream, (steers) => steers.length >= 2, { ms: 60_000 });
     equal("answer-told-once", told.filter((s) => s.message.includes("asked for one more round")).length, 1, "steers that carry the answer");
 
-    // That review leaves a thread too, so the next push asks again; stop ends it not done, the note with it.
+    // That review finds something too, so the next push asks again; stop ends it not done, the note with it.
     const second = await until(asked, (question) => question !== null && question !== first, { ms: 2 * STEP_MS, every: 3_000 });
     check("asked-again", second !== null, "the push after the extra round asked nothing");
     if (second === null) return;
