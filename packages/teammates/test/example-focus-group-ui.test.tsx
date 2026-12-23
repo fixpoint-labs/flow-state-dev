@@ -110,11 +110,11 @@ describe("focus-group screens", () => {
     await showThem(app, SHOWS.october);
     await showThem(app, SHOWS.november);
     let down = false;
-    show({}, (input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    show({}, (input, init) => (down && init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
     await speech("I asked in October.");
     down = true;
     fireEvent.click(screen.getByRole("button", { name: "We already have it" }));
-    expect(await screen.findByText(/^That wasn't confirmed\./, {}, later)).toBeTruthy();
+    expect(await screen.findByText("That wasn't confirmed. Teammates isn't answering. Try again in a moment.", {}, later)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(await screen.findByRole("button", { name: "We already have it" })).toBeTruthy();
     // An Undo that isn't stored can be pressed again.
@@ -154,7 +154,7 @@ describe("focus-group screens", () => {
     const { app, show } = await open();
     await startGroup(app);
     let down = false;
-    show({}, (input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    show({}, (input, init) => (down && init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
     const send = async () => {
       fireEvent.change(await screen.findByLabelText("When did it come out?"), { target: { value: SHOWS.october.date } });
       fireEvent.click(screen.getByRole("button", { name: "Show it to them" }));
