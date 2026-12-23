@@ -21,11 +21,17 @@ const Mark = ({ state }: { state: State }) => (
 );
 export const Sentence = ({ said }: { said: Said }) => <>{said.map((part, at) => (typeof part === "string" ? part : <code key={at} data-extra={part.extra}>{part.code}</code>))}</>;
 
-export function Document({ held, sample = false, checking, only, onCheck, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void } & Links) {
+/** Take `line` out, with a way back. */
+export const removeLine = (held: Held, line: Line) =>
+  void held.edit([{ do: "remove", id: line.id }], { said: isHeading(line.text) ? "Heading removed." : `Line ${numbers(held.spec).get(line.id)} removed.`, edits: [{ do: "restore", id: line.id }] });
+
+export function Document({ held, sample = false, checking, only, opened, aside = false, onCheck, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Which line is open, when the address keeps it. */ opened?: { readonly line: string | undefined; readonly open: (line?: string) => void }; /** The open line is drawn beside the list, not in it. */ aside?: boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void } & Links) {
   const { spec, verdicts, edit, undo, undone } = held;
   // With the words as they stood when editing began: another window may change them meanwhile.
   const [editing, setEditing] = useState<{ readonly id: string; readonly from: string }>();
-  const [open, setOpen] = useState<string>();
+  const [here, setHere] = useState<string>();
+  const open = opened === undefined ? here : opened.line;
+  const setOpen = opened === undefined ? setHere : opened.open;
   const [risk, setRisk] = useState<readonly string[]>([]);
   const page = useRef<HTMLOListElement>(null);
   const number = numbers(spec);
@@ -45,7 +51,7 @@ export function Document({ held, sample = false, checking, only, onCheck, openTa
   useEffect(() => {
     if (struck === undefined) return;
     const line = (id: string | null) => page.current?.querySelector<HTMLElement>(`[data-line="${id}"]`);
-    const foot = page.current?.closest(".ls-case")?.querySelector(".ls-todo")?.getBoundingClientRect().top;
+    const foot = aside ? undefined : page.current?.closest(".ls-case")?.querySelector(".ls-todo")?.getBoundingClientRect().top;
     if (foot !== undefined && undo!.lost.some((id) => (line(id)?.getBoundingClientRect().bottom ?? 0) > foot)) line(undo!.from)?.scrollIntoView?.({ block: "start" });
   }, [struck]);
 
@@ -58,7 +64,7 @@ export function Document({ held, sample = false, checking, only, onCheck, openTa
   const toggle = (id: string) => {
     setOpen(open === id ? undefined : id);
     // Clear of what stays at the foot of the sheet.
-    if (open !== id) requestAnimationFrame(() => page.current?.querySelector(`[data-line="${id}"]`)?.scrollIntoView?.({ block: "nearest" }));
+    if (open !== id && !aside) requestAnimationFrame(() => page.current?.querySelector(`[data-line="${id}"]`)?.scrollIntoView?.({ block: "nearest" }));
   };
   const save = (line: Line, text: string) => {
     const from = editing?.from ?? line.text;
@@ -79,9 +85,9 @@ export function Document({ held, sample = false, checking, only, onCheck, openTa
     }
   };
   const remove = (line: Line) => {
-    setOpen(undefined);
+    if (open === line.id) setOpen(undefined);
     setEditing(undefined);
-    edit([{ do: "remove", id: line.id }], { said: isHeading(line.text) ? "Heading removed." : `Line ${number.get(line.id)} removed.`, edits: [{ do: "restore", id: line.id }] });
+    removeLine(held, line);
   };
   const add = (text: string) => {
     const texts = linesIn(text);
@@ -94,6 +100,7 @@ export function Document({ held, sample = false, checking, only, onCheck, openTa
       <Announce>{told}</Announce>
       <div className="ls-head" aria-hidden="true">
         <span>Requirement</span>
+        <span>Status and evidence</span>
         <span>Last checked</span>
       </div>
       <ol ref={page} className="ls-lines">
@@ -153,7 +160,7 @@ export function Document({ held, sample = false, checking, only, onCheck, openTa
                     <path d="M3 4.5l3 3 3-3" />
                   </svg>
                 </button>
-                {open === line.id ? <Details held={held} line={line} verdict={verdict} sample={sample} onRemove={() => remove(line)} onCheck={onCheck === undefined || busy ? undefined : () => onCheck(line)} openTask={openTask} openTeammate={openTeammate} /> : null}
+                {open === line.id && !aside ? <Details held={held} line={line} verdict={verdict} sample={sample} onRemove={() => remove(line)} onCheck={onCheck === undefined || busy ? undefined : () => onCheck(line)} openTask={openTask} openTeammate={openTeammate} /> : null}
               </div>
               <span className="ls-by">
                 {verdict.check === null ? null : (

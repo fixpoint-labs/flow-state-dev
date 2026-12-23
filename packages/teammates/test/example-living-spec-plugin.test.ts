@@ -290,6 +290,19 @@ describe("living-spec plugin", () => {
     expect(calls.at(-1)!.tools.filter((name) => /Spec/.test(name))).toEqual([]);
   });
 
+  it("counts what a later change broke, for the page's tab", async () => {
+    const app = await openPlugin(SLUG);
+    const count = async () => (await app.client().view(viewRef(SLUG, "broken"), {} as never)).value;
+    expect(await count()).toBe(0);
+    writeFileSync(join(project, "a.ts"), "MAX = 5;");
+    await edit(app, [{ do: "start", title: "Export", lines: [{ id: "a", text: "Holds five." }] }]);
+    const { spec } = await shown(app);
+    await edit(app, [{ do: "check", id: "a", stamp: stampOf(spec, lineIn(spec, "a")), says: "yes", note: "", path: "a.ts", quote: "MAX = 5;" }]);
+    expect(await count()).toBe(0);
+    writeFileSync(join(project, "a.ts"), "MAX = 6;");
+    expect(await count()).toBe(1);
+  });
+
   it("lets Spec Checker write a first draft, and never over a spec that is there", async () => {
     const { resolver, calls } = scriptedModel([callTool("startLivingSpec", { title: "Export", lines: ["It holds 10,000 rows."] }), callTool("startLivingSpec", { title: "Other", lines: ["Other."] }), say("Done.")]);
     const app = await openPlugin(SLUG, { model: resolver });

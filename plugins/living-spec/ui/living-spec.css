@@ -113,6 +113,9 @@
 .ls-head span:last-child {
   width: 96px;
 }
+.ls-head span:nth-child(2) {
+  display: none;
+}
 .ls-lines {
   margin: 0;
   padding: 0;
@@ -511,6 +514,129 @@
     display: none;
   }
 }
+/* On a page: the list, and a column for the open line and the work to do. */
+.ls-main {
+  container: ls-main / inline-size;
+  padding: var(--s5);
+}
+.ls-columns,
+.ls-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.ls-aside:empty {
+  display: none;
+}
+.ls-main[data-wide] .ls-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+}
+.ls-main[data-wide] .ls-top > h2 {
+  min-width: 0;
+}
+.ls-main[data-wide] .ls-top > .ls-editor {
+  flex: 1;
+}
+.ls-main[data-wide] .ls-sum {
+  flex: 1;
+}
+.ls-main[data-wide] .ls-columns {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s5);
+}
+.ls-main[data-wide] .ls-columns > .ls-page {
+  flex: 1;
+  min-width: 0;
+}
+.ls-main[data-wide] .ls-aside {
+  position: sticky;
+  top: var(--s5);
+  flex: none;
+  width: 340px;
+  max-height: calc(100vh - 48px - 2 * var(--s5));
+  overflow-y: auto;
+}
+.ls-main[data-wide] .ls-aside > .ls-todo {
+  position: static;
+  box-shadow: none;
+}
+.ls-main[data-wide] .ls-aside .ls-last {
+  margin-left: calc(var(--s3) * -1);
+}
+.ls-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+}
+.ls-pane > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ls-pane h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ls-pane .ls-fact {
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+.ls-main[data-wide] .ls-columns .ls-line[data-open] {
+  background: var(--wash);
+}
+/* One line of the file is enough here: the open line shows it whole. */
+.ls-main[data-wide] .ls-why code[data-extra] {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Measured on the whole page, so the rows don't change shape when the column beside them comes and goes. */
+@container ls-main (min-width: 1160px) {
+  .ls-columns .ls-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0 var(--s5);
+  }
+  .ls-columns .ls-editor {
+    grid-column: 1 / -1;
+  }
+  .ls-columns .ls-words {
+    width: fit-content;
+  }
+  .ls-columns .ls-head {
+    gap: var(--s3);
+  }
+  .ls-columns .ls-head span:not(:last-child) {
+    display: block;
+    flex: 1;
+  }
+}
+/* Before there is a spec: how to begin, and the sample beside it. */
+.ls-main[data-wide] .ls-start {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 760px);
+  grid-template-rows: auto auto auto 1fr;
+  gap: var(--s4) var(--s6);
+}
+.ls-main[data-wide] .ls-start > * {
+  grid-column: 1;
+}
+.ls-main[data-wide] .ls-start > .ls-example {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  margin: 0;
+  padding: 0 0 0 var(--s6);
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}
 /* Too little height to keep it in view. */
 @media (max-height: 600px) {
   .ls-todo {
@@ -556,6 +682,9 @@
   .ls-by,
   .ls-head {
     display: none;
+  }
+  .ls-main {
+    padding: var(--s4);
   }
   .ls-lines {
     border-top: 1px solid var(--line3);

@@ -1,11 +1,12 @@
-/** Living Spec: a row in the sidebar that opens the plugin's screen, its teammate's tools, and its flow. */
+/** Living Spec: its screen in the main content area (or a sheet, where Teammates has no pages for plugins), its teammate's tools, and its flow. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
+import { fills, MAIN_SCREEN_SLOTS, mainScreen } from "./main-screen";
 import { mixin } from "./mixin";
 
-const TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } } as const;
+const TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS } as const;
 const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
@@ -14,11 +15,17 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 export default defineKit({
   name: "living-spec",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: () => ({
-    [WORKFORCE.slots.uses]: [mixin],
-    // An item of Teammates' own Team section: one row, no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/living-spec": { opens: "living-spec/spec", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "living-spec/spec": { title: "Living Spec", entry: ui("spec-sheet.tsx") } },
-  }),
+  contributes: (input) =>
+    fills(
+      { [WORKFORCE.slots.uses]: [mixin] },
+      mainScreen(input, {
+        slug: "living-spec",
+        title: "Living Spec",
+        icon: "list-checks",
+        waiting: "living-spec/broken",
+        page: ui("main-page.tsx"),
+        fallback: { sheet: ui("spec-sheet.tsx"), row: ui("launch.tsx") },
+      }),
+    ),
   install: () => ({ flows: [createFlow()] }),
 });

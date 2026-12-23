@@ -7,11 +7,6 @@ import { defineKit } from "@flow-state-dev/core";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../plugins/living-spec/kit/store.ts
-import { defineResource } from "@flow-state-dev/core";
-import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-import { z } from "zod";
-
 // ../../plugins/living-spec/ui/rules.ts
 var MOST = { lines: 30, checks: 8, leans: 6, removed: 5 };
 var LONGEST = { title: 80, line: 240, note: 200, path: 200, quote: 300 };
@@ -193,12 +188,21 @@ function judge(spec, seen) {
   }
   return verdicts;
 }
+function tally(verdicts) {
+  const count = (state) => [...verdicts.values()].filter((one) => one.state === state).length;
+  return { all: verdicts.size, proven: count("proven"), yours: count("yours"), broken: count("broken"), open: count("open") };
+}
 function jobOf(line2, tasks) {
   if (line2.job === null || !same(line2.job.words, line2.text)) return null;
   const status = tasks[line2.job.task]?.status;
   if (status === void 0 || status === "cancelled") return null;
   return { part: line2.job.part, task: line2.job.task, status: status === "done" || status === "failed" || status === "waiting" ? status : "going" };
 }
+
+// ../../plugins/living-spec/kit/store.ts
+import { defineResource } from "@flow-state-dev/core";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import { z } from "zod";
 
 // ../../plugins/living-spec/kit/files.ts
 import { constants, existsSync } from "node:fs";
@@ -408,7 +412,58 @@ var show = defineView({
   description: "The living spec: its lines, their proofs, and whether the project's files still hold them.",
   block: handler({ name: "show", inputSchema: z2.object({}), outputSchema: shownSchema, resources, execute: async (_input, ctx) => await readShown(ctx) })
 });
-var createFlow = () => defineFlow({ kind: "living-spec", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show } })({ id: "living-spec" });
+var broken = defineView({
+  scope: "user",
+  description: "How many lines of the living spec a later change broke.",
+  block: handler({
+    name: "broken",
+    inputSchema: z2.object({}),
+    outputSchema: z2.number(),
+    resources,
+    execute: async (_input, ctx) => {
+      const { spec, seen } = await readShown(ctx);
+      return tally(judge(spec, seen)).broken;
+    }
+  })
+});
+var createFlow = () => defineFlow({ kind: "living-spec", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show, broken } })({ id: "living-spec" });
+
+// ../../plugins/living-spec/kit/main-screen.ts
+var MAIN_SCREEN_SLOTS = {
+  pages: "teammates.pages",
+  sidebars: "teammates.sidebars",
+  sectionItems: "teammates.sectionItems",
+  sheets: "teammates.sheets"
+};
+function hasPages(input) {
+  const { hasSlot } = input;
+  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
+}
+function mainScreen(input, screen) {
+  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
+  if (!hasPages(input)) {
+    return {
+      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
+      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
+    };
+  }
+  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
+  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
+  return {
+    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
+    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
+  };
+}
+function fills(...sets) {
+  const all = {};
+  for (const set of sets) {
+    for (const [slot, given] of Object.entries(set)) {
+      const had = all[slot];
+      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
+    }
+  }
+  return all;
+}
 
 // ../../plugins/living-spec/kit/mixin.ts
 import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
@@ -602,18 +657,23 @@ var mixin = defineMixin({
 });
 
 // ../../plugins/living-spec/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } };
+var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join2(dirname2(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "living-spec",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: () => ({
-    [WORKFORCE.slots.uses]: [mixin],
-    // An item of Teammates' own Team section: one row, no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/living-spec": { opens: "living-spec/spec", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "living-spec/spec": { title: "Living Spec", entry: ui("spec-sheet.tsx") } }
-  }),
+  contributes: (input) => fills(
+    { [WORKFORCE.slots.uses]: [mixin] },
+    mainScreen(input, {
+      slug: "living-spec",
+      title: "Living Spec",
+      icon: "list-checks",
+      waiting: "living-spec/broken",
+      page: ui("main-page.tsx"),
+      fallback: { sheet: ui("spec-sheet.tsx"), row: ui("launch.tsx") }
+    })
+  ),
   install: () => ({ flows: [createFlow()] })
 });
 export {

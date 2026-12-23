@@ -14,9 +14,13 @@ A list of what your project must do, where each requirement is checked against t
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/living-spec --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/living-spec-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Living Spec** in the sidebar. Under the two buttons is a labelled sample. Press **Change line 2 to 50,000**: two lines lose their proof, and two tasks are offered. **Undo** brings the proof back.
+3. Press **Living Spec** in the sidebar, or its tab on the left rail where Teammates has pages for plugins. There is a labelled sample to try. Press **Change line 2 to 50,000**: two lines lose their proof, and two tasks are offered. **Undo** brings the proof back.
 4. Press **Draft it from this project** for a spec of your own, or **Write or paste a list**.
 5. Change the text that proves a line in your editor, and watch the line turn to **Broken**.
+
+## Where it opens
+
+Where Teammates has pages for plugins, Living Spec fills the main area. The line you open is shown beside the list and kept in the address, so a reload or a link comes back to it. The tab counts the broken lines, but a change made to a file outside the app may show in that count only after a reload. In a Teammates without such pages, it opens as a sheet from the sidebar.
 
 ## How it works
 

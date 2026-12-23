@@ -3,6 +3,7 @@ import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type ComponentType, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -281,4 +282,30 @@ describe("living-spec screens", () => {
     expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
   }, 30_000);
+
+  it("keeps the open line in the address on its page, and shows it beside the list", async () => {
+    const app = await openPlugin(SLUG);
+    await seed(app);
+    const Page = (await loadScreen(SLUG, "main-page.tsx")) as ComponentType<{ item?: string; openPage: (key: string, item?: string) => void }>;
+    const Main = () => {
+      const [item, setItem] = useState<string>();
+      return (
+        <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+          <output>{item ?? "none"}</output>
+          <Page item={item} openPage={(_key: string, next?: string) => setItem(next)} />
+        </FlowProvider>
+      );
+    };
+    render(<Main />);
+    await waitFor(() => expect(colors()).toEqual(["proven", "proven"]), later);
+    fireEvent.click(line(1).getByRole("button", { name: /^Proven/ }));
+    expect(screen.getByText("b", { selector: "output" })).toBeTruthy();
+    const pane = within(screen.getByRole("region", { name: "Line 2" }));
+    expect(pane.getByText("limits.ts")).toBeTruthy();
+    expect(line(1).queryByText("Remove line")).toBeNull();
+    fireEvent.click(pane.getByRole("button", { name: "Remove line" }));
+    expect(screen.getByText("none", { selector: "output" })).toBeTruthy();
+    expect(colors()).toEqual(["proven"]);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  }, 20_000);
 });
