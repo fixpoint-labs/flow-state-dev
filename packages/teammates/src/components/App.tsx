@@ -10,6 +10,7 @@ import { PopupView, type FollowUp, type Popup } from "./Popups";
 import { TaskAnchorsProvider } from "./task-anchors";
 import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
+import { CONVERSATION, TeammateScreen, useContentTabs } from "./TeammateScreen";
 import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
 import { useRailTabs, type RailTab } from "./rail-tabs";
@@ -110,6 +111,8 @@ export function App() {
   const [selected, setSelected] = useState<string>();
   // A screen open in the conversation's place: Settings, or a plugin's page.
   const [screen, setScreen] = useState<Screen>();
+  // Per teammate, the tab last open over its conversation, and what each of its tabs was opened on; without one, its first tab.
+  const [places, setPlaces] = useState<Readonly<Record<string, Place>>>({});
   // A task or a message, open in a popup over the conversation.
   const [popup, setPopup] = useState<Popup>();
   const [switching, setSwitching] = useState(false);
@@ -179,6 +182,7 @@ export function App() {
         setUnreachable(undefined);
         const named = start.current ?? {};
         setSelected((open) => open ?? (talking.some((w) => w.id === named.worker) ? named.worker : talking[0]?.id));
+        setPlaces((had) => placesAt(had, named));
         setPopup((open) => open ?? fromAddress(named));
         setScreen((open) => open ?? screenOf(named));
         setReady(true);
@@ -240,6 +244,11 @@ export function App() {
     const sessionId = conversations.current[id];
     if (sessionId !== undefined) focusComposer(sessionId);
   }, []);
+  /** A tab over a teammate's conversation, on `item` or on none. */
+  const openTab = useCallback((id: string, tab: string, item?: string) => {
+    how.current = "push";
+    setPlaces((had) => ({ ...had, [id]: { tab, items: { ...had[id]?.items, [tab]: item } } }));
+  }, []);
   const openScreen = useCallback((next: Screen) => {
     how.current = "push";
     setPopup(undefined);
@@ -285,11 +294,12 @@ export function App() {
         // The task may have been opened over a plugin's page: its conversation takes the page's place.
         setScreen(undefined);
         setSelected(filer);
+        openTab(filer, CONVERSATION);
         followUps.current += 1;
         setPrefill({ sessionId: session, text, n: followUps.current });
       },
     };
-  }, [filer, popup, nameOf]);
+  }, [filer, popup, nameOf, openTab]);
   // Taken once: a composer that remounts (a switch away and back) doesn't add the words again.
   const consumePrefill = useCallback(() => setPrefill(undefined), []);
   // A task the address named that its conversation doesn't hold: dropped, not a step.
@@ -298,13 +308,22 @@ export function App() {
     setPopup(undefined);
   }, []);
 
+  // The tabs over the open teammate's conversation. One that a plugin's slot no longer fills falls back to the first.
+  const content = useContentTabs(worker);
+  const place = selected === undefined ? undefined : places[selected];
+  const firstTab = content.tabs[0]!.key;
+  const contentTab = place !== undefined && (!content.settled || content.tabs.some((tab) => tab.key === place.tab)) ? place.tab : firstTab;
+  const contentItem = place?.items[contentTab];
+  // The address leaves the conversation's tab out unless another would open without it.
+  const namedTab = contentTab === CONVERSATION && firstTab === CONVERSATION ? undefined : contentTab;
+
   // Keep the address on what is open, once the roster is read.
   useEffect(() => {
     if (!ready) return;
     const task = popup?.kind === "task" ? popup : undefined;
-    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, ...(screen === "settings" ? { screen } : { page: screen?.key, item: screen?.item }) }, how.current);
+    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, ...(screen === "settings" ? { screen } : screen !== undefined ? { page: screen.key, item: screen.item } : { tab: namedTab, item: contentItem }) }, how.current);
     how.current = "replace";
-  }, [ready, selected, popup, screen]);
+  }, [ready, selected, popup, screen, namedTab, contentItem]);
   // Back and Forward: draw what the address names now.
   useEffect(() => {
     const onPop = () => {
@@ -317,6 +336,7 @@ export function App() {
         return;
       }
       setSelected(named.worker !== undefined && talking.includes(named.worker) ? named.worker : talking[0]);
+      setPlaces((had) => placesAt(had, named));
       setPopup(fromAddress(named));
       setScreen(screenOf(named));
     };
@@ -369,15 +389,16 @@ export function App() {
   const links = useMemo<TeammatesLinks>(
     () => ({
       openSheet: (sheet, item) => openPopup({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }),
-      openTeammate: (id) => {
+      openTeammate: (id, at) => {
         if (!landedTalking.current.some((w) => w.id === id)) return;
         setPopup(undefined);
+        if (at !== undefined) openTab(id, at.tab, at.item);
         fromPanel(selectWorker)(id);
       },
       openTask: fromPanel((task) => openPopup({ kind: "task", ...task })),
       openPage: fromPanel(openPage),
     }),
-    [openPopup, fromPanel, selectWorker, openPage],
+    [openPopup, fromPanel, selectWorker, openPage, openTab],
   );
   const page = typeof screen === "object" ? screen : undefined;
   // The left side opens what the main area holds, and marks the page that is open there.
@@ -467,6 +488,17 @@ export function App() {
             ) : page !== undefined ? (
               <PageScreen page={page} />
             ) : worker && sessionId ? (
+              <TeammateScreen
+                worker={worker}
+                sessionId={sessionId}
+                tabs={content.tabs}
+                open={contentTab}
+                item={contentItem}
+                // The open tab picked again goes back to where it starts; another comes back as it was left.
+                onPick={(tab) => openTab(worker.id, tab, tab === contentTab ? undefined : place?.items[tab])}
+                nameOf={nameOf}
+                isCoding={isCoding}
+              >
               <Conversation
                 // One conversation per session: a draft typed to one worker never carries over to another.
                 key={sessionId}
@@ -490,6 +522,7 @@ export function App() {
                   document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" });
                 }}
               />
+              </TeammateScreen>
             ) : (
               <main aria-label="Conversation" />
             )}
@@ -511,6 +544,7 @@ export function App() {
                 onFold={setPanelFolded}
                 // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
                 onNewRoutine={fromPanel(() => {
+                  openTab(worker.id, CONVERSATION);
                   followUps.current += 1;
                   setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
                 })}
@@ -614,6 +648,19 @@ const screenOf = (address: Address): Screen | undefined => {
   if (address.screen === "settings") return address.screen;
   return address.page === undefined ? undefined : { key: address.page, ...(address.item === undefined ? {} : { item: address.item }) };
 };
+
+/** Where a teammate was left: the tab open over its conversation, and what each of its tabs was opened on. */
+interface Place {
+  readonly tab: string;
+  readonly items: Readonly<Record<string, string | undefined>>;
+}
+
+/** The places with the one an address names for its teammate; an address that names no tab opens the teammate on its first. */
+function placesAt(had: Readonly<Record<string, Place>>, named: Address): Readonly<Record<string, Place>> {
+  if (named.worker === undefined || named.page !== undefined || named.screen !== undefined) return had;
+  const { [named.worker]: _left, ...others } = had;
+  return named.tab === undefined ? others : { ...others, [named.worker]: { tab: named.tab, items: { [named.tab]: named.item } } };
+}
 
 /** The task popup an address names, when the conversation it names is one of the teammates'. */
 function taskIn(address: Address, conversations: Record<string, string>): Popup | undefined {

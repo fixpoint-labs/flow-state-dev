@@ -3,7 +3,7 @@
  * What each component is drawn with is in `src/components/fill-props.ts`. Teammates draws the frame
  * around every one: a page's title, a section's header and fold, a sheet.
  *
- * Pages, sidebars, sections and panel tabs go lowest `order` first, the unordered ones last in
+ * Pages, sidebars, sections, content tabs and panel tabs go lowest `order` first, the unordered ones last in
  * install order. The left rail's tabs, for pages and sidebars, stand in one order after the team's.
  */
 import { slot } from "@flow-state-dev/core";
@@ -34,6 +34,11 @@ export const slots = {
   sectionItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional(), page: z.string().min(1).optional() })),
   /** A sheet over what is open, that another screen opens by its key. */
   sheets: slot.keyed(uiSlotValue),
+  /**
+   * A tab over a teammate's main area, beside its conversation: for the teammates on one worker `flow`, for one
+   * `worker`, or for every teammate. With `first`, which needs one of the two, the teammate opens on it.
+   */
+  contentTabs: slot.keyed(uiSlotValueWith({ ...placed, flow: z.string().min(1).optional(), worker: z.string().min(1).optional(), first: z.boolean().optional() })),
   /** Under each reply, beside Copy. */
   replyButtons: slot.keyed(uiSlotValue),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
