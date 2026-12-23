@@ -4,19 +4,19 @@
  */
 import { describe, expect, it } from "vitest";
 import { runRecordingModelResult } from "../src/blocks/internal/record-model-result";
-import type { BlockContext, BlockDefinition, GeneratorModelResultPayload } from "../src/types/block";
+import type { BlockContext, BlockDefinition, BlockOutputHint, GeneratorModelResultPayload } from "../src/types/block";
 
 /** A generator whose every run reports model `name` and points at message `name`, when told to. */
 function reportsOnCue() {
   const cues = new Map<string, () => void>();
-  const run = async (name: string, ctx: BlockContext & { _blockOutputHint?: unknown }) => {
+  const run = async (name: string, ctx: BlockContext & { _blockOutputHint?: BlockOutputHint }) => {
     await new Promise<void>((cue) => cues.set(name, cue));
     ctx._runtimeHooks?.onGeneratorModelResult?.({
       model: name,
       identity: { actual: name },
       usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
     } as unknown as GeneratorModelResultPayload);
-    ctx._blockOutputHint = { kind: "message", name };
+    ctx._blockOutputHint = { kind: "ref", sourceItemId: name };
     return name;
   };
   return { block: { kind: "generator", name: "called", run } as unknown as BlockDefinition, cue: (name: string) => cues.get(name)!() };
@@ -39,7 +39,7 @@ describe("a block run twice on one context, as a tool and its retry are", () => 
     expect(ctx).toMatchObject({
       _generatorModelIdentity: { actual: "retry" },
       _generatorModelUsage: { model: "retry" },
-      _blockOutputHint: { name: "retry" },
+      _blockOutputHint: { sourceItemId: "retry" },
     });
     expect(counted).toEqual(order);
   });
