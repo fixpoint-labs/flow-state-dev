@@ -18,6 +18,7 @@ import { useOpenSections } from "../lib/task-sections";
 import { cn } from "../lib/utils";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import type { Popup } from "./Popups";
+import { PullRequestLink } from "./PullRequestLink";
 import { TaskAnchor } from "./task-anchors";
 
 /** Each state's icon and colour; an unknown state draws as open. */
@@ -85,23 +86,14 @@ function PagedPullRequests({ id, label, list, sessionId, onOpen }: { id: string;
 function PullRequestRow({ pr, onTask }: { pr: TeammatePullRequest; onTask: () => void }) {
   const look = STATES[pr.state] ?? STATES.open!;
   const Icon = look.icon;
-  const heading = (
-    <>
-      <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", look.tone)} />
-      <span className="min-w-0">
-        <span className="font-mono text-text-3">#{pr.number}</span> <span className="line-clamp-2 inline">{pr.title ?? pr.repository ?? "Pull request"}</span>
-      </span>
-    </>
-  );
   return (
     <li data-pull-request={pr.number} className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5 text-xs shadow-(--shadow-card)">
-      {pr.url === null ? (
-        <span className="flex items-start gap-2 text-sm leading-snug font-medium">{heading}</span>
-      ) : (
-        <a href={pr.url} target="_blank" rel="noreferrer" className="flex items-start gap-2 text-sm leading-snug font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring">
-          {heading}
-        </a>
-      )}
+      <PullRequestLink url={pr.url} className="flex items-start gap-2 text-sm leading-snug font-medium" linkClassName="hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+        <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", look.tone)} />
+        <span className="min-w-0">
+          <span className="font-mono text-text-3">#{pr.number}</span> <span className="line-clamp-2 inline">{pr.title ?? pr.repository ?? "Pull request"}</span>
+        </span>
+      </PullRequestLink>
       <span className="flex min-w-0 items-center gap-2 text-text-3">
         <span data-pr-state className={cn("shrink-0", look.tone)}>
           {pr.state}
@@ -123,15 +115,16 @@ function PullRequestRow({ pr, onTask }: { pr: TeammatePullRequest; onTask: () =>
 
 /** A task card's badge for one of its open pull requests: `#N`, linking to it when its link is a GitHub one. */
 export function PullRequestBadge({ pr }: { pr: TeammatePullRequest }) {
-  const look = "shrink-0 rounded-full bg-muted px-1.5 font-mono text-xs leading-4 text-text-2";
   const name = `Pull request #${pr.number}`;
-  return pr.url === null ? (
-    <span className={look} title={name}>
+  return (
+    <PullRequestLink
+      url={pr.url}
+      aria-label={name}
+      title={pr.title ?? name}
+      className="shrink-0 rounded-full bg-muted px-1.5 font-mono text-xs leading-4 text-text-2"
+      linkClassName="hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+    >
       #{pr.number}
-    </span>
-  ) : (
-    <a href={pr.url} target="_blank" rel="noreferrer" aria-label={name} title={pr.title ?? name} className={cn(look, "hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring")}>
-      #{pr.number}
-    </a>
+    </PullRequestLink>
   );
 }

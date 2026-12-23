@@ -199,6 +199,18 @@ describe("the review's foot", () => {
     }
   });
 
+  // The review's link comes from the run, which an agent can steer.
+  it("names a pull request whose link isn't a github.com one, and links it nowhere", () => {
+    const pr = { number: 5659, url: "https://evil.example/acme/widgets/pull/5659" };
+    for (const state of [null, "open"] as const) {
+      const { unmount } = render(<Footer detail={review({ pullRequests: [pr], openPullRequest: pr, pullRequest: state === null ? null : { ...pr, state } })} answer={async () => {}} />);
+      const foot = screen.getByRole("region", { name: "Your review" });
+      expect(foot.querySelector("[data-open-pull-request]")?.textContent).toBe(state === null ? "PR #5659" : "PR #5659 · open");
+      expect(within(foot).queryByRole("link")).toBeNull();
+      unmount();
+    }
+  });
+
   it("labels the push onto the open pull request the work is on Push update, and lands onto it", async () => {
     const answer = vi.fn(async () => {});
     const pr = { number: 5661, url: "https://github.com/acme/widgets/pull/5661" };

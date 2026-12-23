@@ -22,8 +22,8 @@ const URL_7 = "https://github.com/acme/app/pull/7";
 /** A coding row waiting on pull request 7, as the coding board view answers it: running, nothing asked of you. */
 const waitingRow = codingTask({ id: "t-7", status: "waiting", assignee: "coder.cursor", harness: "cursor", title: "Add a welcome line", run: { sessionId: "run-7", requestId: "r-1", attempt: 1 }, pullRequests: [7] });
 
-function drawPopup(task = waitingRow, routines?: unknown[]) {
-  const { client } = stubServer({ board: { s1: [task] }, recorded: { "run-7": { pullRequests: [{ number: 7, url: URL_7, title: "Add a welcome line" }] } }, ...(routines === undefined ? {} : { routines }) });
+function drawPopup(task = waitingRow, routines?: unknown[], pullRequests: { number: number; url: string; title: string | null; repository?: string }[] = [{ number: 7, url: URL_7, title: "Add a welcome line" }]) {
+  const { client } = stubServer({ board: { s1: [task] }, recorded: { "run-7": { pullRequests } }, ...(routines === undefined ? {} : { routines }) });
   render(
     <TestProvider client={client}>
       <PopupView popup={{ kind: "task", sessionId: "s1", taskId: task.id }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} harnesses={[]} onClose={() => {}} />
@@ -61,6 +61,24 @@ describe("a coding task waiting on its pull request", () => {
   it("says nothing checks it when no follow is the task's", async () => {
     const popup = await drawPopup(waitingRow, []);
     await waitFor(() => expect(popup.querySelector("[data-pull-request-check]")?.textContent).toBe("Not checked automatically: send a message to check now"));
+  });
+
+  // A run's tools say where a pull request is, and an agent can steer what they return.
+  it("names a pull request whose link isn't a github.com one as plain text", async () => {
+    const popup = await drawPopup(waitingRow, undefined, [{ number: 7, url: "https://evil.example/acme/app/pull/7", title: "Add a welcome line" }]);
+    await waitFor(() => expect(popup.querySelector("[data-meta-pull-request]")?.textContent).toBe("#7"));
+    expect(within(popup).queryByRole("link", { name: "#7" })).toBeNull();
+  });
+
+  // The row names what it waits on by number alone, and a number is only unique in its repository.
+  it("links two repositories' pull requests with one number each to its own", async () => {
+    const other = "https://github.com/acme/lib/pull/7";
+    const popup = await drawPopup({ ...waitingRow, pullRequests: [7, 7] }, undefined, [
+      { number: 7, url: URL_7, title: "Add a welcome line", repository: "acme/app" },
+      { number: 7, url: other, title: "Export the line", repository: "acme/lib" },
+    ]);
+    const links = await waitFor(() => within(popup).getAllByRole("link", { name: "#7" }));
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([URL_7, other]);
   });
 
   it("shows none once the row settled", async () => {
