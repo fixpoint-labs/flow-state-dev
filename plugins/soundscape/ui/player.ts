@@ -92,6 +92,8 @@ export function createPlayer() {
   let written = new Map<string, number>();
   /** Work answered in this window: when it goes, it went on. */
   const answered = new Set<string>();
+  /** Conversations that ended, until how is known. One that starts again is taken out. */
+  const over = new Map<string, Voice>();
   let script: ReturnType<typeof setTimeout>[] = [];
 
   const clock = () => performance.now() / 1000;
@@ -101,6 +103,7 @@ export function createPlayer() {
     // Nobody reads from here on, so what is known goes stale: the next read starts afresh.
     if (!state.wanted && (state.work !== undefined || state.staying.length > 0)) {
       team = undefined;
+      over.clear();
       state = { ...state, work: undefined, staying: [], said: "" };
     }
     for (const watcher of [...watchers]) watcher();
@@ -155,8 +158,8 @@ export function createPlayer() {
   /** Draw `work`, and sound what changed since the last read. `ended` takes the conversations that are over. */
   const take = (work: Work): Voice[] => {
     const before = state.work;
-    const alive = new Set(work.voices.map((voice) => voice.id));
-    written = new Map([...written].filter(([voice]) => alive.has(voice) || before?.voices.some((one) => one.id === voice)));
+    // Kept until they have sounded, also for work that is gone: its last note may still come.
+    written = new Map([...written].filter(([, at]) => at + 1 > clock()));
     const { landed, finished, ended } = before === undefined ? { landed: [], finished: [], ended: [] } : changes(before, work, state.leftOut);
     const known = new Set(before?.voices.filter((voice) => voice.state === "stuck").map((voice) => voice.id));
     const stuck = before === undefined ? [] : work.voices.filter((voice) => voice.state === "stuck" && !known.has(voice.id));
@@ -169,7 +172,10 @@ export function createPlayer() {
     if (ended.length > 0) hold(ended, STAY);
     payoff([...landed, ...here], finished);
     for (const voice of [...landed, ...here]) answered.delete(voice.id);
-    return ended.map((voice) => (here.includes(voice) ? { ...voice, state: "working" as const } : voice));
+    const left = ended.map((voice) => (here.includes(voice) ? { ...voice, state: "working" as const } : voice));
+    for (const voice of work.voices) over.delete(voice.id);
+    for (const voice of left) over.set(voice.id, voice);
+    return left;
   };
 
   const unscript = () => {
@@ -287,8 +293,11 @@ export function createPlayer() {
       set({ lost: true });
       volume(1.5);
     },
-    /** A conversation ended well: it chimes, after its missing note when it was stuck. */
+    /** `voice`, as `read` returned it, ended well: it chimes, after its missing note when it was stuck. */
     ended(voice: Voice, done: boolean) {
+      // Late news: it has started again since, or asked again.
+      if (over.get(voice.id) !== voice) return;
+      over.delete(voice.id);
       if (!state.wanted || state.sample !== undefined) return;
       payoff(voice.state === "stuck" ? [voice] : [], done ? [voice] : []);
     },

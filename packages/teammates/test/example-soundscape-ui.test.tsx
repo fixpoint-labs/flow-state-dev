@@ -7,6 +7,7 @@ import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-
 import { FlowProvider } from "@flow-state-dev/react";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Player } from "../../../plugins/soundscape/ui/player";
+import type { Voice } from "../../../plugins/soundscape/ui/work";
 import { callTool, closePlugins, loadScreen, openPlugin, say } from "./example-plugin-host";
 
 const SLUG = "soundscape";
@@ -188,6 +189,47 @@ describe("soundscape screens", () => {
       act(() => thePlayer().endSample(false));
     }
     expect(lands).toHaveLength(11);
+  }, 30_000);
+
+  it("lands a conversation's last note after its tune, and only while that ending still stands", async () => {
+    await open();
+    await screen.findByText("Nobody is working right now.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    const talk: Voice = { id: "talk one", who: "Writer", what: "Asked you in a conversation", state: "stuck", since: 0, tune: 1, failed: false, questions: [] };
+    const read = (...voices: Voice[]) => thePlayer().read({ voices: voices.map((voice) => ({ ...voice })), tasks: new Map() });
+    const heard: { kind: string; at: number }[] = [];
+    act(() => thePlayer().play());
+    thePlayer().onNote((note) => note.voice === talk.id && heard.push(note));
+
+    // How it ended is known only later, and other reads come first. Tried at many points of the tune.
+    let writtenAhead = 0;
+    for (let wait = 1_000; wait < 9_000; wait += 370) {
+      heard.length = 0;
+      act(() => void read(talk));
+      await act(() => vi.advanceTimersByTimeAsync(wait));
+      const [over] = read();
+      act(() => void read());
+      const last = Math.max(0, ...heard.map((note) => note.at));
+      if (last > performance.now() / 1000 + 0.2) writtenAhead += 1;
+      act(() => thePlayer().ended(over!, true));
+      expect(heard.find((note) => note.kind === "landing")!.at).toBeGreaterThan(last);
+    }
+    expect(writtenAhead).toBeGreaterThan(0);
+
+    // It asked again before the ending of its last turn was read.
+    act(() => void read(talk));
+    const [stale] = read();
+    act(() => void read(talk));
+    heard.length = 0;
+    act(() => thePlayer().ended(stale!, true));
+    expect(heard).toHaveLength(0);
+    expect(thePlayer().get().said).toBe("Writer is stuck: Asked you in a conversation.");
+    // It ended once more: heard once, for the later ending.
+    const [now] = read();
+    act(() => thePlayer().ended(stale!, true));
+    expect(heard).toHaveLength(0);
+    act(() => thePlayer().ended(now!, true));
+    expect(heard.filter((note) => note.kind === "landing")).toHaveLength(1);
   }, 30_000);
 
   it("ends a sample that another window cut off, so the real team is heard again", async () => {
