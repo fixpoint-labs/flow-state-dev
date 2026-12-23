@@ -1,3 +1,8 @@
+/**
+ * The error boundary that outlives a slot's fills. The one round each fill
+ * ({@link UiFill}, `ui-slot.ts`) goes when the fill does, so it can't catch what
+ * the fill throws on its way out; {@link UiFillArea} stays, and can.
+ */
 // FIX-3415.
 import { Component, type ReactNode } from "react";
 
