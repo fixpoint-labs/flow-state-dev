@@ -29,7 +29,7 @@ export interface Question {
 // The parts read of `workforce-roster`'s `inbox` view.
 type Source = { kind: "task" | "suspension"; flowId: string | null; sessionId: string | null; action?: string | null; taskId?: string; requestId?: string; suspensionId?: string };
 type Hold = { id: string; source: Source; ask: { kind: string; prompt: string }; openedAt: number; answerable: boolean; detail?: { shape?: string; workerId?: string | null } };
-type Task = { id: string; boardRef: string; ownerSessionId: string; title: string; assignee: string | null; owner: string; status: string; error: string | null; deps: readonly string[]; updatedAt: number | null; completedAt: number | null; holds: readonly { id: string; ask: { onReject?: string } }[] };
+type Task = { id: string; boardRef: string; ownerSessionId: string; title: string; assignee: string | null; owner: string; status: string; error: string | null; deps: readonly string[]; updatedAt: number | null; startedAt: number | null; completedAt: number | null; holds: readonly { id: string; ask: { onReject?: string } }[] };
 /** What the plant reads of Teammates' `inbox` view. */
 export interface Inbox {
   readonly items: readonly { task: { board: string; taskId: string; title: string; assignee: string | null } | null; holds: readonly Hold[] }[];
@@ -177,6 +177,9 @@ export interface Ended {
   readonly place: { readonly sessionId: string; readonly taskId: string };
 }
 
+const keyOf = (task: Task) => `${task.boardRef} ${task.id}`;
+const placeOf = (task: Task) => ({ sessionId: task.ownerSessionId, taskId: task.id });
+
 /** Midnight here, `days` days before the day of `now`. */
 const midnight = (now: number, days: number) => {
   const day = new Date(now);
@@ -189,7 +192,7 @@ function endedOf(inbox: Inbox, status: string, from: number, to: number): Ended[
       const at = task.completedAt ?? (status === "failed" ? task.updatedAt : null);
       if (task.status !== status || at === null || at < from || at >= to) return [];
       const error = task.error?.split("\n").find((line) => line.trim() !== "")?.trim() ?? null;
-      return [{ key: `${task.boardRef} ${task.id}`, title: task.title, by: task.assignee, at, error, place: { sessionId: task.ownerSessionId, taskId: task.id } }];
+      return [{ key: keyOf(task), title: task.title, by: task.assignee, at, error, place: placeOf(task) }];
     })
     .sort((a, b) => b.at - a.at);
 }
@@ -201,14 +204,28 @@ export const doneIn = (inbox: Inbox, period: Period, now: number): Ended[] =>
 /** The tasks that failed in the last 7 days and still stand so, newest first. */
 export const failedOf = (inbox: Inbox, now: number): Ended[] => endedOf(inbox, "failed", midnight(now, 6), Infinity);
 
+/** A task that hasn't ended and doesn't wait on the user. */
+export interface Open extends Omit<Ended, "at" | "error"> {
+  /** When it was first started, or null while it is in the queue. */
+  readonly since: number | null;
+}
+
+/** The tasks under way: the longest running first, then those that haven't started. */
+export const underWayOf = (inbox: Inbox): Open[] =>
+  inbox.tasks
+    .filter((task) => !ENDED.has(task.status) && task.holds.length === 0)
+    .map((task) => ({ key: keyOf(task), title: task.title, by: task.assignee, since: task.status === "queued" ? null : task.startedAt, place: placeOf(task) }))
+    .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || 0);
+
 /** The day as Markdown, to paste into an update. Only Teammates' own words and counts. */
-export function summaryOf(day: { period: Period; done: readonly Ended[]; failed: readonly Ended[]; questions: readonly Question[] }, nameOf: (id: string | null) => string | null): string {
+export function summaryOf(day: { period: Period; done: readonly Ended[]; failed: readonly Ended[]; working: readonly Open[]; questions: readonly Question[] }, nameOf: (id: string | null) => string | null): string {
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
   const by = (id: string | null) => (nameOf(id) === null ? "" : ` (${nameOf(id)})`);
   const part = (title: string, lines: readonly string[]) => (lines.length === 0 ? [] : [`**${title}**\n${lines.map((line) => `- ${line}`).join("\n")}`]);
   return [
     `**Finished, ${PERIODS[day.period].toLowerCase()}**\n${day.done.length === 0 ? "Nothing." : day.done.map((one) => `- ${flat(one.title)}${by(one.by)}`).join("\n")}`,
     ...part("Failed, last 7 days", day.failed.map((one) => `${flat(one.title)}${by(one.by)}${one.error === null ? "" : `: ${flat(one.error)}`}`)),
+    ...part("In progress", day.working.map((one) => `${flat(one.title)}${by(one.by)}`)),
     ...part("Waiting on me", day.questions.map((one) => `${flat(one.prompt)}${by(one.from)}`)),
   ].join("\n\n");
 }

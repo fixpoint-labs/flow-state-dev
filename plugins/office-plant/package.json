@@ -2,7 +2,7 @@
   "name": "office-plant",
   "version": "1.0.0",
   "private": true,
-  "description": "Your team's day on one sheet: answer what waits on you, see what failed, and copy what was finished. A small plant in the sidebar shows how it stands.",
+  "description": "Your team's day on one screen: answer what waits on you, see what failed, and copy what was finished. A small plant in the sidebar shows how it stands.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"

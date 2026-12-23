@@ -1,11 +1,12 @@
-/** The tasks that ended: those that failed, and those finished in a period you pick, to read or to copy into an update. */
+/** The lists of tasks: those that failed, those under way, and those finished in a period you pick, to read or to copy into an update. */
 import { type ReactNode, useEffect, useState } from "react";
-import { doneIn, type Ended, type Inbox, type Period, PERIODS, type Question, summaryOf } from "./rules";
+import { ageOf, doneIn, type Ended, type Inbox, type Open, type Period, PERIODS, type Question, summaryOf } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
 type NameOf = (id: string | null) => string | null;
-type RowsProps = { tasks: readonly Ended[]; most: number; nameOf: NameOf; now: number } & Pick<Links, "openTask">;
+type Shared = { nameOf: NameOf; now: number } & Pick<Links, "openTask">;
+type Task = Ended | Open;
 
 /** The time for something of today, else the day. */
 const whenOf = (at: number, now: number) =>
@@ -13,8 +14,15 @@ const whenOf = (at: number, now: number) =>
     ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : new Date(at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 
+/** When a finished or failed task ended, or since when one is under way. */
+function When({ task, now }: { task: Task; now: number }) {
+  if ("at" in task) return <time dateTime={new Date(task.at).toISOString()}>{whenOf(task.at, now)}</time>;
+  if (task.since === null) return <span className="op-row-when">Not started</span>;
+  return <time dateTime={new Date(task.since).toISOString()}>{ageOf(task.since, now) ?? "Just now"}</time>;
+}
+
 /** The first `most`, and the rest on a press. */
-function Rows({ tasks, most, nameOf, now, openTask }: RowsProps) {
+function Rows({ tasks, most, nameOf, now, openTask }: Shared & { tasks: readonly Task[]; most: number }) {
   const [all, setAll] = useState(false);
   const shown = all ? tasks : tasks.slice(0, most);
   return (
@@ -30,10 +38,10 @@ function Rows({ tasks, most, nameOf, now, openTask }: RowsProps) {
                   {one.title}
                 </button>
               )}
-              {one.error === null ? null : <span className="op-row-error">{one.error}</span>}
+              {!("error" in one) || one.error === null ? null : <span className="op-row-error">{one.error}</span>}
             </div>
             <span className="op-row-by">{nameOf(one.by) ?? ""}</span>
-            <time dateTime={new Date(one.at).toISOString()}>{whenOf(one.at, now)}</time>
+            <When task={one} now={now} />
           </li>
         ))}
       </ul>
@@ -61,7 +69,7 @@ function Section({ title, count, tools, children }: { title: string; count: numb
 }
 
 /** The failed tasks of the last 7 days. Nothing at all when there are none. */
-export function Failed({ tasks, ...rest }: Omit<RowsProps, "most">) {
+export function Failed({ tasks, ...rest }: Shared & { tasks: readonly Ended[] }) {
   if (tasks.length === 0) return null;
   return (
     <Section title="Failed" count={tasks.length}>
@@ -70,10 +78,20 @@ export function Failed({ tasks, ...rest }: Omit<RowsProps, "most">) {
   );
 }
 
-type FinishedProps = { inbox: Inbox; failed: readonly Ended[]; questions: readonly Question[]; nameOf: NameOf; now: number } & Pick<Links, "openTask">;
+/** The tasks under way that need nothing from you, and for how long. Nothing at all when there are none. */
+export function UnderWay({ tasks, ...rest }: Shared & { tasks: readonly Open[] }) {
+  if (tasks.length === 0) return null;
+  return (
+    <Section title="In progress" count={tasks.length}>
+      <Rows tasks={tasks} most={5} {...rest} />
+    </Section>
+  );
+}
 
-/** What was finished in the period picked, and a button that copies it with what failed and what waits. */
-export function Finished({ inbox, failed, questions, nameOf, now, openTask }: FinishedProps) {
+type FinishedProps = Shared & { inbox: Inbox; failed: readonly Ended[]; working: readonly Open[]; questions: readonly Question[] };
+
+/** What was finished in the period picked, and a button that copies it with what failed, what is under way and what waits. */
+export function Finished({ inbox, failed, working, questions, nameOf, now, openTask }: FinishedProps) {
   const [period, setPeriod] = useState<Period>("today");
   const [copied, setCopied] = useState<"yes" | "no">();
   const done = doneIn(inbox, period, now);
@@ -84,7 +102,7 @@ export function Finished({ inbox, failed, questions, nameOf, now, openTask }: Fi
   }, [copied]);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(summaryOf({ period, done, failed, questions }, nameOf));
+      await navigator.clipboard.writeText(summaryOf({ period, done, failed, working, questions }, nameOf));
       setCopied("yes");
     } catch {
       setCopied("no");

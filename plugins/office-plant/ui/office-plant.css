@@ -106,8 +106,8 @@
   font-weight: 600;
 }
 
-/* The sheet */
-.op-sheet {
+/* The review, on the page and in the sheet */
+.op-review {
   container-type: inline-size;
   gap: var(--s5);
 }
@@ -126,6 +126,48 @@
   padding: var(--s3) 0;
   border-bottom: 1px solid var(--line);
   background: var(--card);
+}
+/* On the page: the whole width, and no padding but its own. */
+.op-page .op-review {
+  padding: 0 var(--s5) var(--s5);
+}
+.op-page .op-scene {
+  top: 0;
+  margin: 0;
+  background: var(--bg);
+}
+.op-page .op-waiting {
+  max-width: 720px;
+}
+.op-page .op-loading,
+.op-page .op-review > .op-note {
+  margin-top: var(--s5);
+}
+.op-columns,
+.op-columns > div {
+  display: grid;
+  align-content: start;
+  gap: var(--s5);
+  min-width: 0;
+}
+.op-columns > div:empty {
+  display: none;
+}
+/* Room for two: what needs you on the left, the team's work on the right. With nothing on the left, the right one takes both. */
+@container (min-width: 900px) {
+  .op-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--s6);
+  }
+  .op-columns > div:empty + div {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--s6);
+  }
+  .op-columns > div:empty + div > :only-child {
+    grid-column: 1 / -1;
+    max-width: 880px;
+  }
 }
 .op-sill .op-plant {
   /* Room for the leaves that lean out. */
@@ -256,7 +298,8 @@
   font-weight: 600;
 }
 .op-section h3 span,
-.op-rows time {
+.op-rows time,
+.op-row-when {
   color: var(--ink3);
   font-size: 12px;
   font-weight: 400;
@@ -320,7 +363,8 @@
   color: var(--ink3);
   font-size: 13px;
 }
-.op-rows time {
+.op-rows time,
+.op-row-when {
   text-align: right;
 }
 .op-link {

@@ -347,7 +347,8 @@ describe("office-plant screens", () => {
       if (!/\/inbox/.test(String(input))) return response;
       const body = await response.json();
       const tasks: Inbox["tasks"][number][] = body.output.tasks;
-      tasks.push({ ...tasks.find((task) => task.status === "done")!, id: "broken", title: "Check the links", status: "failed", error: "No network\n  at fetch" });
+      const one = tasks.find((task) => task.status === "done")!;
+      tasks.push({ ...one, id: "broken", title: "Check the links", status: "failed", error: "No network\n  at fetch" }, { ...one, id: "going", title: "Draw the chart", status: "running", completedAt: null });
       return new Response(JSON.stringify(body), { status: response.status, headers: response.headers });
     };
     const openTask = vi.fn();
@@ -365,7 +366,7 @@ describe("office-plant screens", () => {
 
       fireEvent.click(finished.getByRole("button", { name: "Copy update" }));
       await finished.findByText("Copied");
-      expect(copied).toHaveBeenCalledWith(`**Finished, today**\n- Tidy the notes (Writer)\n\n**Failed, last 7 days**\n- Check the links (Writer): No network\n\n**Waiting on me**\n- ${HEADLINE} (Writer)`);
+      expect(copied).toHaveBeenCalledWith(`**Finished, today**\n- Tidy the notes (Writer)\n\n**Failed, last 7 days**\n- Check the links (Writer): No network\n\n**In progress**\n- Draw the chart (Writer)\n\n**Waiting on me**\n- ${HEADLINE} (Writer)`);
 
       fireEvent.click(finished.getByRole("button", { name: "Yesterday" }));
       expect(finished.getByText("Nothing finished yesterday.")).toBeTruthy();
@@ -376,6 +377,22 @@ describe("office-plant screens", () => {
     } finally {
       copied.mockRestore();
     }
+  });
+
+  it("answers from the page in the main area too", { timeout: 40_000 }, async () => {
+    const { app } = await open([{ kind: "question", prompt: HEADLINE }]);
+    const Page = await loadScreen<object>(SLUG, "main-page.tsx");
+    await tell(app, "PLEASE START");
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page />
+      </FlowProvider>,
+    );
+    await title("1 question waits on you");
+    answer(HEADLINE, "The short one");
+    await done(app, 1);
+    await title("You’re all caught up");
+    expect(await screen.findByText("Write the page", {}, later)).toBeTruthy();
   });
 
   it("draws only the pot until it has read, and says when it can't", { timeout: 20_000 }, async () => {

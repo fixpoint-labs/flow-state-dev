@@ -1,14 +1,14 @@
 /** The `office-plant` plugin in the real Teammates host: what is packed, and what its rules make of Teammates' own inbox. Its screens: `example-office-plant-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
-import { doneIn, failedOf, finishedOf, type Inbox, lineOf, lookOf, MOST_FLOWERS, MOST_LEAVES, questionsOf, SPROUT, summaryOf, whyOf } from "../../../plugins/office-plant/ui/rules";
+import { doneIn, failedOf, finishedOf, type Inbox, lineOf, lookOf, MOST_FLOWERS, MOST_LEAVES, questionsOf, SPROUT, summaryOf, underWayOf, whyOf } from "../../../plugins/office-plant/ui/rules";
 import { type Pose, poseOf, shapesOf, step } from "../../../plugins/office-plant/ui/pose";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "office-plant";
 const NOON = new Date(2026, 5, 10, 12).getTime();
 const HOUR = 3_600_000;
-const taskOf = (over: Partial<Inbox["tasks"][number]>): Inbox["tasks"][number] => ({ id: "t", boardRef: "b", ownerSessionId: "s", title: "Write it", assignee: "teammates.writer", owner: "@teammates.chief-of-staff", status: "waiting", error: null, deps: [], updatedAt: null, completedAt: null, holds: [], ...over });
+const taskOf = (over: Partial<Inbox["tasks"][number]>): Inbox["tasks"][number] => ({ id: "t", boardRef: "b", ownerSessionId: "s", title: "Write it", assignee: "teammates.writer", owner: "@teammates.chief-of-staff", status: "waiting", error: null, deps: [], startedAt: null, updatedAt: null, completedAt: null, holds: [], ...over });
 const waiting = (count: number, since = NOON) => Array.from({ length: count }, () => ({ since }));
 
 afterEach(closePlugins);
@@ -23,7 +23,7 @@ describe("office-plant plugin", () => {
 
   it("adds a sidebar row and a sheet that build, and reads a view Teammates has", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/office-plant"], ["sheets", "office-plant/plant"]] as const) {
+    for (const [slot, key] of [["sectionItems", "workers/office-plant"], ["sheets", "office-plant/main"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
@@ -104,10 +104,16 @@ describe("the day", () => {
     expect(failedOf(inbox, NOON)).toMatchObject([{ title: "broke", error: "Timed out" }]);
   });
 
+  it("lists what is under way, the longest first, without what waits on you", () => {
+    const open = (id: string, status: string, startedAt: number | null, over = {}) => taskOf({ id, title: id, status, startedAt, ...over });
+    const inbox: Inbox = { items: [], tasks: [open("next", "queued", null), open("new", "running", NOON), open("old", "running", NOON - HOUR), open("asks", "waiting", NOON - HOUR, { holds: [{ id: "h", ask: {} }] }), open("over", "done", NOON)] };
+    expect(ids(underWayOf(inbox))).toEqual(["old", "new", "next"]);
+  });
+
   it("keeps one task on one line of the copied update, and says when nothing was finished", () => {
     const [done] = doneIn({ items: [], tasks: [at("Tidy\nthe  notes", NOON)] }, "today", NOON);
-    expect(summaryOf({ period: "today", done: [done!], failed: [], questions: [] }, () => null)).toBe("**Finished, today**\n- Tidy the notes");
-    expect(summaryOf({ period: "week", done: [], failed: [], questions: [] }, () => null)).toBe("**Finished, last 7 days**\nNothing.");
+    expect(summaryOf({ period: "today", done: [done!], failed: [], working: [], questions: [] }, () => null)).toBe("**Finished, today**\n- Tidy the notes");
+    expect(summaryOf({ period: "week", done: [], failed: [], working: [], questions: [] }, () => null)).toBe("**Finished, last 7 days**\nNothing.");
   });
 });
 
