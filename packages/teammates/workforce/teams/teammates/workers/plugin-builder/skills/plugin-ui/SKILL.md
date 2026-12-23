@@ -13,7 +13,8 @@ names it as a slot's `entry` (plugin-kit); Teammates builds it and draws it in t
 Only these, which the page supplies, and the plugin's own `ui/` files (including a `.css` file):
 
 - `react`, `react-dom`
-- `@flow-state-dev/react` (`useView`, `useAction`), `@flow-state-dev/client` (`viewRef`)
+- `@flow-state-dev/react` (`useView`, `useAction`, `useClient`), `@flow-state-dev/client` (`viewRef`)
+- `@flow-state-dev/workforce/browser` (`createWorkforceClient`, `rosterView`, `inboxViewRef`)
 - `zod`
 
 **Not** `@flow-state-dev/core`, nothing from `kit/`, and no other package: the page doesn't have
@@ -59,6 +60,30 @@ export function useAddNote(onDone?: () => void) {
   }, [add, onDone]);
 }
 ```
+
+The team, its tasks and its conversations are Workforce's, and its own client reads them. Never type
+out a `workforce-roster` view or work out a conversation's id. These go in `ui/api.ts` too:
+
+```ts
+import { useMemo } from "react";
+import { useClient, useView } from "@flow-state-dev/react";
+import { createWorkforceClient, inboxViewRef, rosterView } from "@flow-state-dev/workforce/browser";
+
+export const useTeam = () => useView(rosterView).value ?? [];
+export const useTasks = () => useView(inboxViewRef, { done: true }).value?.tasks ?? [];
+
+export function useAskTeammate() {
+  const client = useClient();
+  const workforce = useMemo(() => createWorkforceClient(client), [client]);
+  return async (worker: string, message: string) => {
+    const session = await workforce.ensureWorkerSession({ worker });
+    return workforce.send(session.id, message);
+  };
+}
+```
+
+`ensureWorkerSession({ worker })` is the conversation Teammates opens for that teammate. What `send`
+puts there reads as the user's own words: send only what they typed, or showed they agree to.
 
 - `pollIntervalMs` keeps the view current when a teammate's tool changes the data mid-turn.
 - After an action, call the view's `refresh` (`onDone`), so the change shows at once.
