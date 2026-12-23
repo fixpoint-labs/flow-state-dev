@@ -172,6 +172,17 @@ describe("the past, from what was recorded", () => {
     expect(momentAt(past, [], T + 2 * HOUR).open.map((one) => one.prompt)).toEqual(["Hire d?"]);
   });
 
+  it("ties a stop to its task when only the stop still names it", () => {
+    // The task's one item for the turn holds its last state, where the stop is gone.
+    const past = history(
+      { type: "suspension", suspensionId: "s", reason: "user_approval", kind: "approval", message: "Drop the table?", ts: T + HOUR, requestId: "r1", taskId: "t" },
+      { type: "suspension_resume", suspensionId: "s", resolution: "approved", resolvedAt: T + 2 * HOUR, resumeData: { approved: true }, ts: T + 2 * HOUR, requestId: "r1", taskId: "t" },
+      copy("errored", { id: "t", status: "failed", updatedAt: T + 3 * HOUR, startedAt: T + 60_000, completedAt: T + 3 * HOUR, error: "Gone." }),
+    );
+    expect(momentAt(past, [], T + HOUR).work[0]).toMatchObject({ onYou: true });
+    expect(leadsOf(past, [], past.failures[0]!)[0]).toMatchObject({ tie: "answer", said: { kind: "yes", about: "Drop the table?", who: "teammates.writer" } });
+  });
+
   it("leaves out lines the app delivered, and what a task run was told", () => {
     const items = [message("typed", "Hello", T), message("sent", "From teammates.lead: note this", T, "r2", { agentName: "teammates.lead", itemVisibility: { client: false } }), message("work", "Do this", T, "r3", { taskId: "t" })];
     expect(history(...items).said.map((one) => one.words)).toEqual(["Hello"]);

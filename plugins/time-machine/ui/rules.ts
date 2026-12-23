@@ -104,7 +104,7 @@ export interface Records {
   readonly live?: true;
   readonly snapshots: readonly Snapshot[];
   readonly messages: readonly { readonly id: string; readonly at: number; readonly words: string; readonly turn: string }[];
-  readonly stops: readonly { readonly id: string; readonly at: number; readonly prompt: string }[];
+  readonly stops: readonly { readonly id: string; readonly at: number; readonly prompt: string; readonly task?: string }[];
   readonly resumes: readonly { readonly id: string; readonly at: number; readonly how: string; readonly data: unknown }[];
 }
 
@@ -141,7 +141,7 @@ export function recordsOf(sessionId: string, items: readonly unknown[], mine: bo
       const words = list(item.content).flatMap((part) => text(part.text) ?? []).join("\n");
       if (words !== "") messages.push({ id: String(item.id), at, words, turn: String(item.requestId) });
     } else if (item.type === "suspension" && at !== undefined && (item.kind !== undefined || FOR_USER.has(String(item.reason)))) {
-      stops.push({ id: String(item.suspensionId), at, prompt: text(item.title) ?? text(item.message) ?? "Something" });
+      stops.push({ id: String(item.suspensionId), at, prompt: text(item.title) ?? text(item.message) ?? "Something", ...(text(item.taskId) === undefined ? {} : { task: text(item.taskId) }) });
     } else if (item.type === "suspension_resume") {
       const when = time(item.resolvedAt) ?? at;
       if (when !== undefined) resumes.push({ id: String(item.suspensionId), at: when, how: String(item.resolution), data: item.resumeData });
@@ -305,13 +305,17 @@ export function historyOf(records: readonly Records[]): History {
     return [{ key: id, id, sessionId, title, steps, tries: [...tries].map(([n, at]) => ({ n, at })).sort(byTime), waited, ...(who === undefined ? {} : { who }), ...(parent === undefined ? {} : { parent }), ...(origin === undefined ? {} : { origin }) }];
   });
 
-  // A stop in a conversation, with no task behind it.
+  // A stop in a conversation. One of a task whose later copies no longer hold it names the task itself.
+  const byId = new Map(tasks.map((task) => [task.key, task]));
   for (const one of records)
-    for (const { id, at, prompt } of one.stops) {
+    for (const { id, at, prompt, task: behind } of one.stops) {
       const key = `stop:${id}`;
       if (questions.has(key)) continue;
-      const whose = one.who === undefined ? {} : { who: one.who };
-      const end = answered(id, prompt, whose);
+      const task = byId.get(behind ?? "");
+      const who = task?.who ?? one.who;
+      const whose = { ...(who === undefined ? {} : { who }), ...(task === undefined ? {} : { task: task.key }) };
+      const over = task?.steps.find((step) => ended(step.state) && step.at >= at);
+      const end = answered(id, prompt, whose) ?? (over === undefined ? undefined : ({ at: over.at, how: "closed" } as const));
       questions.set(key, { key, at, prompt, ...whose, ...(end === undefined ? {} : { end }) });
     }
   return { tasks: tasks.sort((a, b) => a.steps[0]!.at - b.steps[0]!.at), questions: [...questions.values()].sort(byTime), said: [...said.values()].sort(byTime), failures: [...failures.values()].sort(byTime) };

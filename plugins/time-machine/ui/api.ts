@@ -16,10 +16,12 @@ export function useOldest(): number | null | undefined {
   return oldest === Infinity ? null : oldest;
 }
 
-/** `began`: when the read started, so it can be told whether something moved during it or since. `busy`: a turn was running then. */
-type Read = { readonly updatedAt: number; readonly began: number; readonly busy: boolean; readonly records: Records };
+/** `began`: when the read started, so it can be told whether something moved during it or since. `status`: of its latest turn then. */
+type Read = { readonly updatedAt: number; readonly began: number; readonly status: string | undefined; readonly records: Records };
 /** How long after the last known change of a conversation a read may still have missed a part of it. */
 const SETTLES = 5_000;
+/** A message from another teammate can add to a conversation and move none of its times, so even a settled one is read again after this. */
+const HOLDS = 5 * 60_000;
 /** What was read of each conversation, by user, kept while the page is open so the sheet opens at once the next time. */
 const kept = new Map<string, Map<string, Read>>();
 const PAGE = 2_000;
@@ -99,7 +101,7 @@ export function usePast(): Past {
         const stale = all.filter((session) => {
           const last = reads.get(session.id);
           if (last === undefined) return true;
-          const settled = !last.busy && last.updatedAt === session.updatedAt && last.began > Math.max(session.updatedAt, moved.get(session.id) ?? 0) + SETTLES;
+          const settled = last.status !== "in_progress" && last.status === session.requestStatus && last.updatedAt === session.updatedAt && Date.now() - last.began < HOLDS && last.began > Math.max(session.updatedAt, moved.get(session.id) ?? 0) + SETTLES;
           // One that keeps changing is read again only now and then: a long one is a lot to read.
           return !settled && Date.now() - last.began > 3_000;
         });
@@ -110,7 +112,7 @@ export function usePast(): Past {
           if (session === undefined || !live.current) return;
           const began = Date.now();
           try {
-            reads.set(session.id, { updatedAt: session.updatedAt, began, busy: session.requestStatus === "in_progress", records: await readConversation(client, session.id, session.parentSessionId == null) });
+            reads.set(session.id, { updatedAt: session.updatedAt, began, status: session.requestStatus, records: await readConversation(client, session.id, session.parentSessionId == null) });
           } catch {
             unread += 1;
           }
