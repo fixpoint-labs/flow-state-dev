@@ -9,7 +9,7 @@ import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { poseOf, shapesOf } from "../../../plugins/office-plant/ui/pose";
 import { type Inbox, lookOf } from "../../../plugins/office-plant/ui/rules";
-import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
+import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const { viewRef } = flowStateClient;
 const SLUG = "office-plant";
@@ -56,8 +56,8 @@ const tell = async (app: OpenedPlugin, message: string) => {
 const later = { timeout: 8_000 };
 const done = (app: OpenedPlugin, count: number) => waitFor(async () => expect((await inboxOf(app)).tasks.filter((task) => task.status === "done")).toHaveLength(count), later);
 
-const open = async (questions: object[] = []) => {
-  const { resolver, prompts } = team(questions);
+const open = async (questions: object[] = [], script = team(questions)) => {
+  const { resolver, prompts } = script;
   const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<object>(SLUG, "plant-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
   const show = (fetcher = app.fetcher, links: object = {}) =>
     render(
@@ -112,8 +112,9 @@ describe("office-plant screens", () => {
   });
 
   it("grows with work finished anywhere, and is the same after a restart", { timeout: 40_000 }, async () => {
-    const { app, show } = await open();
-    await tell(app, "PLEASE TIDY");
+    const { resolver } = scriptedModel([callTool("createTask", { title: "Tidy the notes", goal: "Tidy the notes", assignee: "teammates.writer" })]);
+    const { app, show } = await open([], { resolver, prompts: [] });
+    await tell(app, "Have the notes tidied.");
     await done(app, 1);
     const again = await app.restart();
     show(again.fetcher);
