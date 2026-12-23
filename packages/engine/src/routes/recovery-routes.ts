@@ -4,7 +4,7 @@
 import { isWriteRecord } from "../resources/default-write-flow";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { ownsRecord, resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import type { ActiveRequestEntry, StoreRegistry } from "../stores/types";
+import type { ActiveRequestEntry, RequestRecord, StoreRegistry } from "../stores/types";
 import type { InboundTransportHost, ResolvedPrincipal } from "../transports/types";
 import {
   DEFAULT_DETECTION_STALE_THRESHOLD_MS,
@@ -59,21 +59,40 @@ type ContinueRouteContext = RecoveryRouteContext & {
   host: InboundTransportHost;
 };
 
+// FIX-999.
+/**
+ * The stored request a retry or continue would run again, or the answer to
+ * send instead.
+ *
+ * Another caller's request, and one that is not open to public re-entry, both
+ * answer as a missing one does. They are refused here, before any answer that
+ * names the request's status or its flow. What is open is an allow-list
+ * (`public-reentry.ts`): retry's `inputOverride` hands the handler input the
+ * caller chose, so a source nobody thought to name is refused. A webhook's is
+ * refused because its handler is reachable only behind signature verification.
+ */
+async function loadReentrableRequest(
+  requestId: string,
+  ctx: RecoveryRouteContext
+): Promise<RequestRecord | Response> {
+  const record = await ctx.stores.request.get(requestId);
+  if (record === undefined || !callerReachesRequest(record, ctx.tenantId, ctx.principal)) {
+    return unknownRequestResponse(requestId);
+  }
+  const unattributed = unattributedRequestResponse(record);
+  if (unattributed !== undefined) return unattributed;
+  return isRequestPublicReentryAllowed(record, ctx.runtimeConfig.publicReentrySources)
+    ? record
+    : unknownRequestResponse(requestId);
+}
+
 export async function handleRetryRequest(
   request: Request,
   route: Extract<ParsedFlowRoute, { kind: "retry_request" }>,
   ctx: RecoveryRouteContext
 ): Promise<Response> {
-  // Load the original request
-  const originalRecord = await ctx.stores.request.get(route.requestId);
-  if (
-    originalRecord === undefined ||
-    !callerReachesRequest(originalRecord, ctx.tenantId, ctx.principal)
-  ) {
-    return unknownRequestResponse(route.requestId);
-  }
-  const unattributed = unattributedRequestResponse(originalRecord);
-  if (unattributed !== undefined) return unattributed;
+  const originalRecord = await loadReentrableRequest(route.requestId, ctx);
+  if (originalRecord instanceof Response) return originalRecord;
 
   // Only allow retrying interrupted or failed requests
   if (originalRecord.status === "in_progress") {
@@ -98,16 +117,6 @@ export async function handleRetryRequest(
     return jsonResponse(400, {
       error: `Flow mismatch: request belongs to flow instance "${originalRecord.flowId ?? originalRecord.flowKind}", not "${route.flowKind}"`
     });
-  }
-
-  // Only a source that arrived on a caller-facing transport may be re-entered
-  // here. This is an ALLOW-LIST (FIX-999): retry's `inputOverride` feeds the
-  // handler caller-controlled input, so a source nobody thought to name must be
-  // refused rather than admitted. Webhook stays refused for the original reason
-  // — its handler is reachable only behind signature verification. Return the
-  // same not-found shape as a missing record so they're indistinguishable here.
-  if (!isRequestPublicReentryAllowed(originalRecord, ctx.runtimeConfig.publicReentrySources)) {
-    return unknownRequestResponse(route.requestId);
   }
 
   // A request recorded with no session is history, never run again: a named
@@ -192,27 +201,14 @@ export async function handleContinueRequest(
   route: Extract<ParsedFlowRoute, { kind: "continue_request" }>,
   ctx: ContinueRouteContext
 ): Promise<Response> {
-  const originalRecord = await ctx.stores.request.get(route.requestId);
-  if (
-    originalRecord === undefined ||
-    !callerReachesRequest(originalRecord, ctx.tenantId, ctx.principal)
-  ) {
-    return unknownRequestResponse(route.requestId);
-  }
-  const unattributed = unattributedRequestResponse(originalRecord);
-  if (unattributed !== undefined) return unattributed;
+  const originalRecord = await loadReentrableRequest(route.requestId, ctx);
+  if (originalRecord instanceof Response) return originalRecord;
 
   const continueFlow = ctx.registry.get(route.flowKind);
   if (continueFlow === undefined || !ownsRecord(continueFlow, originalRecord)) {
     return jsonResponse(400, {
       error: `Flow mismatch: request belongs to flow instance "${originalRecord.flowId ?? originalRecord.flowKind}", not "${route.flowKind}"`
     });
-  }
-
-  // Same allow-list as `handleRetryRequest` — see `public-reentry.ts`. Treat a
-  // source that is not caller-facing as not found.
-  if (!isRequestPublicReentryAllowed(originalRecord, ctx.runtimeConfig.publicReentrySources)) {
-    return unknownRequestResponse(route.requestId);
   }
 
   // A request recorded with no session is history, never run again: a named

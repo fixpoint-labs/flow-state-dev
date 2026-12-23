@@ -425,3 +425,67 @@ describe("GET /users/:userId/interrupted-requests", () => {
     expect(body.interrupted).toEqual([expect.objectContaining({ requestId: "r-run", flowId: "chat-a" })]);
   });
 });
+
+/**
+ * A webhook's request is not a caller's to run again, and the routes say so
+ * with the answer for an id nobody has used. Any other answer (its status, or
+ * which flow owns it) tells a caller who holds the id that it is real.
+ */
+describe("retry and continue answer a webhook's request as an unused id", () => {
+  function buildApp() {
+    const registry = createFlowRegistry();
+    for (const kind of ["hooked", "other"]) {
+      registry.register(
+        defineFlow({
+          kind,
+          actions: { run: handler({ name: `${kind}-run`, inputSchema: z.object({}), execute: () => undefined }) }
+        })({ id: kind })
+      );
+    }
+    const stores = createInMemoryStores();
+    return { router: createFlowApiRouter({ registry, stores, staleSweepIntervalMs: 0 }), stores };
+  }
+
+  const cases = (["retry", "continue"] as const).flatMap((verb) =>
+    (["hooked", "other"] as const).flatMap((address) =>
+      (["in_progress", "completed", "interrupted"] as const).map((status) => [verb, status, address] as const)
+    )
+  );
+
+  it.each(cases)("%s: status %s, addressed through flow %s", async (verb, status, address) => {
+    const { router, stores } = buildApp();
+    const send = async () => {
+      const path = [address, "sessions", "s-hook", "requests", "req_hook", verb];
+      const res = await router.POST(
+        new Request(`http://localhost/api/flows/${path.join("/")}`, { method: "POST" }),
+        { params: { path } }
+      );
+      return { status: res.status, body: await res.json() };
+    };
+    const unused = await send();
+    const at = Date.now();
+    await stores.request.set(
+      "req_hook",
+      {
+        id: "req_hook",
+        orgId: DEFAULT_ORG_ID,
+        flowKind: "hooked",
+        flowId: "hooked",
+        actionName: "run",
+        sessionId: "s-hook",
+        userId: "alice",
+        source: "webhook",
+        status,
+        startedAtMs: at,
+        state: {},
+        version: 0,
+        createdAt: at,
+        updatedAt: at
+      },
+      "any"
+    );
+
+    expect(unused.status).toBe(404);
+    expect(await send()).toEqual(unused);
+  });
+});
