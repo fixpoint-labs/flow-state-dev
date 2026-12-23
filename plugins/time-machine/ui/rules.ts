@@ -27,7 +27,7 @@ export interface Question {
   readonly who?: string;
   readonly prompt: string;
   readonly task?: string;
-  /** Absent while open. `loose`: answered by then, at a time nobody recorded. */
+  /** Absent while open. `loose`: closed by then, and when or by whom wasn't read. */
   readonly end?: { readonly at: number; readonly how: "answered" | "closed"; readonly said?: string; readonly loose?: true };
 }
 export interface Task {
@@ -105,10 +105,12 @@ export interface Records {
   readonly resumes: readonly { readonly id: string; readonly at: number; readonly how: string; readonly data: unknown }[];
 }
 
-const KEPT = ["title", "goal", "status", "attempts", "assignee", "parent", "holds", "steers", "run", "error", "revision", "createdAt", "updatedAt", "startedAt", "completedAt"];
+const KEPT = ["title", "goal", "status", "attempts", "assignee", "parent", "holds", "steers", "run", "error", "cancelledVia", "revision", "createdAt", "updatedAt", "startedAt", "completedAt"];
 /** Only what the rules read: a stored task carries its whole result. */
 const slim = (task: Raw): Raw => Object.fromEntries(KEPT.flatMap((key) => (task[key] == null ? [] : [[key, task[key]]])));
 
+/** How soon after a task was made its first item is written, at most. */
+const FILING = 5_000;
 const FOR_USER = new Set(["user_approval", "user_input", "human_approval", "human_input"]); // retired-name-refusal: stops an older app stored
 
 /** What the items of one conversation say about the past. `mine`: the user talks here, so its messages are theirs. */
@@ -125,10 +127,14 @@ export function recordsOf(sessionId: string, items: readonly unknown[], mine: bo
       const change = obj(item.value);
       const task = obj(change?.task);
       const id = text(change?.taskId);
-      if (task !== undefined && id !== undefined) snapshots.push({ id, task: slim(task), ...(change!.kind === "added" && typeof item.requestId === "string" ? { filedIn: item.requestId } : {}) });
+      if (task === undefined || id === undefined) continue;
+      // A later change in the turn that filed it takes the item over, and leaves it the time of the filing.
+      const [created, first] = [time(task.createdAt), at];
+      const filed = change!.kind === "added" || (mine && created !== undefined && first !== undefined && Math.abs(first - created) < FILING);
+      snapshots.push({ id, task: slim(task), ...(filed && typeof item.requestId === "string" ? { filedIn: item.requestId } : {}) });
     } else if (item.type === "message" && item.role === "user" && mine && at !== undefined) {
-      // A line that carries more than words was delivered by the app, not typed.
-      if (item.metadata !== undefined || item.taskId !== undefined) continue;
+      // A line from a teammate names it and is hidden from the conversation. One with more than words was delivered by the app.
+      if (item.agentName !== undefined || obj(item.itemVisibility)?.client === false || item.metadata !== undefined || item.taskId !== undefined) continue;
       const words = list(item.content).flatMap((part) => text(part.text) ?? []).join("\n");
       if (words !== "") messages.push({ id: String(item.id), at, words, turn: String(item.requestId) });
     } else if (item.type === "suspension" && at !== undefined && (item.kind !== undefined || FOR_USER.has(String(item.reason)))) {
@@ -237,6 +243,21 @@ export function historyOf(records: readonly Records[]): History {
       if (steps.at(-1)?.state !== state) steps.push({ at, state });
     }
 
+    // A No to an approval cancels the task, and its words are kept only as the reason.
+    const nos = new Map<string, Said>();
+    for (const task of snapshots) {
+      const [at, reason] = [time(task.completedAt), text(task.error)];
+      if (task.status !== "cancelled" || task.cancelledVia !== "action" || at === undefined || reason === undefined) continue;
+      for (const hold of list(task.holds)) {
+        const ask = obj(hold.ask);
+        const no = `No to "${String(ask?.prompt)}"`;
+        if (hold.actor !== "user" || ask?.kind !== "approval" || !reason.startsWith(no) || list(task.steers).some((steer) => steer.answers === hold.id)) continue;
+        const key = `no:${String(hold.id)}`;
+        nos.set(String(hold.id), { key, at, kind: "no", words: text(reason.slice(no.length).replace(/^:/, "")) ?? "No", about: String(ask.prompt), ...whose });
+      }
+    }
+    for (const no of nos.values()) said.set(no.key, no);
+
     // Questions, from every copy of the task: an answered stop is taken off the later ones.
     for (const [index, task] of snapshots.entries()) {
       const steers = list(task.steers);
@@ -264,15 +285,19 @@ export function historyOf(records: readonly Records[]): History {
         } else {
           const steer = steers.find((one) => one.answers === hold.id);
           const when = time(steer?.at);
-          if (when !== undefined) end = { at: when, how: steer!.from === "user" ? "answered" : "closed", ...(steer!.from === "user" ? { said: `steer:${String(steer!.id)}` } : {}) };
-          else if (steer !== undefined && end === undefined) end = { at: time(task.completedAt) ?? time(task.updatedAt) ?? at, how: "answered", loose: true };
+          const no = nos.get(String(hold.id));
+          if (no !== undefined) end = { at: no.at, how: "answered", said: no.key };
+          else if (when !== undefined) end = { at: when, how: steer!.from === "user" ? "answered" : "closed", ...(steer!.from === "user" ? { said: `steer:${String(steer!.id)}` } : {}) };
+          else if (steer !== undefined && end === undefined) end = { at: time(task.completedAt) ?? time(task.updatedAt) ?? at, how: "closed", loose: true };
         }
-        const over = steps.at(-1)!;
-        if (end === undefined && ended(over.state)) end = { at: over.at, how: "closed" };
+        // Ending the task closes every question it had open, also when it is tried again later.
+        const over = steps.find((step) => ended(step.state) && step.at >= at);
+        if (over !== undefined && (end === undefined || end.loose === true)) end = { at: over.at, how: "closed", ...(end?.loose === true ? { loose: true } : {}) };
         questions.set(key, { key, at, prompt, ...whose, ...(end === undefined ? {} : { end }) });
       }
     }
-    const parent = text(last.parent);
+    // The live list leaves it out.
+    const parent = snapshots.map((task) => text(task.parent)).filter((one) => one !== undefined).at(-1);
     return [{ key: id, id, sessionId, title, steps, tries: [...tries].map(([n, at]) => ({ n, at })).sort(byTime), ...(who === undefined ? {} : { who }), ...(parent === undefined ? {} : { parent }), ...(origin === undefined ? {} : { origin }) }];
   });
 
@@ -296,7 +321,6 @@ export const stateAt = (task: Task, at: number): State | undefined => lastBy(tas
 const isOpen = (question: Question, at: number) => question.at <= at && (question.end === undefined || question.end.at > at);
 
 const DAY = 86_400_000;
-const MINUTE = 60_000;
 export const startOfDay = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 export const sameDay = (a: number, b: number): boolean => startOfDay(a) === startOfDay(b);
 
@@ -336,8 +360,8 @@ export function momentAt(history: History, links: readonly Link[], at: number): 
       before += 1;
       continue;
     }
-    // Every question it had is answered: it no longer waits, even if the board hadn't got to it yet.
-    const freed = step.state === "waiting" && !waiting.has(task.key) && history.questions.some((one) => one.task === task.key && one.at <= at);
+    // What it waited for was answered since: it no longer waits, even if the board hadn't got to it yet.
+    const freed = step.state === "waiting" && !waiting.has(task.key) && history.questions.some((one) => one.task === task.key && one.end !== undefined && one.end.at >= step.at && one.end.at <= at);
     const state = freed ? "queued" : step.state;
     const n = lastBy(task.tries, at)?.n;
     const failure = step.state === "failed" ? history.failures.find((one) => one.task === task.key && one.at === step.at) : undefined;
@@ -351,23 +375,50 @@ export function momentAt(history: History, links: readonly Link[], at: number): 
   };
 }
 
-/** How many tasks were open at `at`. */
-export const openAt = (history: History, at: number): number => history.tasks.filter((task) => {
-  const state = stateAt(task, at);
-  return state !== undefined && !ended(state);
-}).length;
+/** How many tasks were open from each time on, between `from` and `now`. */
+export function openCounts(history: History, from: number, now: number): readonly { readonly at: number; readonly n: number }[] {
+  const turns = new Map<number, number>([[from, 0]]);
+  for (const task of history.tasks) {
+    let open = false;
+    for (const { at, state } of task.steps) {
+      if (at > now || open === !ended(state)) continue;
+      open = !open;
+      const when = Math.max(from, at);
+      turns.set(when, (turns.get(when) ?? 0) + (open ? 1 : -1));
+    }
+  }
+  let n = 0;
+  return [...turns].sort(([a], [b]) => a - b).map(([at, by]) => ({ at, n: (n += by) }));
+}
 
 /** How something said is tied to a failure, by what is on record. */
-export type Tie = "linked" | "answer" | "message";
+export type Tie = "linked" | "answer" | "above" | "message";
 export interface Lead {
   readonly said: Said;
   readonly tie: Tie;
 }
 
-/** What the user said that this failure goes back to, best first: what they linked, their last words in the task, the message that started it. */
+interface Index {
+  readonly said: ReadonlyMap<string, Said>;
+  readonly tasks: ReadonlyMap<string, Task>;
+  /** What was said in each task, newest first. */
+  readonly saidIn: ReadonlyMap<string, readonly Said[]>;
+}
+const indexes = new WeakMap<History, Index>();
+function indexOf(history: History): Index {
+  let index = indexes.get(history);
+  if (index === undefined) {
+    const saidIn = new Map<string, Said[]>();
+    for (const one of [...history.said].reverse()) if (one.task !== undefined) saidIn.set(one.task, [...(saidIn.get(one.task) ?? []), one]);
+    index = { said: new Map(history.said.map((one) => [one.key, one])), tasks: new Map(history.tasks.map((one) => [one.key, one])), saidIn };
+    indexes.set(history, index);
+  }
+  return index;
+}
+
+/** What the user said that this failure goes back to, best first: what they linked, their last words in the task, or in one it was part of, the message that started it. */
 export function leadsOf(history: History, links: readonly Link[], failure: Failure): readonly Lead[] {
-  const said = new Map(history.said.map((one) => [one.key, one]));
-  const tasks = new Map(history.tasks.map((one) => [one.key, one]));
+  const { said, tasks, saidIn } = indexOf(history);
   const leads: Lead[] = [];
   const add = (one: Said | undefined, how: Tie) => {
     if (one !== undefined && one.at <= failure.at && !leads.some((lead) => lead.said.key === one.key)) leads.push({ said: one, tie: how });
@@ -377,7 +428,7 @@ export function leadsOf(history: History, links: readonly Link[], failure: Failu
   // Up through the tasks it was part of, the nearest first.
   for (let task = tasks.get(failure.task); task !== undefined && !seen.has(task.key); task = tasks.get(task.parent ?? "")) {
     seen.add(task.key);
-    for (const one of history.said.filter((other) => other.task === task!.key).reverse()) add(one, "answer");
+    for (const one of saidIn.get(task.key) ?? []) add(one, seen.size === 1 ? "answer" : "above");
   }
   for (const key of seen) add(said.get(tasks.get(key)?.origin ?? ""), "message");
   return leads;
@@ -402,14 +453,14 @@ export interface Stop {
   readonly at: number;
   readonly words: string;
 }
-const STEP: Partial<Record<State, string>> = { done: "finished", failed: "failed", stopped: "stopped" };
+const STEP: Partial<Record<State, string>> = { done: "Finished", failed: "Failed", stopped: "Stopped" };
 /** Every change worth stopping at, oldest first. */
 export function stopsOf(history: History, links: readonly Link[]): readonly Stop[] {
   const linked = new Set(links.map((link) => link.said));
   const stops: Stop[] = [];
   for (const task of history.tasks) {
-    stops.push({ at: task.steps[0]!.at, words: `Filed: ${task.title}` });
-    for (const { at, state } of task.steps) if (STEP[state] !== undefined) stops.push({ at, words: `${task.title} ${STEP[state]}` });
+    stops.push({ at: task.steps[0]!.at, words: `New task: ${task.title}` });
+    for (const { at, state } of task.steps) if (STEP[state] !== undefined) stops.push({ at, words: `${STEP[state]}: ${task.title}` });
   }
   for (const { at, prompt } of history.questions) stops.push({ at, words: `Asked: ${short(prompt, 80)}` });
   for (const one of history.said) if (one.kind !== "message" || linked.has(one.key)) stops.push({ at: one.at, words: `You said: ${short(one.words, 80)}` });
@@ -420,7 +471,7 @@ export const MONTH = 30 * DAY;
 /** Where the slider starts: the day of the first thing on record, and never more than 30 days back. In the first 24 hours, just before that first thing, so it isn't all squeezed to one end. */
 export function firstDay(history: History, now: number): number {
   const first = Math.min(now, ...history.tasks.map((task) => task.steps[0]!.at), ...history.questions.map((one) => one.at), ...history.said.map((one) => one.at));
-  if (now - first < DAY) return Math.floor((first - Math.max(MINUTE, (now - first) / 16)) / MINUTE) * MINUTE;
+  if (now - first < DAY) return Math.floor(first - Math.max(1_000, (now - first) / 16));
   return startOfDay(Math.max(first, now - MONTH));
 }
 
@@ -444,7 +495,7 @@ export function keyTarget(key: string, at: number, from: number, now: number, st
   if (key === "ArrowRight" || key === "ArrowUp") return stops.find((stop) => stop.at > at)?.at ?? null;
   if (key === "PageDown") return day(-1);
   if (key === "PageUp") return day(1);
-  if (key === "Home") return startOfDay(from);
+  if (key === "Home") return from;
   if (key === "End") return null;
   return undefined;
 }

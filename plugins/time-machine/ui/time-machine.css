@@ -2,12 +2,12 @@
 .tm-root {
   /* A line that shows on the page's ground: the palette's teal is a fill, too pale for a line on Paper. */
   --tm-line: #1f7f84;
-  --tm-hill: color-mix(in srgb, var(--accent) 45%, transparent);
+  --tm-hill: color-mix(in srgb, var(--accent) 70%, transparent);
   container-type: inline-size;
 }
 :root[data-theme="night"] .tm-root {
   --tm-line: #6cc9cc;
-  --tm-hill: color-mix(in srgb, var(--accent) 26%, transparent);
+  --tm-hill: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .tm-machine {
   display: flex;
@@ -48,6 +48,7 @@
 }
 .tm-head h2 {
   display: flex;
+  grid-area: date;
   flex-direction: column;
   font-size: 34px;
   font-weight: 600;
@@ -68,6 +69,7 @@
   gap: var(--s2);
   align-items: baseline;
   min-width: 0;
+  height: 21px;
   color: var(--ink2);
 }
 .tm-now span:last-child {
@@ -118,6 +120,30 @@
 }
 .tm-tick-words[data-end="right"] {
   text-anchor: end;
+}
+.tm-hint {
+  fill: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+  text-anchor: end;
+}
+/* What the marks mean */
+.tm-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+  margin-top: calc(-1 * var(--s3));
+  color: var(--ink3);
+  font-size: 12px;
+}
+.tm-key span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.tm-key svg {
+  width: 12px;
+  height: 12px;
 }
 .tm-hill {
   fill: var(--tm-hill);
@@ -171,7 +197,7 @@
 }
 .tm-track:hover .tm-grip,
 .tm-track[data-dragging] .tm-grip {
-  r: 11px;
+  r: 14px;
 }
 .tm-grip-lines {
   stroke: var(--card);
@@ -211,39 +237,11 @@
 .tm-trace[data-arrived] {
   background: color-mix(in srgb, var(--accent-soft) 70%, var(--card));
 }
-.tm-trace:not([data-arrived]) {
-  border-style: dashed;
-}
 .tm-root .tm-trace:focus {
   outline: none;
 }
-@container (max-width: 460px) {
-  .tm-sample {
-    flex-wrap: wrap;
-    align-items: flex-start;
-  }
-  .tm-sample p {
-    flex: 1 0 200px;
-  }
-  .tm-head {
-    grid-template-areas: "date date" "now now" "steps steps";
-  }
-  .tm-head h2 {
-    font-size: 30px;
-  }
-  .tm-root .tm-trace {
-    padding: var(--s3) var(--s4);
-  }
-  .tm-trace blockquote {
-    font-size: 20px;
-  }
-  .tm-root .tm-trace-after {
-    grid-template-columns: 1fr;
-    padding: var(--s2) var(--s3);
-  }
-}
-/* While the handle travels the card holds its place, and its words land with it. */
-.tm-trace > * {
+/* While the handle travels only what failed is told. What was said before it lands with the handle. */
+.tm-trace > :not(.tm-trace-after) {
   opacity: 0;
 }
 .tm-trace[data-arrived] > * {
@@ -251,11 +249,8 @@
   transform: none;
   transition: opacity var(--settle) var(--ease), transform var(--settle) var(--ease);
 }
-.tm-trace:not([data-arrived]) > * {
+.tm-trace:not([data-arrived]) > :not(.tm-trace-after) {
   transform: translateY(6px);
-}
-.tm-trace[data-arrived] > .tm-trace-after {
-  transition-delay: var(--move);
 }
 .tm-trace blockquote {
   margin: 0;
@@ -322,6 +317,7 @@
   flex-direction: column;
   gap: var(--s2);
   align-items: flex-start;
+  margin-top: var(--s3);
 }
 .tm-choices h4 {
   margin: 0;
@@ -332,13 +328,17 @@
   width: 100%;
   border-radius: var(--radius-lg);
   background: var(--card);
+  overflow: hidden;
+}
+.tm-root .tm-choices li button:focus-visible {
+  outline-offset: -2px;
 }
 .tm-choices li + li {
   border-top: 1px solid var(--line);
 }
 .tm-choices li button {
   display: grid;
-  grid-template-columns: 56px 1fr;
+  grid-template-columns: 64px 1fr;
   gap: var(--s2);
   align-items: baseline;
   width: 100%;
@@ -405,6 +405,9 @@
   overflow-wrap: anywhere;
   animation: tm-appear var(--move) var(--ease);
 }
+.tm-card[data-traced] {
+  border-left: 3px solid var(--tm-line);
+}
 .tm-card-main {
   font-weight: 500;
 }
@@ -417,7 +420,7 @@
   font-weight: 500;
 }
 /* Cards come and go fast while the handle travels: no fade, or the list looks full of holes. */
-.tm-machine[data-gliding] .tm-card {
+.tm-machine[data-moving] .tm-card {
   animation: none;
 }
 /* The highlighter means "act now", so a day gone by doesn't get it. */
@@ -512,5 +515,48 @@
   .tm-link,
   .tm-after button {
     min-height: 32px;
+  }
+}
+
+/* A narrow sheet: last, so it wins over the rules above. */
+@container (max-width: 460px) {
+  .tm-sample {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .tm-sample p {
+    flex: 1 0 100%;
+  }
+  .tm-head {
+    grid-template-areas: "date date" "now steps";
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .tm-now span:last-child {
+    display: none;
+  }
+  .tm-sample .tm-icon {
+    display: none;
+  }
+  .tm-sample {
+    gap: var(--s2);
+  }
+  .tm-choices li button {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .tm-head h2 {
+    font-size: 30px;
+  }
+  .tm-root .tm-trace {
+    padding: var(--s3) var(--s4);
+  }
+  .tm-trace blockquote {
+    font-size: 18px;
+  }
+  .tm-root .tm-trace-after {
+    grid-template-columns: 1fr;
+    padding: var(--s2) var(--s3);
   }
 }

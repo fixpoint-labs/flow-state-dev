@@ -16,7 +16,10 @@ export function useOldest(): number | null | undefined {
   return oldest === Infinity ? null : oldest;
 }
 
-type Read = { readonly updatedAt: number; readonly records: Records };
+/** `began`: when the read started, so it can be told whether something moved during it or since. */
+type Read = { readonly updatedAt: number; readonly began: number; readonly records: Records };
+/** How long after the last known change of a conversation a read may still have missed a part of it. */
+const SETTLES = 5_000;
 /** What was read of each conversation, by user, kept while the page is open so the sheet opens at once the next time. */
 const kept = new Map<string, Map<string, Read>>();
 const PAGE = 2_000;
@@ -71,6 +74,8 @@ export function usePast(): Past {
   const flows = team.value === undefined ? undefined : [...new Set(team.value.map((one) => one.flow))].sort().join(" ");
   const tasks = rows.value?.tasks;
 
+  const held = useRef(tasks);
+  held.current = tasks;
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -88,14 +93,24 @@ export function usePast(): Past {
         const all = (await changedSince(client, Date.now() - MONTH)).filter((session) => kinds.has(session.flowKind) || session.parentSessionId != null);
         const ids = new Set(all.map((session) => session.id));
         for (const id of reads.keys()) if (!ids.has(id)) reads.delete(id);
-        const stale = all.filter((session) => reads.get(session.id)?.updatedAt !== session.updatedAt);
+        // A conversation's own time moves when a turn starts, not with each thing the turn records. Its tasks tell the rest.
+        const moved = new Map<string, number>();
+        for (const task of held.current ?? []) for (const id of [task.ownerSessionId, task.run?.sessionId]) if (id != null) moved.set(id, Math.max(moved.get(id) ?? 0, Number(task.updatedAt) || 0));
+        const stale = all.filter((session) => {
+          const last = reads.get(session.id);
+          if (last === undefined) return true;
+          const settled = last.updatedAt === session.updatedAt && last.began > Math.max(session.updatedAt, moved.get(session.id) ?? 0) + SETTLES;
+          // One that keeps changing is read again only now and then: a long one is a lot to read.
+          return !settled && Date.now() - last.began > 3_000;
+        });
         let done = 0;
         let unread = 0;
         const next = async (): Promise<void> => {
           const session = stale.shift();
           if (session === undefined || !live.current) return;
+          const began = Date.now();
           try {
-            reads.set(session.id, { updatedAt: session.updatedAt, records: await readConversation(client, session.id, session.parentSessionId == null) });
+            reads.set(session.id, { updatedAt: session.updatedAt, began, records: await readConversation(client, session.id, session.parentSessionId == null) });
           } catch {
             unread += 1;
           }

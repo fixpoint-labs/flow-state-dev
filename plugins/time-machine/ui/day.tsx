@@ -1,9 +1,9 @@
 /** How things stood at the handle: what was decided, what was open, and the work. */
 import { type ReactNode, useState } from "react";
-import type { Openers } from "./shared/page";
+import { type Openers, useHeld } from "./shared/page";
 import { Button } from "./shared/parts";
 import { type Failure, type Moment, type Said, short, type Work } from "./rules";
-import { answerAfter, capital, contextOf, fateOf, later, quoteOf, shortDate, stateWords } from "./words";
+import { answerAfter, capital, contextOf, fateOf, later, quoteOf, when, stateWords } from "./words";
 
 type Names = (id: string | undefined) => string | undefined;
 const FEW = 4;
@@ -12,7 +12,9 @@ export function Day({
   moment,
   at,
   past,
+  moving,
   led,
+  traced,
   nameOf,
   onFollow,
   onGo,
@@ -22,36 +24,40 @@ export function Day({
   at: number;
   /** The handle is in the past, so what came later can be told. */
   past: boolean;
+  /** The handle is on the move, so nothing may jump. */
+  moving: boolean;
   led: ReadonlyMap<string, readonly Failure[]>;
+  /** What the card above already tells in full. */
+  traced: string | undefined;
   nameOf: Names;
   onFollow: (failure: Failure) => void;
   onGo: (at: number) => void;
 } & Openers) {
   return (
-    <div className="tm-day">
+    <div className="tm-day" ref={useHeld<HTMLDivElement>(moving)}>
       <div className="tm-column">
-        <Part title="Decided" count={moment.decided.length} none="Nothing on record yet.">
-          <Few of={moment.decided}>{(one) => <Decision key={one.key} said={one} name={nameOf(one.who)} at={at} failures={led.get(one.key) ?? []} onGo={onGo} />}</Few>
-        </Part>
         <Part title="Open questions" count={moment.open.length} none="None.">
           <Few of={moment.open}>
             {(one) => (
               <li key={one.key} className="tm-card" data-kind="question">
                 <p className="tm-card-main">{short(one.prompt)}</p>
                 <p className="tm-card-side">
-                  {nameOf(one.who) === undefined ? "Asked" : `${nameOf(one.who)} asked`} {shortDate(one.at)}
+                  {nameOf(one.who) === undefined ? "Asked" : `${nameOf(one.who)} asked`} {when(one.at)}
                 </p>
                 {past ? <Later>{answerAfter(one, at) ?? "Still open today"}</Later> : null}
               </li>
             )}
           </Few>
         </Part>
+        <Part title="Decided" count={moment.decided.length} none="Nothing on record yet.">
+          <Few of={moment.decided}>{(one) => <Decision key={one.key} said={one} name={nameOf(one.who)} at={at} traced={one.key === traced} failures={led.get(one.key) ?? []} onGo={onGo} />}</Few>
+        </Part>
       </div>
       <Part title="Work" count={moment.work.length} none="Nothing under way.">
         <Few of={moment.work} few={6}>
           {(one) => <WorkCard key={one.task.key} work={one} name={nameOf(one.task.who)} at={at} past={past} onFollow={onFollow} openTask={openTask} />}
         </Few>
-        {moment.before === 0 ? null : <p className="tm-quiet">{moment.before === 1 ? "1 task had already ended." : `${moment.before} tasks had already ended.`}</p>}
+        {moment.before === 0 ? null : <p className="tm-quiet">{moment.before === 1 ? "1 task ended earlier." : `${moment.before} tasks ended earlier.`}</p>}
       </Part>
     </div>
   );
@@ -90,17 +96,17 @@ function Later({ children }: { children: ReactNode }) {
   return <p className="tm-later">{children}</p>;
 }
 
-function Decision({ said, name, at, failures, onGo }: { said: Said; name: string | undefined; at: number; failures: readonly Failure[]; onGo: (at: number) => void }) {
+function Decision({ said, name, at, traced, failures, onGo }: { said: Said; name: string | undefined; at: number; traced: boolean; failures: readonly Failure[]; onGo: (at: number) => void }) {
   return (
-    <li className="tm-card" data-kind="decision">
+    <li className="tm-card" data-kind="decision" data-traced={traced || undefined}>
       <p className="tm-card-main">{quoteOf(said)}</p>
       <p className="tm-card-side">
-        {contextOf(said, name)} <span className="tm-when">{shortDate(said.at)}</span>
+        {traced ? null : contextOf(said, name)} <span className="tm-when">{when(said.at)}</span>
       </p>
-      {failures.map((failure) => (
+      {(traced ? [] : failures).map((failure) => (
         <p key={failure.key} className="tm-after" data-later={failure.at > at || undefined}>
           <button type="button" onClick={() => onGo(failure.at)}>
-            {capital(later(said.at, failure.at))}: {failure.title} failed
+            {capital(later(said.at, failure.at))}, failed: {failure.title}
           </button>
         </p>
       ))}

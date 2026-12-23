@@ -1,6 +1,6 @@
 /** The slider over the month: how much work was open, what was decided, what failed, and the handle. */
 import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { type Failure, type History, keyTarget, openAt, type Said, type Stop, startOfDay } from "./rules";
+import { type Failure, type History, keyTarget, openCounts, type Said, type Stop, startOfDay } from "./rules";
 import { clock, longDate, shortDate, weekday } from "./words";
 
 const TALL = 152;
@@ -29,6 +29,9 @@ export function Track({
   now,
   at,
   about,
+  hint,
+  dragging,
+  onDragging,
   onMove,
 }: {
   history: History;
@@ -42,6 +45,10 @@ export function Track({
   at: number;
   /** What the slider's value means, for a screen reader. */
   about: string;
+  /** Say that the handle can be dragged. */
+  hint: boolean;
+  dragging: boolean;
+  onDragging: (on: boolean) => void;
   /** Move the handle. `null`: now. */
   onMove: (at: number | null) => void;
 }) {
@@ -59,18 +66,16 @@ export function Track({
 
   // Steps, not slopes: a task was open or it wasn't.
   const hill = useMemo(() => {
-    const times = [...new Set([from, ...history.tasks.flatMap((task) => task.steps.map((step) => step.at)).filter((time) => time > from && time < now), now])].sort((a, b) => a - b);
-    const counts = times.map((time) => openAt(history, time));
-    const top = Math.max(3, ...counts);
+    const counts = openCounts(history, from, now);
+    const top = counts.reduce((most, { n }) => Math.max(most, n), 3);
     const y = (count: number) => FLOOR - (count / top) * HILL;
-    return `M${x(from)},${FLOOR}${times.map((time, i) => `H${x(time).toFixed(1)}V${y(counts[i]!).toFixed(1)}`).join("")}V${FLOOR}Z`;
+    return `M${x(from)},${FLOOR}${counts.map(({ at: time, n }) => `H${x(time).toFixed(1)}V${y(n).toFixed(1)}`).join("")}H${x(now).toFixed(1)}V${FLOOR}Z`;
   }, [history, from, now, x]);
   const ticks = useMemo(() => ticksOf(from, now, wide), [from, now, wide]);
   const inRange = <T extends { readonly at: number }>(all: readonly T[]) => all.filter((one) => one.at >= from);
 
   // Dragging. The page's sheet would close on a press that ends outside it, so the pointer is captured.
   const dragged = useRef<number | null>(null);
-  const [dragging, setDragging] = useState(false);
   const marks = useMemo(() => [...decided, ...history.failures], [decided, history.failures]);
   const under = (event: PointerEvent) => {
     const left = event.clientX - box.current!.getBoundingClientRect().left;
@@ -78,10 +83,10 @@ export function Track({
     const near = marks.reduce<number | undefined>((best, { at: time }) => (Math.abs(x(time) - left) < 6 && (best === undefined || Math.abs(x(time) - left) < Math.abs(x(best) - left)) ? time : best), undefined);
     return near ?? Math.max(from, from + ((left - EDGE) / (wide - 2 * EDGE)) * (now - from));
   };
-  const end = () => {
+  const end = useCallback(() => {
     dragged.current = null;
-    setDragging(false);
-  };
+    onDragging(false);
+  }, [onDragging]);
   useEffect(() => {
     if (!dragging) return;
     // Esc puts the handle back, and must not reach the sheet, which would close.
@@ -94,7 +99,7 @@ export function Track({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [dragging, now, onMove]);
+  }, [dragging, now, onMove, end]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const to = keyTarget(event.key, at, from, now, stops);
@@ -121,7 +126,7 @@ export function Track({
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         dragged.current = at;
-        setDragging(true);
+        onDragging(true);
         onMove(under(event));
       }}
       onPointerMove={(event) => dragged.current !== null && onMove(under(event))}
@@ -166,7 +171,12 @@ export function Track({
         )}
         <line className="tm-hand" x1={here} x2={here} y1={4} y2={FLOOR} />
         {followed === undefined || followed.said.at < from ? null : <Diamond x={x(followed.said.at)} followed />}
-        <circle className="tm-grip" cx={here} cy={FLOOR} r={9} />
+        {hint ? (
+          <text className="tm-hint" x={here - 14} y={18} aria-hidden="true">
+            ← Drag back to any day
+          </text>
+        ) : null}
+        <circle className="tm-grip" cx={here} cy={FLOOR} r={12} />
         <path className="tm-grip-lines" d={`M${here - 2.5},${FLOOR - 3.5}v7M${here + 2.5},${FLOOR - 3.5}v7`} />
       </svg>
     </div>

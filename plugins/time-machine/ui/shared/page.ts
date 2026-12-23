@@ -2,7 +2,7 @@
  * What the plugin's screens share with the page: its connection, a live read, and a way to run the
  * plugin's actions. Only the page's own libraries.
  */
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
@@ -69,6 +69,17 @@ export function useStartAtTop(view: string) {
     };
     settle();
   }, [view]);
+}
+
+/** For an element whose content changes under a drag: while `on` it keeps the tallest height it had, so what is below it stays put. */
+export function useHeld<T extends HTMLElement>(on: boolean) {
+  const node = useRef<T>(null);
+  useLayoutEffect(() => {
+    const element = node.current;
+    if (element === null) return;
+    element.style.minHeight = on ? `${element.offsetHeight}px` : "";
+  });
+  return node;
 }
 
 /** What Teammates may hand a sheet to open other things with. When it is missing, draw plain text: nothing may need it. */

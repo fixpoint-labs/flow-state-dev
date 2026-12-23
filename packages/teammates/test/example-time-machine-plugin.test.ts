@@ -16,6 +16,7 @@ import {
   MONTH,
   MOST_LINKS,
   NO_LINKS,
+  openCounts,
   recordOfRow,
   recordsOf,
   saidBefore,
@@ -89,9 +90,9 @@ describe("the past, from what was recorded", () => {
       message("late", "Why did it fail?", T + 5 * HOUR, "r9"),
     );
     const failure = past.failures.find((one) => one.task === "part")!;
-    expect(leadsOf(past, [], failure)[0]).toMatchObject({ tie: "answer", said: { words: "No, skip it." } });
+    expect(leadsOf(past, [], failure)[0]).toMatchObject({ tie: "above", said: { words: "No, skip it." } });
     expect(saidBefore(past, failure).map((one) => one.words)).toEqual(["No, skip it.", "Move it, please"]);
-    expect(leadsOf(past, [{ failure: failure.key, said: "message:late" }], failure)[0]!.tie).toBe("answer");
+    expect(leadsOf(past, [{ failure: failure.key, said: "message:late" }], failure)[0]!.tie).toBe("above");
   });
 
   it("never counts an answer that wasn't the user's as theirs", () => {
@@ -114,6 +115,45 @@ describe("the past, from what was recorded", () => {
     expect(stateAt(past.tasks[0]!, T + 5 * HOUR)).toBe("done");
   });
 
+  it("doesn't call a try that was taken up again by itself a failure", () => {
+    const past = history(
+      copy("retried", { id: "t", status: "queued", updatedAt: T + 2 * HOUR, attempts: 2, feedback: "It broke." }),
+      copy("claimed", { id: "t", status: "running", updatedAt: T + 3 * HOUR, startedAt: T + HOUR, attempts: 2 }, "r2"),
+    );
+    expect(past.failures).toEqual([]);
+    expect(momentAt(past, [], T + 4 * HOUR).work[0]).toMatchObject({ state: "working", n: 2 });
+  });
+
+  it("reads a No that stopped its task as the user's, with its note, and a teammate's stop as nobody's", () => {
+    const stopped = (cancelledVia: string) => history(copy("cancelled", { id: "t", status: "cancelled", updatedAt: T + HOUR, completedAt: T + HOUR, cancelledVia, error: 'No to "Ask q?": Too risky.', holds: [hold("q", T, "approval")] }));
+    const past = stopped("action");
+    expect(past.said).toMatchObject([{ kind: "no", words: "Too risky.", about: "Ask q?", at: T + HOUR }]);
+    expect(past.questions[0]!.end).toMatchObject({ how: "answered", at: T + HOUR });
+    expect(stopped("tool").said).toEqual([]);
+    expect(stopped("tool").questions[0]!.end).toMatchObject({ how: "closed" });
+  });
+
+  it("closes an open question when its task stops, also when the task is tried again", () => {
+    const past = history(
+      copy("added", { id: "t", status: "waiting", updatedAt: T, holds: [hold("q", T)] }),
+      copy("cancelled", { id: "t", status: "cancelled", updatedAt: T + HOUR, completedAt: T + HOUR, cancelledVia: "tool", holds: [hold("q", T)] }, "r2"),
+      copy("retried", { id: "t", status: "queued", updatedAt: T + 2 * HOUR }, "r3"),
+      copy("claimed", { id: "t", status: "running", updatedAt: T + 3 * HOUR, startedAt: T + 3 * HOUR }, "r4"),
+    );
+    expect(past.questions[0]!.end).toEqual({ at: T + HOUR, how: "closed" });
+    expect(momentAt(past, [], T + 4 * HOUR)).toMatchObject({ open: [], work: [{ state: "working", onYou: false }] });
+  });
+
+  it("says a task waits when it waits for something other than the user", () => {
+    const past = history(...FAILED.slice(1, 3), copy("claimed", { id: "t", status: "waiting", updatedAt: T + 3 * HOUR, startedAt: T + 2 * HOUR, holds: [hold("q", T)], steers: [steer("a", T + HOUR, "q")] }, "r3"));
+    expect(momentAt(past, [], T + 4 * HOUR).work[0]).toMatchObject({ state: "waiting", onYou: false });
+  });
+
+  it("knows the message that filed a task when the same turn changed it again", () => {
+    const past = history(message("m1", "Do it", T - 1_000), copy("metadata_changed", { id: "t", status: "failed", createdAt: T, updatedAt: T + 3_000, startedAt: T + 1_000, completedAt: T + 3_000 }));
+    expect(leadsOf(past, [], past.failures[0]!)[0]).toMatchObject({ tie: "message", said: { words: "Do it" } });
+  });
+
   it("reads a yes, a no and an unanswered request in a conversation", () => {
     const stop = (id: string) => ({ type: "suspension", suspensionId: id, reason: "user_approval", kind: "approval", message: `Hire ${id}?`, ts: T, requestId: "r" });
     const resume = (id: string, resolution: string, resumeData?: unknown) => ({ type: "suspension_resume", suspensionId: id, resolution, resolvedAt: T + HOUR, resumeData, ts: T + HOUR, requestId: "r" });
@@ -126,7 +166,7 @@ describe("the past, from what was recorded", () => {
   });
 
   it("leaves out lines the app delivered, and what a task run was told", () => {
-    const items = [message("typed", "Hello", T), message("sent", "From another teammate", T, "r2", { metadata: { from: "x" } }), message("work", "Do this", T, "r3", { taskId: "t" })];
+    const items = [message("typed", "Hello", T), message("sent", "From teammates.lead: note this", T, "r2", { agentName: "teammates.lead", itemVisibility: { client: false } }), message("work", "Do this", T, "r3", { taskId: "t" })];
     expect(history(...items).said.map((one) => one.words)).toEqual(["Hello"]);
     expect(historyOf([recordsOf("run", items, false)]).said).toEqual([]);
   });
@@ -141,18 +181,21 @@ describe("the past, from what was recorded", () => {
 
   it("covers 30 days at most, from the start of a day, and stops at each change in between", () => {
     const past = history(...FAILED);
+    const [from, now] = [startOfDay(T), T + 20 * HOUR];
     expect(firstDay(past, T + 30 * HOUR)).toBe(startOfDay(T));
     // In its first hours it starts just before the first thing, not at midnight.
-    expect(T - firstDay(past, T + 16 * HOUR)).toBe(HOUR + 60_000);
+    expect(T - firstDay(past, T + 16 * HOUR)).toBe(HOUR + 1_063);
+    // A task waiting, queued or under way counts as open work; an ended one doesn't.
+    expect(openCounts(past, T + HOUR, now)).toEqual([{ at: T + HOUR, n: 1 }, { at: T + 8 * HOUR, n: 0 }]);
     expect(firstDay(past, T + 2 * MONTH)).toBe(startOfDay(T + MONTH));
     const stops = stopsOf(past, []);
-    const [from, now] = [startOfDay(T), T + 20 * HOUR];
     expect(keyTarget("ArrowLeft", now, from, now, stops)).toBe(T + 8 * HOUR);
     expect(keyTarget("ArrowLeft", T + 8 * HOUR, from, now, stops)).toBe(T + HOUR);
     expect(keyTarget("ArrowLeft", T, from, now, stops)).toBe(from);
     expect(keyTarget("ArrowRight", T + 8 * HOUR, from, now, stops)).toBeNull();
     expect(keyTarget("PageDown", now, from, now, stops)).toBe(now - 24 * HOUR);
     expect(keyTarget("PageDown", T, from, now, stops)).toBe(from);
+    expect(keyTarget("Home", now, T - 60_000, now, stops)).toBe(T - 60_000);
     expect(keyTarget("a", now, from, now, stops)).toBeUndefined();
     expect([span(1_000), span(60 * 60_000), span(3 * HOUR), span(182 * HOUR)]).toEqual(["moments", "60 minutes", "3 hours", "8 days"]);
   });

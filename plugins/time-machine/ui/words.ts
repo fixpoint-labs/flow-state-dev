@@ -1,5 +1,5 @@
 /** Dates and states in the words a user reads. */
-import { type Question, type Said, short, span, type State, type Task, type Work } from "./rules";
+import { type Question, type Said, sameDay, short, span, type State, type Task, type Work } from "./rules";
 
 const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options);
 const WEEKDAY = format({ weekday: "long" });
@@ -12,6 +12,9 @@ export const shortDate = (at: number): string => SHORT.format(at);
 export const clock = (at: number): string => CLOCK.format(at);
 
 const quoted = (words: string) => `“${short(words)}”`;
+/** The time for today, the date for any other day. */
+export const when = (at: number): string => (sameDay(at, Date.now()) ? clock(at) : shortDate(at));
+
 /** What was said, as the card's main line. */
 export const quoteOf = (said: Said): string => quoted(said.words);
 /** What it was said to: "You answered Builder: …". */
@@ -22,7 +25,7 @@ export function contextOf(said: Said, name: string | undefined): string {
   if (said.kind === "yes") return `You said yes to${to === "" ? " a request" : to}${about}`;
   if (said.kind === "no") return `You said no to${to === "" ? " a request" : to}${about}`;
   if (said.kind === "word") return `You told${to === "" ? " the team" : to} while it worked`;
-  return name === undefined ? "You wrote" : `You wrote to ${name}`;
+  return name === undefined ? "Your message" : `Your message to ${name}`;
 }
 
 export function stateWords({ state, onYou, n }: Pick<Work, "state" | "onYou" | "n">, task: Task, at: number): string {
@@ -45,6 +48,6 @@ export function fateOf(task: Task, at: number): string | undefined {
 /** What became of a question after `at`. */
 export function answerAfter({ end }: Question, at: number): string | undefined {
   if (end === undefined) return undefined;
-  if (end.loose) return "You answered. The time wasn’t recorded.";
+  if (end.loose) return "Closed later. How and when couldn’t be read.";
   return `${end.how === "answered" ? "You answered" : "Closed without your answer"} ${later(at, end.at)}`;
 }
