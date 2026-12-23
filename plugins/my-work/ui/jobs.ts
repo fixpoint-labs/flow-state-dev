@@ -2,7 +2,7 @@
  * The work you asked for, piece by piece, worked out from what Teammates reports: what was said in a
  * conversation, and the tasks that were handed out from it. Pure.
  */
-import { from, isOpen, keyOf, SILENT_AFTER, type Task } from "./rules";
+import { DAY, from, isOpen, keyOf, SILENT_AFTER, type Task } from "./rules";
 
 /** One message of a conversation. */
 export interface Line {
@@ -20,8 +20,8 @@ export interface Trail {
   readonly about: Readonly<Record<string, readonly string[]>>;
   /** Why a request came to nothing, and when, for each that did. */
   readonly failed: Readonly<Record<string, Failure>>;
-  /** The requests a reply is being written for. */
-  readonly running: readonly Turn[];
+  /** The newest requests and how each stands, oldest first. */
+  readonly turns: readonly Turn[];
 }
 export interface Failure {
   readonly why: string;
@@ -62,7 +62,7 @@ export function trailOf(items: readonly Recorded[], turns: readonly Turn[] = [])
     delete failed[id];
     if (status === "failed") failed[id] = { why: error?.message ?? "It stopped without saying why.", at: endedAt ?? startedAt };
   }
-  return { filedIn, about, failed, running: turns.filter((turn) => turn.status === "in_progress") };
+  return { filedIn, about, failed, turns };
 }
 /** A request handed over here. It counts as work even when no task comes of it. */
 export interface Handed {
@@ -118,9 +118,9 @@ export interface Conversation {
 
 /** A reply and the tasks it hands out are read separately. Wait this long for the two to agree. */
 const SETTLE = 4_000;
-/** How long a request may go without a reply, a task or a question. */
+/** How long a request may go without a reply, a task or a question, while its teammate has nothing else to answer. */
 const LOST_AFTER = 30_000;
-export const WEEK = 7 * 24 * 60 * 60_000;
+export const WEEK = 7 * DAY;
 
 const endOf = (task: Task) => task.completedAt ?? task.updatedAt ?? task.createdAt ?? 0;
 export const isSilent = (task: Task, now: number) => task.status === "running" && now - (task.updatedAt ?? 0) >= SILENT_AFTER;
@@ -235,14 +235,18 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, from: start
     const began = origin(requestId);
     return began === undefined ? after(ts) : workOfAsk(began);
   };
-  // No task came of these, and they may have been made elsewhere: what waits for you, and a failure that nothing was said about since.
+  /** The same for a reply that may cover pieces of several requests. */
+  const worksOf = ({ requestId, ts }: Line) => {
+    const about = byId.has(requestId) ? [] : (trail.about[requestId] ?? []).flatMap((id) => mine.filter((task) => task.id === id));
+    return about.length > 0 ? about.map((task) => workOfTask(task)) : [workOf(requestId, ts)];
+  };
+  // No task came of these, and they may have been made elsewhere: what waits for you, and what failed in the past day.
   for (const { requestId } of stopped) {
     const key = origin(requestId);
     if (key !== undefined && !groups.has(workOfAsk(key))) groups.set(workOfAsk(key), []);
   }
   const failures = Object.entries(trail.failed).map(([id, failure]) => ({ id, ...failure }));
-  const spoke = said.at(-1)?.ts ?? 0;
-  for (const { id, at } of failures) if (byId.has(id) && at > spoke && !groups.has(workOfAsk(id))) groups.set(workOfAsk(id), []);
+  for (const { id, at } of failures) if (byId.has(id) && now - at < DAY && !groups.has(workOfAsk(id))) groups.set(workOfAsk(id), []);
 
   const more = new Map<string, Asked[]>();
   for (const one of asked) {
@@ -251,15 +255,18 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, from: start
   }
   const lastAsk = (key: string) => more.get(key)?.at(-1) ?? byId.get(key);
   const asking = stopped.map((one) => ({ id: one.id, key: workOf(one.requestId, one.at) }));
-  const busy = new Set(trail.running.map((turn) => workOf(turn.id, turn.startedAt)));
+  const busy = new Set(trail.turns.filter((turn) => turn.status === "in_progress").map((turn) => workOf(turn.id, turn.startedAt)));
   const failing = failures.map((one) => ({ ...one, key: workOf(one.id, one.at) }));
   const spokenIn = new Set(said.map((line) => line.requestId));
+  const spoken = said.map((line) => ({ ...line, keys: worksOf(line) }));
+  /** Until when the teammate had other things to answer, one after another, from `ts` on. What it owes you comes after those. */
+  const heldUp = (ts: number) => trail.turns.reduce((until, turn) => (turn.startedAt <= until + LOST_AFTER ? Math.max(until, turn.status === "in_progress" ? now : (turn.endedAt ?? turn.startedAt)) : until), ts);
   const all = [...groups].map(([key, pieces]): Job => {
     const root = byId.get(key);
     const last = lastAsk(key);
     const at = root?.at ?? pieces[0]?.createdAt ?? last?.at ?? 0;
     const since = last?.at ?? at;
-    const answer = said.filter((line) => workOf(line.requestId, line.ts) === key).at(-1);
+    const answer = spoken.filter((line) => line.keys.includes(key)).at(-1);
     const ended = Math.max(0, ...pieces.map(endOf));
     const asks = asking.filter((one) => one.key === key).map((one) => one.id);
     // A reply that was begun before the last piece came in doesn't cover it. Its own follow-up does.
@@ -270,8 +277,8 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, from: start
     const told = answer !== undefined && covered && answer.ts >= since;
     const why = failing.filter((one) => one.key === key && one.at >= since && one.at >= (answer?.ts ?? 0)).sort((a, b) => a.at - b.at).at(-1)?.why;
     const open = pieces.some(isOpen) || asks.length > 0 || busy.has(key);
-    const quiet = now - Math.max(ended, since, answer?.ts ?? 0);
-    const state = open ? "open" : why !== undefined ? "lost" : quiet < (told ? SETTLE : LOST_AFTER) ? "open" : told || (ended >= since && pieces.length > 0) ? "ready" : "lost";
+    const latest = Math.max(ended, since, answer?.ts ?? 0);
+    const state = open ? "open" : why !== undefined ? "lost" : (told ? now - latest < SETTLE : now - heldUp(latest) < LOST_AFTER) ? "open" : told || (ended >= since && pieces.length > 0) ? "ready" : "lost";
     const then = more.has(key) ? moreOf(last!.text) : undefined;
     return {
       key,

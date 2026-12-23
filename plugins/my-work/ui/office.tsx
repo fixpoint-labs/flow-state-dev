@@ -158,14 +158,24 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
     following.current = new AbortController();
     return () => following.current?.abort();
   }, []);
-  const send = async () => {
-    const message = text.trim();
-    if (message === "" || busy) return;
+  // One after another, in the order you made them.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const waitingToGo = useRef(0);
+  const typed = useRef(text);
+  typed.current = text;
+  const send = () => {
+    const message = typed.current.trim();
+    if (message === "") return;
+    // The field is free for the next one at once.
+    typed.current = "";
+    setText("");
+    waitingToGo.current += 1;
     setBusy(true);
+    queue.current = queue.current.then(() => deliver(message));
+  };
+  const deliver = async (message: string) => {
     setProblem(undefined);
     setFailure(undefined);
-    // The field is free for the next one at once.
-    setText("");
     try {
       const at = Date.now();
       const { flow, sessionId, requestId } = await messageTeammate(client, LEAD, message, conversation);
@@ -204,7 +214,8 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
       // What you typed meanwhile stays, after it.
       setText((now) => `${message} ${now}`.trim());
     } finally {
-      setBusy(false);
+      waitingToGo.current -= 1;
+      setBusy(waitingToGo.current > 0);
     }
   };
   const land = useCallback(() => setSent((now) => now && { id: now.id, title: now.title, replied: now.replied }), []);
@@ -366,13 +377,13 @@ function RequestBox({ label, form, request, problem, suggest }: { label: string;
         className="of-request"
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          void send();
+          send();
         }}
       >
         <label htmlFor="of-request">{label}</label>
         <input ref={field} id="of-request" className="of-field" placeholder="What should they do?" value={text} onChange={(event) => setText(event.target.value)} />
-        <Button type="submit" look="primary" disabled={busy || text.trim() === ""}>
-          {busy ? "Handing it over" : "Hand it over"}
+        <Button type="submit" look="primary" disabled={text.trim() === ""}>
+          {busy && text === "" ? "Handing it over" : "Hand it over"}
         </Button>
         {suggest && text === "" ? (
           <button

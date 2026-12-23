@@ -167,9 +167,9 @@ describe("the office", () => {
     const now = 100 * MIN;
     const line = (requestId: string, by: Line["by"], ts: number, text: string): Line => ({ requestId, by, ts, text });
     const piece = (id: string, createdAt: number, over: Partial<Task> = {}): Task => ({ id, ownerSessionId: "s1", owner: `@${LEAD}`, title: id, status: "done", assignee: "teammates.writer", run: { sessionId: `run-${id}` }, error: null, holds: [], createdAt, updatedAt: createdAt + MIN, startedAt: createdAt, completedAt: createdAt + MIN, ...over });
-    const bare: Trail = { filedIn: {}, about: {}, failed: {}, running: [] };
-    const running = (id: string, startedAt: number): Trail => ({ ...bare, running: [{ id, status: "in_progress", startedAt, endedAt: null, error: null }] });
-    const jobs = (over: Partial<Conversation>, at = now) => jobsOf({ session: "s1", lead: LEAD, lines: [], trail: { filedIn: {}, about: {}, failed: {}, running: [] }, tasks: [], handed: [], from: 0, asks: [], ...over }, at);
+    const bare: Trail = { filedIn: {}, about: {}, failed: {}, turns: [] };
+    const running = (id: string, startedAt: number): Trail => ({ ...bare, turns: [{ id, status: "in_progress", startedAt, endedAt: null, error: null }] });
+    const jobs = (over: Partial<Conversation>, at = now) => jobsOf({ session: "s1", lead: LEAD, lines: [], trail: { filedIn: {}, about: {}, failed: {}, turns: [] }, tasks: [], handed: [], from: 0, asks: [], ...over }, at);
 
     it("gives each answer to the request it belongs to when two overlap", () => {
       const lines = [line("r1", "you", 1 * MIN, "One"), line("r1", "teammate", 1 * MIN + 1, "On it"), line("r2", "you", 2 * MIN, "Two"), line("r2", "teammate", 2 * MIN + 1, "On that too"), line("f1", "teammate", 5 * MIN + 1, "One is through"), line("f2", "teammate", 9 * MIN + 1, "Two is through")];
@@ -183,7 +183,7 @@ describe("the office", () => {
     it("keeps a later piece with the request it came from, though another was made in between", () => {
       const lines = [line("r1", "you", 1 * MIN, "One"), line("r2", "you", 2 * MIN, "Two"), line("f1", "teammate", 3 * MIN, "Next step"), line("f2", "teammate", 9 * MIN, "One is through"), line("r2", "teammate", 10 * MIN, "Two is through")];
       const tasks = [piece("a", 1 * MIN + 1, { completedAt: 3 * MIN - 1 }), piece("b", 3 * MIN, { completedAt: 8 * MIN })];
-      const trail = { filedIn: { a: "r1", b: "f1" }, about: { f1: ["a"], f2: ["b"] }, failed: {}, running: [] };
+      const trail = { filedIn: { a: "r1", b: "f1" }, about: { f1: ["a"], f2: ["b"] }, failed: {}, turns: [] };
       expect(jobs({ lines, tasks, trail, handed: [{ id: "r2", session: "s1", lead: LEAD, title: "Two", at: 2 * MIN }] }).map(({ title, pieces, answer }) => ({ title, pieces: pieces.map((one) => one.id), answer }))).toEqual([
         { title: "Two", pieces: [], answer: "Two is through" },
         { title: "One", pieces: ["a", "b"], answer: "One is through" },
@@ -237,7 +237,7 @@ describe("the office", () => {
       const turn = (id: string, status: string, message?: string) => ({ id, status, startedAt: 1, endedAt: 2, error: message === undefined ? null : { message } });
       const trail = trailOf([wrong("old"), wrong("again")], [turn("again", "completed"), turn("r1", "failed", "No key"), turn("r2", "in_progress")]);
       expect(trail.failed).toEqual({ old: { why: "Busy", at: 1 }, r1: { why: "No key", at: 2 } });
-      expect(trail.running.map((one) => one.id)).toEqual(["r2"]);
+      expect(trail.turns).toHaveLength(3);
     });
 
     describe("more of the same work", () => {
@@ -291,6 +291,26 @@ describe("the office", () => {
       expect(jobs({ lines: whole, tasks, trail }, 7 * MIN + 10_000)[0]).toMatchObject({ state: "ready", answer: "Prices and plans", early: false });
     });
 
+    it("waits for a reply while the teammate is busy with others, one after another, and no longer", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "On it")];
+      const tasks = [piece("a", MIN + 1, { completedAt: 2 * MIN })];
+      const turn = (id: string, startedAt: number, endedAt: number | null) => ({ id, status: endedAt === null ? "in_progress" : "completed", startedAt, endedAt, error: null });
+      const other = [line("r2", "you", MIN + 2, "Two"), line("r3", "you", MIN + 3, "Three")];
+      const state = (turns: ReturnType<typeof turn>[], at: number) => jobs({ lines: [...lines, ...other], tasks, trail: { ...bare, filedIn: { a: "r1" }, turns } }, at)[0]!.state;
+      expect(state([turn("r2", MIN + 2, null)], 5 * MIN)).toBe("open");
+      expect(state([turn("r2", MIN + 2, 4 * MIN), turn("r3", 4 * MIN + 1, null)], 6 * MIN)).toBe("open");
+      expect(state([turn("r2", MIN + 2, 4 * MIN)], 5 * MIN)).toBe("ready");
+      // What the teammate does an hour later doesn't bring it back.
+      expect(state([turn("r3", 60 * MIN, null)], 61 * MIN)).toBe("ready");
+    });
+
+    it("gives one reply about pieces of two requests to both", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("r2", "you", 2 * MIN, "Two"), line("f1", "teammate", 5 * MIN, "Both are through")];
+      const tasks = [piece("a", MIN + 1, { completedAt: 4 * MIN }), piece("b", 2 * MIN + 1, { completedAt: 4 * MIN })];
+      const trail: Trail = { ...bare, filedIn: { a: "r1", b: "r2" }, about: { f1: ["a", "b"] } };
+      expect(jobs({ lines, tasks, trail }).map(({ title, state, answer }) => [title, state, answer])).toEqual([["One", "ready", "Both are through"], ["Two", "ready", "Both are through"]]);
+    });
+
     it("says why when the teammate failed while putting the pieces together", () => {
       const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "On it")];
       const tasks = [piece("a", MIN + 1, { completedAt: 3 * MIN })];
@@ -301,7 +321,7 @@ describe("the office", () => {
     });
 
     it("shows a question and a failure of a request that led to no task, wherever it was made", () => {
-      const lines = [line("r0", "you", MIN, "Hello"), line("r0", "teammate", MIN + 1, "Hi"), line("r1", "you", 2 * MIN, "Find a venue"), line("r2", "you", 3 * MIN, "Fail")];
+      const lines = [line("r0", "you", MIN, "Hello"), line("r0", "teammate", MIN + 1, "Hi"), line("r1", "you", 2 * MIN, "Find a venue"), line("r2", "you", 3 * MIN, "Fail"), line("r3", "you", 4 * MIN, "Thanks"), line("r3", "teammate", 4 * MIN + 1, "Any time")];
       const over = { lines, asks: [{ id: "q1", requestId: "r1", at: 2 * MIN + 1 }], trail: { ...bare, failed: { r2: { why: "No key", at: 3 * MIN + 1 } } } };
       expect(jobs(over).map(({ title, state, asks, why }) => ({ title, state, asks, why }))).toEqual([
         { title: "Find a venue", state: "open", asks: ["q1"], why: undefined },

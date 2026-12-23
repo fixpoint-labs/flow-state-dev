@@ -45,4 +45,4 @@ Everything here comes from your team, its tasks and its conversations as they ar
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. My Work keeps nothing on the server. Your browser keeps what you marked as done, the requests you made here, words you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread. An answer that needed no tasks shows only in the browser you asked from, as it may as well be a chat.
+**Settings**, **Plugins**, **Remove**. My Work keeps nothing on the server. Your browser keeps what you marked as done, the requests you made here, words you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread. An answer that needed no tasks shows only in the browser you asked from, as it may as well be a chat. One that couldn't be answered shows everywhere for a day.

@@ -88,7 +88,7 @@ export interface Desk {
 export const LEAD = "teammates.chief-of-staff";
 /** A running task renews itself every 40 seconds. One that hasn't for this long has nobody on it. */
 export const SILENT_AFTER = 150_000;
-const DAY = 24 * 60 * 60_000;
+export const DAY = 24 * 60 * 60_000;
 
 const OPEN = new Set(["queued", "running", "waiting"]);
 export const isOpen = (task: Task) => OPEN.has(task.status);

@@ -2,7 +2,7 @@
  * What the plugin's screens share with the page: its connection, a live read, a way to run the
  * plugin's actions, and a way to put a message to a teammate. Only the page's own libraries.
  */
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
@@ -63,7 +63,14 @@ async function conversationId(userId: string, orgId: string, flow: string, worke
  * Resolves once it was taken, not once it is answered: `client.flow(flow).request(requestId).result()` waits for that.
  */
 export async function messageTeammate(client: Client, worker: string, message: string, open?: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
-  const [roster, { orgId }] = await Promise.all([client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]), client.flow(ROSTER).identity()]);
+  const team = () => client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]);
+  // While a first conversation is being set up, Teammates can refuse to list the team (409 `read_only`). A moment later it does.
+  const again = async (error: { status?: number }) => {
+    if (error.status !== 409) throw error;
+    await new Promise((soon) => setTimeout(soon, 500));
+    return team();
+  };
+  const [roster, { orgId }] = await Promise.all([team().catch(again), client.flow(ROSTER).identity()]);
   const found = roster.find((entry) => entry.id === worker && !entry.standard) ?? roster.find((entry) => entry.id === worker);
   if (found === undefined) throw new Error("That teammate isn't on your team any more.");
   const sessionId = open ?? (await conversationId(client.userId, orgId, found.flow, worker));
@@ -89,29 +96,6 @@ export function useReducedMotion(): boolean {
     },
     () => window.matchMedia(REDUCED).matches,
   );
-}
-
-/** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
-export function useStartAtTop() {
-  const leave = useRef<() => void>(undefined);
-  return useCallback((node: HTMLElement | null) => {
-    leave.current?.();
-    leave.current = undefined;
-    if (node === null) return;
-    const toTop = () => {
-      for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-    };
-    // What arrives late moves the sheet to its end again, so hold it until the user does something.
-    const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
-    const stop = () => {
-      document.removeEventListener("scroll", toTop, true);
-      for (const act of acts) document.removeEventListener(act, stop, true);
-    };
-    document.addEventListener("scroll", toTop, true);
-    for (const act of acts) document.addEventListener(act, stop, { capture: true, passive: true });
-    toTop();
-    leave.current = stop;
-  }, []);
 }
 
 /** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */

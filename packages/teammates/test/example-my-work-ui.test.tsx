@@ -299,6 +299,23 @@ describe("my-work screens", () => {
     expect(calls.filter(toldOf)).toHaveLength(1);
   }, 20_000);
 
+  it("sends a request made while the last one is still on its way, after it", async () => {
+    const { app, show } = await open(teamModel(() => say("Noted.")));
+    const slow = gate();
+    const sent: string[] = [];
+    show(async (input, init) => {
+      const which = init?.method === "POST" ? /First one|Second one/.exec(String(init.body))?.[0] : undefined;
+      if (which === "First one") await slow.passed;
+      if (which !== undefined) sent.push(which);
+      return app.fetcher(input, init);
+    });
+    await request("First one");
+    await request("Second one");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/).value).toBe("");
+    slow.open();
+    await waitFor(() => expect(sent).toEqual(["First one", "Second one"]), later);
+  }, 20_000);
+
   it("plays a labelled sample with an invented team, and one press brings yours back", async () => {
     const { show } = await open();
     show();
