@@ -72,7 +72,7 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
   mkdirSync(home, { recursive: true });
   mkdirSync(data, { recursive: true });
   // The coder that runs on the scripted harness: a worker of the folder's own.
-  const worker = join(folder, "workforce", "workers", fixture.coder);
+  const worker = join(folder, "workforce", "org", "workers", fixture.coder);
   mkdirSync(worker, { recursive: true });
   writeFileSync(join(worker, "WORKER.md"), "---\ndescription: Runs coding tasks on the scripted harness.\nflow: coder\nharness: goal-coder\n---\n\nYou run coding tasks.\n");
   writeFileSync(join(home, ".gitconfig"), gh.gitconfig);

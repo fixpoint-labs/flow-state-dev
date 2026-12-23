@@ -33,27 +33,27 @@ export function CodersSetting({ settings, setSetting }: TeammatesWorkerSettingsP
   const prefer = (id: string) => setSetting("preferredCoder", id === (start.preferredCoder ?? "") ? undefined : id === "" ? null : id);
   return (
     <>
-    <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1 text-xs font-medium text-text-2">Can hand coding to</legend>
-      {coders.map((coder) => (
-        <label key={coder.id} className="flex items-center gap-2">
-          <input type="checkbox" checked={canHandTo(settings, coder.id)} onChange={(event) => tick(coder.id, event.target.checked)} className="size-4 accent-brand" />
-          {coderLabel(coder)}
-        </label>
-      ))}
-    </fieldset>
-    {ticked.length === 0 ? null : (
-      <Field label="Preferred coder" hint="Where a coding task goes when you name no coder.">
-        <select aria-label="Preferred coder" value={preferred} onChange={(event) => prefer(event.target.value)} className={field}>
-          <option value="">None: it asks when several are ready</option>
-          {ticked.map((coder) => (
-            <option key={coder.id} value={coder.id}>
-              {coderLabel(coder)}
-            </option>
-          ))}
-        </select>
-      </Field>
-    )}
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-xs font-medium text-text-2">Can hand coding to</legend>
+        {coders.map((coder) => (
+          <label key={coder.id} className="flex items-center gap-2">
+            <input type="checkbox" checked={canHandTo(settings, coder.id)} onChange={(event) => tick(coder.id, event.target.checked)} className="size-4 accent-brand" />
+            {coderLabel(coder)}
+          </label>
+        ))}
+      </fieldset>
+      {ticked.length === 0 ? null : (
+        <Field label="Preferred coder" hint="Where a coding task goes when you name no coder.">
+          <select aria-label="Preferred coder" value={preferred} onChange={(event) => prefer(event.target.value)} className={field}>
+            <option value="">None: it asks when several are ready</option>
+            {ticked.map((coder) => (
+              <option key={coder.id} value={coder.id}>
+                {coderLabel(coder)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
     </>
   );
 }

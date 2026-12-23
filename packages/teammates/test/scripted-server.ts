@@ -751,8 +751,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       };
     },
     resource: () => ({
-      // The worker inventory, the one resource the page lists: a conversation's door takes a turn's fields.
-      listAll: async () => [{ value: { kind: "agent", doorTakesTask: false, doorTakesFields: true } }],
+      // The worker inventory, the one resource the page lists.
+      listAll: async () => [{ value: { kind: "agent", doorTakesTask: false } }],
       async send(action: string, input: any) {
         rosterWrites.push({ action, input });
         if (action === "hire") return hire(input);

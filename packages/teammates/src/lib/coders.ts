@@ -9,7 +9,7 @@ import { useView } from "@flow-state-dev/react";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { delegatesViewRef, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import { useAppClient } from "../app/provider";
-import { harnessName } from "./harness";
+import { harnessName } from "./harness-name";
 import { displayName, settingOf, takesTasks } from "./roster";
 
 /** One coder: its agent's readiness, under its own name. */

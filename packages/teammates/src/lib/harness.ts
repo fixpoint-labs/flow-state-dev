@@ -1,15 +1,6 @@
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 /**
- * A coding harness by the name a coder's `harness:` and a run's spend
- * both use (`claude-code`, `codex`, `cursor`), as the screen names it.
- */
-const HARNESS_NAME: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor" };
-
-/** The screen's name for a harness; one the lab doesn't know shows as it is spelled. */
-export const harnessName = (harness: string) => HARNESS_NAME[harness] ?? harness;
-
-/**
  * A model id as a person reads it: `claude-sonnet-5-5` reads *Sonnet 5.5*,
  * `gpt-5.5-codex` *GPT-5.5 Codex*, `composer-2` *Composer 2*. Drops a
  * provider route, a context tag (`[1m]`) and a date stamp; joins a version's

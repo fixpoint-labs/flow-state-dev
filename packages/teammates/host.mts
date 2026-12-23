@@ -166,6 +166,7 @@ export async function openTeammates(options: TeammatesOptions) {
     itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
     ...(options.kits ?? []),
   ];
+  // Adds no flow: how the coders' line reads the roster is the installation the kit hands a `flows` fill.
   // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
   const fill = { ...team.fill, [workforce.slots.flows]: { installation: (on: WorkerInstallation) => ((installation = on), []) }, ...(agents === undefined ? {} : { [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] }) };
   // Every UI slot's fills (the sidebar's tabs, items and sheets), built now and listed to the page by a view: a plugin's draws after a restart, with no page build.

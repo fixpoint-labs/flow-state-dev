@@ -9,7 +9,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { workerConfigOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { readRosterEntries, turnDelegates } from "@flow-state-dev/workforce/internal";
-import { harnessName } from "../src/lib/harness.ts";
+import { harnessName } from "../src/lib/harness-name.ts";
 
 /** The one coder the team had before it had one per coding agent. */
 export const OLD_CODER = "teammates.coder";
