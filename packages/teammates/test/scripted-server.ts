@@ -85,6 +85,8 @@ export interface ScriptedOptions {
   unreachableReads?: number;
   /** A host's own request sources the engine also retries (its `publicReentrySources`). */
   retrySources?: readonly string[];
+  /** The settings a worker's flow shows, by worker id, for one on a flow of its own. Default: the team's own flow's. */
+  shownSettings?: Record<string, string[]>;
   /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
   plugins?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
@@ -512,6 +514,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       edited: teammate.edited === true,
       userSession: teammate.takesTasks ? "none" : (teammate.userSession ?? "as-needed"),
       settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
+      shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "model", "suggestions", "preferredCoder"]),
     }));
   const hire = ({ id, description, instructions, settings }: { id: string; description?: string; instructions?: string; settings?: Partial<ScriptedTeammate> }) => {
     if (workers.has(id) && !fired.has(id)) throw new Error(`"${id}" is already on your roster`);
@@ -912,5 +915,5 @@ export function rosterReadsBy(server: ScriptedServer, answer: (call: number, rea
 
 /** A roster entry as workforce's roster view answers it, for a screen drawn without the stand-in: a standard teammate on the agent flow unless `fields` say otherwise. */
 export const rosterEntry = (fields: Partial<RosterEntry> & { id: string }): RosterEntry => ({
-  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, ...fields,
+  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, shownSettings: [], ...fields,
 });

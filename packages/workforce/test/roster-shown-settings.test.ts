@@ -68,6 +68,9 @@ describe("a roster row's shown settings", () => {
     await shown.rosterAction("alice", "hire", { id: "blank", flow: FIXTURE });
     const read = (await shown.rawRoster("alice")).entries;
     expect(read.find((entry) => entry.id === "planner")?.settings).toEqual({});
+    // Which settings it could set is said either way: what an edit form reads.
+    expect(read.find((entry) => entry.id === "blank")?.shownSettings).toEqual(["tone"]);
+    expect(read.find((entry) => entry.id === "planner")?.shownSettings).toEqual([]);
     expect(read.find((entry) => entry.id === "blank")?.settings).toEqual({});
   });
 

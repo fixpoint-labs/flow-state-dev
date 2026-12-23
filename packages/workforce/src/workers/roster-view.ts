@@ -53,6 +53,12 @@ const rosterEntrySchema = z.object({
    */
   settings: z.record(z.unknown()),
   /**
+   * The names of the settings its flow shows (`showSettings`), set on this
+   * worker or not: what an edit form can offer. Its flow may refuse any other.
+   * `delegates` and `delegatesExcept` are every worker's, so they aren't named.
+   */
+  shownSettings: z.array(z.string()),
+  /**
    * How to offer it to its user by default: `ongoing` (one long-lived
    * session), `as-needed` (a session for each piece of work) or `none` (leave
    * it out of a list of who to talk to). A default for the screen: any of them
@@ -147,6 +153,7 @@ export async function readRosterEntries(
       forkedFrom,
       edited: false,
       settings: recordOf(data.settings),
+      shownSettings: [...(flows[flow]?.showSettings ?? [])],
       userSession: userSessionOf(flows[flow]?.flow, own ?? file)
     };
   };
