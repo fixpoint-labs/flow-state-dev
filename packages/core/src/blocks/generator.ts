@@ -12,6 +12,7 @@ import { assertStrictCompatible } from "../models/makeSchemaStrict";
 import { isTextOutputSchema } from "../models/output-root";
 import { withPreparedMessages } from "../models/prepared-model";
 import { providerAttachmentAccepts } from "../models/attachment-accepts";
+import { attemptUsageOf } from "../models/step-attempt";
 import type { AttachmentAccepts } from "../attachments";
 import type {
   BlockConfig,
@@ -2214,16 +2215,79 @@ function createStreamEmissionState(
     reasoningItemId: `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     reasoningContentIndex: 0,
     reasoningStarted: false,
+    /** The reasoning item is emitted and not yet closed. */
+    reasoningOpen: false,
     reasoningAccumulated: "",
     messageItem: null as Record<string, unknown> | null,
     messageEmitted: false,
     accumulated: "",
+    /** The step's first text delta opens with a paragraph break (set per step by the owned loop). */
+    paragraphBreak: false,
+    /** The step's citations, held until its `finish` so a withdrawn attempt's never show. */
+    heldSources: [] as GeneratorModelSource[],
+    /** What the step had shown when it began: a `step_reset` rewinds to it. */
+    stepStart: { textLength: 0, paragraphBreak: false, reasoningLength: 0, reasoningStarted: false, reasoningOpen: false },
     resolvedIdentity,
     finalResult: undefined as GeneratorModelResult | undefined,
   };
 }
 
 type StreamEmissionState = ReturnType<typeof createStreamEmissionState>;
+
+/** Records what the step has shown as it begins, for {@link rewindToStepStart}. */
+function markStepStart(s: StreamEmissionState): void {
+  s.heldSources = [];
+  s.stepStart = {
+    textLength: s.accumulated.length,
+    paragraphBreak: s.paragraphBreak,
+    reasoningLength: s.reasoningAccumulated.length,
+    reasoningStarted: s.reasoningStarted,
+    reasoningOpen: s.reasoningOpen,
+  };
+}
+
+/**
+ * A `step_reset`: the step's model call starts again (FIX-3375), so what it
+ * streamed so far is taken back. The message text goes back to its length at
+ * the step's start, re-placed on the same part with `content.added` (every
+ * reader replaces the part); the paragraph break is armed again; open
+ * reasoning rewinds the same way, while reasoning the attempt finished stays
+ * finished and the next attempt's opens a new item; held citations are
+ * dropped. Nothing to re-place when the step had shown no text.
+ */
+async function rewindToStepStart(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
+  const start = s.stepStart;
+  s.heldSources = [];
+  s.paragraphBreak = start.paragraphBreak;
+  if (s.accumulated.length !== start.textLength) {
+    s.accumulated = s.accumulated.slice(0, start.textLength);
+    if (s.emit && s.messageEmitted) {
+      await ctx.response.emit({
+        type: "content.added",
+        itemId: s.itemId,
+        contentIndex: s.contentPartIndex,
+        content: { type: "output_text", text: s.accumulated }
+      });
+    }
+  }
+  if (s.reasoningOpen) {
+    if (s.reasoningAccumulated.length !== start.reasoningLength) {
+      s.reasoningAccumulated = s.reasoningAccumulated.slice(0, start.reasoningLength);
+      await ctx.response.emit({
+        type: "content.added",
+        itemId: s.reasoningItemId,
+        contentIndex: s.reasoningContentIndex,
+        content: { type: "reasoning_text", text: s.reasoningAccumulated }
+      });
+    }
+  } else if (s.reasoningStarted && (start.reasoningOpen || !start.reasoningStarted)) {
+    // Finished during the withdrawn attempt: it stays, and the next
+    // attempt's reasoning opens its own item.
+    s.reasoningItemId = `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    s.reasoningStarted = false;
+    s.reasoningAccumulated = "";
+  }
+}
 
 /**
  * Processes one framework stream chunk: emits the incremental
@@ -2246,6 +2310,7 @@ async function handleGeneratorStreamChunk(
     if (emit) {
       if (!s.reasoningStarted) {
         s.reasoningStarted = true;
+        s.reasoningOpen = true;
         const reasoningItem = {
           id: s.reasoningItemId,
           type: "reasoning" as const,
@@ -2279,9 +2344,8 @@ async function handleGeneratorStreamChunk(
       });
     }
   } else if (chunk.type === "text_delta" && chunk.textDelta !== undefined) {
+    if (emit && s.reasoningOpen) await closeStreamedReasoning(s, ctx);
     if (!s.messageEmitted) {
-      if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
-
       if (emit) {
         s.messageItem = {
           id: s.itemId,
@@ -2368,12 +2432,16 @@ async function handleGeneratorStreamChunk(
       await ctx.response.emit({ type: "item.done", item: toolResultItem });
     }
   } else if (chunk.type === "source_url" && chunk.source !== undefined) {
-    if (emit) {
-      const sourceItem = buildSourceItem(chunk.source, ctx, provenance, itemVisibility, agentName, s.resolvedIdentity);
+    if (emit) s.heldSources.push(chunk.source);
+  } else if (chunk.type === "step_reset") {
+    await rewindToStepStart(s, ctx);
+  } else if (chunk.type === "finish") {
+    for (const source of s.heldSources) {
+      const sourceItem = buildSourceItem(source, ctx, provenance, itemVisibility, agentName, s.resolvedIdentity);
       await ctx.response.emit({ type: "item.added", item: sourceItem });
       await ctx.response.emit({ type: "item.done", item: sourceItem });
     }
-  } else if (chunk.type === "finish") {
+    s.heldSources = [];
     s.finalResult = chunk.fullResult;
     if (s.finalResult?.resolvedIdentity !== undefined) {
       s.resolvedIdentity = s.finalResult.resolvedIdentity;
@@ -2384,6 +2452,7 @@ async function handleGeneratorStreamChunk(
 /** Close the streamed reasoning item: `content.done` with its text, then `item.done` as completed. */
 async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
   const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
+  s.reasoningOpen = false;
   await ctx.response.emit({
     type: "content.done",
     itemId: s.reasoningItemId,
@@ -2429,8 +2498,8 @@ async function finalizeStreamedMessage(
   const { emit, itemVisibility, agentName, provenance, ownedBy, taskId } = s;
   // If no text deltas arrived, still finalize reasoning and emit a message
   // envelope so downstream consumers see a completed assistant turn.
+  if (emit && s.reasoningOpen) await closeStreamedReasoning(s, ctx);
   if (!s.messageEmitted) {
-    if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
     if (emit) {
       s.messageItem = {
         id: s.itemId,
@@ -2670,23 +2739,36 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     s.finalResult = undefined;
     // A step that writes text after earlier text opens with a paragraph
     // break. A tool-only step never consumes this, so it adds no break.
-    let paragraphBreak = s.accumulated.length > 0;
-    for await (const raw of prep.stepModel.streamStep!({
-      messages,
-      tools: activeStepTools(toolset, activeToolNames),
-      providerTools: providerTools.length > 0 ? providerTools : undefined,
-      maxTokens: config.maxTokens,
-      signal: ctx.signal,
-      providerOptions: resolvedProviderOpts,
-      caching: resolvedCaching,
-    })) {
-      let chunk = remapChunkToolNames(raw, toolset);
-      if (paragraphBreak && chunk.type === "text_delta" && chunk.textDelta) {
-        paragraphBreak = false;
-        chunk = { ...chunk, textDelta: `\n\n${chunk.textDelta}` };
+    // A `step_reset` arms it again (`rewindToStepStart`).
+    s.paragraphBreak = s.accumulated.length > 0;
+    markStepStart(s);
+    try {
+      for await (const raw of prep.stepModel.streamStep!({
+        messages,
+        tools: activeStepTools(toolset, activeToolNames),
+        providerTools: providerTools.length > 0 ? providerTools : undefined,
+        maxTokens: config.maxTokens,
+        signal: ctx.signal,
+        providerOptions: resolvedProviderOpts,
+        caching: resolvedCaching,
+      })) {
+        let chunk = remapChunkToolNames(raw, toolset);
+        if (chunk.type === "step_reset") {
+          // The withdrawn attempt still spent what it reported.
+          usage = addGeneratorUsage(usage, chunk.usage);
+          reportStepSpend(ctx, prep.stepModel, chunk.usage, undefined, s.resolvedIdentity);
+        }
+        if (s.paragraphBreak && chunk.type === "text_delta" && chunk.textDelta) {
+          s.paragraphBreak = false;
+          chunk = { ...chunk, textDelta: `\n\n${chunk.textDelta}` };
+        }
+        await handleGeneratorStreamChunk(chunk, s, ctx);
+        progress.pastFirstCall = true;
       }
-      await handleGeneratorStreamChunk(chunk, s, ctx);
-      progress.pastFirstCall = true;
+    } catch (err) {
+      // A step whose last attempt failed after reporting usage spent it too.
+      reportStepSpend(ctx, prep.stepModel, attemptUsageOf(err), undefined, s.resolvedIdentity);
+      throw err;
     }
 
     // Widened read: the handler mutates `s.finalResult` inside the loop, so
