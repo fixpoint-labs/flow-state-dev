@@ -83,6 +83,8 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
   - Specs preserve approved intent, not current behavior. Architecture docs remain
     authoritative for the current system; implementation writes the documentation the
     spec's docs line names, against what ships.
+  - Delete a spec whose functionality was removed or replaced, per the retention policy;
+    git keeps the history.
   - Valid retained-spec citations may provide provenance. A code comment still states
     its reason rather than making a reader follow a link to understand it.
   - Project specs keep their separate never-merged lifecycle. No historical backfill.

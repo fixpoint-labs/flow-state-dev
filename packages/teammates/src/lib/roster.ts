@@ -23,6 +23,15 @@ export const showRoleLabel = (w: RosterEntry): boolean => labelKey(roleWord(w)) 
 /** Coding tasks run on it: it is not a teammate, so it is off the list and has no conversation. */
 export const takesTasks = (w: RosterEntry): boolean => w.flow === CODER_FLOW;
 
+/** The lead's worker id on the built-in team: a reserved name, which no folder or plugin can claim. */
+const LEAD_WORKER = "teammates.chief-of-staff";
+
+/** The roster with the lead first and the rest in the order read: the page opens on the first teammate. */
+export const leadFirst = (roster: readonly RosterEntry[]): RosterEntry[] => [
+  ...roster.filter((w) => w.id === LEAD_WORKER),
+  ...roster.filter((w) => w.id !== LEAD_WORKER),
+];
+
 /** A setting its file shows on its row (`icon`, `color`, a coding worker's `harness`), when it is a string. */
 export function settingOf(worker: RosterEntry, key: string): string | undefined {
   const value = worker.settings[key];

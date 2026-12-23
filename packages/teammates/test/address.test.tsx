@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
 import type { Client } from "@flow-state-dev/client";
+import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { codingTask, stubServer, TestProvider, POPUP_READ } from "./stub-server";
 import { PopupView } from "../src/components/Popups";
 import { scriptedServer, ScriptedProvider, rosterReadsBy, type ScriptedServer } from "./scripted-server";
@@ -53,6 +54,19 @@ describe("the page's address", () => {
     expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
     expect(workerRow("Writer").getAttribute("aria-current")).toBe("true");
     expect(workerRow("Lead").getAttribute("aria-current")).not.toBe("true");
+  });
+
+  it("opens on the lead, at the top of the list, when the roster names another teammate first", async () => {
+    // The roster reads a teammate you hired or a plugin's ahead of the built-in team, and the groups arrive after it.
+    const lab = fast();
+    const client = rosterReadsBy(lab, async (_, read) => {
+      const { value, ...rest } = (await read()) as { value: RosterEntry[] };
+      return { ...rest, value: [...value].reverse() };
+    });
+    render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+    expect(await screen.findByLabelText("Message Lead")).toBeTruthy();
+    expect(workerRow("Lead").getAttribute("aria-current")).toBe("true");
+    expect(workers().querySelector("[data-worker]")).toBe(workerRow("Lead"));
   });
 
   it("reopens the task popup that was open, after a reload", async () => {

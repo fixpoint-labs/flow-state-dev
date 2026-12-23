@@ -21,9 +21,10 @@ import { readAddress, writeAddress, type Address, type AddressWrite } from "../l
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
-import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
+import { displayName, leadFirst, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
+import { UiFillArea } from "@flow-state-dev/app/react";
 import { useLineRenderers } from "./lines";
 
 /**
@@ -140,7 +141,7 @@ export function App() {
 
   // The roster, followed: each roster the watch reports opens the teammates' conversations and
   // redraws the list. The first lands the page on the address's teammate and task, when they are
-  // still here, or the first teammate.
+  // still here, or the first teammate: the lead, whatever order the roster reads in.
   useEffect(() => {
     let current = true;
     let landed = false;
@@ -148,8 +149,9 @@ export function App() {
     const failed = (error: unknown) => {
       if (current && !landed) setUnreachable(failureOf(error));
     };
-    const stop = workforce.watchRoster((roster) => {
+    const stop = workforce.watchRoster((read) => {
       const mine = ++latest;
+      const roster = leadFirst(read);
       const talking = roster.filter((w) => !takesTasks(w));
       Promise.allSettled(talking.map((w) => calls.open(w.id))).then((opened) => {
         if (!current || mine !== latest) return;
@@ -423,7 +425,7 @@ export function App() {
             rail={railShown}
             openSidebar={{ sidebars, open: openSidebar, onPick: setOpenSidebar }}
           />
-          <SessionOverlayArea>
+          <MainArea>
             {screen === "settings" ? (
               <SettingsScreen />
             ) : worker && sessionId ? (
@@ -453,7 +455,7 @@ export function App() {
             ) : (
               <main aria-label="Conversation" />
             )}
-          </SessionOverlayArea>
+          </MainArea>
           {panelShown ? (
             <PanelPlace over={panelOver} placeRef={panelOverRef} onDismiss={dismissPanel}>
               <TeammatePanel
@@ -497,7 +499,7 @@ export function App() {
             }}
           />
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
-          {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses ?? NO_HARNESSES} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}
+          <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses ?? NO_HARNESSES} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
@@ -552,6 +554,15 @@ function holdTab(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault();
     first.focus();
   }
+}
+
+/** The area between the sidebar and the panel, which a sheet draws over. A plugin's screen in it that throws as it goes away has the area drawn afresh, not the window. */
+function MainArea({ children }: { children: ReactNode }) {
+  return (
+    <SessionOverlayArea>
+      <UiFillArea>{children}</UiFillArea>
+    </SessionOverlayArea>
+  );
 }
 
 /** The right side's widths: its rail alone, and the panel with its rail beside it. */

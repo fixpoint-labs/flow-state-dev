@@ -9,7 +9,7 @@
  * dispatch run of that conversation, so it is listed only with dispatch runs
  * included.
  *
- * Checks, by the spec's ids (`specs/issues/FIX-1590/BUSINESS-RULES.md`, V3),
+ * Checks, by the ids of a since-removed spec (FIX-1590, V3; in git history),
  * re-pointed onto the routed roster by FIX-1611 and onto the coordinator by
  * FIX-1792 (BR-8):
  *

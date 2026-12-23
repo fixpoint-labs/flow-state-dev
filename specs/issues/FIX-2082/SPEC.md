@@ -134,8 +134,8 @@ decides.
 | Workforce's chain limits (`workforce/src/conversation-board/chain.ts`) | **Kept** as the tree's half of the limits, and kept for plan rows, which FIX-2076 moves off the board it checks but keeps in its count; a dispatched plan row's session is one board deeper |
 | [FIX-1816 D1](../FIX-1816/DECISIONS.md#d1): a wait is a task on the asker's board, its request parked on the row | **Kept** |
 | [FIX-1816 BR-5a, BR-14, BR-14a](../FIX-1816/BUSINESS-RULES.md): one deep; the timeout cancels; 30 s to 1 h | **Superseded:** 5 deep, a deadline that cancels nothing, no fixed range |
-| [FIX-1875 D2](../FIX-1875/DECISIONS.md#d2): `dispatchTask` takes `wait` and `timeoutMs` | **Superseded** in part: they move to `getTask` as `wait` and `deadline` |
-| The epic's row for [FIX-1870 D1](../../epics/FIX-1870/DECISIONS.md#d1), and FIX-2081's D1 ([#3596](https://github.com/fixpoint-labs/flow-state-dev/pull/3596)): this issue removes `dispatchTask`'s wait form | **Kept** |
+| [FIX-1875 D2](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1875/DECISIONS.md#d2): `dispatchTask` takes `wait` and `timeoutMs` | **Superseded** in part: they move to `getTask` as `wait` and `deadline` |
+| The epic's row for [FIX-1870 D1](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/DECISIONS.md#d1), and FIX-2081's D1 ([#3596](https://github.com/fixpoint-labs/flow-state-dev/pull/3596)): this issue removes `dispatchTask`'s wait form | **Kept** |
 
 | The debt | |
 |---|---|

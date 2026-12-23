@@ -134,7 +134,7 @@ flowchart LR
 | **The job: read a conversation's delegates.** The `listDelegates` action and tool (FIX-1802), read here through `runAction` | **Extended**: a session view over the same records ([D1](DECISIONS.md#d1)) |
 | orchestration's task-list view and `BoardActions` ([FIX-2623](../FIX-2623/DECISIONS.md)), already read by `conversation-tasks.ts` | **Reused** for the task row and its actions |
 | workforce's session turns view ([FIX-2725 D1](../FIX-2725/DECISIONS.md#d1)) | **Reused** for a turn's status after a send |
-| [FIX-2409](../FIX-2409/SPEC.md)'s "moving around costs no reads" | **Retired** for these screens by the epic's [D2](../../epics/FIX-2683/DECISIONS.md#d2) |
+| [FIX-2409](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2409/SPEC.md)'s "moving around costs no reads" | **Retired** for these screens by the epic's [D2](../../epics/FIX-2683/DECISIONS.md#d2) |
 | [FIX-1664](https://linear.app/fixpoint-labs/issue/FIX-1664)'s Interrupt (the record decides) and BR-4's *delivered* | **Kept**, read from live hooks instead of polls |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |

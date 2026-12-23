@@ -1,6 +1,6 @@
 # dispatching-work › it records a task without starting it, until something dispatches it
 
-**Issue:** FIX-1875 (epic FIX-1870). Its spec's goal: `specs/issues/FIX-1875/SPEC.md` → "The goal, and how we'll know it's met".
+**Issue:** FIX-1875 (epic FIX-1870). Its spec's goal: [`SPEC.md`, since removed](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1875/SPEC.md) → "The goal, and how we'll know it's met".
 
 **Outcome:** on a conversation's board, writing a task down never starts it, even with an owner named, however often the board is touched. A release (`updateTask` with `status: "pending"`) starts it when asked, and `createTask` starts a new task the same way (`createTask` until FIX-2083). Another conversation can't reach a task that isn't on its board.
 

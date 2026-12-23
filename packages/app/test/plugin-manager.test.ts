@@ -109,6 +109,20 @@ describe("PluginManager", () => {
     expect(drawnPlugin(container, "mine").querySelector("[data-developer]")?.textContent).toBe("developer");
   });
 
+  // FIX-3368: as an image, never as markup, so what is in the file can't run in the page.
+  it("draws a plugin's own icon as an image on its row and on each change to it, and one mark for every plugin without", async () => {
+    const icon = "data:image/svg+xml;base64,PHN2Zy8+";
+    answers = { turnPluginOn: { enabled: false, name: "off-one", icon, files: [], workingRootFiles: [], hash: "h" } };
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [{ ...plugin("ready-one", "ready"), icon }, plugin("plain", "ready"), plugin("off-one", "refused")] }) }));
+    const drawn = (within: Element | null) => within?.querySelector("[data-plugin-icon]");
+    expect(drawn(drawnPlugin(container, "ready-one"))?.tagName).toBe("IMG");
+    expect(drawn(drawnPlugin(container, "ready-one"))?.getAttribute("src")).toBe(icon);
+    expect(drawn(drawnPlugin(container, "plain"))?.outerHTML).toBe(drawn(drawnPlugin(container, "off-one"))?.outerHTML);
+    fireEvent.click(screen.getAllByRole("button", { name: "Turn off" })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    await vi.waitFor(() => expect(container.querySelectorAll("[data-plugin-approval] img")).toHaveLength(2));
+  });
+
   // `unreadable` is an enabled plugin whose files don't read: it can still be turned off, keeping its files.
   it("offers off and remove on an enabled plugin whose files don't read", () => {
     const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("broken", "unreadable")] }) }));

@@ -27,6 +27,7 @@ import { run } from "@flow-state-dev/workspace";
 import { withoutCredential } from "@flow-state-dev/workspace/internal";
 import { PLUGIN_PACK_EXTENSION } from "../../admin/contract";
 import { bundleEntry } from "../../ui/bundle-entry";
+import { readPluginIcon } from "./icon";
 import { readLibraries } from "./libraries";
 import { HOST_PACKAGE, PLUGIN_BUNDLE, RETIRED_PLUGIN_MANIFEST, importKit, kitConfigJson, libraryMark, markedKitUrl, pluginNeeds, readPluginManifest, type PluginManifest } from "./manifest";
 
@@ -90,7 +91,7 @@ export function escapeControls(text: string): string {
  * `package.json` → `files` names are archived, when it names any, and `package.json` and `package-lock.json` always. A plugin with libraries ships its lockfile.
  *
  * @throws Error when `package.json` does not read, the kit does not build or
- *   export a kit, a `flowState.required` file is one `files` leaves out, or the folder holds a link.
+ *   export a kit, a `flowState.required` file or the `flowState.icon` is one `files` leaves out, the icon can't be shown, or the folder holds a link.
  */
 export async function packPlugin(dir: string, outDir: string): Promise<{ file: string; name: string; version: string; moved?: string }> {
   const moved = await moveRetiredManifest(dir);
@@ -102,6 +103,8 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
     manifest = readPluginManifest(dir, { range: false });
     if (!files.includes(PLUGIN_BUNDLE)) files = [...files, PLUGIN_BUNDLE].sort();
   }
+  const { icon } = manifest.flowState;
+  if (icon !== undefined) readPluginIcon(dir, icon);
   files = shippedFiles(files, manifest);
   // The rule Add holds a plugin with libraries to, held here first: its lockfile ships, and no `.npmrc` does.
   readLibraries(dir, files, manifest, `The plugin at ${dir}`);
@@ -141,6 +144,8 @@ function shippedFiles(files: readonly string[], manifest: PluginManifest): reado
       `${left.map((file) => `"${file}"`).join(", ")} ${left.length === 1 ? "is" : "are"} in flowState.required, and package.json's "files" leaves ${left.length === 1 ? "it" : "them"} out. Add ${left.length === 1 ? "it" : "them"} to "files", or drop ${left.length === 1 ? "it" : "them"} from "required".`,
     );
   }
+  const { icon } = manifest.flowState;
+  if (icon !== undefined && !shipped.includes(icon)) throw new Error(`"${icon}" is flowState.icon in package.json, and its "files" leaves it out. Add it to "files".`);
   return shipped;
 }
 
