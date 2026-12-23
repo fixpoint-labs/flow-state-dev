@@ -391,8 +391,8 @@ async function waitChecked(
     const outcome: WaitOutcome = await parkOnWait(ctx, park);
     if ("stopped" in outcome) return endStopped(ctx, collection, taskId);
     if (await ownTaskEnded(ctx, drain)) return endQuietly(ctx, collection, taskId, "its own task ended while it waited");
-    // The ending, an error naming one, or (a gate parked by an older build, replayed) the old timeout.
-    if (!("deadline" in outcome) && !isLegacyTimeout(outcome)) return ended(ctx, collection, taskId, planned.gateId);
+    // The ending, or an error naming one.
+    if (!("deadline" in outcome)) return ended(ctx, collection, taskId, planned.gateId);
 
     // The deadline. The slot lapses, unless the ending already won.
     const lapsed = await collection.lapseWait!(taskId, planned.gateId, requestId);
@@ -407,10 +407,6 @@ async function waitChecked(
 
 function refused(error: TaskWaitRefusal, message: string): Extract<TaskWaitResult, { ok: false }> {
   return { ok: false, error, message };
-}
-
-function isLegacyTimeout(outcome: WaitOutcome): boolean {
-  return "error" in outcome && outcome.error.code === "wait_timed_out";
 }
 
 /**
