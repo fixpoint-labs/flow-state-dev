@@ -1,7 +1,7 @@
-/** Who costs what: the headline, the bar, the cheaper model worth a try, every teammate, the costliest tasks, the budget and the prices. */
+/** Who costs what: the total, the budget, every teammate, the cheaper models each could run on, the costliest tasks and the prices. */
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Books, type Period, startOf, type Task, type Trying } from "./api";
-import { cheaperFor, comparable, type Cost, headline, heldBack, heldUp, inForce, modelName, money, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES } from "./rules";
+import { cheaperFor, type Cheaper, comparable, type Cost, csvOf, headline, heldBack, heldUp, inForce, modelName, money, monthEnd, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -24,7 +24,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const spend = useMemo(() => spendOf(usage[period], prices), [usage, period, prices]);
-  const nameOf = (worker: string) => (worker === TRIES ? "Blind comparisons" : books.teamOf(worker).name);
+  const nameOf = (worker: string) => (worker === TRIES ? "Comparing models" : books.teamOf(worker).name);
   const title = useRef<HTMLHeadingElement>(null);
   // Coming back from a comparison removes the button that was pressed, so the keyboard goes on from the headline.
   useEffect(() => {
@@ -46,9 +46,8 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const options = new Map(
     spend.costs.filter((cost) => cost.worker !== TRIES && !cost.gone).map((cost) => [cost.worker, cheaperFor(cost, books.modelOf(cost.worker), books.available, prices, shown.tries)]),
   );
-  // The one move worth pointing at: what would save the most and your picks don't speak against.
-  const best = [...options].flatMap(([worker, found]) => (found[0] === undefined || heldBack(found[0].verdict) ? [] : [{ worker, ...found[0] }])).sort((a, b) => b.usd - a.usd)[0];
-  const tryBest = best !== undefined && comparable(books.list, books.modelOf(best.worker), best.model);
+  // The best option of each teammate your picks don't speak against, largest saving first.
+  const offers = [...options].flatMap(([worker, found]) => (found[0] === undefined || heldBack(found[0].verdict) ? [] : [{ worker, ...found[0] }])).sort((a, b) => b.usd - a.usd);
   const now = Date.now();
   const last = shown.tries.at(-1);
   const open = shown.tries.findLast((one) => ["ready", "running"].includes(stateOf(one, now))) ?? (last !== undefined && stateOf(last, now) === "failed" ? last : undefined);
@@ -56,29 +55,42 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const moved = shown.switches.filter((one) => books.here(one.worker) && inForce(one, books.modelOf(one.worker)));
   const none = period === "month" ? "Nothing yet this month" : "Nothing in the last 7 days";
 
+  const download = () =>
+    save(`team-costs-${period === "month" ? "month" : "7-days"}`, [
+      ["Teammate", "Model or tool", "Tokens read", "Tokens written", "Cost in USD"],
+      ...spend.costs.flatMap((cost) => cost.sources.map((source) => [nameOf(cost.worker), source.id, source.silent ? null : source.input, source.silent ? null : source.output, source.usd])),
+    ]);
+
   return (
     <div className="bk-overview">
       <header className="bk-head">
-        <div role="group" aria-label="Period" className="bk-tabs">
-          {PERIODS.map(({ id, label }) => (
-            <button key={id} type="button" aria-pressed={period === id} onClick={() => setPeriod(id)}>
-              {label}
-            </button>
-          ))}
+        <div className="bk-toolbar">
+          <div role="group" aria-label="Period" className="bk-tabs">
+            {PERIODS.map(({ id, label }) => (
+              <button key={id} type="button" aria-pressed={period === id} onClick={() => setPeriod(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {books.sample || spend.costs.length === 0 ? null : (
+            <Button look="quiet" className="bk-end" onClick={download}>
+              Download CSV
+            </Button>
+          )}
         </div>
-        <h2 ref={title} tabIndex={-1}>{spend.costs.length === 0 ? none : `${headline(spend, nameOf)}.`}</h2>
-        <Total spend={spend} period={period} />
+        <h2 ref={title} tabIndex={-1}>
+          {spend.costs.length === 0 ? none : `${spend.usd === null ? `${tokenCount(spend.tokens)} tokens` : money(spend.usd)} ${period === "month" ? "this month" : "in the last 7 days"}`}
+        </h2>
+        <Total spend={spend} period={period} nameOf={nameOf} />
       </header>
-      <Bar books={books} spend={spend} nameOf={nameOf} />
       {problem === undefined ? null : <Problem>{problem}</Problem>}
+      {period === "month" ? <Budget books={books} usd={spend.usd} act={act} busy={busy !== undefined} /> : null}
 
-      {moved.length === 0 ? null : <Moved books={books} moved={moved} nameOf={nameOf} undo={undo} busy={busy !== undefined} />}
-
-      {open !== undefined ? (
-        <section className="bk-offer" aria-label="Blind comparison">
+      {open === undefined ? null : (
+        <section className="bk-panel" aria-label="Comparison">
           <p>
-            <strong>{openState === "ready" ? `Two answers for ${open.name} are ready.` : openState === "running" ? `Two models are on ${open.name}'s job.` : `The comparison for ${open.name} didn't work.`}</strong>{" "}
-            <span className="bk-dim">{openState === "ready" ? "Which one is better?" : openState === "running" ? "It goes on if you leave." : ""}</span>
+            <strong>{openState === "ready" ? `The comparison for ${open.name} is ready.` : openState === "running" ? `Two models are working on a job for ${open.name}.` : `The comparison for ${open.name} didn't work.`}</strong>{" "}
+            <span className="bk-dim">{openState === "ready" ? "Pick the better answer." : openState === "running" ? "It goes on if you leave." : ""}</span>
           </p>
           <span className="bk-actions">
             {openState === "failed" ? (
@@ -87,50 +99,34 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
               </Button>
             ) : null}
             <Button look="primary" onClick={() => onTry({ worker: open.worker, id: open.id, period })}>
-              {openState === "ready" ? "Judge them" : openState === "running" ? "Watch" : "See why"}
+              {openState === "ready" ? "Review answers" : openState === "running" ? "Open" : "See why"}
             </Button>
           </span>
         </section>
-      ) : best !== undefined ? (
-        <section className="bk-offer" data-quiet={moved.length > 0 || undefined} aria-label="A cheaper model">
-          <div>
-            <p>
-              <strong>
-                {nameOf(best.worker)} could cost up to {percent(best.ofAll)} less on {modelName(best.model)}.
-              </strong>
-            </p>
-            <p className="bk-dim">
-              About {money(best.usd)} off {period === "month" ? "this month" : "these 7 days"}. {best.verdict.judged > 0 ? `${heldUp(best.verdict)}.` : tryBest ? "See if you can tell the difference first." : "Budget Keeper can't compare these two models."}
-            </p>
-          </div>
-          <span className="bk-actions">
-            {best.verdict.judged === 0 && tryBest ? null : (
-              <Button look={tryBest ? "primary" : undefined} disabled={busy !== undefined} onClick={() => void act("move", () => books.move(best.worker, best.model))}>
-                Switch
-              </Button>
-            )}
-            {tryBest ? (
-              <Button look={best.verdict.judged === 0 && moved.length === 0 ? "primary" : undefined} onClick={() => onTry({ worker: best.worker, to: best.model, period })}>
-                {best.verdict.judged === 0 ? "Compare them blind" : "Compare another job"}
-              </Button>
-            ) : null}
-          </span>
-        </section>
-      ) : (
-        <NoOffer books={books} spend={spend} onSample={onSample} />
       )}
-
-      {period === "month" ? <Budget books={books} usd={spend.usd} act={act} busy={busy !== undefined} /> : null}
+      {moved.length === 0 ? null : <Moved books={books} moved={moved} nameOf={nameOf} undo={undo} busy={busy !== undefined} />}
 
       {spend.costs.length === 0 ? null : (
         <section>
-          <h3>Where it went</h3>
+          <h3>By teammate</h3>
+          <div className="bk-cost bk-columns" aria-hidden>
+            <span>Teammate</span>
+            <span className="bk-wide">Tokens</span>
+            <span>Share</span>
+            <span>Cost</span>
+            <span />
+          </div>
           <ul className="bk-costs">
             {spend.costs.map((cost) => (
-              <CostEntry key={cost.worker} cost={cost} name={nameOf(cost.worker)} books={books} options={options.get(cost.worker) ?? []} onTry={onTry} period={period} byTokens={spend.usd === null} />
+              <CostEntry key={cost.worker} cost={cost} name={nameOf(cost.worker)} books={books} options={options.get(cost.worker) ?? []} onTry={onTry} period={period} />
             ))}
           </ul>
         </section>
+      )}
+      {spend.costs.length === 0 ? null : offers.length === 0 ? (
+        <NoOffer books={books} onSample={onSample} />
+      ) : (
+        <Offers books={books} offers={offers} nameOf={nameOf} period={period} onTry={onTry} act={act} busy={busy !== undefined} lead={open === undefined} />
       )}
       <Tasks books={books} period={period} openTask={books.sample ? undefined : openTask} />
       <PriceList books={books} act={act} busy={busy} />
@@ -138,44 +134,66 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   );
 }
 
-function Total({ spend, period }: { spend: Spend; period: Period }) {
-  const when = period === "month" ? "this month" : "in 7 days";
+/** Hand the browser a CSV file. */
+function save(name: string, rows: Parameters<typeof csvOf>[0]) {
+  // A spreadsheet reads the file as UTF-8 only when it starts with this mark.
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csvOf(rows)], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function Total({ spend, period, nameOf }: { spend: Spend; period: Period; nameOf: (worker: string) => string }) {
   if (spend.costs.length === 0) return <p className="bk-dim">Costs show up here as your teammates work.</p>;
   const left = spend.unpriced.map((id) => (id.includes("/") ? modelName(id) : toolName(id)));
+  const end = period === "month" && spend.usd !== null ? monthEnd(spend.usd, Date.now()) : null;
   return (
     <p className="bk-dim">
-      {spend.usd === null ? (
-        <>
-          <b className="bk-num">{tokenCount(spend.tokens)}</b> tokens {when}. No price is known for {left.join(", ")}.
-        </>
-      ) : (
-        <>
-          About <b className="bk-num">{money(spend.usd)}</b> {when}, at list prices.{left.length === 0 ? "" : ` Not counting ${left.join(", ")}: no price known.`}
-        </>
-      )}
+      <b>{headline(spend, nameOf)}.</b>
+      {end === null ? "" : ` At this pace the month comes to about ${money(end < 10 ? end : Math.round(end))}.`}
+      {spend.usd === null ? ` No price is known for ${left.join(", ")}.` : ` Estimated from list prices.${left.length === 0 ? "" : ` Not counting ${left.join(", ")}: no price known.`}`}
     </p>
   );
 }
 
-const colorOf = (books: Books, worker: string) => (worker === TRIES ? "mint" : books.teamOf(worker).color);
-const tile = (color: string) => ({ "--bk-tile": `var(--team-${color}-tile, var(--team-slate-tile))` }) as React.CSSProperties;
-
-function Bar({ books, spend, nameOf }: { books: Books; spend: Spend; nameOf: (worker: string) => string }) {
-  const parts = spend.costs.filter((cost) => cost.share !== null && cost.share > 0);
-  if (parts.length === 0) return null;
+type Offer = Cheaper & { readonly worker: string };
+/** Each teammate's cheapest option, what it would save, and what your own comparisons said. */
+function Offers({ books, offers, nameOf, period, onTry, act, busy, lead }: { books: Books; offers: readonly Offer[]; nameOf: (worker: string) => string; period: Period; onTry: (trying: Trying) => void; act: Act; busy: boolean; lead: boolean }) {
   return (
-    <div className="bk-bar" role="img" aria-label={parts.map((cost) => `${nameOf(cost.worker)} ${cost.part}`).join(", ")}>
-      {parts.map((cost, at) => (
-        <span key={cost.worker} style={{ ...tile(colorOf(books, cost.worker)), flexGrow: cost.share! * 1000 }} data-first={at === 0 || undefined}>
-          {cost.share! > 0.08 ? (
-            <span>
-              {cost.share! > 0.14 ? <span className="bk-barname">{nameOf(cost.worker)}</span> : null}
-              <span>{cost.part}</span>
-            </span>
-          ) : null}
-        </span>
-      ))}
-    </div>
+    <section aria-label="Cheaper models">
+      <h3>Cheaper models</h3>
+      <p className="bk-dim bk-small">What the same work would have cost. Compare puts one job to both models, so you can judge the answers before you switch.</p>
+      <ul className="bk-offers">
+        {offers.map((one, at) => {
+          const from = books.modelOf(one.worker);
+          const can = comparable(books.list, from, one.model);
+          return (
+            <li key={one.worker}>
+              <span className="bk-grow">
+                <strong>
+                  {nameOf(one.worker)} on {modelName(one.model)}
+                </strong>
+                <span className="bk-dim">
+                  About {money(one.usd)} less {period === "month" ? "this month" : "in 7 days"} than on {modelName(from)}. {can || one.verdict.judged > 0 ? `${heldUp(one.verdict)}.` : "Too costly to compare here."}
+                </span>
+              </span>
+              <span className="bk-actions">
+                {can ? (
+                  <Button look={lead && at === 0 && one.verdict.judged === 0 ? "primary" : undefined} aria-label={`Compare ${modelName(one.model)} for ${nameOf(one.worker)}`} onClick={() => onTry({ worker: one.worker, to: one.model, period })}>
+                    Compare
+                  </Button>
+                ) : null}
+                <Button aria-label={`Switch ${nameOf(one.worker)} to ${modelName(one.model)}`} disabled={busy} onClick={() => void act("move", () => books.move(one.worker, one.model))}>
+                  Switch
+                </Button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -188,7 +206,7 @@ function Moved({ books, moved, nameOf, undo, busy }: { books: Books; moved: read
     return problem;
   };
   return (
-    <section className="bk-offer bk-moved" aria-label="Teammates you switched">
+    <section className="bk-panel bk-moved" aria-label="Teammates you switched">
       <ul>
         {moved.map(({ worker, from }) => (
           <li key={worker}>
@@ -215,11 +233,10 @@ function Moved({ books, moved, nameOf, undo, busy }: { books: Books; moved: read
 }
 
 /** Nothing to point at: why, and the way to change it. */
-function NoOffer({ books, spend, onSample }: { books: Books; spend: Spend; onSample?: () => void }) {
-  if (spend.costs.length === 0) return null;
+function NoOffer({ books, onSample }: { books: Books; onSample?: () => void }) {
   const only = books.available.length < 2;
   return (
-    <section className="bk-offer" data-quiet aria-label="A cheaper model">
+    <section className="bk-panel" aria-label="Cheaper models">
       <p className="bk-dim">
         {only ? (
           <>Your team has one model to run on, so there is nothing cheaper to compare. Add one in Settings, under “Models a teammate can be given”.</>
@@ -232,24 +249,30 @@ function NoOffer({ books, spend, onSample }: { books: Books; spend: Spend; onSam
   );
 }
 
-function CostEntry({ cost, name, books, options, onTry, period, byTokens }: { cost: Cost; name: string; books: Books; options: ReturnType<typeof cheaperFor>; onTry: (trying: Trying) => void; period: Period; byTokens: boolean }) {
+function CostEntry({ cost, name, books, options, onTry, period }: { cost: Cost; name: string; books: Books; options: ReturnType<typeof cheaperFor>; onTry: (trying: Trying) => void; period: Period }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const tries = cost.worker === TRIES;
   const runs = cost.sources.some((source) => source.kind === "model");
-  const under = tries ? "What comparing models used" : cost.gone ? "Not on your team any more" : runs ? <><span className="bk-wide">Runs on </span>{modelName(books.modelOf(cost.worker))}</> : `Ran on ${cost.sources.map(sourceName).join(", ")}`;
+  const under = tries ? "Jobs you ran on two models" : cost.gone ? "Not on your team any more" : runs ? <><span className="bk-wide">Runs on </span>{modelName(books.modelOf(cost.worker))}</> : `Ran on ${cost.sources.map(sourceName).join(", ")}`;
   return (
     <li>
-      <button type="button" className="bk-cost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} style={tile(colorOf(books, cost.worker))}>
-        <span className="bk-tile" aria-hidden>
-          {name.charAt(0)}
-        </span>
+      <button type="button" className="bk-cost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
         <span className="bk-who">
           <span>{name}</span>
           <span className="bk-dim">{under}</span>
         </span>
-        <span className="bk-share bk-num">{cost.part}</span>
-        <span className="bk-usd bk-num">{byTokens || cost.usd === null ? <>{tokenCount(tokensOf(cost))}<small> tokens</small></> : money(cost.usd)}</span>
+        <span className="bk-num bk-wide">
+          {tokenCount(tokensOf(cost))}
+          <span className="bk-hidden"> tokens,</span>
+        </span>
+        <span className="bk-share bk-num">
+          <i aria-hidden>
+            <i style={{ width: `${(cost.share ?? 0) * 100}%` }} />
+          </i>
+          {cost.part}
+        </span>
+        <span className="bk-usd bk-num">{cost.usd === null ? <small>no price</small> : money(cost.usd)}</span>
         <Chevron />
       </button>
       {open ? (
@@ -285,8 +308,8 @@ function CostEntry({ cost, name, books, options, onTry, period, byTokens }: { co
                     {modelName(one.model)} <span className="bk-dim">{percent(one.saves)} cheaper · {heldUp(one.verdict)}</span>
                   </span>
                   {comparable(books.list, books.modelOf(cost.worker), one.model) ? (
-                    <Button onClick={() => onTry({ worker: cost.worker, to: one.model, period })} aria-label={`Compare blind: ${modelName(one.model)} for ${name}`}>
-                      Compare blind
+                    <Button onClick={() => onTry({ worker: cost.worker, to: one.model, period })} aria-label={`Compare ${modelName(one.model)} for ${name}`}>
+                      Compare
                     </Button>
                   ) : null}
                 </li>
@@ -312,15 +335,26 @@ function Tasks({ books, period, openTask }: { books: Books; period: Period; open
   const rows = books.tasks
     .filter((task) => task.spend !== null && (task.spend.inputTokens ?? 0) + (task.spend.outputTokens ?? 0) > 0 && (task.completedAt ?? task.updatedAt ?? 0) >= since)
     .map((task) => ({ task, tokens: (task.spend!.inputTokens ?? 0) + (task.spend!.outputTokens ?? 0), cost: taskCost(task.spend!, [books.teamModel, ...(task.assignee === null ? [] : [books.modelOf(task.assignee), ...ranOn(task.assignee)])], books.prices) }))
-    .sort((a, b) => (b.cost?.usd ?? -1) - (a.cost?.usd ?? -1) || b.tokens - a.tokens)
-    .slice(0, SHOWN_TASKS);
+    .sort((a, b) => (b.cost?.usd ?? -1) - (a.cost?.usd ?? -1) || b.tokens - a.tokens);
   if (rows.length === 0) return null;
+  const download = () =>
+    save(`task-costs-${period === "month" ? "month" : "7-days"}`, [
+      ["Task", "Teammate", "Tokens", "Cost in USD", "Estimate"],
+      ...rows.map(({ task, tokens, cost }) => [task.title, task.assignee === null ? null : books.teamOf(task.assignee).name, tokens, cost?.usd ?? null, cost?.how ?? "no price"]),
+    ]);
   const what = (task: Task) => (openTask === undefined ? <span>{task.title}</span> : <button type="button" className="bk-link" onClick={() => openTask({ sessionId: task.ownerSessionId, taskId: task.id })}>{task.title}</button>);
   return (
     <section>
-      <h3>Costliest tasks</h3>
+      <div className="bk-toolbar">
+        <h3>Costliest tasks</h3>
+        {books.sample ? null : (
+          <Button look="quiet" className="bk-end" aria-label="Download CSV of all tasks" onClick={download}>
+            Download CSV
+          </Button>
+        )}
+      </div>
       <ol className="bk-tasks">
-        {rows.map(({ task, tokens, cost }) => (
+        {rows.slice(0, SHOWN_TASKS).map(({ task, tokens, cost }) => (
           <li key={`${task.ownerSessionId} ${task.id}`}>
             <span className="bk-who">
               {what(task)}

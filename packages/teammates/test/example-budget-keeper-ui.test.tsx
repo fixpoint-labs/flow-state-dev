@@ -68,15 +68,16 @@ describe("budget-keeper screens", () => {
     const { app, show } = await open();
     show();
     await screen.findByText("Sample.");
-    expect(screen.getByRole("heading", { name: "Writer costs 64% of your spend." })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Compare them blind" }));
-    fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
+    expect(screen.getByRole("heading", { name: "$10.60 this month" })).toBeTruthy();
+    expect(screen.getByText("Writer costs 64% of your spend.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare Haiku 5.5 for Writer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
     const better = await screen.findByRole("button", { name: "A is better" }, later);
     // No name anywhere while it is blind.
     expect(screen.queryByText("Haiku 5.5")).toBeNull();
     expect(screen.queryByText("Opus 5.6")).toBeNull();
     fireEvent.click(better);
-    expect(await screen.findByRole("heading", { name: "You picked the one that costs 98% less." })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "You preferred Haiku 5.5, which cost 98% less." })).toBeTruthy();
     expect(screen.getByRole("article", { name: "Answer A, by Haiku 5.5" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Switch Writer to Haiku 5.5" }));
     fireEvent.click(await screen.findByRole("button", { name: "Done" }));
@@ -94,12 +95,12 @@ describe("budget-keeper screens", () => {
     const { app, show } = await open();
     await work(app, WRITER);
     show();
-    expect(await screen.findByRole("heading", { name: "Writer is all of your spend." }, later)).toBeTruthy();
+    expect(await screen.findByText("Writer is all of your spend.", {}, later)).toBeTruthy();
     expect(screen.queryByText("Sample.")).toBeNull();
     expect(screen.getByText(/has one model to run on/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "See a sample" }));
     fireEvent.click(await screen.findByRole("button", { name: "Back to your team" }));
-    expect(await screen.findByRole("heading", { name: "Writer is all of your spend." })).toBeTruthy();
+    expect(await screen.findByText("Writer is all of your spend.")).toBeTruthy();
   });
 
   it("compares models for a real teammate blind, switches it, and switches it back", async () => {
@@ -109,17 +110,17 @@ describe("budget-keeper screens", () => {
     await setModel(DEAR);
     await work(app, WRITER);
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Compare them blind" }, later));
+    fireEvent.click(await screen.findByRole("button", { name: "Compare GPT 6 Luna for Writer" }, later));
     fireEvent.change(screen.getByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
-    fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
-    fireEvent.click(await screen.findByRole("button", { name: "I can't tell" }, later));
-    expect(await screen.findByRole("heading", { name: "You couldn't tell, and one costs 95% less." }, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
+    fireEvent.click(await screen.findByRole("button", { name: "No difference" }, later));
+    expect(await screen.findByRole("heading", { name: "You saw no difference, and GPT 6 Luna cost 95% less." }, later)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Switch Writer to GPT 6 Luna" }));
     expect(await screen.findByText("Writer runs on GPT 6 Luna now.", {}, later)).toBeTruthy();
     expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     // The two calls of the comparison are in the total, on a line of their own.
-    expect(screen.getByText("What comparing models used")).toBeTruthy();
+    expect(screen.getByText("Jobs you ran on two models")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Switch back Writer to GPT 6 Sol" }));
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(DEAR), later);
   });
@@ -131,9 +132,9 @@ describe("budget-keeper screens", () => {
     await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: PRO } } as never, { sessionId: "set" })).result();
     await work(app, WRITER);
     show();
-    expect(await screen.findByText(/can't compare these two models/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/Too costly to compare here/, {}, later)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Compare/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Switch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch Writer to GPT 6 Luna" }));
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);
   });
 
@@ -184,10 +185,10 @@ describe("budget-keeper screens", () => {
         return answer;
       },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Compare them blind" }, later));
+    fireEvent.click(await screen.findByRole("button", { name: "Compare GPT 6 Luna for Writer" }, later));
     fireEvent.change(screen.getByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
-    fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
-    fireEvent.click(await screen.findByRole("button", { name: "I can't tell" }, later));
+    fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
+    fireEvent.click(await screen.findByRole("button", { name: "No difference" }, later));
     lose = true;
     fireEvent.click(await screen.findByRole("button", { name: "Switch Writer to GPT 6 Luna" }, later));
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);

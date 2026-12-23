@@ -1,7 +1,7 @@
-/** The blind try: one job, two answers with no names on them, your pick, and then what each cost. */
+/** A comparison: one job, two answers with no names on them, your pick, and then what each cost. */
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Books, type Period, type Trying, useKept } from "./api";
-import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, modelName, percent, pickedSide, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf } from "./rules";
+import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, modelName, percent, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf } from "./rules";
 import { SAMPLE_JOB } from "./sample";
 import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";
@@ -37,7 +37,7 @@ export function Blind({ books, trying, onClose }: { books: Books; trying: Trying
   };
   const act = async (doing: () => Promise<string | undefined>) => setProblem(await doing());
 
-  const titles = { setup: `Compare a cheaper model for ${name}`, running: "Both models are writing", ready: "Which answer is better?", judged: one === undefined || one.pick === null ? "" : verdictLine(one, ...costsOf(one, books)), failed: "That comparison didn't work" } as const;
+  const titles = { setup: `Compare models for ${name}`, running: "Both models are writing", ready: "Which answer is better?", judged: one === undefined || one.pick === null ? "" : verdictLine(one, ...costsOf(one, books)), failed: "That comparison didn't work" } as const;
   return (
     <div className="bk-blind" data-state={state}>
       <Button look="quiet" className="bk-back" onClick={onClose}>
@@ -112,7 +112,7 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
   if (options.length === 0) return <p>None of your team's models would do {name}'s work for much less.</p>;
   return (
     <form className="bk-setup" onSubmit={submit}>
-      <p className="bk-dim">One job goes to both models. You get two answers with no names on them and pick the better one. Then you see which was which, and what each cost.</p>
+      <p className="bk-dim">The same job goes to both models. You pick the better answer without knowing which model wrote it, then see both names and costs.</p>
       <div className="bk-models">
         <span>
           <span className="bk-dim">Now</span>
@@ -148,7 +148,7 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
         </div>
       )}
       <Button type="submit" look="primary" disabled={job.trim() === ""}>
-        Get both answers
+        Run comparison
       </Button>
       <p className="bk-dim bk-small">
         {books.sample ? "In the sample, both answers were written beforehand." : `Both follow ${name}'s instructions, without its tools or files. The job runs twice, and that cost is added to your total.`}
@@ -180,7 +180,6 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
   const verdict = verdictOf(books.shown.tries, one.worker, one.from, one.to);
   const name = books.teamOf(one.worker).name;
   const on = books.modelOf(one.worker);
-  const picked = judged ? pickedSide(one) : null;
   return (
     <>
       {judged ? null : <Job>{one.job}</Job>}
@@ -190,7 +189,7 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
           const side = sides?.[at];
           const mine = one.pick === (at === 0 ? "first" : "second");
           return (
-            <article key={at} className="bk-answer" aria-label={side === undefined ? `Answer ${letter}` : `Answer ${letter}, by ${modelName(one[side])}`} data-mine={mine || undefined} data-cheap={(side === "to" && picked !== "from" && !(dear !== null && cheap !== null && cheap >= dear)) || undefined}>
+            <article key={at} className="bk-answer" aria-label={side === undefined ? `Answer ${letter}` : `Answer ${letter}, by ${modelName(one[side])}`} data-mine={mine || undefined}>
               <header>
                 <b className="bk-letter">{letter}</b>
                 {side === undefined ? <span className="bk-dim">Model hidden</span> : <Reveal model={one[side]} cost={side === "from" ? dearSaid : cheapSaid} />}
@@ -211,7 +210,7 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
       </div>
       {!judged ? (
         <Button className="bk-same" disabled={busy} onClick={() => void doing(() => books.edit({ do: "pick", id: one.id, pick: "same" }))}>
-          I can't tell
+          No difference
         </Button>
       ) : (
         <div className="bk-verdict">
@@ -241,13 +240,14 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
   );
 }
 
-/** The moment: which model it was, and its price, large enough to read across a desk. */
+/** Which model it was, and what the job cost on it. */
 function Reveal({ model, cost }: { model: string; cost: JobPrice }) {
   return (
     <span className="bk-reveal">
       <span className="bk-model">{modelName(model)}</span>
-      <span className="bk-price bk-num">{cost.usd}</span>
-      <span className="bk-dim">{cost.per}</span>
+      <span className="bk-dim">
+        <b className="bk-num">{cost.usd}</b> {cost.per}
+      </span>
     </span>
   );
 }

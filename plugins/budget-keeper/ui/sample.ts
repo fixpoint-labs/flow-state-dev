@@ -17,9 +17,9 @@ const usage = (scale: number): Usage[] => [
 export const SAMPLE_USAGE = { month: usage(1), week: usage(0.3) } as const;
 
 export const SAMPLE_TEAM: readonly Teammate[] = [
-  { id: "writer", name: "Writer", color: "orchid", model: OPUS, suggestions: [] },
-  { id: "researcher", name: "Researcher", color: "teal", model: null, suggestions: [] },
-  { id: "chief", name: "Chief of Staff", color: "amber", model: null, suggestions: [] },
+  { id: "writer", name: "Writer", model: OPUS, suggestions: [] },
+  { id: "researcher", name: "Researcher", model: null, suggestions: [] },
+  { id: "chief", name: "Chief of Staff", model: null, suggestions: [] },
 ];
 
 const task = (id: string, title: string, assignee: string, ran: string, inputTokens: number, outputTokens: number): Task => ({

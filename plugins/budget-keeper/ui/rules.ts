@@ -289,7 +289,7 @@ export function tokenCount(tokens: number): string {
   return String(tokens);
 }
 
-/** The one line the screen opens with. */
+/** Who costs the most, in one line. */
 export function headline(spend: Spend, nameOf: (worker: string) => string): string {
   const [top, second, third] = spend.costs;
   if (top === undefined || top.share === null) return "Nothing spent yet";
@@ -300,6 +300,24 @@ export function headline(spend: Spend, nameOf: (worker: string) => string): stri
     return `${nameOf(top.worker)} and ${nameOf(second.worker)} are ${percent(top.share)} each of your ${what}`;
   }
   return `${nameOf(top.worker)} ${what === "tokens" ? "uses" : "costs"} ${top.part} of your ${what}`;
+}
+
+/** What the month comes to at the pace so far, or `null` in its first three days, which say too little. Months are UTC, as the usage is. */
+export function monthEnd(usd: number, at: number): number | null {
+  const now = new Date(at);
+  const [first, next] = [0, 1].map((ahead) => Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + ahead, 1)) as [number, number];
+  return at - first < 3 * 86_400_000 ? null : (usd * (next - first)) / (at - first);
+}
+
+/** Rows as a CSV file. Names and titles may come from a model, so none is left to run as a formula in a spreadsheet. */
+export function csvOf(rows: readonly (readonly (string | number | null)[])[]): string {
+  const cell = (value: string | number | null) => {
+    if (value === null) return "";
+    if (typeof value === "number") return String(value);
+    const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return rows.map((row) => `${row.map(cell).join(",")}\r\n`).join("");
 }
 
 // ---- Tasks
@@ -349,10 +367,10 @@ export const heldBack = ({ judged, held }: Verdict): boolean => judged > 0 && he
 export function verdictLine(one: ShownTry, from: number | null, to: number | null): string {
   const picked = pickedSide(one);
   const less = from !== null && to !== null && to < from ? percent(1 - to / from) : null;
-  if (picked === "same") return less === null ? "You couldn't tell them apart." : `You couldn't tell, and one costs ${less} less.`;
-  if (picked === "to" && less !== null) return `You picked the one that costs ${less} less.`;
-  if (picked === "from" && less !== null) return `You picked the pricier one, ${modelName(one.from)}.`;
-  return `You picked ${modelName(picked === "from" ? one.from : one.to)}.`;
+  if (picked === "same") return less === null ? "You saw no difference." : `You saw no difference, and ${modelName(one.to)} cost ${less} less.`;
+  if (picked === "to" && less !== null) return `You preferred ${modelName(one.to)}, which cost ${less} less.`;
+  if (picked === "from" && less !== null) return `You preferred ${modelName(one.from)}, which cost more.`;
+  return `You preferred ${modelName(picked === "from" ? one.from : one.to)}.`;
 }
 /** A verdict in words. */
 export const heldUp = ({ judged, held }: Verdict): string => (judged === 0 ? "Not compared yet" : `As good or better in ${held} of ${judged} blind ${judged === 1 ? "comparison" : "comparisons"}`);

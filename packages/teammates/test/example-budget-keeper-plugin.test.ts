@@ -9,7 +9,7 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
 import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
 import {
-  apply, begin, cheaperFor, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, LOST_AFTER, modelName, money, MOST_TRIES, percent, pickedSide, pricesOf,
+  apply, begin, cheaperFor, csvOf, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, LOST_AFTER, modelName, money, monthEnd, MOST_TRIES, percent, pickedSide, pricesOf,
   Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictLine, verdictOf,
 } from "../../../plugins/budget-keeper/ui/rules";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -124,16 +124,27 @@ function judged(sides: ("from" | "to" | "same")[]): Kept {
   }, EMPTY);
 }
 
+describe("the month and the file", () => {
+  it("reckons the month from the pace so far, and says nothing in its first three days", () => {
+    expect(monthEnd(10, Date.UTC(2026, 11, 2, 23))).toBeNull();
+    expect(monthEnd(10, Date.UTC(2026, 11, 11))).toBeCloseTo(31);
+    expect(monthEnd(10, Date.UTC(2026, 11, 31, 23, 59, 59))).toBeCloseTo(10, 3);
+  });
+  it("writes a CSV whose words can't run as a formula or break a row", () => {
+    expect(csvOf([["Task", "Cost"], ["=HYPERLINK(\"x\")", 0.5], ["a, b\nc", null], ["-1", -1]])).toBe('Task,Cost\r\n"\'=HYPERLINK(""x"")",0.5\r\n"a, b\nc",\r\n\'-1,-1\r\n');
+  });
+});
+
 describe("a blind comparison", () => {
   it("calls an answer cheaper or pricier only by what the two cost on that job", () => {
     const [mine, theirs, same] = (["from", "to", "same"] as const).map((side) => shown(judged([side])).tries[0]!);
-    expect(verdictLine(mine!, 0.02, 0.01)).toMatch(/^You picked the pricier one, /);
-    expect(verdictLine(theirs!, 0.02, 0.01)).toBe("You picked the one that costs 50% less.");
+    expect(verdictLine(mine!, 0.02, 0.01)).toMatch(/^You preferred .*, which cost more\.$/);
+    expect(verdictLine(theirs!, 0.02, 0.01)).toBe(`You preferred ${modelName(theirs!.to)}, which cost 50% less.`);
     // The model offered as cheaper wrote more and cost more, cost the same, or its cost isn't known.
     for (const [from, to] of [[0.01, 0.02], [0.01, 0.01], [null, 0.01], [0.01, null]] as const) {
-      expect(verdictLine(mine!, from, to)).toBe(`You picked ${modelName(mine!.from)}.`);
-      expect(verdictLine(theirs!, from, to)).toBe(`You picked ${modelName(theirs!.to)}.`);
-      expect(verdictLine(same!, from, to)).toBe("You couldn't tell them apart.");
+      expect(verdictLine(mine!, from, to)).toBe(`You preferred ${modelName(mine!.from)}.`);
+      expect(verdictLine(theirs!, from, to)).toBe(`You preferred ${modelName(theirs!.to)}.`);
+      expect(verdictLine(same!, from, to)).toBe("You saw no difference.");
     }
   });
 

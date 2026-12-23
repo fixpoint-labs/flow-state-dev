@@ -10,7 +10,6 @@ export type Period = "month" | "week";
 export interface Teammate {
   readonly id: string;
   readonly name: string;
-  readonly color: string;
   /** The model it was given, or `null` while it runs on the team's. */
   readonly model: string | null;
   readonly suggestions: readonly string[];
@@ -80,7 +79,7 @@ export const startOf = (period: Period, at: number): number => {
 /** A teammate the roster doesn't know any more, by what is left of its id. */
 const formerly = (id: string): Teammate => {
   const words = id.slice(id.lastIndexOf(".") + 1).replace(/[-_]/g, " ");
-  return { id, name: words.charAt(0).toUpperCase() + words.slice(1), color: "slate", model: null, suggestions: [] };
+  return { id, name: words.charAt(0).toUpperCase() + words.slice(1), model: null, suggestions: [] };
 };
 const teamFrom = (team: readonly Teammate[]) => {
   const byId = new Map(team.map((one) => [one.id, one]));
@@ -88,7 +87,7 @@ const teamFrom = (team: readonly Teammate[]) => {
 };
 
 const ROSTER = "workforce-roster";
-type Listed = { id: string; name: string | null; settings: { color?: unknown; model?: unknown; suggestions?: unknown } };
+type Listed = { id: string; name: string | null; settings: { model?: unknown; suggestions?: unknown } };
 type Context = { model: string; models: readonly { id: string; available: boolean }[] };
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 
@@ -159,7 +158,6 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
     const team = roster.value.map(({ id, name, settings }): Teammate => ({
       id,
       name: name ?? formerly(id).name,
-      color: text(settings.color) ?? "slate",
       model: text(settings.model),
       suggestions: Array.isArray(settings.suggestions) ? settings.suggestions.filter((one) => typeof one === "string") : [],
     }));

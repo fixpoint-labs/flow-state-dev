@@ -1,9 +1,8 @@
-/** Budget Keeper's screen (`teammates.sheets`): what the team costs, and the blind try. A labelled sample while nobody has worked yet. */
+/** Budget Keeper's screen (`teammates.sheets`): what the team costs, and comparisons. A labelled sample while nobody has worked yet. */
 import { useState } from "react";
 import { type Books, type Trying, useBooks, useKept, useSampleBooks } from "./api";
 import { Blind } from "./blind";
 import { Overview } from "./overview";
-import { PluginIcon } from "./shared/icon";
 import { type Links, useStartAtTop } from "./shared/page";
 import { Button, Loading, Problem, Welcome } from "./shared/parts";
 import "./budget-keeper.css";
@@ -40,7 +39,6 @@ function Sample({ onHide, back }: { onHide: () => void; back: boolean }) {
   return (
     <>
       <p className="bk-sample">
-        <PluginIcon size={28} />
         <span>
           <strong>Sample.</strong> A made-up team<span className="bk-wide">, real prices</span>.
         </span>
@@ -53,7 +51,7 @@ function Sample({ onHide, back }: { onHide: () => void; back: boolean }) {
   );
 }
 
-/** The overview, or the blind try over it. */
+/** The overview, or a comparison over it. */
 function Screens({ books, openTask, onSample }: { books: Books; openTask?: Links["openTask"]; onSample?: () => void }) {
   const [trying, setTrying] = useState<Trying>();
   // Coming back puts the keyboard on the headline, not at the top of the page.
