@@ -21,9 +21,17 @@ const writeAll = () => {
   for (const [path, text] of Object.entries(writes)) writeFileSync(path, text);
 };
 
+/**
+ * Settles shortly after this child answered its first request, the parent's own check of its port.
+ * Only then does the parent count it ready: a restart asked for sooner comes from a child that never was.
+ */
+let answered;
+const countedReady = new Promise((resolve) => (answered = () => setTimeout(resolve, 20)));
+const answer = (_req, res) => res.end("ok", answered);
+
 /** Listen on the parent's port; `"ignore"` never answers the parent's request to close. */
 async function serve(close) {
-  const server = createServer((_req, res) => res.end("ok"));
+  const server = createServer(answer);
   await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
   const port = server.address().port;
   if (close === "obey") onCloseRequest(() => new Promise((resolve) => server.close(() => resolve())));
@@ -41,14 +49,14 @@ switch (mode) {
     break;
   case "serve-then-restart":
     await serve("obey");
-    setTimeout(() => requestRestart(), 20);
+    await countedReady;
+    requestRestart();
     break;
   case "serve-then-restart-twice":
     await serve("obey");
-    setTimeout(() => {
-      process.send?.({ fsdevDevRestart: true });
-      requestRestart();
-    }, 20);
+    await countedReady;
+    process.send?.({ fsdevDevRestart: true });
+    requestRestart();
     break;
   case "serve-then-restart-when-told":
     // Serves until the test has done what the operator does (Apply, a save), then asks for the restart.
@@ -60,7 +68,7 @@ switch (mode) {
   case "serve-then-restart-saving-late": {
     // Asks for the restart by message, then takes a save while it drains: the last good child
     // accepting a write after the request and before it exits.
-    const server = createServer((_req, res) => res.end("ok"));
+    const server = createServer(answer);
     await new Promise((resolve) => server.listen(child.port, "127.0.0.1", resolve));
     onCloseRequest(async () => {
       const late = JSON.parse(process.env.FIXTURE_LATE_SAVE);
@@ -69,7 +77,8 @@ switch (mode) {
       await new Promise((resolve) => server.close(() => resolve()));
     });
     announceReady(child, server.address().port);
-    setTimeout(() => process.send?.({ fsdevDevRestart: true }), 20);
+    await countedReady;
+    process.send?.({ fsdevDevRestart: true });
     break;
   }
   case "ask-restart-early":
