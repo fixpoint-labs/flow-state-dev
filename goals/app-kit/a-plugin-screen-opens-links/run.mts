@@ -25,7 +25,7 @@ import { launchChromium } from "../../lib/playwright.mts";
 import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../teammates-lab/lab.mts";
 
 const TASK = "Draft the launch note";
-const FIRST_TEAMMATE: PagePatch[] = [{ file: "src/components/App.tsx", from: "        selectWorker(id);\n      }),", to: "        selectWorker(landedTalking.current[0]!.id);\n      }),", why: "a plugin's link opens the first teammate" }];
+const FIRST_TEAMMATE: PagePatch[] = [{ file: "src/components/App.tsx", from: "fromPanel(selectWorker)(id);", to: "fromPanel(selectWorker)(landedTalking.current[0]!.id);", why: "a plugin's link opens the first teammate" }];
 const OPEN_CONVERSATION: PagePatch[] = [
   { file: "src/components/App.tsx", from: 'openTask: (task) => openPopup({ kind: "task", ...task })', to: 'openTask: (task) => openPopup({ kind: "task", ...task, sessionId: conversations.current["teammates.researcher"]! })', why: "a task is looked for in the open conversation" },
 ];

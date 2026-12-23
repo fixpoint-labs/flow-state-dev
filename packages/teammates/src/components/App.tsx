@@ -360,11 +360,11 @@ export function App() {
   const links = useMemo<TeammatesLinks>(
     () => ({
       openSheet: (sheet, item) => openPopup({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }),
-      openTeammate: fromPanel((id: string) => {
+      openTeammate: (id) => {
         if (!landedTalking.current.some((w) => w.id === id)) return;
         setPopup(undefined);
-        selectWorker(id);
-      }),
+        fromPanel(selectWorker)(id);
+      },
       openTask: (task) => openPopup({ kind: "task", ...task }),
     }),
     [openPopup, fromPanel, selectWorker],

@@ -130,6 +130,7 @@ describe("from a plugin's panel tab", () => {
         component: ({ openTeammate, openTask }: TeammatesPanelTabProps) => (
           <>
             <button onClick={() => openTeammate(WRITER)}>Writer's desk</button>
+            <button onClick={() => openTeammate("teammates.fired")}>An empty desk</button>
             <button onClick={() => openTask(TASK)}>The plan</button>
           </>
         ),
@@ -155,5 +156,14 @@ describe("from a plugin's panel tab", () => {
     await press("Writer's desk");
     expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
     expect(document.querySelector("[data-panel-drawer]")).toBeNull();
+  });
+
+  it("keeps that panel for a teammate who isn't on the team any more", async () => {
+    window.matchMedia = ((media: string) => ({ matches: media === PANEL_NARROW_QUERY, media, addEventListener() {}, removeEventListener() {} })) as never;
+    await open();
+    await tab();
+    await press("An empty desk");
+    await act(async () => undefined);
+    expect(document.querySelector("[data-panel-drawer]")).toBeTruthy();
   });
 });
