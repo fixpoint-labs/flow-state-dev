@@ -110,7 +110,7 @@ describe("rival-watch screens", () => {
       await waitFor(() => expect(copied).toHaveBeenCalled());
       const text = copied.mock.calls[0]![0];
       expect(text.match(/^- \*\*/gm)).toHaveLength(2);
-      expect(text).toContain("  - Before: $15 per user, billed monthly\n  - Now: $19 per user, billed monthly");
+      expect(text).toContain("  - Before: `$15 per user, billed monthly`\n  - Now: `$19 per user, billed monthly`");
       fireEvent.change(first.getByLabelText("Type"), { target: { value: "product" } });
       expect(first.getByText("No changes match these filters.")).toBeTruthy();
       expect(first.queryByRole("button", { name: "Export CSV" })).toBeNull();

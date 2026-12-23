@@ -18,11 +18,17 @@ export function toCsv(changes: readonly Change[]): string {
   return [["Found", "Competitor", "Change", "Type", "Why it matters", "Before", "Now", "Page"], ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
 }
 
-/** Page text as plain words in Markdown: no link, image or heading of the page's own. */
-const plain = (text: string) => text.replace(/[\\`*_[\]<>#|!~]/g, "\\$&");
+/** Text as plain words in Markdown: no link, bare address included, image or heading of its own. */
+const plain = (text: string) =>
+  text
+    .replace(/[\\`*_[\]<>#|!~]/g, "\\$&")
+    .replaceAll("://", "\\://")
+    .replace(/www\./gi, (found) => `${found.slice(0, 3)}\\.`);
+/** The page's own words, as code: nothing in there is a link or a mention wherever it is pasted. */
+const quoted = (text: string) => `\`${text.replace(/\s+/g, " ").replaceAll("`", "'")}\``;
 export function toMarkdown(changes: readonly Change[]): string {
-  const said = (lines: readonly string[]) => (lines.length === 0 ? "(nothing)" : lines.map(plain).join(" / "));
+  const said = (lines: readonly string[]) => (lines.length === 0 ? "(nothing)" : lines.map(quoted).join(" / "));
   return changes
-    .map((one) => [`- **${plain(headlineOf(one))}** (${plain(one.rival)}, ${day(one.at)})${one.reading === null ? "" : `. ${plain(one.reading.why)}`}`, `  - Before: ${said(linesOf(one, "before"))}`, `  - Now: ${said(linesOf(one, "after"))}`, `  - Page: ${one.url}`].join("\n"))
+    .map((one) => [`- **${(one.reading === null ? quoted : plain)(headlineOf(one))}** (${plain(one.rival)}, ${day(one.at)})${one.reading === null ? "" : `. ${plain(one.reading.why)}`}`, `  - Before: ${said(linesOf(one, "before"))}`, `  - Now: ${said(linesOf(one, "after"))}`, `  - Page: ${one.url}`].join("\n"))
     .join("\n");
 }

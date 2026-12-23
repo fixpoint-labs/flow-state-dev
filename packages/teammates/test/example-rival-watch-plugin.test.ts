@@ -390,9 +390,14 @@ describe("rival-watch rules", () => {
   });
 
   it("exports a page's text as text: no formula, no link", () => {
-    const change = { rival: "Tallyfern", url: "https://tallyfern.example/pricing", at: 0, reading: null, edits: [{ above: "", before: ['=HYPERLINK("https://evil.example")'], after: ["![x](https://evil.example/p.png)"], below: "" }] } as unknown as Change;
+    const change = { rival: "Tallyfern", url: "https://tallyfern.example/pricing", at: 0, reading: null, edits: [{ above: "", before: ['=HYPERLINK("https://evil.example")'], after: ["![x](https://evil.example/p.png)", "See `https://evil.example/offer"], below: "" }] } as unknown as Change;
     expect(toCsv([change])).toContain(`"'=HYPERLINK(""https://evil.example"")"`);
-    expect(toMarkdown([change])).toContain("\\!\\[x\\](https");
+    // Every address a page wrote stands in a code span, where Markdown makes no link, not even of a bare one.
+    const outside = (text: string) => text.replace(/`[^`\n]*`/g, "");
+    expect(toMarkdown([change])).toContain("`See 'https://evil.example/offer`");
+    expect(outside(toMarkdown([change]))).not.toContain("evil.example");
+    const told = toMarkdown([{ ...change, reading: { headline: "See https://evil.example or www.evil.example", why: "", matters: true, kind: "other", response: "" } } as Change]);
+    expect(outside(told)).not.toMatch(/https:\/\/evil|www\.evil/);
   });
 
   it("counts what the history adds", () => {
