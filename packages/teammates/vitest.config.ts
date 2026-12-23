@@ -16,6 +16,8 @@ export default defineConfig({
     include: ["test/**/*.test.{ts,tsx}"],
     environment: "node",
     setupFiles: ["test/setup.ts"],
+    // Longer than one wait (`test/setup.ts`), so a slow test says what it waited for, not that it ran out of time.
+    testTimeout: 30_000,
     // A desktop window, wide enough for every pane: happy-dom's own 1024px is a narrow window to the teammate's
     // panel (`lib/rail.ts`), which a test of a phone or a tablet sets on purpose.
     environmentOptions: { happyDOM: { width: 1440, height: 900 } },
