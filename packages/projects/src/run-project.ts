@@ -112,7 +112,7 @@ export function projectWorkspaceMixin(lookup: RunProjectLookup): MixinRef {
 }
 
 /** Whether `owner` may work on `project`: one of a shared project's members, or a private project's owner. */
-function mayWorkOn(visibility: ProjectVisibility, project: ProjectResourceState, owner: string): boolean {
+export function mayWorkOn(visibility: ProjectVisibility, project: ProjectResourceState, owner: string): boolean {
   return visibility === "private" ? project.ownerUserId === owner : isMember(project, owner);
 }
 
