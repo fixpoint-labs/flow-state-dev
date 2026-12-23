@@ -94,7 +94,7 @@ describe("rival-watch screens", () => {
     await watchTallyfern(first);
     rival.set("/pricing", pricing({ pro: "$24" }));
     press(first, "Check now");
-    await waitFor(() => expect(headline(first)).toContain("Tallyfern changed “$19 per seat"), SLOW);
+    await waitFor(() => expect(headline(first)).toContain("Tallyfern changed “$19 per user"), SLOW);
     expect(await first.findByRole("button", { name: "Try again" }, SLOW)).toBeTruthy();
     expect(first.getByLabelText<HTMLTextAreaElement>("What to do about it").value).toContain("Draft a short note to our team");
   }, 60_000);

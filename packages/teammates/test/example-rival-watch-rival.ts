@@ -9,8 +9,8 @@ export function pricing({ free = true, pro = "$19", updated = "December 1, 2026"
   return `<!doctype html><html><head><title>Pricing</title><style>p{}</style></head><body><nav><a href="/">Home</a></nav>
     <h1>Simple pricing for small shops</h1><p>Trusted by ${teams} teams</p>
     ${free ? "<section><h2>Free</h2><p>$0</p><p>For trying it out</p><ul><li>1 shop</li><li>50 receipts a month</li></ul></section>" : ""}
-    <section><h2>Pro</h2><p>${pro} per seat, billed monthly</p><ul>${(swap ? perks.reverse() : perks).join("")}</ul></section>
-    <section><h2>Team</h2><p>$49 per seat, billed monthly</p><p>Shared books and a person to call</p></section>
+    <section><h2>Pro</h2><p>${pro} per user, billed monthly</p><ul>${(swap ? perks.reverse() : perks).join("")}</ul></section>
+    <section><h2>Team</h2><p>$49 per user, billed monthly</p><p>Shared books and a person to call</p></section>
     <p>Last updated ${updated}</p><footer>Tallyfern</footer></body></html>`;
 }
 

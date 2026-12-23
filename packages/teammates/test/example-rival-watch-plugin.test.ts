@@ -123,7 +123,7 @@ describe("rival-watch plugin", () => {
     expect(both.filter((one) => one.refused !== undefined).length).toBeLessThanOrEqual(1);
     const { changes, checking } = await show(app);
     expect(changes).toHaveLength(1);
-    expect(changes[0]).toMatchObject({ reading: null, edits: [{ before: ["$19 per seat, billed monthly"], after: ["$24 per seat, billed monthly"] }] });
+    expect(changes[0]).toMatchObject({ reading: null, edits: [{ before: ["$19 per user, billed monthly"], after: ["$24 per user, billed monthly"] }] });
     expect(checking).toBe(0);
   }, 60_000);
 
@@ -165,7 +165,7 @@ describe("rival-watch rules", () => {
     for (const [before, after] of [
       ["$49 a month", "$59 a month"],
       ["14-day free trial", "7-day free trial"],
-      ["5 seats", "3 seats"],
+      ["5 users", "3 users"],
       ["10,000 credits", "9,500 credits"],
       ["Free until March 1", "Free until February 1"],
       ["1,200 integrations", "300 integrations"],
