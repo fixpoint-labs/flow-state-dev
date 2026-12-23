@@ -17,7 +17,7 @@ const APART = /^(?:\.git|\.flow-state|node_modules)$/;
 /** Where git can't say what is the project's own: folders that usually hold built files. */
 const BUILT = /^(?:dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
 /** Names that suggest a secret. Refused even where git tracks the file. */
-const SECRET = /^\.env(?!.*\.(?:example|sample|template)$)|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:.*[-_.])?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$|^client_secret|(?:[-_]|api|private)key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
+const SECRET = /^\.env(?!.*\.(?:example|sample|template)$)|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:.*[-_.])?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$|^client_secret|(?:[-_]|api|private|gcp|account|admin|service)key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
 /** A file that isn't there, told apart from one that can't be read. */
 class Missing extends Refused {}
 

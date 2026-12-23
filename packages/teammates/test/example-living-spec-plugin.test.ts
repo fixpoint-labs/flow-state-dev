@@ -289,7 +289,7 @@ describe("living-spec plugin", () => {
     expect(await refusal(`../${outside.split("/").at(-1)}/secret.txt`, "hello")).toContain("from the project's top folder");
     expect(await refusal(join(outside, "secret.txt"), "hello")).toContain("from the project's top folder");
     expect(await refusal("link.txt", "hello")).toContain("leads out of the project");
-    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials", ".pypirc", ".yarnrc.yml", ".dockercfg", ".vault-token", "kubeconfig", "auth.json", "service-account.json", "client_secret_1.json", "prod.secrets.json", "gcp-key.json", "stripe_key.json", "openai-key.json", "apikey.json", "db_credentials", "aws-credentials", "app-secret", "my.secret", "prod.tfvars", "terraform.tfstate", "my.cnf"]) {
+    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials", ".pypirc", ".yarnrc.yml", ".dockercfg", ".vault-token", "kubeconfig", "auth.json", "service-account.json", "client_secret_1.json", "prod.secrets.json", "gcp-key.json", "stripe_key.json", "openai-key.json", "apikey.json", "gcpkey.json", "db_credentials", "aws-credentials", "app-secret", "my.secret", "prod.tfvars", "terraform.tfstate", "my.cnf"]) {
       write(name, "TOKEN=abc\n");
       expect(await refusal(name, "TOKEN=abc")).toContain("may hold a secret");
     }
