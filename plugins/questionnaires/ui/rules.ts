@@ -71,6 +71,10 @@ export interface Quote {
  * - `ready`: approved, by the user here or earlier for the library.
  */
 export type Status = "todo" | "gap" | "match" | "draft" | "ready";
+export interface Beside {
+  readonly name: string;
+  readonly text: string;
+}
 export interface Item {
   readonly id: string;
   readonly tab: number;
@@ -80,6 +84,8 @@ export interface Item {
   readonly section: string;
   readonly question: string;
   readonly before: string | null;
+  /** What the form says beside it, in columns of its own: the evidence it wants, a tier. */
+  readonly also: readonly Beside[];
   readonly status: Status;
   /** Who wrote what `answer` says. */
   readonly by: "library" | "model" | "user" | "reply" | null;
@@ -124,12 +130,14 @@ export interface Questionnaire {
   readonly file: string | null;
   readonly tabs: readonly Tab[];
   readonly items: readonly Item[];
+  /** What the user took off the form, to put back. */
+  readonly removed: readonly Item[];
   /** The look for answers under way. `beat` moves as it goes, so one that died is told apart. */
   readonly run: { readonly id: string; readonly beat: number } | null;
 }
 
 /** In characters, but for `wordings` and `past`: how many ways of asking one answer holds, and how many earlier versions. */
-export const LONGEST = { question: 2_000, answer: 6_000, name: 120, wordings: 12, past: 20 } as const;
+export const LONGEST = { question: 2_000, answer: 6_000, name: 120, wordings: 12, past: 20, beside: 300 } as const;
 /** How many of each one user may hold (`items`: questions on one questionnaire), and the characters of one `document`. */
 export const MOST = { answers: 1_000, items: 600, questionnaires: 100, documents: 40, document: 400_000 } as const;
 /** A look that hasn't moved for this long has died with its server. */
@@ -367,7 +375,7 @@ export const write = (questionnaire: Questionnaire, id: string, words: { choice:
   change(questionnaire, id, (item) => {
     if (by === "reply" && item.status !== "gap" && item.status !== "todo") throw new Refused("That question has an answer now.");
     if (sameAnswer(item, words)) return item;
-    if (isBlank(words)) return { ...item, ...FRESH, status: "gap", not: item.not, sent: item.sent };
+    if (isBlank(words)) return { ...item, ...FRESH, status: "gap", by: "user", not: item.not, sent: item.sent };
     return { ...item, status: "draft", by, choice: words.choice, answer: words.answer, quotes: by === "reply" ? [] : item.quotes, missing: null, failed: false, approvedAt: null };
   });
 
@@ -388,8 +396,14 @@ export const again = (questionnaire: Questionnaire, id: string): Questionnaire =
 export const drop = (questionnaire: Questionnaire, id: string): Questionnaire => {
   change(questionnaire, id, (item) => item);
   if (questionnaire.items.length === 1) throw new Refused("This is its only question. Remove the questionnaire instead.");
-  return { ...questionnaire, items: questionnaire.items.filter((item) => item.id !== id) };
+  return { ...questionnaire, items: questionnaire.items.filter((item) => item.id !== id), removed: [...questionnaire.removed, questionnaire.items.find((item) => item.id === id)!] };
 };
+/** Back in its place on the form, with whatever answer it had. */
+export function putBack(questionnaire: Questionnaire, id: string): Questionnaire {
+  if (questionnaire.sentAt !== null) throw new Refused("This was marked as sent. Reopen it to change it.");
+  const back = questionnaire.removed.filter((item) => item.id === id);
+  return { ...questionnaire, items: [...questionnaire.items, ...back].sort((a, b) => a.tab - b.tab || a.row - b.row), removed: questionnaire.removed.filter((item) => item.id !== id) };
+}
 
 export type Found = { readonly kind: "match"; readonly known: Known } | { readonly kind: "draft"; readonly choice: Choice; readonly answer: string; readonly quotes: readonly Quote[]; readonly missing: string | null } | { readonly kind: "gap"; readonly missing: string | null; readonly near?: string } | { readonly kind: "failed" };
 /** Put down what a look found, for run `run`. Anything the user has touched since stays theirs. */
@@ -409,12 +423,13 @@ export function land(questionnaire: Questionnaire, run: string, found: ReadonlyM
   };
 }
 
-/** Put the nearest library answer before the user, as a match they still have to approve. */
-export function takeNear(questionnaire: Questionnaire, library: Library, item: string): Questionnaire {
+/** Put a library answer the user picked before them, as a match they still have to approve. */
+export function pick(questionnaire: Questionnaire, library: Library, item: string, answer: string): Questionnaire {
   return change(questionnaire, item, (one) => {
-    const known = library.answers.find((entry) => entry.id === one.near);
-    if (one.status !== "gap" || known === undefined) throw new Refused("That answer is no longer in the library.");
-    return { ...one, status: "match", by: "library", choice: known.choice, answer: known.answer, from: { id: known.id, version: known.version }, missing: null, near: null };
+    const known = library.answers.find((entry) => entry.id === answer);
+    if (one.status === "ready") throw new Refused("That question has an answer now.");
+    if (known === undefined) throw new Refused("That answer is no longer in the library.");
+    return { ...one, ...FRESH, not: one.not.filter((id) => id !== answer), sent: one.sent, status: "match", by: "library", choice: known.choice, answer: known.answer, from: { id: known.id, version: known.version } };
   });
 }
 
@@ -451,20 +466,29 @@ const keysOf = (text: string): string[] =>
     .filter((word) => word.length > 1 && !COMMON.has(word))
     .map((word) => heads.get(stem(word)) ?? stem(word));
 
-/** The entries closest to `questions` by their rarer shared words, within `budget` characters. Each question gets its best first; when everything fits, everything is taken. */
-export function closest<T extends { readonly text: string }>(entries: readonly T[], questions: readonly string[], budget: number): T[] {
-  const size = entries.reduce((sum, entry) => sum + entry.text.length, 0);
-  if (size <= budget) return [...entries];
+/** For each question, the entries that share words with it, best first: rarer words count for more. */
+function rank(entries: readonly { readonly text: string }[], questions: readonly string[]): { at: number; score: number }[][] {
   const keys = entries.map((entry) => new Set(keysOf(entry.text)));
   const seen = new Map<string, number>();
   for (const set of keys) for (const key of set) seen.set(key, (seen.get(key) ?? 0) + 1);
-  const ranked = questions.map((question) => {
+  return questions.map((question) => {
     const wanted = [...new Set(keysOf(question))];
     return keys
       .map((set, at) => ({ at, score: wanted.reduce((sum, key) => sum + (set.has(key) ? Math.log(1 + entries.length / seen.get(key)!) : 0), 0) / Math.sqrt(8 + set.size) }))
       .filter((one) => one.score > 0)
       .sort((a, b) => b.score - a.score);
   });
+}
+/** The library answers closest to some words, best first, for the user to pick from. */
+export function searchLibrary(answers: readonly Known[], words: string, most: number): Known[] {
+  const entries = answers.map((one) => ({ text: [...one.wordings.map((wording) => `${wording.says} ${wording.under}`), one.answer].join("\n") }));
+  return rank(entries, [words])[0]!.slice(0, most).map(({ at }) => answers[at]!);
+}
+/** The entries closest to `questions` by their rarer shared words, within `budget` characters. Each question gets its best first; when everything fits, everything is taken. */
+export function closest<T extends { readonly text: string }>(entries: readonly T[], questions: readonly string[], budget: number): T[] {
+  const size = entries.reduce((sum, entry) => sum + entry.text.length, 0);
+  if (size <= budget) return [...entries];
+  const ranked = rank(entries, questions);
   const taken = new Set<number>();
   let left = budget;
   for (let place = 0; ranked.some((list) => place < list.length); place += 1)

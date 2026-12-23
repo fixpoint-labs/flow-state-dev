@@ -8,7 +8,7 @@ import { type Item, type Library, LONGEST, MOST, Refused } from "../ui/rules";
 import { look, lookInput } from "./look";
 import { pickModel } from "./models";
 import { sample } from "./sample";
-import { allQuestionnaires, changeLibrary, changeQuestionnaire, choice, columns, freshLibrary, freshQuestionnaire, held, id, questionnaireSchema, librarySchema, resources, source, tellLibrary } from "./store";
+import { allQuestionnaires, beside, changeLibrary, changeQuestionnaire, choice, columns, freshLibrary, freshQuestionnaire, held, id, questionnaireSchema, librarySchema, resources, source, tellLibrary } from "./store";
 
 const today = () => rules.dayOf(new Date());
 const day = z.string().refine(rules.isDay, "Not a date.");
@@ -60,7 +60,7 @@ const load = act(
     /** The Excel file it came in, in base64. */
     file: z.object({ name: z.string().max(300), data: z.string().max(LARGEST_FILE).regex(/^[A-Za-z0-9+/]*={0,2}$/) }).nullable(),
     tabs: z
-      .array(z.object({ name: z.string().max(LONGEST.name), columns, loose: z.array(z.number().int().min(0)).max(3_000), rows: cells, questions: z.array(z.object({ row: z.number().int().min(0), section: z.string().max(300), question: z.string().min(1).max(LONGEST.question), before: z.string().max(LONGEST.question).nullable() })) }))
+      .array(z.object({ name: z.string().max(LONGEST.name), columns, loose: z.array(z.number().int().min(0)).max(3_000), rows: cells, questions: z.array(z.object({ row: z.number().int().min(0), section: z.string().max(300), question: z.string().min(1).max(LONGEST.question), before: z.string().max(LONGEST.question).nullable(), also: beside })) }))
       .min(1)
       .max(30),
   }),
@@ -76,7 +76,7 @@ const load = act(
     await originals.create(input.id, { tabs: input.tabs.map((tab) => tab.rows), file: input.file?.data ?? null }, { replace: true });
     await questionnaires.create(
       input.id,
-      { id: input.id, name: input.name.trim(), customer: input.customer.trim(), due: input.due, at: Date.now(), sentAt: null, file: input.file?.name ?? null, tabs: input.tabs.map(({ name, columns: at, loose }) => ({ name, columns: at, loose })), items: rules.fillKnown(items, await freshLibrary(ctx), today()), run: null },
+      { id: input.id, name: input.name.trim(), customer: input.customer.trim(), due: input.due, at: Date.now(), sentAt: null, file: input.file?.name ?? null, tabs: input.tabs.map(({ name, columns: at, loose }) => ({ name, columns: at, loose })), items: rules.fillKnown(items, await freshLibrary(ctx), today()), removed: [], run: null },
       { replace: true },
     );
   },
@@ -232,10 +232,10 @@ const useNew = act("useNew", z.object({ ...at, version: z.number().int() }), asy
   });
 });
 
-/** The nearest library answer, for a question nothing was found for. The user picks it, then approves it. */
-const useNear = act("useNear", z.object(at), async (input, ctx) => {
+/** A library answer the user picked for a question. They still approve it. */
+const pick = act("pick", z.object({ ...at, answer: id }), async (input, ctx) => {
   const library = await freshLibrary(ctx);
-  await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.takeNear(it, library, input.item));
+  await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.pick(it, library, input.item, input.answer));
 });
 
 const simple = {
@@ -244,6 +244,7 @@ const simple = {
   refuse: act("refuse", z.object(at), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.refuse(it, input.item)))),
   again: act("again", z.object(at), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.again(it, input.item)))),
   dropItem: act("dropItem", z.object(at), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.drop(it, input.item)))),
+  putBack: act("putBack", z.object(at), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.putBack(it, input.item)))),
   /** Dealt with: the customer was told, or needn't be. */
   dealtWith: act("dealtWith", z.object({ ...at, version: z.number().int().min(0) }), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => ({ ...it, items: it.items.map((item) => (item.id === input.item ? { ...item, seen: input.version } : item)) })))),
   stop: act("stop", z.object({ questionnaire: id }), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => ({ ...it, run: null })))),
@@ -390,6 +391,6 @@ const views = {
 export const createFlow = () =>
   defineFlow({
     kind: "questionnaires",
-    actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve, approveMatches, reopen, useNew, useNear, ...simple, ...known, ...documents, ...samples } as never,
+    actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve, approveMatches, reopen, useNew, pick, ...simple, ...known, ...documents, ...samples } as never,
     views,
   })({ id: "questionnaires" });

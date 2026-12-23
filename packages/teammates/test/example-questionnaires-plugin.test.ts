@@ -172,7 +172,7 @@ describe("questionnaires plugin", () => {
     const asked = "Do you encrypt our customer data?";
     const load = async (id: string, section: string) => {
       const sent = form(id, [asked]);
-      await run(client, "load", { ...sent, tabs: [{ ...sent.tabs[0]!, questions: [{ row: 1, section, question: asked, before: null }] }] });
+      await run(client, "load", { ...sent, tabs: [{ ...sent.tabs[0]!, questions: [{ row: 1, section, question: asked, before: null, also: [] }] }] });
       return (await read<One>(client, "one", { id })).questionnaire!.items[0]!;
     };
     const past = { question: asked, before: null, choice: null, answer: "With AES-256.", id: "rest", section: "At rest" };

@@ -1,12 +1,12 @@
 /** Bring in a questionnaire to answer, or a finished one whose answers belong in the library. */
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { type Home, useAct } from "./api";
 import { Field, plural, useDoing } from "./bits";
 import { readWorkbook, toBase64 } from "./files";
 import type { Go } from "./places";
 import { type Columns, isDay, later, LONGEST, MOST } from "./rules";
 import { Button } from "./shared/parts";
-import { newId } from "./shared/page";
+import { newId, useStartAtTop } from "./shared/page";
 import { findColumns, headerAt, looseOf, parseCsv, parsePasted, questionsOf, type Read, type Rows, isTooLarge, TALLEST, WIDEST } from "./table";
 
 interface Sheet extends Read {
@@ -30,20 +30,38 @@ const toSheets = (read: readonly Read[]): Sheet[] => {
   return found.map(({ count, ...one }) => ({ ...one, on: count > 0 && (placed ? one.columns.choice !== null || one.columns.answer !== null : read.length === 1 || one.rows.some((row) => row[one.columns.question]?.includes("?"))) }));
 };
 
+/** What the user had chosen when they left to add a document first: it is there when they come back. */
+interface Begun {
+  readonly sheets: Sheet[];
+  readonly book?: { name: string; bytes: Uint8Array };
+  readonly name: string;
+  readonly customer: string;
+  readonly due: string;
+}
+let begun: Begun | undefined;
+/** The name of a questionnaire that is chosen and not loaded yet. */
+export const begunName = (): string | undefined => (begun === undefined ? undefined : begun.name || "Your questionnaire");
+
 export function Load({ into, home, refresh, go }: { into: "form" | "library"; home: Home; refresh: () => void; go: Go }) {
   const act = useAct();
   const { doing, run, setProblem, said } = useDoing();
+  const was = into === "form" ? begun : undefined;
   const [text, setText] = useState("");
-  const [sheets, setSheets] = useState<Sheet[]>();
+  const [sheets, setSheets] = useState<Sheet[] | undefined>(was?.sheets);
   /** The Excel file, to write the answers into. */
-  const [book, setBook] = useState<{ name: string; bytes: Uint8Array }>();
-  const [name, setName] = useState("");
-  const [customer, setCustomer] = useState("");
-  const [due, setDue] = useState("");
+  const [book, setBook] = useState<Begun["book"]>(was?.book);
+  const [name, setName] = useState(was?.name ?? "");
+  const [customer, setCustomer] = useState(was?.customer ?? "");
+  const [due, setDue] = useState(was?.due ?? "");
   const [owner, setOwner] = useState(home.library.owner);
   const [reviewBy, setReviewBy] = useState(later(home.today, home.library.months));
   const [over, setOver] = useState(false);
   const file = useId();
+  useEffect(() => {
+    if (into === "form") begun = sheets === undefined ? undefined : { sheets, book, name, customer, due };
+  }, [into, sheets, book, name, customer, due]);
+  // What was found takes the place of what was pasted, and is read from its start.
+  const top = useStartAtTop();
 
   const take = (read: readonly Read[], from: string) => {
     if (read.some((one) => isTooLarge(one.rows))) return setProblem(`This has more than ${WIDEST} columns or ${TALLEST.toLocaleString()} rows. Copy the part with the questions, and paste it here.`);
@@ -98,8 +116,9 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
         customer,
         due: isDay(due) ? due : null,
         file: book === undefined || book.bytes.length > LARGEST_FILE ? null : { name: book.name, data: toBase64(book.bytes) },
-        tabs: asked.filter((one) => one.questions.length > 0).map(({ sheet, questions }) => ({ name: sheet.name.slice(0, LONGEST.name), columns: sheet.columns, loose: looseOf(sheet.rows, sheet.columns, sheet.marks, questions), rows: sheet.rows, questions: questions.map(({ row, section, question, before }) => ({ row, section, question, before })) })),
+        tabs: asked.filter((one) => one.questions.length > 0).map(({ sheet, questions }) => ({ name: sheet.name.slice(0, LONGEST.name), columns: sheet.columns, loose: looseOf(sheet.rows, sheet.columns, sheet.marks, questions), rows: sheet.rows, questions: questions.map(({ row, section, question, before, also }) => ({ row, section, question, before, also })) })),
       });
+      begun = undefined;
       refresh();
       // With nothing to look in, the look would only say so once per question.
       if (!home.library.sample && home.library.answers.length + home.library.documents.length > 0) {
@@ -161,7 +180,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
   const sample = asked.flatMap((one) => one.questions).slice(0, 4);
   return (
     <>
-      <div className="qn-head">
+      <div className="qn-head" ref={top}>
         <h2>{title}</h2>
       </div>
       {said}
@@ -206,7 +225,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
           <button type="button" className="qn-link" onClick={() => go({ at: "documents" })}>
             Add your documents first
           </button>
-          , or load this now and add them after.
+          , and come back to this, or load it now and add them after.
         </p>
       ) : null}
       <div className="qn-actions">
@@ -237,6 +256,14 @@ function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boole
       )}
     </Field>
   );
+  const picks = (
+    <div className="qn-grid">
+      {pick("Questions", "question")}
+      {pick("Yes/No", "choice")}
+      {pick("Answers", "answer")}
+    </div>
+  );
+  const places = [sheet.columns.choice, sheet.columns.answer].filter((one) => one !== null);
   const words = !sheet.on ? "Left out" : count === 0 ? "No questions in this column" : plural(count, "question");
   return (
     <div className="qn-sheet">
@@ -250,12 +277,15 @@ function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boole
         )}
         <span>{words}</span>
       </div>
-      {options.length < 2 || !sheet.on ? null : (
-        <div className="qn-grid">
-          {pick("Questions", "question")}
-          {pick("Yes/No", "choice")}
-          {pick("Answers", "answer")}
-        </div>
+      {options.length < 2 || !sheet.on ? null : many ? (
+        <details className="qn-more">
+          <summary>
+            Questions in {letter(sheet.columns.question)}, {places.length === 0 ? "no column for answers" : `answers in ${places.map(letter).join(" and ")}`}
+          </summary>
+          {picks}
+        </details>
+      ) : (
+        picks
       )}
     </div>
   );

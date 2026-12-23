@@ -12,21 +12,23 @@ export interface Fill {
   readonly loose: readonly number[];
   readonly out: readonly Out[];
 }
-/** A cell that was left for the user, and why. */
+/** A cell that was left for the user, and why: `at` is the place of its sheet among the fills. */
 export interface Left {
+  readonly at: number;
+  readonly row: number;
   readonly sheet: string;
   readonly cell: string;
-  readonly why: "list" | "formula" | "merged";
+  readonly why: "choice" | "list" | "formula" | "merged";
 }
 const letters = (column: number): string => (column < 26 ? "" : letters(Math.floor(column / 26) - 1)) + String.fromCharCode(65 + (column % 26));
 
-export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): Promise<{ bytes: Uint8Array; left: Left[] }> {
+export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): Promise<{ bytes: Uint8Array; left: Left[]; others: string[] }> {
   const parts = partsOf(bytes);
   const texts = await unpack(parts, (name) => WORKBOOK.test(name));
   const sheets = sheetsOf(texts);
   const changed = new Map<string, string>();
   const left: Left[] = [];
-  for (const { name, columns, loose, out } of fills) {
+  for (const [index, { name, columns, loose, out }] of fills.entries()) {
     const sheet = sheets.find((one) => one.name === name);
     if (sheet === undefined) throw new Unreadable(`The file has no sheet “${name}” any more.`);
     const { rows, marks, path } = sheet;
@@ -43,12 +45,13 @@ export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): P
       // An answer nobody approved takes nothing out but an older answer.
       if (text === "" && (was === "" || isPrompt(was))) return;
       if (marks.formula(row, at) || (box !== undefined && box.top !== row)) {
-        if (text !== "") left.push({ sheet: name, cell: `${letters(at)}${row + 1}`, why: marks.formula(row, at) ? "formula" : "merged" });
+        if (text !== "") left.push({ at: index, row, sheet: name, cell: `${letters(at)}${row + 1}`, why: marks.formula(row, at) ? "formula" : "merged" });
         return;
       }
       if (text !== was) cells.set(row, (cells.get(row) ?? new Map<number, string>()).set(at, text));
     };
     if (columns.answer === null && added.row !== -1) put(added.row, answerAt, "Answer");
+    const unchosen = (one: Out) => left.push({ at: index, row: one.row, sheet: name, cell: `${letters(columns.choice!)}${one.row + 1}`, why: one.choice === null ? "choice" : "list" });
     for (const one of out) {
       let { choice, answer } = placed(one, columns, loose);
       if (columns.choice !== null) {
@@ -56,11 +59,11 @@ export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): P
         if (options !== undefined && options.length > 0 && (choice !== "" || answer !== "")) {
           const fits = options.find((option) => (one.choice === null ? option === answer : choiceOf(option) === one.choice));
           if (fits === undefined) {
-            left.push({ sheet: name, cell: `${letters(columns.choice)}${one.row + 1}`, why: "list" });
+            unchosen(one);
             answer = joined(one);
           } else if (one.choice === null) answer = "";
           choice = fits ?? "";
-        }
+        } else if (choice === "" && answer !== "") unchosen(one);
         put(one.row, columns.choice, choice);
       }
       put(one.row, answerAt, answer);
@@ -69,7 +72,7 @@ export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): P
   }
   // Scores and guidance that read the answers were worked out without them.
   if (changed.size > 0 && [...texts].some(([path, xml]) => path.startsWith("xl/worksheets/") && /<(\w+:)?f[\s>]/.test(xml))) changed.set("xl/workbook.xml", recalculating(texts.get("xl/workbook.xml")!));
-  return { bytes: await packed(parts, changed), left };
+  return { bytes: await packed(parts, changed), left, others: sheets.flatMap((sheet) => (fills.some((one) => one.name === sheet.name) ? [] : [sheet.name])) };
 }
 
 const escaped = (text: string): string =>

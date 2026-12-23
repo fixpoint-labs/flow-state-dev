@@ -1,5 +1,5 @@
 /** A questionnaire as rows and columns: reading pasted cells and CSV, finding the questions, and putting answers back beside them. */
-import { type Choice, type Columns, type Item, isBlank } from "./rules";
+import { type Beside, type Choice, type Columns, type Item, isBlank, LONGEST } from "./rules";
 
 export type Rows = string[][];
 /** What a workbook says about a cell besides its text. Pasted cells and CSV have none of it. */
@@ -57,12 +57,12 @@ export function parseCsv(text: string): Rows {
 export const parsePasted = (text: string): Rows => (text.includes("\t") ? parseCells(text, "\t") : text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n").map((line) => [line.trim()]));
 
 /** By how surely each names the column, best first. */
-const QUESTION = [/^(\w+ )?questions?\b/i, /^((security|control|vendor|assessment) )?(requirement|query|enquiry|criteri)/i, /^((security|control|item) )?(control|description)/i];
+const QUESTION = [/^(\w+ )?questions?\b/i, /^((security|control|vendor|assessment) )?(requirement|query|enquiry|criteri)/i, /^((security|control|item) )?(control|description)/i, /^(field|item|information|details? (required|requested|needed))$/i];
 /** "Control ID" and "Question no." number the questions. */
 const NUMBERS = /(\b(id|no|nr|num|number|ref|reference|code)\.?|#)$/i;
 const YES_NO = /(yes|y)\s*[/|,]?\s*(or )?\s*(no|n)\b|^compl(iant|iance|y)\b|^(in place|met)\??$/i;
 const WHOSE = "(vendor|supplier|bidder|tenderer|provider|your|applicant|company|respondent)('?s)? ";
-const ANSWER = new RegExp(`^(${WHOSE})?(answer|response|reply)`, "i");
+const ANSWER = new RegExp(`^(${WHOSE})?(answer|response|reply|entry$)`, "i");
 const REMARK = new RegExp(`^(${WHOSE})?(comment|explanation|detail|narrative|supporting|additional|notes?\\b)`, "i");
 const SECTION = /^(section|domain|category|area|topic|theme|(control|security) (domain|family|area|group|category))\b/i;
 const LISTED = /^(security |vendor )?(questions?|requirements?|quer(y|ies)|enquir(y|ies)):?$/i;
@@ -128,6 +128,7 @@ export interface Asked {
   readonly section: string;
   readonly question: string;
   readonly before: string | null;
+  readonly also: readonly Beside[];
   readonly choice: Choice;
   readonly answer: string;
 }
@@ -159,7 +160,10 @@ export function questionsOf(rows: Rows, columns: Columns, marks?: Marks): Asked[
   const target = columns.choice ?? columns.answer;
   const repeats = (row: readonly string[]) => target !== null && (header?.[target] ?? "") !== "" && row[target] === header![target];
   // A plain list has one cell a row all through, so there it says nothing.
-  const wide = rows.some((row, at) => at >= first && row.filter((cell) => cell !== "").length > 1);
+  // Its top line may name the columns in words not known here, so that one doesn't count.
+  const top = headed === -1 ? rows.findIndex((row) => row.some((cell) => cell !== "")) : headed;
+  const wide = rows.some((row, at) => at > top && row.filter((cell) => cell !== "").length > 1);
+  const noted = (header ?? []).flatMap((name, column) => (name === "" || [columns.question, columns.choice, columns.answer, sections, codes].includes(column) ? [] : [{ name: name.slice(0, 80), column }]));
   const out: Asked[] = [];
   let section = "";
   let before: string | null = null;
@@ -193,7 +197,8 @@ export function questionsOf(rows: Rows, columns: Columns, marks?: Marks): Asked[
     const choice = choiceOf(said);
     // "No, planned for 2027" isn't one of the choices, and is still part of the answer.
     const words = [choice === null && !isPrompt(said) ? said : "", columns.answer === null ? "" : (row[columns.answer] ?? "")];
-    out.push({ row: at, section, question, before, choice, answer: words.filter((one) => one !== "").join("\n") });
+    const also = noted.flatMap(({ name, column }) => ((row[column] ?? "") === "" ? [] : [{ name, text: row[column]!.length > LONGEST.beside ? `${row[column]!.slice(0, LONGEST.beside - 1)}…` : row[column]! }])).slice(0, 4);
+    out.push({ row: at, section, question, before, also, choice, answer: words.filter((one) => one !== "").join("\n") });
     before = question;
   });
   return out;

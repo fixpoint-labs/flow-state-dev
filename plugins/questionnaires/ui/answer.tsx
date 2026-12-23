@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type One, useAct } from "./api";
 import { Asked, Choices, dayText, Field, Twice, useDoing, Words } from "./bits";
+import { Find } from "./find";
 import type { Go } from "./places";
 import { beyond, type Choice, isBlank, type Item, isDay, later, type Library, LONGEST, needsReview, type Questionnaire, type Standing, wordingFor } from "./rules";
 import { Button } from "./shared/parts";
@@ -19,6 +20,8 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
   const [choice, setChoice] = useState<Choice>(item.choice);
   const [text, setText] = useState(item.answer);
   const [touched, setTouched] = useState(false);
+  const typed = useRef("");
+  typed.current = `${choice} ${text}`;
   /** The library answer the user had before them when they began to write; undefined to take the one shown now. */
   const read = useRef<Item["from"] | undefined>(undefined);
   // What another window or a look writes shows here, unless the user is writing.
@@ -79,8 +82,10 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
     });
   const step = (action: string, input: object = {}, after?: () => void) =>
     void run(action, async () => {
+      const had = typed.current;
       await act(action, { ...at, ...input });
-      setTouched(false);
+      // Words typed while it was under way are the user's next answer, and stay.
+      if (typed.current === had) setTouched(false);
       refresh();
       after?.();
     });
@@ -113,6 +118,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
     return (
       <section ref={section} tabIndex={-1} className="qn-answer" aria-label={`Answer to: ${item.question}`}>
         <p className="qn-full-question">{item.question}</p>
+      <Also item={item} />
         {words === null || isBlank(words) ? <p className="qn-quiet">Sent blank.</p> : <p className="qn-said">{joined(words)}</p>}
         {said}
         {now !== "changed" || sent ? null : known === undefined ? (
@@ -164,6 +170,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
     );
   }
 
+  const pick = (answer: string) => step("pick", { answer });
   const claims = item.quotes.length === 0 ? [] : beyond(text, item.quotes);
   return (
     <section
@@ -178,6 +185,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
       }}
     >
       <p className="qn-full-question">{item.question}</p>
+      <Also item={item} />
       {now === "match" && known !== undefined ? (
         <div className="qn-aside">
           <span className="qn-label">From your library, written for</span>
@@ -185,19 +193,20 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
           <small>{[known.owner, review === "source" ? "its source words have left the document" : review === "date" ? `was due for review by ${dayText(known.reviewBy)}` : `review by ${dayText(known.reviewBy)}`].filter(Boolean).join(" · ")}</small>
         </div>
       ) : null}
-      {now === "gap" || now === "todo" ? <p className="qn-quiet">{now === "todo" && !one.running ? "Nobody has looked for this one yet." : one.running && now === "todo" ? "Looking for an answer." : item.missing === null || near !== undefined ? "Nothing in your library or documents clearly answers this." : `Nothing in your library or documents clearly answers this. To find out: ${item.missing}`}</p> : null}
+      {now === "gap" || now === "todo" ? <p className="qn-quiet">{now === "todo" && !one.running ? "Nobody has looked for this one yet." : one.running && now === "todo" ? "Looking for an answer." : item.by === "user" ? "This has no answer yet." : item.missing === null || near !== undefined ? "The look found no clear answer in your library or documents." : `The look found no clear answer in your library or documents. To find out: ${item.missing}`}</p> : null}
       {now === "gap" && near !== undefined && !touched ? (
         <div className="qn-aside">
           <span className="qn-label">Nearest in your library</span>
           <p><Asked one={wordingFor(near, item.question)} /></p>
           <p className="qn-quiet">{joined(near)}</p>
           <div className="qn-actions">
-            <Button disabled={busy} onClick={() => step("useNear")}>
+            <Button disabled={busy} onClick={() => pick(near.id)}>
               Use this answer
             </Button>
           </div>
         </div>
       ) : null}
+      {(now === "gap" || now === "todo") && !touched && library.answers.length > 0 ? <Find item={item} answers={library.answers} busy={busy} onPick={pick} /> : null}
       <div className="qn-stack" onBlur={(event) => (event.currentTarget.contains(event.relatedTarget) || (event.relatedTarget as HTMLElement | null)?.closest(".qn-answer") ? undefined : save())}>
         {withChoice ? (
           <Choices
@@ -265,6 +274,11 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
             Look again
           </Button>
         ) : null}
+        {now === "draft" ? (
+          <Button look="quiet" disabled={busy} onClick={() => step("write", { choice: null, answer: "", by: "user" })}>
+            Discard draft
+          </Button>
+        ) : null}
         <Button look="quiet" onClick={onNext}>
           Skip
         </Button>
@@ -274,6 +288,20 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
         <small className="qn-keys">Ctrl or ⌘ and Enter approves</small>
       </div>
     </section>
+  );
+}
+/** What else the form says about this question. */
+function Also({ item }: { item: Item }) {
+  if (item.also.length === 0) return null;
+  return (
+    <dl className="qn-also">
+      {item.also.map((one, at) => (
+        <div key={at}>
+          <dt>{one.name}</dt>
+          <dd>{one.text}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 /** What stands around a quote in its own paragraph, cut between words. */

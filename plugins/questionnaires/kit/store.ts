@@ -3,7 +3,7 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { CHOICES, EMPTY, type Library, type Questionnaire, Refused } from "../ui/rules";
+import { CHOICES, EMPTY, type Library, LONGEST, type Questionnaire, Refused } from "../ui/rules";
 
 export const id = z.string().regex(/^[\w-]{1,80}$/);
 export const choice = z.enum(CHOICES).nullable().default(null);
@@ -30,6 +30,7 @@ export const librarySchema = z.object({
   sample: z.boolean(),
 });
 const quote = z.object({ doc: z.string(), name: z.string(), before: z.string(), words: z.string(), after: z.string() });
+export const beside = z.array(z.object({ name: z.string().max(80), text: z.string().max(LONGEST.beside) })).max(4);
 const item = z.object({
   id,
   tab: z.number(),
@@ -37,6 +38,7 @@ const item = z.object({
   section: z.string(),
   question: z.string(),
   before: z.string().nullable().default(null),
+  also: beside,
   status: z.enum(["todo", "gap", "match", "draft", "ready"]),
   by: z.enum(["library", "model", "user", "reply"]).nullable().default(null),
   choice,
@@ -62,6 +64,7 @@ export const questionnaireSchema = z.object({
   file: z.string().nullable().default(null),
   tabs: z.array(z.object({ name: z.string(), columns, loose: z.array(z.number()) })),
   items: z.array(item),
+  removed: z.array(item),
   run: z.object({ id: z.string(), beat: z.number() }).nullable().default(null),
 });
 /** `file`: the Excel file itself, in base64. */

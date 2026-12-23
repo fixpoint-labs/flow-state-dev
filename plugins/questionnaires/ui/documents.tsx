@@ -3,12 +3,14 @@ import { useState } from "react";
 import { type Home, useAct, useSendPdf } from "./api";
 import { dayText, Field, plural, Twice, useDoing } from "./bits";
 import { readWord } from "./files";
+import { begunName } from "./load";
+import type { Go } from "./places";
 import { Button } from "./shared/parts";
 import { newId } from "./shared/page";
 
 const ACCEPT = ".pdf,.docx,.md,.txt";
 
-export function Documents({ home, refresh }: { home: Home; refresh: () => void }) {
+export function Documents({ home, refresh, go }: { home: Home; refresh: () => void; go: Go }) {
   const act = useAct();
   const sendPdf = useSendPdf();
   const { doing, run, said } = useDoing();
@@ -55,6 +57,12 @@ export function Documents({ home, refresh }: { home: Home; refresh: () => void }
         </div>
       </div>
       {said}
+      {begunName() === undefined ? null : (
+        <div className="qn-note">
+          <span>“{begunName()}” is chosen and not loaded yet.</span>
+          <Button onClick={() => go({ at: "load", into: "form" })}>Go back to it</Button>
+        </div>
+      )}
       {pasting ? (
         <section className="qn-card qn-stack">
           <Field label="Name">{(id) => <input id={id} className="qn-field" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} />}</Field>

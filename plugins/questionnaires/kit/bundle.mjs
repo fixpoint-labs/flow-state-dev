@@ -11,7 +11,7 @@ import { z as z3 } from "zod";
 // ../../plugins/questionnaires/ui/rules.ts
 var CHOICES = ["Yes", "No", "Partly", "N/A"];
 var EMPTY = { answers: [], documents: [], owner: "", months: 12, sample: false };
-var LONGEST = { question: 2e3, answer: 6e3, name: 120, wordings: 12, past: 20 };
+var LONGEST = { question: 2e3, answer: 6e3, name: 120, wordings: 12, past: 20, beside: 300 };
 var MOST = { answers: 1e3, items: 600, questionnaires: 100, documents: 40, document: 4e5 };
 var DEAD = 3 * 6e4;
 var Refused = class extends Error {
@@ -152,7 +152,7 @@ var change = (questionnaire, id2, next) => {
 var write = (questionnaire, id2, words2, by = "user") => change(questionnaire, id2, (item2) => {
   if (by === "reply" && item2.status !== "gap" && item2.status !== "todo") throw new Refused("That question has an answer now.");
   if (sameAnswer(item2, words2)) return item2;
-  if (isBlank(words2)) return { ...item2, ...FRESH, status: "gap", not: item2.not, sent: item2.sent };
+  if (isBlank(words2)) return { ...item2, ...FRESH, status: "gap", by: "user", not: item2.not, sent: item2.sent };
   return { ...item2, status: "draft", by, choice: words2.choice, answer: words2.answer, quotes: by === "reply" ? [] : item2.quotes, missing: null, failed: false, approvedAt: null };
 });
 var approve = (questionnaire, id2, words2, from, now) => change(questionnaire, id2, (item2) => {
@@ -166,8 +166,13 @@ var again = (questionnaire, id2) => change(questionnaire, id2, (item2) => item2.
 var drop = (questionnaire, id2) => {
   change(questionnaire, id2, (item2) => item2);
   if (questionnaire.items.length === 1) throw new Refused("This is its only question. Remove the questionnaire instead.");
-  return { ...questionnaire, items: questionnaire.items.filter((item2) => item2.id !== id2) };
+  return { ...questionnaire, items: questionnaire.items.filter((item2) => item2.id !== id2), removed: [...questionnaire.removed, questionnaire.items.find((item2) => item2.id === id2)] };
 };
+function putBack(questionnaire, id2) {
+  if (questionnaire.sentAt !== null) throw new Refused("This was marked as sent. Reopen it to change it.");
+  const back = questionnaire.removed.filter((item2) => item2.id === id2);
+  return { ...questionnaire, items: [...questionnaire.items, ...back].sort((a, b) => a.tab - b.tab || a.row - b.row), removed: questionnaire.removed.filter((item2) => item2.id !== id2) };
+}
 function land(questionnaire, run, found2, now) {
   if (questionnaire.run?.id !== run || questionnaire.sentAt !== null) return questionnaire;
   return {
@@ -183,11 +188,12 @@ function land(questionnaire, run, found2, now) {
     })
   };
 }
-function takeNear(questionnaire, library, item2) {
+function pick(questionnaire, library, item2, answer) {
   return change(questionnaire, item2, (one) => {
-    const known3 = library.answers.find((entry) => entry.id === one.near);
-    if (one.status !== "gap" || known3 === void 0) throw new Refused("That answer is no longer in the library.");
-    return { ...one, status: "match", by: "library", choice: known3.choice, answer: known3.answer, from: { id: known3.id, version: known3.version }, missing: null, near: null };
+    const known3 = library.answers.find((entry) => entry.id === answer);
+    if (one.status === "ready") throw new Refused("That question has an answer now.");
+    if (known3 === void 0) throw new Refused("That answer is no longer in the library.");
+    return { ...one, ...FRESH, not: one.not.filter((id2) => id2 !== answer), sent: one.sent, status: "match", by: "library", choice: known3.choice, answer: known3.answer, from: { id: known3.id, version: known3.version } };
   });
 }
 function send(questionnaire, library, today2, now) {
@@ -213,16 +219,19 @@ var COMMON = new Set("a an and are as at be by can do does for from has have how
 var stem = (word) => word.replace(/(ations?|ing|ies|ied|ed|es|s|ion|al|ment)$/, "");
 var heads = new Map(ALIKE.flatMap((group) => group.map((word) => [stem(word), group[0]])));
 var keysOf = (text) => plain(text.replace(/multi[- ]factor/gi, "multifactor").replace(/two[- ]factor/gi, "twofactor").replace(/third[- ]part(y|ies)/gi, "thirdparty").replace(/sign[- ]on/gi, "signon")).split(" ").filter((word) => word.length > 1 && !COMMON.has(word)).map((word) => heads.get(stem(word)) ?? stem(word));
-function closest(entries, questions, budget) {
-  const size = entries.reduce((sum, entry) => sum + entry.text.length, 0);
-  if (size <= budget) return [...entries];
+function rank(entries, questions) {
   const keys = entries.map((entry) => new Set(keysOf(entry.text)));
   const seen = /* @__PURE__ */ new Map();
   for (const set of keys) for (const key of set) seen.set(key, (seen.get(key) ?? 0) + 1);
-  const ranked = questions.map((question) => {
+  return questions.map((question) => {
     const wanted = [...new Set(keysOf(question))];
     return keys.map((set, at2) => ({ at: at2, score: wanted.reduce((sum, key) => sum + (set.has(key) ? Math.log(1 + entries.length / seen.get(key)) : 0), 0) / Math.sqrt(8 + set.size) })).filter((one) => one.score > 0).sort((a, b) => b.score - a.score);
   });
+}
+function closest(entries, questions, budget) {
+  const size = entries.reduce((sum, entry) => sum + entry.text.length, 0);
+  if (size <= budget) return [...entries];
+  const ranked = rank(entries, questions);
   const taken = /* @__PURE__ */ new Set();
   let left = budget;
   for (let place = 0; ranked.some((list) => place < list.length); place += 1)
@@ -291,6 +300,7 @@ var librarySchema = z.object({
   sample: z.boolean()
 });
 var quote = z.object({ doc: z.string(), name: z.string(), before: z.string(), words: z.string(), after: z.string() });
+var beside = z.array(z.object({ name: z.string().max(80), text: z.string().max(LONGEST.beside) })).max(4);
 var item = z.object({
   id,
   tab: z.number(),
@@ -298,6 +308,7 @@ var item = z.object({
   section: z.string(),
   question: z.string(),
   before: z.string().nullable().default(null),
+  also: beside,
   status: z.enum(["todo", "gap", "match", "draft", "ready"]),
   by: z.enum(["library", "model", "user", "reply"]).nullable().default(null),
   choice,
@@ -323,6 +334,7 @@ var questionnaireSchema = z.object({
   file: z.string().nullable().default(null),
   tabs: z.array(z.object({ name: z.string(), columns, loose: z.array(z.number()) })),
   items: z.array(item),
+  removed: z.array(item),
   run: z.object({ id: z.string(), beat: z.number() }).nullable().default(null)
 });
 var originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))), file: z.string().nullable().default(null) });
@@ -606,8 +618,8 @@ function sample(now, today2) {
   };
   const tabs = [{ name: "Security", columns: { question: 1, choice: 2, answer: 3 }, loose: [] }];
   const rows = [["#", "Question", "Yes/No", "Comment"], ...FORM.map(([, question], at2) => [String(at2 + 1), question, "", ""])];
-  const item2 = (at2, more) => ({ id: `q${at2 + 1}`, tab: 0, row: at2 + 1, section: FORM[at2][0], question: FORM[at2][1], before: at2 === 0 ? null : FORM[at2 - 1][1], ...FRESH, ...more });
-  const open = { id: "sample-open", name: "Vendor security review", customer: "Northwind Bank", due: dayAfter(today2, 6), at: now - day2, sentAt: null, file: null, tabs, items: FORM.map((_, at2) => item2(at2, fill[at2] ?? {})), run: null };
+  const item2 = (at2, more) => ({ id: `q${at2 + 1}`, tab: 0, row: at2 + 1, section: FORM[at2][0], question: FORM[at2][1], before: at2 === 0 ? null : FORM[at2 - 1][1], also: [], ...FRESH, ...more });
+  const open = { id: "sample-open", name: "Vendor security review", customer: "Northwind Bank", due: dayAfter(today2, 6), at: now - day2, sentAt: null, file: null, tabs, items: FORM.map((_, at2) => item2(at2, fill[at2] ?? {})), removed: [], run: null };
   const was = (at2, choice2, answer, from) => item2(at2, { status: "ready", by: "library", choice: choice2, answer, from, approvedAt: now - 40 * day2, sent: { choice: choice2, answer } });
   const sent = {
     id: "sample-sent",
@@ -618,6 +630,7 @@ function sample(now, today2) {
     sentAt: now - 40 * day2,
     file: null,
     tabs,
+    removed: [],
     run: null,
     items: [was(0, "Yes", library.answers[0].answer, { id: "sample-rest", version: 1 }), was(1, null, "Customer data is hosted in Frankfurt.", { id: "sample-hosting", version: 1 })]
   };
@@ -671,7 +684,7 @@ var load = act(
     due: day.nullable(),
     /** The Excel file it came in, in base64. */
     file: z3.object({ name: z3.string().max(300), data: z3.string().max(LARGEST_FILE).regex(/^[A-Za-z0-9+/]*={0,2}$/) }).nullable(),
-    tabs: z3.array(z3.object({ name: z3.string().max(LONGEST.name), columns, loose: z3.array(z3.number().int().min(0)).max(3e3), rows: cells, questions: z3.array(z3.object({ row: z3.number().int().min(0), section: z3.string().max(300), question: z3.string().min(1).max(LONGEST.question), before: z3.string().max(LONGEST.question).nullable() })) })).min(1).max(30)
+    tabs: z3.array(z3.object({ name: z3.string().max(LONGEST.name), columns, loose: z3.array(z3.number().int().min(0)).max(3e3), rows: cells, questions: z3.array(z3.object({ row: z3.number().int().min(0), section: z3.string().max(300), question: z3.string().min(1).max(LONGEST.question), before: z3.string().max(LONGEST.question).nullable(), also: beside })) })).min(1).max(30)
   }),
   async (input, ctx) => {
     const count = input.tabs.reduce((sum, tab) => sum + tab.questions.length, 0);
@@ -684,7 +697,7 @@ var load = act(
     await originals.create(input.id, { tabs: input.tabs.map((tab) => tab.rows), file: input.file?.data ?? null }, { replace: true });
     await questionnaires.create(
       input.id,
-      { id: input.id, name: input.name.trim(), customer: input.customer.trim(), due: input.due, at: Date.now(), sentAt: null, file: input.file?.name ?? null, tabs: input.tabs.map(({ name: name2, columns: at2, loose }) => ({ name: name2, columns: at2, loose })), items: fillKnown(items, await freshLibrary(ctx), today()), run: null },
+      { id: input.id, name: input.name.trim(), customer: input.customer.trim(), due: input.due, at: Date.now(), sentAt: null, file: input.file?.name ?? null, tabs: input.tabs.map(({ name: name2, columns: at2, loose }) => ({ name: name2, columns: at2, loose })), items: fillKnown(items, await freshLibrary(ctx), today()), removed: [], run: null },
       { replace: true }
     );
   }
@@ -824,9 +837,9 @@ var useNew = act("useNew", z3.object({ ...at, version: z3.number().int() }), asy
     return approve(it, input.item, known3, { id: known3.id, version: known3.version }, Date.now());
   });
 });
-var useNear = act("useNear", z3.object(at), async (input, ctx) => {
+var pick2 = act("pick", z3.object({ ...at, answer: id }), async (input, ctx) => {
   const library = await freshLibrary(ctx);
-  await changeQuestionnaire(ctx, input.questionnaire, (it) => takeNear(it, library, input.item));
+  await changeQuestionnaire(ctx, input.questionnaire, (it) => pick(it, library, input.item, input.answer));
 });
 var simple = {
   write: act("write", z3.object({ ...at, ...words, by: z3.enum(["user", "reply"]) }), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => write(it, input.item, input, input.by))),
@@ -834,6 +847,7 @@ var simple = {
   refuse: act("refuse", z3.object(at), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => refuse(it, input.item))),
   again: act("again", z3.object(at), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => again(it, input.item))),
   dropItem: act("dropItem", z3.object(at), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => drop(it, input.item))),
+  putBack: act("putBack", z3.object(at), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => putBack(it, input.item))),
   /** Dealt with: the customer was told, or needn't be. */
   dealtWith: act("dealtWith", z3.object({ ...at, version: z3.number().int().min(0) }), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => ({ ...it, items: it.items.map((item2) => item2.id === input.item ? { ...item2, seen: input.version } : item2) }))),
   stop: act("stop", z3.object({ questionnaire: id }), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => ({ ...it, run: null }))),
@@ -969,7 +983,7 @@ var views = {
 };
 var createFlow = () => defineFlow({
   kind: "questionnaires",
-  actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve: approve2, approveMatches, reopen: reopen2, useNew, useNear, ...simple, ...known2, ...documents, ...samples },
+  actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve: approve2, approveMatches, reopen: reopen2, useNew, pick: pick2, ...simple, ...known2, ...documents, ...samples },
   views
 })({ id: "questionnaires" });
 

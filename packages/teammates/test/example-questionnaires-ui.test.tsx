@@ -73,7 +73,13 @@ describe("questionnaires screens", () => {
     expect(await screen.findByText("Not approved words", { selector: ".qn-preview" }, { timeout: 8_000 })).toBeTruthy();
 
     press("Copy or download");
-    expect(screen.getByText("2 of 3 answers are approved")).toBeTruthy();
+    expect(screen.getByText("2 of 3 questions answered and approved")).toBeTruthy();
+    // Every cell that stays empty is named before anything goes out, and leads to its question.
+    expect(screen.getByText("1 answer not approved yet, left blank")).toBeTruthy();
+    fireEvent.click(screen.getByText("1 answer with no Yes or No, so that cell stays empty"));
+    press("How often do you test your backups?");
+    expect(await screen.findByRole("region", { name: /^Answer to: How often/ })).toBeTruthy();
+    press("Copy or download");
     press("Copy both columns");
     await waitFor(() => expect(copied).toHaveBeenCalled());
     expect(copied.mock.calls[0]![0].split("\n")).toEqual(["Yes\tWith AES-256.", "\tWe test restoring from a backup twice a year.", "\t"]);
@@ -106,6 +112,8 @@ describe("questionnaires screens", () => {
       expect(((await screen.findByRole("checkbox", { name: "Read me" })) as HTMLInputElement).checked).toBe(false);
       press("Load 6 questions");
       fireEvent.click(await screen.findByRole("button", { name: "Copy or download" }, { timeout: 8_000 }));
+      // The sheet it leaves alone is named before the file is made.
+      expect(await screen.findByText(/^One sheet stays as it came: Read me\./, {}, { timeout: 8_000 })).toBeTruthy();
       press("Download the filled-in Excel file");
       expect(await screen.findByText(/^Downloaded\./, {}, { timeout: 8_000 })).toBeTruthy();
       const { rows } = (await readWorkbook(new Uint8Array(await made!.arrayBuffer())))[1]!;
@@ -123,7 +131,7 @@ describe("questionnaires screens", () => {
     await run(client, "saveAnswer", answer("soc", "Are you SOC 2 certified?", "Type II, every year."));
     const questions = ["Do you hold a SOC 2 report?", "Who is your auditor?"];
     const cells = [["Question", "Answer"], ...questions.map((one) => [one, ""])];
-    await run(client, "load", { id: "f1", name: "Audit", customer: "", due: null, file: null, tabs: [{ name: "One", columns: { question: 0, choice: null, answer: 1 }, loose: [], rows: cells, questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null })) }] });
+    await run(client, "load", { id: "f1", name: "Audit", customer: "", due: null, file: null, tabs: [{ name: "One", columns: { question: 0, choice: null, answer: 1 }, loose: [], rows: cells, questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null, also: [] })) }] });
     await run(client, "look", { questionnaire: "f1" });
     const page = render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
@@ -138,7 +146,23 @@ describe("questionnaires screens", () => {
     // Taken up, and still the user's to approve.
     expect((await items())[0]).toMatchObject({ status: "match", from: { id: "soc" } });
 
-    fireEvent.click(screen.getByRole("button", { name: /^Who is your auditor/ }));
+    // Off the form by mistake, it never counts as answered, and comes back where it was.
+    press("Not a question");
+    press("Take it off the form");
+    fireEvent.click(await screen.findByText("1 question you took off the form", {}, { timeout: 8_000 }));
+    expect(await items()).toHaveLength(1);
+    press("Put back: Do you hold a SOC 2 report?");
+    await waitFor(async () => expect((await items()).map((one) => one.status)).toEqual(["match", "gap"]), { timeout: 8_000 });
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Who is your auditor/ }));
+    // The library can be searched by hand too.
+    fireEvent.click(screen.getByText("Pick one from your library"));
+    fireEvent.change(screen.getByLabelText("Search your library"), { target: { value: "soc" } });
+    press("Use the answer to: Are you SOC 2 certified?");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Not the same question" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 8_000 });
+    press("Not the same question");
+    await waitFor(async () => expect((await items())[1]).toMatchObject({ status: "todo", not: ["soc"] }), { timeout: 8_000 });
+    await waitFor(() => expect((screen.getByLabelText("Answer") as HTMLTextAreaElement).value).toBe(""), { timeout: 8_000 });
     fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Half a thought" } });
     // Saved as typed, and typing on while it saves loses nothing.
     await waitFor(async () => expect((await items())[1]!.answer).toBe("Half a thought"), { timeout: 8_000 });

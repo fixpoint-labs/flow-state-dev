@@ -84,7 +84,7 @@ function Inside({ home, refresh, place, go, onFull }: { home: Home; refresh: () 
       ) : place.at === "library" || place.at === "answer" ? (
         <LibraryPlace key={place.at === "answer" ? place.id : ""} home={home} refresh={refresh} go={go} start={place.at === "answer" ? place.id : undefined} />
       ) : place.at === "documents" ? (
-        <Documents home={home} refresh={refresh} />
+        <Documents home={home} refresh={refresh} go={go} />
       ) : (
         <Forms home={home} refresh={refresh} go={go} first={first} />
       )}

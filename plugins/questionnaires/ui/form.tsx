@@ -5,12 +5,13 @@ import { Asked, Chips, dayText, Field, plural, Twice, useDoing, useWide } from "
 import { Answer } from "./answer";
 import { Bar } from "./forms";
 import { GiveBack } from "./give-back";
+import { TakenOff } from "./settle";
 import type { Go } from "./places";
 import { isBlank, type Item, LONGEST, needsReview, type Questionnaire, type Standing, standing, type Tally, tally, wordingFor } from "./rules";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { joined } from "./table";
 
-type Shown = "all" | "check" | "gap" | "ready";
+export type Shown = "all" | "check" | "gap" | "ready";
 const WORDS: Record<Standing, string> = { todo: "Not looked up", gap: "No answer", match: "Same question?", draft: "Draft", ready: "Approved", changed: "Library changed" };
 const inFilter = (now: Standing, shown: Shown): boolean => shown === "all" || (shown === "ready" ? now === "ready" : shown === "gap" ? now === "gap" || now === "todo" : now === "match" || now === "draft" || now === "changed");
 
@@ -105,6 +106,13 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
     setChosen(!wide && which === chosen ? undefined : which);
   };
 
+  /** From the list of what is left to settle, to one of its questions. */
+  const toQuestion = (which: string) => {
+    show("all");
+    setChosen(which);
+    setBrought(which);
+    setPanel(undefined);
+  };
   const answer = open === undefined ? null : (
     <Answer key={open.id} follow={brought === open.id} item={open} one={one} it={it} library={home.library} now={standings.get(open.id)!} refresh={refresh} onNext={() => next(open.id)} go={go} onGone={() => setChosen(undefined)} onLook={look} />
   );
@@ -116,7 +124,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
         <div>
           <h2>{it.name}</h2>
           <p className="qn-quiet">
-            {[it.customer, sent ? `sent ${dayText(it.sentAt!)}` : it.due === null ? "" : `due ${dayText(it.due)}`].filter(Boolean).join(" · ")}
+            <span>{[it.customer, sent ? `sent ${dayText(it.sentAt!)}` : it.due === null ? "" : `due ${dayText(it.due)}`].filter(Boolean).join(" · ")}</span>
             <button type="button" className="qn-link" aria-expanded={panel === "details"} onClick={() => setPanel(panel === "details" ? undefined : "details")}>
               Edit
             </button>
@@ -143,11 +151,11 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
       </div>
       {said}
       {panel === "details" ? <Details it={it} busy={doing !== undefined} onSave={(input) => void run("details", async () => (await act("details", { questionnaire: it.id, ...input }), refresh(), setPanel(undefined)))} onRemove={() => void run("remove", async () => (await act("removeQuestionnaire", { questionnaire: it.id }), refresh(), go({ at: "forms" })))} /> : null}
-      {panel === "give" ? <GiveBack it={it} count={count} standings={standings} refresh={refresh} /> : null}
+      {panel === "give" ? <GiveBack it={it} count={count} standings={standings} refresh={refresh} onShow={(which) => (setPanel(undefined), show(which))} onOpen={toQuestion} /> : null}
       <div className="qn-progress">
         <Bar ready={count.ready} total={count.total} />
         <span role="status" data-plain={one.running || sent ? undefined : ""}>
-          {one.running ? `Looking for answers. ${plural(count.todo, "question")} to go.` : sent ? `Sent with ${went} of ${plural(count.total, "answer")}.` : count.ready === count.total ? "Every answer is approved." : `${count.ready} of ${count.total} approved`}
+          {one.running ? `Looking for answers. ${plural(count.todo, "question")} to go.` : sent ? `Sent with ${went} of ${plural(count.total + it.removed.length, "answer")}.` : count.ready === count.total ? "Every answer is approved." : `${count.ready} of ${count.total} approved`}
         </span>
       </div>
       {failedLooks > 0 && !one.running ? <Problem onRetry={look}>{`The model didn’t answer for ${plural(failedLooks, "question")}.`}</Problem> : null}
@@ -175,6 +183,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
           { value: "ready", label: "Approved", count: count.ready },
         ]}
       />
+      {it.removed.length === 0 || sent || panel === "give" ? null : <TakenOff it={it} refresh={refresh} />}
       {matches.length > 1 && !sent ? (
         <div className="qn-note">
           <span>{matches.length} of these have a library answer waiting for your yes. Read each question against its answer first.</span>

@@ -135,6 +135,12 @@ describe("a customer's file", () => {
     // A number for each question isn't the question, and a column of sections is read as one.
     const list = [["Control ID", "Domain", "Security question", "Vendor response"], ["C-1", "Access", "Is MFA on?", ""], ["C-2", "", "Is SSO on?", ""]];
     expect(questionsOf(list, findColumns(list)!)).toMatchObject([{ section: "Access", question: "Is MFA on?" }, { section: "Access", question: "Is SSO on?" }]);
+    // What it asks to see is shown beside the question; the user's own columns aren't.
+    const more = [["Question", "Evidence requested", "Answer"], ["Is MFA on?", "A screenshot", "Yes"]];
+    expect(questionsOf(more, findColumns(more)!)[0]!.also).toEqual([{ name: "Evidence requested", text: "A screenshot" }]);
+    // A page of details to fill in has a name in each line and nothing beside it yet.
+    const details = [["Field", "Entry"], ["Vendor legal name", ""], ["Security contact", ""]];
+    expect(questionsOf(details, findColumns(details)!).map((one) => one.question)).toEqual(["Vendor legal name", "Security contact"]);
   });
   it("writes answers into the customer's file and changes nothing else in it", async () => {
     const before = workbook();
@@ -170,14 +176,14 @@ describe("a customer's file", () => {
     // The form's own formulas read the answers.
     expect(after.get("xl/workbook.xml")).toContain('<calcPr calcId="1" fullCalcOnLoad="1"/>');
     // "N/A" isn't on the list, so the user hears of it.
-    expect(made.left).toEqual([{ sheet: "Security", cell: "C8", why: "list" }]);
+    expect(made.left).toEqual([{ at: 0, row: 7, sheet: "Security", cell: "C8", why: "list" }]);
   });
   it("never writes over a formula, or one answer into a cell that covers several questions", async () => {
     const sheet = `<x:worksheet><x:sheetData><x:row r="1">${["Question", "Answer"].map((text, at) => cell(`${"AB"[at]}1`, text)).join("").replace(/<(\/?)(\w)/g, "<$1x:$2")}</x:row><x:row r="3"><x:c r="B3"><x:f>A9</x:f></x:c></x:row></x:sheetData><x:mergeCells><x:mergeCell ref="B4:B5"/></x:mergeCells></x:worksheet>`;
     const book = zip({ ...workbook(), "xl/worksheets/sheet2.xml": sheet });
     const out = [1, 2, 3, 4].map((row) => ({ row, choice: null, answer: `Row ${row + 1}` }));
     const made = await fillWorkbook(book, [{ name: "Security", columns: { question: 0, choice: null, answer: 1 }, loose: [], out }]);
-    expect(made.left).toEqual([{ sheet: "Security", cell: "B3", why: "formula" }, { sheet: "Security", cell: "B5", why: "merged" }]);
+    expect(made.left).toEqual([{ at: 0, row: 2, sheet: "Security", cell: "B3", why: "formula" }, { at: 0, row: 4, sheet: "Security", cell: "B5", why: "merged" }]);
     // Rows the file left out are put in, in order.
     expect((await readWorkbook(made.bytes))[1]!.rows.map((row) => row[1] ?? "")).toEqual(["Answer", "Row 2", "", "Row 4"]);
   });

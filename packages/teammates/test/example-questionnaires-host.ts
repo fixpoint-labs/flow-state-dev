@@ -61,7 +61,7 @@ export const form = (id: string, questions: readonly string[], more: object = {}
       columns: { question: 0, choice: 1, answer: 2 },
       loose: [],
       rows: [["Question", "Yes/No", "Comment"], ...questions.map((question) => [question, "", ""])],
-      questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null })),
+      questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null, also: [] })),
     },
   ],
   ...more,

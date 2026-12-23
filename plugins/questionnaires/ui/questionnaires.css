@@ -169,7 +169,7 @@
 .qn-form-head > div:first-child {
   flex: 1 1 260px;
 }
-.qn-form-head .qn-link {
+.qn-form-head span:not(:empty) + .qn-link {
   margin-left: var(--s2);
 }
 
@@ -698,4 +698,62 @@
   .qn-tabs button {
     min-height: 44px;
   }
+}
+
+/* What few need, one press away. */
+.qn-more > summary {
+  width: fit-content;
+  color: var(--ink3);
+  font-size: 13px;
+  cursor: pointer;
+}
+.qn-more[open] > summary {
+  margin-bottom: var(--s2);
+}
+
+/* What the form says beside a question */
+.qn-also {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  margin: 0;
+  font-size: 13px;
+}
+.qn-also dt {
+  color: var(--ink3);
+}
+.qn-also dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What is left to settle, and answers to pick from */
+.qn-line,
+.qn-open li,
+.qn-found li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+}
+.qn-line > :first-child,
+.qn-open li > :first-child,
+.qn-found li > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.qn-found p {
+  margin: 0;
+}
+.qn-open,
+.qn-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.qn-open small {
+  flex: none;
 }

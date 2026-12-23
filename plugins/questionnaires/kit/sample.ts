@@ -74,8 +74,8 @@ export function sample(now: number, today: string): { library: Library; question
   };
   const tabs: Tab[] = [{ name: "Security", columns: { question: 1, choice: 2, answer: 3 }, loose: [] }];
   const rows = [["#", "Question", "Yes/No", "Comment"], ...FORM.map(([, question], at) => [String(at + 1), question, "", ""])];
-  const item = (at: number, more: Partial<Item>): Item => ({ id: `q${at + 1}`, tab: 0, row: at + 1, section: FORM[at]![0], question: FORM[at]![1], before: at === 0 ? null : FORM[at - 1]![1], ...FRESH, ...more });
-  const open: Questionnaire = { id: "sample-open", name: "Vendor security review", customer: "Northwind Bank", due: dayAfter(today, 6), at: now - day, sentAt: null, file: null, tabs, items: FORM.map((_, at) => item(at, fill[at] ?? {})), run: null };
+  const item = (at: number, more: Partial<Item>): Item => ({ id: `q${at + 1}`, tab: 0, row: at + 1, section: FORM[at]![0], question: FORM[at]![1], before: at === 0 ? null : FORM[at - 1]![1], also: [], ...FRESH, ...more });
+  const open: Questionnaire = { id: "sample-open", name: "Vendor security review", customer: "Northwind Bank", due: dayAfter(today, 6), at: now - day, sentAt: null, file: null, tabs, items: FORM.map((_, at) => item(at, fill[at] ?? {})), removed: [], run: null };
   const was = (at: number, choice: Item["choice"], answer: string, from: Item["from"]): Item => item(at, { status: "ready", by: "library", choice, answer, from, approvedAt: now - 40 * day, sent: { choice, answer } });
   const sent: Questionnaire = {
     id: "sample-sent",
@@ -86,6 +86,7 @@ export function sample(now: number, today: string): { library: Library; question
     sentAt: now - 40 * day,
     file: null,
     tabs,
+    removed: [],
     run: null,
     items: [was(0, "Yes", library.answers[0]!.answer, { id: "sample-rest", version: 1 }), was(1, null, "Customer data is hosted in Frankfurt.", { id: "sample-hosting", version: 1 })],
   };
