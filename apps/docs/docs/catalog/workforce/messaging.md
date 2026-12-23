@@ -86,7 +86,7 @@ Shift Manager, the browser app a workforce is worked through, draws a sent messa
 
 ## Workgroups
 
-A workgroup is one message board for two or more of a user's workers, named when it opens and fixed after. In a workgroup session, a `tell` or `askSession` to another member goes on that board. [Workstreams](../../build/workstreams.md#workgroups) shows how to open one with `openWorkgroup`.
+A workgroup is one message board for two or more of a user's workers, named when it opens and fixed after. In a workgroup session, a `tell` or `askSession` to another of its workers goes on that board. [Workstreams](../../build/workstreams.md#workgroups) shows how to open one with `openWorkgroup`.
 
 ## Slots it opens
 

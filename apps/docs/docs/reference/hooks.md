@@ -33,7 +33,7 @@ Each read of `h.block` makes a new block with its own fills. Read it once per pl
 
 `h.handler()` takes what [`handler()`](./blocks.md#handler) takes. `name` defaults to the hook's name, `inputSchema` to the hook's, and `outputSchema` to the hook's `outputSchema`, or its `inputSchema` when it has none. `execute` gets a third argument.
 
-| Member | What it is |
+| Field | What it is |
 |---|---|
 | `fills` | This placement's fill blocks, in order. |
 | `hook(fill, value)` | Runs one of them with `value`, checked against the hook's `inputSchema`, and resolves its answer. It refuses a block that is not in `fills`. |

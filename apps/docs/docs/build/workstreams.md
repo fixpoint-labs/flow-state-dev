@@ -262,7 +262,7 @@ export const startLaunch = sequencer({ name: "start-launch", inputSchema: milest
   .step(
     openWorkgroup({
       members: ["writer", "researcher", "reviewer"],
-      start: { filer: "chief-of-staff", assignee: "writer", goal: "Draft the launch note." },
+      start: { filer: "coordinator", assignee: "writer", goal: "Draft the launch note." },
     }),
   )
   .step(

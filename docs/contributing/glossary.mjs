@@ -1394,7 +1394,7 @@ const EXEMPTIONS = [
   },
   {
     path: /^apps\/docs\/docs\/reference\/upgrading\/\d{4}-\d{2}-\d{2}\.md$/,
-    rules: ["board-partition-names"],
+    rules: ["board-partition-names", "ask-symbol-in-docs"],
     why: "a release's Upgrading page: it names each removed export beside what replaces it (docs/contributing/release-docs.md, The Upgrading page)",
   },
   {
