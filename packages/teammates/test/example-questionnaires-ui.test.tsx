@@ -82,8 +82,8 @@ describe("questionnaires screens", () => {
     const client = app.client();
     await run(client, "saveAnswer", answer("soc", "Are you SOC 2 certified?", "Type II, every year."));
     const questions = ["Do you hold a SOC 2 report?", "Who is your auditor?"];
-    const rows = [["Question", "Answer"], ...questions.map((one) => [one, ""])];
-    await run(client, "load", { id: "f1", name: "Audit", customer: "", due: null, tabs: [{ name: "One", columns: { question: 0, choice: null, answer: 1 }, rows, questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null })) }] });
+    const cells = [["Question", "Answer"], ...questions.map((one) => [one, ""])];
+    await run(client, "load", { id: "f1", name: "Audit", customer: "", due: null, tabs: [{ name: "One", columns: { question: 0, choice: null, answer: 1 }, rows: cells, questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null })) }] });
     await run(client, "look", { questionnaire: "f1" });
     const page = render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>

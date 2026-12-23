@@ -46,7 +46,7 @@ function Inside({ home, refresh, place, go, onFull }: { home: Home; refresh: () 
           <nav aria-label="Questionnaires" className="qn-tabs">
             {(
               [
-                ["forms", "Questionnaires", 0],
+                ["forms", "Forms", 0],
                 ["library", "Library", review],
                 ["documents", "Documents", 0],
               ] as const

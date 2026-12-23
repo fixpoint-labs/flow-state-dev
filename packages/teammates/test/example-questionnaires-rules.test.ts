@@ -66,23 +66,23 @@ describe("what an answer claims", () => {
 });
 
 describe("a customer's file", () => {
-  const rows = [["Vendor assessment"], ["#", "Question", "Response (Yes/No)", "Comments"], ["", "Access"], ["1", "Do you use SSO?", "", ""], ["", "", "", ""], ["2", "Who has access to production?", "", ""]];
+  const cells = [["Vendor assessment"], ["#", "Question", "Response (Yes/No)", "Comments"], ["", "Access"], ["1", "Do you use SSO?", "", ""], ["", "", "", ""], ["2", "Who has access to production?", "", ""]];
   it("finds its columns, its sections and its questions", () => {
-    const columns = findColumns(rows)!;
+    const columns = findColumns(cells)!;
     expect(columns).toEqual({ question: 1, choice: 2, answer: 3 });
-    expect(questionsOf(rows, columns)).toMatchObject([
+    expect(questionsOf(cells, columns)).toMatchObject([
       { row: 3, section: "Access", question: "Do you use SSO?" },
       { row: 5, section: "Access", question: "Who has access to production?" },
     ]);
   });
   it("gives answers back beside their questions, and leaves out what nobody approved", () => {
-    const columns = findColumns(rows)!;
+    const columns = findColumns(cells)!;
     const items = [
       { row: 3, choice: "Yes", answer: "Through SAML." },
       { row: 5, choice: null, answer: "Not approved yet." },
     ] as never[];
     const out = outOf(items, (item) => item.row === 3);
-    const filled = fillRows(rows, columns, out);
+    const filled = fillRows(cells, columns, out);
     expect(filled[3]).toEqual(["1", "Do you use SSO?", "Yes", "Through SAML."]);
     expect(filled[5]).toEqual(["2", "Who has access to production?", "", ""]);
     // One line per row, gaps included, so a paste lines up.
