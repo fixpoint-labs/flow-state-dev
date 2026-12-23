@@ -4,6 +4,7 @@ import { type Held, KnownCode, OpenTeammate, useSampleWall, useStoredWall } from
 import { headline, type Idea, PAGE, standing, together, versionsOf } from "./rules";
 import { SAMPLE, SAMPLE_CODE } from "./sample";
 import { Button, Loading, Problem } from "./shared/parts";
+import { Trials } from "./stage";
 import { Large, useDrafts, Viewer } from "./viewer";
 import { Notice } from "./wall";
 import { First, NewIdea, OneWall } from "./walls";
@@ -56,6 +57,7 @@ export default function WallPage({ item, openPage, openTeammate }: Props) {
     <OpenTeammate.Provider value={openTeammate}>
     <div ref={root} tabIndex={-1} className="pw-page">
       <div className="pw-root">
+        <Trials held={stored} versions={stored.wall.versions} />
         {stored.failed === undefined ? null : <Problem onRetry={stored.refresh}>{stored.loaded ? "This may be out of date. Teammates isn’t answering." : "The wall didn’t load."}</Problem>}
         {!stored.loaded ? (
           stored.failed === undefined ? <Loading label="Loading the wall" /> : null
@@ -127,7 +129,7 @@ function Home({ held, onOpen }: { held: Held; onOpen: (idea: string) => void }) 
 
 function Row({ held, idea, onOpen }: { held: Held; idea: Idea; onOpen: (idea: string) => void }) {
   const versions = standing(versionsOf(held.wall, idea.id));
-  const undecided = !versions.some((one) => one.picked || one.state === "building");
+  const undecided = !versions.some((one) => one.picked || one.state === "building" || one.state === "trying");
   return (
     <tr>
       <td>

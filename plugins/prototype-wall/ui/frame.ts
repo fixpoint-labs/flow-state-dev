@@ -56,6 +56,8 @@ export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { r
   if (said?.prototype === "escape") return { escape: true };
   if (said?.prototype === "fit") return { tight: said.tight === "cut" || said.tight === "squeezed" ? said.tight : "", tall: Number(said.tall) };
   if (said?.prototype === "cut") return { cut: true };
+  // The browser's own notice about a size that changed while it was measured. Nothing broke.
+  if (said?.prototype === "error" && String(said.text).startsWith("ResizeObserver loop")) return undefined;
   if (said?.prototype === "error") return { error: String(said.text).replace(/\s+/g, " ").slice(0, LONGEST.error) };
   return undefined;
 }

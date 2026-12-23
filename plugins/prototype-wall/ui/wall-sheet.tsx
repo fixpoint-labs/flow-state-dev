@@ -4,6 +4,7 @@ import { KnownCode, useKept, useSampleWall, useStoredWall } from "./api";
 import { SAMPLE, SAMPLE_CODE } from "./sample";
 import { useStartAtTop } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
+import { Trials } from "./stage";
 import { useDrafts, Viewer } from "./viewer";
 import { First, NewIdea, OneWall, type OneWallProps } from "./walls";
 
@@ -19,6 +20,7 @@ export default function WallSheet() {
   };
   return (
     <div className="pw-root" ref={useStartAtTop()}>
+      <Trials held={held} versions={held.wall.versions} />
       {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn’t answering." : "The wall didn’t load."}</Problem>}
       {!held.loaded ? (
         held.failed === undefined ? <Loading label="Loading the wall" /> : null

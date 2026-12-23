@@ -119,9 +119,13 @@ function Card({ held, idea, version, now, ticked, full, onTick, onOpen }: { held
     <article className="pw-card" data-state={version.state} data-picked={version.picked || undefined} aria-label={`Version ${called(version)}`}>
       <div className="pw-paper">
         {version.state === "ready" ? (
-          <Stage id={version.id} size={idea.size} label={`${called(version)}, by ${name}`} onTrouble={(next) => setTrouble((now) => worse(now, next))} />
+          <Stage id={version.id} take={version.take} size={idea.size} label={`${called(version)}, by ${name}`} onTrouble={(next) => setTrouble((now) => worse(now, next))} />
+        ) : version.state === "trying" ? (
+          <Blank>
+            <p>Checking that it loads</p>
+          </Blank>
         ) : version.state === "building" && !late ? (
-          <Building name={name} seconds={Math.max(0, Math.floor((now - version.since) / 1000))} />
+          <Building doing={version.broke === "" ? `${name} is building` : `It broke as it loaded. ${name} is repairing it`} seconds={Math.max(0, Math.floor((now - version.since) / 1000))} />
         ) : (
           <Blank>
             <p>{late ? `${name} hasn’t come back.` : version.why}</p>
@@ -175,10 +179,10 @@ function Card({ held, idea, version, now, ticked, full, onTick, onOpen }: { held
   );
 }
 
-/** A version on its way: who is at it, for how long, and how long it took in our runs. */
-const Building = ({ name, seconds }: { name: string; seconds: number }) => (
+/** A version on its way: who does what, for how long, and how long it took in our runs. */
+const Building = ({ doing, seconds }: { doing: string; seconds: number }) => (
   <Blank>
-    <p>{name} is building</p>
+    <p>{doing}</p>
     <span className="pw-clock">
       {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
     </span>
@@ -186,14 +190,17 @@ const Building = ({ name, seconds }: { name: string; seconds: number }) => (
   </Blank>
 );
 
-/** Says out loud which version just landed or failed. */
+/** Says out loud which version just landed, failed or is being repaired. */
 function Landings({ versions }: { versions: readonly Version[] }) {
   const last = useRef(new Map<string, Version["state"]>());
   const [said, setSaid] = useState("");
   useEffect(() => {
-    const news = versions.filter((one) => last.current.get(one.id) === "building" && one.state !== "building");
+    const news = versions.filter((one) => {
+      const before = last.current.get(one.id);
+      return (before === "building" || before === "trying") && before !== one.state && one.state !== "trying" && (one.state !== "building" || one.broke !== "");
+    });
     last.current = new Map(versions.map((one) => [one.id, one.state]));
-    if (news.length > 0) setSaid(news.map((one) => (one.state === "ready" ? `${called(one)} by ${builderOf(one.by).name} is on the wall.` : `Version ${one.number}: ${one.why}`)).join(" "));
+    if (news.length > 0) setSaid(news.map((one) => (one.state === "ready" ? `${called(one)} by ${builderOf(one.by).name} is on the wall.` : one.state === "building" ? `Version ${one.number} broke as it loaded. ${builderOf(one.by).name} is repairing it.` : `Version ${one.number}: ${one.why}`)).join(" "));
   }, [versions]);
   return <Announce>{said}</Announce>;
 }

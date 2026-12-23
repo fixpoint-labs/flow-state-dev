@@ -1,8 +1,8 @@
 /** One prototype, running in its box and scaled to the space it is given. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { type CodeRead, type Trouble, useCode } from "./api";
+import { type CodeRead, type Held, type Trouble, useCode } from "./api";
 import { boxed, forgive, heard, mark, SANDBOX, stoppedThePage, unmark } from "./frame";
-import { type Size, STAGES } from "./rules";
+import { type Size, STAGES, type Version } from "./rules";
 import { Button, Loading } from "./shared/parts";
 
 /** How much larger than the stage the canvas may get. */
@@ -10,6 +10,8 @@ const ROOM = [1, 1.12, 1.25, 1.4];
 
 export interface StageProps {
   readonly id: string;
+  /** Which of its takes. */
+  readonly take: number;
   /** What it was drawn for. */
   readonly size: Size;
   /** What a screen reader calls it. */
@@ -19,10 +21,56 @@ export interface StageProps {
   readonly onTrouble?: (trouble: Trouble) => void;
   /** Escape was pressed inside it. */
   readonly onEscape?: () => void;
+  /** It has loaded. */
+  readonly onReady?: () => void;
+  /** Run it at once, wherever on the page it is. */
+  readonly eager?: boolean;
+}
+
+/** How long a prototype has to load, and after that to break, in milliseconds. */
+const TRIAL = { load: 10_000, break: 1_200 } as const;
+
+/** Loads every version here that was built and not tried yet. Each screen has one, for all it answers for. */
+export const Trials = ({ held, versions }: { held: Held; versions: readonly Version[] }) =>
+  versions.filter((one) => one.state === "trying").map((one) => <Trial key={`${one.id}/${one.take}`} held={held} version={one} size={held.wall.ideas.find((idea) => idea.id === one.idea)?.size ?? "desktop"} />);
+
+/** Loads a version once, out of sight, and tells the wall how that went. */
+function Trial({ held, version, size }: { held: Held; version: Version; size: Size }) {
+  const { id, take } = version;
+  const code = useCode(id, take);
+  // An empty one: it loaded, and nothing broke.
+  const [broke, setBroke] = useState<string | undefined>(() => (stoppedThePage(id) ? "It never stops, so it froze the page." : undefined));
+  const [loaded, setLoaded] = useState(false);
+  const running = code.html !== undefined && broke === undefined;
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => setBroke(loaded ? "" : "It never finished loading."), loaded ? TRIAL.break : TRIAL.load);
+    return () => clearTimeout(timer);
+  }, [running, loaded]);
+  const { failed, retry } = code;
+  const { tried } = held;
+  useEffect(() => {
+    if (!failed && broke === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    // Until Teammates answers: nothing else would take this version any further.
+    const say = () => {
+      if (broke === undefined) return retry();
+      void tried({ id, take }, broke).catch(() => (timer = setTimeout(say, 3_000)));
+    };
+    timer = setTimeout(say, broke === undefined ? 3_000 : 0);
+    return () => clearTimeout(timer);
+    // `retry` is new on every drawing and does the same each time.
+  }, [failed, broke, id, take, tried]);
+  if (!running) return null;
+  return (
+    <div className="pw-trial" data-size={size} inert>
+      <Stage id={id} take={take} size={size} label={`Checking version ${version.number}`} eager onReady={() => setLoaded(true)} onTrouble={(trouble) => "error" in trouble && setBroke((now) => now ?? trouble.error)} />
+    </div>
+  );
 }
 
 export function Stage(props: StageProps) {
-  const code = useCode(props.id);
+  const code = useCode(props.id, props.take);
   const [held, setHeld] = useState(() => stoppedThePage(props.id));
   if (held)
     return (
@@ -61,7 +109,7 @@ function Loaded({ code, ...props }: StageProps & { code: CodeRead }) {
 /** The space of a prototype, with something else in it. */
 export const Blank = ({ children }: { children: ReactNode }) => <div className="pw-stage pw-blank">{children}</div>;
 
-function Running({ id, size, label, tabbable = false, onTrouble, onEscape, html }: StageProps & { html: string }) {
+function Running({ id, size, label, tabbable = false, onTrouble, onEscape, onReady, eager = false, html }: StageProps & { html: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(210);
   // The canvas grows a step at a time while the prototype says something is cut off.
@@ -73,12 +121,12 @@ function Running({ id, size, label, tabbable = false, onTrouble, onEscape, html 
   const tall = (canvas * STAGES[size].height) / STAGES[size].width;
   const drawn = useRef(tall);
   drawn.current = tall;
-  const [near, setNear] = useState(false);
+  const [near, setNear] = useState(eager);
   const srcDoc = useMemo(() => boxed(html), [html]);
-  const tell = useRef({ onTrouble, onEscape });
+  const tell = useRef({ onTrouble, onEscape, onReady });
   // The listener below is set up once per run of the prototype, and must call what the last drawing gave.
   useEffect(() => {
-    tell.current = { onTrouble, onEscape };
+    tell.current = { onTrouble, onEscape, onReady };
   });
 
   // Runs once it comes near the screen, so a long wall costs what is seen of it.
@@ -119,11 +167,13 @@ function Running({ id, size, label, tabbable = false, onTrouble, onEscape, html 
         setFitted(true);
       }
       // Still answering a moment after it started: it doesn't hang by itself.
-      else
+      else {
+        tell.current.onReady?.();
         timer = setTimeout(() => {
           settled = true;
           check();
         }, 700);
+      }
     };
     const show = setTimeout(() => setFitted(true), 1_000);
     const leave = () => unmark(id, me);

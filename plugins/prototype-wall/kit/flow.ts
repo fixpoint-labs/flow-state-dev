@@ -35,7 +35,7 @@ const show = defineView({
 const codeInput = z.object({ id: z.string() });
 const code = defineView({
   scope: "user",
-  description: "One version's code. It never changes.",
+  description: "One version's code. It changes only when its builder repairs it.",
   block: handler({
     name: "code",
     inputSchema: codeInput,

@@ -391,6 +391,14 @@
 [data-size="phone"] .pw-stage {
   aspect-ratio: 3 / 5;
 }
+/* On the page, since a browser may not run a frame it doesn't lay out, and seen by nobody. */
+.pw-trial {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 480px;
+  opacity: 0;
+  pointer-events: none;
+}
 .pw-stage iframe {
   position: absolute;
   top: 0;

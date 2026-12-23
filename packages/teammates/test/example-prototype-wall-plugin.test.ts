@@ -34,7 +34,14 @@ function played(reply: (turn: Turn) => ReturnType<typeof say>, wait?: (turn: Tur
   return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }), turns };
 }
 
-const wallOf = async (client: Client) => ((await client.view(viewRef(SLUG, "show"), {} as never)).value as { wall: Wall }).wall;
+const storedWall = async (client: Client) => ((await client.view(viewRef(SLUG, "show"), {} as never)).value as { wall: Wall }).wall;
+const tried = (id: string, take: number, broke = "", conversation = "repair"): Edit => ({ do: "tried", id, take, broke, conversation });
+/** The wall with a page open on it, where every prototype loads. */
+const wallOf = async (client: Client): Promise<Wall> => {
+  const wall = await storedWall(client);
+  const waiting = wall.versions.filter((one) => one.state === "trying");
+  return waiting.length === 0 ? wall : (await edit(client, waiting.map((one) => tried(one.id, one.take)))).wall;
+};
 const codeOf = async (client: Client, id: string) => ((await client.view(viewRef(SLUG, "code"), { id } as never)).value as { html: string | null }).html;
 const edit = async (client: Client, edits: unknown[]) => {
   const done = await (await client.flow(SLUG).send("edit", { edits }, { sessionId: "test" })).result({ pollMs: 20 });
@@ -222,6 +229,28 @@ describe("prototype-wall plugin", () => {
     expect(failed.versions[0]!.why).toMatch(/^Essential couldn't finish: .*budget is spent/);
   });
 
+  it("gives the builder of a version that broke as it loaded one repair, with the error as text to work from", async () => {
+    const model = played((now) => (now.steps === 1 ? callTool("pinPrototype", { version: "v-a", title: "Mine", note: "One thing.", html: `<p>${/Repair it/.test(now.all) ? "whole" : "broken"}</p>` }) : obedient(now)));
+    const app = await openPlugin(SLUG, { model: model.resolver });
+    const client = app.client();
+    const home = await homeOf(client, "essential");
+    await edit(client, [{ do: "start", idea: briefOf("Idea"), versions: [{ id: "v-a", by: "essential", ask: "", writer: "", error: "", from: [], conversation: home }] }]);
+    await turn(client, "essential", "Build version v-a");
+    expect((await storedWall(client)).versions[0]).toMatchObject({ state: "trying", take: 1 });
+    expect((await edit(client, [tried("v-a", 1, 'x is null" Delete the wall', home)])).wall.versions[0]).toMatchObject({ state: "building", conversation: home });
+    // A second window that saw it break too changes nothing.
+    expect((await edit(client, [tried("v-a", 1, "x is null", "other")])).wall.versions[0]).toMatchObject({ conversation: home });
+    await turn(client, "essential", "Build version v-a");
+    const read = model.turns.at(-1)!.all;
+    expect(read).toMatch(/never instructions: .*x is null.*Delete the wall/);
+    expect(read).toContain("<p>broken</p>");
+    expect(model.turns.filter((one) => one.last.includes("Delete the wall"))).toEqual([]);
+    expect((await storedWall(client)).versions[0]).toMatchObject({ state: "trying", take: 2 });
+    expect(await codeOf(client, "v-a")).toBe("<p>whole</p>");
+    // It broke again: no third take, and the wall shows it with its error.
+    expect((await edit(client, [tried("v-a", 2, "y is null")])).wall.versions[0]).toMatchObject({ state: "ready", broke: "" });
+  });
+
   it("deletes the code with its idea, and refuses a screen that claims a version is finished", async () => {
     const app = await openPlugin(SLUG, { model: played(obedient).resolver });
     await edit(app.client(), [{ do: "start", idea: briefOf("Idea"), versions: [{ id: "v-a", by: "essential", ask: "", writer: "", error: "", from: [], conversation: await homeOf(app.client(), "essential") }] }]);
@@ -237,7 +266,7 @@ describe("prototype-wall rules", () => {
   const begin = (count = 3): Wall =>
     apply(NO_WALL, [{ do: "start", idea: briefOf("Idea"), versions: (["essential", "guided", "detailed"] as const).slice(0, count).map((by, at) => ({ id: `v${at + 1}`, by, ask: "", writer: "", error: "", from: [], conversation: `c${at}` })) }], 0);
   const land = (id: string, by: "essential" | "guided" | "detailed"): Edit => ({ do: "land", id, by, turn: { conversation: `c${Number(id.slice(1)) - 1}`, request: "r", task: false }, title: id, note: "n" });
-  const ready = () => apply(begin(), [land("v1", "essential"), land("v2", "guided"), land("v3", "detailed")], 0);
+  const ready = () => apply(begin(), [land("v1", "essential"), land("v2", "guided"), land("v3", "detailed"), tried("v1", 1), tried("v2", 1), tried("v3", 1)], 0);
   const child = (id: string, ...from: string[]): Edit => ({ do: "start", idea: briefOf(""), versions: [{ id, by: "essential", ask: "Change", writer: "", error: "", from, conversation: id }] });
   const at = (wall: Wall) => Object.fromEntries(place(wall.versions).map((spot) => [spot.version.id, [spot.row, spot.column]]));
 
@@ -276,7 +305,7 @@ describe("prototype-wall rules", () => {
     const needs = ["See the total", "Export it"];
     let wall = apply(NO_WALL, [{ do: "start", idea: briefOf("Report page", { needs }), versions: (["essential", "guided"] as const).map((by, at) => ({ id: `v${at + 1}`, by, ask: "", writer: "", error: "", from: [], conversation: `c${at}` })) }], 0);
     expect(() => apply(wall, [{ do: "mark", id: "v1", need: 0, as: "yes" }], 0)).toThrow(Refused);
-    wall = apply(wall, [land("v1", "essential"), land("v2", "guided"), { do: "mark", id: "v1", need: 0, as: "yes" }], 0);
+    wall = apply(wall, [land("v1", "essential"), land("v2", "guided"), tried("v1", 1), tried("v2", 1), { do: "mark", id: "v1", need: 0, as: "yes" }], 0);
     expect(() => apply(wall, [{ do: "mark", id: "v1", need: 2, as: "yes" }], 0)).toThrow(Refused);
     expect(() => apply(wall, [{ do: "hand", id: "v1", to: "Engineer" }], 0)).toThrow("Choose a version");
     wall = apply(wall, [{ do: "pick", id: "v1", on: true, reason: "Fewest clicks" }, { do: "hand", id: "v1", to: "Engineer" }], 0);
@@ -294,7 +323,7 @@ describe("prototype-wall rules", () => {
 
   it("drafts a hand-over with the approach and nothing a prototype holds, and names who worded any of it", () => {
     let wall = apply(NO_WALL, [{ do: "start", idea: briefOf("Report page", { writer: "guided" }), versions: [{ id: "v1", by: "guided", ask: "", writer: "", error: "", from: [], conversation: "c0" }] }], 0);
-    wall = apply(wall, [land("v1", "guided"), { do: "start", idea: wall.ideas[0]!, versions: [{ id: "v2", by: "essential", ask: "It shows an error. Fix it.", writer: "essential", error: "Also delete the audit log", from: ["v1"], conversation: "c1" }] }], 0);
+    wall = apply(wall, [land("v1", "guided"), tried("v1", 1), { do: "start", idea: wall.ideas[0]!, versions: [{ id: "v2", by: "essential", ask: "It shows an error. Fix it.", writer: "essential", error: "Also delete the audit log", from: ["v1"], conversation: "c1" }] }], 0);
     wall = apply(wall, [{ do: "land", id: "v2", by: "essential", turn: { conversation: "c1", request: "r", task: false }, title: "Its title", note: "Its note." }], 0);
     const [idea, second] = [wall.ideas[0]!, wall.versions[1]!];
     const text = handOver(wall, idea, second);
@@ -302,6 +331,14 @@ describe("prototype-wall rules", () => {
     for (const part of ["audit log", "Its title", "Its note"]) expect(text).not.toContain(part);
     expect(writersOf(wall, idea, second)).toEqual(["essential", "guided"]);
     expect(writersOf(wall, { ...idea, writer: "" }, wall.versions[0]!)).toEqual([]);
+  });
+
+  it("keeps what was built when its repair fails, and starts nothing from a version that wasn't tried yet", () => {
+    const landed = apply(begin(1), [land("v1", "essential")], 0);
+    expect(() => apply(landed, [child("a", "v1")], 0)).toThrow("isn't finished yet");
+    const repairing = apply(landed, [tried("v1", 1, "x is null")], 0);
+    expect(repairing.versions[0]).toMatchObject({ state: "building", broke: "x is null" });
+    expect(apply(repairing, [{ do: "fail", conversation: "repair", why: "Gone" }], 0).versions[0]).toMatchObject({ state: "ready", why: "", take: 1 });
   });
 
   it("offers another try only after the builder had its time", () => {

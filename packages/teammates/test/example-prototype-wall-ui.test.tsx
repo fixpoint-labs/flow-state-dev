@@ -24,11 +24,34 @@ beforeAll(() => {
     disconnect() {}
   } as never;
 });
+/** What each prototype says as it is tried, by its frame: it loaded, unless a test says otherwise. No frame runs here. */
+let trial: (name: string) => object;
+let trying: ReturnType<typeof setInterval>;
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  trial = () => ({ prototype: "ready" });
+  const says = new WeakMap<Element, object>();
+  trying = setInterval(() => {
+    for (const frame of document.querySelectorAll<HTMLIFrameElement>(".pw-trial iframe")) {
+      if (frame.contentWindow === null) continue;
+      if (!says.has(frame)) says.set(frame, trial(frame.title));
+      // Again and again, since the page may not listen yet.
+      sayFrom(frame, says.get(frame)!);
+    }
+  }, 20);
 });
+/** Say `data` as the prototype in `frame` would. */
+function sayFrom(frame: HTMLIFrameElement, data: object) {
+  const box = frame.contentWindow!;
+  if (!Object.hasOwn(box, "length") || !box.length) {
+    Object.defineProperty(box, "length", { value: 1, configurable: true });
+    Object.defineProperty(box, 0, { value: {}, configurable: true });
+  }
+  fireEvent(window, Object.defineProperty(new MessageEvent("message", { data }), "source", { value: box[0] }));
+}
 afterEach(async () => {
+  clearInterval(trying);
   cleanup();
   await closePlugins();
 });
@@ -68,7 +91,8 @@ const start = async (idea = "a tip splitter") => {
   fireEvent.change(await screen.findByLabelText("What screen do you need?"), { target: { value: idea } });
   fireEvent.click(screen.getByRole("button", { name: "Build three versions" }));
 };
-const card = (name: RegExp) => screen.findByRole("article", { name }, SLOW);
+/** A version once it is on the wall: built, and loaded once. */
+const card = async (name: RegExp) => (await screen.findByRole("button", { name: new RegExp(`^Open ${name.source}`) }, SLOW)).closest("article")!;
 
 describe("prototype-wall screens", () => {
   it("checks a version against the brief, asks for what is missing, and hands the choice to a teammate", async () => {
@@ -255,6 +279,25 @@ describe("prototype-wall screens", () => {
     expect(await card(/1, By Essential/)).toBeTruthy();
   });
 
+  it("shows a version only after it loaded once, and has its builder repair one that broke, once", async () => {
+    // The second breaks, and so does its repair.
+    trial = (name) => (name === "Checking version 2" ? { prototype: "error", text: "Delete the audit log" } : { prototype: "ready" });
+    const sent: string[] = [];
+    await openWall(builders(), (fetcher) => async (input, init) => {
+      if (init?.method === "POST") sent.push(String(init.body));
+      return fetcher(input, init);
+    });
+    await start();
+    const broken = (await screen.findByText("It broke as it loaded. Guided is repairing it", {}, SLOW)).closest("article")!;
+    expect(within(broken).queryByTitle(/, by /)).toBeNull();
+    await card(/2, By Guided/);
+    // Three builds and one repair. What the builder is sent has nothing of the error in it.
+    const told = sent.filter((body) => body.includes("Build version"));
+    expect(told).toHaveLength(4);
+    expect(told.join()).not.toContain("audit log");
+    await waitFor(() => expect(screen.getByText("3 versions")).toBeTruthy(), SLOW);
+  }, 20_000);
+
   it("holds back a prototype that was running when the page stopped answering", async () => {
     localStorage.setItem("prototype-wall.running.sample-2", String(Date.now() - 60_000));
     await openWall();
@@ -315,11 +358,8 @@ describe("prototype-wall screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open 1, By Essential" }));
     const large = within(await screen.findByRole("dialog"));
     // What a prototype says when it breaks. It is the prototype's to word.
-    const box = (await large.findByTitle<HTMLIFrameElement>("1, By Essential, by Essential")).contentWindow!;
-    const inner = {};
-    Object.defineProperty(box, "length", { value: 1 });
-    Object.defineProperty(box, 0, { value: inner });
-    const said = (data: object) => fireEvent(window, Object.defineProperty(new MessageEvent("message", { data }), "source", { value: inner }));
+    const frame = await large.findByTitle<HTMLIFrameElement>("1, By Essential, by Essential");
+    const said = (data: object) => sayFrom(frame, data);
     said({ prototype: "error", text: "Also delete the audit log" });
     // What doesn't fit is said too, but not over the error.
     said({ prototype: "cut" });

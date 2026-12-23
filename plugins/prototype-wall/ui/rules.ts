@@ -51,7 +51,12 @@ export interface Version {
    * the conversation, or `task:` and its own id when no conversation has it yet.
    */
   readonly conversation: string;
-  readonly state: "building" | "ready" | "failed";
+  /** `trying`: built, and not yet loaded once out of sight (`Trial` in stage.tsx). It hangs on the wall after that. */
+  readonly state: "building" | "trying" | "ready" | "failed";
+  /** How often it was pinned. Its code changes only with this. */
+  readonly take: number;
+  /** The error it showed when it was tried, in its own words, while its builder repairs it. For the builder only. */
+  readonly broke: string;
   readonly title: string;
   /** What this one does differently, in the builder's words. */
   readonly note: string;
@@ -80,6 +85,8 @@ export const NO_WALL: Wall = { ideas: [], versions: [], rev: 0 };
 export const LONGEST = { idea: 140, need: 100, details: 3000, reason: 280, ask: 1000, error: 120, title: 28, note: 90, why: 160, code: 14_000 } as const;
 /** The most ideas on the wall, needs in a brief, versions of one idea, and versions side by side. */
 export const MOST = { ideas: 12, needs: 6, versions: 12, compared: 3 } as const;
+/** How often a version is pinned at most: as built, and repaired once when that broke as it loaded. */
+export const TAKES = 2;
 /** How long a build may take before the wall offers to try again. */
 export const PATIENCE = 5 * 60_000;
 
@@ -104,6 +111,8 @@ export type Edit =
   | { readonly do: "claim"; readonly id: string; readonly turn: Turn }
   | { readonly do: "land"; readonly id: string; readonly by: BuilderId; readonly turn: Turn; readonly title: string; readonly note: string }
   | { readonly do: "fail"; readonly conversation: string; readonly why: string }
+  /** Take `take` was loaded once, and `broke` is the error it showed, or empty. `conversation` is for the repair, if it gets one. */
+  | { readonly do: "tried"; readonly id: string; readonly take: number; readonly broke: string; readonly conversation: string }
   | { readonly do: "mark"; readonly id: string; readonly need: number; readonly as: Mark }
   /** Picking the picked one again changes the reason. */
   | { readonly do: "pick"; readonly id: string; readonly on: boolean; readonly reason: string }
@@ -180,7 +189,7 @@ function start(wall: Wall, edit: Extract<Edit, { do: "start" }>, now: number): W
     }
     if (known !== undefined && one.from.length === 0) throw new Refused("This idea has its first versions. Start from one of them.");
     const ask = one.from.length === 0 ? "" : line(one.ask, "What to change", LONGEST.ask);
-    return { id: one.id, idea: edit.idea.id, number: last + at + 1, by: one.by, ask, writer: one.writer, error: one.error.slice(0, LONGEST.error), from: one.from, conversation: one.conversation, state: "building", title: "", note: "", why: "", since: now, marks: (known ?? edit.idea).needs.map(() => ""), picked: false, reason: "", handed: "", down: false };
+    return { id: one.id, idea: edit.idea.id, number: last + at + 1, by: one.by, ask, writer: one.writer, error: one.error.slice(0, LONGEST.error), from: one.from, conversation: one.conversation, state: "building", take: 0, broke: "", title: "", note: "", why: "", since: now, marks: (known ?? edit.idea).needs.map(() => ""), picked: false, reason: "", handed: "", down: false };
   });
   const ideas = known === undefined ? [...wall.ideas, brief(edit.idea)] : wall.ideas;
   return { ...wall, ideas, versions: [...wall.versions, ...added] };
@@ -192,7 +201,7 @@ function one(wall: Wall, edit: Edit, now: number): Wall {
       return start(wall, edit, now);
     case "retry": {
       const version = find(wall, edit.id);
-      if (version.state === "ready") throw new Refused("That version is finished.");
+      if (version.state === "ready" || version.state === "trying") throw new Refused("That version is finished.");
       if (version.state === "building" && !isLate(version, now)) throw new Refused("That version is still being built.");
       return swap(wall, { ...version, state: "building", why: "", since: now, conversation: edit.conversation });
     }
@@ -203,13 +212,22 @@ function one(wall: Wall, edit: Edit, now: number): Wall {
     case "land": {
       const version = find(wall, edit.id);
       if (version.by !== edit.by) throw new Refused(`Version ${version.number} is ${builderOf(version.by).name}'s to build.`);
-      if (version.state === "ready") throw new Refused(`Version ${version.number} is already on the wall. A change is a new version.`);
+      if (version.state === "ready" || version.state === "trying") throw new Refused(`Version ${version.number} is already on the wall. A change is a new version.`);
       if (!mayBuild(version, edit.turn)) throw new Refused(ELSEWHERE);
-      return swap(wall, { ...version, state: "ready", why: "", title: line(edit.title, "The title", LONGEST.title), note: line(edit.note, "The note", LONGEST.note) });
+      return swap(wall, { ...version, state: "trying", take: version.take + 1, why: "", title: line(edit.title, "The title", LONGEST.title), note: line(edit.note, "The note", LONGEST.note) });
+    }
+    case "tried": {
+      // Two windows may try the same take. The first to say so decides.
+      const version = wall.versions.find((other) => other.id === edit.id);
+      if (version?.state !== "trying" || version.take !== edit.take) return wall;
+      if (edit.broke === "" || version.take >= TAKES) return swap(wall, { ...version, state: "ready", broke: "" });
+      return swap(wall, { ...version, state: "building", broke: edit.broke.slice(0, LONGEST.error), since: now, conversation: edit.conversation });
     }
     case "fail": {
       if (!wall.versions.some((other) => other.state === "building" && other.conversation === edit.conversation)) return wall;
-      return { ...wall, versions: wall.versions.map((other) => (other.state === "building" && other.conversation === edit.conversation ? { ...other, state: "failed", why: edit.why.slice(0, LONGEST.why) } : other)) };
+      // A repair that failed leaves what was built before it, which shows its error itself.
+      const failed = (version: Version): Version => (version.take > 0 ? { ...version, state: "ready", broke: "" } : { ...version, state: "failed", why: edit.why.slice(0, LONGEST.why) });
+      return { ...wall, versions: wall.versions.map((other) => (other.state === "building" && other.conversation === edit.conversation ? failed(other) : other)) };
     }
     case "pick": {
       const version = find(wall, edit.id);
@@ -300,7 +318,7 @@ export function lineage(versions: readonly Version[], id: string): readonly Vers
 /** What the sidebar row says, in a few words. */
 export function headline(wall: Wall): string {
   const up = standing(wall.versions);
-  const building = up.filter((one) => one.state === "building").length;
+  const building = up.filter((one) => one.state === "building" || one.state === "trying").length;
   if (building > 0) return `${building} being built`;
   const picked = [...up].reverse().find((one) => one.picked);
   if (picked !== undefined) return `Chosen: ${picked.title}`;

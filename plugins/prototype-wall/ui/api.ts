@@ -1,6 +1,7 @@
 /** The wall as the screens hold it: the stored one with changes not yet answered on top, or the sample, which only the page has. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
+import { forgive } from "./frame";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 import { apply, type BuilderId, builderOf, called, type Edit, type Idea, NO_WALL, Refused, type Version, type Wall } from "./rules";
 
@@ -25,6 +26,8 @@ export interface Held {
   /** Hang empty versions and put each builder to work. The new versions' ids and whether they were stored, or nothing when it was refused at once. */
   readonly build: (idea: Idea, orders: readonly Order[]) => { readonly ids: readonly string[]; readonly held: Promise<boolean> } | undefined;
   readonly retry: (version: Version) => void;
+  /** Say how the first loading of one take went: the error it showed, or nothing. Its builder repairs the first that broke. Rejects when Teammates doesn't answer. */
+  readonly tried: (version: Pick<Version, "id" | "take">, broke: string) => Promise<void>;
   readonly undo: Undo | undefined;
   readonly takeBack: () => void;
   readonly problem: string | undefined;
@@ -55,7 +58,7 @@ export function useSampleWall(first: Wall): Held {
     setUndo(back);
     return true;
   }, []);
-  return useMemo(() => ({ wall, clock: () => 0, edit, build: () => undefined, retry: () => {}, undo, takeBack: () => undo !== undefined && void edit(undo.edits), problem: undefined, sample: true }), [wall, undo, edit]);
+  return useMemo(() => ({ wall, clock: () => 0, edit, build: () => undefined, retry: () => {}, tried: async () => {}, undo, takeBack: () => undo !== undefined && void edit(undo.edits), problem: undefined, sample: true }), [wall, undo, edit]);
 }
 
 /** The user's stored wall. Edits are sent one after the other, in the order they were made. */
@@ -84,6 +87,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
   const shown = useRef(wall);
   shown.current = wall;
 
+  const newer = useCallback((next: Wall) => setAnswered((now) => (now === undefined || next.rev >= now.rev ? next : now)), []);
   const edit = useCallback(
     (edits: readonly Edit[], back?: Undo): Promise<boolean> => {
       const at = clock();
@@ -103,7 +107,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
         let held = false;
         try {
           const answer = await run<{ wall: Wall; refused?: string }>("edit", { edits });
-          setAnswered((now) => (now === undefined || answer.wall.rev >= now.rev ? answer.wall : now));
+          newer(answer.wall);
           held = answer.refused === undefined;
           if (!held) setProblem(answer.refused);
         } catch (error) {
@@ -118,7 +122,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
       line.current = done;
       return done;
     },
-    [clock, run, refresh],
+    [clock, run, refresh, newer],
   );
 
   const send = useCallback(
@@ -159,13 +163,33 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
     },
     [edit, send],
   );
+  const repairs = useRef(new Map<string, string>());
+  const tried = useCallback(
+    async ({ id, take }: Pick<Version, "id" | "take">, broke: string) => {
+      // The same when it is said again after a lost answer, so the repair it may have opened is found.
+      const conversation = repairs.current.get(`${id}/${take}`) ?? newId("prototype");
+      repairs.current.set(`${id}/${take}`, conversation);
+      const { by, idea } = shown.current.versions.find((one) => one.id === id)!;
+      const job: Job = { by, conversation, title: `Repair: ${shown.current.ideas.find((one) => one.id === idea)?.text ?? "prototype"}`, message: wordsFor(id) };
+      if (broke !== "") remember(job);
+      // Not through `edit`: the user didn't do this, so what they can undo stays.
+      const { wall: now } = await run<{ wall: Wall }>("edit", { edits: [{ do: "tried", id, take, broke, conversation }] });
+      // The one that froze the page is replaced by its repair. After the last take the mark stays, and the wall holds it paused.
+      if (now.versions.some((one) => one.id === id && one.state === "building")) forgive(id);
+      newer(now);
+      // Another window may have said it first, and then its builder has it.
+      if (now.versions.some((one) => one.state === "building" && one.conversation === conversation)) void send(job);
+      else forget(job);
+    },
+    [run, newer, send],
+  );
   // A reload can fall between storing a version and telling its builder. The page that comes back tells it.
   useEffect(() => {
     if (read === undefined) return;
     for (const job of leftOver()) if (read.versions.some((one) => one.state === "building" && one.conversation === job.conversation)) void send(remember(job));
   }, [read, send]);
   const takeBack = useCallback(() => undo !== undefined && void edit(undo.edits), [edit, undo]);
-  return { wall, clock, edit, build, retry, undo, takeBack, problem, sample: false, loaded: base !== undefined, failed, refresh };
+  return { wall, clock, edit, build, retry, tried, undo, takeBack, problem, sample: false, loaded: base !== undefined, failed, refresh };
 }
 
 // Names the version only. What it is for may be a model's words, and the builder reads that with a tool, never as the user's message.
@@ -218,9 +242,10 @@ export interface CodeRead {
   readonly failed: boolean;
   readonly retry: () => void;
 }
-/** A finished version's code. It never changes, so it is read once. */
-export function useCode(id: string): CodeRead {
-  const known = useContext(KnownCode)[id] ?? fetched.get(id);
+/** The code of one take of a version. That never changes, so it is read once. */
+export function useCode(id: string, take: number): CodeRead {
+  const key = `${id}/${take}`;
+  const known = useContext(KnownCode)[id] ?? fetched.get(key);
   const client = usePageClient();
   const [html, setHtml] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -231,7 +256,7 @@ export function useCode(id: string): CodeRead {
     client.view(viewRef("prototype-wall", "code"), { id } as never).then(
       ({ value }) => {
         const read = (value as { html: string | null }).html;
-        if (read !== null) fetched.set(id, read);
+        if (read !== null) fetched.set(key, read);
         if (!gone) read === null ? setFailed(true) : setHtml(read);
       },
       () => !gone && setFailed(true),
@@ -239,7 +264,7 @@ export function useCode(id: string): CodeRead {
     return () => {
       gone = true;
     };
-  }, [client, id, known, tries]);
+  }, [client, id, key, known, tries]);
   return {
     html: known ?? html,
     failed,

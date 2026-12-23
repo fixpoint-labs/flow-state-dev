@@ -5,6 +5,7 @@ import { builderOf, isLate, PAGE, together } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 import { useDrafts, Viewer } from "./viewer";
 import { Notice, Ticked, WallGrid } from "./wall";
+import { Trials } from "./stage";
 import "./prototype-wall.css";
 
 interface Props {
@@ -35,7 +36,9 @@ export default function VersionsCard({ item, openPage }: Props) {
           ? `${later.why} Try again on ${where}`
           : isLate(later, clock)
             ? `${builderOf(later.by).name} hasn’t come back with version ${later.number}. Try again on ${where}`
-            : `Version ${later.number} is being built, on ${where}`;
+            : later.state === "trying"
+              ? `Version ${later.number} is being checked, on ${where}`
+              : `Version ${later.number} is being built, on ${where}`;
   const now = ticked.filter((id) => versions.some((one) => one.id === id && one.state === "ready"));
   return (
     <section className="pw-root pw-chat" aria-label="Prototypes">
@@ -45,6 +48,7 @@ export default function VersionsCard({ item, openPage }: Props) {
         <Notice>These versions were taken off the Prototype Wall.</Notice>
       ) : (
         <>
+          <Trials held={held} versions={later === undefined ? versions : [...versions, later]} />
           <h3 className="pw-chat-title">{idea?.text}</h3>
           <WallGrid
             held={held}

@@ -22,7 +22,8 @@ Or ask in a conversation. Tell **Essential**, **Guided** or **Detailed** "Show m
 - A change or a mix is a new version, by any of the three. It stands under what it was made from. Nothing is overwritten.
 - **Copy decision** gives you the choice, the reason, the checked brief and the versions you looked at, as text. **Hand over to** drafts a message to a teammate from your brief, your marks, the approach and your reason. You read it, change it and send it. Coding workers aren’t in the list, since they have no conversation: hand over to **Chief of Staff** to have it built.
 - A wall holds 12 versions, and there is space for 12 screens. The brief can’t be changed once its versions are started: ask for a change, or start a new one.
-- A prototype is a sketch, and some have a fault. If one hits an error, or something in it doesn’t fit while you use it, the wall says so and offers to ask for a fix. What doesn’t fit can be scrolled to.
+- Before a version is shown, the wall loads it once out of sight. If it breaks, its builder gets one try to repair it. If that breaks too, the wall shows it with its error. The check runs while the wall, or the card in a conversation, is open.
+- A prototype is a sketch, and some have a fault that shows only in use. If one hits an error, or something in it doesn’t fit while you use it, the wall says so and offers to ask for a fix. What doesn’t fit can be scrolled to.
 - A builder that fails says why, and **Try again** starts it over.
 
 ## What a prototype can do
@@ -33,7 +34,7 @@ One thing the box can’t stop: a browser may look up a web address, or connect 
 
 The message that hands a screen over holds nothing from a prototype: no title, no note, no code and no error text. If you gave the brief in a conversation, a teammate worded it for you, so you confirm those words before you can send them. A teammate that wants to see how the prototype works can ask the one that built it, or you press **Copy code** and give it yourself.
 
-A prototype that loops forever as it opens can freeze the tab in some browsers. Open Teammates again, and that version waits until you press **Run it**.
+A prototype that loops forever as it opens can freeze the tab in some browsers. Open Teammates and the wall again: a version that did this while it was checked goes back to its builder once, and any other waits until you press **Run it**.
 
 ## Remove it
 

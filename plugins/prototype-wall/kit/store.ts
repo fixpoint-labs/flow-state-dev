@@ -27,7 +27,9 @@ export const wallSchema = z.object({
       error: z.string(),
       from: z.array(id),
       conversation: z.string(),
-      state: z.enum(["building", "ready", "failed"]),
+      state: z.enum(["building", "trying", "ready", "failed"]),
+      take: z.number(),
+      broke: z.string(),
       title: z.string(),
       note: z.string(),
       why: z.string(),
@@ -47,6 +49,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("start"), idea: brief, versions: z.array(z.object({ id, by, ask: z.string(), writer, error: z.string(), from: z.array(id).max(2), conversation })).min(1).max(3) }),
   z.object({ do: z.literal("retry"), id, conversation }),
   z.object({ do: z.literal("fail"), conversation, why: z.string() }),
+  z.object({ do: z.literal("tried"), id, take: z.number().int().min(1), broke: z.string(), conversation }),
   z.object({ do: z.literal("mark"), id, need: z.number().int().min(0), as: mark }),
   z.object({ do: z.literal("pick"), id, on: z.boolean(), reason: z.string() }),
   z.object({ do: z.literal("hand"), id, to: z.string().min(1).max(80) }),
@@ -99,5 +102,5 @@ export async function editWall(ctx: BlockContext, plan: (now: Wall) => readonly 
 /** Delete the code of the versions `before` had and `after` doesn't. */
 export async function dropCode(ctx: BlockContext, before: Wall, after: Wall): Promise<void> {
   const left = new Set(after.versions.map((one) => one.id));
-  for (const { id: gone, state } of before.versions) if (!left.has(gone) && state === "ready") await codesOf(ctx).delete(gone);
+  for (const { id: gone, take } of before.versions) if (!left.has(gone) && take > 0) await codesOf(ctx).delete(gone);
 }

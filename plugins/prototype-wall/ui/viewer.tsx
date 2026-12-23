@@ -110,7 +110,7 @@ function One({ held, idea, version, front, onRemove, onEscape, onFix, onError, o
   return (
     <section className="pw-large" data-front={front || undefined} data-picked={version.picked || undefined} aria-label={`Version ${called(version)}`}>
       <div className="pw-paper">
-        <Stage id={version.id} size={idea.size} label={`${called(version)}, by ${builderOf(version.by).name}`} tabbable onTrouble={(next) => {
+        <Stage id={version.id} take={version.take} size={idea.size} label={`${called(version)}, by ${builderOf(version.by).name}`} tabbable onTrouble={(next) => {
             setTrouble((now) => worse(now, next));
             if ("error" in next) onError(next.error);
           }} onEscape={onEscape} />
@@ -239,7 +239,7 @@ function Change({ held, idea, from, error, drafts, onBuilt }: { held: Held; idea
 }
 
 function More({ held, version, onGone }: { held: Held; version: Version; onGone: () => void }) {
-  const { html } = useCode(version.id);
+  const { html } = useCode(version.id, version.take);
   const { said, copy } = useCopy(html ?? "");
   return (
     <div className="pw-more">
