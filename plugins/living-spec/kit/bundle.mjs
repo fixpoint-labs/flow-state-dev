@@ -10,6 +10,7 @@ import { z as z2 } from "zod";
 // ../../plugins/living-spec/ui/rules.ts
 var MOST = { lines: 30, checks: 8, leans: 6, removed: 5 };
 var LONGEST = { title: 80, line: 240, note: 200, path: 200, quote: 300 };
+var TAKEN_BACK = 5 * 6e4;
 var NO_SPEC = { title: "", lines: [], removed: [], version: 0 };
 var Refused = class extends Error {
 };
@@ -21,14 +22,20 @@ var words = (text, most, what) => {
   if (said.length > most) throw new Refused(`${what} is too long. Keep it under ${most} characters.`);
   return said;
 };
-var lineWords = (text) => words(text.replace(new RegExp("(?![\\u200c\\u200d])\\p{Cf}", "gu"), ""), LONGEST.line, "A line");
+var lineWords = (text) => {
+  const said = oneLine(text.replace(new RegExp("(?![\\u200c\\u200d])\\p{Cf}", "gu"), ""));
+  if (said.length > LONGEST.line) throw new Refused(`\u201C${said.slice(0, 40)}\u2026\u201D is too long, with ${said.length} characters. Keep a line under ${LONGEST.line}.`);
+  return words(said, LONGEST.line, "A line");
+};
 var plain = (text) => oneLine(text).toLowerCase().replace(/[.\s]+$/, "");
 var same = (a, b) => b !== void 0 && plain(a) === plain(b);
 var ON = "(?:(?![\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}])[\\p{L}\\p{N}_])";
 var [STARTS, ENDS] = [new RegExp(`^${ON}`, "u"), new RegExp(`${ON}$`, "u")];
 var GOES_ON = new RegExp(`^(?:${ON}|[.]\\d|,\\d{3}(?!\\d))`, "u");
 var BEGAN = new RegExp(`(?:${ON}|\\d[.])$`, "u");
-function says(flat2, quote) {
+var says = (flat2, quote) => times(flat2, quote) > 0;
+function times(flat2, quote) {
+  let count = 0;
   const [first, last, thousands] = [STARTS.test(quote), ENDS.test(quote), /^\d{3}(?!\d)/.test(quote)];
   for (let at = flat2.indexOf(quote); at !== -1; at = flat2.indexOf(quote, at + 1)) {
     const end = at + quote.length;
@@ -36,9 +43,9 @@ function says(flat2, quote) {
     const before = flat2.slice(Math.max(0, at - 2), at);
     const minus = /^\d/.test(quote) && /(?:^|[^\p{L}\p{N}_)\]])-$/u.test(before);
     const began = first && (minus || BEGAN.test(before) || thousands && /\d,$/.test(before));
-    if (!goesOn && !began) return true;
+    if (!goesOn && !began) count += 1;
   }
-  return false;
+  return count;
 }
 var isHeading = (text) => text.startsWith("#");
 var headingText = (text) => text.replace(/^#+\s*/, "");
@@ -132,12 +139,18 @@ function changed(spec, edit2, maker) {
         leaned: Object.fromEntries(leans.map((id2) => [id2, lineOf(spec, id2).text])),
         whileGone: edit2.says === "no" && maker.seen.checks[proof?.id ?? ""]?.holds === false && (last === proof || last?.whileGone === true)
       };
-      const kept = line2.checks.filter((one) => !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
+      const mistaken = edit2.says === "no" && proof !== void 0 && last === proof && proof.by === maker.by && maker.at - proof.at < TAKEN_BACK && maker.seen.checks[proof.id]?.holds !== false;
+      const kept = line2.checks.filter((one) => !(mistaken && one === proof) && !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
       return swap(line2, { leans, checks: [check, ...kept].slice(0, MOST.checks) });
     }
     case "job": {
       const line2 = lineOf(spec, edit2.id);
-      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: lineWords(edit2.words) } });
+      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: lineWords(edit2.words), at: maker.at, asked: false } });
+    }
+    case "asked": {
+      const its = (line2) => line2.job?.task === edit2.task && !line2.job.asked;
+      if (!spec.lines.some(its)) throw new Refused("Another window has already asked for that check.");
+      return { ...spec, lines: spec.lines.map((line2) => its(line2) ? { ...line2, job: { ...line2.job, asked: true } } : line2) };
     }
   }
 }
@@ -171,7 +184,7 @@ function alone(spec, seen, line2) {
     return holds(seen, newest) ? { state: "proven", why: "file", check: newest, blame: null } : { state: "broken", why: "gone", check: newest, blame: null };
   }
   if (!holds(seen, newest)) return { state: "open", why: "doubtful", check: newest, blame: null };
-  return proofs.length > 0 ? { state: "broken", why: "contradicted", check: newest, blame: null } : { state: "open", why: "denied", check: newest, blame: null };
+  return proofs.length > 0 ? { state: "broken", why: "contradicted", check: newest, blame: null } : { state: "untrue", why: "denied", check: newest, blame: null };
 }
 var stands = (verdict) => verdict?.state === "proven" || verdict?.state === "yours";
 function judge(spec, seen) {
@@ -190,7 +203,7 @@ function judge(spec, seen) {
 }
 function tally(verdicts) {
   const count = (state) => [...verdicts.values()].filter((one) => one.state === state).length;
-  return { all: verdicts.size, proven: count("proven"), yours: count("yours"), broken: count("broken"), open: count("open") };
+  return { all: verdicts.size, proven: count("proven"), yours: count("yours"), broken: count("broken"), untrue: count("untrue"), open: count("open") };
 }
 function jobOf(line2, tasks) {
   if (line2.job === null || !same(line2.job.words, line2.text)) return null;
@@ -205,13 +218,75 @@ import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/living-spec/kit/files.ts
+import { execFile } from "node:child_process";
 import { constants, existsSync } from "node:fs";
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+
+// ../../plugins/living-spec/kit/comments.ts
+var C_LIKE = /\.(?:[cm]?[jt]sx?|jsonc|java|kts?|go|rs|c|cc|cpp|h|hpp|cs|swift|php|scala|dart|proto|groovy|scss|less)$/i;
+var HASHED = /\.(?:py|rb|sh|bash|zsh|ya?ml|toml|tf|pl|r|ex|exs|php|conf|graphql)$|(?:^|\/)(?:Dockerfile|Makefile)[^/]*$/i;
+var DASHED = /\.(?:sql|lua)$/i;
+var MARKED = /\.(?:html?|xml|svg|vue|svelte|md|mdx)$/i;
+function withoutComments(path, text) {
+  const slashes = C_LIKE.test(path) || /\.(?:vue|svelte)$/i.test(path);
+  const stars = slashes || /\.(?:css|sql)$/i.test(path);
+  const hashes = HASHED.test(path);
+  const dashes = DASHED.test(path);
+  const marks = MARKED.test(path);
+  if (!slashes && !stars && !hashes && !dashes && !marks) return text;
+  const quoted = !marks;
+  let out = "";
+  let at = 0;
+  let kept = 0;
+  const skipTo = (end) => {
+    out += `${text.slice(kept, at)} `;
+    at = kept = end === -1 ? text.length : end;
+  };
+  const after = (mark, from) => {
+    const found = text.indexOf(mark, from);
+    return found === -1 ? -1 : found + mark.length;
+  };
+  while (at < text.length) {
+    const char = text[at];
+    const next = text[at + 1];
+    if (char === "\\") at += 2;
+    else if (stars && char === "/" && next === "*") skipTo(after("*/", at + 2));
+    else if (slashes && char === "/" && next === "/" && text[at - 1] !== ":") skipTo(text.indexOf("\n", at));
+    else if (hashes && char === "#" && (at === 0 || /\s/.test(text[at - 1]))) skipTo(text.indexOf("\n", at));
+    else if (dashes && char === "-" && next === "-") skipTo(text.indexOf("\n", at));
+    else if (marks && text.startsWith("<!--", at)) skipTo(after("-->", at + 4));
+    else if (quoted && (char === '"' || char === "'" || char === "`")) at = pastText(text, at, char);
+    else if (slashes && char === "/" && /(?:^|[(,=:[!&|?{};\n]|\breturn)\s*$/.test(text.slice(Math.max(0, at - 12), at))) at = pastPattern(text, at);
+    else at += 1;
+  }
+  return out + text.slice(kept);
+}
+function pastText(text, from, quote) {
+  for (let at = from + 1; at < text.length; at += 1) {
+    if (text[at] === "\\") at += 1;
+    else if (text[at] === quote) return at + 1;
+    else if (text[at] === "\n" && quote !== "`") return at;
+  }
+  return from + 1;
+}
+function pastPattern(text, from) {
+  let listed = false;
+  for (let at = from + 1; at < text.length && text[at] !== "\n"; at += 1) {
+    if (text[at] === "\\") at += 1;
+    else if (text[at] === "[") listed = true;
+    else if (text[at] === "]") listed = false;
+    else if (text[at] === "/" && !listed) return at + 1;
+  }
+  return from + 1;
+}
+
+// ../../plugins/living-spec/kit/files.ts
 var MOST_BYTES = 1e6;
-var SKIPPED = /^(?:\.git|\.flow-state|node_modules|dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
+var APART = /^(?:\.git|\.flow-state|node_modules)$/;
+var BUILT = /^(?:dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
+var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:.*[-_.])?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$|^client_secret|[-_]key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
 var Missing = class extends Refused {
 };
 function projectFolder(ctx) {
@@ -226,14 +301,44 @@ function projectFolder(ctx) {
 async function placeOf(root, path) {
   const parts = path.replace(/^\.\//, "").split(/[\\/]/);
   if (path.startsWith("/") || parts.some((part2) => part2 === ".." || /^[a-z]:$/i.test(part2))) throw new Refused("Give the file's path from the project's top folder.");
-  if (parts.some((part2) => SKIPPED.test(part2) || SECRET.test(part2))) throw new Refused(`${path} can't be used: it isn't one of the project's own files, or it may hold a secret.`);
+  if (parts.some((part2) => APART.test(part2))) throw new Refused(`${path} can't be used: it isn't one of the project's own files.`);
+  if (parts.some((part2) => SECRET.test(part2))) throw new Refused(`${path} can't be used: by its name, it may hold a secret.`);
   const [inside, real] = await Promise.all([realpath(root), realpath(join(root, ...parts)).catch((error) => {
     if (error.code === "ENOENT" || error.code === "ENOTDIR") throw new Missing(`There is no ${path} in the project.`);
     throw new Refused(`${path} can't be read.`);
   })]);
   if (!real.startsWith(inside.endsWith(sep) ? inside : `${inside}${sep}`)) throw new Refused(`${path} leads out of the project.`);
-  if (real.slice(inside.length).split(sep).some((part2) => SKIPPED.test(part2) || SECRET.test(part2))) throw new Refused(`${path} can't be used: it may hold a secret.`);
+  if (real.slice(inside.length).split(sep).some((part2) => APART.test(part2) || SECRET.test(part2))) throw new Refused(`${path} can't be used: it leads to a file that isn't the project's own, or may hold a secret.`);
   return real;
+}
+function git(root, ...args) {
+  const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_INDEX_FILE: _index, ...env } = process.env;
+  return new Promise((done) => {
+    execFile(
+      "git",
+      ["-C", root, "-c", "core.fsmonitor=false", "--literal-pathspecs", ...args],
+      { env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64e6, timeout: 2e4 },
+      (error, out) => done(error === null ? out : error.code === 1 && out === "" ? "" : void 0)
+    );
+  });
+}
+var shallowFirst = (paths) => {
+  const depth = new Map(paths.map((path) => [path, path.split("/").length]));
+  return paths.sort((a, b) => depth.get(a) - depth.get(b) || (a < b ? -1 : 1));
+};
+var pathsIn = (out) => shallowFirst([...new Set(out.split("\0"))].filter((path) => path !== "" && !path.endsWith("/") && !path.split("/").some((part2) => APART.test(part2) || SECRET.test(part2))));
+async function tracked(root, folder) {
+  if (!existsSync(join(root, ".git"))) return void 0;
+  const out = await git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder === "" ? "." : folder);
+  return out === void 0 ? void 0 : pathsIn(out);
+}
+async function ownPlace(root, path) {
+  const place = await placeOf(root, path);
+  const [names, inside] = await Promise.all([tracked(root, path.replace(/^\.\//, "")), realpath(root)]);
+  const real = place.slice(inside.length).split(sep).filter(Boolean).join("/");
+  if (names !== void 0 && names.length === 0 && (await tracked(root, real))?.length === 0) throw new Refused(`${path} can't be used: git ignores it, so it may be private or made by a build.`);
+  if (names === void 0 && real.split("/").some((part2) => BUILT.test(part2))) throw new Refused(`${path} can't be used: it is in a folder that usually holds built files.`);
+  return place;
 }
 var squeezed = (text) => text.replace(/\s+/g, " ");
 var read = /* @__PURE__ */ new Map();
@@ -250,20 +355,25 @@ async function textOf(place, path) {
     if (kept?.stamp !== stamp) {
       const text = await file.readFile("utf8");
       if (text.includes("\0")) throw new Refused(`${path} isn't a text file.`);
-      kept = { stamp, text, flat: squeezed(text) };
+      kept = { stamp, text, flat: squeezed(text), code: squeezed(withoutComments(place, text)) };
       read.delete(place);
       read.set(place, kept);
       if (read.size > 200) read.delete(read.keys().next().value);
     }
-    return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
+    return { text: kept.text, flat: kept.flat, code: kept.code, changed: info.mtimeMs };
   } finally {
     await file.close();
   }
 }
-async function mustSay(root, path, quote) {
-  const flat2 = squeezed(quote).trim();
-  if (flat2 === "") throw new Refused("Give the text in the file that shows it.");
-  if (!says((await textOf(await placeOf(root, path.trim()), path)).flat, flat2)) throw new Refused(`${path} doesn't say that. Copy the text exactly as it is in the file, with whole words and numbers.`);
+async function mustSay(root, path, quote, proof) {
+  const wanted = squeezed(quote).trim();
+  if (wanted === "") throw new Refused("Give the text in the file that shows it.");
+  const { flat: flat2, code } = await textOf(await ownPlace(root, path.trim()), path);
+  if (!says(flat2, wanted)) throw new Refused(`${path} doesn't say that. Copy the text exactly as it is in the file, with whole words and numbers.`);
+  if (!proof) return;
+  const count = times(code, wanted);
+  if (count === 0) throw new Refused(`In ${path} that text is a comment, or has one in it. A comment proves nothing. Give the code alone.`);
+  if (count > 1) throw new Refused(`${path} says that ${count} times, so the one that counts could change unseen. Give more of the text around it, such as the line before.`);
 }
 async function look(root, spec) {
   const checks = spec.lines.flatMap((line2) => line2.checks).filter((check) => check.path !== "");
@@ -275,25 +385,24 @@ async function look(root, spec) {
   }
   const one = async (check) => {
     try {
-      const { flat: flat2, changed: changed2 } = await textOf(await placeOf(root, check.path), check.path);
-      return says(flat2, squeezed(check.quote).trim()) ? { holds: true, changed: changed2 } : { holds: false, missing: "text", changed: changed2 };
+      const { flat: flat2, code, changed: changed2 } = await textOf(await placeOf(root, check.path), check.path);
+      return says(check.says === "yes" ? code : flat2, squeezed(check.quote).trim()) ? { holds: true, changed: changed2 } : { holds: false, missing: "text", changed: changed2 };
     } catch (error) {
       return error instanceof Missing ? { holds: false, missing: "file" } : { holds: true, unread: true };
     }
   };
   return { checks: Object.fromEntries(await Promise.all(checks.map(async (check) => [check.id, await one(check)]))) };
 }
-async function walk(root, under3, most) {
+async function walk(root, folder, most) {
   const paths = [];
-  let folders = [under3.trim().replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "")];
-  if (folders[0] !== "") await placeOf(root, folders[0]);
+  let folders = [folder];
   while (folders.length > 0) {
     const next = [];
-    for (const folder of folders) {
-      const found = await readdir(join(root, folder), { withFileTypes: true }).catch(() => []);
+    for (const folder2 of folders) {
+      const found = await readdir(join(root, folder2), { withFileTypes: true }).catch(() => []);
       for (const entry of found.sort((a, b) => a.name < b.name ? -1 : 1)) {
-        if (SKIPPED.test(entry.name) || SECRET.test(entry.name)) continue;
-        const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+        if (APART.test(entry.name) || BUILT.test(entry.name) || SECRET.test(entry.name)) continue;
+        const path = folder2 === "" ? entry.name : `${folder2}/${entry.name}`;
         if (entry.isDirectory()) next.push(path);
         else if (entry.isFile()) {
           if (paths.length >= most) return { paths, more: true };
@@ -305,30 +414,52 @@ async function walk(root, under3, most) {
   }
   return { paths, more: false };
 }
+async function folderIn(root, under3) {
+  const folder = under3.trim().replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "");
+  if (folder !== "") await placeOf(root, folder);
+  return folder;
+}
 async function listFiles(root, under3) {
-  const { paths, more } = await walk(root, under3, 400);
-  return paths.length === 0 ? "No files there." : `${paths.join("\n")}${more ? "\nThere are more. List one folder at a time." : ""}`;
+  const folder = await folderIn(root, under3);
+  const all = await tracked(root, folder);
+  const { paths, more } = all === void 0 ? await walk(root, folder, 400) : { paths: all.slice(0, 400), more: all.length > 400 };
+  return paths.length === 0 ? "No files there." : `${paths.join("\n")}${more ? `
+There are ${all === void 0 ? "more" : `${all.length - 400} more, deeper down`}. List one folder at a time.` : ""}`;
+}
+var MOST_LOOKED = 4e3;
+async function candidates(root, wanted, folder) {
+  if (await tracked(root, folder) === void 0) return walk(root, folder, MOST_LOOKED);
+  const word = (wanted.match(/[\x21-\x7e]+/g) ?? []).sort((a, b) => b.length - a.length)[0];
+  const out = word === void 0 ? void 0 : await git(root, "grep", "-l", "-z", "-F", "-i", "-I", "--no-textconv", "--untracked", "-e", word, "--", folder === "" ? "." : folder);
+  return { paths: out === void 0 ? await tracked(root, folder) ?? [] : pathsIn(out), more: false };
 }
 async function searchFiles(root, text, under3) {
   const wanted = squeezed(text).trim().toLowerCase();
   if (wanted === "") throw new Refused("Say what text to look for.");
-  const { paths, more } = await walk(root, under3, 4e3);
+  const { paths, more } = await candidates(root, wanted, await folderIn(root, under3));
   const found = [];
-  for (const path of paths) {
-    const file = await placeOf(root, path).then((place) => textOf(place, path)).catch(() => void 0);
+  const unread = [];
+  const partly = () => [
+    ...more ? [`Only the first ${MOST_LOOKED} files were searched. Search one folder at a time before you say that something is missing.`] : [],
+    ...unread.length === 0 ? [] : [`Not read, as too large or not text: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`]
+  ];
+  for (const [at, path] of paths.entries()) {
+    const file = await placeOf(root, path).then((place) => textOf(place, path)).catch((error) => {
+      if (error instanceof Refused && !(error instanceof Missing)) unread.push(path);
+      return void 0;
+    });
     if (file === void 0 || !file.flat.toLowerCase().includes(wanted)) continue;
     const before = found.length;
-    file.text.split("\n").forEach((line2, at) => {
-      if (squeezed(line2).toLowerCase().includes(wanted) && found.length < 40) found.push(`${path}:${at + 1}: ${line2.trim().slice(0, 200)}`);
+    file.text.split("\n").forEach((line2, row) => {
+      if (squeezed(line2).toLowerCase().includes(wanted) && found.length < 40) found.push(`${path}:${row + 1}: ${line2.trim().slice(0, 200)}`);
     });
     if (found.length === before) found.push(`${path}: says that over several lines.`);
-    if (found.length >= 40) return `${found.join("\n")}
-There may be more. Search one folder, or for longer text.`;
+    if (found.length >= 40) return [...found, `These are the first 40. ${paths.length - at - 1} more files may say it. Search one folder, or for longer text.`, ...partly()].join("\n");
   }
-  return found.length === 0 ? `Nothing says that${more ? " in the first 4,000 files. Search one folder" : ""}.` : found.join("\n");
+  return [...found.length === 0 ? ["Nothing says that."] : found, ...partly()].join("\n");
 }
 async function readLines(root, path, from) {
-  const { text } = await textOf(await placeOf(root, path), path);
+  const { text } = await textOf(await ownPlace(root, path), path);
   const all = text.split("\n");
   let size = 0;
   const shown = all.slice(from - 1, from + 249).map((line2) => line2.length > 2e3 ? `${line2.slice(0, 2e3)}\u2026 (line cut)` : line2).filter((line2) => (size += line2.length + 1) <= 14e3);
@@ -346,7 +477,7 @@ var line = z.object({
   text: z.string(),
   leans: z.array(id),
   checks: z.array(z.object({ id, says: says2, by: z.string(), at: z.number(), note: z.string(), path: z.string(), quote: z.string(), words: z.string(), leaned: z.record(z.string()), whileGone: z.boolean() })),
-  job: z.object({ task: z.string(), part, words: z.string() }).nullable()
+  job: z.object({ task: z.string(), part, words: z.string(), at: z.number(), asked: z.boolean() }).nullable()
 });
 var specSchema = z.object({ title: z.string(), lines: z.array(line), removed: z.array(z.object({ line, after: z.string() })), version: z.number() });
 var shownSchema = z.object({
@@ -366,7 +497,8 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("restore"), id }),
   z.object({ do: z.literal("lean"), id, on: id, is: z.boolean() }),
   z.object({ do: z.literal("check"), id, stamp: z.string(), says: says2, note: z.string(), path: z.string(), quote: z.string() }),
-  z.object({ do: z.literal("job"), id, part, task: z.string().min(1).max(200), words: z.string() })
+  z.object({ do: z.literal("job"), id, part, task: z.string().min(1).max(200), words: z.string() }),
+  z.object({ do: z.literal("asked"), task: z.string().min(1).max(200) })
 ]);
 var resources = {
   livingSpec: defineResource({ scope: "user", flowIsolation: false, stateSchema: specSchema, default: NO_SPEC })
@@ -385,7 +517,7 @@ async function editSpec(ctx, by, plan) {
       () => updateStateWith(refOf(ctx), (async (now) => {
         const edits = plan(now);
         const seen = await look(root, now);
-        for (const edit2 of edits) if (edit2.do === "check" && edit2.path.trim() !== "") await mustSay(root, edit2.path, edit2.quote);
+        for (const edit2 of edits) if (edit2.do === "check" && edit2.path.trim() !== "") await mustSay(root, edit2.path, edit2.quote, edit2.says === "yes");
         return { state: apply(now, edits, { by, at: Date.now(), seen }), result: void 0 };
       }))
     );
@@ -470,7 +602,7 @@ import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
 import { z as z3 } from "zod";
 
 // ../../plugins/living-spec/ui/words.ts
-var LABEL = { proven: "Proven", yours: "Your word", broken: "Broken", open: "Not proven" };
+var LABEL = { proven: "Proven", yours: "Your word", broken: "Broken", untrue: "Not true", open: "Not proven" };
 function ago(at, now = Date.now()) {
   const minutes = Math.round((now - at) / 6e4);
   if (minutes < 1) return "just now";
@@ -496,7 +628,7 @@ function reason(spec, line2, verdict, seen, tasks) {
     case "word":
       return [`You said so ${ago(check.at)}: ${check.note}`];
     case "gone":
-      return seen.checks[check.id]?.missing === "file" ? [{ code: check.path }, " is gone.", undone] : [{ code: check.path }, " no longer says ", { code: quote }, ".", undone];
+      return seen.checks[check.id]?.missing === "file" ? [{ code: check.path }, " is gone.", undone] : [{ code: check.path }, " no longer says ", { code: quote }, quote.endsWith("\u2026") ? "" : ".", undone];
     case "contradicted":
       return [`${check.by} found it isn\u2019t true any more. ${check.note}`, undone];
     case "reworded":
@@ -506,7 +638,7 @@ function reason(spec, line2, verdict, seen, tasks) {
     case "rests":
       return [`It has its own proof, but depends on line ${blamed}, which isn\u2019t proven.`];
     case "denied":
-      return [`Not true yet. ${check.note}`, undone];
+      return [check.note, undone];
     case "unsure":
       return [`${check.by} couldn\u2019t tell. ${check.note}`];
     case "doubtful":
@@ -592,11 +724,11 @@ var record = (says3) => (input, ctx) => inWords(async () => {
 });
 var proveSpecLine = handler2({
   name: "proveSpecLine",
-  description: "Record proof that a line of the living spec is true: a file and the exact text in it that shows it. Refused when the file doesn't hold that text.",
+  description: "Record proof that a line of the living spec is true: a file and the exact text in it that shows it. Refused when the file doesn't hold that text, holds it more than once, or only in a comment.",
   inputSchema: z3.object({
     line: lineCode,
     path: z3.string().describe("The file, from the project's top folder."),
-    text: z3.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, to its end, such as `MAX = 7;`. At most 120 characters."),
+    text: z3.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, to its end, such as `MAX = 7;`. Code, not a comment. It must be in the file only once: if it is there more often, add the line before it. Usually under 120 characters."),
     note: z3.string().describe("Why that text shows the line is true, one short plain sentence for somebody who doesn't read code, at most 70 characters."),
     leansOn: z3.array(z3.string()).optional().describe("Codes of the other lines this proof took for granted: if their words changed, this one would have to be checked again. Usually none.")
   }),
@@ -668,7 +800,7 @@ var index_default = defineKit({
     mainScreen(input, {
       slug: "living-spec",
       title: "Living Spec",
-      icon: "list-checks",
+      icon: "circle-check",
       waiting: "living-spec/broken",
       page: ui("main-page.tsx"),
       fallback: { sheet: ui("spec-sheet.tsx"), row: ui("launch.tsx") }

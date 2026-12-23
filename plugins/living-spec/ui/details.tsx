@@ -7,7 +7,7 @@ import { Button } from "./shared/parts";
 import { ago } from "./words";
 import { LEAD } from "./work";
 
-export function Details({ held, line, verdict, sample, onRemove, onCheck, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void } & Links) {
+export function Details({ held, line, verdict, sample, onRemove, onCheck, onStart, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void; /** Have Coder change the project for it. */ onStart?: () => void } & Links) {
   const { spec, seen, edit } = held;
   const { check } = verdict;
   const [vouching, setVouching] = useState(false);
@@ -107,6 +107,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
               Add proof
             </button>
           )}
+          {onStart === undefined ? null : <Button onClick={onStart}>Have Coder change the project</Button>}
           {onCheck === undefined ? null : <Button onClick={onCheck}>Have Spec Checker check it</Button>}
           <Button look="quiet" className={sample && onCheck === undefined ? "ls-inline" : undefined} onClick={onRemove}>
             Remove line
@@ -162,7 +163,7 @@ function Vouch({ held, line, onDone }: { held: Held; line: Line; onDone: () => v
           <input id={`${id}-path`} className="ls-field ls-mono" placeholder="src/export/limits.ts" value={path} maxLength={LONGEST.path} spellCheck={false} onChange={(event) => setPath(event.target.value)} />
           <label htmlFor={`${id}-quote`}>The text in it that shows the line is true</label>
           <textarea id={`${id}-quote`} className="ls-field ls-mono" rows={2} placeholder="MAX_ROWS = 10_000" value={quote} maxLength={LONGEST.quote} spellCheck={false} onChange={(event) => setQuote(event.target.value)} />
-          <small>The line shows as broken as soon as that text leaves the file.</small>
+          <small>Choose text that has to change if the line stops being true. The line shows as broken as soon as it leaves the file.</small>
         </>
       ) : (
         <>

@@ -27,7 +27,7 @@ const spec: Spec = {
     line("speed", [check("speed", 49, "bench/export.txt", "10,000 rows in 8.2 s", "The last timed run of a full export.", { limit: TEXT.limit })], { leans: ["limit"] }),
     line("zone", [check("zone", 48, "src/export/dates.ts", "timeZone: reader.timeZone", "Dates are written with the reader’s zone.")]),
     line("excel", [check("excel", 26, "", "", "Opened a real export in Excel on a Mac and on Windows.")]),
-    line("delete", [], { job: { task: "sample-task", part: "change", words: TEXT.delete } }),
+    line("delete", [], { job: { task: "sample-task", part: "change", words: TEXT.delete, at: now - 5 * HOUR, asked: true } }),
   ],
 };
 const seen: Seen = { checks: { "sample-zone": { holds: false, missing: "text", changed: now - 3 * HOUR } } };

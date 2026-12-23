@@ -91,11 +91,11 @@ const record = (says: "yes" | "no" | "unsure") => (input: { line: string; path: 
 
 const proveSpecLine = handler({
   name: "proveSpecLine",
-  description: "Record proof that a line of the living spec is true: a file and the exact text in it that shows it. Refused when the file doesn't hold that text.",
+  description: "Record proof that a line of the living spec is true: a file and the exact text in it that shows it. Refused when the file doesn't hold that text, holds it more than once, or only in a comment.",
   inputSchema: z.object({
     line: lineCode,
     path: z.string().describe("The file, from the project's top folder."),
-    text: z.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, to its end, such as `MAX = 7;`. At most 120 characters."),
+    text: z.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, to its end, such as `MAX = 7;`. Code, not a comment. It must be in the file only once: if it is there more often, add the line before it. Usually under 120 characters."),
     note: z.string().describe("Why that text shows the line is true, one short plain sentence for somebody who doesn't read code, at most 70 characters."),
     leansOn: z.array(z.string()).optional().describe("Codes of the other lines this proof took for granted: if their words changed, this one would have to be checked again. Usually none."),
   }),

@@ -59,13 +59,15 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
     setSending(true);
     setAnswer(undefined);
     setChecking(new Set(about));
+    let got = false;
     try {
       const { flow, requestId } = await messageTeammate(client, CHECKER, message);
+      got = true;
       const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
       if (done.status !== "completed") setAnswer({ failed: `Spec Checker couldn’t finish. ${done.error?.message ?? "Its conversation says why."}` });
       else if (typeof done.output === "string" && done.output.trim() !== "") setAnswer({ said: done.output.trim().replace(/\*\*|`/g, "") });
     } catch (error) {
-      setAnswer({ failed: `Spec Checker didn’t get that. ${errorText(error)}` });
+      setAnswer({ failed: got ? `Teammates stopped answering while Spec Checker was at work. The list shows what it recorded. ${errorText(error)}` : `Spec Checker didn’t get that. ${errorText(error)}` });
     }
     setSending(false);
     setChecking(new Set());
@@ -76,17 +78,36 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
   // Spec Checker doesn't hear when a task of another conversation ends, so this window asks it to look. With no window open, the line offers the check.
   const going = useRef(new Set<string>());
   const ended = useRef(new Set<string>());
+  const asking = useRef(false);
+  const latest = useRef(held);
+  latest.current = held;
   useEffect(() => {
     for (const line of held.spec.lines) {
       const job = jobOf(line, held.tasks);
       if (job?.status === "going" || job?.status === "waiting") going.current.add(job.task);
       else if (job?.status === "done" && going.current.delete(job.task)) ended.current.add(job.task);
     }
-    if (sending || starting || ended.current.size === 0) return;
-    const due = held.spec.lines.filter((line) => ended.current.has(jobOf(line, held.tasks)?.task ?? "") && !stands(held.verdicts.get(line.id)));
+    if (sending || starting || asking.current || ended.current.size === 0) return;
+    const over = [...ended.current];
     ended.current.clear();
-    if (due.length > 0) check(due);
+    asking.current = true;
+    void (async () => {
+      const mine = new Set<string>();
+      // Every open window sees the task end. The server lets one of them ask.
+      for (const task of over) if ((await held.send([{ do: "asked", task }])) === undefined) mine.add(task);
+      asking.current = false;
+      const now = latest.current;
+      const due = now.spec.lines.filter((line) => mine.has(jobOf(line, now.tasks)?.task ?? "") && !stands(now.verdicts.get(line.id)));
+      if (due.length > 0) check(due);
+    })();
   });
+  // What was said about a spec that was cleared isn't about the next one.
+  const titled = held.spec.title !== "";
+  const was = useRef(titled);
+  useEffect(() => {
+    if (was.current && !titled) setAnswer(undefined);
+    was.current = titled;
+  }, [titled]);
 
   /** File one task for Coder. It carries lines the user has in view, and nothing else a model wrote or a file says: only where to look. */
   const file = async (line: Line, tool: Coder & { ready: true }): Promise<string> => {

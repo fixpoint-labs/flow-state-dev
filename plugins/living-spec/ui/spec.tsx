@@ -31,7 +31,7 @@ export function SpecScreen({ aside = false, opened, openTeammate, openTask }: Li
 }
 
 const NOBODY: ReadonlySet<string> = new Set();
-const needsWork = (state: State) => state === "broken" || state === "open";
+const needsWork = (state: State) => state !== "proven" && state !== "yours";
 
 /** Before there is a spec: how to begin one, and a sample of what it becomes. */
 function Start({ held, work, openTeammate }: { held: Held; work: Work } & Links) {
@@ -105,19 +105,19 @@ const Drafting = () => (
 function Write({ held, work, children }: { held: Held; work: Work; children: ReactNode }) {
   const [title, setTitle] = useKept("living-spec.draft-title", "");
   const [text, setText] = useKept("living-spec.draft", "");
-  const found = useMemo(() => linesIn(text), [text]);
+  // A pasted document's first heading is its title.
+  const { found, heading } = useMemo(() => {
+    const all = linesIn(text);
+    return title.trim() === "" && isHeading(all[0] ?? "") ? { found: all.slice(1), heading: headingText(all[0]!) } : { found: all, heading: undefined };
+  }, [text, title]);
   const [writing, setWriting] = useState(text !== "" || title !== "");
   const [starting, setStarting] = useState(false);
   const [refused, setRefused] = useState<string>();
   const start = async (event: FormEvent) => {
     event.preventDefault();
     if (starting) return;
-    // A pasted document's first heading is its title.
-    const [first = "", ...rest] = found;
-    const named = title.trim() !== "" ? title : isHeading(first) ? headingText(first) : "Our spec";
-    const kept = title.trim() === "" && isHeading(first) ? rest : found;
     setStarting(true);
-    const problem = await held.send([{ do: "start", title: named, lines: withIds(kept) }]);
+    const problem = await held.send([{ do: "start", title: heading ?? (title.trim() === "" ? "Our spec" : title), lines: withIds(found) }]);
     setStarting(false);
     setRefused(problem);
     if (problem !== undefined) return;
@@ -160,6 +160,14 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
   /** The open line, where it has a column of its own. */
   const line = aside ? held.spec.lines.find((one) => one.id === opened?.line) : undefined;
   const verdict = line === undefined ? undefined : held.verdicts.get(line.id);
+  /** Send Coder for one line, where the project may have to change for it. */
+  const startOf = (one: Line) => {
+    const offer = work.coder?.ready === true && !work.busy && !work.starting ? offers(held.spec, held.verdicts, held.tasks).find((offer) => offer.line.id === one.id) : undefined;
+    return offer?.part === "change" ? () => work.start([offer]) : undefined;
+  };
+  const pane = useRef<HTMLElement>(null);
+  const beside = line?.id;
+  useEffect(() => pane.current?.scrollIntoView?.({ block: "nearest" }), [beside]);
   const some = waiting > 0 && waiting < held.verdicts.size;
   // The form that started it is gone, and the keyboard's place with it.
   useEffect(() => {
@@ -181,12 +189,12 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
       </Top>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       <div className="ls-columns">
-        <Document held={held} only={some && filtered ? needsWork : undefined} checking={work.checking} onCheck={onCheck} opened={opened} aside={aside} openTask={openTask} openTeammate={openTeammate} />
+        <Document held={held} only={some && filtered ? needsWork : undefined} checking={work.checking} onCheck={onCheck} startOf={startOf} opened={opened} aside={aside} openTask={openTask} openTeammate={openTeammate} />
         <div className="ls-aside">
           <Answer work={work} openTeammate={openTeammate} />
           <ToDo held={held} work={work} />
           {line === undefined || verdict === undefined ? null : (
-            <section className="ls-pane" aria-label={`Line ${numbers(held.spec).get(line.id)}`}>
+            <section ref={pane} className="ls-pane" aria-label={`Line ${numbers(held.spec).get(line.id)}`}>
               <header>
                 <h3>Line {numbers(held.spec).get(line.id)}</h3>
                 <Button look="quiet" onClick={() => opened?.open()}>
@@ -205,6 +213,7 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
                   removeLine(held, line);
                 }}
                 onCheck={onCheck === undefined || work.checking.has(line.id) ? undefined : () => onCheck(line)}
+                onStart={startOf(line)}
                 openTask={openTask}
                 openTeammate={openTeammate}
               />
@@ -302,9 +311,12 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
   /** The change after which every line was wanted, not only those it cost. */
   const [every, setEvery] = useState<number>();
   const [listing, setListing] = useState(false);
-  const all = offers(spec, verdicts, tasks).filter((offer) => !work.checking.has(offer.line.id));
+  const due = offers(spec, verdicts, tasks).filter((offer) => !work.checking.has(offer.line.id));
+  const all = due.filter((offer) => !offer.alone);
   const struck = undo !== undefined && undo.lost.length > 0 && every !== undo.n ? all.filter((offer) => undo.lost.includes(offer.line.id)) : [];
   const shown = struck.length > 0 ? struck : all;
+  /** Lines that aren't true: the user decides whether the project or the line is wrong. */
+  const wrong = struck.length > 0 ? [] : due.filter((offer) => offer.alone);
   const changes = shown.filter((offer) => offer.part === "change");
   const able = work.coder?.ready === true;
   const open = struck.length > 0 || listing;
@@ -314,8 +326,8 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
     if (undo !== undefined && (document.activeElement === null || document.activeElement === document.body)) bar.current?.querySelector<HTMLElement>(".ls-undo")?.focus({ preventScroll: true });
   }, [undo]);
   const cost = undo === undefined || undo.lost.length === 0 ? "" : `L${linesNamed(undo.lost.map((id) => number.get(id))).slice(1)} lost ${undo.lost.length === 1 ? "its" : "their"} proof.`;
-  if (shown.length === 0 && undo === undefined && !work.busy) return children ?? null;
-  const inState = (state: string) => shown.filter((offer) => verdicts.get(offer.line.id)?.state === state).length;
+  if (shown.length === 0 && wrong.length === 0 && undo === undefined && !work.busy) return children ?? null;
+  const inState = (state: string) => [...shown, ...wrong].filter((offer) => verdicts.get(offer.line.id)?.state === state).length;
   const named = (part: Offer["part"]) => linesNamed(shown.filter((offer) => offer.part === part).map((offer) => number.get(offer.line.id)));
   const checks = shown.length > changes.length;
   return (
@@ -330,11 +342,17 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
           </Button>
         </div>
       )}
+      {struck.length > 0 || shown.length + wrong.length === 0 ? null : <h3>{counts({ all: shown.length + wrong.length, proven: 0, yours: 0, broken: inState("broken"), untrue: inState("untrue"), open: inState("open") })}</h3>}
+      {wrong.length === 0 ? null : (
+        <p>
+          {`L${linesNamed(wrong.map((offer) => number.get(offer.line.id))).slice(1)}`} {wrong.length === 1 ? "isn’t true of the project. Open it to correct its words" : "aren’t true of the project. Open one to correct its words"}{able ? " or to have Coder change the project." : ", or change the project."}
+        </p>
+      )}
       {shown.length === 0 ? null : (
         <>
-          {struck.length > 0 ? null : <h3>{counts({ all: shown.length, proven: 0, yours: 0, broken: inState("broken"), open: inState("open") })}</h3>}
           {/* What the button does, where the list doesn’t say it. */}
           {listing || changes.length === 0 ? null : <p className="ls-brief" data-listed={open || undefined}>{able ? `Coder changes the project so that ${named("change")} ${changes.length === 1 ? "is" : "are"} true.${checks ? ` Spec Checker ${struck.length > 0 ? "then " : ""}checks ${named("check")}.` : ""}` : `The project has to change for ${named("change")}.`}</p>}
+          {changes.length === 0 && inState("broken") > 0 ? <p className="ls-brief">The text may only have moved, so Spec Checker looks first.</p> : null}
           {!open ? null : <ul>
             {shown.slice(0, 6).map((offer) => (
               <li key={offer.line.id}>
@@ -378,6 +396,7 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
               </Button>
             ) : null}
           </div>
+          {changes.length > 0 && work.coder?.ready === true && !work.coder.chosen ? <small>Coder will use {work.coder.label}. You can pick another tool in Chief of Staff’s conversation first.</small> : null}
           {open && changes.length > 0 && work.coder?.ready === false ? <small>{work.coder.why}</small> : null}
         </>
       )}

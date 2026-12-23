@@ -21,7 +21,7 @@ export default defineKit({
       mainScreen(input, {
         slug: "living-spec",
         title: "Living Spec",
-        icon: "list-checks",
+        icon: "circle-check",
         waiting: "living-spec/broken",
         page: ui("main-page.tsx"),
         fallback: { sheet: ui("spec-sheet.tsx"), row: ui("launch.tsx") },

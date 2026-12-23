@@ -14,7 +14,7 @@ const line = z.object({
   text: z.string(),
   leans: z.array(id),
   checks: z.array(z.object({ id, says, by: z.string(), at: z.number(), note: z.string(), path: z.string(), quote: z.string(), words: z.string(), leaned: z.record(z.string()), whileGone: z.boolean() })),
-  job: z.object({ task: z.string(), part, words: z.string() }).nullable(),
+  job: z.object({ task: z.string(), part, words: z.string(), at: z.number(), asked: z.boolean() }).nullable(),
 });
 export const specSchema = z.object({ title: z.string(), lines: z.array(line), removed: z.array(z.object({ line, after: z.string() })), version: z.number() });
 
@@ -40,6 +40,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("lean"), id, on: id, is: z.boolean() }),
   z.object({ do: z.literal("check"), id, stamp: z.string(), says, note: z.string(), path: z.string(), quote: z.string() }),
   z.object({ do: z.literal("job"), id, part, task: z.string().min(1).max(200), words: z.string() }),
+  z.object({ do: z.literal("asked"), task: z.string().min(1).max(200) }),
 ]);
 
 export const resources = {
@@ -70,7 +71,7 @@ export async function editSpec(ctx: BlockContext, by: string, plan: (now: Spec) 
         // Looked at again on every try, so the files are judged against the spec being changed.
         const edits = plan(now);
         const seen = await look(root, now);
-        for (const edit of edits) if (edit.do === "check" && edit.path.trim() !== "") await mustSay(root, edit.path, edit.quote);
+        for (const edit of edits) if (edit.do === "check" && edit.path.trim() !== "") await mustSay(root, edit.path, edit.quote, edit.says === "yes");
         return { state: apply(now, edits, { by, at: Date.now(), seen }), result: undefined };
       }) as never),
     );

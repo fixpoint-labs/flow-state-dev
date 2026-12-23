@@ -11,6 +11,7 @@ const SHAPE: Record<State, ReactNode> = {
   proven: <path d="M6.5 11.5l3 3 6-7" />,
   yours: <path d="M6.5 11.5l3 3 6-7" />,
   broken: <path d="M7.5 7.5l7 7M14.5 7.5l-7 7" />,
+  untrue: <path d="M7.5 7.5l7 7M14.5 7.5l-7 7" />,
   open: null,
 };
 const Mark = ({ state }: { state: State }) => (
@@ -25,7 +26,7 @@ export const Sentence = ({ said }: { said: Said }) => <>{said.map((part, at) => 
 export const removeLine = (held: Held, line: Line) =>
   void held.edit([{ do: "remove", id: line.id }], { said: isHeading(line.text) ? "Heading removed." : `Line ${numbers(held.spec).get(line.id)} removed.`, edits: [{ do: "restore", id: line.id }] });
 
-export function Document({ held, sample = false, checking, only, opened, aside = false, onCheck, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Which line is open, when the address keeps it. */ opened?: { readonly line: string | undefined; readonly open: (line?: string) => void }; /** The open line is drawn beside the list, not in it. */ aside?: boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void } & Links) {
+export function Document({ held, sample = false, checking, only, opened, aside = false, onCheck, startOf, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Which line is open, when the address keeps it. */ opened?: { readonly line: string | undefined; readonly open: (line?: string) => void }; /** The open line is drawn beside the list, not in it. */ aside?: boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void; /** Send Coder for one line, where that makes sense now. */ startOf?: (line: Line) => (() => void) | undefined } & Links) {
   const { spec, verdicts, edit, undo, undone } = held;
   // With the words as they stood when editing began: another window may change them meanwhile.
   const [editing, setEditing] = useState<{ readonly id: string; readonly from: string }>();
@@ -160,7 +161,7 @@ export function Document({ held, sample = false, checking, only, opened, aside =
                     <path d="M3 4.5l3 3 3-3" />
                   </svg>
                 </button>
-                {open === line.id && !aside ? <Details held={held} line={line} verdict={verdict} sample={sample} onRemove={() => remove(line)} onCheck={onCheck === undefined || busy ? undefined : () => onCheck(line)} openTask={openTask} openTeammate={openTeammate} /> : null}
+                {open === line.id && !aside ? <Details held={held} line={line} verdict={verdict} sample={sample} onRemove={() => remove(line)} onCheck={onCheck === undefined || busy ? undefined : () => onCheck(line)} onStart={busy ? undefined : startOf?.(line)} openTask={openTask} openTeammate={openTeammate} /> : null}
               </div>
               <span className="ls-by">
                 {verdict.check === null ? null : (

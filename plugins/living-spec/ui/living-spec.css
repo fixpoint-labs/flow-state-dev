@@ -182,6 +182,9 @@
   fill: var(--red);
   stroke: var(--red);
 }
+.ls-mark[data-state="untrue"] :is(circle, path) {
+  stroke: var(--red);
+}
 .ls-by {
   display: flex;
   flex: none;
@@ -244,7 +247,8 @@
 [data-state="yours"] > .ls-body > .ls-why strong {
   color: var(--ls-green);
 }
-[data-state="broken"] > .ls-body > .ls-why strong {
+[data-state="broken"] > .ls-body > .ls-why strong,
+[data-state="untrue"] > .ls-body > .ls-why strong {
   color: var(--red);
 }
 .ls-why strong[data-needs] {

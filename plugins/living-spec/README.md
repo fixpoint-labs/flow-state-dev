@@ -20,19 +20,19 @@ A list of what your project must do, where each requirement is checked against t
 
 ## Where it opens
 
-Where Teammates has pages for plugins, Living Spec fills the main area. The line you open is shown beside the list and kept in the address, so a reload or a link comes back to it. The tab counts the broken lines, but a change made to a file outside the app may show in that count only after a reload. In a Teammates without such pages, it opens as a sheet from the sidebar.
+Where Teammates has pages for plugins, Living Spec fills the main area. The line you open is shown beside the list and kept in the address, so a reload or a link comes back to it. The tab counts the broken lines. In a Teammates without such pages, it opens as a sheet from the sidebar.
 
 ## How it works
 
 - Every line shows the reason for its status, who checked it and when. Press the reason to see the file and the text.
-- A proof is a file and the exact text in it. Living Spec looks for that text again every time it is shown, so a status is never out of date. It checks that the text is there. Whether the text really shows that the line is true is Spec Checker's judgement, or yours, and you can read it.
+- A proof is a file and the exact text in it. Living Spec looks for that text again every time it is shown, so a status follows the files within seconds. Text in a comment doesn't count, and text that is in the file more than once is refused when the proof is recorded. What it can't see: code around the text that changed what it does, or the same text added elsewhere in that file later. Whether the text really shows that the line is true is Spec Checker's judgement, or yours, and you can read it.
 - A proof belongs to the words it was made for. Changing them takes it away, even for a typo. Put the words back, undo, or have the line checked again.
 - A line can depend on another. "A full export finishes in under 10 seconds" depends on how large an export can be, so it loses its proof when that changes.
 - You can give your own word where no file can show it. It is marked **Your word** and counted apart.
-- **Spec Checker** reads your project and records proof. **Coder** makes changes. A finished task is never proof on its own: Spec Checker checks your folder afterwards. It does that by itself while the spec is open, and otherwise when you press the button.
+- **Spec Checker** reads your project and records proof. **Coder** makes changes. A line that isn't true may be the one that is wrong, so you decide for each whether to correct its words or send Coder. A finished task is never proof on its own: Spec Checker checks your folder afterwards. It does that by itself while the spec is open, and otherwise when you press the button.
 - Spec Checker can't start a task for Coder. You start them on the spec's screen, and they are kept in Chief of Staff's conversation, where a change waits for you.
 
-Spec Checker reads the project as it is on your disk: the folder Teammates is open on, or the whole repository around it. It skips `.env` files, keys and other files that usually hold secrets. It can't run tests.
+Spec Checker reads the project as it is on your disk: the folder Teammates is open on, or the whole repository around it. In a git repository it leaves out what git ignores. It also leaves out files whose names suggest a secret, such as `.env` files and keys, but a secret in an ordinary file can be read. It can't run tests.
 
 There is one spec, with up to 30 lines. Coder's tasks need coding to be on in Teammates.
 

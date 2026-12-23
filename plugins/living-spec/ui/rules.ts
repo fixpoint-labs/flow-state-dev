@@ -31,6 +31,9 @@ export interface Job {
   readonly part: "change" | "check";
   /** The line's words when the task was started. */
   readonly words: string;
+  readonly at: number;
+  /** Somebody's window had Spec Checker look once the task was done, so no other window asks again. */
+  readonly asked: boolean;
 }
 export interface Line {
   readonly id: string;
@@ -60,6 +63,8 @@ export interface Seen {
 
 export const MOST = { lines: 30, checks: 8, leans: 6, removed: 5 } as const;
 export const LONGEST = { title: 80, line: 240, note: 200, path: 200, quote: 300 } as const;
+/** How soon after a yes the same checker's no corrects it. */
+const TAKEN_BACK = 5 * 60_000;
 export const NO_SPEC: Spec = { title: "", lines: [], removed: [], version: 0 };
 export const NOTHING_SEEN: Seen = { checks: {} };
 
@@ -77,7 +82,9 @@ export type Edit =
   /** `stamp`: what {@link stampOf} said of the line when it was read. */
   | { readonly do: "check"; readonly id: string; readonly stamp: string; readonly says: Check["says"]; readonly note: string; readonly path: string; readonly quote: string; readonly leans?: readonly string[] }
   /** `words`: the line's words as the task was given them. */
-  | { readonly do: "job"; readonly id: string; readonly part: Job["part"]; readonly task: string; readonly words: string };
+  | { readonly do: "job"; readonly id: string; readonly part: Job["part"]; readonly task: string; readonly words: string }
+  /** Take it on to have the lines of this finished task checked. Refused to everybody but the first. */
+  | { readonly do: "asked"; readonly task: string };
 
 /** Who makes an edit, when, and what the files say meanwhile. */
 export interface Maker {
@@ -100,7 +107,11 @@ const words = (text: string, most: number, what: string): string => {
   return said;
 };
 /** A line's words without characters that don't show, so what the user reads is all that Coder gets. The two joiners stay: emoji and some scripts need them. */
-const lineWords = (text: string) => words(text.replace(/(?![\u200c\u200d])\p{Cf}/gu, ""), LONGEST.line, "A line");
+const lineWords = (text: string) => {
+  const said = oneLine(text.replace(/(?![\u200c\u200d])\p{Cf}/gu, ""));
+  if (said.length > LONGEST.line) throw new Refused(`“${said.slice(0, 40)}…” is too long, with ${said.length} characters. Keep a line under ${LONGEST.line}.`);
+  return words(said, LONGEST.line, "A line");
+};
 /** The words as a proof compares them: spacing, case and a last full stop make no difference. */
 const plain = (text: string) => oneLine(text).toLowerCase().replace(/[.\s]+$/, "");
 const same = (a: string, b: string | undefined) => b !== undefined && plain(a) === plain(b);
@@ -112,7 +123,10 @@ const GOES_ON = new RegExp(`^(?:${ON}|[.]\\d|,\\d{3}(?!\\d))`, "u");
 const BEGAN = new RegExp(`(?:${ON}|\\d[.])$`, "u");
 
 /** Whether `flat` holds `quote` as it stands: `DAYS = 7` isn't in `DAYS = 70` or `DAYS = 7.5`, nor `10,000` in `10,000,000` or `110,000`. */
-export function says(flat: string, quote: string): boolean {
+export const says = (flat: string, quote: string): boolean => times(flat, quote) > 0;
+/** How often `flat` holds `quote` that way. */
+export function times(flat: string, quote: string): number {
+  let count = 0;
   const [first, last, thousands] = [STARTS.test(quote), ENDS.test(quote), /^\d{3}(?!\d)/.test(quote)];
   for (let at = flat.indexOf(quote); at !== -1; at = flat.indexOf(quote, at + 1)) {
     const end = at + quote.length;
@@ -120,9 +134,9 @@ export function says(flat: string, quote: string): boolean {
     const before = flat.slice(Math.max(0, at - 2), at);
     const minus = /^\d/.test(quote) && /(?:^|[^\p{L}\p{N}_)\]])-$/u.test(before);
     const began = first && (minus || BEGAN.test(before) || (thousands && /\d,$/.test(before)));
-    if (!goesOn && !began) return true;
+    if (!goesOn && !began) count += 1;
   }
-  return false;
+  return count;
 }
 
 export const isHeading = (text: string): boolean => text.startsWith("#");
@@ -148,13 +162,14 @@ export function stampOf(spec: Spec, line: Line): string {
   return hash.toString(36);
 }
 
-/** Pasted text as lines: bullets, numbers and tick boxes go, headings stay, a long paragraph splits at its sentences. */
+/** Pasted text as lines: bullets, numbers and tick boxes go, headings stay, a long paragraph splits at its sentences. A line said twice counts once. */
 export function linesIn(text: string): string[] {
   return text
     .split(/\n+/)
     .map((raw) => oneLine(raw.replace(/^\s*(?:[-*+•]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s*)?/, "")))
     .filter((line) => /[\p{L}\p{N}]/u.test(line))
-    .flatMap((line) => (line.length <= LONGEST.line ? [line] : line.split(/(?<=[.!?])\s+(?=\p{Lu})/u)));
+    .flatMap((line) => (line.length <= LONGEST.line ? [line] : line.split(/(?<=[.!?])\s+(?=\p{Lu})/u)))
+    .filter((line, at, all) => isHeading(line) || all.findIndex((one) => same(one, line)) === at);
 }
 
 function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
@@ -236,13 +251,20 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
         leaned: Object.fromEntries(leans.map((id) => [id, lineOf(spec, id).text])),
         whileGone: edit.says === "no" && maker.seen.checks[proof?.id ?? ""]?.holds === false && (last === proof || last?.whileGone === true),
       };
+      // A yes taken back this soon, with its text still there, was a mistake. The line was never true, so it can't have broken.
+      const mistaken = edit.says === "no" && proof !== undefined && last === proof && proof.by === maker.by && maker.at - proof.at < TAKEN_BACK && maker.seen.checks[proof.id]?.holds !== false;
       // The newest of each kind for each wording, so changing the words back finds their proof.
-      const kept = line.checks.filter((one) => !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
+      const kept = line.checks.filter((one) => !(mistaken && one === proof) && !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
       return swap(line, { leans, checks: [check, ...kept].slice(0, MOST.checks) });
     }
     case "job": {
       const line = lineOf(spec, edit.id);
-      return swap(line, { job: { task: edit.task, part: edit.part, words: lineWords(edit.words) } });
+      return swap(line, { job: { task: edit.task, part: edit.part, words: lineWords(edit.words), at: maker.at, asked: false } });
+    }
+    case "asked": {
+      const its = (line: Line) => line.job?.task === edit.task && !line.job.asked;
+      if (!spec.lines.some(its)) throw new Refused("Another window has already asked for that check.");
+      return { ...spec, lines: spec.lines.map((line) => (its(line) ? { ...line, job: { ...line.job!, asked: true } } : line)) };
     }
   }
 }
@@ -262,8 +284,8 @@ function fits(spec: Spec, line: Line, check: Check): boolean {
   return same(check.words, line.text) && under(line, check).every((id) => same(check.leaned[id] ?? "", spec.lines.find((one) => one.id === id)?.text));
 }
 
-/** `proven`: by the project's own files. `yours`: on the user's word. `broken`: it was proven, and isn't since. `open`: nothing proves it today. */
-export type State = "proven" | "yours" | "broken" | "open";
+/** `proven`: by the project's own files. `yours`: on the user's word. `broken`: it was proven, and isn't since. `untrue`: somebody looked and it isn't true. `open`: nobody knows today. */
+export type State = "proven" | "yours" | "broken" | "untrue" | "open";
 export type Why = "file" | "word" | "gone" | "contradicted" | "unchecked" | "reworded" | "leaned" | "rests" | "denied" | "unsure" | "doubtful" | "unreadable";
 export interface Verdict {
   readonly state: State;
@@ -295,7 +317,7 @@ function alone(spec: Spec, seen: Seen, line: Line): Verdict {
     return holds(seen, newest) ? { state: "proven", why: "file", check: newest, blame: null } : { state: "broken", why: "gone", check: newest, blame: null };
   }
   if (!holds(seen, newest)) return { state: "open", why: "doubtful", check: newest, blame: null };
-  return proofs.length > 0 ? { state: "broken", why: "contradicted", check: newest, blame: null } : { state: "open", why: "denied", check: newest, blame: null };
+  return proofs.length > 0 ? { state: "broken", why: "contradicted", check: newest, blame: null } : { state: "untrue", why: "denied", check: newest, blame: null };
 }
 /** Whether a line is green, by a file or by the user's word. */
 export const stands = (verdict: Verdict | undefined) => verdict?.state === "proven" || verdict?.state === "yours";
@@ -327,11 +349,12 @@ export interface Tally {
   readonly proven: number;
   readonly yours: number;
   readonly broken: number;
+  readonly untrue: number;
   readonly open: number;
 }
 export function tally(verdicts: ReadonlyMap<string, Verdict>): Tally {
   const count = (state: State) => [...verdicts.values()].filter((one) => one.state === state).length;
-  return { all: verdicts.size, proven: count("proven"), yours: count("yours"), broken: count("broken"), open: count("open") };
+  return { all: verdicts.size, proven: count("proven"), yours: count("yours"), broken: count("broken"), untrue: count("untrue"), open: count("open") };
 }
 
 /** How a task stands, as Teammates tells it. */
@@ -352,14 +375,19 @@ export interface Offer {
   readonly after: string | null;
   /** It was proven once. */
   readonly was: boolean;
+  /** The line may be what is wrong, so nobody is sent to change the project for it along with others. */
+  readonly alone: boolean;
 }
 /** What would turn every line green that isn't, leaving out lines a task is on, lines that only wait for another, and lines Spec Checker couldn't tell, which are the user's to try. */
 export function offers(spec: Spec, verdicts: ReadonlyMap<string, Verdict>, tasks: Tasks): Offer[] {
   return spec.lines.flatMap((line) => {
     const verdict = verdicts.get(line.id);
     if (verdict === undefined || stands(verdict) || verdict.why === "rests" || verdict.why === "unreadable" || verdict.why === "unsure" || ["going", "waiting"].includes(jobOf(line, tasks)?.status ?? "")) return [];
-    const finished = jobOf(line, tasks)?.status === "done";
-    const part = !finished && ["reworded", "gone", "contradicted", "denied"].includes(verdict.why) ? "change" : "check";
-    return [{ line, part, after: verdict.why === "leaned" ? verdict.blame : null, was: line.checks.some((check) => check.says === "yes") } as const];
+    const no = verdict.why === "contradicted" || verdict.why === "denied";
+    // After a finished task a look comes first, unless somebody has looked since and it still isn't true.
+    const finished = jobOf(line, tasks)?.status === "done" && !(no && verdict.check!.at > line.job!.at);
+    // Text that is gone may only have moved, so that is a look first too.
+    const part = !finished && (no || verdict.why === "reworded") ? "change" : "check";
+    return [{ line, part, after: verdict.why === "leaned" ? verdict.blame : null, was: line.checks.some((check) => check.says === "yes"), alone: part === "change" && verdict.why === "denied" } as const];
   });
 }

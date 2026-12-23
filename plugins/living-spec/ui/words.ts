@@ -1,7 +1,7 @@
 /** What the screens say about a line. */
 import { type Check, jobOf, type Line, type Seen, type Spec, type Tally, type Tasks, type Verdict, headingText, isHeading, numbers } from "./rules";
 
-export const LABEL = { proven: "Proven", yours: "Your word", broken: "Broken", open: "Not proven" } as const;
+export const LABEL = { proven: "Proven", yours: "Your word", broken: "Broken", untrue: "Not true", open: "Not proven" } as const;
 
 /** When, in few words: "2 h ago", "3 days ago". */
 export function ago(at: number, now = Date.now()): string {
@@ -38,7 +38,7 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
     case "word":
       return [`You said so ${ago(check.at)}: ${check.note}`];
     case "gone":
-      return seen.checks[check.id]?.missing === "file" ? [{ code: check.path }, " is gone.", undone] : [{ code: check.path }, " no longer says ", { code: quote }, ".", undone];
+      return seen.checks[check.id]?.missing === "file" ? [{ code: check.path }, " is gone.", undone] : [{ code: check.path }, " no longer says ", { code: quote }, quote.endsWith("…") ? "" : ".", undone];
     case "contradicted":
       return [`${check.by} found it isn’t true any more. ${check.note}`, undone];
     case "reworded":
@@ -50,7 +50,7 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
     case "rests":
       return [`It has its own proof, but depends on line ${blamed}, which isn’t proven.`];
     case "denied":
-      return [`Not true yet. ${check.note}`, undone];
+      return [check.note, undone];
     case "unsure":
       return [`${check.by} couldn’t tell. ${check.note}`];
     case "doubtful":
@@ -66,7 +66,7 @@ export const flat = (said: Said): string => said.map((part) => (typeof part === 
 
 /** The spec in one line: "3 proven, 1 broken, 2 not proven". */
 export function counts(t: Tally): string {
-  return [[t.proven, "proven"], [t.yours, "on your word"], [t.broken, "broken"], [t.open, "not proven"]]
+  return [[t.proven, "proven"], [t.yours, "on your word"], [t.broken, "broken"], [t.untrue, "not true"], [t.open, "not proven"]]
     .filter(([count]) => count !== 0)
     .map(([count, what]) => `${count} ${what}`)
     .join(", ");

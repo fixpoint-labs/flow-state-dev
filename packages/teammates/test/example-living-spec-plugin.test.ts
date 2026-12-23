@@ -3,6 +3,7 @@
  * line its color, the project files a proof rests on, and what Spec Checker can and can't record. Its
  * screens: `example-living-spec-ui.test.tsx`.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,7 +13,9 @@ import type { GeneratorModelResult } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, type Edit, jobOf, judge, linesIn, lost, type Maker, MOST, NO_SPEC, NOTHING_SEEN, offers, Refused, says, type Seen, type Spec, stampOf, tally } from "../../../plugins/living-spec/ui/rules";
 import { SAMPLE, TRY } from "../../../plugins/living-spec/ui/sample";
+import { withoutComments } from "../../../plugins/living-spec/kit/comments";
 import { flat, reason } from "../../../plugins/living-spec/ui/words";
+import { readLines, searchFiles } from "../../../plugins/living-spec/kit/files";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "living-spec";
@@ -24,7 +27,9 @@ vi.mock("../host.mts", async (original) => {
 });
 const CHECKER = "teammates.living-spec-checker";
 
-const me = (seen: Seen = NOTHING_SEEN): Maker => ({ by: "You", at: 1, seen });
+/** Each edit an hour after the last: a no right after a yes corrects it, one later says something changed. */
+let clock = 0;
+const me = (seen: Seen = NOTHING_SEEN): Maker => ({ by: "You", at: (clock += 3_600_000), seen });
 const START: Edit = { do: "start", title: "Export", lines: [{ id: "a", text: "Holds 10,000 rows." }, { id: "b", text: "Takes 10 seconds." }, { id: "c", text: "Opens in Excel." }] };
 const make = (spec: Spec, ...edits: Edit[]) => apply(spec, edits, me());
 const lineIn = (spec: Spec, id: string) => spec.lines.find((line) => line.id === id)!;
@@ -115,7 +120,12 @@ describe("why a line has its color", () => {
 
   it("never calls a line red that was never proven, and never green because a task finished", () => {
     let spec = make(NO_SPEC, START);
-    expect(states(check(spec, "a", { says: "no", path: "", quote: "", note: "Missing." })).a).toBe("open/denied");
+    expect(states(check(spec, "a", { says: "no", path: "", quote: "", note: "Missing." })).a).toBe("untrue/denied");
+    // Nor when the yes was a slip its own checker took back: nothing in the project changed.
+    const at = (minute: number): Maker => ({ by: "Spec Checker", at: minute * 60_000, seen: NOTHING_SEEN });
+    const say = (from: Spec, says: "yes" | "no", minute: number) => apply(from, [{ do: "check", id: "a", stamp: stampOf(from, lineIn(from, "a")), says, note: "Seen.", path: "a.ts", quote: says }], at(minute));
+    expect(states(say(say(spec, "yes", 1), "no", 2)).a).toBe("untrue/denied");
+    expect(states(say(say(spec, "yes", 1), "no", 60)).a).toBe("broken/contradicted");
     spec = make(spec, { do: "job", id: "a", part: "change", task: "t1", words: "Holds 10,000 rows." });
     const verdict = judge(spec, NOTHING_SEEN).get("a")!;
     expect(verdict.state).toBe("open");
@@ -125,6 +135,34 @@ describe("why a line has its color", () => {
     // While the task runs there is nothing more to offer for the line; once it ends, a check.
     expect(offers(spec, judge(spec, NOTHING_SEEN), { t1: { status: "running" } }).map((offer) => offer.line.id)).toEqual(["b", "c"]);
     expect(offers(spec, judge(spec, NOTHING_SEEN), { t1: { status: "done" } })[0]).toMatchObject({ part: "check" });
+    // Somebody looked after the task, and it still isn't true: Coder can be sent again.
+    const again = check(spec, "a", { says: "no", path: "", quote: "", note: "Still missing." });
+    expect(offers(again, judge(again, NOTHING_SEEN), { t1: { status: "done" } })[0]).toMatchObject({ part: "change", alone: true });
+  });
+
+  it("looks before it sends Coder when a proof's text is gone, since it may only have moved", () => {
+    const gone = without(PROVEN, "a");
+    expect(offers(PROVEN, judge(PROVEN, gone), {})).toMatchObject([{ part: "check", line: { id: "a" } }]);
+    const denied = check(PROVEN, "a", { says: "no", path: "", quote: "", note: "Gone." }, gone);
+    expect(offers(denied, judge(denied, gone), {})).toMatchObject([{ part: "change", alone: false }]);
+  });
+
+  it("lets one window ask for the check after a task, and refuses the others", () => {
+    const spec = make(make(NO_SPEC, START), { do: "job", id: "a", part: "change", task: "t1", words: "Holds 10,000 rows." }, { do: "job", id: "b", part: "check", task: "t1", words: "Takes 10 seconds." });
+    const taken = make(spec, { do: "asked", task: "t1" });
+    expect(() => make(taken, { do: "asked", task: "t1" })).toThrow("already asked");
+  });
+
+  it("takes comments out of code, and nothing that only looks like one", () => {
+    const code = (path: string, text: string) => withoutComments(path, text).replace(/\s+/g, " ").trim();
+    expect(code("a.ts", "// MAX = 5;\nconst MAX = 6; /* MAX = 7 */ go();")).toBe("const MAX = 6; go();");
+    expect(code("a.ts", 'const a = "http://x/*"; const b = \'//\'; const c = `/*\n//`; d(/[/*"]/); e("https://y"); // f')).toBe('const a = "http://x/*"; const b = \'//\'; const c = `/* //`; d(/[/*"]/); e("https://y");');
+    expect(code("a.tsx", "<p>Don't stop</p>\n// gone\n<b>it's</b>")).toBe("<p>Don't stop</p> <b>it's</b>");
+    expect(code("a.py", "# DAYS = 7\nDAYS = 90  # was 7\nurl = '#top'")).toBe("DAYS = 90 url = '#top'");
+    expect(code("a.css", "a { background: url(//x) } /* b */")).toBe("a { background: url(//x) }");
+    expect(code("a.sql", "-- old\nselect '--';")).toBe("select '--';");
+    expect(code("a.md", "Don't <!-- hidden --> stay // here")).toBe("Don't stay // here");
+    expect(code("a.txt", "# kept // too")).toBe("# kept // too");
   });
 
   it("keeps nothing in a line that the user can't see, since a line can go to Coder", () => {
@@ -156,6 +194,8 @@ describe("why a line has its color", () => {
     expect(linesIn("# Title\n\n- [x] One.\n2) Two\n---\n* Three")).toEqual(["# Title", "One.", "Two", "Three"]);
     const long = `${"Word ".repeat(30).trim()}. ${"Next ".repeat(30).trim()}.`;
     expect(linesIn(long)).toHaveLength(2);
+    expect(linesIn("- Same.\n- same\n- Other")).toEqual(["Same.", "Other"]);
+    expect(() => make(NO_SPEC, { do: "start", title: "x", lines: [{ id: "a", text: `Very ${"long ".repeat(60)}` }] })).toThrow("“Very long");
     expect(() => make(NO_SPEC, { do: "start", title: "x", lines: Array.from({ length: MOST.lines + 1 }, (_, at) => ({ id: `l${at}`, text: "x" })) })).toThrow(`holds ${MOST.lines}`);
   });
 });
@@ -242,13 +282,13 @@ describe("living-spec plugin", () => {
     expect(await refusal(`../${outside.split("/").at(-1)}/secret.txt`, "hello")).toContain("from the project's top folder");
     expect(await refusal(join(outside, "secret.txt"), "hello")).toContain("from the project's top folder");
     expect(await refusal("link.txt", "hello")).toContain("leads out of the project");
-    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials", ".pypirc", ".yarnrc.yml", ".dockercfg", ".vault-token", "kubeconfig", "auth.json", "service-account.json"]) {
+    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials", ".pypirc", ".yarnrc.yml", ".dockercfg", ".vault-token", "kubeconfig", "auth.json", "service-account.json", "client_secret_1.json", "prod.secrets.json", "gcp-key.json", "prod.tfvars", "terraform.tfstate", "my.cnf"]) {
       write(name, "TOKEN=abc\n");
       expect(await refusal(name, "TOKEN=abc")).toContain("may hold a secret");
     }
     expect((await statesOf(app)).a).toBe("open/unchecked");
     rmSync(outside, { recursive: true, force: true });
-  });
+  }, 20_000);
 
   it("has Spec Checker find proof in the files as they are, and record only what is there, for the words it read", async () => {
     const code = (spec: Spec, id: string) => `${id}.${stampOf(spec, lineIn(spec, id))}`;
@@ -279,7 +319,7 @@ describe("living-spec plugin", () => {
     expect(calls[8]!.prompt).toContain("A proof needs a file");
     expect(calls[9]!.prompt).toContain("src/limits.ts: says that over several lines");
     expect(calls[10]!.prompt).toContain("may hold a secret");
-    expect(await statesOf(app)).toEqual({ a: "proven/file", b: "proven/file", c: "open/denied" });
+    expect(await statesOf(app)).toEqual({ a: "proven/file", b: "proven/file", c: "untrue/denied" });
     expect(lineIn((await shown(app)).spec, "a").checks[0]!.by).toBe("Spec Checker");
 
     // One edit takes both proofs. No tool changes a line's words, and nobody else gets the tools.
@@ -289,6 +329,44 @@ describe("living-spec plugin", () => {
     await turn(app, "teammates.writer", "Hi");
     expect(calls.at(-1)!.tools.filter((name) => /Spec/.test(name))).toEqual([]);
   });
+
+  it("doesn't stay green when the text only lives on in a comment, and takes no proof that is one or is there twice", async () => {
+    const app = await openPlugin(SLUG);
+    await edit(app, [START]);
+    write("src/keep.ts", "// KEEP = 7;\nexport const KEEP = 7;\nconst a = { on: true };\nconst b = { on: true };\n// ONLY = 1;\n");
+    expect((await prove(app, "a", "src/keep.ts", "ONLY = 1;")).refused).toContain("comment proves nothing");
+    expect((await prove(app, "a", "src/keep.ts", "{ on: true }")).refused).toContain("says that 2 times");
+    expect((await prove(app, "b", "src/keep.ts", "const b = { on: true }")).refused).toBeUndefined();
+    expect((await prove(app, "a", "src/keep.ts", "KEEP = 7;")).refused).toBeUndefined();
+    expect((await statesOf(app)).a).toBe("proven/file");
+    write("src/keep.ts", "// export const KEEP = 7;\nexport const KEEP = 90;\nconst b = { on: true };\n");
+    expect(await statesOf(app)).toMatchObject({ a: "broken/gone", b: "proven/file" });
+  });
+
+  it("takes a git repository as git does: every tracked file, however many, and nothing ignored", async () => {
+    rmSync(join(project, ".git"), { recursive: true });
+    const git = (...args: string[]) => execFileSync("git", ["-C", project, "-c", "user.name=g", "-c", "user.email=g@example.com", ...args]);
+    git("init", "-q");
+    write(".gitignore", "private/\n");
+    write("private/notes.txt", "the needle\n");
+    write("docs/build/page.md", "the needle\n");
+    write("a/b/c/d/e/deep.txt", "The   NEEDLE\n");
+    for (let at = 0; at < 4_100; at += 1) write(`many/${at}.txt`, "hay\n");
+    git("add", ".");
+    git("commit", "-qm", "x");
+    write("fresh.txt", "the\nneedle\n");
+    const found = await searchFiles(project, "the needle", "");
+    expect(found.split("\n")).toEqual(["fresh.txt: says that over several lines.", "docs/build/page.md:1: the needle", "a/b/c/d/e/deep.txt:1: The   NEEDLE"]);
+    expect(await searchFiles(project, "the needle", "a/b")).toBe("a/b/c/d/e/deep.txt:1: The   NEEDLE");
+    expect(await searchFiles(project, "nowhere", "")).toBe("Nothing says that.");
+    expect(await searchFiles(project, "hay", "")).toContain("more files may say it");
+    await expect(readLines(project, "private/notes.txt", 1)).rejects.toThrow("git ignores it");
+    expect(await readLines(project, "docs/build/page.md", 1)).toContain("the needle");
+
+    // Without git to ask it can't look at everything, and says so whether or not it found something.
+    rmSync(join(project, ".git"), { recursive: true });
+    for (const text of ["hay stack", "10,000 rows"]) expect(await searchFiles(project, text, "")).toContain("Only the first 4000 files were searched");
+  }, 30_000);
 
   it("counts what a later change broke, for the page's tab", async () => {
     const app = await openPlugin(SLUG);

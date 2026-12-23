@@ -93,7 +93,7 @@ describe("living-spec screens", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Write or paste a list" }, later));
     fireEvent.change(await screen.findByLabelText(/^Requirements/), { target: { value: "# Exports\n- Holds 10,000 rows.\n- Opens in Excel." } });
-    fireEvent.click(screen.getByRole("button", { name: "Create with 3 lines" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create with 2 lines" }));
     expect(await screen.findByRole("heading", { name: "Exports" })).toBeTruthy();
     expect(colors()).toEqual(["open", "open"]);
 
@@ -242,19 +242,23 @@ describe("living-spec screens", () => {
     await seed(app);
     // How the task stands is the test's to say: no coding run is made here.
     let status = "running";
-    show(async (input, init) => {
+    const fetcher: typeof app.fetcher = async (input, init) => {
       const got = await app.fetcher(input, init);
       if (!String(input instanceof Request ? input.url : input).includes("/inbox")) return got;
       const body = (await got.json()) as { output?: { tasks?: object[] } };
       for (const task of body.output?.tasks ?? []) Object.assign(task, { status });
       return Response.json(body, { status: got.status });
-    });
+    };
+    show(fetcher);
     const asked = () => calls.filter((call) => call.tools.includes("proveSpecLine"));
     await waitFor(() => expect(colors()).toEqual(["proven", "proven"]), later);
     fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "Start 2 tasks" }, later));
     await waitFor(() => expect(line(0).getByText(/Coder is changing the project/)).toBeTruthy(), { timeout: 10_000 });
     expect(asked()).toHaveLength(0);
+    // A second window sees the same task end, and one of the two asks.
+    const other = show(fetcher);
+    await waitFor(() => expect(other.getAllByText(/Coder is changing the project/).length).toBeGreaterThan(0), later);
     status = "done";
     await waitFor(() => expect(asked()).toHaveLength(1), { timeout: 15_000 });
     expect(asked()[0]!.prompt).toContain("Check lines 1 and 2 of the living spec");
