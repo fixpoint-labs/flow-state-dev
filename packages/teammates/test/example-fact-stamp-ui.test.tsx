@@ -169,4 +169,20 @@ describe("fact-stamp screens", () => {
     expect(sheets).toHaveLength(2);
     expect((await stored(app)).drafts).toHaveLength(1);
   }, 20_000);
+
+  it("reads the drafts once for all the buttons in a conversation, however many replies it has", async () => {
+    const { app, Reply, page } = await open();
+    const Plain: Button["ReplyButton"] = ({ children }) => <button type="button">{children}</button>;
+    let reads = 0;
+    page(
+      Array.from({ length: 12 }, (_, at) => <Reply key={at} workerId="teammates.writer" sessionId="s" replyId={`r${at}`} text={TEXT} openSheet={() => undefined} ReplyButton={Plain} />),
+      (input, init) => {
+        if (/fact-stamp\/.*show/.test(String(input))) reads += 1;
+        return app.fetcher(input, init);
+      },
+    );
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Check the facts" })).toHaveLength(12), later);
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThan(6);
+  }, 15_000);
 });

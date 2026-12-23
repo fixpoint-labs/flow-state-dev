@@ -194,6 +194,7 @@ const stampFactClaim = sequencer({
   .stepIf(
     isEvidence as never,
     sequencer({ name: "fact-stamp-rule", inputSchema: evidence })
+      // The first branch only carries the evidence along: a parallel step's answer holds its branches, not its input, and `land` needs both.
       .parallel({ evidence: handler({ name: "fact-stamp-evidence", inputSchema: evidence, outputSchema: evidence, execute: (input) => input }), ruling: judge })
       .step(land)
       .rescue([{ block: noRuling }]) as never,

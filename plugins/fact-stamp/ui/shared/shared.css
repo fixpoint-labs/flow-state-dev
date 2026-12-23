@@ -1,6 +1,6 @@
 /*
- * The look every plugin of this set shares: spacing, buttons, the icon tile, the first screen,
- * loading and error states, the sample note, the full-window view and motion. Colour comes only
+ * The look every plugin of this set shares: spacing, buttons, the icon tile,
+ * loading and error states, and motion. Colour comes only
  * from Teammates' theme variables, so Paper and Night both work.
  */
 .fs-root,
@@ -162,39 +162,7 @@
   color: var(--ink4);
 }
 
-/* First screen */
-.fs-welcome {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s4);
-  padding: var(--s6) var(--s4);
-  text-align: center;
-}
-.fs-welcome h2 {
-  max-width: 26ch;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-.fs-welcome > p {
-  max-width: 46ch;
-  color: var(--ink3);
-  text-wrap: pretty;
-}
-.fs-welcome-body {
-  width: min(100%, 460px);
-}
-.fs-welcome-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s2);
-}
-
-/* A quiet band: sample note, error */
+/* A quiet band */
 .fs-note {
   display: flex;
   flex-wrap: wrap;
@@ -228,37 +196,6 @@
   height: 14px;
   border-radius: var(--radius-sm);
   background: var(--wash2);
-}
-
-/* Full window */
-.fs-window {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-}
-.fs-window-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  border-bottom: 1px solid var(--line);
-}
-.fs-window-bar h2 {
-  flex: 1;
-  font-size: 15px;
-  font-weight: 600;
-}
-.fs-window-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--s4);
 }
 
 @keyframes fs-appear {
