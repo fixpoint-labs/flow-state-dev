@@ -9,8 +9,8 @@ import { basename } from "node:path";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { CHECKS, checkOf, type Edit, type Finding, type Found, guardOf, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
-import { around, lineOf, listSource, projectFolder, sourceOf, withImporters } from "./files";
+import { CHECKS, checkOf, type Edit, type Finding, type Found, guardOf, holds, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
+import { around, holdsCode, lineOf, listSource, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
 import { sendLive } from "./live";
 import { readers, secondFor } from "./models";
 import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing } from "./readers";
@@ -38,13 +38,14 @@ interface Due {
   readonly skipped: { path: string; why: string }[];
   readonly sources: Map<string, { hash: string; chars: number }>;
   readonly tests: number;
+  readonly folders: readonly string[];
   readonly more: boolean;
 }
 /** The project's files against what the reviews so far have read. */
 async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due> {
   const known = readFiles(ctx);
-  const { paths, tests, more } = await listSource(root, fresh);
-  const out: Due = { changed: [], unread: [], skipped: [], sources: new Map(), tests, more };
+  const { paths, tests, folders, more } = await listSource(root, fresh);
+  const out: Due = { changed: [], unread: [], skipped: [], sources: new Map(), tests, folders, more };
   for (const path of paths) {
     try {
       const { hash, text } = await sourceOf(root, path);
@@ -58,6 +59,14 @@ async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due>
   return out;
 }
 
+/** What one review reads: what is due, and what relied on what changed. */
+async function toRead(root: string, { changed, unread, sources }: Due, everything = false): Promise<string[]> {
+  const again = changed.length === 0 ? [] : await withImporters(root, changed);
+  return [...new Set(everything ? sources.keys() : [...again, ...unread])].filter((path) => sources.has(path)).slice(0, MOST.files);
+}
+/** The most characters of other files sent along with a batch, and with one finding. */
+const BESIDE = { batch: 24_000, finding: 40_000 } as const;
+
 const project = handler({
   name: "project",
   inputSchema: z.object({}),
@@ -65,14 +74,15 @@ const project = handler({
     folder: z.string(),
     problem: z.string(),
     files: z.number(),
-    /** The most files one review reads, and what this one would come to. */
-    next: z.object({ files: z.number(), chars: z.number() }),
+    /** The next review: its files, the most characters its first reading sends, and in how many requests. */
+    next: z.object({ files: z.number(), chars: z.number(), requests: z.number() }),
     changed: z.array(z.string()),
     unread: z.array(z.string()),
     changedCount: z.number(),
     unreadCount: z.number(),
     skipped: z.array(z.object({ path: z.string(), why: z.string() })),
     tests: z.number(),
+    folders: z.array(z.string()),
     more: z.boolean(),
     readers: z.array(z.object({ model: z.string(), second: z.string() })),
   }),
@@ -81,25 +91,30 @@ const project = handler({
     const models = readers().map((model) => ({ model, second: secondFor(model) }));
     try {
       const root = projectFolder(ctx);
-      const { changed, unread, skipped, sources, tests, more } = await due(ctx, root);
-      const next = [...changed, ...unread].slice(0, MOST.files);
+      const found = await due(ctx, root);
+      const { changed, unread, skipped, sources, tests, folders, more } = found;
+      const next = batches("", await toRead(root, found), sources);
+      const size = (path: string) => sources.get(path)!.chars;
+      const all = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
+      const sent = next.map(({ files }) => files.reduce((sum, { path }) => sum + size(path), 0)).reduce((sum, own) => sum + own + Math.min(BESIDE.batch, all - own), 0);
       return {
         folder: basename(root),
         problem: "",
         files: sources.size,
-        next: { files: next.length, chars: next.reduce((sum, path) => sum + sources.get(path)!.chars, 0) },
+        next: { files: next.reduce((sum, { files }) => sum + files.length, 0), chars: sent, requests: next.length },
         changed: changed.slice(0, 200),
         unread: unread.slice(0, 200),
         changedCount: changed.length,
         unreadCount: unread.length,
         skipped: skipped.slice(0, 200),
         tests,
+        folders: folders.slice(0, 200),
         more,
         readers: models,
       };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, more: false, readers: models };
+      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false, readers: models };
     }
   },
 });
@@ -138,16 +153,18 @@ const begin = handler({
     if (now !== null && now.ended === null && running.has(now.run)) return no("A review is already running.");
     try {
       const root = projectFolder(ctx);
-      if (everything) await forgetFiles(ctx);
       const found = await due(ctx, root, true);
       const { sources } = found;
-      const changed = everything ? [] : await withImporters(root, found.changed);
-      const paths = [...new Set(everything ? sources.keys() : [...changed, ...found.unread])].filter((path) => sources.has(path)).slice(0, MOST.files);
+      const paths = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       // Before the record says so, or a window could read it as cut off.
       running.add(run);
-      const { refused: why } = await change(ctx, { do: "start", run, reader: model, second: secondFor(model), files: paths.length });
-      if (why !== undefined) return no(why);
+      const { refused: why } = await change(ctx, { do: "start", run, reader: model, second: secondFor(model), files: paths.length, after: now?.run ?? null });
+      if (why !== undefined) {
+        running.delete(run);
+        return no(why);
+      }
+      if (everything) await forgetFiles(ctx);
       return { run, batches: batches(run, paths, sources) };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -158,7 +175,7 @@ const begin = handler({
 
 const claims = z.object({
   findings: z.array(
-    z.object({ check: z.enum(CHECKS.map((check) => check.id) as [string, ...string[]]), severity, title: z.string(), path: z.string(), quote: z.string(), why: z.string(), steps: z.array(z.string()), fix: z.string(), route: z.string(), param: z.string() }),
+    z.object({ check: z.enum(CHECKS.map((check) => check.id) as [string, ...string[]]), severity, title: z.string(), path: z.string(), quote: z.string(), line: z.number(), why: z.string(), steps: z.array(z.string()), fix: z.string(), route: z.string(), param: z.string() }),
   ),
 });
 /** The files at `paths` that can still be read. */
@@ -176,7 +193,7 @@ const find = generator({
   user: async (input, ctx) => {
     const root = projectFolder(ctx as never);
     const paths = input.files.map((file) => file.path);
-    return finding(await load(root, paths), await around(root, paths, 24_000));
+    return finding(await load(root, paths), await around(root, paths, BESIDE.batch));
   },
 });
 
@@ -201,9 +218,9 @@ const recordFound = handler({
       now.set(path, source);
       // One that changed while it was read stays due.
       if (said && source.hash === hash) read[path] = hash;
-      for (const { name, line } of source.keys) {
-        const quote = source.text.split("\n")[line - 1]!.trim();
-        found.push({ check: "key", title: `${name} written in the code`, severity: "high", why: "Anyone who can see the code, or its history, can use this key.", steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote, hash: source.hash, by: "", probe: null });
+      for (const { name, line, mark } of source.keys) {
+        const { quote, lengthened } = onlyQuote(source.text, source.text.split("\n")[line - 1]!.trim(), line);
+        found.push({ check: "key", title: `${name} written in the code`, severity: "high", why: "Anyone who can see the code, or its history, can use this key.", steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote, lengthened, mark, hash: source.hash, by: "", probe: null });
       }
     }
     for (const claim of said?.findings ?? []) {
@@ -226,7 +243,8 @@ const recordFound = handler({
         steps: claim.steps.slice(0, 5).map((text) => words(text, 240)).filter((text) => text !== ""),
         fix: words(claim.fix, 500),
         path: claim.path,
-        quote: quote.slice(0, 900),
+        ...onlyQuote(source.text, quote.slice(0, 900), claim.line),
+        mark: "",
         hash: source.hash,
         by: review.reader,
         probe: checkOf(claim.check).live !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null,
@@ -234,10 +252,12 @@ const recordFound = handler({
     }
     const { register, refused: stopped } = await change(ctx, { do: "found", run, found, files: files.length, dropped, failed: said === null || said === undefined ? files.map(({ path }) => ({ path, why: "The model didn’t answer." })) : [] });
     if (stopped !== undefined) return [];
+    // A file with a finding there was no room for stays due.
+    for (const item of found) if (!holds(register, item)) delete read[item.path];
     await markRead(ctx, read);
-    const old = new Set(before.map((item) => item.id));
+    const old = new Set(before.filter((item) => item.second !== null).map((item) => item.id));
     const paths = new Set(files.map((file) => file.path));
-    return register.findings.filter((item) => !old.has(item.id) && item.by !== "" && item.second === null && paths.has(item.path)).map((item) => ({ run, id: item.id }));
+    return register.findings.filter((item) => !old.has(item.id) && item.by !== "" && item.second === null && paths.has(item.path) && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id }));
   },
 });
 
@@ -251,13 +271,13 @@ const files = async (ctx: unknown, item: Finding) => {
   const root = projectFolder(ctx as never);
   const guard = guardOf(item);
   const paths = [...new Set([item.path, ...(guard === null ? [] : [guard.path])])];
-  return [...(await load(root, paths)), ...(await around(root, paths, 40_000))];
+  return [...(await load(root, paths)), ...(await around(root, paths, BESIDE.finding))];
 };
 /** A quote the code really holds, or null. */
 const held = async (ctx: BlockContext, said: Quote): Promise<Quote | null> => {
   const quote = said.quote.split("\n").map((line) => line.replace(/^\s*\d+\|\s?/, "")).join("\n").trim();
   const source = await sourceOf(projectFolder(ctx), said.path).catch(() => undefined);
-  return source !== undefined && lineOf(source.text, quote) !== null ? { path: said.path, quote: quote.slice(0, 600) } : null;
+  return source !== undefined && holdsCode(quote) && lineOf(source.text, quote) !== null ? { path: said.path, quote: quote.slice(0, 600) } : null;
 };
 const doubt = generator({
   name: "doubt",
@@ -333,7 +353,7 @@ const trial = z.object({ id: z.string(), sent: sentSchema.nullable(), read: z.bo
 const tried = z.object({ result: z.enum(["open", "fixed", "unsure"]), says: z.string(), path: z.string(), quote: z.string() });
 
 /** The file's fingerprint when the hole was last shown. */
-const lastShown = (item: Finding): string => item.log.reduce((hash, entry) => ("hash" in entry && (entry.do === "again" || entry.sent?.result === "yes") ? entry.hash : hash), item.hash);
+const lastShown = (item: Finding): string => item.log.reduce((hash, entry) => ("hash" in entry && (entry.do === "again" || (entry.do === "tested" && entry.sent?.result === "yes")) ? entry.hash : hash), item.hash);
 const request = handler({
   name: "request",
   inputSchema: testInput,
@@ -383,19 +403,20 @@ const recordTest = handler({
     if (why !== undefined) return { ...((await show(ctx, await freshRegister(ctx))) as object), refused: why } as never;
     const item = (await freshRegister(ctx)).findings.find((one) => one.id === id);
     if (item === undefined) return { ...((await show(ctx)) as object), refused: "That finding isn’t here any more." } as never;
-    const source = await sourceOf(projectFolder(ctx), item.path).catch(() => ({ text: "", hash: "", keys: [] }));
-    const there = lineOf(source.text, item.quote) !== null;
+    const source = await sourceOf(projectFolder(ctx), item.path).catch(() => undefined);
+    const there = source !== undefined && lineOf(source.text, item.quote) !== null;
     let read: Read | null = null;
-    if (wanted && item.by === "") {
-      // The exact rule answers for itself. The same line may have moved, or hold another key.
-      read = source.keys.length > 0 ? { result: "open", says: "There is still a key in this file.", guard: null } : { result: "fixed", says: "The key is no longer in the file. It is still in the project’s history, so replace the key itself.", guard: null };
+    if (wanted && source === undefined) read = { result: "unsure", says: "The file is gone, or can’t be read, so this shows nothing. If you removed it on purpose, mark this fixed.", guard: null };
+    else if (wanted && item.by === "") {
+      // The exact rule answers for itself, wherever in the file the key stands now.
+      read = source!.keys.some((key) => key.mark === item.mark) ? { result: "open", says: "The key is still in this file.", guard: null } : { result: "fixed", says: "The key is no longer in the file. It is still in the project’s history, so replace the key itself.", guard: null };
     } else if (wanted && said) {
       const guard = said.result === "fixed" ? await held(ctx, said) : null;
       // "Fixed" counts only with the code that does it, or when the old code is gone.
       const result = said.result === "fixed" && guard === null && there ? "unsure" : said.result;
       read = { result, says: words(said.says, 400), guard };
     } else if (wanted) read = { result: "unsure", says: "The model didn’t answer. Try again.", guard: null };
-    const { register, refused: no } = await change(ctx, { do: "tested", id, hash: source.hash, changed: source.hash !== lastShown(item), sent, read });
+    const { register, refused: no } = await change(ctx, { do: "tested", id, hash: source?.hash ?? "", changed: source !== undefined && source.hash !== lastShown(item), sent, read });
     return { ...((await show(ctx, register)) as object), ...(no === undefined ? {} : { refused: no }) } as never;
   },
 });
@@ -411,7 +432,7 @@ const test = sequencer({ name: "test", inputSchema: testInput })
 
 const id = z.string().min(1).max(60);
 const editInput = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("decide"), id, is, why: z.string().max(2_000) }),
+  z.object({ do: z.literal("decide"), id, is, why: z.string().max(2_000), hash: z.string().max(64) }),
   z.object({ do: z.literal("severity"), id, severity }),
   z.object({ do: z.literal("probe"), id, probe }),
   z.object({ do: z.literal("app"), app: z.string().max(200).nullable() }),

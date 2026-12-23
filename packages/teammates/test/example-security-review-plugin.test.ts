@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { hideKeys } from "../../../plugins/security-review/kit/keys";
 import { type Answer, appAddress, apply, type Finding, judgeAnswer, NO_REGISTER, type Register, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
 import { markdown, report } from "../../../plugins/security-review/ui/report";
 import { SAMPLE, SAMPLE_PROJECT } from "../../../plugins/security-review/ui/sample";
@@ -42,7 +43,7 @@ const write = (path: string, text: string) => {
 const OPEN = 'app.get("/api/invoices", async (req, res) => {\n  res.json(await all());\n});\n';
 const GUARDED = 'app.get("/api/invoices", async (req, res) => {\n  if (!req.user) return res.status(401).end();\n  res.json(await all());\n});\n';
 const SAFE = 'app.get("/find", (req, res) => res.json(sql`select ${req.query.q}`));\n';
-const claim = (over: Record<string, unknown>) => ({ check: "signin", severity: "high", title: "Anyone can list invoices", path: "src/invoices.ts", quote: "  res.json(await all());", why: "It never checks.", steps: ["Open it."], fix: "Check it.", route: "/api/invoices", param: "", ...over });
+const claim = (over: Record<string, unknown>) => ({ check: "signin", severity: "high", title: "Anyone can list invoices", path: "src/invoices.ts", quote: "  res.json(await all());", why: "It never checks.", line: 2, steps: ["Open it."], fix: "Check it.", route: "/api/invoices", param: "", ...over });
 
 type Script = { find: (user: string) => unknown[]; doubt?: (user: string) => unknown; test?: (user: string) => unknown };
 /** A model that plays the three readers. Everything it was told is in `told`. */
@@ -205,7 +206,7 @@ describe("security-review plugin", () => {
     write("src/invoices.test.ts", "test();\n");
     await it.review();
     expect(await it.waiting()).toBe(1);
-    await it.run("edit", { do: "decide", id: "sr-1", is: "not", why: "It is a public list." });
+    await it.run("edit", { do: "decide", id: "sr-1", is: "not", why: "It is a public list.", hash: "" });
     expect(await it.waiting()).toBe(0);
     expect((await it.review()).refused).toBe("Every file was already read as it is now.");
 
@@ -255,6 +256,76 @@ describe("security-review plugin", () => {
     expect((await it.show("bob")).register.findings).toHaveLength(0);
     await it.restart();
     expect((await it.show()).register.findings).toHaveLength(1);
+  });
+
+  it("calls nothing fixed that a request, a reading or the user didn't show to be", async () => {
+    const web = await serve((req, res) => void (req.url === "/api/invoices" ? res.writeHead(200, { "content-type": "application/json" }).end('[{"id":1}]') : res.writeHead(req.url === "/api/admin" ? 401 : 404).end()));
+    const it = await open({ find: () => [claim({})] });
+    write("src/invoices.ts", OPEN);
+    await it.review();
+    await it.run("edit", { do: "app", app: web.origin });
+    const shown = await it.test("sr-1", `${web.origin}/api/invoices`);
+    // The second address it asks for is on screen and on record.
+    expect(web.hits.map((hit) => hit.url)).toEqual(["/api/invoices", "/security-review-nothing-is-here"]);
+    expect(JSON.stringify(shown.register.findings[0]!.log)).toContain(`, then GET ${web.origin}/security-review-nothing-is-here`);
+    // Another address, properly closed, says nothing about this one.
+    write("src/invoices.ts", `// a note\n${OPEN}`);
+    await it.run("edit", { do: "probe", id: "sr-1", probe: { path: "/api/admin", param: "" } });
+    expect(only(await it.test("sr-1", `${web.origin}/api/admin`))).toMatchObject({ state: "confirmed" });
+    // Marked fixed on a good version, then the old one comes back.
+    write("src/invoices.ts", GUARDED);
+    const { hash } = (await it.show()).seen["sr-1"]!;
+    await it.run("edit", { do: "decide", id: "sr-1", is: "fixed", why: "", hash });
+    expect(only(await it.show())).toMatchObject({ state: "fixed", again: null });
+    write("src/invoices.ts", OPEN);
+    expect(only(await it.show()).again).toContain("changed");
+    write("src/invoices.ts", `// back\n${OPEN}`);
+    await it.review();
+    expect(only(await it.show())).toMatchObject({ state: "confirmed", back: true });
+  });
+
+  it("tells keys apart, and doesn't take a file it can't read for one without them", async () => {
+    const [one, two] = [`AKIA${"Q7RT4NB2XKLM5VZD"}`, `AKIA${"ZZRT4NB2XKLM5VZD"}`];
+    const it = await open({ find: () => [] });
+    write("src/a.ts", `const a = {\n  id: "${one}",\n};\nconst b = {\n  id: "${two}",\n};\n`);
+    await it.review();
+    const { register, seen } = await it.show();
+    expect(register.findings.map((finding) => seen[finding.id]!.line)).toEqual([1, 4]);
+    write("src/a.ts", `const b = {\n  id: "${two}",\n};\n`);
+    expect(stand((await it.test("sr-1")).register.findings[0]!)).toMatchObject({ state: "fixed" });
+    write("src/a.ts", `const b = {\n  id: "${two}",\n};\n${"// pad\n".repeat(20_000)}`);
+    expect(stand((await it.test("sr-2")).register.findings[1]!)).toMatchObject({ state: "confirmed" });
+  });
+
+  it("sets nothing aside for a comment, and asks again when the code that ruled it out goes", async () => {
+    let proof = "// Sign-in is checked by the gateway.";
+    const it = await open({ find: () => [claim({})], doubt: () => ({ says: "wrong", why: "It is checked.", path: "src/invoices.ts", quote: proof }) });
+    write("src/invoices.ts", `${proof}\n${OPEN}`);
+    await it.review();
+    expect(only(await it.show())).toMatchObject({ state: "unconfirmed" });
+    await it.run("edit", { do: "clear" });
+    proof = "app.use(requireUser);";
+    write("src/invoices.ts", `${proof}\n${OPEN}`);
+    await it.review();
+    expect(only(await it.show())).toMatchObject({ state: "aside", again: null });
+    write("src/invoices.ts", OPEN);
+    expect(only(await it.show()).again).toContain("ruled this out");
+  });
+
+  it("runs one of two reviews started together, says what one sends, and reads folders that only look generated", async () => {
+    let calls = 0;
+    const it = await open({ find: () => ((calls += 1), []) });
+    write("package.json", "{}");
+    write("dist/out.ts", "export const out = 1;\n");
+    write("app/api/vendor/route.ts", "export const GET = () => 1;\n");
+    write("app/util.ts", "export const util = 1;\n");
+    write("app/page.ts", 'import { util } from "./util";\nexport const page = util;\n');
+    const answers = await Promise.all([it.review(true), it.review(true)]);
+    expect(answers.filter((one) => one.refused === undefined)).toHaveLength(1);
+    expect(calls).toBe(1);
+    write("app/util.ts", "export const util = 2;\n");
+    // The page relies on it, so it is read again too.
+    expect(await it.project()).toMatchObject({ files: 3, changed: ["app/util.ts"], next: { files: 2, requests: 1 }, folders: ["dist"] });
   });
 
   it("gives no teammate a tool, and adds a sidebar row and a sheet that build", async () => {
@@ -321,17 +392,35 @@ describe("security-review rules", () => {
   });
 
   it("refuses an answer to a finding that has changed meanwhile, and a risk accepted without a reason", () => {
-    const register: Register = { ...NO_REGISTER, findings: [{ ...finding, log: [{ do: "decided", at: 1, is: "fixed", why: "" }] }] };
-    expect(() => apply(register, { do: "decide", id: finding.id, is: "not", why: "" }, 2)).toThrow();
-    expect(() => apply({ ...register, findings: [finding] }, { do: "decide", id: finding.id, is: "accepted", why: " " }, 2)).toThrow();
+    const register: Register = { ...NO_REGISTER, findings: [{ ...finding, log: [{ do: "decided", at: 1, is: "fixed", why: "", hash: "" }] }] };
+    expect(() => apply(register, { do: "decide", id: finding.id, is: "not", why: "", hash: "" }, 2)).toThrow();
+    expect(() => apply({ ...register, findings: [finding] }, { do: "decide", id: finding.id, is: "accepted", why: " ", hash: "" }, 2)).toThrow();
+  });
+
+  it("hides the usual ways a secret is written, and leaves the code around it", () => {
+    for (const line of [
+      'const s = process.env.JWT_SECRET || "prod-signing-value-91";',
+      'SECRET_KEY = os.environ.get("SECRET_KEY", "django-prod-8x7")',
+      "export DB_PASSWORD=hunter2hunter",
+      'password = "Tr0ub4dor$3x!"',
+      'password: "correct horse battery"',
+      'const token: string = "abcdef-123456";',
+      'fetch(url, { headers: { authorization: "Bearer abcdefgh12345678xyz" } })',
+    ]) {
+      const { text } = hideKeys(line);
+      expect(text, line).toContain("[hidden]");
+      expect(text, line).not.toMatch(/prod|hunter2|Tr0ub|horse|123456/);
+    }
+    for (const line of ["const password = req.body.password;", "if (token === undefined) return next();", 'const hash = await scrypt(password, salt);', "const url = `/reset?token=${token}`;"]) expect(hideKeys(line).text).toBe(line);
   });
 
   it("writes a report that words from the code can't break out of", () => {
-    const evil: Finding = { ...finding, title: "![x](http://evil.example) <img src=x>", why: "It calls `send(x)` and ``<img src=y>``", quote: "```\n# Not a heading\n```" };
+    const evil: Finding = { ...finding, title: "![x](http://evil.example) <img src=x>", fix: "- See https://evil.example or www.evil.example", why: "It calls `send(x)` and ``<img src=y>``", quote: "```\n# Not a heading\n```" };
     const register = { ...SAMPLE.register, findings: [evil] };
     const text = markdown(report(register, new Map([[evil.id, stand(evil)]]), {}, SAMPLE_PROJECT, 0));
     expect(text).not.toContain("![x](");
     expect(text).not.toMatch(/(?<!\\)<img/);
+    expect(text).not.toMatch(/https?:\/\/evil|www\.evil/);
     expect(text).toContain("It calls `send(x)`");
     expect(text).toContain("````\n```\n# Not a heading\n```\n````");
     expect(text).toContain("nothing found doesn’t mean nothing is there");

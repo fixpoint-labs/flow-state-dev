@@ -1,9 +1,10 @@
 /** One finding: what state it is in and why, the one next step, its evidence, and its history. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
-import { appAddress, checkOf, type Finding, type Is, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
+import { appAddress, checkOf, type Finding, guardOf, type Is, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
+import { Copy } from "./copy";
 import { Said } from "./said";
-import { Button } from "./shared/parts";
+import { Announce, Button } from "./shared/parts";
 import { errorText, type Links, usePageClient } from "./shared/page";
 import { entryWords, foundWords, modelName, moment, SEVERITY_WORDS } from "./words";
 import { giveToCoder, useCoder, useTasks } from "./work";
@@ -24,6 +25,12 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
   // Exactly one filled button: what moves this finding on.
   const sent = finding.log.some((entry) => entry.do === "tested" && entry.sent !== null);
   const next = (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
+  const guard = guardOf(finding);
+  const gone = seen !== undefined && seen.line === null;
+  const say = useNews(finding, STATE_WORDS[state], because);
+  const back = () => title.current?.focus();
+  const request = live ? <Live key="live" held={held} finding={finding} main={next === "live"} /> : null;
+  const fix = open || state === "fixed" ? <Fix key="fix" held={held} finding={finding} links={links} main={next === "fix"} /> : null;
   return (
     <article className="sr-finding" aria-labelledby={`${finding.id}-title`}>
       {onBack === undefined ? null : (
@@ -54,21 +61,30 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
         <p className="sr-because">
           <Said>{because}</Said>
         </p>
-        {again === null ? null : <p className="sr-again">{again} Test it again.</p>}
+        {again === null ? null : (
+          <p className="sr-again">
+            {again} {next === "live" ? "Send the request again." : "Read the code again."}
+          </p>
+        )}
+        <Announce>{say}</Announce>
       </header>
 
-      <Steps held={held} finding={finding} next={next} />
-      {live ? <Live held={held} finding={finding} main={next === "live"} /> : null}
-
-      <Part title="The code">
+      <Part title={gone ? "The code when it was found" : "The code"}>
+        {gone ? <p className="sr-quiet">These lines aren’t in the file any more.</p> : null}
         <Code path={finding.path} line={seen?.line ?? null} text={finding.quote} />
-        {seen !== undefined && seen.line === null ? <p className="sr-quiet">These lines aren’t in the file any more. This is what was found.</p> : null}
       </Part>
+      {guard !== null && (state === "fixed" || state === "looksFixed") ? (
+        <Part title="What closed it">
+          <Code path={guard.path} line={null} text={guard.quote} />
+        </Part>
+      ) : null}
       <Part title="Why it matters">
         <p>
           <Said>{finding.why}</Said>
         </p>
       </Part>
+      <Steps held={held} finding={finding} next={next} onDone={back} />
+      {next === "fix" ? [fix, request] : [request, fix]}
       {finding.steps.length === 0 ? null : (
         <Part title="See it yourself">
           <ol>
@@ -80,7 +96,6 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
           </ol>
         </Part>
       )}
-      {open || state === "fixed" ? <Fix held={held} finding={finding} links={links} main={next === "fix"} /> : null}
       <Part title="Where this comes from">
         <p>
           {foundWords(finding)}, under “{check.name}” (
@@ -95,6 +110,12 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
       <History finding={finding} />
     </article>
   );
+}
+
+/** What changed about a finding while it is open, for a screen reader. */
+function useNews(finding: Finding, state: string, because: string): string {
+  const first = useRef(finding.log.length);
+  return finding.log.length > first.current ? `${state}. ${because}` : "";
 }
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
@@ -115,8 +136,13 @@ function Code({ path, line, text }: { path: string; line: number | null; text: s
   return (
     <figure className="sr-code">
       <figcaption>
-        {path}
-        {line === null ? "" : `, line ${line}`}
+        <span>
+          {path}
+          {line === null ? "" : `, line ${line}`}
+        </span>
+        <Copy look="quiet" text={() => `${path}${line === null ? "" : `:${line}`}`}>
+          Copy path
+        </Copy>
       </figcaption>
       <pre tabIndex={0}>
         {level(text).split("\n").map((one, at) => (
@@ -132,11 +158,15 @@ function Code({ path, line, text }: { path: string; line: number | null; text: s
 }
 
 /** The user's own decisions, and the test. */
-function Steps({ held, finding, next }: { held: Held; finding: Finding; next: string | null }) {
+function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; next: string | null; /** The pressed button went away: a place for the keyboard. */ onDone: () => void }) {
   const { state, again } = held.standing.get(finding.id)!;
   const [saying, setSaying] = useState<"not" | "accepted">();
   const [why, setWhy] = useState("");
-  const decide = (is: Is, words = "") => held.edit({ do: "decide", id: finding.id, is, why: words });
+  const decide = async (is: Is, words = "") => {
+    const done = await held.edit({ do: "decide", id: finding.id, is, why: words, hash: held.seen[finding.id]?.hash ?? "" });
+    if (done) onDone();
+    return done;
+  };
   const testing = held.testing === finding.id;
   const closed = state === "not" || state === "accepted";
   if (saying !== undefined)
@@ -148,13 +178,19 @@ function Steps({ held, finding, next }: { held: Held; finding: Finding; next: st
           void decide(saying, why).then((done) => done && (setSaying(undefined), setWhy("")));
         }}
       >
-        <label htmlFor={`${finding.id}-why`}>{saying === "not" ? "Why isn’t it a problem? Later reviews won’t raise it again." : "Why is the risk acceptable? The report shows this."}</label>
+        <label htmlFor={`${finding.id}-why`}>{saying === "not" ? "Why isn’t it a problem? The report shows this, and later reviews won’t raise it again." : "Why is the risk acceptable? The report shows this."}</label>
         <textarea id={`${finding.id}-why`} className="sr-field" rows={2} maxLength={MOST.why} autoFocus value={why} onChange={(event) => setWhy(event.target.value)} />
         <div>
           <Button type="submit" look="primary" disabled={saying === "accepted" && why.trim() === ""}>
             {saying === "not" ? "Not a problem" : "Accept the risk"}
           </Button>
-          <Button look="quiet" onClick={() => setSaying(undefined)}>
+          <Button
+            look="quiet"
+            onClick={() => {
+              setSaying(undefined);
+              onDone();
+            }}
+          >
             Cancel
           </Button>
         </div>
@@ -162,13 +198,13 @@ function Steps({ held, finding, next }: { held: Held; finding: Finding; next: st
     );
   return (
     <div className="sr-steps">
-      {closed || state === "aside" ? null : (
-        <Button look={next === "test" ? "primary" : undefined} disabled={held.testing !== undefined} onClick={() => held.test(finding.id, null)}>
-          {testing ? "Reading the code…" : "Test again"}
+      {closed || held.sample || (state === "aside" && again === null) ? null : (
+        <Button look={next === "test" ? "primary" : undefined} aria-disabled={held.testing !== undefined || undefined} onClick={() => held.testing === undefined && held.test(finding.id, null)}>
+          {testing ? "Reading the code…" : "Read the code again"}
         </Button>
       )}
       {state === "unconfirmed" || state === "aside" ? <Button onClick={() => void decide("real")}>It’s real</Button> : null}
-      {state === "looksFixed" || (state === "confirmed" && again !== null) ? <Button onClick={() => void decide("fixed")}>Mark fixed</Button> : null}
+      {state === "looksFixed" || ((state === "confirmed" || state === "unconfirmed") && again !== null) ? <Button onClick={() => void decide("fixed")}>Mark fixed</Button> : null}
       {state === "unconfirmed" || state === "confirmed" || state === "aside" ? (
         <Button look="quiet" onClick={() => setSaying("not")}>
           Not a problem
@@ -184,6 +220,7 @@ function Steps({ held, finding, next }: { held: Held; finding: Finding; next: st
           Open it again
         </Button>
       ) : null}
+      {held.sample ? <span className="sr-quiet">In your own project, a model can read the code again here.</span> : null}
     </div>
   );
 }
@@ -201,14 +238,14 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
   if (app === null)
     return (
       <Part title="Show it with a live request">
-        <p>One harmless GET request to your own app can show whether this is real. Nothing is sent until you press Send.</p>
+        <p>A harmless GET request to your own app can show whether this is real. You see it before anything is sent.</p>
         <form
           className="sr-app"
           onSubmit={(event) => {
             event.preventDefault();
             try {
               const origin = appAddress(address);
-              if (new URL(origin).port === location.port && location.hostname === new URL(origin).hostname) throw new Refused("That’s Teammates itself. Give the address of your own app.");
+              if (new URL(origin).port === location.port && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) throw new Refused("That’s Teammates itself. Give the address of your own app.");
               setRefused(undefined);
               void held.edit({ do: "app", app: origin });
             } catch (error) {
@@ -277,14 +314,20 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
                   Origin: {request.origin}
                 </>
               )}
+              {request.then === null ? null : (
+                <>
+                  <br />
+                  Then, if that answers: GET {request.then}
+                </>
+              )}
             </code>
             <p className="sr-quiet">{request.expects}</p>
             {soundsRisky(path) ? <p className="sr-no">This address sounds like it changes something. Send it only if that is fine on your test app.</p> : null}
           </>
         )}
         <div className="sr-steps">
-          <Button look={main ? "primary" : undefined} disabled={request === undefined || held.testing !== undefined} onClick={() => void send()}>
-            {testing ? "Testing…" : last.length === 0 ? "Send this request" : "Send it again"}
+          <Button look={main ? "primary" : undefined} disabled={request === undefined} aria-disabled={held.testing !== undefined || undefined} onClick={() => held.testing === undefined && void send()}>
+            {testing ? "Sending…" : last.length === 0 ? "Send request" : "Send request again"}
           </Button>
           <Button look="quiet" onClick={() => void held.edit({ do: "app", app: null })}>
             Change the address
@@ -292,7 +335,7 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
         </div>
       </div>
       {last.length === 0 ? null : (
-        <dl className="sr-answers" aria-live="polite">
+        <dl className="sr-answers">
           {before === undefined ? null : <AnswerOf name="Before" entry={before} />}
           <AnswerOf name={before === undefined ? "Last answer" : "Now"} entry={last.at(-1)!} />
         </dl>
@@ -347,13 +390,13 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
   };
   const busy = task !== undefined && !["done", "failed", "cancelled"].includes(task.status);
   return (
-    <Part title={state === "fixed" ? "How it was to be fixed" : "Suggested fix"}>
+    <Part title="Suggested fix">
       <p>
         <Said>{finding.fix}</Said>
       </p>
       {task === undefined ? null : (
         <p className="sr-task">
-          {busy ? "Coder has this. " : task.status === "done" ? "Coder finished. Bring the change into your folder, restart your app, then test again. " : "Coder’s task ended without finishing. "}
+          {busy ? "Coder has this. " : task.status === "done" ? "Coder finished. Bring the change into your folder, restart your app, then come back and test it. " : "Coder’s task ended without finishing. "}
           {links.openTask === undefined ? null : (
             <button type="button" className="sr-link" onClick={() => links.openTask!({ sessionId: task.ownerSessionId, taskId: task.id })}>
               Open the task
@@ -368,10 +411,15 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
       )}
       {state === "fixed" || busy ? null : held.sample ? (
         <p className="sr-quiet">In your own project, you can give this to Coder from here.</p>
-      ) : coder === undefined ? null : !coder.ready ? (
-        <p className="sr-quiet">Coding isn’t set up in Teammates, so nobody here can change the code. Change it yourself, then test again.</p>
-      ) : work === undefined ? (
-        <p className="sr-quiet">This file’s name can’t go into a task safely. Change it yourself, then test again.</p>
+      ) : coder === undefined ? null : work === undefined ? (
+        <p className="sr-quiet">This file’s name can’t go into instructions safely. Change it yourself, then come back and test it.</p>
+      ) : !coder.ready ? (
+        <div className="sr-steps">
+          <Copy look={main ? "primary" : undefined} text={() => work.goal}>
+            Copy instructions
+          </Copy>
+          <span className="sr-quiet">For your own editor or coding agent. Coding isn’t set up in Teammates.</span>
+        </div>
       ) : looking ? (
         <div className="sr-give">
           <p>
@@ -397,6 +445,9 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
           <Button look={main ? "primary" : undefined} onClick={() => setLooking(true)}>
             Give it to Coder
           </Button>
+          <Copy look="quiet" text={() => work.goal}>
+            Copy instructions
+          </Copy>
         </div>
       )}
     </Part>

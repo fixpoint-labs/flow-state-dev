@@ -49,8 +49,9 @@ describe("security-review screens", () => {
     expect(screen.getByText("Sample.")).toBeTruthy();
     press(/Sign-in sends people to any address/);
     expect(screen.getByText(/The file changed since the last look/)).toBeTruthy();
-    press("Test again");
-    expect(screen.getByRole("alert").textContent).toContain("nothing is read or sent");
+    // The answer is played: the sample has no server behind it.
+    press("Send request");
+    expect(within(screen.getByRole("article")).getByText("Confirmed")).toBeTruthy();
     press("All findings");
     fireEvent.click(screen.getByRole("tab", { name: "Report" }));
     expect(screen.getByText("Security review of lantern-invoices")).toBeTruthy();
@@ -88,7 +89,7 @@ describe("security-review screens", () => {
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
       const finding = JSON.stringify(options.messages).includes("You review a project's own source");
       const answer = finding
-        ? { findings: [{ check: "redirect", severity: "medium", title: "Links can send people anywhere", path: "src/go.ts", quote: "res.redirect(req.query.to)", why: "It isn't checked.", steps: [], fix: "Check it.", route: "/go", param: "to" }] }
+        ? { findings: [{ check: "redirect", severity: "medium", title: "Links can send people anywhere", path: "src/go.ts", quote: "res.redirect(req.query.to)", line: 1, why: "It isn't checked.", steps: [], fix: "Check it.", route: "/go", param: "to" }] }
         : { says: "holds", why: "Nothing checks it.", path: "", quote: "" };
       return { text: JSON.stringify(answer), finishReason: "stop" } as GeneratorModelResult;
     };
@@ -107,7 +108,7 @@ describe("security-review screens", () => {
     press("Use this address");
     // The exact request is on screen before it can be sent.
     expect((await screen.findByText(/GET http:\/\/localhost:1\/go\?to=/)).textContent).toContain("security-review.invalid");
-    fireEvent.click(await screen.findByRole("button", { name: "Send this request" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send request" }));
     expect((await screen.findAllByText(/Nothing answers at http:\/\/localhost:1/, {}, { timeout: 9_000 })).length).toBeGreaterThan(0);
 
     press("Accept the risk");

@@ -35,10 +35,13 @@ export function Coverage({ held }: { held: Held }) {
           {read.toLocaleString("en-US")} of {count(project.files, "source file")} read as they are now
           {review === null ? "" : `, last by ${modelName(review.reader)}`}. {project.tests > 0 ? `${count(project.tests, "test file")} left out.` : ""}
           {review !== null && review.dropped > 0 ? ` ${count(review.dropped, "claim")} in the last review quoted code that isn’t in the file, and ${review.dropped === 1 ? "was" : "were"} thrown away.` : ""}
+          {review !== null && review.full > 0 ? ` The list holds 150 findings and is full, so ${count(review.full, "finding")} had no room. Their files stay unread.` : ""}
           {project.more ? " This project has more files than Security Review lists, so some are missing here." : ""}
         </p>
         <Files title="Changed since they were read" paths={project.changed} all={project.changedCount} />
         <Files title="Not read yet" paths={project.unread} all={project.unreadCount} />
+        <Files title="The model didn’t answer for these" paths={review?.failed.map((one) => one.path) ?? []} all={review?.failed.length ?? 0} />
+        <Files title="Folders left out, because a tool makes them" paths={project.folders} all={project.folders.length} />
         <Files title="Can’t be read" paths={project.skipped.map((one) => `${one.path}: ${one.why}`)} all={project.skipped.length} />
       </section>
       <section className="sr-part">

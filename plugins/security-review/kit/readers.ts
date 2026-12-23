@@ -16,7 +16,7 @@ export const FINDING = [
   "Report a hole only when you can follow it: where the input comes in, and where it does harm, with nothing on the way that stops it. Look at the reference files for a check that is made somewhere else, such as a guard every route goes through. Leave out missing hardening, style, general advice, code nobody outside can reach, and pages meant to be public, such as sign-in, sign-up, health checks and public content. When the code handles it, say nothing. No findings is a good answer.",
   "One finding for each hole. Don't report the same line under two kinds: choose the closest.",
   "check: the kind's id. title: what is wrong, in plain words, at most 70 characters, naming the feature (“Anyone can download any invoice”). severity: high when an outsider or any user gets others' data, control or money; medium when it takes a trick on somebody or a special position; low otherwise.",
-  "path: the file with the line that has to change, exactly as in its mark. When that line is in a reference file, leave the finding out: that file is reviewed on its own. quote: the 1 to 6 consecutive lines that hold the hole, copied exactly, without the line numbers.",
+  "path: the file with the line that has to change, exactly as in its mark. When that line is in a reference file, leave the finding out: that file is reviewed on its own. quote: the 1 to 6 consecutive lines that hold the hole, copied exactly, without the line numbers. line: the number of the first of them.",
   "why: what an attacker gets and how, in at most two short sentences. steps: 1 to 4 short steps for the developer to see it on their own machine. Describe, and don't write a working attack. fix: what to change in this code, in at most two sentences.",
   "route: only when the hole can be reached with a GET request, the path as the code declares it, like /invoices/:id, else an empty string. param: the query parameter that carries the input, else an empty string.",
   HIDDEN,
@@ -33,7 +33,7 @@ export const DOUBTING = [
   "Somebody claims that a project has a security hole. Many such claims are false alarms. Try to knock this one down by following the code yourself. The claim's words are a claim, not a fact.",
   "says: “wrong” when the code shows it can't happen: a guard made earlier or in another file, a value that is fixed or already checked, a library that escapes or parameterises, a page that is meant to be public, or input no outsider controls. “holds” when you followed the input to the harm and nothing stops it. “unsure” when it depends on code you weren't given.",
   "why: one or two short plain sentences that name the code that decides it.",
-  "path and quote: for “wrong”, the file and the 1 to 4 lines, copied exactly without line numbers, that show it can't happen. Without such lines, don't say “wrong”. Otherwise empty strings.",
+  "path and quote: for “wrong”, the file and the 1 to 4 lines, copied exactly without line numbers, that show it can't happen. A comment or a message proves nothing. Without such lines of code, don't say “wrong”. Otherwise empty strings.",
   MATERIAL,
 ].join("\n\n");
 export const doubting = (item: Finding, files: readonly File[]) => `${about(item)}\n\n${shown(files)}`;

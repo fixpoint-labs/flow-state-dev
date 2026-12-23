@@ -62,7 +62,8 @@ export interface Read {
 }
 export type Is = "real" | "not" | "accepted" | "fixed" | "open";
 export type Entry =
-  | { readonly do: "decided"; readonly at: number; readonly is: Is; readonly why: string }
+  /** `hash`: the file as the user saw it then. */
+  | { readonly do: "decided"; readonly at: number; readonly is: Is; readonly why: string; readonly hash: string }
   /** `changed`: the finding's file differs from when it was found. */
   | { readonly do: "tested"; readonly at: number; readonly hash: string; readonly changed: boolean; readonly sent: Sent | null; readonly read: Read | null }
   /** A later review found it again after it was fixed. */
@@ -82,6 +83,8 @@ export interface Finding {
   readonly quote: string;
   /** The file's fingerprint when this was found. */
   readonly hash: string;
+  /** For a key found by the exact rule: a one-way fingerprint that tells it from another. Else empty. */
+  readonly mark: string;
   readonly at: number;
   /** The model that found it, or empty for the exact rule about keys. */
   readonly by: string;
@@ -101,6 +104,8 @@ export interface Review {
   readonly failed: readonly { readonly path: string; readonly why: string }[];
   /** Findings thrown away because the code they quoted isn't in the file. */
   readonly dropped: number;
+  /** Findings there was no room for. */
+  readonly full: number;
   readonly found: number;
 }
 export interface Register {
@@ -139,8 +144,20 @@ export interface Standing {
   readonly back: boolean;
 }
 
-const guardOf = (finding: Finding): Quote | null => finding.log.reduce<Quote | null>((now, entry) => (entry.do === "tested" && entry.read?.guard ? entry.read.guard : now), null);
-export { guardOf };
+/** The code that keeps this finding closed now, or null. What closed it before it came back no longer counts. */
+export const guardOf = (finding: Finding): Quote | null =>
+  finding.log.reduce<Quote | null>(
+    (now, entry) => {
+      if (entry.do === "handed") return now;
+      if (entry.do !== "tested" || entry.sent?.result === "yes" || entry.read?.result === "open") return null;
+      return entry.read?.guard ?? now;
+    },
+    finding.second?.says === "wrong" ? finding.second.guard : null,
+  );
+/** What a request asked, whatever port the app had. */
+const asked = (sent: Sent): string => sent.request.split(", then ")[0]!.replace(/^GET http:\/\/[^/]+/, "");
+/** The file's fingerprint at the last look. */
+const lastHash = (finding: Finding): string => finding.log.reduce((hash, entry) => ("hash" in entry && entry.hash !== "" ? entry.hash : hash), finding.hash);
 
 /** A finding's state, worked out from its history each time and never stored. */
 export function stand(finding: Finding, seen?: Seen): Standing {
@@ -151,13 +168,17 @@ export function stand(finding: Finding, seen?: Seen): Standing {
     : finding.second === null
       ? "Found by one model. Not checked yet."
       : finding.second.says === "holds"
-        ? "Two models agree. Nothing has shown it yet."
+        ? finding.second.by === finding.by
+          ? "The model that found it also tried to knock it down, and couldn’t. Nothing has shown it yet."
+          : "Two models agree. Nothing has shown it yet."
         : finding.second.says === "wrong"
           ? `A second model says this isn’t a hole: ${finding.second.why}`
           : "A second model couldn’t tell.";
   let shown = exact;
   let back = false;
   let hash = finding.hash;
+  // The requests that showed the hole.
+  const showed = new Set<string>();
   const reopen = (words: string) => {
     back ||= state === "fixed";
     state = shown ? "confirmed" : "unconfirmed";
@@ -165,6 +186,7 @@ export function stand(finding: Finding, seen?: Seen): Standing {
   };
   for (const entry of finding.log) {
     if (entry.do === "decided") {
+      if (entry.hash !== "") hash = entry.hash;
       if (entry.is === "open") reopen("You opened it again.");
       else if (entry.is === "real") {
         shown = true;
@@ -175,15 +197,18 @@ export function stand(finding: Finding, seen?: Seen): Standing {
       reopen("A later review found it again.");
     } else if (entry.do === "tested") {
       const { sent, read } = entry;
-      hash = entry.hash;
+      if (entry.hash !== "") hash = entry.hash;
       if (sent?.result === "yes") {
         shown = true;
+        showed.add(asked(sent));
         back ||= state === "fixed";
         [state, because] = ["confirmed", `A live request showed it. ${sent.says}`];
       } else if (sent?.result === "no" && read?.result !== "open") {
         // A request that never showed the hole can't show that it is closed.
-        if (!shown) because = `The request didn’t show it. ${sent.says}`;
-        else if (entry.changed) [state, because] = ["fixed", `The request that should show it no longer does. ${sent.says}`];
+        if (!showed.has(asked(sent))) {
+          if (read?.result === "fixed") [state, because] = ["looksFixed", read.says];
+          else because = `This request doesn’t show it, and never did. ${sent.says}`;
+        } else if (entry.changed) [state, because] = ["fixed", `The request that should show it no longer does. ${sent.says}`];
         else [state, because] = ["looksFixed", `The request doesn’t show it, but this file hasn’t changed. ${sent.says}`];
       } else if (read?.result === "open") reopen(read.says);
       else if (read?.result === "fixed") {
@@ -196,14 +221,16 @@ export function stand(finding: Finding, seen?: Seen): Standing {
     if (state === "fixed" || state === "looksFixed") {
       if (seen.guard === false) again = "The code that closed this has changed.";
       else if (seen.guard === null && seen.hash !== hash) again = "The file changed after this was fixed.";
-    } else if ((state === "confirmed" || state === "unconfirmed") && seen.hash !== hash) again = seen.hash === "" ? "The file is gone." : "The file changed since the last look.";
+    } else if (state === "aside") {
+      if (seen.guard === false) again = "The code that ruled this out has changed.";
+    } else if ((state === "confirmed" || state === "unconfirmed") && seen.hash !== hash) again = seen.hash === "" ? "The file is gone, or can’t be read." : "The file changed since the last look.";
   }
   return { state, because, again, back };
 }
 
 export type Group = "again" | "open" | "aside" | "fixed" | "closed";
 export const GROUPS: readonly { readonly id: Group; readonly name: string }[] = [
-  { id: "again", name: "Test again" },
+  { id: "again", name: "Needs another test" },
   { id: "open", name: "Open" },
   { id: "fixed", name: "Fixed" },
   { id: "aside", name: "Probably false alarms" },
@@ -244,10 +271,12 @@ export function appAddress(given: string): string {
 export interface Request {
   readonly url: string;
   readonly origin: string | null;
+  /** A second request, for an address that can't exist, sent only when the first one is answered: some apps answer every address alike. */
+  readonly then: string | null;
   /** What shows the hole, in words. */
   readonly expects: string;
 }
-/** The one request that would show a hole of this kind. The page shows exactly this, and the server sends exactly this. */
+/** The one request that would show a hole of this kind. The page shows exactly this, and the server sends nothing else. */
 export function requestFor(kind: Kind, app: string, probe: Probe): Request {
   const path = probe.path.trim();
   // eslint-disable-next-line no-control-regex
@@ -263,6 +292,7 @@ export function requestFor(kind: Kind, app: string, probe: Probe): Request {
   return {
     url: url.href,
     origin: kind === "origin" ? ELSEWHERE : null,
+    then: kind === "signin" ? new URL("/security-review-nothing-is-here", app).href : null,
     expects: {
       signin: "It carries no sign-in. If this address should be private and it answers with content, the hole is real.",
       unescaped: `It puts a harmless made-up tag, ${TAG}, in the input. If the page returns it as it is, the hole is real.`,
@@ -298,6 +328,21 @@ export function describeAnswer({ status, type, location, body }: Answer): string
   }
   return `${status}${location === "" ? "" : `, sends the browser to ${location.replace(/[?#].*$/s, "").slice(0, 120)}`}, ${what}`;
 }
+const EXCUSES = new Set(["error", "errors", "message", "code", "status", "statusCode", "ok", "success", "detail", "title", "type"]);
+/** An answer that says no in its words, whatever its number says. */
+function onlyExcuses(body: string): boolean {
+  try {
+    const value: unknown = JSON.parse(body);
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+    const names = Object.keys(value);
+    return names.length > 0 && names.every((name) => EXCUSES.has(name));
+  } catch {
+    return false;
+  }
+}
+/** A page that greets every address, with only its stamps and tokens differing. */
+const alike = (a: Answer, b: Answer): boolean => a.status === b.status && (a.body === b.body || (/html/i.test(a.type) && /html/i.test(b.type) && Math.abs(a.body.length - b.body.length) <= Math.max(16, a.body.length / 20)));
+
 /** What an answer shows about a hole of this kind. `missing` is the answer for an address that can't exist. */
 export function judgeAnswer(kind: Kind, app: string, answer: Answer, missing: Answer | null): { result: Result; says: string } {
   const { status, type, body } = answer;
@@ -323,8 +368,9 @@ export function judgeAnswer(kind: Kind, app: string, answer: Answer, missing: An
     if (goes !== undefined) return SIGN_IN.test(goes.pathname) ? say("no", "Your app sent it to the sign-in page.") : say("unclear", "The app sent it to another page, which wasn’t followed.");
     if (status >= 200 && status < 300) {
       if (/html/i.test(type) && /type=["']?password/i.test(body)) return say("no", "Your app answered with its sign-in page.");
-      if (missing !== null && missing.status === status && missing.body === body) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
+      if (missing !== null && alike(answer, missing)) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
       if (body.trim() === "") return say("unclear", `The app answered ${status} with nothing in it.`);
+      if (onlyExcuses(body)) return say("unclear", `The app answered ${status}, with a message in place of content. Look at it yourself.`);
       return say("yes", `It answered ${status} with content and no sign-in.`);
     }
     return say("unclear", `The app answered ${status}.`);
@@ -343,9 +389,12 @@ export function judgeAnswer(kind: Kind, app: string, answer: Answer, missing: An
 // --- Changing the register -----------------------------------------------------------------
 
 /** A finding as a review brings it, its code already found in the file. */
-export type Found = Omit<Finding, "id" | "n" | "at" | "log" | "second">;
+export type Found = Omit<Finding, "id" | "n" | "at" | "log" | "second"> & {
+  /** Its lines stand in the file more than once, so lines before them were added. */
+  readonly lengthened: boolean;
+};
 export type Edit =
-  | { readonly do: "decide"; readonly id: string; readonly is: Is; readonly why: string }
+  | { readonly do: "decide"; readonly id: string; readonly is: Is; readonly why: string; readonly hash: string }
   | { readonly do: "severity"; readonly id: string; readonly severity: Severity }
   | { readonly do: "probe"; readonly id: string; readonly probe: Probe }
   | { readonly do: "app"; readonly app: string | null }
@@ -353,7 +402,7 @@ export type Edit =
   | { readonly do: "clear" };
 export type Work =
   | Edit
-  | { readonly do: "start"; readonly run: string; readonly reader: string; readonly second: string; readonly files: number }
+  | { readonly do: "start"; readonly run: string; readonly reader: string; readonly second: string; readonly files: number; /** The review this one follows, so of two started together only one runs. */ readonly after: string | null }
   | { readonly do: "found"; readonly run: string; readonly found: readonly Found[]; readonly files: number; readonly dropped: number; readonly failed: Review["failed"] }
   | { readonly do: "second"; readonly run: string; readonly id: string; readonly second: NonNullable<Finding["second"]> }
   | { readonly do: "end"; readonly run: string }
@@ -362,10 +411,13 @@ export type Work =
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 /** Whether two findings are the same hole: the same check, on the same code. */
 const same = (a: Finding, b: Found) => {
-  if (a.check !== b.check || a.path !== b.path) return false;
+  if (a.check !== b.check || a.path !== b.path || a.mark !== b.mark) return false;
+  if (a.mark !== "") return true;
   const [one, two] = [flat(a.quote), flat(b.quote)];
-  return one.includes(two) || two.includes(one);
+  return one.includes(two) || (!b.lengthened && two.includes(one));
 };
+/** Whether the register holds this finding. */
+export const holds = (register: Register, found: Found): boolean => register.findings.some((one) => same(one, found));
 /** The state a finding would be in once `is` is decided is what the button promises. */
 const allowedNow = (state: State, is: Is): boolean =>
   is === "open" ? state !== "unconfirmed" && state !== "confirmed" : is === "real" ? state === "unconfirmed" || state === "aside" : is === "fixed" ? state === "looksFixed" || state === "confirmed" || state === "unconfirmed" : state !== "fixed";
@@ -389,7 +441,7 @@ export function apply(register: Register, work: Work, now: number): Register {
       if (work.is === "accepted" && why === "") throw new Refused("Say why the risk is acceptable. The report shows it.");
       return change(work.id, (finding) => {
         if (!allowedNow(stand(finding).state, work.is)) throw new Refused("This finding changed meanwhile. Look at it again.");
-        return log(finding, { do: "decided", at: now, is: work.is, why });
+        return log(finding, { do: "decided", at: now, is: work.is, why, hash: work.hash });
       });
     }
     case "severity":
@@ -403,26 +455,31 @@ export function apply(register: Register, work: Work, now: number): Register {
     case "clear":
       return { ...NO_REGISTER, app: register.app, version: register.version + 1 };
     case "start":
-      return next({ review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, found: 0 } });
+      if ((register.review?.run ?? null) !== work.after) throw new Refused("A review is already running.");
+      return next({ review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0 } });
     case "found": {
       const review = ours(work.run);
       let { next: n } = register;
       const findings = [...register.findings];
       let added = 0;
-      for (const found of work.found) {
-        const at = findings.findIndex((one) => same(one, found));
+      let full = 0;
+      for (const { lengthened, ...found } of work.found) {
+        const at = findings.findIndex((one) => same(one, { ...found, lengthened }));
         if (at !== -1) {
           // Known already. What the user closed stays closed; what was fixed is back.
           const known = findings[at]!;
           const { state } = stand(known);
-          if ((state === "fixed" || state === "looksFixed") && !known.log.some((entry) => "hash" in entry && entry.hash === found.hash)) findings[at] = log(known, { do: "again", at: now, hash: found.hash });
+          // The same file as when it was closed says nothing new.
+          if (lastHash(known) === found.hash) continue;
+          if (state === "aside") findings[at] = log({ ...known, second: null }, { do: "again", at: now, hash: found.hash });
+          else if (state === "fixed" || state === "looksFixed") findings[at] = log(known, { do: "again", at: now, hash: found.hash });
         } else if (findings.length < MOST.findings) {
           findings.push({ ...found, id: `sr-${n}`, n, at: now, second: null, log: [] });
           n += 1;
           added += 1;
-        }
+        } else full += 1;
       }
-      return next({ findings, next: n, review: { ...review, done: Math.min(review.files, review.done + work.files), failed: [...review.failed, ...work.failed], dropped: review.dropped + work.dropped, found: review.found + added } });
+      return next({ findings, next: n, review: { ...review, done: Math.min(review.files, review.done + work.files), failed: [...review.failed, ...work.failed], dropped: review.dropped + work.dropped, full: review.full + full, found: review.found + added } });
     }
     case "second":
       ours(work.run);
@@ -437,7 +494,7 @@ export function apply(register: Register, work: Work, now: number): Register {
 /** The task for a teammate who changes code. Nothing in it was written by a model or quoted from a file, only where to look. */
 export function taskFor(finding: Finding, line: number | null): { title: string; goal: string } {
   const check = checkOf(finding.check);
-  if (!/^[\w@+.()[\]$/ -]{1,200}$/.test(finding.path)) throw new Refused("This file’s name has characters that can’t go into a task. Fix it yourself, then test again.");
+  if (!/^[\w@+.()[\]$/-]{1,200}$/.test(finding.path)) throw new Refused("This file’s name has characters that can’t go into a task. Fix it yourself, then test again.");
   return {
     title: `Close a security hole: ${check.name}`,
     goal: [

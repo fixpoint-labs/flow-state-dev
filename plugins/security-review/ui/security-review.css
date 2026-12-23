@@ -223,6 +223,27 @@
 }
 .sr-item[aria-current] {
   background: var(--bluebg);
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+.sr-item[aria-current] .sr-state[data-state="confirmed"] {
+  background: var(--card);
+}
+.sr-root .sr-field {
+  border-color: var(--ink4);
+}
+.sr-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+/* In view wherever the pressed button was. */
+.sr-problem {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+}
+.sr-sure {
+  padding-left: var(--s3);
+  border-left: 1px solid var(--line2);
 }
 .sr-item-words {
   display: flex;
@@ -417,12 +438,19 @@
   background: var(--card);
 }
 .sr-code figcaption {
-  padding: 6px var(--s3);
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 2px var(--s1) 2px var(--s3);
   border-bottom: 1px solid var(--line);
   color: var(--ink3);
   font-family: var(--font-mono);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+.sr-code figcaption > span:first-child {
+  flex: 1;
+  min-width: 0;
 }
 .sr-code pre {
   margin: 0;

@@ -1,20 +1,21 @@
 /** The register as the screens hold it: the stored one with edits not yet answered on top, or the sample, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, newId, useLive, useRun } from "./shared/page";
-import { apply, type Edit, NO_REGISTER, Refused, type Register, type Seen, stand, type Standing } from "./rules";
+import { apply, type Edit, ELSEWHERE, NO_REGISTER, Refused, type Register, type Seen, stand, type Standing } from "./rules";
 
 export interface Project {
   readonly folder: string;
   /** Why nothing can be reviewed, or empty. */
   readonly problem: string;
   readonly files: number;
-  readonly next: { readonly files: number; readonly chars: number };
+  readonly next: { readonly files: number; readonly chars: number; readonly requests: number };
   readonly changed: readonly string[];
   readonly unread: readonly string[];
   readonly changedCount: number;
   readonly unreadCount: number;
   readonly skipped: readonly { readonly path: string; readonly why: string }[];
   readonly tests: number;
+  readonly folders: readonly string[];
   readonly more: boolean;
   /** The models that may read the code, each with the one that checks what it finds. */
   readonly readers: readonly { readonly model: string; readonly second: string }[];
@@ -160,14 +161,23 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
 }
 
 /** The sample: it lives in this page only, and only the user's own decisions change it. */
-export function useSample(first: Shown, project: Project): Held {
+export function useSample(first: Shown, project: Project): Held & { readonly startOver: () => void } {
   const [register, setRegister] = useState(first.register);
   const [problem, setProblem] = useState<string>();
   const shown = useMemo(() => ({ ...first, register }), [first, register]);
   const standing = useMemo(() => standings(shown), [shown]);
-  const only = () => setProblem("This is the sample, so nothing is read or sent. Remove it to review your own project.");
+  // The screens leave out what would need the server, but for the request, which here is only played.
+  const only = () => {};
+  const send = (id: string, url: string | null) => {
+    const finding = register.findings.find((one) => one.id === id);
+    if (url === null || finding === undefined) return;
+    const sent = finding.log.findLast((entry) => entry.do === "tested" && entry.sent !== null);
+    const answer = sent?.do === "tested" && sent.sent !== null ? { ...sent.sent, request: `GET ${url}` } : { request: `GET ${url}`, answer: `302, sends the browser to ${ELSEWHERE}/, nothing in it`, result: "yes" as const, says: "Your app sent the browser to the address in the request." };
+    setRegister(apply(register, { do: "tested", id, hash: first.seen[id]?.hash ?? "", changed: true, sent: answer, read: null }, Date.now()));
+  };
   return {
     ...shown,
+    startOver: () => (setRegister(first.register), setProblem(undefined)),
     sample: true,
     project,
     standing,
@@ -187,7 +197,7 @@ export function useSample(first: Shown, project: Project): Held {
     review: only,
     stop: only,
     testing: undefined,
-    test: only,
+    test: send,
   };
 }
 

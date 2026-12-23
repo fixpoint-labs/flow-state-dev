@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import type { Held } from "./api";
 import { type Block, markdown, report } from "./report";
+import { Copy } from "./copy";
 import { Said } from "./said";
 import { Announce, Button } from "./shared/parts";
 
@@ -10,15 +11,6 @@ export function ReportPage({ held }: { held: Held }) {
   const [now] = useState(Date.now);
   const blocks = useMemo(() => report(register, standing, seen, project, now), [register, standing, seen, project, now]);
   const [said, setSaid] = useState("");
-  const copy = async () => {
-    try {
-      // Missing on a page served over plain HTTP from another machine.
-      await navigator.clipboard.writeText(markdown(blocks));
-      setSaid("Copied.");
-    } catch {
-      setSaid("This browser doesn’t allow copying here. Save it instead.");
-    }
-  };
   const save = () => {
     const url = URL.createObjectURL(new Blob([markdown(blocks)], { type: "text/markdown" }));
     const link = document.createElement("a");
@@ -34,7 +26,7 @@ export function ReportPage({ held }: { held: Held }) {
         <Button look="primary" onClick={save}>
           Save as Markdown
         </Button>
-        <Button onClick={() => void copy()}>Copy</Button>
+        <Copy text={() => markdown(blocks)}>Copy</Copy>
         <span className="sr-quiet" aria-hidden="true">
           {said}
         </span>

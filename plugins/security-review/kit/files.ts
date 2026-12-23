@@ -3,8 +3,8 @@
  * never a file that holds secrets, and never through a link that leads out.
  */
 import { createHash } from "node:crypto";
-import { constants, type Dirent } from "node:fs";
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import { constants, type Dirent, type Stats } from "node:fs";
+import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { Refused } from "../ui/rules";
@@ -13,8 +13,11 @@ import { hideKeys, type Key } from "./keys";
 /** A longer file is left out, and the coverage says so. */
 export const MOST_CHARS = 100_000;
 const MOST_FILES = 5_000;
-/** Folders nobody writes by hand, and what holds secrets or the app's own data. */
-const SKIPPED = /^(?:\.git|\.flow-state|node_modules|bower_components|vendor|site-packages|dist|build|out|target|coverage|generated|__generated__|venv|env|__pycache__|\..+)$/;
+/** Folders nobody writes by hand, and what holds the app's own data. */
+const SKIPPED = /^(?:node_modules|bower_components|site-packages|__generated__|__pycache__|\..+)$/;
+/** Names of folders a tool makes beside a package's own file. Anywhere else they are somebody's code, like `api/vendor`. */
+const MADE_FOLDER = /^(?:vendor|dist|build|out|target|coverage|generated|venv|env)$/;
+const PACKAGE = /^(?:package\.json|pyproject\.toml|requirements\.txt|setup\.py|Cargo\.toml|go\.mod|pom\.xml|build\.gradle(?:\.kts)?|composer\.json|Gemfile|mix\.exs)$/;
 const SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
 const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|php|go|java|kt|cs|rs|exs?|scala|html?|ejs|erb|hbs|pug|twig|graphql|sql|sh)$/i;
 const MADE = /\.min\.|\.d\.[cm]?ts$|\.bundle\./i;
@@ -31,7 +34,7 @@ export function projectFolder(ctx: BlockContext): string {
 /** `path`'s real place inside the project, or a refusal in words. */
 async function placeOf(root: string, path: string): Promise<string> {
   const parts = path.split("/");
-  if (parts.some((part) => part === "" || part === ".." || part === "." || SKIPPED.test(part) || SECRET.test(part)) || !SOURCE.test(path)) throw new Refused(`${path} isn’t one of the project’s source files.`);
+  if (parts.some((part) => part === "" || part === ".." || part === "." || SKIPPED.test(part)) || SECRET.test(parts.at(-1)!) || !SOURCE.test(path)) throw new Refused(`${path} isn’t one of the project’s source files.`);
   const [inside, real] = await Promise.all([realpath(root), realpath(join(root, ...parts)).catch(() => undefined)]);
   if (real === undefined) throw new Refused(`There is no ${path} in the project.`);
   if (real !== join(inside, ...parts)) throw new Refused(`${path} is a link, so it wasn’t read.`);
@@ -44,11 +47,17 @@ export interface Source {
   readonly keys: readonly Key[];
   /** A fingerprint of the file as it is, keys included. */
   readonly hash: string;
+  /** What it imports, as the ends of paths. */
+  readonly imports: readonly string[];
 }
+const stampOf = (info: Stats): string => `${info.dev}:${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
 const held = new Map<string, Source & { stamp: string }>();
 
 /** A source file as it is now. Kept until it changes. */
 export async function sourceOf(root: string, path: string): Promise<Source> {
+  // The very file that was read before, untouched since, needs no second look.
+  const known = held.get(join(root, path));
+  if (known !== undefined && (await lstat(join(root, path)).then(stampOf, () => "")) === known.stamp) return known;
   const place = await placeOf(root, path);
   // Not waiting: opening a pipe would, until somebody writes to it.
   const file = await open(place, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -59,16 +68,16 @@ export async function sourceOf(root: string, path: string): Promise<Source> {
     const [real, now] = await Promise.all([realpath(place), stat(place)]);
     if (real !== place || now.ino !== info.ino || now.dev !== info.dev) throw new Refused(`${path} changed while it was read. Try again.`);
     if (info.size > MOST_CHARS * 4) throw new Refused("Too long to read.");
-    const stamp = `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
-    let kept = held.get(place);
+    const stamp = stampOf(info);
+    let kept = held.get(join(root, path));
     if (kept?.stamp !== stamp) {
       const raw = await file.readFile("utf8");
       if (raw.includes("\0")) throw new Refused("Not a text file.");
       if (raw.length > MOST_CHARS) throw new Refused("Too long to read.");
-      kept = { stamp, hash: createHash("sha256").update(raw).digest("hex").slice(0, 16), ...hideKeys(raw) };
-      held.delete(place);
-      held.set(place, kept);
-      if (held.size > 1_000) held.delete(held.keys().next().value!);
+      kept = { stamp, hash: createHash("sha256").update(raw).digest("hex").slice(0, 16), imports: importsOf(raw), ...hideKeys(raw) };
+      held.delete(join(root, path));
+      held.set(join(root, path), kept);
+      if (held.size > MOST_FILES) held.delete(held.keys().next().value!);
     }
     return kept;
   } finally {
@@ -83,6 +92,8 @@ export interface Listed {
   readonly paths: readonly string[];
   /** How many test files were left out. */
   readonly tests: number;
+  /** Folders left out because a tool makes them. */
+  readonly folders: readonly string[];
   /** More files than are ever listed. */
   readonly more: boolean;
 }
@@ -94,27 +105,33 @@ export function listSource(root: string, fresh = false): Promise<Listed> {
 }
 async function walk(root: string): Promise<Listed> {
   const paths: string[] = [];
+  const made: string[] = [];
   let tests = 0;
   let folders = [""];
   while (folders.length > 0) {
     const next: string[] = [];
     for (const folder of folders) {
       const found = await readdir(join(root, folder), { withFileTypes: true }).catch((): Dirent[] => []);
+      const home = folder === "" || found.some((entry) => PACKAGE.test(entry.name));
       for (const entry of found) {
-        if (SKIPPED.test(entry.name) || SECRET.test(entry.name)) continue;
+        if (SKIPPED.test(entry.name) || (!entry.isDirectory() && SECRET.test(entry.name))) continue;
         const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+        if (home && entry.isDirectory() && MADE_FOLDER.test(entry.name)) {
+          made.push(path);
+          continue;
+        }
         // A link is left out: it may lead out of the project.
         if (entry.isDirectory()) next.push(path);
         else if (entry.isFile() && SOURCE.test(path) && !MADE.test(path)) {
           if (TEST.test(path)) tests += 1;
-          else if (paths.length >= MOST_FILES) return { paths: ordered(paths), tests, more: true };
+          else if (paths.length >= MOST_FILES) return { paths: ordered(paths), tests, folders: made, more: true };
           else paths.push(path);
         }
       }
     }
     folders = next;
   }
-  return { paths: ordered(paths), tests, more: false };
+  return { paths: ordered(paths), tests, folders: made, more: false };
 }
 function ordered(paths: readonly string[]): string[] {
   const score = new Map(paths.map((path) => [path, path.match(EXPOSED)?.length ?? 0]));
@@ -122,9 +139,11 @@ function ordered(paths: readonly string[]): string[] {
 }
 
 /** The line `quote` starts on in `text`, whatever its spacing, or null when it isn't there. */
-export function lineOf(text: string, quote: string): number | null {
+export const lineOf = (text: string, quote: string): number | null => linesOf(text, quote)[0] ?? null;
+/** Every line it starts on. */
+function linesOf(text: string, quote: string): number[] {
   const wanted = quote.replace(/\s+/g, "");
-  if (wanted.length < 4) return null;
+  if (wanted.length < 4) return [];
   let bare = "";
   const lines: number[] = [];
   let line = 1;
@@ -135,9 +154,25 @@ export function lineOf(text: string, quote: string): number | null {
       for (let i = 0; i < char.length; i += 1) lines.push(line);
     }
   }
-  const at = bare.indexOf(wanted);
-  return at === -1 ? null : lines[at]!;
+  const out: number[] = [];
+  for (let at = bare.indexOf(wanted); at !== -1; at = bare.indexOf(wanted, at + 1)) out.push(lines[at]!);
+  return out;
 }
+/** `quote` so that it stands in `text` once: where it stands more often, the one nearest to `line` with lines before it. */
+export function onlyQuote(text: string, quote: string, line: number): { quote: string; lengthened: boolean } {
+  const starts = linesOf(text, quote);
+  if (starts.length < 2) return { quote, lengthened: false };
+  const start = starts.reduce((best, one) => (Math.abs(one - line) < Math.abs(best - line) ? one : best));
+  const all = text.split("\n");
+  const end = start - 1 + quote.split("\n").length;
+  for (let from = start - 2; from >= Math.max(0, start - 9); from -= 1) {
+    const longer = all.slice(from, end).join("\n").trim();
+    if (linesOf(text, longer).length === 1) return { quote: longer, lengthened: true };
+  }
+  return { quote, lengthened: false };
+}
+/** Whether a quote holds code, and not only comments: words about the code prove nothing. */
+export const holdsCode = (quote: string): boolean => quote.split("\n").some((line) => !/^\s*(?:$|\/\/|#(?!\[)|\/?\*|<!--|--\s|\{\/\*|"""|\'\'\')/.test(line));
 
 const IMPORTS = /(?:from\s+|import\s+|require\(\s*|import\(\s*|include\s+|require_relative\s+)["']([^"'\n]+)["']|^\s*from\s+([\w.]+)\s+import/gm;
 /** The end of the path an import names, without what stands for a folder. */
@@ -151,22 +186,22 @@ const importsOf = (text: string) => [...text.matchAll(IMPORTS)].map((match) => (
 /** The files around `paths`: what they import, what imports them, and where sign-in is usually checked. At most `most` characters. */
 export async function around(root: string, paths: readonly string[], most: number): Promise<{ path: string; text: string }[]> {
   const all = (await listSource(root)).paths.slice(0, 1_500);
-  const sources = new Map<string, string>();
+  const sources = new Map<string, Source>();
   for (const path of all) {
     const source = await sourceOf(root, path).catch(() => undefined);
-    if (source !== undefined) sources.set(path, source.text);
+    if (source !== undefined) sources.set(path, source);
   }
-  const wanted = paths.flatMap((path) => importsOf(sources.get(path) ?? ""));
+  const wanted = paths.flatMap((path) => sources.get(path)?.imports ?? []);
   const rank = (path: string): number => {
     if (wanted.some((name) => names(path, name))) return 3;
-    if (importsOf(sources.get(path)!).some((name) => paths.some((one) => names(one, name)))) return 2;
+    if (sources.get(path)!.imports.some((name) => paths.some((one) => names(one, name)))) return 2;
     return /(?:^|[/._-])(?:middleware|auth|session|security|server|app|main)\.\w+$/i.test(path) ? 1 : 0;
   };
   const near = [...sources.keys()].filter((path) => !paths.includes(path)).map((path) => ({ path, rank: rank(path) })).filter((one) => one.rank > 0).sort((a, b) => b.rank - a.rank);
   const taken: { path: string; text: string }[] = [];
   let size = 0;
   for (const { path } of near) {
-    const text = sources.get(path)!;
+    const { text } = sources.get(path)!;
     if (size + text.length > most) continue;
     size += text.length;
     taken.push({ path, text });
@@ -179,7 +214,7 @@ export async function withImporters(root: string, changed: readonly string[]): P
   for (const path of (await listSource(root)).paths) {
     if (changed.includes(path)) continue;
     const source = await sourceOf(root, path).catch(() => undefined);
-    if (source !== undefined && importsOf(source.text).some((name) => changed.some((one) => names(one, name)))) more.push(path);
+    if (source !== undefined && source.imports.some((name) => changed.some((one) => names(one, name)))) more.push(path);
   }
   return [...changed, ...more];
 }

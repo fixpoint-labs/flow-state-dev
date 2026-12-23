@@ -15,7 +15,7 @@ export const NOT_COVERED = [
   "Known holes in the packages the project uses. Run your package manager’s audit for those.",
   "Hosting, servers, databases and network settings.",
   "Anything that shows only when signed in, or takes more than one GET request.",
-  "Tests, generated files, and the project’s .env and key files, which are never opened.",
+  "Tests, generated files, folders whose name starts with a dot, and the project’s .env and key files, which are never opened.",
 ];
 /** What the reviews so far have to say about each check. */
 export function perCheck(register: Register, standing: ReadonlyMap<string, Standing>, read: number) {
@@ -33,7 +33,8 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
   const all = sorted(register.findings, standing);
   const of = (...states: State[]) => all.filter((finding) => states.includes(standing.get(finding.id)!.state));
   const read = project.files - project.changedCount - project.unreadCount;
-  const [confirmed, unconfirmed, fixed, accepted] = [of("confirmed", "looksFixed"), of("unconfirmed"), of("fixed"), of("accepted")];
+  const [confirmed, unconfirmed, fixed, accepted] = [of("confirmed"), of("unconfirmed"), of("fixed"), of("accepted")];
+  const [looks, dismissed] = [of("looksFixed"), of("not", "aside")];
   const due = all.filter((finding) => standing.get(finding.id)!.again !== null).length;
   const each = (finding: Finding): Block[] => {
     const { state, because, again } = standing.get(finding.id)!;
@@ -55,13 +56,26 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
     { is: "p", text: `${day(now)}. ${count(read, "file")} of ${project.files.toLocaleString("en-US")} read as they are now.${models}` },
     {
       is: "p",
-      text: `${count(confirmed.length, "confirmed hole")} still open, ${unconfirmed.length} unconfirmed, ${fixed.length} fixed, ${accepted.length} accepted as a risk.${due === 0 ? "" : ` ${count(due, "finding")} should be tested again because the code changed.`} A review finds some holes, not all: nothing found doesn’t mean nothing is there.`,
+      text: `${count(confirmed.length, "confirmed hole")} still open, ${unconfirmed.length} unconfirmed, ${looks.length === 0 ? "" : `${looks.length} that look fixed but weren’t shown to be, `}${fixed.length} fixed, ${accepted.length} accepted as a risk, ${dismissed.length} dismissed.${due === 0 ? "" : ` ${count(due, "finding")} should be tested again because the code changed.`} A review finds some holes, not all: nothing found doesn’t mean nothing is there.`,
     },
     { is: "table", head: ["Severity", "Confirmed", "Unconfirmed", "Fixed", "Accepted"], lines: SEVERITIES.map((severity) => [SEVERITY_WORDS[severity], tally(confirmed, severity), tally(unconfirmed, severity), tally(fixed, severity), tally(accepted, severity)]) },
     ...part("Confirmed", "", confirmed),
     ...part("Unconfirmed", "Found by a model. Nothing has shown yet that these are real.", unconfirmed),
+    ...part("Look fixed", "The code reads as if these are closed. Nothing has shown it yet.", looks),
     ...part("Accepted risks", "", accepted),
     ...part("Fixed", "", fixed),
+    ...(dismissed.length === 0
+      ? []
+      : [
+          { is: "h2", text: "Dismissed" } as const,
+          {
+            is: "list",
+            items: dismissed.map((finding) => {
+              const { state, because } = standing.get(finding.id)!;
+              return `SR-${finding.n}: ${finding.title} (${finding.path}). ${state === "not" ? "Not a problem. " : "Set aside. "}${because}`;
+            }),
+          } as const,
+        ]),
     { is: "h2", text: "What was checked" },
     { is: "table", head: ["Check", "CWE", "Result"], lines: perCheck(register, standing, read).map(({ check, words }) => [check.name, String(check.cwe), words]) },
     { is: "h2", text: "What wasn’t" },
@@ -69,13 +83,15 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
   ];
 }
 
-/** Words as Markdown shows them, whatever they hold: a title written by a model can't add a link, a picture or a tag. */
+/** Words as Markdown shows them, whatever they hold: a title written by a model can't add a link, a picture, a tag or a list. */
 const plain = (text: string) =>
   text
     .replace(/\s+/g, " ")
     .split(SPANS)
-    .map((part, at) => (at % 2 === 1 ? `\`${part}\`` : part.replace(/[\\`*_[\]<>|#!]/g, "\\$&")))
-    .join("");
+    .map((part, at) => (at % 2 === 1 ? `\`${part}\`` : part.replace(/[\\`*_[\]<>|#!@~]/g, "\\$&").replace(/:\/\//g, "\\://").replace(/\bwww\./gi, "www\\.")))
+    .join("")
+    .replace(/^(\s*)([-+=])/, "$1\\$2")
+    .replace(/^(\s*\d+)([.)])/, "$1\\$2");
 export function markdown(blocks: readonly Block[]): string {
   return `${blocks
     .map((block) => {

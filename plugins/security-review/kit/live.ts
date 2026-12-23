@@ -1,6 +1,5 @@
 /** The live request: one GET to the user's own app on this computer. No sign-in, no redirects followed, nothing kept but what it showed. */
 import { get } from "node:http";
-import { randomBytes } from "node:crypto";
 import { type Answer, appAddress, describeAnswer, judgeAnswer, type Kind, type Probe, Refused, requestFor, type Sent } from "../ui/rules";
 
 const MOST_BYTES = 64_000;
@@ -49,16 +48,16 @@ function fetchOnce(url: URL, origin: string | null): Promise<Answer> {
   });
 }
 
-/** Send the one request that would show a hole of this kind, and say what it showed. `seen` is the address the user pressed Send on. */
+/** Send the request that would show a hole of this kind, and say what it showed. `seen` is the address the user pressed Send on. */
 export async function sendLive(kind: Kind, app: string, probe: Probe, seen: string): Promise<Sent> {
-  const { url, origin } = requestFor(kind, app, probe);
+  const { url, origin, then } = requestFor(kind, app, probe);
   if (url !== seen) throw new Refused("The request changed in another window. Look at it again before you send it.");
   const words = `GET ${url}`;
   try {
     const answer = await fetchOnce(new URL(url), origin);
-    // Some apps answer every address alike. An address that can't exist tells.
-    const missing = kind === "signin" && answer.status >= 200 && answer.status < 300 ? await fetchOnce(new URL(`/sr-${randomBytes(6).toString("hex")}`, app), null).catch(() => null) : null;
-    return { request: words, answer: describeAnswer(answer), ...judgeAnswer(kind, app, answer, missing) };
+    const both = then !== null && answer.status >= 200 && answer.status < 300;
+    const missing = both ? await fetchOnce(new URL(then), null).catch(() => null) : null;
+    return { request: both ? `${words}, then GET ${then}` : words, answer: describeAnswer(answer), ...judgeAnswer(kind, app, answer, missing) };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     const says = error instanceof Refused ? error.message : code === "ECONNREFUSED" ? `Nothing answers at ${app}. Start your app, then send it again.` : "Your app closed the connection without an answer.";

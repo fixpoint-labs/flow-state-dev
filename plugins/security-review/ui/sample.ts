@@ -7,7 +7,7 @@ const AT = Date.now() - 9 * DAY;
 const READER = "openai/gpt-6-sol";
 const SECOND = "anthropic/claude-sonnet-5-6";
 const holds = (why: string) => ({ by: SECOND, says: "holds" as const, why, guard: null });
-const make = (n: number, finding: Omit<Finding, "id" | "n" | "at" | "hash" | "by" | "log"> & { by?: string; log?: Entry[] }): Finding => ({ id: `sr-${n}`, n, at: AT, hash: "a", by: READER, log: [], ...finding });
+const make = (n: number, finding: Omit<Finding, "id" | "n" | "at" | "hash" | "mark" | "by" | "log"> & { by?: string; log?: Entry[] }): Finding => ({ id: `sr-${n}`, n, at: AT, hash: "a", mark: "", by: READER, log: [], ...finding });
 
 const FINDINGS: Finding[] = [
   make(1, {
@@ -21,7 +21,7 @@ const FINDINGS: Finding[] = [
     quote: 'app.get("/api/invoices", async (req, res) => {\n  res.json(await db.invoices.all());\n});',
     second: holds("Every other route calls requireUser. This one doesn’t, and nothing in server.ts adds it."),
     probe: { path: "/api/invoices", param: "" },
-    log: [{ do: "tested", at: AT + 3_600_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/api/invoices", answer: "200, a list of 48 with id, customer, total, paid", result: "yes", says: "It answered 200 with content and no sign-in." }, read: null }],
+    log: [{ do: "tested", at: AT + 3_600_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/api/invoices, then GET http://localhost:3000/security-review-nothing-is-here", answer: "200, a list of 48 with id, customer, total, paid", result: "yes", says: "It answered 200 with content and no sign-in." }, read: null }],
   }),
   make(2, {
     check: "unescaped",
@@ -87,11 +87,11 @@ const FINDINGS: Finding[] = [
     quote: "const token = Math.random().toString(36).slice(2);",
     second: holds("The token is the only thing that protects the link."),
     probe: null,
-    log: [{ do: "decided", at: AT + DAY, is: "accepted", why: "The page is only open to our own office network until March." }],
+    log: [{ do: "decided", at: AT + DAY, is: "accepted", why: "The page is only open to our own office network until March.", hash: "a" }],
   }),
 ];
 export const SAMPLE: { register: Register; seen: Record<string, Seen>; running: boolean } = {
-  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, found: 6 }, findings: FINDINGS, next: 7, app: "http://localhost:3000", version: 1 },
+  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, full: 0, found: 6 }, findings: FINDINGS, next: 7, app: "http://localhost:3000", version: 1 },
   seen: {
     "sr-1": { line: 12, hash: "a", guard: null },
     "sr-2": { line: null, hash: "b", guard: true },
@@ -106,13 +106,14 @@ export const SAMPLE_PROJECT: Project = {
   folder: "lantern-invoices",
   problem: "",
   files: 34,
-  next: { files: 2, chars: 6_200 },
+  next: { files: 2, chars: 6_200, requests: 1 },
   changed: ["server/pages/login.ts", "server/pages/search.ts"],
   unread: [],
   changedCount: 2,
   unreadCount: 0,
   skipped: [{ path: "public/legacy.js", why: "Too long to read." }],
   tests: 11,
+  folders: [],
   more: false,
   readers: [{ model: READER, second: SECOND }],
 };

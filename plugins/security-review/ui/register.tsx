@@ -4,11 +4,11 @@ import { type Held, useKept, useSample, useStored } from "./api";
 import { Coverage } from "./coverage";
 import { FindingPage } from "./finding";
 import { ReportPage } from "./report-page";
-import { type Finding, GROUPS, groupOf, sorted, STATE_WORDS } from "./rules";
+import { type Finding, GROUPS, groupOf, SEVERITIES, sorted, STATE_WORDS } from "./rules";
 import { SAMPLE, SAMPLE_PROJECT } from "./sample";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { count, modelName, SEVERITY_WORDS } from "./words";
+import { count, modelName, moment, SEVERITY_WORDS } from "./words";
 import "./security-review.css";
 
 /** What is open: a finding's id, `coverage`, `report`, or nothing for the list. A page keeps it in the address, the sheet in its own state. */
@@ -24,29 +24,26 @@ interface Shared {
   readonly onWindow: (() => void) | undefined;
 }
 
-export function SecurityReview({ links, place, onWindow }: Omit<Shared, "held">) {
+/** `frame` draws the screen in something bigger. What the user is doing lives here, so it stays through the change. */
+export function SecurityReview({ links, place, onWindow, frame }: Omit<Shared, "held"> & { frame?: (screen: ReactNode) => ReactNode }) {
   const [sample, setSample] = useState(false);
   const stored = useStored();
+  const played = useSample(SAMPLE, SAMPLE_PROJECT);
   const all = { links, place, onWindow };
-  if (sample)
-    return (
-      <Sample
-        {...all}
-        onRemove={() => {
-          setSample(false);
-          place.onItem(undefined);
-        }}
-      />
-    );
-  return (
+  const remove = () => {
+    setSample(false);
+    played.startOver();
+    place.onItem(undefined);
+  };
+  const screen = sample ? (
+    <Opened {...all} held={played} onRemove={remove} />
+  ) : (
     <>
       {stored.failed === undefined ? null : <Problem onRetry={stored.refresh}>{stored.held === undefined ? "This didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
       {stored.held === undefined ? stored.failed === undefined ? <Loading /> : null : <Opened {...all} held={stored.held} onSample={() => setSample(true)} />}
     </>
   );
-}
-function Sample(all: Omit<Shared, "held"> & { onRemove: () => void }) {
-  return <Opened {...all} held={useSample(SAMPLE, SAMPLE_PROJECT)} />;
+  return frame === undefined ? screen : frame(screen);
 }
 
 function Opened({ onSample, ...all }: Shared & { onSample?: () => void; onRemove?: () => void }) {
@@ -82,7 +79,8 @@ function useReader(held: Held): [string | undefined, (model: string) => void] {
   const { readers } = held.project;
   return [readers.find((one) => one.model === kept)?.model ?? readers[0]?.model, setKept];
 }
-const sizeWords = (files: number, chars: number) => `${count(files, "file")}, about ${(Math.max(1, Math.round(chars / 4_000)) * 1_000).toLocaleString("en-US")} tokens of code`;
+/** What the next review costs, never too low: neighbours of a file go along with it. */
+const costWords = ({ files, chars, requests }: Held["project"]["next"]) => `${count(files, "file")} in ${count(requests, "request")}, up to about ${(Math.max(1, Math.ceil(chars / 4_000)) * 1_000).toLocaleString("en-US")} tokens of code. Each finding takes one more request.`;
 
 function First({ held, onSample }: { held: Held; onSample: () => void }) {
   const { project } = held;
@@ -109,8 +107,8 @@ function First({ held, onSample }: { held: Held; onSample: () => void }) {
           cant === undefined ? (
             <div className="sr-first">
               <p>
-                <strong>{project.folder}</strong>: {sizeWords(project.next.files, project.next.chars)}
-                {project.next.files < project.files ? `, the most exposed of ${project.files.toLocaleString("en-US")} files` : ""}.
+                <strong>{project.folder}</strong>: {costWords(project.next)}
+                {project.next.files < project.files ? ` These are the most exposed of ${project.files.toLocaleString("en-US")} files.` : ""}
               </p>
               <Reader held={held} model={model!} onModel={setModel} />
             </div>
@@ -158,28 +156,45 @@ function Register({ held, links, place: { item, onItem }, onWindow, onRemove }: 
   useEffect(() => {
     if (chosen !== undefined) last.current = chosen.id;
   }, [chosen]);
-  // One opened from its address may be far down the list.
-  useEffect(() => {
-    if (wide && chosen !== undefined) list.current?.querySelector(`[data-finding="${chosen.id}"]`)?.scrollIntoView?.({ block: "nearest" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wide, chosen?.id]);
   const onTab = (next: Tab) => onItem(next === "findings" ? (wide ? last.current : undefined) : next);
   // With space beside the list, there is always one to look at.
   const inOrder = GROUPS.flatMap((group) => findings.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id));
-  const beside = chosen ?? inOrder[0];
+  // It stays the one, whatever moves around it.
+  const kept = useRef<string>(undefined);
+  const beside = chosen ?? findings.find((finding) => finding.id === kept.current) ?? inOrder[0];
+  useEffect(() => {
+    kept.current = beside?.id;
+  }, [beside?.id]);
+  const spot = beside === undefined ? "" : `${beside.id} ${groupOf(held.standing.get(beside.id)!)}`;
+  // One opened from its address, or one that moved to another group, may be far down the list.
+  useEffect(() => {
+    if (wide && beside !== undefined) list.current?.querySelector(`[data-finding="${beside.id}"]`)?.scrollIntoView?.({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide, spot]);
   const back = (id: string) => {
     onItem(undefined);
     // The address may take a moment to say so.
-    setTimeout(() => list.current?.querySelector<HTMLElement>(`[data-finding="${id}"]`)?.focus(), 60);
+    setTimeout(() => {
+      const item = list.current?.querySelector<HTMLElement>(`[data-finding="${id}"]`);
+      // It may have moved into a folded group.
+      const folded = item?.closest("details:not([open])");
+      (folded?.querySelector("summary") ?? item)?.focus();
+    }, 60);
+  };
+  const pane = useRef<HTMLDivElement>(null);
+  const open = (id: string, byKeyboard: boolean) => {
+    onItem(id);
+    // The rest of the list would lie between the keyboard and what it opened.
+    if (wide && byKeyboard) setTimeout(() => pane.current?.querySelector<HTMLElement>("h2")?.focus(), 60);
   };
   const one = (finding: Finding, onBack?: () => void) => <FindingPage key={finding.id} held={held} finding={finding} links={links} onBack={onBack} />;
   // Where there is less space, a finding takes the list's place.
   const alone = !wide && tab === "findings" && chosen !== undefined;
   return (
     <div className="sr-body" data-wide={wide || undefined} ref={body}>
-      {onRemove === undefined ? null : <SampleNote onRemove={onRemove}>A made-up project. Nothing is read or sent.</SampleNote>}
+      {onRemove === undefined ? null : <SampleNote onRemove={onRemove}>A made-up project. Nothing is read or sent, and the answers are made up too.</SampleNote>}
       {held.problem === undefined ? null : (
-        <div role="alert" className="sr-note" data-tone="problem">
+        <div role="alert" className="sr-note sr-problem" data-tone="problem">
           <span>{held.problem}</span>
           <Button onClick={held.dismiss}>Dismiss</Button>
         </div>
@@ -208,10 +223,10 @@ function Register({ held, links, place: { item, onItem }, onWindow, onRemove }: 
               <div className="sr-split">
                 <div ref={list} className="sr-list">
                   {GROUPS.map((group) => (
-                    <GroupPart key={group.id} name={group.name} findings={inOrder.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id)} held={held} open={wide ? beside?.id : undefined} onOpen={onItem} folded={group.id === "aside" || group.id === "closed"} />
+                    <GroupPart key={group.id} name={group.name} findings={inOrder.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id)} held={held} open={wide ? beside?.id : undefined} onOpen={open} folded={group.id === "aside" || group.id === "closed"} />
                   ))}
                 </div>
-                {wide && beside !== undefined ? <div className="sr-beside">{one(beside)}</div> : null}
+                {wide && beside !== undefined ? <div className="sr-beside" ref={pane}>{one(beside)}</div> : null}
               </div>
             )}
           </div>
@@ -250,44 +265,48 @@ function Progress({ held }: { held: Held }) {
   const cut = review !== null && review.ended === null && !running;
   const was = useRef(running);
   const [said, setSaid] = useState("");
+  const [stopping, setStopping] = useState(false);
   useEffect(() => {
-    if (was.current && !running && review !== null) setSaid(`The review is done. ${count(review.found, "new finding")}.`);
+    if (was.current && !running && review !== null) setSaid(review.done < review.files ? `Review stopped. ${review.done} of ${count(review.files, "file")} read.` : `The review is done. ${count(review.found, "new finding")}.`);
     was.current = running;
+    if (!running) setStopping(false);
   }, [running, review]);
   let words: ReactNode;
   if (running) {
     const [done, files] = [review?.done ?? 0, review?.files ?? 0];
+    const mine = review === null ? [] : held.register.findings.filter((finding) => finding.by !== "" && finding.at >= review.at);
+    const checked = mine.filter((finding) => finding.second !== null).length;
+    const second = files > 0 && done >= files;
+    const [part, whole] = second ? [checked, mine.length] : [done, files];
     words = (
       <>
         <div className="sr-progress-words">
-          <strong>{files === 0 ? "Choosing files" : done >= files ? "Checking the findings a second time" : `Reading ${count(files, "file")}`}</strong>
+          <strong>{files === 0 ? "Choosing files" : second ? "Checking the findings a second time" : `Reading ${count(files, "file")}`}</strong>
           <span>
-            {done} of {files} read, {count(review?.found ?? 0, "new finding")}
+            {second ? `${checked} of ${mine.length} checked` : `${done} of ${files} read, ${count(review?.found ?? 0, "new finding")}`}
           </span>
         </div>
-        <div className="sr-meter" role="progressbar" aria-label="Files read" aria-valuemin={0} aria-valuemax={files} aria-valuenow={done}>
-          <i style={{ transform: `scaleX(${files === 0 ? 0 : done / files})` }} />
+        <div className="sr-meter" role="progressbar" aria-label={second ? "Findings checked" : "Files read"} aria-valuemin={0} aria-valuemax={whole} aria-valuenow={part}>
+          <i style={{ transform: `scaleX(${whole === 0 ? 0 : part / whole})` }} />
         </div>
       </>
     );
   } else {
     const failed = review?.failed.length ?? 0;
+    const open = held.register.findings.filter((finding) => ["open", "again"].includes(groupOf(held.standing.get(finding.id)!)));
+    const each = SEVERITIES.map((severity) => [open.filter((finding) => finding.severity === severity).length, severity] as const).filter(([n]) => n > 0);
+    const confirmed = open.filter((finding) => held.standing.get(finding.id)!.state === "confirmed").length;
+    const { changedCount: changed, unreadCount: unread } = project;
     words = (
       <div className="sr-progress-words">
-        <strong>
-          {cut
-            ? "The last review was cut off"
-            : due === 0
-              ? "Every file is read as it is now"
-              : project.changedCount > 0 && project.unreadCount > 0
-                ? `${count(project.changedCount, "file")} changed, ${project.unreadCount} not read yet`
-                : project.changedCount > 0
-                  ? `${count(project.changedCount, "file")} changed since ${project.changedCount === 1 ? "it was" : "they were"} read`
-                  : `${count(project.unreadCount, "file")} not read yet`}
-        </strong>
+        <strong>{open.length === 0 ? "Nothing open" : `${open.length} open: ${each.map(([n, severity]) => `${n} ${severity}`).join(", ")}. ${confirmed} confirmed.`}</strong>
         <span>
-          {due > 0 ? `Next: ${sizeWords(project.next.files, project.next.chars)}.` : `${count(project.files, "file")} in ${project.folder}.`}
+          {cut ? "The last review was cut off. " : ""}
+          {due === 0
+            ? `All ${count(project.files, "file")} read${review === null ? "" : `, ${moment(review.at)}`}.`
+            : `${[changed > 0 ? `${count(changed, "file")} changed since the last review` : "", unread > 0 ? `${count(unread, "file")} not read yet` : ""].filter(Boolean).join(", ")}. Next: ${costWords(project.next)}`}
           {failed > 0 ? ` The model didn’t answer for ${count(failed, "file")} last time.` : ""}
+          {review !== null && review.full > 0 ? ` The list is full, so ${count(review.full, "finding")} had no room.` : ""}
         </span>
       </div>
     );
@@ -297,8 +316,17 @@ function Progress({ held }: { held: Held }) {
       <Announce>{said}</Announce>
       {words}
       <div className="sr-progress-actions">
-        {running ? (
-          <Button onClick={held.stop}>Stop</Button>
+        {held.sample ? null : running ? (
+          <Button
+            aria-disabled={stopping || undefined}
+            onClick={() => {
+              if (stopping) return;
+              setStopping(true);
+              held.stop();
+            }}
+          >
+            {stopping ? "Stopping…" : "Stop"}
+          </Button>
         ) : model === undefined ? (
           <span className="sr-quiet">No model here can read code. Add a key in Settings.</span>
         ) : (
@@ -321,7 +349,7 @@ function Progress({ held }: { held: Held }) {
               held.review(model, true);
             }}
           >
-            Read every file again
+            Read all {count(project.files, "file")} again
           </Button>
           <StartOver held={held} />
         </div>
@@ -334,17 +362,17 @@ function StartOver({ held }: { held: Held }) {
   if (!sure)
     return (
       <Button look="quiet" onClick={() => setSure(true)}>
-        Delete everything
+        Delete all findings
       </Button>
     );
   return (
     <span className="sr-sure">
-      This deletes {count(held.register.findings.length, "finding")} and their history. It can’t be undone.
-      <Button look="danger" autoFocus onClick={() => void held.edit({ do: "clear" })}>
-        Delete
+      This deletes the findings and their history. It can’t be undone.
+      <Button autoFocus onClick={() => setSure(false)}>
+        Keep them
       </Button>
-      <Button look="quiet" onClick={() => setSure(false)}>
-        Keep
+      <Button look="danger" onClick={() => void held.edit({ do: "clear" })}>
+        Delete {count(held.register.findings.length, "finding")}
       </Button>
     </span>
   );
@@ -362,12 +390,12 @@ function Empty({ held }: { held: Held }) {
   );
 }
 
-function GroupPart({ name, findings, held, open, onOpen, folded }: { name: string; findings: readonly Finding[]; held: Held; open: string | undefined; onOpen: (id: string) => void; folded: boolean }) {
+function GroupPart({ name, findings, held, open, onOpen, folded }: { name: string; findings: readonly Finding[]; held: Held; open: string | undefined; onOpen: (id: string, byKeyboard: boolean) => void; folded: boolean }) {
   if (findings.length === 0) return null;
   const items = (
     <ul>
       {findings.map((finding) => (
-        <Item key={finding.id} finding={finding} held={held} current={finding.id === open} short={open !== undefined} onOpen={() => onOpen(finding.id)} />
+        <Item key={finding.id} finding={finding} held={held} current={finding.id === open} short={open !== undefined} onOpen={(byKeyboard) => onOpen(finding.id, byKeyboard)} />
       ))}
     </ul>
   );
@@ -389,13 +417,13 @@ function GroupPart({ name, findings, held, open, onOpen, folded }: { name: strin
   );
 }
 /** `short`: beside a finding, where a long path would hide its line. */
-function Item({ finding, held, current, short, onOpen }: { finding: Finding; held: Held; current: boolean; short: boolean; onOpen: () => void }) {
+function Item({ finding, held, current, short, onOpen }: { finding: Finding; held: Held; current: boolean; short: boolean; onOpen: (byKeyboard: boolean) => void }) {
   const { state, again, back } = held.standing.get(finding.id)!;
   const line = held.seen[finding.id]?.line;
   const checking = held.running && finding.second === null && finding.by !== "" && state === "unconfirmed";
   return (
     <li>
-      <button type="button" data-finding={finding.id} className="sr-item" aria-current={current || undefined} onClick={onOpen}>
+      <button type="button" data-finding={finding.id} className="sr-item" aria-current={current || undefined} onClick={(event) => onOpen(event.detail === 0)}>
         <span className="sr-severity" data-severity={finding.severity}>
           {SEVERITY_WORDS[finding.severity]}
         </span>

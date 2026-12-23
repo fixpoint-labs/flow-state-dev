@@ -14,7 +14,7 @@ const quote = z.object({ path: z.string(), quote: z.string() }).nullable().defau
 const sent = z.object({ request: z.string(), answer: z.string(), result: z.enum(["yes", "no", "unclear"]), says: z.string() }).nullable().default(null);
 const read = z.object({ result: z.enum(["open", "fixed", "unsure"]), says: z.string(), guard: quote }).nullable().default(null);
 const entry = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("decided"), at: z.number(), is, why: z.string() }),
+  z.object({ do: z.literal("decided"), at: z.number(), is, why: z.string(), hash: z.string() }),
   z.object({ do: z.literal("tested"), at: z.number(), hash: z.string(), changed: z.boolean(), sent, read }),
   z.object({ do: z.literal("again"), at: z.number(), hash: z.string() }),
   z.object({ do: z.literal("handed"), at: z.number(), task: z.string() }),
@@ -31,6 +31,7 @@ const finding = z.object({
   path: z.string(),
   quote: z.string(),
   hash: z.string(),
+  mark: z.string(),
   at: z.number(),
   by: z.string(),
   second: z.object({ by: z.string(), says: z.enum(["holds", "wrong", "unsure"]), why: z.string(), guard: quote }).nullable().default(null),
@@ -49,6 +50,7 @@ export const registerSchema = z.object({
       done: z.number(),
       failed: z.array(z.object({ path: z.string(), why: z.string() })),
       dropped: z.number(),
+      full: z.number(),
       found: z.number(),
     })
     .nullable()
