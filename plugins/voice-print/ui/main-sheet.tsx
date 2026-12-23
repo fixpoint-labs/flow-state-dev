@@ -16,7 +16,7 @@ export default function MainSheet({ item }: { item?: string }) {
   const { act, problem } = useActs(refresh);
   const learn = useLearn(refresh);
   const mates = useMates();
-  const top = useStartAtTop();
+  const top = useStartAtTop(item === undefined ? undefined : ".vp-detail");
   useArrivals(value?.drafts, act);
   const [open, setOpen] = useState(item);
   // The sheet stays mounted when a reply button opens it on another draft.
