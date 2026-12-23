@@ -47,7 +47,7 @@ export type TTSPipeline = {
   flush(itemId: string): Promise<void>;
   /**
    * The item's text was re-placed with `text` (a model step started again
-   * and took back what it streamed, FIX-3375): drop what is buffered or
+   * and took back what it streamed): drop what is buffered or
    * queued past it, and speak what it keeps. Audio already emitted stays.
    */
   reset(itemId: string, text: string): void;

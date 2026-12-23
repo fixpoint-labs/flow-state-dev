@@ -6,9 +6,9 @@
  *   - item.added    → registers assistant message items for TTS
  *   - content.delta  → feeds text into the sentence buffer → enqueues on boundaries
  *   - content.added  → on a text part, re-places the item's text: a model
- *                       step that started again took back what it streamed
- *                       (FIX-3375), so what runs past the kept text is
- *                       dropped from the buffer and the queue
+ *                       step that started again took back what it streamed,
+ *                       so what runs past the kept text is dropped from the
+ *                       buffer and the queue
  *   - content.done   → flushes remaining buffered text so the last sentence
  *                       starts synthesis as soon as text streaming ends (not when
  *                       the entire action completes)

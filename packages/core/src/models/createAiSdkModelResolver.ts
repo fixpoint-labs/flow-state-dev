@@ -1205,8 +1205,8 @@ const MID_ANSWER_RETRY_DELAY_MS = 2_000;
 const MID_ANSWER_RETRY_MAX_DELAY_MS = 30_000;
 
 /**
- * One model step, streamed, with one retry for a provider error mid-answer
- * (FIX-3375). The attempt is read to its end; when it ended on a retryable
+ * One model step, streamed, with one retry for a provider error mid-answer.
+ * The attempt is read to its end; when it ended on a retryable
  * error part (the shared {@link isRetryableError} rule), the first one this
  * step, and nothing ran inside it, the step waits, yields `step_reset` (with
  * the withdrawn attempt's usage) and makes the same call again. Once a

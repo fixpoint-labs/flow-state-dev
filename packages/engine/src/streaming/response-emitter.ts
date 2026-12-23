@@ -899,7 +899,7 @@ export class ResponseEmitter implements ResponseEmitterHandle {
    * Replaces an in-flight item's text part on `content.added`. A part's
    * first `content.added` opens it empty, as the item already holds it; a
    * later one re-places it, which is how a model step that starts again
-   * takes back what it streamed (FIX-3375). Same field paths and no-ops as
+   * takes back what it streamed. Same field paths and no-ops as
    * {@link applyDelta}, so a reload, a resume and a failed turn's stored
    * message agree with the live view.
    */

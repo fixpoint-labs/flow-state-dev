@@ -2244,7 +2244,7 @@ function markStepStart(s: StreamEmissionState): void {
 }
 
 /**
- * A `step_reset`: the step's model call starts again (FIX-3375), so what it
+ * A `step_reset`: the step's model call starts again, so what it
  * streamed so far is taken back. The message text goes back to its length at
  * the step's start, re-placed on the same part with `content.added` (every
  * reader replaces the part); the paragraph break is armed again; open
