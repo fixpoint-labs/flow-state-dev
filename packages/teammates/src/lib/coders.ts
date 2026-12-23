@@ -42,7 +42,7 @@ export function coderLabel(coder: RosterEntry): string {
 export function coderChips(delegates: readonly RosterEntry[], readiness: readonly HarnessReadinessChipRow[], preferred: string | undefined): CoderChip[] {
   return delegates.filter(takesTasks).map((coder) => {
     const harness = settingOf(coder, "harness") ?? "";
-    const row = readiness.find((r) => r.harness === harness) ?? { harness, ready: false, reason: null, remedy: null, unanswered: true };
-    return { ...row, label: coderLabel(coder), coder: coder.id, preferred: coder.id === preferred };
+    const checked = readiness.find((r) => r.harness === harness) ?? { harness, ready: false, reason: null, remedy: null, unanswered: true };
+    return { ...checked, label: coderLabel(coder), coder: coder.id, preferred: coder.id === preferred };
   });
 }

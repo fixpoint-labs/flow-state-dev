@@ -468,8 +468,8 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
         .listAll()
         .then((entries) =>
           entries.some((entry) => {
-            const row = entry.value as { kind?: unknown; doorTakesTask?: unknown } | null;
-            return row?.kind === flowKind && row.doorTakesTask === true;
+            const flow = entry.value as { kind?: unknown; doorTakesTask?: unknown } | null;
+            return flow?.kind === flowKind && flow.doorTakesTask === true;
           }),
         )
         .catch(() => {

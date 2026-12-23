@@ -111,10 +111,10 @@ function toModels(rows: readonly ListedModel[]): CodexModelInfo[] {
   return first <= 0 ? models : [models[first]!, ...models.slice(0, first), ...models.slice(first + 1)];
 }
 
-/** A row's effort levels as variants; none when it reports none. */
-function effortVariants(row: ListedModel): { variants?: CodexModelVariant[] } {
-  if (!Array.isArray(row.supportedReasoningEfforts)) return {};
-  const levels = row.supportedReasoningEfforts
+/** A listed model's effort levels as variants; none when it reports none. */
+function effortVariants(listed: ListedModel): { variants?: CodexModelVariant[] } {
+  if (!Array.isArray(listed.supportedReasoningEfforts)) return {};
+  const levels = listed.supportedReasoningEfforts
     .map((option: { reasoningEffort?: unknown } | null) => option?.reasoningEffort)
     .filter((level): level is string => typeof level === "string" && level !== "");
   return levels.length === 0 ? {} : { variants: levels.map((effort) => ({ params: { effort }, label: `effort ${effort}` })) };
