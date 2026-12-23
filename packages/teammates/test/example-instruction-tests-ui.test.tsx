@@ -107,6 +107,7 @@ describe("instruction-tests screens", () => {
     // Nothing was changed by testing it.
     expect(await added(app)).toBeNull();
 
+    expect(screen.getByRole("button", { name: "Copy result" })).toBeTruthy();
     await press("Apply to Writer");
     await press("Put the old version back");
     await screen.findByText(/You put the old version back/, {}, later);
@@ -205,6 +206,25 @@ describe("instruction-tests screens", () => {
     await screen.findByText(/You put the old version back/, {}, later);
     await press("← Writer");
     expect((await words()).value).toBe("");
+  });
+
+  it("keeps the teammate that is open here when another window opens a different one", async () => {
+    const { app, show } = await open();
+    await save(app);
+    show();
+    const picker = async () => (await screen.findByLabelText("Teammate", {}, later)) as HTMLSelectElement;
+    expect((await picker()).value).toBe(WRITER);
+    const other = [...(await picker()).options].find((one) => one.value !== WRITER)!.value;
+    // What another window's pick does here: the store changes, and the page is told.
+    const key = Object.keys(localStorage).find((one) => one.startsWith("instruction-tests.teammate.")) ?? "instruction-tests.teammate.alice";
+    localStorage.setItem(key, JSON.stringify(other));
+    fireEvent(window, new StorageEvent("storage", { key }));
+    expect((await picker()).value).toBe(WRITER);
+    // And a pick made here stays.
+    fireEvent.change(await picker(), { target: { value: other } });
+    localStorage.setItem(key, JSON.stringify(WRITER));
+    fireEvent(window, new StorageEvent("storage", { key }));
+    expect((await picker()).value).toBe(other);
   });
 
   it("doesn't move a teammate back to the model it had when the words were written", async () => {

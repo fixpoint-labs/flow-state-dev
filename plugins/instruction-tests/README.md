@@ -23,8 +23,8 @@ You can also press **Save as test** under any reply. The request, the talk befor
 - **Judged checks.** For anything else, such as "Names a price", a model judges one answer at a time. It isn't told which version wrote it. If it quotes words that aren't in the answer, the check counts as "couldn't tell".
 - **More than one answer.** Each version answers every request three times. Where any check differs, each answers three more times.
 - **Better or worse** means a check moved in at least half of the answers. Less than that is "Too close to call". A check that got worse, slipped or couldn't be told outweighs others that got better.
-- **Chance.** Three to six answers show large effects, not small ones. If a check fails in one answer of three with either version, about one request in ten looks better or worse by chance alone. **Get more answers** asks both versions up to 12 times.
-- **Exact words** are whole words: "refund" doesn't find "refunds". In languages without spaces between words, they are found anywhere.
+- **Chance.** Three to six answers show large effects, not small ones. If a check fails in one answer of three with either version, about one request in ten looks better or worse by chance alone. **Get more answers** asks both versions up to 12 times. Five in twelve are then enough to say better or worse, and chance alone gets there about half as often. If you stop it, the result stands on what came in.
+- **Exact words** are whole words: "refund" doesn't find "refunds". A mark by itself, such as an em dash, is looked for exactly as typed. In languages without spaces between words, they are found anywhere.
 - **Your call wins.** You can mark any request better, the same or worse. What the checks said stays beside it.
 
 ## What a test leaves out

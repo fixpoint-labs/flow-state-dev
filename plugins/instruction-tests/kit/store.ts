@@ -26,7 +26,7 @@ export const runSchema = z.object({
   now: versionSchema,
   changed: versionSchema,
   judge: z.string(),
-  tests: z.array(z.object({ id, ...words, now: z.array(answer), changed: z.array(answer), call: call.default(null), more: z.boolean().default(false) })),
+  tests: z.array(z.object({ id, ...words, now: z.array(answer), changed: z.array(answer), call: call.default(null), more: z.boolean().default(false), enough: z.boolean().default(false) })),
   beat: z.number(),
   stopped: z.boolean(),
   turn: z.number(),

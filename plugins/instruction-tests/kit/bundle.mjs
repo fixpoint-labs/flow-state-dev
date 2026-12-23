@@ -58,11 +58,12 @@ var EACH_JOINED = new RegExp(`[${JOINED}]`, "gu");
 var MARKUP = /[*_`#>]+/g;
 var even = (text, keepMarks = false) => (keepMarks ? text : text.replace(MARKUP, "")).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[‐‑‒–—−]/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").trim().toLowerCase();
 function contains(text, phrase) {
+  if (phrase.trim() !== "" && !/[\p{L}\p{N}]/u.test(phrase)) return text.includes(phrase.trim());
   const keepMarks = phrase.search(MARKUP) !== -1;
   const wanted = even(phrase, keepMarks);
   if (wanted === "") return false;
   const letters = [...wanted];
-  const source = `${EDGE.test(letters[0]) ? `(?<!${LETTER})${/\d/.test(letters[0]) ? "(?<!\\d[.,])" : ""}` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)) ? `(?!${LETTER})${/\d/.test(letters.at(-1)) ? "(?![.,]\\d)" : ""}` : ""}`;
+  const source = `${EDGE.test(letters[0]) ? `(?<!${LETTER})${/\d/.test(letters[0]) ? "(?<!\\d[.,])" : ""}` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)) ? `(?!${LETTER})${/\d/.test(letters.at(-1)) ? "(?![.,](?!00?(?!\\d))\\d)" : ""}` : ""}`;
   return new RegExp(source, "u").test(even(text, keepMarks));
 }
 function quoted(text, quote) {
@@ -100,8 +101,9 @@ var tally = (answers, check2) => {
 function moved(test2, check2) {
   const [now, changed2] = [tally(test2.now, check2), tally(test2.changed, check2)];
   if (now.of < 2 || changed2.of < 2) return "unsure";
-  const by = changed2.met / changed2.of - now.met / now.of;
-  return by === 0 ? "same" : by <= -0.5 ? "worse" : by >= 0.5 ? "better" : "close";
+  const [by, all] = [changed2.met * now.of - now.met * changed2.of, now.of * changed2.of];
+  const enough = Math.min(now.of, changed2.of) >= 10 ? Math.abs(by) * 12 >= all * 5 : Math.abs(by) * 2 >= all;
+  return by === 0 ? "same" : !enough ? "close" : by < 0 ? "worse" : "better";
 }
 var slipped = (test2) => test2.checks.flatMap((_, at) => {
   const [now, changed2] = [tally(test2.now, at), tally(test2.changed, at)];
@@ -125,7 +127,7 @@ var owed = (test2) => {
   return SIDES.some((side2) => test2[side2].every(failed)) || verdictOf(test2) === "same" ? first : second;
 };
 var missing = (run2) => run2.tests.flatMap((test2) => {
-  const wanted = Array.from({ length: owed(test2) }, (_, n) => n);
+  const wanted = Array.from({ length: test2.enough === true ? 0 : owed(test2) }, (_, n) => n);
   return wanted.flatMap((n) => SIDES.filter((side2) => !test2[side2].some((one) => one.n === n && one.again !== true)).map((side2) => ({ run: run2.id, turn: run2.turn, test: test2.id, side: side2, n })));
 });
 var progress = (run2) => {
@@ -273,11 +275,14 @@ function change(run2, edit2, at) {
     case "land":
       if (run2.tests.find((test2) => test2.id === edit2.test)?.[edit2.side].some((one) => one.n === edit2.answer.n && one.again !== true) !== false) return run2;
       return next({ beat: at, tests: tests(edit2.test, (test2) => ({ ...test2, [edit2.side]: [...test2[edit2.side].filter((one) => one.n !== edit2.answer.n), edit2.answer].sort((a, b) => a.n - b.n) })) });
-    case "stop":
-      return next({ stopped: true });
+    case "stop": {
+      const extra = new Set(missing(run2).map((job2) => job2.test));
+      const had = (test2) => test2.more === true && extra.has(test2.id) && SIDES.every((side2) => test2[side2].length >= ROUNDS[0]);
+      return next({ stopped: true, tests: run2.tests.map((test2) => had(test2) ? { ...test2, more: false, enough: true } : test2) });
+    }
     case "resume": {
       const given = (answers) => answers.flatMap((one) => !failed(one) ? [one] : one.text === null || one.text.length > LONGEST.answer ? [] : [{ ...one, again: true }]);
-      return next({ stopped: false, turn: run2.turn + 1, beat: at, tests: run2.tests.map((test2) => ({ ...test2, now: given(test2.now), changed: given(test2.changed), more: test2.more === true || test2.id === edit2.more })) });
+      return next({ stopped: false, turn: run2.turn + 1, beat: at, tests: run2.tests.map((test2) => ({ ...test2, now: given(test2.now), changed: given(test2.changed), more: test2.more === true || test2.id === edit2.more, enough: test2.enough === true && test2.id !== edit2.more && ![...test2.now, ...test2.changed].some(failed) })) });
     }
     case "call":
       return next({ tests: tests(edit2.test, (test2) => ({ ...test2, call: edit2.call })) });
@@ -361,7 +366,7 @@ var runSchema = z.object({
   now: versionSchema,
   changed: versionSchema,
   judge: z.string(),
-  tests: z.array(z.object({ id, ...words, now: z.array(answer), changed: z.array(answer), call: call.default(null), more: z.boolean().default(false) })),
+  tests: z.array(z.object({ id, ...words, now: z.array(answer), changed: z.array(answer), call: call.default(null), more: z.boolean().default(false), enough: z.boolean().default(false) })),
   beat: z.number(),
   stopped: z.boolean(),
   turn: z.number(),

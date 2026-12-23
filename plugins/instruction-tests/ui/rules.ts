@@ -68,6 +68,8 @@ export interface Tested {
   readonly call: Call | null;
   /** Whether the user asked for more answers than the rounds give. */
   readonly more?: boolean;
+  /** Whether the user stopped those, so that what came in is the result. */
+  readonly enough?: boolean;
 }
 export type Outcome = "applied" | "dropped" | "undone";
 /** One tested change. */
@@ -154,14 +156,16 @@ const even = (text: string, keepMarks = false): string =>
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-/** Whether `phrase` stands in `text` as whole words: "free" isn't in "freely", nor "$49" in "$49.99". In Chinese, Japanese, Korean, Thai and the like, anywhere will do. */
+/** Whether `phrase` stands in `text` as whole words: "free" isn't in "freely", nor "$49" in "$49.99", but it is in "$49.00". In Chinese, Japanese, Korean, Thai and the like, anywhere will do. */
 export function contains(text: string, phrase: string): boolean {
+  // A mark by itself is looked for as it is: "no em dashes" says nothing of hyphens.
+  if (phrase.trim() !== "" && !/[\p{L}\p{N}]/u.test(phrase)) return text.includes(phrase.trim());
   // "C#" and "snake_case" are looked for as they are written.
   const keepMarks = phrase.search(MARKUP) !== -1;
   const wanted = even(phrase, keepMarks);
   if (wanted === "") return false;
   const letters = [...wanted];
-  const source = `${EDGE.test(letters[0]!) ? `(?<!${LETTER})${/\d/.test(letters[0]!) ? "(?<!\\d[.,])" : ""}` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)!) ? `(?!${LETTER})${/\d/.test(letters.at(-1)!) ? "(?![.,]\\d)" : ""}` : ""}`;
+  const source = `${EDGE.test(letters[0]!) ? `(?<!${LETTER})${/\d/.test(letters[0]!) ? "(?<!\\d[.,])" : ""}` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)!) ? `(?!${LETTER})${/\d/.test(letters.at(-1)!) ? "(?![.,](?!00?(?!\\d))\\d)" : ""}` : ""}`;
   return new RegExp(source, "u").test(even(text, keepMarks));
 }
 /** Whether a quote's words really stand in `text`, in a row. Punctuation is left out: a judge rarely copies an arrow or a dash as it was. */
@@ -224,12 +228,14 @@ export const tally = (answers: readonly Answer[], check: number): Tally => {
   const told = answers.map((one) => one.marks[check]?.met ?? null).filter((met) => met !== null);
   return { met: told.filter(Boolean).length, of: told.length };
 };
-/** How check number `check` moved. It takes at least half the answers to say better or worse. */
+/** How check number `check` moved. It takes at least half the answers to say better or worse. Once there are ten or more, five in twelve do: by then chance alone moves fewer. */
 export function moved(test: Tested, check: number): Verdict {
   const [now, changed] = [tally(test.now, check), tally(test.changed, check)];
   if (now.of < 2 || changed.of < 2) return "unsure";
-  const by = changed.met / changed.of - now.met / now.of;
-  return by === 0 ? "same" : by <= -0.5 ? "worse" : by >= 0.5 ? "better" : "close";
+  // In whole numbers: 12 of 12 to 7 of 12 is five in twelve exactly.
+  const [by, all] = [changed.met * now.of - now.met * changed.of, now.of * changed.of];
+  const enough = Math.min(now.of, changed.of) >= 10 ? Math.abs(by) * 12 >= all * 5 : Math.abs(by) * 2 >= all;
+  return by === 0 ? "same" : !enough ? "close" : by < 0 ? "worse" : "better";
 }
 /** The checks that fewer answers passed with the change, however little: a promise kept in four answers of six is one that breaks. */
 export const slipped = (test: Tested): number[] =>
@@ -285,7 +291,7 @@ const owed = (test: Tested): number => {
 /** The answers still to be written, or to be judged again. */
 export const missing = (run: Run): Job[] =>
   run.tests.flatMap((test) => {
-    const wanted = Array.from({ length: owed(test) }, (_, n) => n);
+    const wanted = Array.from({ length: test.enough === true ? 0 : owed(test) }, (_, n) => n);
     // By run, then by version, so both sides fill up together.
     return wanted.flatMap((n) => SIDES.filter((side) => !test[side].some((one) => one.n === n && one.again !== true)).map((side) => ({ run: run.id, turn: run.turn, test: test.id, side, n })));
   });
@@ -442,7 +448,8 @@ function changedLines(run: Run): string[] {
   const [before, after] = [run.now, run.changed].map((one) => ownOf(one, run.fixed).split("\n").map((line) => line.trimEnd()));
   const only = (these: string[], those: string[], sign: string) => these.filter((line) => line !== "" && !those.includes(line)).map((line) => `${sign} ${line}`);
   const lines = [...only(before!, after!, "-"), ...only(after!, before!, "+")];
-  return lines.length === 0 ? [] : ["", "~~~~diff", ...lines, "~~~~"];
+  if (lines.length === 0) return before!.join("\n") === after!.join("\n") ? [] : ["", "Only the order or the spacing of its lines changed."];
+  return ["", "~~~~diff", ...lines, "~~~~"];
 }
 /** A result to paste elsewhere, in Markdown. */
 export function markdown(run: Run): string {
@@ -536,12 +543,16 @@ export function change(run: Run, edit: RunEdit, at: number): Run {
       // The same answer written twice, by a test that was finished while it still ran: the first stands.
       if (run.tests.find((test) => test.id === edit.test)?.[edit.side].some((one) => one.n === edit.answer.n && one.again !== true) !== false) return run;
       return next({ beat: at, tests: tests(edit.test, (test) => ({ ...test, [edit.side]: [...test[edit.side].filter((one) => one.n !== edit.answer.n), edit.answer].sort((a, b) => a.n - b.n) })) });
-    case "stop":
-      return next({ stopped: true });
+    case "stop": {
+      // More answers were extra: without the rest of them there is still a result.
+      const extra = new Set(missing(run).map((job) => job.test));
+      const had = (test: Tested) => test.more === true && extra.has(test.id) && SIDES.every((side) => test[side].length >= ROUNDS[0]);
+      return next({ stopped: true, tests: run.tests.map((test) => (had(test) ? { ...test, more: false, enough: true } : test)) });
+    }
     case "resume": {
       // An answer that was cut to be kept can't be judged from what is left of it.
       const given = (answers: readonly Answer[]) => answers.flatMap((one) => (!failed(one) ? [one] : one.text === null || one.text.length > LONGEST.answer ? [] : [{ ...one, again: true }]));
-      return next({ stopped: false, turn: run.turn + 1, beat: at, tests: run.tests.map((test) => ({ ...test, now: given(test.now), changed: given(test.changed), more: test.more === true || test.id === edit.more })) });
+      return next({ stopped: false, turn: run.turn + 1, beat: at, tests: run.tests.map((test) => ({ ...test, now: given(test.now), changed: given(test.changed), more: test.more === true || test.id === edit.more, enough: test.enough === true && test.id !== edit.more && ![...test.now, ...test.changed].some(failed) })) });
     }
     case "call":
       return next({ tests: tests(edit.test, (test) => ({ ...test, call: edit.call })) });

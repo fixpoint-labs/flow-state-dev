@@ -40,6 +40,8 @@ describe("deciding a check", () => {
     expect(contains("Free (for now)", "free (for now)")).toBe(true);
     // A dash or an ellipsis is the same however it was typed, and a price ends where its digits do.
     expect([contains("Use SEC\u20118 here", "SEC-8"), contains("wait… ok", "wait... ok"), contains("It costs £10.50.", "£10"), contains("It costs $49.", "$49"), contains("That is 3,200 or so", "200")]).toEqual([true, true, false, true, false]);
+    // A rule about a mark is about that mark: a hyphen isn't an em dash.
+    expect([contains("A well-known plan.", "—"), contains("Yes — a plan.", "—"), contains("Yes... no", "…"), contains("It costs £24.00.", "£24"), contains("It costs £24,000.", "£24")]).toEqual([false, true, false, true, false]);
     expect([countWords("Yes—you can"), countWords("1. Open\n2. Close"), countWords("In 2026 we sold 14.")]).toEqual([3, 2, 5]);
     expect(contains("Written in C++ and C#.", "C++")).toBe(true);
     // Marks that belong to the phrase count; marks around it don't.
@@ -73,6 +75,9 @@ describe("better or worse", () => {
     expect(of([Y, Y, Y], [Y, Y, N])).toBe("close");
     // Two of three turned once more into two of six: chance, not a change.
     expect(of([Y, Y, Y, Y, Y, Y], [N, N, Y, Y, Y, Y])).toBe("close");
+    // With twelve, five are enough and four aren't.
+    const twelve = (met: number) => Array.from({ length: 12 }, (_, at) => at < met);
+    expect([of(twelve(12), twelve(7)), of(twelve(12), twelve(8)), of(twelve(5), twelve(10))]).toEqual(["worse", "close", "better"]);
     expect(of([N, N, N], [N, N, N])).toBe("same");
     expect(of([Y, U, U], [N, N, N])).toBe("unsure");
   });
@@ -129,6 +134,18 @@ describe("a tested change", () => {
     expect(run.tests[0]!.now).toHaveLength(1);
     expect(stateOf(summaryOf(run), 5_000)).toBe("running");
     expect(stateOf(summaryOf(run), 4_001 + QUIET)).toBe("cut");
+  });
+
+  it("keeps the result when more answers are stopped, and drops nothing that came in", () => {
+    let run = change(runOf([tested([Y, Y, Y], [N, N, N])]), { do: "resume", more: "t" }, 1);
+    expect(missing(run)).toHaveLength(18);
+    run = change(run, { do: "land", test: "t", side: "now", answer: answer(4, Y) }, 2);
+    run = change(run, { do: "stop" }, 3);
+    expect([stateOf(summaryOf(run), 4), run.tests[0]!.now.length, resultOf(run.tests[0]!)]).toEqual(["done", 4, "worse"]);
+    // Asked again, it goes on from there.
+    expect(missing(change(run, { do: "resume", more: "t" }, 5))).toHaveLength(17);
+    // A test stopped in its own rounds has no result yet.
+    expect(stateOf(summaryOf(change(runOf([tested([Y], [])]), { do: "stop" }, 1)), 2)).toBe("stopped");
   });
 
   it("refuses a request with nothing to compare, too many, and a test of nothing", () => {

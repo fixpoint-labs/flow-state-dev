@@ -10,6 +10,7 @@ function line(kept: Kept | undefined, now: number): string {
     const state = stateOf(last, now);
     if (state === "running") return `${last.landed} of ${last.wanted} answers`;
     if (state === "done" && last.outcome === null) {
+      if (last.silent === true) return "Last change: no answers";
       const { worse, better, unsure, close } = last.counts;
       return `Last change: ${worse > 0 ? `${worse} worse` : unsure > 0 ? `${unsure} unclear` : close > 0 ? `${close} too close` : better > 0 ? `${better} better` : "nothing worse"}`;
     }

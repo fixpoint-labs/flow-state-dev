@@ -72,6 +72,11 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
           <span className="it-num">
             {landed} of {wanted} answers
           </span>
+          {inUse ? (
+            <Button disabled={busy} onClick={() => void act(() => actions.put(run, "undone"))}>
+              Put the old version back
+            </Button>
+          ) : null}
           {state === "running" ? (
             <Button disabled={busy} onClick={() => void act(() => actions.stop(run.id))}>
               Stop
@@ -79,6 +84,11 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
           ) : (
             more("Finish it")
           )}
+          {state === "cut" && run.tests.some((test) => test.more) ? (
+            <Button disabled={busy} onClick={() => void act(() => actions.stop(run.id))}>
+              Use what came in
+            </Button>
+          ) : null}
           {state === "running" ? <p className="it-dim">You can close this. It goes on without you. Where the two versions differ, each answers three more times.</p> : null}
           {state === "running" && time - run.beat > SLOW ? <p className="it-dim">Nothing came in for a while. If Teammates was restarted, press Stop, then “Finish it”.</p> : null}
         </div>
@@ -151,7 +161,7 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
 
 /** What a result on so few answers can and can't show. */
 function Few({ run }: { run: Run }) {
-  const each = run.tests.flatMap((test) => SIDES.map((side) => test[side].length));
+  const each = run.tests.flatMap((test) => SIDES.map((side) => test[side].filter((one) => one.text !== null).length));
   const [least, most] = [Math.min(...each), Math.max(...each)];
   return (
     <p className="it-dim">
@@ -194,9 +204,12 @@ function Copy({ run }: { run: Run }) {
     setTimeout(() => setSaid(undefined), 2_500);
   };
   return (
-    <Button look="quiet" className="it-end" onClick={() => void copy()}>
-      <span role="status">{said ?? "Copy result"}</span>
-    </Button>
+    <>
+      <Button look="quiet" className="it-end" onClick={() => void copy()}>
+        {said ?? "Copy result"}
+      </Button>
+      <Announce>{said ?? ""}</Announce>
+    </>
   );
 }
 
@@ -246,7 +259,7 @@ export function Tests({ run, onCall, onMore, busy, sample }: { run: Run; onCall:
   return (
     <ul className="it-tests" aria-label="Requests, worst first">
       {order.map((test) => (
-        <TestRow key={test.id} test={test} judge={run.judge} waiting={waiting.has(test.id)} open={shown === test.id} onOpen={() => setOpen(shown === test.id ? null : test.id)} onCall={(call) => onCall(test.id, call)} onMore={onMore === undefined || test.more ? undefined : () => onMore(test.id)} busy={busy} sample={sample} />
+        <TestRow key={test.id} test={test} judge={run.judge} waiting={waiting.has(test.id)} open={shown === test.id} onOpen={() => setOpen(shown === test.id ? null : test.id)} onCall={(call) => onCall(test.id, call)} onMore={onMore === undefined || test.more || SIDES.some((side) => test[side].every((one) => one.text === null)) ? undefined : () => onMore(test.id)} busy={busy} sample={sample} />
       ))}
     </ul>
   );

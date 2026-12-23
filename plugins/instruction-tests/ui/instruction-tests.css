@@ -161,6 +161,9 @@ textarea.it-field {
 }
 .it-chips,
 .it-tabs,
+del + ins {
+  margin-left: 3px;
+}
 .it-more {
   display: flex;
   flex-wrap: wrap;
@@ -625,13 +628,17 @@ textarea.it-field {
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .it-table {
+  .it-table,
+  .it-table tbody,
+  .it-table caption {
+    display: block;
     width: 100%;
     min-width: 0;
   }
   .it-table tr {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--s3);
     padding: 6px 0;
     border-bottom: 1px solid var(--line);
   }
@@ -642,7 +649,7 @@ textarea.it-field {
     border: 0;
   }
   .it-table tbody th {
-    grid-column: 1 / -1;
+    width: 100%;
   }
   .it-table td::before {
     content: attr(data-side) " ";

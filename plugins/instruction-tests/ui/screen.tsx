@@ -55,7 +55,16 @@ interface Given {
 function Desk(given: Given) {
   const { item, onOpen, team, kept, toTop } = given;
   const user = useUser();
-  const [last, setLast] = useDraft<string>(`instruction-tests.teammate.${user}`);
+  // Kept for the next visit, but each window has its own: another one mustn't switch the teammate here.
+  const remembered = `instruction-tests.teammate.${user}`;
+  const [last, setHere] = useState(() => readDraft<string>(remembered));
+  const setLast = useCallback(
+    (id: string) => {
+      setHere(id);
+      writeDraft(remembered, id);
+    },
+    [remembered],
+  );
   const open = placeOf(item, kept);
   // What is open says whose it is. Otherwise the one last looked at, or one with something kept.
   const owner = open.at === "result" ? kept.runs.find((one) => one.id === open.id)?.worker : open.at === "request" ? (open.saved?.worker ?? open.from?.worker) : undefined;
