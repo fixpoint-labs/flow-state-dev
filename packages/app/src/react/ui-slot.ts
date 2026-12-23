@@ -10,7 +10,7 @@
  * A fill's module default-exports its component. The host libraries go on the
  * page's table before the first import (`host-libraries.ts`).
  */
-import { Component, createElement, Fragment, useEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, createElement, Fragment, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { viewRef, type ViewRef } from "@flow-state-dev/client";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { FlowProvider, useFlowContext, useView, type BlockComponentType, type RendererRegistry } from "@flow-state-dev/react";
@@ -180,13 +180,24 @@ class FillBoundary extends Component<{ label: string; where: string; children?: 
   }
 }
 
+const RendererProps = createContext<Readonly<Record<string, unknown>>>({});
+/**
+ * What every renderer fill under it is drawn with beside its item, such as the
+ * page's own ways to open something. It goes anywhere under {@link UiRenderers},
+ * where the page has those to give; the item's own props win over a same name.
+ * Pass a stable `value`. The app's own renderers don't get it.
+ */
+export const RendererPropsProvider = RendererProps.Provider;
+
 /** Each renderer component wrapped in its boundary once, so the registry keeps its identity across renders. */
 const wrapped = new WeakMap<ComponentType<any>, BlockComponentType>();
 function boundaryFor(component: ComponentType<any>, label: string): BlockComponentType {
   let found = wrapped.get(component);
   if (found === undefined) {
     const where = `${ITEM_RENDERERS_KIT}.${ITEM_RENDERERS_SLOT}`;
-    found = (props: Record<string, unknown>) => createElement(FillBoundary, { label, where }, createElement(component, props));
+    found = function RendererFill(props: Record<string, unknown>) {
+      return createElement(FillBoundary, { label, where }, createElement(component, { ...useContext(RendererProps), ...props }));
+    };
     wrapped.set(component, found);
   }
   return found;
