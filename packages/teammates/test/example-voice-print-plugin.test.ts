@@ -2,7 +2,7 @@
  * The `voice-print` example plugin in the real Teammates host: how edits are counted, what may
  * become a rule, and who is told the rules. Its screens: `example-voice-print-ui.test.tsx`.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -13,6 +13,7 @@ import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say
 
 const SLUG = "voice-print";
 afterEach(closePlugins);
+afterEach(() => void vi.unstubAllEnvs());
 
 const pairs = (before: string, after: string) => compare(before, after).edits.map((edit) => [edit.before, edit.after]);
 
@@ -204,6 +205,28 @@ const turn = async (app: OpenedPlugin, worker: string, message: string) => {
   const { requestId } = await workforce.send(session.id, message);
   return app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
 };
+
+describe("the model that reads the edits", () => {
+  const keys = (...set: string[]) => {
+    for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN", "OPENROUTER_API_KEY"]) vi.stubEnv(key, set.includes(key) ? "k" : "");
+  };
+
+  it.each([
+    ["the app's own when it is a known one", ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "openai/gpt-6-sol", "openai/gpt-6-sol"],
+    ["a known one from the same maker, never a costlier one a request names", ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "anthropic/claude-opus-5-6", "anthropic/claude-haiku-5-5"],
+    ["one this server has a key for", ["ANTHROPIC_API_KEY"], "openai/gpt-6-luna", "anthropic/claude-haiku-5-5"],
+    ["the app's own when there is a key for no known one", [], "someone/else", "someone/else"],
+  ])("is %s", async (_, set, named, used) => {
+    keys(...set);
+    const { resolver } = model([], [[{ rule: "No greeting.", edits: [1], again: null }]]);
+    const asked: string[] = [];
+    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (asked.push(id), (resolver as unknown as () => GeneratorModel)()), { resolveId: (id: string) => id }) as unknown as ModelResolver });
+    await act(app, "take", { id: "d", text: "Hi all! It is here.", by: "Writer" });
+    await act(app, "finish", { id: "d", final: "It is here." });
+    expect((await act(app, "learn", { id: "d", model: named })).output).toEqual({ ok: true });
+    expect([...new Set(asked)]).toEqual([used]);
+  });
+});
 
 describe("voice-print plugin", () => {
   it("is packed as committed", async () => {

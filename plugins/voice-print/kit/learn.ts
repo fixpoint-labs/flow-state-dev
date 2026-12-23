@@ -3,9 +3,10 @@ import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { compare } from "../ui/edits";
 import { answered, editsInWords, type Found, learned, LONGEST, MOST, read, reading } from "../ui/rules";
+import { pickReader } from "./models";
 import { changeDrafts, changeVoice, readVoice, resources } from "./store";
 
-/** `model` is the app's own, which the page reads from Teammates: a plugin can't on the server. */
+/** `model` is the app's own, which the page reads from Teammates: a plugin can't on the server. It is a wish: `pickReader` decides. */
 export const learnInput = z.object({ id: z.string().min(1).max(80), model: z.string().min(1).max(200) });
 const job = z.object({ id: z.string(), model: z.string(), edits: z.string(), rules: z.string(), dropped: z.string(), since: z.number(), cleared: z.number() });
 const answer = z.object({
@@ -30,7 +31,7 @@ const begin = handler({
     const voice = readVoice(ctx);
     return {
       id: input.id,
-      model: input.model,
+      model: pickReader(input.model),
       edits: editsInWords(compare(draft.original, draft.final).edits),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
       dropped: voice.dropped.map((text) => `- ${text}`).join("\n") || "None.",

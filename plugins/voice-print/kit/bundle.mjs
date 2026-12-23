@@ -327,6 +327,14 @@ function editsInWords(edits) {
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
+// ../../plugins/voice-print/kit/models.ts
+import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
+var KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash", "openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"];
+function pickReader(app) {
+  const usable = KNOWN.filter((model) => describeModelRoute(model).available);
+  return usable.find((model) => model === app) ?? usable.find((model) => extractProviderName(model) === extractProviderName(app)) ?? usable[0] ?? app;
+}
+
 // ../../plugins/voice-print/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
@@ -402,7 +410,7 @@ var begin = handler({
     const voice = readVoice(ctx);
     return {
       id: input.id,
-      model: input.model,
+      model: pickReader(input.model),
       edits: editsInWords(compare(draft2.original, draft2.final).edits),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
       dropped: voice.dropped.map((text2) => `- ${text2}`).join("\n") || "None.",

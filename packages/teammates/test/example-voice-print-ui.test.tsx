@@ -212,6 +212,23 @@ describe("voice-print screens", () => {
 
 describe("the button under a reply", () => {
   const LONG = "We are moving the launch to Thursday because two bugs in checkout need more time, and refunds for everyone who was charged twice go out today before noon.";
+  it("reads once for all the replies of a long conversation, not once per reply", async () => {
+    const [{ app }, Button] = await Promise.all([open(), loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx")]);
+    let reads = 0;
+    const counted: typeof app.fetcher = (input, init) => ((reads += String(input instanceof Request ? input.url : input).includes(`${SLUG}`) ? 1 : 0), app.fetcher(input, init));
+    const ReplyButton = (props: { onClick: () => void; children: React.ReactNode }) => <button {...props} />;
+    const under = (at: number) => <Button key={at} workerId="teammates.writer" sessionId="s" replyId={`r${at}`} text={"One of many words here. ".repeat(8)} openSheet={() => {}} ReplyButton={ReplyButton} />;
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={counted}>
+        {Array.from({ length: 20 }, (_, at) => under(at))}
+      </FlowProvider>,
+    );
+    expect(await screen.findAllByRole("button")).toHaveLength(20);
+    await new Promise((done) => setTimeout(done, 1_000));
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThan(5);
+  });
+
   it("takes a reply long enough to be a draft, opens it, and then says how many edits it took", async () => {
     const [{ app }, Button] = await Promise.all([open(), loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx")]);
     const openSheet = vi.fn();
