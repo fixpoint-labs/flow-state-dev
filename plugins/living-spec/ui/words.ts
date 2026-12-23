@@ -18,10 +18,12 @@ export function ago(at: number, now = Date.now()): string {
 const ended = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 /** Numbers in a list: "2", "2 and 3", "2, 3 and 5". */
 export const listed = (all: readonly (number | undefined)[]): string => (all.length < 2 ? String(all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`);
+/** Lines by number: "line 2", "lines 2 and 3". */
 export const linesNamed = (all: readonly (number | undefined)[]): string => `line${all.length === 1 ? "" : "s"} ${listed(all)}`;
 
-/** Why the line has its color, in one sentence after its label. `code` is drawn as text from a file. */
+/** A sentence in parts. `code` is drawn as text from a file. */
 export type Said = readonly (string | { readonly code: string; /** The rest says it without this. */ readonly extra?: boolean })[];
+/** Why the line has its color, in one sentence after its label. */
 export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tasks: Tasks): Said {
   const job = jobOf(line, tasks);
   const check = verdict.check as Check;
@@ -59,6 +61,7 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
       return [undone === "" ? "Nobody has checked it yet." : undone.trim()];
   }
 }
+/** `said` as plain text. */
 export const flat = (said: Said): string => said.map((part) => (typeof part === "string" ? part : part.code)).join("");
 
 /** The spec in one line: "3 proven, 1 broken, 2 not proven". */
@@ -68,4 +71,5 @@ export function counts(t: Tally): string {
     .map(([count, what]) => `${count} ${what}`)
     .join(", ");
 }
+/** How many lines: "1 line", "3 lines". */
 export const lines = (count: number): string => (count === 1 ? "1 line" : `${count} lines`);

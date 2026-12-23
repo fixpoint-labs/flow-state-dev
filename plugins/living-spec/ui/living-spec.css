@@ -592,7 +592,8 @@
   .ls-start > h2 {
     font-size: 18px;
   }
-  .ls-todo:not([data-listing]) :is(ul, .ls-more-ways) {
+  /* The other way in stays when no button after it would bring it back. */
+  .ls-todo:not([data-listing]) :is(ul, .ls-more-ways:not(:last-child)) {
     display: none;
   }
   .ls-brief {

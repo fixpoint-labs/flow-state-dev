@@ -12,7 +12,7 @@ import { type Check, type Seen, Refused, says, type Spec } from "../ui/rules";
 const MOST_BYTES = 1_000_000;
 /** Folders nobody writes by hand, and what holds secrets or the app's own data. */
 const SKIPPED = /^(?:\.git|\.flow-state|node_modules|dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-const SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pypirc|htpasswd|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
+const SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
 /** A file that isn't there, told apart from one that can't be read. */
 class Missing extends Refused {}
 
@@ -123,11 +123,13 @@ async function walk(root: string, under: string, most: number): Promise<{ paths:
   return { paths, more: false };
 }
 
+/** The paths of up to 400 files under `under`, shallowest first, one on each line. */
 export async function listFiles(root: string, under: string): Promise<string> {
   const { paths, more } = await walk(root, under, 400);
   return paths.length === 0 ? "No files there." : `${paths.join("\n")}${more ? "\nThere are more. List one folder at a time." : ""}`;
 }
 
+/** Up to 40 lines that say `text`, whatever its case and spacing, as `path:line: words`. Looks through the first 4,000 files under `under`. */
 export async function searchFiles(root: string, text: string, under: string): Promise<string> {
   const wanted = squeezed(text).trim().toLowerCase();
   if (wanted === "") throw new Refused("Say what text to look for.");
@@ -146,6 +148,7 @@ export async function searchFiles(root: string, text: string, under: string): Pr
   return found.length === 0 ? `Nothing says that${more ? " in the first 4,000 files. Search one folder" : ""}.` : found.join("\n");
 }
 
+/** Up to 250 lines of the file at `path` from line `from`, and at most 14,000 characters. A line over 2,000 characters is cut. */
 export async function readLines(root: string, path: string, from: number): Promise<string> {
   const { text } = await textOf(await placeOf(root, path), path);
   const all = text.split("\n");

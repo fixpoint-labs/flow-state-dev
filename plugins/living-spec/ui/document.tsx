@@ -248,7 +248,7 @@ function Adder({ onAdd }: { onAdd: (text: string) => boolean }) {
       <textarea
         rows={Math.min(8, text.split("\n").length)}
         aria-label="Add a line"
-        placeholder="Add a line, or paste several"
+        placeholder="Add or paste lines"
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {

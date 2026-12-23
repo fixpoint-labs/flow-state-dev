@@ -141,7 +141,7 @@ function changed(spec, edit2, maker) {
     }
     case "job": {
       const line2 = lineOf(spec, edit2.id);
-      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: edit2.words } });
+      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: words(edit2.words, LONGEST.line, "A line") } });
     }
   }
 }
@@ -206,7 +206,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 var MOST_BYTES = 1e6;
 var SKIPPED = /^(?:\.git|\.flow-state|node_modules|dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pypirc|htpasswd|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
+var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
 var Missing = class extends Refused {
 };
 function projectFolder(ctx) {
@@ -376,10 +376,14 @@ async function editSpec(ctx, by, plan) {
   const root = projectFolder(ctx);
   let refused;
   try {
-    const before = readSpec(ctx);
-    const seen = await look(root, before);
-    for (const edit2 of plan(before)) if (edit2.do === "check" && edit2.path.trim() !== "") await mustSay(root, edit2.path, edit2.quote);
-    await retryOnConflict(() => updateStateWith(refOf(ctx), (now) => ({ state: apply(now, plan(now), { by, at: Date.now(), seen }), result: void 0 })));
+    await retryOnConflict(
+      () => updateStateWith(refOf(ctx), (async (now) => {
+        const edits = plan(now);
+        const seen = await look(root, now);
+        for (const edit2 of edits) if (edit2.do === "check" && edit2.path.trim() !== "") await mustSay(root, edit2.path, edit2.quote);
+        return { state: apply(now, edits, { by, at: Date.now(), seen }), result: void 0 };
+      }))
+    );
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     refused = error.message;

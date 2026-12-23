@@ -240,7 +240,7 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
     }
     case "job": {
       const line = lineOf(spec, edit.id);
-      return swap(line, { job: { task: edit.task, part: edit.part, words: edit.words } });
+      return swap(line, { job: { task: edit.task, part: edit.part, words: words(edit.words, LONGEST.line, "A line") } });
     }
   }
 }

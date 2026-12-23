@@ -235,7 +235,7 @@ describe("living-spec plugin", () => {
     expect(await refusal(`../${outside.split("/").at(-1)}/secret.txt`, "hello")).toContain("from the project's top folder");
     expect(await refusal(join(outside, "secret.txt"), "hello")).toContain("from the project's top folder");
     expect(await refusal("link.txt", "hello")).toContain("leads out of the project");
-    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials", ".pypirc"]) {
+    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials", ".pypirc", ".yarnrc.yml", ".dockercfg", ".vault-token", "kubeconfig", "auth.json", "service-account.json"]) {
       write(name, "TOKEN=abc\n");
       expect(await refusal(name, "TOKEN=abc")).toContain("may hold a secret");
     }
@@ -289,6 +289,23 @@ describe("living-spec plugin", () => {
     await turn(app, PROVER, "Draft it");
     expect(calls[2]!.prompt).toContain("Not done. There is already a spec");
     expect((await shown(app)).spec).toMatchObject({ title: "Export", lines: [{ text: "It holds 10,000 rows." }] });
+  });
+
+  it("gives Prover nobody to hand work to but Coder", async () => {
+    const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Draft", goal: "Write a draft.", assignee: "teammates.writer" }), say("Done.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await turn(app, PROVER, "Check the lines");
+    expect(calls[0]!.tools).toContain("createTask");
+    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: unknown[] };
+    expect(tasks).toEqual([]);
+    expect(calls[1]!.prompt).toMatch(/teammates\.coder/);
+  });
+
+  it("refuses to store more than a line's words with a task", async () => {
+    const app = await openPlugin(SLUG);
+    await edit(app, [START]);
+    expect((await edit(app, [{ do: "job", id: "a", part: "change", task: "t1", words: "x".repeat(5_000) }])).refused).toContain("240");
+    expect(lineIn((await shown(app)).spec, "a").job).toBeNull();
   });
 
   it("loses neither of two edits made at once", async () => {

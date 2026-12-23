@@ -48,7 +48,9 @@ export const resources = {
 
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { livingSpec: { readonly state: Spec } }).livingSpec;
 
+/** The user's spec as stored. */
 export const readSpec = (ctx: BlockContext): Spec => refOf(ctx).state;
+/** The user's spec, with what the project's files say about its proofs now. */
 export async function readShown(ctx: BlockContext): Promise<Shown> {
   const spec = readSpec(ctx);
   return { spec, seen: await look(projectFolder(ctx), spec) };
@@ -62,11 +64,16 @@ export async function editSpec(ctx: BlockContext, by: string, plan: (now: Spec) 
   const root = projectFolder(ctx);
   let refused: string | undefined;
   try {
-    const before = readSpec(ctx);
-    const seen = await look(root, before);
-    for (const edit of plan(before)) if (edit.do === "check" && edit.path.trim() !== "") await mustSay(root, edit.path, edit.quote);
     // Prover and the user can write at once, and the write alone gives up after three tries.
-    await retryOnConflict(() => updateStateWith(refOf(ctx) as never, (now: Spec) => ({ state: apply(now, plan(now), { by, at: Date.now(), seen }), result: undefined }) as never));
+    await retryOnConflict(() =>
+      updateStateWith(refOf(ctx) as never, (async (now: Spec) => {
+        // Looked at again on every try, so the files are judged against the spec being changed.
+        const edits = plan(now);
+        const seen = await look(root, now);
+        for (const edit of edits) if (edit.do === "check" && edit.path.trim() !== "") await mustSay(root, edit.path, edit.quote);
+        return { state: apply(now, edits, { by, at: Date.now(), seen }), result: undefined };
+      }) as never),
+    );
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     refused = error.message;
