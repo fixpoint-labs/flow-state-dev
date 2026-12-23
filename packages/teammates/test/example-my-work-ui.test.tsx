@@ -425,6 +425,8 @@ describe("my-work screens", () => {
       show();
       await request("Find a venue");
       fireEvent.change(await screen.findByLabelText("Which city?", {}, { timeout: 15_000 }), { target: { value: "Lisbon, for 40" } });
+      // Several may be open, so it says which request it is about.
+      expect(screen.getByText("For your request “Find a venue”")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Answer" }));
       expect(within(await section("Ready for you")).getByText("Lisbon has three.")).toBeTruthy();
       expect(heard.some((all) => all.includes("Lisbon, for 40"))).toBe(true);
