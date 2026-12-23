@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { apply, type Desk, EMPTY, endOf, find, fitting, inShort, linkTo, LONGEST, modelName, MOST, outline, prove, readable, Refused, type Stamp, tally } from "../../../plugins/fact-stamp/ui/rules";
 import { keyless, twoModels, write } from "./example-fact-stamp-host";
-import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "fact-stamp";
 const CHECKER = "teammates.fact-stamp-checker";
@@ -295,13 +295,13 @@ describe("fact-stamp plugin", () => {
   });
 
   it("lets no screen set a stamp, and gives its tools to no other teammate", async () => {
-    const { resolver, finder } = twoModels([say("Hello.")]);
+    const { resolver, calls: heard } = scriptedModel([say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     await add(app);
     const forged = await edit(app, { do: "stamp", id: "d", claim: "c1", says: "x", stamp: STAMP }).catch(() => ({ status: "refused" }));
     expect(forged.status).not.toBe("completed");
     expect(await edit(app, { do: "remove", id: "gone" })).toMatchObject({ status: "completed", output: { refused: "That draft isn't here any more." } });
     await turn(app, "Hi", "teammates.writer", "other-talk");
-    expect(finder[0]!.tools.filter((name) => /Fact|NoSource/.test(name))).toEqual([]);
+    expect(heard[0]!.tools.filter((name) => /Fact|NoSource/.test(name))).toEqual([]);
   });
 });

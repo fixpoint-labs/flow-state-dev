@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { vi } from "vitest";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
-import { say } from "./example-plugin-host";
+import { type ModelCall, say } from "./example-plugin-host";
 
 /** No model key in the environment, whatever the machine has. Undo with `vi.unstubAllEnvs`. */
 export const keyless = () => {
@@ -14,7 +14,7 @@ export const keyless = () => {
 export type Ruling = { verdict: "supports" | "contradicts" | "unclear"; why: string; wording: string | null } | Error;
 /** The finder plays `steps`, or what they answer to its step number and prompt; the model that decides plays `rulings`. Notes which model each ran on, and what it was given. */
 export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt: string) => GeneratorModelResult | undefined | Promise<GeneratorModelResult | undefined>), rulings: Ruling[] = []) {
-  const finder: { tools: string[]; prompt: string }[] = [];
+  const finder: ModelCall[] = [];
   const judge: { model: string; prompt: string }[] = [];
   const words = (options: { messages: unknown }) => JSON.stringify(options.messages);
   const resolver = Object.assign(
