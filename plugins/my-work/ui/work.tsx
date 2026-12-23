@@ -121,8 +121,10 @@ interface Props extends Links {
   readonly facts: Facts;
   readonly desks: readonly Desk[];
   readonly now: number;
+  /** Takes an answer in the sample. */
+  readonly play?: (answer: string) => void;
 }
-export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Props) {
+export function WorkList({ work, facts, desks, now, play, openTask, openTeammate }: Props) {
   const [earlier, setEarlier] = useState(false);
   const { jobs, read, isRead, hand } = work;
   const asks = desks.flatMap((desk) => desk.asks.map((one) => ({ ...one, who: desk.who })));
@@ -157,7 +159,7 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
           {asks.map(({ ask, task, who }) => (
             <li key={ask.id} className="of-card" data-tone="needs">
               <Who who={who} note={`waiting ${span(now - ask.openedAt)}`} />
-              <Question ask={ask} about={task} request={jobs?.find((job) => job.asks.includes(ask.id))?.title} name={who.name} sample={false} blocks={task === undefined ? 0 : behind(task, facts.tasks)} openTask={openTask} openTeammate={openTeammate} />
+              <Question ask={ask} about={task} request={jobs?.find((job) => job.asks.includes(ask.id))?.title} name={who.name} sample={false} play={play} blocks={task === undefined ? 0 : behind(task, facts.tasks)} openTask={openTask} openTeammate={openTeammate} />
             </li>
           ))}
         </Section>

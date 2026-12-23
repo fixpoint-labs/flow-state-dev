@@ -1,5 +1,7 @@
-/** A made-up request with a made-up team, played in this page only. It shows what the office does before the real team has anything to do. */
+/** Made-up work with a made-up team, played in this page only. It shows what the list and the office do before the real team has anything to do. */
 import { useEffect, useMemo, useState } from "react";
+import { useNow } from "./api";
+import type { Job } from "./jobs";
 import type { Ask, Facts, Task, Teammate } from "./rules";
 
 const one = (key: string, name: string, face: string, color: string, about: string): Teammate => ({ id: `sample.${key}`, name, face, color, about, talks: false });
@@ -92,4 +94,79 @@ export function useSample(): { facts: Facts; asked: boolean; over: boolean; agai
   }, [run]);
   const facts = useMemo(() => sampleAt(run.step, run.started), [run]);
   return { facts, asked: run.step > 0, over: run.step === STEPS.length - 1, again: () => setRun({ started: Date.now(), step: 0 }) };
+}
+
+const MINUTE = 60_000;
+/** The list's own sample: a job that waits for your answer, and one that is through. Your answer gets the first one through too. */
+const JOB = { session: "sample", lead: "sample.juno", yours: true, twin: false, early: false, asks: [] } as const;
+const LIST_QUESTION: Ask = { ...QUESTION, id: "sample-banner" };
+const COMPARED = `**Take the middle plan.** It covers all six of you, and it costs less than what you pay now.
+
+- **Small**: cheapest, but only three lines
+- **Middle**: ten lines, shared data
+- **Large**: twice the price for data you don’t use`;
+/** How far the open job is after your answer: the banner is drawn, then everything is put together. */
+const AFTER_ANSWER = [2_500, 5_000];
+
+/** `done`: how many steps of `AFTER_ANSWER` are behind it. */
+export function sampleWorkAt({ began, answer, done, ended }: { began: number; answer: string | undefined; done: number; ended: number }, now: number): { facts: Facts; jobs: readonly Job[] } {
+  const piece = (id: string, title: string, who: string, status: "asks" | "running" | "done", at: number): Task => ({
+    id,
+    ownerSessionId: "sample",
+    owner: "@sample.juno",
+    title,
+    status: status === "asks" ? "waiting" : status,
+    assignee: who,
+    run: null,
+    error: null,
+    holds: status === "asks" ? [{ id: LIST_QUESTION.id, actor: "user", source: { kind: "task" }, ask: { kind: "question", prompt: QUESTION.ask.prompt }, midway: true }] : [],
+    createdAt: began - 4 * MINUTE,
+    updatedAt: status === "done" ? at : now,
+    startedAt: began - 4 * MINUTE,
+    completedAt: status === "done" ? at : null,
+  });
+  const { rivals, post, banner, numbers } = TASKS as Record<"rivals" | "post" | "banner" | "numbers", { title: string; who: string }>;
+  const launch = [
+    piece("rivals", rivals.title, rivals.who, "done", began - 2 * MINUTE),
+    piece("post", post.title, post.who, done > 0 ? "done" : "running", ended),
+    piece("banner", banner.title, banner.who, answer === undefined ? "asks" : done > 0 ? "done" : "running", ended),
+    piece("numbers", numbers.title, numbers.who, "done", began - MINUTE),
+  ];
+  const plans = [piece("prices", "Look up three phone plans", "sample.milo", "done", began - 14 * MINUTE), piece("costs", "Work out the cost for six people", "sample.pia", "done", began - 13 * MINUTE)];
+  const over = done === AFTER_ANSWER.length;
+  return {
+    facts: {
+      team: SAMPLE_TEAM,
+      tasks: [...launch, ...plans],
+      waiting: answer === undefined ? [{ task: { board: "sample.tasks", taskId: "banner" }, holds: [{ ...LIST_QUESTION, openedAt: began - 2 * MINUTE }] }] : [],
+      replying: new Set(),
+    },
+    jobs: [
+      {
+        ...JOB,
+        key: "launch",
+        title: SAMPLE_REQUEST,
+        at: began - 4 * MINUTE,
+        askedAt: began - 4 * MINUTE,
+        pieces: launch,
+        state: over ? "ready" : "open",
+        endedAt: ended,
+        ...(over ? { answer: `**Launch week is ready.** Three rivals are sized up and the post is written. Otto drew the banner the way you said: “${answer}”. The estimate for the first week is 400 sign-ups, based on last year.` } : {}),
+      },
+      { ...JOB, key: "plans", title: "Which phone plan should our team of six take?", at: began - 15 * MINUTE, askedAt: began - 15 * MINUTE, pieces: plans, state: "ready", answer: COMPARED, endedAt: began - 12 * MINUTE },
+    ],
+  };
+}
+
+/** The list's sample, from when it is first drawn. It waits for your answer, then plays to its end. */
+export function useSampleWork() {
+  const [run, setRun] = useState(() => ({ began: Date.now(), answer: undefined as string | undefined, done: 0, ended: 0 }));
+  const now = useNow();
+  useEffect(() => {
+    if (run.answer === undefined || run.done === AFTER_ANSWER.length) return;
+    const timer = setTimeout(() => setRun((was) => ({ ...was, done: was.done + 1, ended: Date.now() })), AFTER_ANSWER[run.done]! - (AFTER_ANSWER[run.done - 1] ?? 0));
+    return () => clearTimeout(timer);
+  }, [run]);
+  const shown = useMemo(() => sampleWorkAt(run, now), [run, now]);
+  return { ...shown, over: run.done === AFTER_ANSWER.length, answer: (answer: string) => setRun((was) => ({ ...was, answer })) };
 }

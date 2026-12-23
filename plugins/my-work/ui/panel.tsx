@@ -173,8 +173,8 @@ export function useSend() {
   return { busy, problem, sent, run };
 }
 
-/** `blocks`: how many open tasks can’t start until it is answered. `request`: what you had asked for when it came up. */
-export function Question({ ask, about, name, sample, request, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; request?: string; blocks?: number } & Links) {
+/** `play`: takes the answer in the sample, and nothing is sent. `blocks`: how many open tasks can’t start until it is answered. `request`: what you had asked for when it came up. */
+export function Question({ ask, about, name, sample, play, request, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; play?: (answer: string) => void; request?: string; blocks?: number } & Links) {
   const client = usePageClient();
   const { busy, problem, sent, run } = useSend();
   const [no, setNo] = useState(false);
@@ -184,7 +184,7 @@ export function Question({ ask, about, name, sample, request, blocks = 0, openTa
   const say = (said: Parameters<typeof answer>[2]) => {
     if (busy) return;
     setNo("yes" in said && !said.yes);
-    void run(() => answer(client, ask, said)).then((ok) => ok && setText(""));
+    void run(async () => (play !== undefined && "text" in said ? play(said.text) : answer(client, ask, said))).then((ok) => ok && setText(""));
   };
   // A No to an approval kept on the task cancels it, unless whoever asked said otherwise. One asked midway doesn't say which.
   const cancels = ask.source.kind === "task" && about?.holds.find((hold) => hold.id === ask.id)?.ask.onReject !== "continue";

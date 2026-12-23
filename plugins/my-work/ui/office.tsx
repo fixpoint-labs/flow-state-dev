@@ -4,10 +4,10 @@ import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion
 import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
 import { type Office, PresenceOf, useNow, useOffice } from "./api";
 import { useKept } from "./kept";
-import type { Handed } from "./jobs";
+import type { Handed, Job } from "./jobs";
 import { DeskPanel } from "./panel";
 import { type Desk, type Facts, type Flight, headline, LEAD } from "./rules";
-import { SAMPLE_ANSWER, SAMPLE_REQUEST, useSample } from "./sample";
+import { SAMPLE_ANSWER, SAMPLE_REQUEST, useSample, useSampleWork } from "./sample";
 import { Stage, useDesks } from "./stage";
 import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
 import "./my-work.css";
@@ -39,8 +39,9 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
     <>
       {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "Your work didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
       {sample ? (
-        <SampleOffice
+        <Sample
           full={full}
+          startsOn={view}
           onEnd={() => {
             setSample(false);
             setBack(true);
@@ -310,14 +311,7 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
               Watch a sample
             </button>
           ) : null}
-          <span className="of-views" role="group" aria-label="Show">
-            <button type="button" aria-pressed={!onFloor} onClick={() => onView("work")}>
-              Work
-            </button>
-            <button type="button" aria-pressed={onFloor} onClick={() => onView("floor")}>
-              Office
-            </button>
-          </span>
+          <Views onFloor={onFloor} onView={onView} />
           {full ? null : (
             <Button className="of-wide-only" onClick={onFull}>
               Full window
@@ -336,6 +330,17 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
     </div>
   );
 }
+
+const Views = ({ onFloor, onView }: { onFloor: boolean; onView: (view: string) => void }) => (
+  <span className="of-views" role="group" aria-label="Show">
+    <button type="button" aria-pressed={!onFloor} onClick={() => onView("work")}>
+      Work
+    </button>
+    <button type="button" aria-pressed={onFloor} onClick={() => onView("floor")}>
+      Office
+    </button>
+  </span>
+);
 
 /** What is going on, in one line. Each part opens the desks it counts, one press after another. */
 function Headline({ desks, answered = false, open, onOpen }: { desks: readonly Desk[]; answered?: boolean; open: string | undefined; onOpen: (id: string, from: HTMLElement) => void }) {
@@ -403,9 +408,60 @@ function RequestBox({ label, form, request, problem, suggest }: { label: string;
   );
 }
 
+/** The same two views as yours, on the one you started it from. */
+interface SampleProps {
+  readonly full: boolean;
+  readonly onEnd: () => void;
+  readonly onView: (view: string) => void;
+  /** The view was changed, so the keyboard goes back to the button that did it. */
+  readonly moved: boolean;
+}
+function Sample({ startsOn, full, onEnd }: Pick<SampleProps, "full" | "onEnd"> & { startsOn: string }) {
+  const [view, setView] = useState(startsOn);
+  const [moved, setMoved] = useState(false);
+  const onView = (next: string) => {
+    setView(next);
+    setMoved(true);
+  };
+  const Shown = view === "floor" ? SampleOffice : SampleWork;
+  return <Shown full={full} onEnd={onEnd} onView={onView} moved={moved} />;
+}
+/** The button that was pressed is gone, so the keyboard starts at the sample. */
+function useSampleStart(moved: boolean) {
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const from = moved ? top.current?.querySelector<HTMLElement>(".of-views [aria-pressed=true]") : undefined;
+    (from ?? top.current)?.focus({ preventScroll: true });
+    // Once, as it opens.
+  }, []);
+  return top;
+}
+
+const NOBODY: ReadonlyMap<string, number> = new Map();
+const nothing = () => {};
+function SampleWork({ full, onEnd, onView, moved }: SampleProps) {
+  const top = useSampleStart(moved);
+  const { facts, jobs, over, answer } = useSampleWork();
+  const { desks, now } = useDesks(facts, true);
+  const [done, setDone] = useState<readonly string[]>([]);
+  const work: Work = { jobs, sessions: [], rescued: NOBODY, hear: nothing, hand: nothing, read: (those: readonly Job[]) => setDone((was) => [...was, ...those.map((job) => job.key)]), isRead: (job) => done.includes(job.key) };
+  return (
+    <div className="of-office" data-full={full || undefined} data-view="work" ref={top} tabIndex={-1} aria-label="Sample" role="group">
+      <div className="of-main">
+        <SampleNote onRemove={onEnd}>{over ? "Your answer got it finished. On your own work you can ask for changes too." : "An invented team and invented work. Answer the question to see it carry on. Nothing is sent."}</SampleNote>
+        <header className="of-top">
+          <WorkLine work={work} desks={desks} />
+          <Views onFloor={false} onView={onView} />
+        </header>
+        <WorkList work={work} facts={facts} desks={desks} now={now} play={answer} />
+      </div>
+    </div>
+  );
+}
+
 /** One object for good: a new one would send the paper off again. */
 const SAMPLE_PAPER: Flight = { key: "ask/sample", title: "Get launch week ready", from: "you", to: "sample.juno", kind: "handout" };
-function SampleOffice({ full, onEnd }: { full: boolean; onEnd: () => void }) {
+function SampleOffice({ full, onEnd, onView, moved }: SampleProps) {
   const still = useReducedMotion();
   const { facts, asked, over, again } = useSample();
   const [sent, setSent] = useState(false);
@@ -413,9 +469,7 @@ function SampleOffice({ full, onEnd }: { full: boolean; onEnd: () => void }) {
   const known = useMemo(() => (inAir ? { ...facts, replying: new Set<string>() } : facts), [facts, inAir]);
   const { desks, air, land, now } = useDesks(known, still);
   const { open, choose, close, setOpen, opener } = useOpenDesk();
-  const top = useRef<HTMLDivElement>(null);
-  // The button that was pressed is gone, so the keyboard starts at the sample.
-  useEffect(() => top.current?.focus({ preventScroll: true }), []);
+  const top = useSampleStart(moved);
   const doorway = useRef<HTMLDivElement>(null);
   const flying = useMemo(() => (inAir ? [SAMPLE_PAPER, ...air] : air), [inAir, air]);
   const onLand = useCallback((key: string) => (key === "ask/sample" ? setSent(true) : land(key)), [land]);
@@ -447,6 +501,7 @@ function SampleOffice({ full, onEnd }: { full: boolean; onEnd: () => void }) {
               Play again
             </Button>
           ) : null}
+          <Views onFloor onView={onView} />
         </header>
         <div ref={doorway} className="of-request" data-sample>
           <p className="of-field">{SAMPLE_REQUEST}</p>

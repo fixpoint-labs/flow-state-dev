@@ -332,6 +332,35 @@ describe("my-work screens", () => {
     expect(screen.getByRole("heading", { name: "All quiet" })).toBeTruthy();
   }, 20_000);
 
+  it("shows in the sample what the list is for: a question to answer, finished work and work under way", async () => {
+    const { app, show } = await open();
+    const posted: string[] = [];
+    show(async (input, init) => {
+      if (init?.method === "POST") posted.push(String(init.body));
+      return app.fetcher(input, init);
+    });
+    await desk(/^Researcher\. Free/);
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Watch a sample" }));
+    expect(screen.getByRole("heading", { name: "1 needs you, 1 ready for you, 1 under way" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Green or blue for the banner?"), { target: { value: "Purple stripes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    // What you answered is what the work goes on with.
+    expect(await screen.findByText(/the way you said: “Purple stripes”/, {}, later)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "2 ready for you" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+    // Marked done here, and forgotten with the sample.
+    fireEvent.click(screen.getByRole("button", { name: "Mark all done" }));
+    expect(screen.getByRole("region", { name: "Earlier" })).toBeTruthy();
+    expect(posted.join()).not.toContain("Purple stripes");
+    expect(localStorage.getItem("my-work.read")).toBeNull();
+    // The drawing plays on its own tab.
+    fireEvent.click(screen.getByRole("button", { name: "Office" }));
+    await desk(/^Milo\. At work: Size up three rivals/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove sample" }));
+    expect(await screen.findByText(/^Nothing is open\./)).toBeTruthy();
+  }, 20_000);
+
   it("opens a conversation where Teammates offers it, and does without where it doesn't", async () => {
     const { app, show } = await open();
     show();

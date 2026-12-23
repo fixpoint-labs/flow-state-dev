@@ -12,6 +12,8 @@ One place for the work you hand to your team. It shows what needs you, what is r
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, read it under **Ready for you**. Press **Ask for a change** to send it back, or **Done** to put it away.
 
+Nothing to hand over yet? **Watch a sample** shows the list with an invented team: answer its question and the work carries on. Its **Office** tab plays 25 seconds of the drawn office. Nothing is sent, and one press removes it.
+
 ## The list of work
 
 | Part | What is in it |
@@ -27,7 +29,7 @@ A request counts as finished once all its pieces are through and the answer is w
 
 ## The office
 
-Press **Office** to see the same team as a drawn office, one desk each. **Watch a sample** plays 25 seconds of it with an invented team.
+Press **Office** to see the same team as a drawn office, one desk each.
 
 | You see | It means |
 | --- | --- |
