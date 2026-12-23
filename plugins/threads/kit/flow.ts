@@ -43,6 +43,7 @@ const reply = defineView({
   }),
 });
 
+/** The flow the plugin's screens read (`list`, `reply`) and send to (`open`, `close`). */
 export const threadsFlow = defineFlow({
   kind: "threads",
   description: "The list of side conversations a user started from replies.",

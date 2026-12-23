@@ -15,7 +15,7 @@ const FROM_THREAD = `This message was sent by you, from a side conversation the 
 
 /** The conversation the message this turn answers was sent from, as the server recorded it; `undefined` for a line the user typed. */
 async function sentFrom(ctx: BlockContext): Promise<string | undefined> {
-  // Workforce's names, by hand: a plugin can't import it.
+  // Workforce's names (`RECEIVED_MESSAGE_ID_STATE`, `workforceMessages`), by hand: a plugin can't import it.
   const received = (ctx as unknown as { request?: { state?: { workforceReceivedMessageId?: unknown } } }).request?.state?.workforceReceivedMessageId;
   if (typeof received !== "string") return undefined;
   const messages = (ctx.resources as unknown as { workforceMessages?: { getOptional(id: string): Promise<{ state: { fromSession: string } } | undefined> } }).workforceMessages;
@@ -33,6 +33,7 @@ async function briefFor(ctx: BlockContext): Promise<string | undefined> {
   return threads.some((each) => each.sessionId === sender && each.mainId === here) ? FROM_THREAD : undefined;
 }
 
+/** Gives every teammate on the worker flow its {@link briefFor} on each turn, and the thread list it reads. */
 export const threadsMixin = defineMixin({
   name: "threads",
   resources: threadResources,

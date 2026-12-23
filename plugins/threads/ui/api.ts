@@ -21,6 +21,7 @@ export type Reply = { readonly replyId: string; readonly workerId: string; reado
 
 /** The sheet's item for a reply with no thread yet. One with a thread is opened by its reply's id. */
 export const unsentItem = (reply: Reply) => JSON.stringify(reply);
+/** Read the sheet's item: a reply's id, or what {@link unsentItem} wrote, which alone gives `reply`. */
 export const readItem = (item: string): { replyId: string; reply?: Reply } => {
   if (!item.startsWith("{")) return { replyId: item };
   const reply = JSON.parse(item) as Reply;
@@ -51,7 +52,8 @@ export const useReply = (replyId: string, enabled: boolean) => useView(REPLY, { 
 export function useThreadAction(action: "open" | "close") {
   const { execute } = useAction({ flowKind: "threads", action, result: true });
   return async (input: Partial<Thread> & { reply?: string }): Promise<Thread> => {
-    const result = await execute(input, `threads-${crypto.randomUUID()}`);
+    // Not `crypto.randomUUID`: browsers leave it out on a page served over plain HTTP.
+    const result = await execute(input, `threads-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
     if (result.status !== "completed") throw new Error("The thread couldn't be updated. Try again.");
     return result.output as Thread;
   };

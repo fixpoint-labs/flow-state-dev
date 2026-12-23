@@ -108,12 +108,11 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
       if (to === undefined) {
         const { text, sessionId: mainId, workerId } = reply!;
         const made = await flow.createSession({ state: { workerId } });
-        try {
-          // Recorded before anything is sent, so the first turn is briefed. Another window may have won.
-          to = await open({ replyId, workerId, mainId, sessionId: made.id, title: message.split("\n")[0]!, reply: text });
-        } finally {
-          if (to?.sessionId !== made.id) await client.sessions.delete(made.id).catch(() => undefined);
-        }
+        // Recorded before anything is sent, so the first turn is briefed. If this fails, the session stays:
+        // the list may have it, with only the answer lost.
+        to = await open({ replyId, workerId, mainId, sessionId: made.id, title: message.split("\n")[0]!, reply: text });
+        // Another window won, so this session is nobody's.
+        if (to.sessionId !== made.id) await client.sessions.delete(made.id).catch(() => undefined);
       } else if (to.closedAt !== null) {
         to = await open({ ...to, reply: quote ?? "" });
       }

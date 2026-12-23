@@ -80,8 +80,15 @@ async function boot() {
   const inProcess = createInProcessFetch(flowState as never) as unknown as typeof fetch;
   /** While set, a message to the teammate is refused, as by a server that is going away. */
   const down = { now: false };
-  const fetcher: typeof fetch = async (input, init) =>
-    down.now && init?.method === "POST" && String(input).includes("respond") ? new Response("{}", { status: 503 }) : inProcess(input, init);
+  /** While set, the list's `open` is run and its answer is lost on the way back. */
+  const lost = { now: false };
+  const fetcher: typeof fetch = async (input, init) => {
+    const posts = (action: string) => init?.method === "POST" && String(input).includes(`/${action}`);
+    if (down.now && posts("respond")) return new Response("{}", { status: 503 });
+    const answer = await inProcess(input, init);
+    if (lost.now && posts("open")) throw new TypeError("Failed to fetch");
+    return answer;
+  };
 
   /** Two replies of the lead's, one of Plugin Manager's, the tab and the sheet, as Teammates places them. */
   function Page() {
@@ -112,7 +119,7 @@ async function boot() {
     );
   }
   render(<Page />);
-  return { sent, down };
+  return { sent, down, lost };
 }
 
 it("takes one reply into a thread, sends it along, and finds the thread again from the reply and the tab", async () => {
@@ -170,4 +177,39 @@ it("keeps the reply when the first message is refused, however the thread is ope
   await type("Why not two plans?");
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: 4_000 });
   expect(sent[0]).toContain("> Price: keep one plan.\n\nWhy not two plans?");
+}, 20_000);
+
+it("keeps a thread the server saved when its answer is lost, and the next send goes to it", async () => {
+  const { sent, lost } = await boot();
+  const reply = within(screen.getByRole("region", { name: "older" }));
+  lost.now = true;
+  fireEvent.click(await reply.findByRole("button", { name: "Start thread" }));
+  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  fireEvent.change(box, { target: { value: "Why not two plans?" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await screen.findByRole("alert", {}, { timeout: 4_000 });
+  await reply.findByRole("button", { name: "Open thread" }, { timeout: 4_000 });
+  expect(sent).toEqual([]);
+
+  lost.now = false;
+  const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+  await waitFor(() => expect(send.disabled).toBe(false), { timeout: 4_000 });
+  fireEvent.click(send);
+  await waitFor(() => expect(sent).toHaveLength(1), { timeout: 4_000 });
+  expect(sent[0]).toContain("> Price: keep one plan.\n\nWhy not two plans?");
+}, 20_000);
+
+it("starts a thread on a page served over plain HTTP, where the browser has no crypto.randomUUID", async () => {
+  const { sent } = await boot();
+  const randomUUID = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+  Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+  cleanups.push(() => {
+    if (randomUUID === undefined) delete (crypto as { randomUUID?: unknown }).randomUUID;
+    else Object.defineProperty(crypto, "randomUUID", randomUUID);
+  });
+  fireEvent.click(await within(screen.getByRole("region", { name: "older" })).findByRole("button", { name: "Start thread" }));
+  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  fireEvent.change(box, { target: { value: "Why not two plans?" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(sent).toHaveLength(1), { timeout: 4_000 });
 }, 20_000);
