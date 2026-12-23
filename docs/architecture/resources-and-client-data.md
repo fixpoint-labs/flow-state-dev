@@ -508,6 +508,8 @@ DELETE /api/flows/sessions/:sessionId/resources/:ref/:topic         → delete i
 
 Server enforces declared permissions and rejects operations that exceed them.
 
+**A topic names a key of its own collection.** On every item route, reads and writes alike, a topic is a full storage key the collection's pattern matches (`files/readme.md`) or the key past the pattern's prefix (`readme.md`). One that matches neither way gets `400`: `secret/a` on `notes/*` is a key some other collection may hold, and this collection's grants do not cover it.
+
 #### Write ordering and `409 Conflict`
 
 Item state and item content live in two stores (`ResourceStateStore`, `ContentStore`). Both write routes therefore follow one rule: **settle the state key first, then touch content.** A request that loses the state race returns `409` and never reaches `ContentStore`.
