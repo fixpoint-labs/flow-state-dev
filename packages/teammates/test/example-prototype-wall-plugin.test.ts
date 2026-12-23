@@ -45,6 +45,8 @@ const turn = async (client: Client, id: string, message: string) => {
   const { requestId } = await workforce.send(session.id, message);
   return { session, done: await client.flow(session.flowId ?? session.flowKind).request(requestId).result() };
 };
+/** The conversation `turn` has with a builder, where the wall may open a build. */
+const homeOf = async (client: Client, id: string) => (await createWorkforceClient(client).ensureWorkerSession({ worker: worker(id) })).id;
 const until = async <T,>(read: () => Promise<T>, good: (value: T) => boolean): Promise<T> => {
   for (let left = 200; ; left -= 1) {
     const value = await read();
@@ -132,6 +134,26 @@ describe("prototype-wall plugin", () => {
     expect((await wallOf(app.client())).versions[0]).toMatchObject({ state: "building", conversation: "elsewhere" });
   });
 
+  it("fails a rival whose task ends before it read its version, whoever asked about it meanwhile", async () => {
+    const model = played((now) => (now.who === "Purist" ? (/how is/i.test(now.last) && now.steps === 0 ? callTool("readPrototype", { version: /v-[\w-]+/.exec(now.last)![0] }) : say("I can't.")) : obedient(now)), async ({ who, last }) => {
+      if (who === "Purist" && !/how is/i.test(last)) await asked;
+    });
+    let goOn = () => {};
+    const asked = new Promise<void>((done) => (goOn = done));
+    const app = await openPlugin(SLUG, { model: model.resolver });
+    const client = app.client();
+    await turn(client, "showoff", "Show me three versions of a tip splitter");
+    const waiting = (await wallOf(client)).versions[0]!;
+    expect(waiting).toMatchObject({ by: "purist", state: "building" });
+    // Asking Purist about it, in the user's own conversation, neither takes the build nor fails it.
+    await turn(client, "purist", `How is ${waiting.id} going?`);
+    await new Promise((done) => setTimeout(done, 300));
+    expect((await wallOf(client)).versions[0]).toEqual(waiting);
+    goOn();
+    const ended = await until(() => wallOf(client), (now) => now.versions[0]!.state !== "building");
+    expect(ended.versions[0]).toMatchObject({ state: "failed", why: "Purist stopped without a prototype." });
+  });
+
   it("gives its tools to no other teammate", async () => {
     const model = played(() => say("Hi."));
     const app = await openPlugin(SLUG, { model: model.resolver });
@@ -154,13 +176,13 @@ describe("prototype-wall plugin", () => {
     });
     const app = await openPlugin(SLUG, { model: model.resolver });
     const client = app.client();
-    const first = [["v-a", "purist"], ["v-b", "showoff"]].map(([id, by]) => ({ id, by, ask: "", from: [], conversation: `task:${id}` }));
+    const first = await Promise.all([["v-a", "purist"], ["v-b", "showoff"]].map(async ([id, by]) => ({ id, by, ask: "", from: [], conversation: await homeOf(client, by!) })));
     await edit(client, [{ do: "start", idea: { id: "i", text: "Idea" }, versions: first }]);
     await Promise.all([turn(client, "purist", "Build version v-a"), turn(client, "showoff", "Build version v-b")]);
     expect((await wallOf(client)).versions.map((one) => one.state)).toEqual(["ready", "ready"]);
     expect(said.join()).toContain("already on the wall");
 
-    await edit(client, [{ do: "start", idea: { id: "i", text: "" }, versions: [{ id: "v-m", by: "tinkerer", ask: "Both at once", from: ["v-a", "v-b"], conversation: "task:v-m" }] }]);
+    await edit(client, [{ do: "start", idea: { id: "i", text: "" }, versions: [{ id: "v-m", by: "tinkerer", ask: "Both at once", from: ["v-a", "v-b"], conversation: await homeOf(client, "tinkerer") }] }]);
     await turn(client, "purist", "Build version v-m");
     expect((await wallOf(client)).versions[2]!.state).toBe("building");
     expect(said.at(-1)).toContain("Tinkerer's to build");
@@ -174,19 +196,19 @@ describe("prototype-wall plugin", () => {
     let give = true;
     const model = played((now) => (give ? (now.steps === 0 ? callTool("readPrototype", { version: "v-a" }) : say("I can't.")) : obedient(now)));
     const app = await openPlugin(SLUG, { model: model.resolver });
-    await edit(app.client(), [{ do: "start", idea: { id: "i", text: "Idea" }, versions: [{ id: "v-a", by: "purist", ask: "", from: [], conversation: "task:v-a" }] }]);
+    await edit(app.client(), [{ do: "start", idea: { id: "i", text: "Idea" }, versions: [{ id: "v-a", by: "purist", ask: "", from: [], conversation: await homeOf(app.client(), "purist") }] }]);
     await turn(app.client(), "purist", "Build version v-a");
     const failed = await until(() => wallOf(app.client()), (now) => now.versions[0]!.state !== "building");
     expect(failed.versions[0]).toMatchObject({ state: "failed", why: "Purist stopped without a prototype." });
     give = false;
-    expect((await edit(app.client(), [{ do: "retry", id: "v-a", conversation: "task:v-a" }])).refused).toBeUndefined();
+    expect((await edit(app.client(), [{ do: "retry", id: "v-a", conversation: await homeOf(app.client(), "purist") }])).refused).toBeUndefined();
     await turn(app.client(), "purist", "Build version v-a");
     expect((await wallOf(app.client())).versions[0]!.state).toBe("ready");
   });
 
   it("deletes the code with its idea, and refuses a screen that claims a version is finished", async () => {
     const app = await openPlugin(SLUG, { model: played(obedient).resolver });
-    await edit(app.client(), [{ do: "start", idea: { id: "i", text: "Idea" }, versions: [{ id: "v-a", by: "purist", ask: "", from: [], conversation: "task:v-a" }] }]);
+    await edit(app.client(), [{ do: "start", idea: { id: "i", text: "Idea" }, versions: [{ id: "v-a", by: "purist", ask: "", from: [], conversation: await homeOf(app.client(), "purist") }] }]);
     await expect(edit(app.client(), [{ do: "land", id: "v-a", by: "purist", title: "x", note: "y" }])).rejects.toThrow();
     await turn(app.client(), "purist", "Build version v-a");
     expect(await codeOf(app.client(), "v-a")).toBe(PAGE);
@@ -198,7 +220,7 @@ describe("prototype-wall plugin", () => {
 describe("prototype-wall rules", () => {
   const begin = (count = 3): Wall =>
     apply(NO_WALL, [{ do: "start", idea: { id: "i", text: "Idea" }, versions: (["purist", "showoff", "tinkerer"] as const).slice(0, count).map((by, at) => ({ id: `v${at + 1}`, by, ask: "", from: [], conversation: `c${at}` })) }], 0);
-  const land = (id: string, by: "purist" | "showoff" | "tinkerer"): Edit => ({ do: "land", id, by, title: id, note: "n" });
+  const land = (id: string, by: "purist" | "showoff" | "tinkerer"): Edit => ({ do: "land", id, by, turn: { conversation: `c${Number(id.slice(1)) - 1}`, request: "r", task: false }, title: id, note: "n" });
   const ready = () => apply(begin(), [land("v1", "purist"), land("v2", "showoff"), land("v3", "tinkerer")], 0);
   const child = (id: string, ...from: string[]): Edit => ({ do: "start", idea: { id: "i", text: "" }, versions: [{ id, by: "purist", ask: "Change", from, conversation: id }] });
   const at = (wall: Wall) => Object.fromEntries(place(wall.versions).map((spot) => [spot.version.id, [spot.row, spot.column]]));
@@ -234,7 +256,9 @@ describe("prototype-wall rules", () => {
     expect(apply(apply(begin(), [retry], PATIENCE + 1), [{ do: "fail", conversation: "c0", why: "x" }], 0).versions[0]!.state).toBe("building");
     // Nor can the first builder take the second try for its own.
     const second = apply(begin(), [retry], PATIENCE + 1);
-    expect(apply(second, [{ do: "claim", id: "v1", conversation: "c0", request: "r" }], 0)).toBe(second);
+    expect(apply(second, [{ do: "claim", id: "v1", turn: { conversation: "c0", request: "r", task: false } }], 0)).toBe(second);
+    // Nor hang its own result there.
+    expect(() => apply(second, [land("v1", "purist")], 0)).toThrow("another conversation");
   });
 
   it("refuses code that loads, sends, stores or holds a frame, and takes plain code", () => {
@@ -251,6 +275,7 @@ describe("prototype-wall rules", () => {
       "<a href='https://x.example/'>x</a>",
       "<script>location.href = 'https://x.example'</script>",
       "<template shadowrootmode=open></template>",
+      "<script>document.write('x')</script>",
       "x".repeat(14_001),
     ])
       expect(wrongWithCode(bad), bad.slice(0, 60)).toBeDefined();

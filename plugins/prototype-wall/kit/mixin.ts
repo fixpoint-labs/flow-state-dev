@@ -2,7 +2,7 @@
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Builder, BUILDERS, builderOf, called, type Edit, LONGEST, Refused, STAGE, standing, turnOf, type Version, versionsOf, type Wall, wrongWithCode } from "../ui/rules";
+import { type Builder, BUILDERS, builderOf, called, type Edit, ELSEWHERE, LONGEST, mayBuild, Refused, STAGE, standing, type Turn, turnOf, type Version, versionsOf, type Wall, wrongWithCode } from "../ui/rules";
 import { codeResources, editWall, readCode, readWall, resources, writeCode } from "./store";
 
 const answer = z.object({ said: z.string() });
@@ -14,7 +14,7 @@ export const builderIn = (ctx: BlockContext): Builder | undefined => {
   return BUILDERS.find((one) => one.worker === worker);
 };
 export const conversationIn = (ctx: BlockContext): string => String(ctx.session.identity.id);
-const requestIn = (ctx: BlockContext): string => String(ctx.request.identity.id);
+const turnIn = (ctx: BlockContext): Turn => ({ conversation: conversationIn(ctx), request: String(ctx.request.identity.id), task: typeof (ctx.session.state as { taskId?: unknown }).taskId === "string" });
 
 const inWords = (version: Version) =>
   `  version ${version.number} (id ${version.id}) by ${builderOf(version.by).name}, ${version.state}${version.picked ? ", PICKED by the user" : ""}${version.title === "" ? "" : `: ${version.title}. ${version.note}`}${version.ask === "" ? "" : ` [asked for: ${version.ask}]`}`;
@@ -49,7 +49,8 @@ const startPrototypes = handler({
   execute: async (input, ctx) => {
     const me = builderIn(ctx);
     if (me === undefined) return { said: "Not done. Only Purist, Showoff and Tinkerer build for the wall." };
-    const here = turnOf(conversationIn(ctx), requestIn(ctx));
+    const turn = turnIn(ctx);
+    const here = turnOf(turn.conversation, turn.request);
     const fresh = input.from.length === 0;
     const mine = freshId("v");
     const rivals = fresh ? BUILDERS.filter((one) => one.id !== me.id).map((one) => ({ one, id: freshId("v") })) : [];
@@ -89,10 +90,11 @@ const readPrototype = handler({
   outputSchema: answer,
   resources: codeResources,
   execute: async (input, ctx) => {
-    const { wall, refused } = await editWall(ctx, (now) => (now.versions.find((one) => one.id === input.version)?.by === builderIn(ctx)?.id ? [{ do: "claim", id: input.version, conversation: conversationIn(ctx), request: requestIn(ctx) }] : []));
+    const { wall, refused } = await editWall(ctx, (now) => (now.versions.find((one) => one.id === input.version)?.by === builderIn(ctx)?.id ? [{ do: "claim", id: input.version, turn: turnIn(ctx) }] : []));
     const version = wall.versions.find((one) => one.id === input.version);
     if (refused !== undefined || version === undefined) return { said: "That version isn't on the wall." };
     const idea = wall.ideas.find((one) => one.id === version.idea)!;
+    if (version.by === builderIn(ctx)?.id && version.state === "building" && !mayBuild(version, turnIn(ctx))) return { said: ELSEWHERE };
     const parents = await Promise.all(version.from.map(async (id) => ({ parent: wall.versions.find((one) => one.id === id)!, html: await readCode(ctx, id) })));
     const own = version.state === "ready" ? await readCode(ctx, version.id) : undefined;
     return {
@@ -121,11 +123,11 @@ const pinPrototype = handler({
   execute: async (input, ctx) => {
     const me = builderIn(ctx);
     const waiting = readWall(ctx).versions.find((one) => one.id === input.version);
-    const wrong = me === undefined ? "Only Purist, Showoff and Tinkerer build for the wall." : waiting === undefined ? "That version isn't on the wall." : waiting.by !== me.id ? `That version is ${builderOf(waiting.by).name}'s to build.` : waiting.state === "ready" ? "That version is already on the wall. A change is a new version." : wrongWithCode(input.html);
+    const wrong = me === undefined ? "Only Purist, Showoff and Tinkerer build for the wall." : waiting === undefined ? "That version isn't on the wall." : waiting.by !== me.id ? `That version is ${builderOf(waiting.by).name}'s to build.` : waiting.state === "ready" ? "That version is already on the wall. A change is a new version." : !mayBuild(waiting, turnIn(ctx)) ? ELSEWHERE : wrongWithCode(input.html);
     if (wrong !== undefined) return { said: `Not pinned. ${wrong}` };
     // The code first, so a version that shows as finished always has it.
     await writeCode(ctx, input.version, input.html);
-    const { refused } = await editWall(ctx, () => [{ do: "land", id: input.version, by: me!.id, title: input.title, note: input.note }]);
+    const { refused } = await editWall(ctx, () => [{ do: "land", id: input.version, by: me!.id, turn: turnIn(ctx), title: input.title, note: input.note }]);
     return { said: refused === undefined ? `Pinned as version ${waiting!.number}.` : `Not pinned. ${refused}` };
   },
 });

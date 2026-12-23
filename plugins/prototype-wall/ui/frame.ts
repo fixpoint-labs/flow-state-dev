@@ -18,7 +18,8 @@ const policy = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`
 const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 // Runs before the prototype's own code. No policy covers WebRTC, so it goes, and so does any frame made
-// inside, which would bring a fresh one, and the shadow trees one could hide in. It passes on Escape,
+// inside, which would bring a fresh one, and every way to a shadow tree one could hide in. The code
+// shares its page with this, so what this uses later it takes now, before the code can swap it. It passes on Escape,
 // which a frame keeps to itself. It tells the page of an
 // error, and in its first moments whether words or controls are cut off or squeezed: a model can't see
 // what it drew, so the page then gives it a larger canvas.
@@ -27,7 +28,8 @@ function tight(){var squeezed=false,cut=[].some.call(document.body.querySelector
 var words=e.matches("button,input,select,textarea")||[].some.call(e.childNodes,function(n){return n.nodeType===3&&n.data.trim()}),r=e.getBoundingClientRect();if(words&&(r.right>innerWidth+2||r.bottom>innerHeight+2||r.left<-2||r.top<-2))return true;
 squeezed=squeezed||e.children.length>0&&!/auto|scroll/.test(c.overflowY)&&c.display!=="inline"&&e.scrollHeight>e.clientHeight+6&&[].some.call(e.children,function(k){return getComputedStyle(k).position!=="absolute"&&k.getBoundingClientRect().bottom>r.bottom+6})});return cut?"cut":squeezed?"squeezed":""}
 function look(){if(open&&document.body)tell({prototype:"fit",tight:tight(),tall:innerHeight})}addEventListener("resize",function(){setTimeout(look,30)});["RTCPeerConnection","webkitRTCPeerConnection","RTCDataChannel","WebTransport"].forEach(function(n){try{Object.defineProperty(window,n,{value:undefined,writable:false,configurable:false})}catch(e){}});
-["attachShadow","setHTMLUnsafe"].forEach(function(n){try{delete Element.prototype[n]}catch(e){}});new MutationObserver(function(){[].forEach.call(document.querySelectorAll("iframe,frame,object,embed"),function(e){e.remove()})}).observe(document,{childList:true,subtree:true});
+[Element.prototype,ShadowRoot.prototype,Document.prototype,Document].forEach(function(o){Object.getOwnPropertyNames(o).forEach(function(n){if(/^attachShadow$|^(write|writeln|open)$|unsafe/i.test(n))try{delete o[n]}catch(e){}})});
+var doc=document,run=Reflect.apply,find=Document.prototype.querySelector,drop=Element.prototype.remove;new MutationObserver(function(){for(var e;e=run(find,doc,["iframe,frame,object,embed"]);)run(drop,e,[])}).observe(doc,{childList:true,subtree:true});
 addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({prototype:"escape"})});
 function tell(m){up.postMessage(m,"*")}addEventListener("error",function(e){tell({prototype:"error",text:String(e.message||"Something broke")})});addEventListener("unhandledrejection",function(e){tell({prototype:"error",text:String(e.reason&&e.reason.message||e.reason)})});addEventListener("load",function(){setTimeout(function(){look();tell({prototype:"ready"})},50);setTimeout(function(){open=false},1500)})})()</script>`;
 

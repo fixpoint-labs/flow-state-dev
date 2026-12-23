@@ -21,9 +21,11 @@ var LONGEST = { idea: 140, ask: 280, title: 28, note: 90, why: 160, code: 14e3 }
 var MOST = { ideas: 12, versions: 12, compared: 3 };
 var STAGE = { width: 300, height: 400 };
 var PATIENCE = 5 * 6e4;
+var ELSEWHERE = "That version is being built in another conversation. Leave it to that one.";
 var Refused = class extends Error {
 };
 var turnOf = (conversation2, request) => `${conversation2}/${request}`;
+var mayBuild = ({ state, conversation: conversation2 }, turn) => state === "failed" || state === "building" && (conversation2 === turn.conversation || conversation2 === turnOf(turn.conversation, turn.request) || turn.task && (conversation2.startsWith("task:") || conversation2.startsWith(`${turn.conversation}/`)));
 function line(text, what, most) {
   const one2 = text.replace(/\s+/g, " ").trim();
   if (one2 === "") throw new Refused(`${what} can't be empty.`);
@@ -75,13 +77,13 @@ function one(wall, edit2, now) {
     }
     case "claim": {
       const version = find(wall, edit2.id);
-      const free = version.conversation === edit2.conversation || version.conversation.startsWith("task:");
-      return version.state === "building" && free ? swap(wall, { ...version, conversation: turnOf(edit2.conversation, edit2.request) }) : wall;
+      return mayBuild(version, edit2.turn) ? swap(wall, { ...version, state: "building", why: "", since: version.state === "failed" ? now : version.since, conversation: turnOf(edit2.turn.conversation, edit2.turn.request) }) : wall;
     }
     case "land": {
       const version = find(wall, edit2.id);
       if (version.by !== edit2.by) throw new Refused(`Version ${version.number} is ${builderOf(version.by).name}'s to build.`);
       if (version.state === "ready") throw new Refused(`Version ${version.number} is already on the wall. A change is a new version.`);
+      if (!mayBuild(version, edit2.turn)) throw new Refused(ELSEWHERE);
       return swap(wall, { ...version, state: "ready", why: "", title: line(edit2.title, "The title", LONGEST.title), note: line(edit2.note, "The note", LONGEST.note) });
     }
     case "fail": {
@@ -110,6 +112,7 @@ function wrongWithCode(html) {
   if (html.trim() === "") return "The code is empty.";
   if (html.length > LONGEST.code) return `The code can be ${LONGEST.code} characters at most. This has ${html.length}. Make it simpler.`;
   if (/<(iframe|frame|object|embed|portal|fencedframe)[\s>/]|srcdoc|shadowroot|attachShadow|createElement\(\s*["'`]i?frame/i.test(html)) return "A prototype can't hold another page. Remove the frame.";
+  if (/\bdocument\.(write|writeln|open)\s*\(|Unsafe\s*\(/.test(html)) return "A prototype can't rewrite its document. Create elements, or set innerHTML.";
   if (/RTCPeerConnection|\bimport\s*\(|\bimportScripts\b|\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource/.test(html)) return "A prototype has no network. Put made-up data in the code.";
   if (/<(script|link|a|img|video|audio|source)\b[^>]*\b(src|href)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) || /@import|url\(\s*["']?\s*(https?:)?\/\//i.test(html)) return "Nothing loads from the web in a prototype, and no link leaves it. Put it in the code: inline scripts and styles, SVG, emoji, system fonts.";
   if (/\blocation\.(href\s*=|assign|replace)/.test(html)) return "A prototype can't go to another page. Show and hide parts of this one.";
@@ -237,7 +240,7 @@ var builderIn = (ctx) => {
   return BUILDERS.find((one2) => one2.worker === worker);
 };
 var conversationIn = (ctx) => String(ctx.session.identity.id);
-var requestIn = (ctx) => String(ctx.request.identity.id);
+var turnIn = (ctx) => ({ conversation: conversationIn(ctx), request: String(ctx.request.identity.id), task: typeof ctx.session.state.taskId === "string" });
 var inWords = (version) => `  version ${version.number} (id ${version.id}) by ${builderOf(version.by).name}, ${version.state}${version.picked ? ", PICKED by the user" : ""}${version.title === "" ? "" : `: ${version.title}. ${version.note}`}${version.ask === "" ? "" : ` [asked for: ${version.ask}]`}`;
 function wallInWords(wall) {
   if (wall.ideas.length === 0) return "The wall is empty.";
@@ -264,7 +267,8 @@ var startPrototypes = handler2({
   execute: async (input, ctx) => {
     const me = builderIn(ctx);
     if (me === void 0) return { said: "Not done. Only Purist, Showoff and Tinkerer build for the wall." };
-    const here = turnOf(conversationIn(ctx), requestIn(ctx));
+    const turn = turnIn(ctx);
+    const here = turnOf(turn.conversation, turn.request);
     const fresh = input.from.length === 0;
     const mine = freshId("v");
     const rivals = fresh ? BUILDERS.filter((one2) => one2.id !== me.id).map((one2) => ({ one: one2, id: freshId("v") })) : [];
@@ -302,10 +306,11 @@ var readPrototype = handler2({
   outputSchema: answer,
   resources: codeResources,
   execute: async (input, ctx) => {
-    const { wall, refused } = await editWall(ctx, (now) => now.versions.find((one2) => one2.id === input.version)?.by === builderIn(ctx)?.id ? [{ do: "claim", id: input.version, conversation: conversationIn(ctx), request: requestIn(ctx) }] : []);
+    const { wall, refused } = await editWall(ctx, (now) => now.versions.find((one2) => one2.id === input.version)?.by === builderIn(ctx)?.id ? [{ do: "claim", id: input.version, turn: turnIn(ctx) }] : []);
     const version = wall.versions.find((one2) => one2.id === input.version);
     if (refused !== void 0 || version === void 0) return { said: "That version isn't on the wall." };
     const idea = wall.ideas.find((one2) => one2.id === version.idea);
+    if (version.by === builderIn(ctx)?.id && version.state === "building" && !mayBuild(version, turnIn(ctx))) return { said: ELSEWHERE };
     const parents = await Promise.all(version.from.map(async (id2) => ({ parent: wall.versions.find((one2) => one2.id === id2), html: await readCode(ctx, id2) })));
     const own = version.state === "ready" ? await readCode(ctx, version.id) : void 0;
     return {
@@ -335,10 +340,10 @@ var pinPrototype = handler2({
   execute: async (input, ctx) => {
     const me = builderIn(ctx);
     const waiting = readWall(ctx).versions.find((one2) => one2.id === input.version);
-    const wrong = me === void 0 ? "Only Purist, Showoff and Tinkerer build for the wall." : waiting === void 0 ? "That version isn't on the wall." : waiting.by !== me.id ? `That version is ${builderOf(waiting.by).name}'s to build.` : waiting.state === "ready" ? "That version is already on the wall. A change is a new version." : wrongWithCode(input.html);
+    const wrong = me === void 0 ? "Only Purist, Showoff and Tinkerer build for the wall." : waiting === void 0 ? "That version isn't on the wall." : waiting.by !== me.id ? `That version is ${builderOf(waiting.by).name}'s to build.` : waiting.state === "ready" ? "That version is already on the wall. A change is a new version." : !mayBuild(waiting, turnIn(ctx)) ? ELSEWHERE : wrongWithCode(input.html);
     if (wrong !== void 0) return { said: `Not pinned. ${wrong}` };
     await writeCode(ctx, input.version, input.html);
-    const { refused } = await editWall(ctx, () => [{ do: "land", id: input.version, by: me.id, title: input.title, note: input.note }]);
+    const { refused } = await editWall(ctx, () => [{ do: "land", id: input.version, by: me.id, turn: turnIn(ctx), title: input.title, note: input.note }]);
     return { said: refused === void 0 ? `Pinned as version ${waiting.number}.` : `Not pinned. ${refused}` };
   }
 });
@@ -378,10 +383,28 @@ var turnEnded = handler3({
     return {};
   }
 });
+var taskEnded = handler3({
+  name: "prototypeWallTaskEnded",
+  inputSchema: z4.object({
+    notice: z4.object({ ending: z4.string() }).passthrough(),
+    task: z4.object({ goal: z4.string().nullish(), assignee: z4.string().nullish(), run: z4.object({ sessionId: z4.string(), requestId: z4.string() }).partial().passthrough().nullish() }).passthrough()
+  }).passthrough(),
+  outputSchema: z4.object({}),
+  resources,
+  execute: async ({ notice, task }, ctx) => {
+    const builder2 = BUILDERS.find((one2) => one2.worker === task.assignee);
+    const version = /\bBuild version (v-[\w-]+)/.exec(task.goal ?? "")?.[1];
+    if (builder2 === void 0 || version === void 0 || notice.ending === "retried") return {};
+    const why = notice.ending === "completed" ? `${builder2.name} stopped without a prototype.` : `${builder2.name} couldn't finish.`;
+    const had = [`task:${version}`, ...task.run?.sessionId && task.run.requestId ? [turnOf(task.run.sessionId, task.run.requestId)] : []];
+    await editWall(ctx, () => had.map((conversation2) => ({ do: "fail", conversation: conversation2, why })));
+    return {};
+  }
+});
 
 // ../../plugins/prototype-wall/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } };
-var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished" } };
+var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished", taskSettled: "workforce.hooks.taskSettled" } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
@@ -390,6 +413,7 @@ var index_default = defineKit({
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.requestFinished]: [turnEnded],
+    [WORKFORCE.slots.taskSettled]: [taskEnded],
     // An item of Teammates' own Team section: one row, no heading of its own.
     [TEAMMATES.slots.sectionItems]: { "workers/prototype-wall": { opens: "prototype-wall/wall", entry: ui("launch.tsx") } },
     [TEAMMATES.slots.sheets]: { "prototype-wall/wall": { title: "Prototype Wall", entry: ui("wall-sheet.tsx") } },

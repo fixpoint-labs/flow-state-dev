@@ -58,6 +58,9 @@ export const STAGE = { width: 300, height: 400 } as const;
 /** How long a build may take before the wall offers to try again. */
 export const PATIENCE = 5 * 60_000;
 
+/** What a builder is told of a version another turn has. */
+export const ELSEWHERE = "That version is being built in another conversation. Leave it to that one.";
+
 /** A change the rules don't allow, in words for the user. */
 export class Refused extends Error {}
 
@@ -71,8 +74,8 @@ export interface Start {
 export type Edit =
   | { readonly do: "start"; readonly idea: Idea; readonly versions: readonly Start[] }
   | { readonly do: "retry"; readonly id: string; readonly conversation: string }
-  | { readonly do: "claim"; readonly id: string; readonly conversation: string; readonly request: string }
-  | { readonly do: "land"; readonly id: string; readonly by: BuilderId; readonly title: string; readonly note: string }
+  | { readonly do: "claim"; readonly id: string; readonly turn: Turn }
+  | { readonly do: "land"; readonly id: string; readonly by: BuilderId; readonly turn: Turn; readonly title: string; readonly note: string }
   | { readonly do: "fail"; readonly conversation: string; readonly why: string }
   | { readonly do: "pick"; readonly id: string; readonly on: boolean }
   | { readonly do: "down"; readonly id: string; readonly on: boolean }
@@ -80,6 +83,20 @@ export type Edit =
 
 /** One turn of one conversation. A build that isn't pinned when its turn ends has failed; other turns there say nothing about it. */
 export const turnOf = (conversation: string, request: string): string => `${conversation}/${request}`;
+/** The turn a builder is in. */
+export interface Turn {
+  readonly conversation: string;
+  readonly request: string;
+  /** Whether it is a task's own conversation, which has one turn at a time. */
+  readonly task: boolean;
+}
+/**
+ * Whether `turn` may build `version`: a build it has, one opened for its conversation, one filed as a
+ * task when it is a task, or one that failed. Any other is another turn's, and the user may only have
+ * asked how it goes, or pressed Try again meanwhile.
+ */
+export const mayBuild = ({ state, conversation }: Version, turn: Turn): boolean =>
+  state === "failed" || (state === "building" && (conversation === turn.conversation || conversation === turnOf(turn.conversation, turn.request) || (turn.task && (conversation.startsWith("task:") || conversation.startsWith(`${turn.conversation}/`)))));
 
 /** `text` as one line. Refused when it is empty or longer than `most`: never cut. */
 export function line(text: string, what: string, most: number): string {
@@ -139,14 +156,13 @@ function one(wall: Wall, edit: Edit, now: number): Wall {
     }
     case "claim": {
       const version = find(wall, edit.id);
-      // Only a build nobody has begun. Its builder may also read it elsewhere, when the user asks how it goes.
-      const free = version.conversation === edit.conversation || version.conversation.startsWith("task:");
-      return version.state === "building" && free ? swap(wall, { ...version, conversation: turnOf(edit.conversation, edit.request) }) : wall;
+      return mayBuild(version, edit.turn) ? swap(wall, { ...version, state: "building", why: "", since: version.state === "failed" ? now : version.since, conversation: turnOf(edit.turn.conversation, edit.turn.request) }) : wall;
     }
     case "land": {
       const version = find(wall, edit.id);
       if (version.by !== edit.by) throw new Refused(`Version ${version.number} is ${builderOf(version.by).name}'s to build.`);
       if (version.state === "ready") throw new Refused(`Version ${version.number} is already on the wall. A change is a new version.`);
+      if (!mayBuild(version, edit.turn)) throw new Refused(ELSEWHERE);
       return swap(wall, { ...version, state: "ready", why: "", title: line(edit.title, "The title", LONGEST.title), note: line(edit.note, "The note", LONGEST.note) });
     }
     case "fail": {
@@ -237,6 +253,7 @@ export function wrongWithCode(html: string): string | undefined {
   if (html.trim() === "") return "The code is empty.";
   if (html.length > LONGEST.code) return `The code can be ${LONGEST.code} characters at most. This has ${html.length}. Make it simpler.`;
   if (/<(iframe|frame|object|embed|portal|fencedframe)[\s>/]|srcdoc|shadowroot|attachShadow|createElement\(\s*["'`]i?frame/i.test(html)) return "A prototype can't hold another page. Remove the frame.";
+  if (/\bdocument\.(write|writeln|open)\s*\(|Unsafe\s*\(/.test(html)) return "A prototype can't rewrite its document. Create elements, or set innerHTML.";
   if (/RTCPeerConnection|\bimport\s*\(|\bimportScripts\b|\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource/.test(html)) return "A prototype has no network. Put made-up data in the code.";
   if (/<(script|link|a|img|video|audio|source)\b[^>]*\b(src|href)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) || /@import|url\(\s*["']?\s*(https?:)?\/\//i.test(html)) return "Nothing loads from the web in a prototype, and no link leaves it. Put it in the code: inline scripts and styles, SVG, emoji, system fonts.";
   if (/\blocation\.(href\s*=|assign|replace)/.test(html)) return "A prototype can't go to another page. Show and hide parts of this one.";
