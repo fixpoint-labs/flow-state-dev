@@ -1,0 +1,21 @@
+# app-kit › a plugin's teammates are in one place in the sidebar
+
+**Issue:** FIX-3414
+**Outcome:** A person who installs a plugin with teammates still finds their own team where it was, and can fold the plugin's away.
+**Input:** Teammates over a fresh folder, with one teammate of the user's own (Gardener) and the fixture plugin `field-crew` (`fixtures/plugin/`: Surveyor, who hands work on, and Mapper, who doesn't), packed and added to the user scope through the real `add`. Teammates' pages are built once from a copy of its source. Held-out: any other plugin's name and teammates must pass too.
+**Signal:**
+- `a:grouped`: Surveyor and Mapper are under *Field Crew* in *From plugins*, and nowhere else. Gardener isn't there.
+- `a:folded`: folded, neither shows, still after a reload, and every other section reads as before.
+**Anti-game:** A hollow pass sorts by name, or takes every teammate that isn't built in. So one of the plugin's would be under Team and the other under Experts without this, and the user's own teammate comes from the same scope as the plugin.
+**Model:** n/a (no turn runs)
+**Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/plugin-teammates-in-one-place/run.mts`
+**Controls:**
+- `GOAL_CONTROL=mixed`: the sidebar doesn't know where a teammate came from. Must fail `a:grouped` and `a:folded`.
+
+A folded section that says one of its teammates waits on you is covered by `packages/teammates/test/plugin-teammates-section.test.tsx`.
+
+## Verdict log
+| Date | Commit | Model | Verdict | Notes |
+|------|--------|-------|---------|-------|
+| 2026-12-23 | FIX-3414 (pre-push) | n/a | FAIL (expected) | `mixed`: both; Surveyor in Team, Mapper in Experts beside the user's own |
+| 2026-12-23 | FIX-3414 (pre-push) | n/a | PASS | both signals |

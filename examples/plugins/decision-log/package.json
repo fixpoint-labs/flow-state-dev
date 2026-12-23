@@ -6,6 +6,7 @@
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"
   },
   "flowState": {
+    "icon": "icon.svg",
     "config": {
       "type": "object",
       "properties": {

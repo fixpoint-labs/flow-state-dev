@@ -108,7 +108,7 @@ import { turnConfigOf, verifiedWorkerOf } from "./workers/verified-worker";
 import { standingRulesMixin } from "./standing-rules/rules-mixin";
 import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rules-action";
 import { setWorkProjectAction } from "./project-work/work-project";
-import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
+import { COMPACT_ACTION, DISABLED_TOOLS_STATE_KEY, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
 import { doorFields, setSessionFieldsAction } from "./workers/session-fields";
 import { workerIdentityPrompt } from "./messages/worker-identity";
@@ -1282,6 +1282,9 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
         if ((own === undefined || own.length === 0) && extra.length === 0) return named;
         return [...named, ...(own ?? []), ...extra];
       },
+      // What the session was opened without. A mixin's tools (`createTask`,
+      // `tell`) never pass through `tools` above, so only this reaches them.
+      disabledTools: (_input, ctx) => (ctx.session.state as { [DISABLED_TOOLS_STATE_KEY]?: readonly string[] })[DISABLED_TOOLS_STATE_KEY] ?? [],
       // A task's ending this request heard reads as getTask's result, before
       // the message or in its place (FIX-2345).
       user: (input, ctx) => withTaskEndingReads(input.message, ctx),
