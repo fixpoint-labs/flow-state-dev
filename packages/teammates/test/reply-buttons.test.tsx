@@ -26,7 +26,7 @@ afterEach(() => {
 });
 beforeEach(() => setUiFills());
 
-const links = { openSheet: vi.fn(), openTeammate: vi.fn(), openTask: vi.fn() };
+const links = { openSheet: vi.fn(), openTeammate: vi.fn(), openTask: vi.fn(), openPage: vi.fn() };
 function Conversation({ lines, popup = false }: { lines: readonly ItemLine[]; popup?: boolean }) {
   const [server] = useState(() => scriptedServer({ speed: 0.05 }));
   return (

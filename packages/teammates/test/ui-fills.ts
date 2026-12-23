@@ -14,7 +14,7 @@ import { BUILT_IN_SECTIONS } from "../kit.mts";
 
 /** One fill a test adds: its slot on the `teammates` kit (or `renderers`, the app kit's `item-renderers.renderers`), key, value fields and component. */
 export interface TestFill {
-  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets" | "panelTabs" | "replyButtons" | "workerSettings" | "renderers";
+  readonly slot: "pages" | "contentTabs" | "sidebars" | "sections" | "sectionItems" | "sheets" | "panelTabs" | "replyButtons" | "workerSettings" | "renderers";
   readonly key: string;
   readonly title?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
@@ -36,8 +36,13 @@ let components = new Map<string, ComponentType<any>>();
 /** Each set's addresses are new, as a rebuilt fill's are: the page imports an address once. */
 let generation = 0;
 
-/** The fills from now on: the built-in sections and the `coder` plugin's, but `without` by key, then `fills`, as a host started with them lists them. */
-export function setUiFills(fills: readonly TestFill[] = [], without: readonly string[] = []): void {
+let views: Readonly<Record<string, unknown>> = {};
+/** What a plugin's own view answers at the request path `path`, when {@link setUiFills} was given one. */
+export const pluginViewAt = (path: string): unknown => Object.entries(views).find(([view]) => path.endsWith(`/${view.replace("/", "/views/")}`))?.[1];
+
+/** The fills from now on: the built-in sections and the `coder` plugin's, but `without` by key, then `fills`, as a host started with them lists them; `pluginViews` answers their own views, by `<flow>/<view>`. */
+export function setUiFills(fills: readonly TestFill[] = [], without: readonly string[] = [], pluginViews: Readonly<Record<string, unknown>> = {}): void {
+  views = pluginViews;
   generation += 1;
   const at = (fill: TestFill) => `${ADDRESS}${generation}/${fill.slot}/${fill.key}`;
   components = new Map(fills.map((fill) => [at(fill), fill.component]));

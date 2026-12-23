@@ -13,12 +13,21 @@ import { useAppClient } from "../app/provider";
 export const displayName = (w: RosterEntry): string => w.name ?? w.id.slice(w.id.lastIndexOf(".") + 1);
 
 /** The short role beside a name: the worker id's last segment, with separators read as words. */
-export const roleWord = (w: RosterEntry): string => w.id.slice(w.id.lastIndexOf(".") + 1).replace(/[-_]+/g, " ");
+const roleWord = (w: RosterEntry): string => w.id.slice(w.id.lastIndexOf(".") + 1).replace(/[-_]+/g, " ");
 
 const labelKey = (s: string) => s.trim().toLowerCase().replace(/[-_\s]+/g, " ");
 
-/** The id-derived role label when it is not the same words as the display name. */
-export const showRoleLabel = (w: RosterEntry): boolean => labelKey(roleWord(w)) !== labelKey(displayName(w));
+/**
+ * The role label beside a name in the list under `heading`: the id-derived role, without the
+ * heading's words when it starts with them (`artifacts-maker` under *Artifacts* is "maker").
+ * `undefined` when what is left is the same words as the display name.
+ */
+export function roleLabel(w: RosterEntry, heading: string): string | undefined {
+  const role = roleWord(w);
+  const under = `${labelKey(heading)} `;
+  const label = labelKey(role).startsWith(under) ? labelKey(role).slice(under.length) : role;
+  return [labelKey(role), labelKey(label)].includes(labelKey(displayName(w))) ? undefined : label;
+}
 
 /** A worker you talk to here, so it is listed and has a conversation: any but one whose `userSession` is `none`. */
 export const isTeammate = (w: RosterEntry): boolean => w.userSession !== "none";

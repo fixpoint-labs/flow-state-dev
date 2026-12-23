@@ -23,7 +23,17 @@ afterEach(() => {
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
 const coder = { flow: CODER_FLOW, userSession: "none" } as const;
-const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates });
+const context = (delegates: Record<string, "all" | string[]>, plugins: Record<string, string> = {}) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins });
+
+/** A client whose lab-context and readiness reads are changed by `edit`. */
+const editedReads = (lab: ReturnType<typeof scriptedServer>, edit: (view: string, value: unknown) => unknown) =>
+  ({
+    ...lab.client,
+    view: async (ref: { view: string }, input: unknown, options?: unknown) => {
+      const read = await lab.client.view(ref as never, input as never, options as never);
+      return { ...read, value: edit(ref.view, read.value) };
+    },
+  }) as unknown as Client;
 
 describe("the first run's lines", () => {
   it("names the delegates it is given, so two teams read differently", () => {
@@ -66,6 +76,14 @@ describe("the sidebar's groups", () => {
     // Other is in no lead's list: it still hands nothing on, so it is a delegate, not a lead.
     expect(ids(sidebarGroups(roster, context({ "t.lead": ["t.scout"] })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
     expect(ids(sidebarGroups(roster, context({ "t.lead": "all" })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
+  });
+
+  it("puts a plugin's workers under that plugin, whatever they hand on, and nowhere else", () => {
+    const from = { "t.scout": "field-crew", "t.lead": "newsroom", "t.gone": "old-plugin" };
+    const groups = sidebarGroups([...roster, row("t.boss", "Boss")], context({ "t.lead": "all", "t.boss": "all" }, from));
+    expect(ids(groups)).toEqual({ delegates: ["t.other"], team: ["t.boss"] });
+    // A plugin with nobody on the roster has no group.
+    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Field Crew", ["t.scout"]], ["Newsroom", ["t.lead"]]]);
   });
 
   it("moves nobody until some worker declares delegates, or before the context is read", () => {
@@ -133,15 +151,6 @@ describe("the context strip", () => {
     await waitFor(() => expect(remedy()).toBeNull());
   });
 
-  /** A client whose lab-context and readiness reads are changed by `edit`. */
-  const editedReads = (lab: ReturnType<typeof scriptedServer>, edit: (view: string, value: unknown) => unknown) =>
-    ({
-      ...lab.client,
-      view: async (ref: { view: string }, input: unknown, options?: unknown) => {
-        const read = await lab.client.view(ref as never, input as never, options as never);
-        return { ...read, value: edit(ref.view, read.value) };
-      },
-    }) as unknown as Client;
 
   it("says in the folder's tooltip what each coding worktree runs before and after its run", async () => {
     const lab = scriptedServer({ speed: 0.05 });
@@ -200,5 +209,16 @@ describe("an empty conversation", () => {
     await waitFor(() => expect((screen.getByLabelText(`Message ${hired.id}`) as HTMLTextAreaElement).value).toBe("What can you help me with?"));
     // Nothing reached the worker flow's door.
     expect(lab.sends).toHaveLength(0);
+  });
+
+  it("suggests one of the user's own team before one a plugin added, wherever the roster lists it", async () => {
+    const lab = scriptedServer({ speed: 0.05, plugins: { "teammates.researcher": "artifacts" } });
+    const { id } = await lab.hire({ name: "scout", role: "Finds facts.", instructions: "Find facts." });
+    // The new hire hands work to both; the roster lists the plugin's Researcher first.
+    const client = editedReads(lab, (view, value) => (view === "delegates" ? { ...(value as object), delegates: ["teammates.researcher", "teammates.writer"].map((worker) => ({ worker })) } : value));
+    render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${id}`) }, { timeout: 3_000 }));
+    const lines = await screen.findByRole("list", { name: "Starter lines" });
+    expect(await within(lines).findByRole("button", { name: "Ask Writer to look into something for me" })).toBeTruthy();
   });
 });

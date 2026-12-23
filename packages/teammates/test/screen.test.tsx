@@ -450,8 +450,10 @@ describe("the teammates screen", () => {
     const sheet = await screen.findByRole("dialog", { name: "Coding task: Fix the typo in the README's first line" }, POPUP_READ);
     // A sheet, not a modal: it covers the conversation alone, so the panel beside it stays usable and shows which task is open.
     expect(sheet.getAttribute("aria-modal")).toBeNull();
-    expect(conversation().parentElement!.contains(sheet)).toBe(true);
-    expect(side.contains(sheet)).toBe(false);
+    // The positioned area the sheet fills, from the layer it is drawn in.
+    const covered = sheet.closest(".pointer-events-none")!.parentElement!;
+    expect(covered.contains(conversation())).toBe(true);
+    expect(covered.contains(side)).toBe(false);
     expect(first.getAttribute("aria-current")).toBe("true");
     // Another task picked in the panel takes the sheet's place: one sheet, now on it.
     fireEvent.click(second);

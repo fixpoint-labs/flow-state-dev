@@ -3,6 +3,7 @@
 // and an approved batch is one Apply (named by the hash the preview showed) and one restart. The
 // guarded flow's actions and routes are stood in here; the real ones are admin.test.ts's, and a real
 // browser's against `teammates start` is the goal check's.
+import { ClientHttpError } from "@flow-state-dev/client";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -505,5 +506,45 @@ describe("PluginManager", () => {
     expect(container.querySelector('input[name="git"]')).toBeNull();
     expect(drawnPlugin(container, "far")).not.toBeNull();
     expect(container.textContent).toContain("init");
+  });
+
+  // The approval is under the list: with many plugins it is off the screen, and a press that shows it there seems to do nothing.
+  it("goes to the approval when it first appears, and marks the row of each change that waits in it", () => {
+    const seen: Element[] = [];
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      seen.push(this);
+    });
+    try {
+      const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("one", "ready"), plugin("two", "ready")] }) }));
+      const press = (name: string, label: string) => fireEvent.click([...drawnPlugin(container, name).querySelectorAll("button")].find((b) => b.textContent === label)!);
+      const waits = (name: string) => drawnPlugin(container, name).querySelector("[data-waits-for-approval]") !== null;
+      expect(seen).toEqual([]);
+      press("one", "Remove");
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.querySelector("[data-approve]")).not.toBeNull();
+      expect(document.activeElement).toBe(seen[0]);
+      expect([waits("one"), waits("two")]).toEqual([true, false]);
+      // Going through the list, a second one doesn't take you away from it: its row says it waits.
+      press("two", "Turn off");
+      expect(seen).toHaveLength(1);
+      expect([waits("one"), waits("two")]).toEqual([true, true]);
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      expect([waits("one"), waits("two")]).toEqual([false, false]);
+    } finally {
+      scrolled.mockRestore();
+    }
+  });
+
+  it("says why the server refused a change, not only its status", async () => {
+    const said = "This change needs the start secret: open the app from the address its start command opened or printed.";
+    answers = {
+      removePlugin: () => {
+        throw new ClientHttpError("Request failed (401) Unauthorized", { status: 401, body: { error: said } });
+      },
+    };
+    const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [plugin("one", "ready")] }) }));
+    fireEvent.click([...drawnPlugin(container, "one").querySelectorAll("button")].find((b) => b.textContent === "Remove")!);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(said);
   });
 });
