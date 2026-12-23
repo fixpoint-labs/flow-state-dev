@@ -28,7 +28,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Skipping stream retries: a provider error after output started fails the turn, with the half answer kept and the error named. (Today is worse than either: the turn ends as if it had finished, see *Ending a failed attempt*.) Also, inside "retry": the SDK's stream retry (`streamRetries`, alone or with `onError`) |
 | **Because** | The errors a provider sends mid-answer are mostly load errors (overloaded, a 5xx relayed in the stream) that a second call clears (where the provider package marks them: `@ai-sdk/openai` and Anthropic's packages do; `@ai-sdk/openai-compatible` marks a load error in the stream retryable only for a few exact messages, so behind it many fail the turn instead), and the turn has already paid for its earlier steps; failing it throws them away. FSD already calls the model once per step (`streamStep`), so the adapter makes the failing step's call again and earlier steps and their tool results stay. One retry, and only when the provider marks the error retryable, because a content refusal should not be asked twice. FSD's own loop, not the SDK's stream retry: that retries every error part, retryable or not (POC case C), hands both attempts over with no seam (case B), and holds back tool input while a retry is possible. Philosophy tenet 2: the framework absorbs what serves every app; an app cannot do this itself, since the seam is inside the adapter |
-| **Locks in** | Every generator on the AI SDK adapter retries a retryable mid-answer error once, with no option to turn it off. A second model call's cost on that path. The person sees the half answer vanish and the new one stream (D2). A step that had started a tool call when it failed is not retried: it fails the turn, so a half-formed tool call never needs withdrawing. FSD owns the backoff (a short wait, or the provider's retry-after, cut short by the request's abort signal). A count above one stays an additive change to FSD's loop. Skipping stays a one-line change in the adapter if it is ever wanted |
+| **Locks in** | Every generator on the AI SDK adapter retries a retryable mid-answer error once, with no option to turn it off. A second model call's cost on that path. The person sees the half answer vanish and the new one stream (D2). A step that had started a tool call is retried too, and `step_reset` settles its unfinished tool-call items as `incomplete` (they are transient, so never stored); no FSD tool runs inside a step's call, so nothing runs twice. FSD owns the backoff (a short wait, or the provider's retry-after, cut short by the request's abort signal). A count above one stays an additive change to FSD's loop. Skipping stays a one-line change in the adapter if it is ever wanted |
 
 ![D1: what a turn does when the provider errors mid-answer. Retry once, retryable errors only, chosen, beside skip and fail the turn. Decides it: an overloaded error that a second call clears no longer loses the turn and its earlier steps. Price: one more model call on that path, and text that vanishes and restarts. Tie: a non-retryable error or a dropped connection fails the turn either way. Flips if: mid-answer errors from our providers are mostly not transient](figures/d1-retry-once.svg)
 
@@ -95,7 +95,7 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
   can't be taken back). `streaming.md`'s contract table and `items.md` change
   with it. Replaying `content.added` on resume stays correct: each replaces.
 - **The retry loop.** In the adapter's `streamStep`: read the attempt to its end; on an
-  error part that is retryable, the first one this step, with no tool part streamed yet,
+  error part that is retryable and the first one this step,
   wait, yield `step_reset`, and make the same `streamText` call again. The reset sits between
   the attempts because the first is fully read before the second starts. The wait is about
   2s, or the provider's retry-after when it sends one, and ends early on the request's abort
@@ -125,9 +125,11 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
   not the answer), and the new attempt's reasoning opens a new item: the generator's
   per-call reasoning state (`reasoningItemId`, `reasoningStarted`) is reset at the rewind.
   Never one item holding both.
-- **Tool input in progress.** Tool input streams live. An attempt that streamed any tool part
-  before it failed is not retried (D1), so a half tool call is never withdrawn, only ended
-  with the turn's error.
+- **Tool input in progress.** Tool input streams live. At `step_reset` the generator settles
+  every `tool_call_progress` item of the step still `in_progress` as `incomplete` (`item.done`,
+  same id; an existing status, no new event). One rule for both producers: the adapter's
+  retry and a fallback list moving on after a model streamed part of a tool call. Safe on
+  `streamStep`, where tool `execute` is stripped and FSD runs tools only after the call.
 - **History.** The stored message is the rewound text, and the next step's messages come from
   the attempt that finished, the only call result the adapter returns. No history change.
 - **Spend.** Usage reported by any failed attempt, withdrawn or final, is counted before the
@@ -216,6 +218,7 @@ Round 3 (Jake, second look on PR 6770). Folded, verbatim:
 - "The goal check's "retryable" payload is not retryable on `@ai-sdk/openai-compatible`." The check uses `@ai-sdk/openai` chat with a `baseURL`; D1's *Because* names the limit. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026013292))
 - "usage reported by any failed attempt, withdrawn or final, is counted before the reset or the throw." *Spend*; the unmetered mark is dropped. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026013316))
 - Withdraw on `streamStep` only, and the plain loop: already folded in round 2. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026013323))
+- "A half tool call can still need withdrawing, through the fallback list." Taken the recommended way: `step_reset` settles the step's unfinished tool-call items as `incomplete`, and the adapter retries those steps too. *Tool input in progress*, D1. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026017827))
 
 ## Analysis
 
@@ -257,4 +260,5 @@ Validation (2026-12-23, technical and scope, then goal, blind):
   readers. Jake.
 - **Review round 3** — retryability also reads the SDK's `RetryError`, which fixes a
   streaming list that stopped at a 429 before output; the goal check moved to `@ai-sdk/openai`;
-  a final failed attempt's usage is counted before the throw. Jake.
+  a final failed attempt's usage is counted before the throw; `step_reset` also settles
+  unfinished tool-call items, so steps with a tool call started are retried too. Jake.

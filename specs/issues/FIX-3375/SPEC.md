@@ -48,7 +48,7 @@ The check grades four readings of the same turn, each on its own line: the store
 
 Before a model step starts again, FSD takes back the text that step had shown. One retry for a retryable mid-answer error, and the same clean-up when a fallback list moves on. An error that is not retried now fails the turn with the error named; today it ends the turn as if the half answer were the reply.
 
-The retry is FSD's own: the adapter makes the step's model call again. Only a step that had not started a tool call when it failed is retried; one that had fails the turn, so a half-formed tool call never needs withdrawing.
+The retry is FSD's own: the adapter makes the step's model call again. A step that had started a tool call is retried too: on this path no FSD tool runs inside the call, so a restart is safe, and `step_reset` also settles the step's unfinished tool-call items as `incomplete`. The same rule serves the fallback list.
 
 **What an author writes: nothing.** Both behaviours are on for every generator. For someone writing their own `GeneratorModel`, one stream chunk is added:
 
@@ -69,7 +69,7 @@ The retry is FSD's own: the adapter makes the step's model call again. Only a st
 ```mermaid
 flowchart LR
   P["provider · error part mid-answer"] --> AD["adapter · reads the whole attempt"]
-  AD -->|"retryable, first time, no tool call started · wait, call again"| A["adapter · yields step_reset"]
+  AD -->|"retryable, first time · wait, call again"| A["adapter · yields step_reset"]
   AD -->|"otherwise · throws ModelStreamError"| F["fallback list"]
   F -->|"retryable · next model"| R2["fallback · yields step_reset"]
   F -->|"no next model"| T["turn fails · half answer kept · error named"]
@@ -85,7 +85,7 @@ FSD already makes one SDK call per step (`streamStep`), so the adapter retries b
 - A failure before any output is still retried by the SDK's `maxRetries` (2, the SDK's default). One correction before output: today a streaming fallback list does not move on after a retryable error that used up `maxRetries` (the SDK's `RetryError` hides the provider error), so a 429 fails the turn; the shared retryable rule now reads it, and the list moves on.
 - A dropped connection mid-answer and a stall mid-answer still fail the turn with the half answer kept.
 - The next step's messages come from the attempt that finished, as one step's call result does today. This change fixes what the person sees and what is stored.
-- Earlier steps of the same turn, their tool calls and their text, are never withdrawn. Only the failing step's answer text.
+- Earlier steps of the same turn, their tool calls and their text, are never withdrawn. Only the failing step's answer text and its unfinished tool calls.
 
 ## What's already here, and the debt
 
