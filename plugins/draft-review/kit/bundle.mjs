@@ -510,7 +510,7 @@ function revised(review, answer, at) {
   let count = 0;
   const change2 = (one) => ({ id: `c${n}-${count += 1}`, ...one, yours: false, out: false, kept: false });
   const order = new Map(now.blocks.map((block2, index) => [block2.id, index]));
-  const named = (numbers) => numbers.map((one) => sent[one - 1]).filter((one) => one !== void 0);
+  const named2 = (numbers) => numbers.map((one) => sent[one - 1]).filter((one) => one !== void 0);
   const claims = (comment2) => (answer.answers.find((one) => one.comment === sent.indexOf(comment2) + 1)?.outcome ?? "changed") === "changed";
   const reach = (comment2, block2) => {
     if (comment2.span === null) return void 0;
@@ -534,7 +534,7 @@ function revised(review, answer, at) {
     const beside = [shown[after - 1], shown[after]].filter((one) => one !== void 0);
     for (const one of answer.changes) {
       if (one.action !== "insert_after" || one.paragraph !== after) continue;
-      const says = named(one.comments);
+      const says = named2(one.comments);
       insert(cut(lines(one.text)), says.filter((comment2) => beside.some((block2) => reach(comment2, block2) !== void 0)), says);
     }
   };
@@ -548,7 +548,7 @@ function revised(review, answer, at) {
       if (number > 0) added(number);
       continue;
     }
-    const says = named(made2.comments);
+    const says = named2(made2.comments);
     const on = sent.filter((comment2) => reach(comment2, block2) !== void 0);
     if (made2.action === "remove") {
       blocks.push({ ...block2, parts: edited(block2.parts, [trace({ before: text, after: "" }, on, says)], change2) });
@@ -1156,6 +1156,37 @@ var createFlow = () => defineFlow({
   views: { list: list2, waiting, show, document }
 })({ id: "draft-review" });
 
+// ../../plugins/draft-review/kit/intake.ts
+import { defineMixin, handler as handler3 } from "@flow-state-dev/core";
+import { z as z4 } from "zod";
+function filed(ctx) {
+  const { taskId, filingSessionId } = ctx.session.state;
+  if (typeof taskId !== "string" || typeof filingSessionId !== "string") throw new Refused("Text arrives here as a task. In your own conversation, open Draft Review and paste it.");
+  const session = filingSessionId.slice(0, filingSessionId.lastIndexOf("~"));
+  return { id: taskId, tasks: ctx.resources.at({ session }).tasks };
+}
+var named = (id2 = "") => id2.slice(id2.lastIndexOf(".") + 1).split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+var startReview = handler3({
+  name: "startDraftReview",
+  description: "Start a review of the text this task brought. It takes nothing: the text is copied from the task.",
+  inputSchema: z4.object({}),
+  outputSchema: z4.object({ title: z4.string().optional(), words: z4.number().optional(), refused: z4.string().optional() }),
+  resources,
+  execute: (_input, ctx) => told(async () => {
+    const { id: id2, tasks } = filed(ctx);
+    const task = (await tasks.getOptional(id2))?.state;
+    if (task === void 0) throw new Refused("This task is gone.");
+    const before = (await Promise.all((task.deps ?? []).map((dep) => tasks.getOptional(dep)))).flatMap((one) => one === void 0 ? [] : [one.state]);
+    const results = before.filter((one) => typeof one.output === "string" && one.output.trim() !== "");
+    if (before.length > 0 && results.length === 0) throw new Refused("The task it waited for has no text as its result.");
+    const text = results.length > 0 ? results.map((one) => one.output).join("\n\n") : task.goal;
+    const review = begin({ id: `t-${id2}`.slice(0, 80), text, title: task.title, by: named(results.at(-1)?.assignee), source: { kind: "task", id: id2 } }, Date.now());
+    if (!readList(ctx).some((one) => one.id === review.id)) await addReview(ctx, review);
+    return { title: review.title, words: text.trim().split(/\s+/).length };
+  })
+});
+var intake = defineMixin({ name: "draftReview", resources, presets: { tools: { tools: [startReview] }, default: ["tools"] } });
+
 // ../../plugins/draft-review/kit/main-screen.ts
 var MAIN_SCREEN_SLOTS = {
   pages: "teammates.pages",
@@ -1195,10 +1226,11 @@ function fills(...sets) {
 
 // ../../plugins/draft-review/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "draft-review",
-  requires: [TEAMMATES],
+  requires: [TEAMMATES, WORKFORCE],
   contributes: (input) => fills(
     mainScreen(input, {
       slug: "draft-review",
@@ -1208,7 +1240,7 @@ var index_default = defineKit({
       page: ui("main-page.tsx"),
       fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
     }),
-    { [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } } }
+    { [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } }, [WORKFORCE.slots.uses]: [intake] }
   ),
   install: () => ({ flows: [createFlow()] })
 });

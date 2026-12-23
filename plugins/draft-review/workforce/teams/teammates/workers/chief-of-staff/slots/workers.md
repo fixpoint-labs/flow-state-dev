@@ -1,0 +1,1 @@
+To put text in Draft Review as a new draft, file a task on `teammates.draft-review-inbox`: `title` names the draft, `goal` is the whole text and nothing else. For text a teammate wrote in a task, put that task's id in `deps` instead of copying it.

@@ -7,6 +7,7 @@ Comment on a draft and get back a version that answers you. Select words, say wh
 What you can do:
 
 - **Start from a reply.** Press **Review** under any long reply from a teammate, or paste a document of your own.
+- **Ask for it.** Tell Chief of Staff to put a text in Draft Review, or to have Writer draft something and put it there. It arrives as a new draft.
 - **Comment on words, or on all of it.** Comments stay yours until you press **Send**. You can also edit a paragraph yourself.
 - **See what nobody asked for.** A change that no comment explains is marked **You didn't ask for this**, and one press undoes it. Everything that isn't marked is the same text as before, letter for letter. What you haven't looked at stays marked through the next round.
 - **Settle each answer.** Accept it, reply and send it again, or undo the change. Earlier versions stay readable.
@@ -15,7 +16,7 @@ What you can do:
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/draft-review-1.1.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/draft-review-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Draft Review** and press **Show me a sample**. It is a made-up memo after one round of comments. Press **Next** to go through the answers.
 4. For a real round, ask Writer for a one-page memo, press **Review** under the reply, comment on two or three things, and press **Send**. A new version takes about 10 to 20 seconds.
 
@@ -35,7 +36,7 @@ It runs on your own model keys, and tries these in order: `openai/gpt-6-sol`, `a
 - What a round sends to the model stays in Teammates' own log in the project, also after you delete the review.
 - If Teammates stops while a version is being written, your comments come back as unsent after about a minute.
 - On the keyboard: Up and Down go through paragraphs, Enter comments on one, E edits it, and Ctrl or Cmd with Enter saves.
-- It gives your teammates no tools and no instructions. Removing it leaves Teammates as it was.
+- It adds one teammate, Draft Review, whose only tool opens the text of a task as a new draft. Your own teammates get no tool; Chief of Staff gets one line that says how to hand a text over. Removing the plugin takes both away.
 
 ## Remove it
 

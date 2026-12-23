@@ -3,11 +3,11 @@
  * built-in tabs alone. A `findBy…` or `waitFor` waits five seconds, not the library's one: the tests
  * draw the whole app, and a busy machine takes more than a second to.
  */
-import { configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { importTestFill, setUiFills } from "./ui-fills";
 
-configure({ asyncUtilTimeout: 5_000 });
+// Only with a DOM: loaded without one, React and this library never use one a test makes later (`example-plugin-dom.ts`).
+if (typeof document !== "undefined") (await import("@testing-library/react")).configure({ asyncUtilTimeout: 5_000 });
 
 vi.mock("../../app/src/react/load-fill.ts", () => ({ importFill: importTestFill, fillHref: (url: string) => url }));
 
