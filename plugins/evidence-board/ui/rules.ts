@@ -64,7 +64,7 @@ export interface Board {
 /** How many of each the board holds. */
 export const MOST = { questions: 20, answers: 5, evidence: 30 } as const;
 /** How long each text may be, in characters. */
-export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 2_000, quote: 1_000, why: 160, note: 600, reply: 6_000 } as const;
+export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 2_000, quote: 2_500, why: 160, note: 600, reply: 6_000 } as const;
 /** What a piece of evidence adds to an answer it supports, or takes from one it argues against. */
 export const COUNTS: Readonly<Record<Weight, number>> = { strong: 3, weak: 1 };
 export const EMPTY: Board = { questions: [], version: 0 };

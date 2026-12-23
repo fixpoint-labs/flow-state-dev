@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/evidence-board/ui/rules.ts
 var MOST = { questions: 20, answers: 5, evidence: 30 };
-var LONGEST = { question: 160, answer: 100, evidence: 240, source: 2e3, quote: 1e3, why: 160, note: 600, reply: 6e3 };
+var LONGEST = { question: 160, answer: 100, evidence: 240, source: 2e3, quote: 2500, why: 160, note: 600, reply: 6e3 };
 var COUNTS = { strong: 3, weak: 1 };
 var EMPTY = { questions: [], version: 0 };
 var Refused = class extends Error {
@@ -306,98 +306,117 @@ import { z as z4 } from "zod";
 
 // ../../plugins/evidence-board/kit/quote.ts
 import { z as z3 } from "zod";
-var file = z3.object({ kind: z3.literal("read"), path: z3.string(), status: z3.literal("ok"), content: z3.string(), startLine: z3.number() });
+var file = z3.object({ kind: z3.literal("read"), path: z3.string(), status: z3.literal("ok"), content: z3.string(), startLine: z3.number(), endLine: z3.number(), totalLines: z3.number() });
 var page = z3.object({ url: z3.string(), markdown: z3.string(), metadata: z3.object({ statusCode: z3.number() }) });
 var PIECE = /[-−]?(?:\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:[.:]\d+)*)|[\p{L}\p{M}]+|[%€$£<>≤≥≠=+#]/gu;
 var ADDRESS = /(?<=\[[^\]\n]*)\]\([^)\s]*(?:\s+"[^"\n]*")?\)/g;
 function pieces(text2) {
   const blank = (marks2) => " ".repeat(marks2.length);
   let said2 = " ";
-  const places = /* @__PURE__ */ new Map();
+  const places2 = /* @__PURE__ */ new Map();
   for (const found2 of text2.replace(ADDRESS, blank).replace(/^[ \t]*(?:>|#{1,6})(?=\s+(?!\d))/gm, blank).matchAll(PIECE)) {
-    places.set(said2.length, { start: found2.index, end: found2.index + found2[0].length });
+    places2.set(said2.length, { start: found2.index, end: found2.index + found2[0].length });
     said2 += `${found2[0].normalize("NFKC").toLowerCase()} `;
   }
-  return { said: said2, places };
+  return { said: said2, places: places2 };
 }
-var LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
+var LIST_ITEM = /^\s*(?:[-*+•▪◦–]|\d+[.)])\s/;
 var HEADING = /^#{1,6}\s/;
 var blankLine = (line) => line === void 0 || line.trim() === "";
 var startsAnew = (line) => LIST_ITEM.test(line) || HEADING.test(line);
 var depth = (line) => HEADING.test(line) ? line.indexOf(" ") - 10 : line.search(/\S/) + (LIST_ITEM.test(line) ? 0.5 : 0);
+var MOST_ABOVE = 6;
 function above(lines, at2) {
   const found2 = [];
-  for (let line = at2 - 1, below = depth(lines[at2]); line >= 0 && found2.length < 4; line--) {
+  for (let line = at2 - 1, below = depth(lines[at2]); line >= 0 && found2.length < MOST_ABOVE; line--) {
     if (blankLine(lines[line]) || depth(lines[line]) >= below) continue;
     const list = LIST_ITEM.test(lines[found2.at(-1) ?? at2]);
     found2.push(line);
     below = depth(lines[line]);
-    while (list && found2.length < 4 && !startsAnew(lines[line]) && !blankLine(lines[line - 1]) && depth(lines[line - 1]) === below) found2.push(--line);
+    while (list && found2.length < MOST_ABOVE && !startsAnew(lines[line]) && !blankLine(lines[line - 1]) && depth(lines[line - 1]) === below) found2.push(--line);
   }
   return found2;
 }
 var PASSAGE = 400;
-var range = (from, to) => Array.from({ length: to - from + 1 }, (_, one) => from + one);
-function passage(text2, start, end) {
+var range = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, one) => from + one);
+var read = (line) => line.replace(/\[([^\]\n]+)\]\([^)\s]*(?:\s+"[^"\n]*")?\)/g, "$1").trim().replace(/\s+/g, " ");
+var brief = (line) => line.length > 120 ? `${line.slice(0, 119)}\u2026` : line;
+function cut(line, start, end) {
+  if (line.length <= PASSAGE) return read(line);
+  const [left, right] = [start <= 150 ? 0 : line.indexOf(" ", start - 150) + 1, end + 150 >= line.length ? line.length : line.lastIndexOf(" ", end + 150)];
+  const [from, to] = [Math.min(left, start), Math.max(right, end)];
+  return `${from > 0 ? "\u2026" : ""}${read(line.slice(from, to))}${to < line.length ? "\u2026" : ""}`;
+}
+function passage({ text: text2, startLine, more }, start, end) {
   const lines = text2.split("\n");
   const lineOf = (place2) => text2.slice(0, place2).split("\n").length - 1;
   const [first, last] = [lineOf(start), lineOf(end)];
   let [from, to] = [first, last];
   while (from > 0 && !blankLine(lines[from - 1]) && !startsAnew(lines[from])) from--;
   while (!blankLine(lines[to + 1]) && !startsAnew(lines[to + 1])) to++;
-  const size = (some) => some.reduce((sum, line) => sum + lines[line].trim().length + 1, 0);
-  const near = [from, ...range(Math.max(from, first - 1), Math.min(to, last + 1))];
-  const own = [range(from, to), near].find((some) => size(some) <= PASSAGE) ?? range(first, last);
-  const hangsOn = [.../* @__PURE__ */ new Set([...above(lines, from), ...above(lines, first)])].filter((line) => line < from || !own.includes(line));
-  const read = (line) => line.replace(/\[([^\]\n]+)\]\([^)\s]*(?:\s+"[^"\n]*")?\)/g, "$1").trim().replace(/\s+/g, " ");
-  const brief = (line) => line.length > 120 ? `${line.slice(0, 119)}\u2026` : line;
-  let words2 = "";
-  if (size(own) > PASSAGE && first === last) {
-    const begins = text2.lastIndexOf("\n", start - 1) + 1;
-    const [line, at2] = [lines[first], start - begins];
-    const spare = Math.max(0, Math.floor((PASSAGE - (end - start)) / 2));
-    const [left, right] = [at2 - spare <= 0 ? 0 : line.indexOf(" ", at2 - spare) + 1, at2 + end - start + spare >= line.length ? line.length : line.lastIndexOf(" ", at2 + end - start + spare)];
-    const [a, b] = [left > at2 ? at2 : left, right < at2 + end - start ? at2 + end - start : right];
-    words2 = `${a > 0 ? "\u2026" : ""}${read(line.slice(a, b))}${b < line.length ? "\u2026" : ""}`;
-  }
-  const chosen = [.../* @__PURE__ */ new Set([...hangsOn, ...own])].sort((one, other) => one - other);
+  const said2 = (some) => pieces(some.map((line) => lines[line]).join("\n")).said;
+  const block = range(from, to);
+  const whole = block.reduce((sum, line) => sum + lines[line].length, 0) <= PASSAGE;
+  const near = (step, line) => {
+    const found2 = [];
+    for (let at2 = line + step; at2 >= 0 && at2 < lines.length && found2.length < 2; at2 += step) if (!blankLine(lines[at2])) found2.push(at2);
+    return found2;
+  };
+  const hangsOn = [.../* @__PURE__ */ new Set([...above(lines, from), ...above(lines, first)])].filter((line) => line < first);
+  const around = whole ? [...block, ...near(-1, from), ...near(1, to)] : [from, ...near(-1, first), ...near(1, last)];
+  const chosen = [.../* @__PURE__ */ new Set([...hangsOn, ...around, ...range(first, last)])].sort((one, other) => one - other);
   const shown = [];
+  const skipped = (after, before) => lines.slice(after + 1, before).some((line) => !blankLine(line));
+  if (startLine > 1 || skipped(-1, chosen[0])) shown.push("\u2026");
+  const begins = (line) => lines.slice(0, line).reduce((sum, one) => sum + one.length + 1, 0);
   chosen.forEach((line, at2) => {
-    const before = chosen[at2 - 1];
-    if (before !== void 0 && lines.slice(before + 1, line).some((one) => !blankLine(one))) shown.push("\u2026");
-    shown.push(hangsOn.includes(line) ? brief(read(lines[line])) : words2 || read(lines[line]));
+    if (at2 > 0 && skipped(chosen[at2 - 1], line)) shown.push("\u2026");
+    const its = lines[line];
+    if (line < first || line > last) shown.push(whole && line >= from && line <= to ? read(its) : brief(read(its)));
+    else shown.push(cut(its, Math.max(0, start - begins(line)), Math.min(its.length, end - begins(line))));
   });
-  if (chosen.at(-1) < to) shown.push("\u2026");
-  return { shown: shown.join("\n"), under: hangsOn.map((line) => lines[line]).join("\n") };
+  if (more || skipped(chosen.at(-1), lines.length)) shown.push("\u2026");
+  return { shown: shown.filter((line) => line !== "").join("\n"), own: said2(range(first, last)), under: said2([...hangsOn].reverse()) };
 }
 var place = (source) => source.trim().replace(/^https?:\/\/(?:www\.)?|^(?:\.?\/)+/i, "").replace(/#.*$|\/$/g, "").toLowerCase();
+function places(parts, wanted) {
+  const found2 = /* @__PURE__ */ new Map();
+  for (const part of [...parts].sort((one, other) => one.startLine - other.startLine)) {
+    const { said: said2, places: places2 } = pieces(part.text);
+    for (let at2 = said2.indexOf(wanted); at2 !== -1; at2 = said2.indexOf(wanted, at2 + 1)) {
+      const [start, end] = [places2.get(at2 + 1).start, places2.get(said2.lastIndexOf(" ", at2 + wanted.length - 2) + 1).end];
+      const line = part.startLine + part.text.slice(0, start).split("\n").length;
+      if (!found2.has(`${line}`)) found2.set(`${line}`, passage(part, start, end));
+    }
+  }
+  const all = [...found2.values()];
+  const exact = all.filter((one) => one.own === wanted);
+  return exact.length > 0 ? exact : all;
+}
 function findQuote(ctx, quote, source) {
   const wanted = pieces(quote).said;
   if (wanted.trim().split(" ").length < 3) throw new Refused("That quote is too short to find. Copy the whole line or sentence.");
   if (quote.length > PASSAGE) throw new Refused(`That quote is over ${PASSAGE} characters. Copy the one or two lines that say it.`);
-  const seen = /* @__PURE__ */ new Set();
-  const elsewhere = [];
-  for (const item of [...ctx.session.items.selectForContext({ itemTypes: ["tool_output"] })].reverse()) {
+  const opened = /* @__PURE__ */ new Map();
+  for (const item of ctx.session.items.selectForContext({ itemTypes: ["tool_output"] })) {
     if (item.status !== "completed") continue;
     const [own, web] = [file.safeParse(item.payload), page.safeParse(item.payload)];
-    const [text2, from] = own.success ? [own.data.content, own.data.path] : web.success && web.data.metadata.statusCode < 400 ? [web.data.markdown, web.data.url] : [];
-    if (text2 === void 0 || from === void 0) continue;
-    const part = `${own.data?.startLine ?? 1} ${from}`;
-    if (seen.has(part)) continue;
-    seen.add(part);
+    const [from, part] = own.success ? [own.data.path, { text: own.data.content, startLine: own.data.startLine, more: own.data.endLine < own.data.totalLines }] : web.success && web.data.metadata.statusCode < 400 ? [web.data.url, { text: web.data.markdown, startLine: 1, more: false }] : [];
+    if (from === void 0 || part === void 0) continue;
     if (web.success && pieces(from.replace(/%20|\+/g, " ")).said.includes(wanted)) continue;
-    const { said: said2, places } = pieces(text2);
-    const found2 = [];
-    for (let at2 = said2.indexOf(wanted); at2 !== -1; at2 = said2.indexOf(wanted, at2 + 1)) found2.push(passage(text2, places.get(at2 + 1).start, places.get(said2.lastIndexOf(" ", at2 + wanted.length - 2) + 1).end));
-    if (found2.length === 0) continue;
-    if (place(from) !== place(source)) {
-      elsewhere.push(from);
-      continue;
-    }
-    if (new Set(found2.map((one) => one.under)).size > 1) throw new Refused(`${from} has those words under more than one heading or line. Start the quote from the one you mean, and copy on to the end of the words.`);
-    return { quote: found2[0].shown, source: from };
+    opened.set(from, (opened.get(from) ?? /* @__PURE__ */ new Map()).set(part.startLine, part));
   }
-  if (elsewhere.length > 0) throw new Refused(`\u201C${quote.trim()}\u201D isn't in \u201C${source.trim()}\u201D but in ${[...new Set(elsewhere)].join(" and ")}. Name the place you mean, if it is the right one to go by.`);
+  const [named] = [...opened].filter(([from]) => place(from) === place(source));
+  const parts = named === void 0 ? [] : [...named[1].values()];
+  let found2 = places(parts, wanted);
+  const [heading, ...rest] = quote.trim().split("\n");
+  if (found2.length === 0 && rest.length > 0) found2 = places(parts, pieces(rest.join("\n")).said).filter((one) => one.under.includes(pieces(heading).said));
+  if (named !== void 0 && found2.length > 0) {
+    if (new Set(found2.map((one) => one.own + one.under)).size > 1) throw new Refused(`${named[0]} has those words in ${found2.length} places that say different things. Copy the whole line. If it is there twice, put the heading or line it comes under before it, on a line of its own.`);
+    return { quote: found2[0].shown, source: named[0] };
+  }
+  const elsewhere = [...opened].filter(([, one]) => places([...one.values()], wanted).length > 0).map(([from]) => from);
+  if (elsewhere.length > 0) throw new Refused(`\u201C${quote.trim()}\u201D isn't in \u201C${source.trim()}\u201D but in ${elsewhere.join(" and ")}. Name the place you mean, if it is the right one to go by.`);
   throw new Refused(`\u201C${quote.trim()}\u201D isn't in \u201C${source.trim()}\u201D as you opened it in this conversation. Open it and copy one unbroken piece, or leave the quote empty: the board then shows the evidence as not confirmed.`);
 }
 
@@ -421,7 +440,7 @@ function inWords(question2) {
   ].join("\n");
 }
 var asHeading = (text2) => {
-  if (/^(it |that )?depends\b|^(based|depending) on\b|^(choose|decide|pick|use|go with) (based on|depending on|per|whichever|whatever|either)\b|^(either|both)( one)?( (can|could|would|will|may|might))?( works?| fits?)?\.?$/i.test(text2.trim())) throw new Refused(`\u201C${text2.trim()}\u201D isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
+  if (/^(it |that )?depends\b|^(based|depending) on\b|^(choose|decide|pick|use|go with) (based on|depending on|per|whichever|whatever|either)(?=\s|$)|^(either|both)( one)?( (can|could|would|will|may|might))?( works?| fits?)?\.?$/i.test(text2.trim())) throw new Refused(`\u201C${text2.trim()}\u201D isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
   return text2.trim().replace(/\.$/, "");
 };
 var plain = (text2) => text2.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

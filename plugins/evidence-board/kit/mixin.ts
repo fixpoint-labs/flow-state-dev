@@ -30,7 +30,7 @@ export function inWords(question: Question): string {
 
 /** An answer as the board shows it: a heading, so without a full stop. Models like to add a way out of choosing, which then collects every point. */
 const asHeading = (text: string) => {
-  if (/^(it |that )?depends\b|^(based|depending) on\b|^(choose|decide|pick|use|go with) (based on|depending on|per|whichever|whatever|either)\b|^(either|both)( one)?( (can|could|would|will|may|might))?( works?| fits?)?\.?$/i.test(text.trim())) throw new Refused(`“${text.trim()}” isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
+  if (/^(it |that )?depends\b|^(based|depending) on\b|^(choose|decide|pick|use|go with) (based on|depending on|per|whichever|whatever|either)(?=\s|$)|^(either|both)( one)?( (can|could|would|will|may|might))?( works?| fits?)?\.?$/i.test(text.trim())) throw new Refused(`“${text.trim()}” isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
   return text.trim().replace(/\.$/, "");
 };
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

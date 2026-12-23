@@ -32,7 +32,7 @@ One teammate comes with the plugin.
 
 Analyst can add answers, evidence and doubts. Setting evidence aside and deciding stay with you. Chief of Staff knows about Analyst, and can hand it a question from the chat.
 
-How strong a piece of evidence is, what it says about an answer and whether it rules one out are judgments, Analyst's too. The words Analyst quotes are looked up in the file or page it opened, and the board shows them as they stand there, with the lines around them and the heading or line they come under. “…” marks what is left out. Evidence without such words is marked **Not confirmed**, and can't rule an answer out. Whether the words prove the point, or are a requirement of yours, is not checked. Read the sources before you rely on it.
+How strong a piece of evidence is, what it says about an answer and whether it rules one out are judgments, Analyst's too. The words Analyst quotes are looked up in the file or page it opened, and the board shows them as they stand there, with the lines around them and the headings they come under. “…” marks where something is left out. Evidence without such words is marked **Not confirmed**, and can't rule an answer out. Whether the words prove the point, or are a requirement of yours, is not checked. Read the sources before you rely on it.
 
 The board holds 20 questions, each with 5 answers and 30 pieces of evidence.
 
