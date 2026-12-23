@@ -50,6 +50,23 @@ describe("focus-group screens", () => {
     expect((await stored(app)).product).toBe("");
   }, 25_000); // The sample takes its time on purpose.
 
+  it("stays at its top while what it shows arrives, and scrolls once you do", async () => {
+    const { show } = await open();
+    show();
+    await screen.findByText("Sample.");
+    // Teammates moves a sheet to its end whenever something is added to it.
+    const sheet = document.querySelector(".fg-root")!.parentElement!;
+    const pinned = () => {
+      sheet.scrollTop = 500;
+      fireEvent.scroll(sheet);
+      return sheet.scrollTop;
+    };
+    await new Promise((done) => setTimeout(done, 400));
+    expect(pinned()).toBe(0);
+    fireEvent.wheel(sheet);
+    expect(pinned()).toBe(500);
+  });
+
   it("invites nobody while no model has a key, and says what to do", async () => {
     onlyKeys({});
     const { show } = await open();
