@@ -9,7 +9,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { cardsOf, type Task } from "../../../plugins/war-room/ui/cards";
 import { type Act, apply, asText, LONGEST, MOST, NO_ROOMS, postmortem, Refused, type Room, roomOfTask, type Rooms, score, theoryId } from "../../../plugins/war-room/ui/rules";
 import { sampleAt, STEPS } from "../../../plugins/war-room/ui/sample";
-import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "war-room";
 const CHIEF = "teammates.chief-of-staff";
@@ -290,13 +290,13 @@ describe("war-room plugin", () => {
   }, 60_000);
 
   it("gives its tools to its own teammates only, and only for a theory they were given", async () => {
-    const { resolver, turns } = castOf((turn) => (turn.worker === "chief" || turn.step > 0 ? say("Hello.") : callTool("readWarRoom", { broken: "Something" })));
+    const { resolver, calls } = scriptedModel([callTool("readWarRoom", { broken: "Something" }), say("Hello."), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     await tell(app, "teammates.war-room-tracer", "Have a look");
-    expect(turns.at(-1)!.prompt).toContain("You have no theory in a war room");
+    expect(calls.at(-1)!.prompt).toContain("You have no theory in a war room");
     expect((await shown(app)).rooms).toEqual([]);
     await tell(app, "teammates.writer", "Hi");
-    expect(turns.at(-1)!.tools.filter((name) => /WarRoom|Finding|Theory/.test(name))).toEqual([]);
+    expect(calls.at(-1)!.tools.filter((name) => /WarRoom|Finding|Theory/.test(name))).toEqual([]);
     // The page can't speak as a teammate either.
     expect((await act(app, "r", { do: "take", key: "k", theory: "a", text: "x" })).status).toBe("failed");
   });
