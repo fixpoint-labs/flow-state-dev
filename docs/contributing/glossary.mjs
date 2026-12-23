@@ -753,6 +753,14 @@ export const ENTRIES = [
     retires: [{ id: "hired-roster", check: "guard", re: /hired[ _-]?roster/gi, say: "roster" }],
   },
   {
+    term: "userSession",
+    means:
+      "A worker's setting, and a field on its roster entry: how apps offer the worker to its user by default. `ongoing` is one long-lived session, `as-needed` (what leaving it out means) a session for each piece of work, `none` no conversation at all, since its work comes by task, routine or message. It refuses nothing: any worker's session still opens, and answers if its flow does. It is not `hears`, a flow's word on where another worker's message may land, though a flow with `hears: \"task-sessions\"` always reads as `none`. Nor is it a delegate's `session: \"ongoing\"`, the one session a delegate keeps for the tasks of one conversation or workgroup: neither sets the other.",
+    decision: "FIX-3349 D1, D2",
+    // Not published until the release that ships it.
+    retires: [],
+  },
+  {
     term: "Coordinator",
     means: "A worker that hands each message to its delegates as routed tasks. Never a mailbox.",
     decision: "Workforce vocabulary; FIX-2248 WR-7",

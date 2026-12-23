@@ -66,7 +66,7 @@ at boot:
 |---|---|---|
 | **The admission contract** | `instructions?`, `teamInstructions?`, `workerSkills`, `workerTools`, `workerPackages?`, `workerId`, `delegates`, `delegatesExcept?`, `defaults?` | The framework's. Every hireable worker flow admits these, by composing `workerConfigSchema()` (`packages/workforce/src/worker-config.ts`). |
 | **This flow's own** | `model`, `tools`, `skills` (the switches) | The default worker flow's alone. They sit at the top level beside the contract's, where the framework closes the set and an undeclared key refuses by name. `tools` is the one of the three that is **reserved** — see below. |
-| **The hire step's** | `flow`, `description`, `resources` | Never a worker flow's. Read and removed before admission, so no `configSchema` sees them — see `resources` below. |
+| **The hire step's** | `flow`, `description`, `userSession`, `resources` | Never a worker flow's. Read and removed before admission, so no `configSchema` sees them — see `resources` below. |
 
 **`resources` is taken outright, and is not a setting at all (FIX-1381).** Where `tools` is a key a
 worker flow declares and the hire step reads, `resources` is a key the hire step *consumes*: it names the

@@ -79,7 +79,8 @@ import { builtInRolesOf, type WorkerRole } from "./worker-roles";
  * The keys the factory itself reads. Everything else is the worker's settings.
  *
  * `name` is the worker's display name, for people only: views read it off the
- * worker's entries, and no worker flow is handed it.
+ * worker's entries, and no worker flow is handed it. `userSession` is the
+ * same: apps read it off the roster, and no flow acts on it.
  *
  * `resources`, `references` and `packages` join them rather than travelling to
  * the worker flow as settings: each is an instruction to THIS step about what to mint
@@ -91,6 +92,7 @@ const RESERVED_KEYS = [
   "flow",
   "description",
   "name",
+  "userSession",
   WORKER_RESOURCES_KEY,
   WORKER_REFERENCES_KEY,
   PACKAGES_KEY

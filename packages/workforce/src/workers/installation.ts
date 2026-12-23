@@ -89,6 +89,7 @@ import { withSessionFields, type SessionFields } from "./session-fields";
 import { noteTaskInputSource, registerTaskDoor, registerTaskInputSource, type TaskInputSource } from "../task-input/checked-ledger";
 import { conversationTaskDoorOf, taskEntryNameOf } from "../worker-task-entry";
 import { declarationOfFlow } from "../task-input/declaration";
+import { userSessionProblem } from "./user-session";
 
 export { verifiedWorkerOf } from "./verified-worker";
 
@@ -569,7 +570,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
    *
    * Reusing the hire on every turn is deliberate: one path decides what a
    * worker runs with, so a save, a hire and a turn refuse the same things in
-   * the same words. It costs about 0.13 ms a turn against about 10 ms for a
+   * the same words (but `userSession`, checked only on a save and at start: no turn reads it). It costs about 0.13 ms a turn against about 10 ms for a
    * turn with no model (in-memory stores), so it isn't cached.
    */
   const mint = (
@@ -668,7 +669,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     const built = manifestOfRow(id, row);
     if (!built.ok) return built.problems;
     const minted = mint(built.manifest);
-    return minted.ok ? [] : minted.problems;
+    const session = userSessionProblem(entry.flow, built.manifest.declared.userSession);
+    return [...(minted.ok ? [] : minted.problems), ...(session === undefined ? [] : [session])];
   };
 
   // A standard worker with `delegates: all` passes here, and reaches the
@@ -676,7 +678,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const standardWorkerProblems = (): string[] =>
     [...standard.values()].flatMap((manifest) => {
       const minted = mint(manifest);
-      const problems = minted.ok ? [] : minted.problems.map((problem) => `worker "${manifest.id}" — ${problem}`);
+      const session = userSessionProblem(workerFlows()[standardWorkerFlow(manifest, AGENT_FLOW)!]?.flow, manifest.declared.userSession);
+      const problems = [...(minted.ok ? [] : minted.problems), ...(session === undefined ? [] : [session])].map((problem) => `worker "${manifest.id}" — ${problem}`);
       const noTaker = noTakerProblem(manifest);
       return noTaker === undefined ? problems : [...problems, noTaker];
     });

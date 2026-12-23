@@ -45,7 +45,7 @@ const lineOf = (line: Line): ItemLine => {
   ) as ItemLine;
 };
 
-const worker: RosterEntry = { id: "helper", flow: "agent", standard: true, description: "helps out", name: "Helper", teamName: null, forkedFrom: null, edited: false, settings: {} };
+const worker: RosterEntry = { id: "helper", flow: "agent", standard: true, description: "helps out", name: "Helper", teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {} };
 
 /**
  * No server here: the package views the conversation reads (status, worker messages) wait for good, and the

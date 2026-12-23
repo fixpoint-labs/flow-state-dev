@@ -20,7 +20,10 @@ const labelKey = (s: string) => s.trim().toLowerCase().replace(/[-_\s]+/g, " ");
 /** The id-derived role label when it is not the same words as the display name. */
 export const showRoleLabel = (w: RosterEntry): boolean => labelKey(roleWord(w)) !== labelKey(displayName(w));
 
-/** Coding tasks run on it: it is not a teammate, so it is off the list and has no conversation. */
+/** A worker you talk to here, so it is listed and has a conversation: any but one whose `userSession` is `none`. */
+export const isTeammate = (w: RosterEntry): boolean => w.userSession !== "none";
+
+/** Coding tasks run on it. It words coding; who is listed is `isTeammate`. */
 export const takesTasks = (w: RosterEntry): boolean => w.flow === CODER_FLOW;
 
 /** The lead's worker id on the built-in team: a reserved name, which no folder or plugin can claim. */

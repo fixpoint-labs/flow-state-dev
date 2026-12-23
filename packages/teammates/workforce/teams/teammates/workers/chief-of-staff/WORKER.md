@@ -4,6 +4,7 @@ description: Runs the team's work with you. It files tasks on researcher and wri
 icon: pip
 color: amber
 delegates: all
+userSession: ongoing
 instructionSlots:
   workers: Workers and tools your kits and plugins add, and when to use them
 mixins:

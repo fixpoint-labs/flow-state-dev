@@ -1,0 +1,36 @@
+# teammates-lab › it lists who you can talk to
+
+**Issue:** FIX-3349.
+
+**Outcome:** A worker says how apps offer it (`userSession`: `ongoing`, `as-needed` or `none`), and Teammates lists by it. The setting refuses nothing: a session opens with any worker, a `none` worker answers in one, and it still does the tasks it is given.
+
+**Input:** `fixtures/input.json`: two folders of four workers each, with different ids, names, places in the folder and wordings of the task. One worker is `ongoing`, one `as-needed` (said in one folder, left out in the other), one `none`, and one a coder, whose file says nothing about it. **Held out:** the second folder. No worker's id or name is in Teammates' code.
+
+**Signal:** `teammates start` over each folder, its page in a real browser, the coding agents scripted.
+
+- `list`: the page's list has the `ongoing` and the `as-needed` worker (`list:offered`) and neither the `none` one nor the coder (`list:background`). Of the built-in team, Plugin Manager is listed and Plugin Builder, on the same flow, isn't (`list:built-in`).
+- `open`: two sessions opened with each worker by the plain API client, naming the worker by id. All eight are in the session store, each under its worker (`open:stored`).
+- `talk`: a message to each worker's second session is answered with the word it asks for (`talk:answered`), except the coder's, whose own flow takes your message only once a task has started there (`talk:coder`).
+- `task`: the `ongoing` worker is asked to file a task on the `none` one, and it ends done (`task:done`).
+
+3 runs of each folder (`GOAL_RUNS`, default 3).
+
+**Anti-game:** The roster's field is never read in place of the page. No session is opened through `startSession` or `ensureWorkerSession`, which could pick a session for you and hide a server that refuses.
+
+**Model:** real, `openai/gpt-6-luna` (Teammates' default), for the messages and the task.
+
+**Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/teammates-lab/lists-who-you-can-talk-to/run.mts`. It needs `AI_GATEWAY_API_KEY` and the pages built (`pnpm --filter @flow-state-dev/teammates build`).
+
+**Controls:** on the same command, one run each.
+
+| Control | Perturbs | Must fail |
+|---|---|---|
+| `ignore-user-session` | the roster says `as-needed` for every worker | `list:background`, `list:built-in`: all four are listed |
+| `refuse-open` | the server refuses to open a session with a `none` worker | `open:stored` |
+| `refuse-message` | the session opens, but the worker's door refuses a `none` worker's message | `talk:answered` |
+
+`list:offered`, `talk:coder` and `task:done` have no control of their own. They were seen red by breaking the fixture: the `ongoing` worker made `none`, the coder put on the agent flow, and a message that asks for no task.
+
+## Verdict log
+| Date | Commit | Model | Verdict | Notes |
+|------|--------|-------|---------|-------|

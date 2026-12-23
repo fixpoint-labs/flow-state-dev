@@ -21,7 +21,7 @@ import { readAddress, writeAddress, type Address, type AddressWrite } from "../l
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
-import { displayName, leadFirst, settingOf, takesTasks, useWorkforce } from "../lib/roster";
+import { displayName, isTeammate, leadFirst, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { useLineRenderers } from "./lines";
@@ -149,7 +149,7 @@ export function App() {
     const stop = workforce.watchRoster((read) => {
       const mine = ++latest;
       const roster = leadFirst(read);
-      const talking = roster.filter((w) => !takesTasks(w));
+      const talking = roster.filter(isTeammate);
       Promise.allSettled(talking.map((w) => calls.open(w.id))).then((opened) => {
         if (!current || mine !== latest) return;
         // Before the page lands, a conversation that won't open is the lab being unreachable.
@@ -223,7 +223,7 @@ export function App() {
     const found = workers.find((w) => w.id === id);
     return lookOfRow(found === undefined ? { id, name: id } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color") });
   }, [workers]);
-  const teammates = workers.filter((w) => !takesTasks(w));
+  const teammates = workers.filter(isTeammate);
   const groups = useMemo(() => sidebarGroups(teammates, context), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
