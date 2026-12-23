@@ -27,7 +27,7 @@ export default defineKit({
       mainScreen(input, {
         slug: "game-design",
         title: "Game Design",
-        icon: "flask",
+        icon: "map-pin",
         page: ui("games-page.tsx"),
         fallback: { sheet: ui("games-sheet.tsx"), row: ui("launch.tsx") },
       }),

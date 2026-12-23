@@ -96,12 +96,15 @@ export interface Game {
   readonly rev: number;
 }
 
+/** The most characters each text may have. A longer one is refused, never cut. `code` is a whole game's script. */
 export const LONGEST = { idea: 6_000, ask: 600, title: 48, controls: 140, section: 700, heading: 48, name: 28, note: 400, code: 18_000 } as const;
+/** The most of each that is kept: games per user; versions, notes and plays per game; sections and dials per version; `list` is the values in one dial. */
 export const MOST = { games: 24, versions: 30, sections: 8, dials: 14, list: 12, notes: 100, plays: 300 } as const;
 /** How long a build may take before the screen offers to try again. */
 export const PATIENCE = 8 * 60_000;
 /** Numbers beyond this are a slip of the hand. */
 const HUGE = 1_000_000;
+/** The teammate that builds games, as the roster names it. */
 export const MAKER = "teammates.game-design-maker";
 
 /** A change the rules don't allow, in words for the user. */
@@ -164,6 +167,29 @@ export const carriedBy = (game: Game, version: Version): Version | undefined =>
 /** A version's values with `values` laid over them. */
 export const valuesOf = (dial: Dial, values: Values): readonly number[] => values[dial.key] ?? dial.values;
 /** The document as it reads now. */
+/** The numbers a round is played with: the changed ones, but one that waits for the next round as it was when this round began. */
+export const playedWith = ({ dials, changes }: Version, begun: Values): Values => {
+  const waits = new Set(dials.filter((dial) => dial.round).map((dial) => dial.key));
+  const of = (values: Values, waiting: boolean) => Object.entries(values).filter(([key]) => waits.has(key) === waiting);
+  return Object.fromEntries([...of(changes.values, false), ...of(begun, true)]);
+};
+/** Keys of the numbers in `version` that the user set and saved, here or in a version it came from, and that no build has changed since. */
+export function handSet(game: Game, version: Version): ReadonlySet<string> {
+  const mine = new Set<string>();
+  const decided = new Set<string>();
+  for (let at = version; ; ) {
+    const from = game.versions.find((one) => one.id === at.from);
+    if (from === undefined) return mine;
+    const saved = at.ask === "" && at.conversation === "";
+    for (const dial of at.dials) {
+      const had = from.dials.find((one) => one.key === dial.key);
+      const byHand = at.brief.values[dial.key] !== undefined || (saved && had !== undefined && !same(had.values, dial.values));
+      if (byHand && !decided.has(dial.key)) mine.add(dial.key);
+      if (byHand || had === undefined || !same(had.values, dial.values)) decided.add(dial.key);
+    }
+    at = from;
+  }
+}
 export const sectionsOf = ({ sections, changes }: Version): readonly Section[] => changes.sections ?? sections;
 /** The rules whose words are ahead of the game. */
 export const aheadOf = (version: Version): readonly Section[] => sectionsOf(version).filter((one) => one.ahead);

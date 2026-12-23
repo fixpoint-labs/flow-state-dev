@@ -30,6 +30,22 @@ function fits(text, what, most) {
 var same = (a, b) => a.length === b.length && a.every((value, at) => value === b[at]);
 var isChanged = ({ changes: changes2 }) => Object.keys(changes2.values).length > 0 || changes2.sections !== null;
 var valuesOf = (dial, values2) => values2[dial.key] ?? dial.values;
+function handSet(game2, version) {
+  const mine = /* @__PURE__ */ new Set();
+  const decided = /* @__PURE__ */ new Set();
+  for (let at = version; ; ) {
+    const from = game2.versions.find((one3) => one3.id === at.from);
+    if (from === void 0) return mine;
+    const saved = at.ask === "" && at.conversation === "";
+    for (const dial of at.dials) {
+      const had = from.dials.find((one3) => one3.key === dial.key);
+      const byHand = at.brief.values[dial.key] !== void 0 || saved && had !== void 0 && !same(had.values, dial.values);
+      if (byHand && !decided.has(dial.key)) mine.add(dial.key);
+      if (byHand || had === void 0 || !same(had.values, dial.values)) decided.add(dial.key);
+    }
+    at = from;
+  }
+}
 var sectionsOf = ({ sections: sections2, changes: changes2 }) => changes2.sections ?? sections2;
 var aheadOf = (version) => sectionsOf(version).filter((one3) => one3.ahead);
 var decimals = (step) => Math.min(4, (String(step).split(".")[1] ?? "").length);
@@ -708,14 +724,20 @@ ${notes.map((note) => `- ${note.text}`).join("\n")}`],
 ${code2}`]
   ].join("\n\n");
 }
+var savedByHand = (game2, from, version) => {
+  const mine = handSet(game2, from);
+  return from.dials.filter(({ key }) => mine.has(key) && version.brief.values[key] === void 0);
+};
 var briefFor = async (ctx, game2, version) => {
   const from = game2.versions.find((one3) => one3.id === version.from);
   const base = from === void 0 ? void 0 : { ...from, changes: version.brief };
+  const saved = from === void 0 ? [] : savedByHand(game2, from, version);
   return [
     `You are building version ${version.number} (id ${version.id}) of game ${game2.id}.`,
     base === void 0 ? `It is the first version. What the user wants:
 ${game2.idea}` : version.ask === "" ? "It is a change to one version: make the game follow the parts of the document the user rewrote." : `It is a change to one version. What the user asked for: ${version.ask}`,
     ...base === void 0 ? [] : [versionInWords(game2, base, await readCode(ctx, base.code)), ...Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay: ${base.dials.filter((dial) => version.brief.values[dial.key] !== void 0).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key])}`).join(", ")}.`], ...aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."]],
+    ...saved.length === 0 ? [] : [`The user set these in an earlier version, so they stay unless what the user asked for changes them: ${saved.map((dial) => `${dial.key} ${inBrief(dial, dial.values)}`).join(", ")}.`],
     "Now call buildGameDesign once."
   ].join("\n\n");
 };
@@ -815,7 +837,7 @@ var build = handler2({
       })
     ),
     code: z3.string().describe(`The game's whole code, plain JavaScript, at most ${LONGEST.code} characters. Empty to keep the code of the version it starts from and change only words and numbers.`),
-    dropped: z3.array(z3.string()).describe("Keys of numbers the user set that what they asked for takes out of the game. Nearly always empty.")
+    dropped: z3.array(z3.string()).describe("Keys of numbers the user set that what they asked for changes or takes out of the game. Nearly always empty.")
   }),
   outputSchema: answer2,
   resources,
@@ -829,6 +851,8 @@ var build = handler2({
     const from = game2.versions.find((one3) => one3.id === version.from);
     const lost = (from?.dials ?? []).find(({ key }) => version.brief.values[key] !== void 0 && !input.dropped.includes(key) && input.numbers.find((one3) => one3.key === key)?.values.length !== version.brief.values[key].length);
     if (lost !== void 0) return { said: `Not taken. The user set ${lost.name} themselves. Keep the number ${lost.key}${lost.labels.length === 0 ? "" : ` with its ${lost.labels.length} values`}, or name it in dropped if what they asked for takes it out. Call buildGameDesign again.` };
+    const moved = (from === void 0 ? [] : savedByHand(game2, from, version)).find((dial) => !input.dropped.includes(dial.key) && !same(input.numbers.find((one3) => one3.key === dial.key)?.values ?? [], dial.values));
+    if (moved !== void 0) return { said: `Not taken. The user set ${moved.name} to ${inBrief(moved, moved.values)} in an earlier version. Keep it, or name ${moved.key} in dropped if what they asked for changes it. Call buildGameDesign again.` };
     const old = input.code.trim() === "" ? from?.code : void 0;
     const code2 = old === void 0 ? input.code : await readCode(ctx, old) ?? "";
     const kept2 = old ?? freshId("c");
@@ -947,7 +971,7 @@ var index_default = defineKit({
     mainScreen(input, {
       slug: "game-design",
       title: "Game Design",
-      icon: "flask",
+      icon: "map-pin",
       page: ui("games-page.tsx"),
       fallback: { sheet: ui("games-sheet.tsx"), row: ui("launch.tsx") }
     })

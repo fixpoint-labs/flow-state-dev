@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, SANDBOX, standalone } from "../../../plugins/game-design/ui/frame";
-import { aheadOf, apply, type Built, carriedBy, type Game, Refused, tallyOf, wrongWith } from "../../../plugins/game-design/ui/rules";
+import { aheadOf, apply, type Built, carriedBy, type Game, handSet, playedWith, Refused, tallyOf, wrongWith } from "../../../plugins/game-design/ui/rules";
 import { sample } from "../../../plugins/game-design/kit/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -88,6 +88,19 @@ describe("game-design plugin", () => {
     expect(code).toContain(`// ${done.title}`);
   });
 
+  it("won't change a number the user saved in an earlier version, unless that is what they asked for", async () => {
+    const at = (value: number) => ({ ...SPEED, values: [value] });
+    const to = { game: "g1", version: "v3" };
+    const { resolver, calls } = scriptedModel([callTool("buildGameDesign", { game: "g1", version: "v1", ...handIn() }), say("."), callTool("buildGameDesign", { ...to, ...handIn({ numbers: [at(300)] }) }), callTool("buildGameDesign", { ...to, ...handIn({ numbers: [at(300)], dropped: ["speed"] }) }), say(".")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
+    await ask(app, "c1", "Build it");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }, { do: "save", version: "v1", id: "v2", title: "" }, { do: "build", id: "v3", from: "v2", ask: "Make it faster", conversation: "c2" }] });
+    await ask(app, "c2", "Build it");
+    expect(calls[3]!.prompt).toContain("set Speed to 240");
+    expect((await gameOf(app, "g1"))!.versions[2]!.dials[0]!.values).toEqual([300]);
+  });
+
   it("starts a game from a conversation, and puts its card there", async () => {
     const { resolver } = scriptedModel([callTool("startGameDesign", { idea: "A runner" }), say("On it.")]);
     const app = await openPlugin(SLUG, { model: resolver });
@@ -167,6 +180,24 @@ describe("versions", () => {
     const [first, ...rest] = last.sections;
     const after = apply(game, [{ do: "write", version: last.id, sections: [{ ...first!, gone: true, ahead: true }, ...rest] }], 1).versions.at(-1)!;
     expect(aheadOf(after).map((one) => one.id)).toEqual([first!.id]);
+  });
+  it("remembers a saved number as the user's until a build they asked for changes it", () => {
+    const key = last.dials[0]!.key;
+    const saved = apply(game, [{ do: "tune", version: last.id, values: { [key]: [200] } }, { do: "save", version: last.id, id: "mine", title: "" }, { do: "build", id: "next", from: "mine", ask: "Bears", conversation: "c" }], 1);
+    const land = (value: number) => {
+      const { title, controls, sections, code } = last;
+      const dials = last.dials.map((dial) => (dial.key === key ? { ...dial, values: [value] } : dial));
+      const after = apply(saved, [{ do: "land", id: "next", turn: { conversation: "c", request: "r" }, built: { game: "", title, controls, sections, dials, code } }], 2);
+      return handSet(after, after.versions.find((one) => one.id === "next")!).has(key);
+    };
+    expect([land(200), land(210)]).toEqual([true, false]);
+  });
+  it("notes the numbers a round is played with, not one that waits for the next round", () => {
+    const waits = last.dials.find((dial) => dial.round)!.key;
+    const live = last.dials.find((dial) => !dial.round)!.key;
+    const tuned = { ...last, changes: { ...last.changes, values: { [waits]: [5], [live]: [200] } } };
+    expect(playedWith(tuned, {})).toEqual({ [live]: [200] });
+    expect(playedWith(tuned, { [waits]: [4] })).toEqual({ [waits]: [4], [live]: [200] });
   });
   it("won't lose what a waiting build is made from", () => {
     const waiting = apply(game, [{ do: "build", id: "next", from: last.id, ask: "Add bears", conversation: "c" }], 1);

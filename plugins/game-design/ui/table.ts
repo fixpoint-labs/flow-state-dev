@@ -29,7 +29,8 @@ export interface Table {
   /** Seat a broken game again. */
   readonly reload: (at: number) => void;
   readonly pause: () => void;
-  readonly resume: () => void;
+  /** Go on with a paused round: seat `at`, or the seats last played. */
+  readonly resume: (at?: number) => void;
   readonly playing: boolean;
   /** The seats last played, which `resume` goes on with. */
   readonly lately: () => readonly number[];
@@ -78,6 +79,7 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
   const players = useRef<Player[]>([]);
   while (players.current.length < seats.length) players.current.push(newPlayer());
   const latest = useRef({ seats, events });
+  // Keeps what the listeners below read current, without listening again on every draw.
   useEffect(() => {
     latest.current = { seats, events };
   });
@@ -159,6 +161,7 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
     [tell, round],
   );
   const wanted = JSON.stringify(seats.map((seat) => seat.settings));
+  // A number moved: tell the running games.
   useEffect(() => {
     latest.current.seats.forEach((_, at) => settle(at));
   }, [wanted, settle]);
@@ -171,6 +174,7 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
     },
     [enter, letGo],
   );
+  // Hears the games, and stops one that no longer answers.
   useEffect(() => {
     const listen = (event: MessageEvent) => {
       latest.current.seats.forEach((_, at) => {
@@ -222,6 +226,7 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
   }, [broke, enter, over, round, settle, tell]);
 
   const playing = phases.some((phase) => phase.at === "playing");
+  // The clock, only while something is played.
   useEffect(() => {
     if (!playing) return;
     let last = performance.now();
@@ -281,7 +286,18 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
         now.current.forEach((phase, at) => phase.at === "playing" && enter(at, { at: "paused" }));
       },
       lately: () => lately.current,
-      resume: () => now.current.forEach((phase, at) => phase.at === "paused" && lately.current.includes(at) && enter(at, { at: "playing" })),
+      resume: (wanted) => {
+        const paused = now.current.flatMap((phase, at) => (phase.at === "paused" ? [at] : []));
+        const last = paused.filter((at) => lately.current.includes(at));
+        // A seat that another one's round left behind goes on alone.
+        const which = wanted !== undefined && !last.includes(wanted) ? [wanted] : last.length > 0 ? last : paused.slice(0, 1);
+        if (which !== last) {
+          letGo();
+          lately.current = which;
+          now.current.forEach((phase, at) => phase.at === "playing" && enter(at, { at: "paused" }));
+        }
+        for (const at of which) if (paused.includes(at)) enter(at, { at: "playing" });
+      },
       press: (key, down) => {
         const { held, pressed } = hands.current;
         if (down && !held.has(key)) pressed.add(key);

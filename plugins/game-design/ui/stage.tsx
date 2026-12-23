@@ -45,7 +45,7 @@ export function Stage({ ref, table, at, id, code, label, onPlay, playWords = "Pl
     }
     if (down && !event.repeat && event.code === "Enter") {
       event.preventDefault();
-      return phase.at === "paused" ? table.resume() : phase.at === "playing" ? undefined : start();
+      return phase.at === "paused" ? table.resume(at) : phase.at === "playing" ? undefined : start();
     }
     const key = keyOf(event.code);
     if (key === undefined || phase.at !== "playing") return;
@@ -106,7 +106,7 @@ export function Stage({ ref, table, at, id, code, label, onPlay, playWords = "Pl
               look="primary"
               className="gd-play"
               onClick={() => {
-                table.resume();
+                table.resume(at);
                 field.current?.focus({ preventScroll: true });
               }}
             >
@@ -190,7 +190,7 @@ export function Controls({ table, onRestart, children }: { table: Table; onResta
   const paused = !table.playing && table.phases.some((phase) => phase.at === "paused");
   return (
     <div className="gd-controls">
-      <Button disabled={!begun} onClick={paused ? table.resume : table.pause}>
+      <Button disabled={!begun} onClick={() => (paused ? table.resume() : table.pause())}>
         {paused ? "Resume" : "Pause"}
       </Button>
       <Button disabled={!begun} onClick={onRestart}>

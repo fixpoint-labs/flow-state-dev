@@ -56,20 +56,6 @@ export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: 
   );
 }
 
-/** Says the data on screen is a sample, and removes it in one press. */
-export function SampleNote({ children, onRemove, busy }: { children: ReactNode; onRemove: () => void; busy?: boolean }) {
-  return (
-    <div className="gd-note" data-sample>
-      <span>
-        <strong>Sample.</strong> {children}
-      </span>
-      <Button onClick={onRemove} disabled={busy}>
-        Remove sample
-      </Button>
-    </div>
-  );
-}
-
 /** Words for a screen reader when something changes by itself. */
 export function Announce({ children }: { children: string }) {
   return (

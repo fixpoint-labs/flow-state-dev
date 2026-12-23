@@ -178,6 +178,7 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
     setMoving(undefined);
     void send([{ do: "tune", ...now }]);
   }, [send]);
+  // Leaving the screen stores the number still being moved.
   useEffect(() => settle, [settle]);
   const tune = useCallback<Held["tune"]>(
     (version, values) => {

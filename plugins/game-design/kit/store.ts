@@ -23,7 +23,7 @@ const changes = z.object({ values, sections: z.array(sectionSchema).nullable() }
 const played = { version: id, seconds: z.number().min(0).max(86_400), won: z.boolean(), score: z.number().nullable(), values };
 const noted = { id, version: id, text: z.string(), values, seconds: z.number().min(0).nullable() };
 
-/** A game as it is stored. Its type is the rules' `Game`. */
+/** A game as it is stored. Checked against the rules' `Game`, so the two can't drift apart. */
 export const gameSchema = z.object({
   id,
   title: z.string(),
@@ -53,7 +53,7 @@ export const gameSchema = z.object({
   plays: z.array(z.object({ ...played, at: z.number() })),
   at: z.number(),
   rev: z.number(),
-});
+}) satisfies z.ZodType<Game>;
 /** The edits a screen may send. Finishing a build is the maker's alone. */
 export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("tune"), version: id, values: z.record(z.array(z.number()).max(MOST.list).nullable()) }),
@@ -68,7 +68,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("trouble"), version: id, text: z.string().max(400) }),
   z.object({ do: z.literal("rename"), title: z.string(), version: id, name: z.string() }),
   z.object({ do: z.literal("unreached"), id, conversation: id }),
-]);
+]) satisfies z.ZodType<Edit>;
 
 /** What every block that reads or changes a game declares. Read one game, or one build's code, at a time. */
 export const resources = {

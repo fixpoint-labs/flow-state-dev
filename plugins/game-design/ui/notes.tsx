@@ -36,14 +36,14 @@ export function Ask({ held, version }: { held: Held; version: Version }) {
   );
 }
 
-export function Notes({ held, version, at, onWrite, onOpen }: { held: Held; version: Version; /** How far into a round the player is, when there is one. */ at: () => number | null; onWrite: () => void; onOpen: (version: string) => void }) {
+export function Notes({ held, version, moment, onWrite, onOpen }: { held: Held; version: Version; /** How far into a round the player is, when there is one, and the numbers it is played with. */ moment: () => Pick<Note, "seconds" | "values">; onWrite: () => void; onOpen: (version: string) => void }) {
   const [draft, setDraft] = useDraft(`note.${held.game.id}`);
   const field = useId();
   const words = useRef<HTMLTextAreaElement>(null);
   const { game, edit } = held;
   const submit = () => {
     if (draft.trim() === "") return words.current?.focus();
-    void edit([{ do: "note", id: newId("n"), version: version.id, text: draft, values: version.changes.values, seconds: at() }]).then((stored) => stored || setDraft(draft));
+    void edit([{ do: "note", id: newId("n"), version: version.id, text: draft, ...moment() }]).then((stored) => stored || setDraft(draft));
     setDraft("");
   };
   const set = (note: Note) => {

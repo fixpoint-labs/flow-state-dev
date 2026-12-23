@@ -2,7 +2,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { download, fileName, type Held, own, useCode, useGame, useTick } from "./api";
 import { Compare, type Pick } from "./compare";
-import { type Dial, documentOf, type Game, isChanged, isLate, numbersOf, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, LONGEST } from "./rules";
+import { type Dial, documentOf, type Game, isChanged, isLate, numbersOf, playedWith, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, LONGEST } from "./rules";
 import { Dials, type Tuning, useShown } from "./dials";
 import { Document } from "./document";
 import { type Ending, standalone } from "./frame";
@@ -60,6 +60,7 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
   const news = game.versions.find((one) => one.id === landed && one.id !== version.id);
 
   const strip = useRef<HTMLOListElement>(null);
+  // The strip scrolls sideways, so bring the open version into view.
   useEffect(() => {
     strip.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [version.id]);
@@ -201,7 +202,12 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
     [version.dials, values, focus, tune, id],
   );
   const phase = table.phases[0]!;
-  const at = () => (phase.at === "playing" || phase.at === "paused" || phase.at === "over" ? table.seconds(0) : null);
+  const begun = useRef<Values>({});
+  const play = () => {
+    begun.current = values;
+    table.play([0]);
+  };
+  const moment = () => (phase.at === "playing" || phase.at === "paused" || phase.at === "over" ? { seconds: table.seconds(0), values: playedWith(version, begun.current) } : { seconds: null, values });
 
   return (
     <div className="gd-bench" ref={root} data-tab={tab} data-large={large || undefined}>
@@ -213,7 +219,7 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
           id={version.id}
           code={code}
           label={`${game.title}, version ${version.number}`}
-          onPlay={() => table.play([0])}
+          onPlay={play}
           whenBroken={
             <Button look="primary" onClick={() => void held.build(version.id, "It breaks when it runs. Fix that and keep the rest.")}>
               Ask for a fix
@@ -221,7 +227,7 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
           }
         />
         <p className="gd-how">{version.controls}</p>
-        <Controls table={table} onRestart={() => (table.play([0]), stage.current?.focus())}>
+        <Controls table={table} onRestart={() => (play(), stage.current?.focus())}>
           <Button className="gd-larger" aria-pressed={large} onClick={() => setLarge(!large)}>
             Larger
           </Button>
@@ -250,7 +256,7 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
         <Ask held={held} version={version} />
       </Part>
       <Part name="notes" title="Playtest notes">
-        <Notes held={held} version={version} at={at} onWrite={table.pause} onOpen={onOpen} />
+        <Notes held={held} version={version} moment={moment} onWrite={table.pause} onOpen={onOpen} />
       </Part>
     </div>
   );
