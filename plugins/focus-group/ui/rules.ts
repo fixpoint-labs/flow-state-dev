@@ -181,6 +181,12 @@ export function readFeedback(claims: readonly Claimed[], text: string, given: { 
   return { heard, dropped: claims.length - heard.length };
 }
 
+/**
+ * Text from outside, inside a pair of marks it can't close. Each `<` becomes its full-width twin rather
+ * than going missing, so "under < 100" and "over > 100" still say different things.
+ */
+export const marked = (tag: string, text: string): string => `<${tag}>\n${text.replaceAll("<", "＜")}\n</${tag}>`;
+
 // --- Reading the record ----------------------------------------------------------------------
 
 export const firstDay = (one: Request): string => one.voices.reduce((first, voice) => (voice.date < first ? voice.date : first), one.voices[0]?.date ?? "9999-12-31");
