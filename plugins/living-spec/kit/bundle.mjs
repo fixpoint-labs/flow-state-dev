@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/living-spec/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/living-spec/ui/rules.ts
@@ -379,7 +379,7 @@ async function editSpec(ctx, by, plan) {
     const before = readSpec(ctx);
     const seen = await look(root, before);
     for (const edit2 of plan(before)) if (edit2.do === "check" && edit2.path.trim() !== "") await mustSay(root, edit2.path, edit2.quote);
-    await updateStateWith(refOf(ctx), (now) => ({ state: apply(now, plan(now), { by, at: Date.now(), seen }), result: void 0 }));
+    await retryOnConflict(() => updateStateWith(refOf(ctx), (now) => ({ state: apply(now, plan(now), { by, at: Date.now(), seen }), result: void 0 })));
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     refused = error.message;

@@ -1,6 +1,6 @@
 /** Where the spec lives: one record per user, shared by the screen and Prover's tools. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Edit, NO_SPEC, Refused, type Seen, type Spec } from "../ui/rules";
@@ -65,7 +65,8 @@ export async function editSpec(ctx: BlockContext, by: string, plan: (now: Spec) 
     const before = readSpec(ctx);
     const seen = await look(root, before);
     for (const edit of plan(before)) if (edit.do === "check" && edit.path.trim() !== "") await mustSay(root, edit.path, edit.quote);
-    await updateStateWith(refOf(ctx) as never, (now: Spec) => ({ state: apply(now, plan(now), { by, at: Date.now(), seen }), result: undefined }) as never);
+    // Prover and the user can write at once, and the write alone gives up after three tries.
+    await retryOnConflict(() => updateStateWith(refOf(ctx) as never, (now: Spec) => ({ state: apply(now, plan(now), { by, at: Date.now(), seen }), result: undefined }) as never));
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     refused = error.message;
