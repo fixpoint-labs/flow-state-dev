@@ -45,6 +45,7 @@ import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx
 import { FoldTrigger, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
+import { REPLY_BUTTON, ReplyButtons } from "./ReplyButtons";
 import { TaskCard } from "./TaskCard";
 import { CompactReport } from "./TaskReview";
 import {
@@ -127,7 +128,13 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
-      {compact || text.trim() === "" ? null : <CopyReply text={text} />}
+      {compact || text.trim() === "" ? null : (
+        <div className="mt-1 flex flex-wrap items-center">
+          <CopyReply text={text} />
+          {/* A half-written reply gets none, one whose run died and will run again included; one cut off for good is all there is of it. */}
+          {incomplete || item.status !== "in_progress" ? <ReplyButtons replyId={item.id} text={text} /> : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -141,7 +148,7 @@ function CopyReply({ text }: { text: string }) {
       onClick={() => void copy(text)}
       aria-label={copied ? "Copied" : "Copy reply"}
       data-part="copy-reply"
-      className="mt-1 inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:opacity-100"
+      className={REPLY_BUTTON}
     >
       {copied ? <CheckIcon aria-hidden className="size-3" /> : <CopyIcon aria-hidden className="size-3" />}
       {copied ? "Copied" : "Copy"}

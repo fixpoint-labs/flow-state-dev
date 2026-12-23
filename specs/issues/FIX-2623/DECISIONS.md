@@ -23,7 +23,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 | | |
 |---|---|
-| **Instead of** | `dependsOn` declared on each view and checked in development and tests: O2 as worded, with [FIX-2621 D1](../FIX-2621/DECISIONS.md#d1) |
+| **Instead of** | `dependsOn` declared on each view and checked in development and tests: O2 as worded, with [FIX-2621 D1](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/DECISIONS.md#d1) |
 | **Because** | The engine records what a view reads either way: for the check, and to name the session topics a run actually reached, which a list written in advance can't. FIX-2621 measured that recording at under 1% of a read, which is the mind-changer O2 and FIX-2621 D1 both named. Once it runs on every view, a declared list is a second copy that can drift, and the board's obvious one missed three of its four dependencies. Recorded per run, the watch list is right on every branch in production, not only the ones a test takes. Missing a change is the failure; an extra notice is allowed ([FIX-1506](../FIX-1506/DECISIONS.md#decided-not-asked)) |
 | **Locks in** | `defineView` has no `dependsOn`; adding an optional one later is additive, removing one would not be. The recorder runs on every view in production. Publishing is host-wide: once any registered flow declares a view, every user or org resource write publishes a notice, whichever flow writes it (FIX-2624's default write flow and `runBy: { flow }` included), not only the writer's own flow as `derived` decides it today (`createExecutionContext.ts:2744-2745`). An extra notice is allowed; a missed one is the failure ([FIX-1506](../FIX-1506/DECISIONS.md#decided-not-asked)). O2's wording, the epic's *not done if* line, `examples/view.md`, the concept doc and the View glossary entry change to match, the epic ones in an amendment from `main` before implementation |
 
@@ -116,7 +116,7 @@ at read time, where caching it per input is acceptable.
 | The client works out topics from the view's declared list | The client must then know dependencies and sessions, which O2 removes |
 | Keep `derived` for values the snapshot carries | Two hooks again (ER-1) |
 | A throwaway session for user and org views | Passes today and proves nothing ([FIX-2620 D1](../FIX-2620/DECISIONS.md#d1)) |
-| Record at the stores, or from outside the engine | Over-reports, or blind to `state` and child blocks ([FIX-2621](../FIX-2621/DECISIONS.md#settled)) |
+| Record at the stores, or from outside the engine | Over-reports, or blind to `state` and child blocks ([FIX-2621](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/DECISIONS.md#settled)) |
 
 ## Settled
 
@@ -124,7 +124,7 @@ at read time, where caching it per input is acceptable.
   ([FIX-2620](../FIX-2620/DECISIONS.md#settled)). Not covered there: generators, now [D2](#d2);
   the record's session id label, now in *Decided, not asked*.
 - **`dependsOn` is checkable, under 1% of a read, only from inside the engine: CONFIRMED**
-  ([FIX-2621](../FIX-2621/DECISIONS.md#settled)). Its finding that a recorder inside the engine
+  ([FIX-2621](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/DECISIONS.md#settled)). Its finding that a recorder inside the engine
   closes all three gaps was reasoned, not run. The implementer runs FIX-2621's three reads and
   its probe under the production recorder, child blocks included, before building on it and
   before treating host-wide publishing as settled; if the probe stays unseen, D1's mind-changer

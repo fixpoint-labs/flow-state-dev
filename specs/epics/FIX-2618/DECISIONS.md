@@ -403,9 +403,9 @@ four lines, by the amendment that lands it.
 
 - **Built:** store, in-place and proxy recorders over three real reads (the board, pins, a
   `taskBoard()` handle).
-- **See it:** `bash specs/issues/FIX-2621/poc/dependency-check/run.sh`.
+- **See it:** [`run.sh`](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/poc/dependency-check/run.sh), in the since-removed spec.
 - **Showed:** every one-left-out control fails, naming it, for at most 0.3 ms, under 1% of a
-  read; only a recorder inside the engine has no gap ([README](../../issues/FIX-2621/poc/dependency-check/README.md)).
+  read; only a recorder inside the engine has no gap ([README](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/poc/dependency-check/README.md)).
 - **Changed:** O2 stands (the owner approved the direction by merging #5023). FIX-2623 records
   inside the engine where each block's context is built (state getter, resource registry), and
   its D1 then inferred dependencies instead of declaring them ([O2](#o2), amended).

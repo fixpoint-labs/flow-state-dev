@@ -16,7 +16,7 @@
  *
  * Both close the same way, with the close button, Esc, or a click on the
  * backdrop, and both give focus back to where it was before it went into the
- * overlay, when focus would otherwise be lost.
+ * overlay, when focus would otherwise be lost. A sheet takes focus as it opens only from what it covers.
  */
 import { useJumpToLatest, type JumpToLatest } from "@flow-state-dev/react";
 import { XIcon } from "lucide-react";
@@ -134,6 +134,8 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
       }
     };
     if (modal) closeButton.current?.focus();
+    // What had focus is under the sheet now, so focus goes into the sheet. Beside it, such as on the card that opened it, it stays.
+    else if (host?.parentElement?.contains(opener)) node?.focus();
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("keydown", onKey, true);
     return () => {
@@ -145,7 +147,7 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
       const lost = at === null || at === document.body || (node !== null && node.contains(at));
       if (lost) opener?.focus?.();
     };
-  }, [modal]);
+  }, [modal, host]);
 
   if (target === null) return null;
   return createPortal(
@@ -157,9 +159,10 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
       <section
         ref={section}
         role="dialog"
+        tabIndex={-1}
         aria-modal={modal ? "true" : undefined}
         aria-label={label}
-        className={`flex h-full w-full ${modal ? "max-w-[var(--thread-width,46rem)]" : "max-w-3xl"} min-h-0 flex-col overflow-hidden ${edge ? "border-l" : "rounded-xl border"} border-border bg-card shadow-lg`}
+        className={`flex h-full w-full ${modal ? "max-w-[var(--thread-width,46rem)]" : "max-w-3xl"} min-h-0 flex-col overflow-hidden ${edge ? "border-l" : "rounded-xl border"} border-border bg-card shadow-lg outline-none`}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="flex min-h-14 shrink-0 items-start gap-3 border-b border-border px-5 py-4">

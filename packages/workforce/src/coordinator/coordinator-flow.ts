@@ -120,7 +120,7 @@ import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { workerRoutineVerbs } from "../routines/routines";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { doorFields, setSessionFieldsAction } from "../workers/session-fields";
+import { setSessionFieldsAction } from "../workers/session-fields";
 import { setWorkProjectAction } from "../project-work/work-project";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import {
@@ -135,7 +135,7 @@ import {
   delegateKey,
   delegateLabel,
   delegateRefSchema,
-  readDelegates,
+  seedDelegates,
   sameDelegate,
   type DelegateRef,
   type DelegateRecord
@@ -256,7 +256,7 @@ const postStateSchema = z.object({
   /** This conversation's lines when the post opened. */
   recent: z.array(conversationLineSchema),
   policy: z.string(),
-  defaults: z.object({ delegates: z.array(z.string()), fallback: z.string().optional() }),
+  defaults: z.object({ delegates: z.array(z.string()), except: z.array(z.string()).optional(), fallback: z.string().optional() }),
   /** What each dispatch of the judgment turn came to. */
   dispatches: z.array(routedDelegateSchema),
   /** In a round after the user's post: the answers going back out. */
@@ -673,8 +673,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     opening: Pick<PostState, "messageRequestId" | "body" | "from" | "round"> & Partial<Pick<PostState, "answers" | "exclude">>
   ) => {
     const { worker, config, defaults } = await coordinatorOf(ctx);
-    // The first read seeds the conversation's copy of the defaults.
-    await readDelegates(ctx.session, defaults);
+    // The first routed message writes the conversation's copy of the defaults.
+    await seedDelegates(ctx.session, defaults);
     const post: PostState = {
       ...opening,
       coordinator: worker.id,
@@ -686,7 +686,11 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         coordinatorNames: turn.answerNames
       }),
       policy: config.routing,
-      defaults: { delegates: [...defaults.delegates], ...(defaults.fallback === undefined ? {} : { fallback: defaults.fallback }) },
+      defaults: {
+        delegates: [...defaults.delegates],
+        ...(defaults.except === undefined ? {} : { except: [...defaults.except] }),
+        ...(defaults.fallback === undefined ? {} : { fallback: defaults.fallback })
+      },
       dispatches: []
     };
     // Below the limit, this round waits for its answers so they can go back out.
@@ -1515,8 +1519,6 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     .step(openPost)
     .step(routeByPolicy)
     .tap(finishRouting);
-  // The user's turn fields, beside the message, when the app declares any.
-  const turnFields = doorFields(doorInputSchema.strict(), installation.sessionFields);
 
   /**
    * Open a round after the user's post: the answers going back out, routed
@@ -1737,8 +1739,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       ...sessionBoard.actions,
       // The session names its worker, so a turn whose input carries any other key is refused.
       [RESPOND_ACTION]: {
-        ...doorTask(turnFields.inputSchema),
-        block: turnFields.writing(door),
+        ...doorTask(doorInputSchema.strict()),
+        block: door,
         userMessage: (input: DoorInput) => input.message,
         concurrency: REPLY_CONCURRENCY
       },

@@ -17,6 +17,8 @@ export type SentenceBuffer = {
   flush(): string | undefined;
   /** Clear the buffer without emitting. */
   clear(): void;
+  /** The text held back so far: no sentence boundary after it yet. */
+  pending(): string;
 };
 
 /**
@@ -52,6 +54,10 @@ export function createSentenceBuffer(): SentenceBuffer {
 
     clear() {
       buffer = "";
+    },
+
+    pending() {
+      return buffer;
     }
   };
 }

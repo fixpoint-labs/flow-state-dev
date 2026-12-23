@@ -1,9 +1,10 @@
 /**
  * `@flow-state-dev/app/react` — the page's half of UI slots: `UiSlot` draws a
  * slot's fills, `useUiSlot` reads them for a page that lays them out itself
- * and `UiFill` draws one of them,
+ * and `UiFill` draws one of them, with `UiFillArea` around the part they come and go in,
  * `UiRenderers` turns the renderers slot into the registry `FlowProvider`
- * takes, and `provideHostLibraries` adds a `@flow-state-dev/*` package to the
+ * takes, `RendererPropsProvider` hands those renderers props of the page's
+ * own, and `provideHostLibraries` adds a `@flow-state-dev/*` package to the
  * libraries the page supplies its fills. `PluginSettingsPage` draws one
  * plugin's settings page from its `package.json` → `flowState.config`, through the app
  * kit's admin flow; `useAppSettings` reads the plugins a Settings screen
@@ -20,7 +21,7 @@
  * hash, restart), for another place that approves a plugin. And `APP_DESKTOP_BRIDGE`, where a desktop app hands the page a pack
  * opened or dropped on it.
  */
-export { UiSlot, UiFill, useUiSlot, UiRenderers, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
+export { UiSlot, UiFill, useUiSlot, UiRenderers, RendererPropsProvider, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
 export { PluginSettingsPage, SettingsStatus, useAppSettings, type PluginSettingsPageProps, type SettingsStatusProps, type AppSettings } from "./plugin-settings";
 export {
@@ -52,6 +53,7 @@ export {
   type AppliedAnswer,
   type TurnOnAnswer,
 } from "../admin/contract";
+export { UiFillArea } from "./ui-fill-area";
 export { withStartSecret, readStartSecret } from "./start-secret";
 export {
   PluginManager,

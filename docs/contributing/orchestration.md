@@ -931,6 +931,13 @@ Retained specs are historical intent, not proof of shipped behavior.
 `docs/architecture/*` remains the authority for current system behavior; implementation
 updates architecture and user documentation to reflect what actually ships.
 
+**Retire a spec once the system has moved past it.** Delete the directory when the
+functionality it decided has been removed or replaced by a different design, or was
+cancelled before it was built. Check that against the code, not a later spec's claim.
+Renames, a partial amendment, and a decision still cited as kept are not grounds. In the
+same change, repoint links from remaining files to a GitHub permalink at the last commit
+that had the directory. Git keeps the history.
+
 **Research predecessors before choosing a direction.** Search retained designs (and the
 evolution records older sets carry), then compare them against current code and
 architecture docs. `SPEC.md` → *What's already here* names each precise prior decision,

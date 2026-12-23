@@ -154,7 +154,7 @@ describe("Shift Manager's coder is the harness kit's coder flow", () => {
       }),
       stores: inMemoryStores(),
       harnesses: [readyHarness(stub.slot, "stub"), readyHarness(other.slot, "codex", "Codex")],
-      defaultHarness: "stub",
+      coderHarness: "stub",
       runTimeoutMs: 30_000,
       workspace: { root: mkdtempSync(join(tmpdir(), "devteam-coder-is-the-kit-")), remotes: { allow: ["file"] } },
       coderWorkerId: "eng.coder",
