@@ -184,7 +184,7 @@ describe("dry-run screens", () => {
   it("keeps the results of an earlier check when a new one fails", async () => {
     const { app, show, script } = await open();
     const { plan } = await start(app);
-    await send(app, "edit", { edit: { do: "own", step: plan.steps[3]!.id, who: "Billing" } });
+    await send(app, "edit", { edit: { do: "own", id: plan.id, step: plan.steps[3]!.id, who: "Billing" } });
     script.findings = "fails";
     show();
     await press("Check it again");

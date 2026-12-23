@@ -206,8 +206,13 @@ function placed(steps: readonly Step[], gap: Gap): { readonly steps: readonly St
     const rest = steps.filter((_, i) => i !== from);
     return { steps: [...rest.slice(0, to), { ...steps[from]!, change: steps[from]!.change ?? "moved" }, ...rest.slice(to)], moved: steps[from]!.id, kind };
   }
-  const place = ready !== -1 && ready < here ? ready + 1 : here;
   const step: Step = { id: addedBy(gap), text: upper(gap.task), who: gap.who, change: "added" };
+  if (ready > here) {
+    // What it builds on comes after the held-up step, so that one waits for both.
+    const waits: Step = { ...steps[here]!, change: steps[here]!.change ?? "moved" };
+    return { steps: [...steps.slice(0, here), ...steps.slice(here + 1, ready + 1), step, waits, ...steps.slice(ready + 1)], moved: step.id, kind: "add" };
+  }
+  const place = ready === -1 ? here : ready + 1;
   return { steps: [...steps.slice(0, place), step, ...steps.slice(place)], moved: step.id, kind: "add" };
 }
 const addedBy = (gap: Gap) => `for-${gap.id}`;
@@ -356,7 +361,8 @@ export type Edit =
   | { readonly do: "again"; readonly run: string; readonly model: string }
   /** What to do about a gap. `open` takes that back. */
   | { readonly do: "settle"; readonly gap: string; readonly as: State }
-  | { readonly do: "own"; readonly step: string; readonly who: string }
+  /** Name who does a step of plan `id`: every plan numbers its steps alike. */
+  | { readonly do: "own"; readonly id: string; readonly step: string; readonly who: string }
   | { readonly do: "clear"; readonly id: string };
 
 const ELSEWHERE = "This plan was changed in another window. Have a look at it, then try again.";
@@ -415,7 +421,7 @@ function after(plan: Plan, edit: Edit, now: number): Plan {
     case "own": {
       busy();
       const who = nameOf(edit.who);
-      if (!plan.steps.some((step) => step.id === edit.step)) throw new Refused(ELSEWHERE);
+      if (edit.id !== plan.id || !plan.steps.some((step) => step.id === edit.step)) throw new Refused(ELSEWHERE);
       // A step that a gap added is that gap's.
       const gaps = plan.gaps.map((gap) => (addedBy(gap) === edit.step && who !== "" ? { ...gap, who } : gap));
       return rebuilt({ ...plan, changed: true, gaps, written: plan.written.map((step) => (step.id === edit.step ? { ...step, who } : step)) });

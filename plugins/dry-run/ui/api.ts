@@ -10,7 +10,7 @@ export interface Held {
   /** What to do about a gap; `open` takes that back. */
   readonly settle: (gap: string, as: State) => void;
   /** Say who does a step. */
-  readonly own: (step: string, who: string) => void;
+  readonly own: (plan: string, step: string, who: string) => void;
 }
 type Changed = { plan: Plan; refused?: string };
 
@@ -104,7 +104,7 @@ export function useStoredPlan() {
   const again = useCallback((model: string) => void send("again", { model }, { do: "again", run: "here", model }), [send]);
   const change = useCallback((edit: Extract<Edit, { do: "settle" | "own" | "clear" }>) => void send("edit", { edit }, edit), [send]);
   const settle = useCallback((gap: string, as: State) => change({ do: "settle", gap, as }), [change]);
-  const own = useCallback((step: string, who: string) => change({ do: "own", step, who }), [change]);
+  const own = useCallback((id: string, step: string, who: string) => change({ do: "own", id, step, who }), [change]);
   const clear = useCallback(() => change({ do: "clear", id: shown.current.id }), [change]);
   return { plan, loaded: base !== undefined, failed, refresh, problem, start, again, settle, own, clear };
 }
@@ -117,7 +117,7 @@ export function useExample(): Held {
       plan,
       problem: undefined,
       settle: (gap, as) => setPlan((now) => apply(now, { do: "settle", gap, as }, now.since)),
-      own: (step, who) => setPlan((now) => apply(now, { do: "own", step, who }, now.since)),
+      own: (id, step, who) => setPlan((now) => apply(now, { do: "own", id, step, who }, now.since)),
     }),
     [plan],
   );

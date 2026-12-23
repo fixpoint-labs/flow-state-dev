@@ -74,10 +74,18 @@ describe("putting a gap into the plan", () => {
     expect(placeOf(plan, plan.gaps[0]!)).toMatchObject({ kind: "delay", number: 5 });
     expect(words(settle(plan, "planned"))).toEqual([STEPS[0], STEPS[1], STEPS[3], STEPS[4], STEPS[2], STEPS[5]]);
   });
+  it("puts a missing step after the one it builds on, and makes the step that needs it wait for both", () => {
+    const plan = checked(finding({ step: 1, after: 3 }));
+    expect(placeOf(plan, plan.gaps[0]!)).toMatchObject({ kind: "add", number: 3 });
+    const next = settle(plan, "planned");
+    expect(words(next)).toEqual([STEPS[1], STEPS[2], "Issue the permit", STEPS[0], STEPS[3], STEPS[4], STEPS[5]]);
+    expect(next.steps[3]!.change).toBe("moved");
+    expect(words(settle(next, "open"))).toEqual(STEPS);
+  });
   it("leaves the plan as it was written once every fix is taken back, whatever the order", () => {
     // Each names two steps by number, so that fixes move steps other gaps are about.
     const pairs = [[1, 3], [2, 3], [3, 5], [4, 6], [2, 0], [5, 0]] as const;
-    const findings = pairs.map(([step, given], i) => finding({ step, given, who: `Office ${i}`, after: i % 3 }));
+    const findings = pairs.map(([step, given], i) => finding({ step, given, who: `Office ${i}`, after: (i * 5) % 7 }));
     let at = 7;
     const pick = (most: number) => (at = (at * 48271) % 2147483647) % most;
     for (let round = 0; round < 200; round += 1) {
@@ -118,12 +126,16 @@ describe("putting a gap into the plan", () => {
     expect(settle(both, "dismissed", 0).steps).toHaveLength(6);
   });
   it("keeps an owner through later fixes, also on the step a gap added", () => {
-    const own = (plan: Plan, step: string, who: string) => apply(plan, { do: "own", step, who }, 0);
+    const own = (plan: Plan, step: string, who: string) => apply(plan, { do: "own", id: plan.id, step, who }, 0);
     const plan = settle(checked(finding()), "planned");
     const named = own(own(plan, "s6", "Rosa"), plan.steps[2]!.id, "Dana");
     expect(named.changed).toBe(true);
     expect(named.steps.map((step) => step.who)).toEqual(["Builder", "Electrician", "Dana", "Builder", "Tiler", "Inspector", "Rosa"]);
     expect(settle(named, "open").steps.at(-1)!.who).toBe("Rosa");
+  });
+  it("refuses an owner that was named in a plan another window has replaced", () => {
+    const newer = { ...checked(), id: "q" };
+    expect(() => apply(newer, { do: "own", id: "p", step: "s1", who: "Carol" }, 0)).toThrow(/another window/);
   });
   it("wants another check once the steps have changed, and not for an answer alone", () => {
     const plan = checked(finding());

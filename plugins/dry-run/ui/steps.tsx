@@ -21,7 +21,7 @@ export function Steps({ held, busy }: { held: Held; busy: boolean }) {
         {plan.steps.map((step, i) => {
           const gaps = open.filter((gap) => gap.step === step.id);
           return (
-            <tr key={step.id} data-kind={gaps[0]?.kind} data-change={step.change ?? undefined}>
+            <tr key={`${plan.id} ${step.id}`} data-kind={gaps[0]?.kind} data-change={step.change ?? undefined}>
               <td>{i + 1}</td>
               <td>
                 {step.text}
@@ -33,7 +33,7 @@ export function Steps({ held, busy }: { held: Held; busy: boolean }) {
                 )}
               </td>
               <td>
-                <Owner step={step} busy={busy} onName={(who) => held.own(step.id, who)} />
+                <Owner step={step} busy={busy} onName={(who) => held.own(plan.id, step.id, who)} />
               </td>
             </tr>
           );

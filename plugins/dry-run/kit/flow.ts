@@ -94,7 +94,7 @@ const again = sequencer({ name: "again", inputSchema: againInput, outputSchema: 
 const editInput = z.object({
   edit: z.discriminatedUnion("do", [
     z.object({ do: z.literal("settle"), gap: z.string(), as: z.enum(["open", "planned", "settled", "dismissed"]) }),
-    z.object({ do: z.literal("own"), step: z.string(), who: z.string().max(LONGEST.name) }),
+    z.object({ do: z.literal("own"), id: z.string(), step: z.string(), who: z.string().max(LONGEST.name) }),
     z.object({ do: z.literal("clear"), id: z.string() }),
   ]),
 });

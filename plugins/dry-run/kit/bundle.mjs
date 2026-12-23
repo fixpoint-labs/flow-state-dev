@@ -90,8 +90,12 @@ function placed(steps, gap2) {
     const rest = steps.filter((_, i) => i !== from);
     return { steps: [...rest.slice(0, to), { ...steps[from], change: steps[from].change ?? "moved" }, ...rest.slice(to)], moved: steps[from].id, kind };
   }
-  const place = ready2 !== -1 && ready2 < here ? ready2 + 1 : here;
   const step2 = { id: addedBy(gap2), text: upper(gap2.task), who: gap2.who, change: "added" };
+  if (ready2 > here) {
+    const waits = { ...steps[here], change: steps[here].change ?? "moved" };
+    return { steps: [...steps.slice(0, here), ...steps.slice(here + 1, ready2 + 1), step2, waits, ...steps.slice(ready2 + 1)], moved: step2.id, kind: "add" };
+  }
+  const place = ready2 === -1 ? here : ready2 + 1;
   return { steps: [...steps.slice(0, place), step2, ...steps.slice(place)], moved: step2.id, kind: "add" };
 }
 var addedBy = (gap2) => `for-${gap2.id}`;
@@ -187,7 +191,7 @@ function after(plan, edit2, now) {
     case "own": {
       busy();
       const who = nameOf(edit2.who);
-      if (!plan.steps.some((step2) => step2.id === edit2.step)) throw new Refused(ELSEWHERE);
+      if (edit2.id !== plan.id || !plan.steps.some((step2) => step2.id === edit2.step)) throw new Refused(ELSEWHERE);
       const gaps = plan.gaps.map((gap2) => addedBy(gap2) === edit2.step && who !== "" ? { ...gap2, who } : gap2);
       return rebuilt({ ...plan, changed: true, gaps, written: plan.written.map((step2) => step2.id === edit2.step ? { ...step2, who } : step2) });
     }
@@ -371,7 +375,7 @@ var again = sequencer({ name: "again", inputSchema: againInput, outputSchema: ch
 var editInput = z2.object({
   edit: z2.discriminatedUnion("do", [
     z2.object({ do: z2.literal("settle"), gap: z2.string(), as: z2.enum(["open", "planned", "settled", "dismissed"]) }),
-    z2.object({ do: z2.literal("own"), step: z2.string(), who: z2.string().max(LONGEST.name) }),
+    z2.object({ do: z2.literal("own"), id: z2.string(), step: z2.string(), who: z2.string().max(LONGEST.name) }),
     z2.object({ do: z2.literal("clear"), id: z2.string() })
   ])
 });
