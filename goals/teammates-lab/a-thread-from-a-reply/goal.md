@@ -32,4 +32,5 @@
 |------|--------|-------|---------|-------|
 | 2026-12-23 | claude/project-thread-nsv7dr (on 128952b92) | scripted | PASS (legs a to e) | two windows, one thread; briefs only for the thread's own message; Ctrl+. stopped the thread and main ran on; *Open, Start, Start* after the restart; *Copy* only once removed |
 | 2026-12-23 | same | scripted | FAIL (expected) | `no-quote`: a:quoted · `newest-only`: a:label · `browser-list`: c:kept · `any-sender`: d:trusted, each alone |
-| 2026-12-23 | same | openai/gpt-6-luna | not run | leg h is blocked: no `AI_GATEWAY_API_KEY` where this was built. `h:handover` and its control `no-handover` are unproven |
+| 2026-12-23 | 83327f388 | openai/gpt-6-luna | PASS (leg h) | `h:handover` 5 of 5: one task on the main board, none on the thread's |
+| 2026-12-23 | 83327f388 | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five, each task filed on the thread's own board |
