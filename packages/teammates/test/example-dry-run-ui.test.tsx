@@ -2,16 +2,22 @@
 import type { ComponentType } from "react";
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
 import { players, send, start, stored, TEXT } from "./example-dry-run-model";
 
 const SLUG = "dry-run";
+const KEYS = ["OPENAI_API_KEY", "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"];
 beforeAll(() => provideHostLibraries({}));
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // Whether the form is open to press depends on the machine's keys. No model is called with this one.
+  vi.stubEnv("OPENAI_API_KEY", "test");
+});
 afterEach(async () => {
+  vi.unstubAllEnvs();
   cleanup();
   await closePlugins();
 });
@@ -83,6 +89,15 @@ describe("dry-run screens", () => {
     expect(await screen.findByRole("heading", { name: "Marketing can go ahead now. It runs to the end." }, later)).toBeTruthy();
     expect((await stored(app)).steps).toHaveLength(9);
   }, 30_000);
+
+  it("can't start a plan without the model's key, and says why", async () => {
+    for (const key of KEYS) vi.stubEnv(key, undefined);
+    const { show } = await open();
+    show();
+    fireEvent.change(await screen.findByLabelText("What's your plan?"), { target: { value: TEXT } });
+    expect(await screen.findByText(/isn't set up yet\. Add its key in Settings/, {}, later)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Act it out" }) as HTMLButtonElement).disabled).toBe(true);
+  }, 20_000);
 
   it("takes “Not a problem” and its Undo, and follows another window", async () => {
     const { app, show } = await open();
