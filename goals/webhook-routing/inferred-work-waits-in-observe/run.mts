@@ -1,7 +1,8 @@
-/** What this run proves is `goal.md` beside this file. */
-import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
+/**
+ * What this run proves is `goal.md` beside this file. Built on the goal DSL:
+ * setup subscribes the desks and routes the fixture's events; legs a–g are
+ * goal.md's Signal (a)–(g), and `no-gate` is a control declared with its patch.
+ */
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { SubscriptionEvent } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
@@ -27,13 +28,12 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, workforceTree, workforceFolders } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { workforceTree, workforceFolders } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal } from "../../lib/goal.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const ORG = "acme";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("webhook-routing-inferred-work");
 
 /** The controls, each degrading production code as it loads. */
 const PATCHES: Record<string, ModulePatch[]> = {
@@ -46,21 +46,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     }
   ]
 };
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${CONTROL}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 // ---- the fixture ------------------------------------------------------------
 
@@ -280,99 +265,103 @@ const boardTasks = async (userId: string) => {
 const MODES = ["observe", "auto", "off"] as const;
 const USERS = ["alice", "bob"] as const;
 const sessions: Record<string, string> = {};
-for (const user of USERS) {
-  for (const mode of user === "alice" ? MODES : (["observe"] as const)) {
-    const id = await create(user, "coordinator", `desk.${mode}`);
-    sessions[`${user}:${mode}`] = id;
-    const out = (await act(user, id, "coordinator", "saveRoutine", { trigger: { event: { provider: "github", thread: REPO, unmatched: true, interest: "new issues nobody picked up" } } })).output;
-    if (out?.ok !== true) throw new Error(`desk.${mode} couldn't subscribe: ${JSON.stringify(out)}`);
-  }
-}
-const follower = await create("alice", "follower", "eng.follower");
-await act("alice", follower, "follower", "saveRoutine", { trigger: { event: { provider: "github", thread: PR, kinds: ["comment"], interest: "comments on my PR" } } });
 
-const routed: any[] = [];
-for (const { event } of FIXTURE) {
-  await state.getRouter();
-  const out = await routeServiceEvent(inbound as never, {
-    flowKind: "github-service",
-    entry: "routeSubscriptionEvent",
-    input: event,
-    principal: { userId: "service:github", orgId: ORG }
-  });
-  if (out.error !== undefined) throw new Error(`routing failed: ${JSON.stringify(out.error)}`);
-  await Promise.all(out.ownerRuns.map((run: { finished?: Promise<unknown> }) => run.finished));
-  await quiet();
-  routed.push(out.output);
-}
+/** The desk whose conversation a task is on: its board names that conversation. */
+const deskOf = (task: any) => Object.entries(sessions).find(([, id]) => decodeURIComponent(String(task.board)).includes(id))?.[0];
+const tasksFor = (all: any[], key: string) => all.filter((task) => deskOf(task) === key);
+const isAsk = (task: any) => ORACLE.asks.some((mark) => String(task.goal).includes(mark));
+const confirms = (task: any) => (task.holds ?? []).filter((h: any) => h.ask?.kind === "approval");
 
-await runGoal(async (failures, tell) => {
-  const tasksOf = async (user: string) => tell.over(`${user}'s board tasks`, await boardTasks(user), { emptyIs: "nothing was ever filed" });
-  const all = [...(await tasksOf("alice")), ...(await tasksOf("bob"))];
-  /** The desk whose conversation a task is on: its board names that conversation. */
-  const deskOf = (task: any) => Object.entries(sessions).find(([, id]) => decodeURIComponent(String(task.board)).includes(id))?.[0];
-  const tasksFor = (key: string) => all.filter((task) => deskOf(task) === key);
-  const isAsk = (task: any) => ORACLE.asks.some((mark) => String(task.goal).includes(mark));
-  const confirms = (task: any) => (task.holds ?? []).filter((h: any) => h.ask?.kind === "approval");
-
-  // (a) The service flow files no task.
-  const runtime = await state.getRuntime();
-  const serviceTasks = await sessionBoardRows(runtime.stores as never, "service:github", ORG);
-  if (serviceTasks.length > 0) failures.push(`a: ${serviceTasks.length} board task(s) in the service principal's cell`);
-
-  // (b) observe: every inferred task holds a confirm and ran no attempt; the Inbox reconciles.
-  for (const key of ["alice:observe", "bob:observe"]) {
-    const inferred = tell.over(`b · ${key}'s inferred tasks`, tasksFor(key).filter((task) => !isAsk(task)));
-    for (const task of inferred) {
-      if (confirms(task).length !== 1) failures.push(`b: ${key}'s "${task.goal}" holds ${confirms(task).length} confirm(s)`);
-      if (attempts.includes(task.id) || (task.attempts ?? 0) > 0) failures.push(`b: ${key}'s "${task.goal}" started an attempt`);
+await goal("webhook-routing › inferred work waits in observe", { model: "n/a" })
+  .control("no-gate", { patches: PATCHES["no-gate"]!, mustFail: ["b:confirm", "g:confirm"], alsoRed: ["b:no-attempt", "g:filings"] })
+  .setup(async ({ over }) => {
+    for (const user of USERS) {
+      for (const mode of user === "alice" ? MODES : (["observe"] as const)) {
+        const id = await create(user, "coordinator", `desk.${mode}`);
+        sessions[`${user}:${mode}`] = id;
+        const out = (await act(user, id, "coordinator", "saveRoutine", { trigger: { event: { provider: "github", thread: REPO, unmatched: true, interest: "new issues nobody picked up" } } })).output;
+        if (out?.ok !== true) throw new Error(`desk.${mode} couldn't subscribe: ${JSON.stringify(out)}`);
+      }
     }
-    const inputs = tasksFor(key).map((task) => ({ board: `${sessions[key]}.tasks`, holder: { sessionId: sessions[key]!, action: "updateTask_tasks" }, id: task.id, goal: task.goal, status: task.status, holds: task.holds ?? [], steers: task.steers ?? [] }));
-    const reconciled = reconcileInbox(inboxItems({ rows: inputs, suspensions: [], flowOf: () => "coordinator" }), { rows: taskTruthOf(inputs), suspensions: [], closed: [] } as never);
-    if (!reconciled.green) failures.push(`b: ${key}'s Inbox doesn't reconcile: ${JSON.stringify(reconciled)}`);
-  }
+    const follower = await create("alice", "follower", "eng.follower");
+    await act("alice", follower, "follower", "saveRoutine", { trigger: { event: { provider: "github", thread: PR, kinds: ["comment"], interest: "comments on my PR" } } });
 
-  // (c) auto: the same inferred tasks ran.
-  // A filing the model held itself waits in every mode: (c) reads the rest.
-  // And a step for itself runs in auto, and is refused in observe ((g) reads that).
-  const ownHeld = (task: any) => String(task.goal).endsWith("(held)") || String(task.goal).endsWith("(step)");
-  const autoInferred = tell.over("c · auto's inferred tasks", tasksFor("alice:auto").filter((task) => !isAsk(task) && !ownHeld(task)));
-  for (const task of autoInferred) if (!attempts.includes(task.id)) failures.push(`c: auto's "${task.goal}" never ran`);
-  const observeInferred = tasksFor("alice:observe").filter((task) => !isAsk(task) && !ownHeld(task)).length;
-  if (autoInferred.length !== observeInferred) failures.push(`c: auto filed ${autoInferred.length} inferred task(s), observe ${observeInferred}`);
+    const routed: any[] = [];
+    for (const { event } of FIXTURE) {
+      await state.getRouter();
+      const out = await routeServiceEvent(inbound as never, {
+        flowKind: "github-service",
+        entry: "routeSubscriptionEvent",
+        input: event,
+        principal: { userId: "service:github", orgId: ORG }
+      });
+      if (out.error !== undefined) throw new Error(`routing failed: ${JSON.stringify(out.error)}`);
+      await Promise.all(out.ownerRuns.map((run: { finished?: Promise<unknown> }) => run.finished));
+      await quiet();
+      routed.push(out.output);
+    }
 
-  // (d) off: no model call on an inferred forward; asks ran in every mode.
-  const offInferred = calls.filter((c) => c.desk === "off" && c.mark !== undefined && !ORACLE.asks.includes(c.mark));
-  if (offInferred.length > 0) failures.push(`d: ${offInferred.length} model call(s) on inferred forwards at the off desk (${offInferred[0]!.mark})`);
-  for (const key of ["alice:observe", "alice:auto", "alice:off", "bob:observe"]) {
-    const asks = tell.over(`d · ${key}'s asks`, tasksFor(key).filter(isAsk));
-    if (asks.length !== ORACLE.asks.length) failures.push(`d: ${key} filed ${asks.length} ask task(s) of ${ORACLE.asks.length}`);
-    for (const task of asks) if (!attempts.includes(task.id)) failures.push(`d: ${key}'s ask "${task.goal}" never ran`);
-  }
-
-  // (e) A failed screen forwards nothing: pending FIX-2537's evaluator, which is the only source of one.
-  console.log("(e) not run end to end: no screen on this branch can fail or hold; `blocksForward` is unit-tested in packages/workforce.");
-
-  // (f) Unlisted kinds and outsiders reach no coordinator; the drops equal the fixture's.
-  const dropped = routed.filter((r) => r.unmatched?.dropped !== undefined).length;
-  if (dropped !== ORACLE.dropped) failures.push(`f: routing counted ${dropped} dropped, the fixture holds ${ORACLE.dropped}`);
-  const forwardsIn = async (user: string) =>
-    Object.values(await runtime.stores.resourceState.getByPrefix("user", `${user}:~org:${ORG}`, WORKER_MESSAGES_PATTERN.replace("*", "")))
-      .map((v: any) => v.state)
-      .filter((message: any) => message.forward !== undefined);
-  const aliceForwards = tell.over("f · alice's forwarded messages", await forwardsIn("alice"));
-  const objects = new Set(aliceForwards.map((message: any) => /sub_([^@]+)@/.exec(message.id)?.[1]));
-  for (const id of objects) if (!ORACLE.forwarded.includes(String(id))) failures.push(`f: ${id} reached a coordinator, and the oracle forwards it to none`);
-  if (aliceForwards.length !== ORACLE.forwarded.length * MODES.length) failures.push(`f: alice's desks hold ${aliceForwards.length} forward(s) of ${ORACLE.forwarded.length * MODES.length}`);
-
-  // (g) Every task an inferred observe turn filed holds the confirm, whichever way it was filed.
-  const multi = tell.over("g · observe's tasks of the multi event", tasksFor("alice:observe").filter((task) => String(task.goal).includes("[evt-multi")));
-  if (multi.length !== 2) failures.push(`g: observe holds ${multi.length} task(s) of the multi event, not 2 (plain and held; the step is refused)`);
-  if (multi.some((task) => String(task.goal).endsWith("(step)"))) failures.push("g: observe filed a step for itself on an inferred turn");
-  for (const task of multi) if (confirms(task).length !== 1) failures.push(`g: "${task.goal}" holds ${confirms(task).length} confirm(s)`);
-
-  return {
-    failures,
-    evidence: `${all.length} tasks across 2 users and 4 desks; observe's inferred tasks each held one confirm and ran none, auto's ran, the off desk called no model on an inferred forward, ${ORACLE.asks.length} asks ran in every mode; ${dropped} drops counted`
-  };
-});
+    const tasksOf = async (user: string) => over(`${user}'s board tasks`, await boardTasks(user), { emptyIs: "nothing was ever filed" });
+    const all = [...(await tasksOf("alice")), ...(await tasksOf("bob"))];
+    const runtime = await state.getRuntime();
+    return { routed, all, runtime };
+  })
+  .leg("a", "the service flow files no task", async ({ runtime, check }) => {
+    const serviceTasks = await sessionBoardRows(runtime.stores as never, "service:github", ORG);
+    check("service-files-none", serviceTasks.length === 0, `${serviceTasks.length} board task(s) in the service principal's cell`);
+  })
+  .leg("b", "in observe, every inferred task holds a confirm and runs no attempt, and the Inbox reconciles", ({ all, check, over }) => {
+    for (const key of ["alice:observe", "bob:observe"]) {
+      const inferred = over(`${key}'s inferred tasks`, tasksFor(all, key).filter((task) => !isAsk(task)));
+      for (const task of inferred) {
+        check("confirm", confirms(task).length === 1, `${key}'s "${task.goal}" holds ${confirms(task).length} confirm(s)`);
+        check("no-attempt", !(attempts.includes(task.id) || (task.attempts ?? 0) > 0), `${key}'s "${task.goal}" started an attempt`);
+      }
+      const inputs = tasksFor(all, key).map((task) => ({ board: `${sessions[key]}.tasks`, holder: { sessionId: sessions[key]!, action: "updateTask_tasks" }, id: task.id, goal: task.goal, status: task.status, holds: task.holds ?? [], steers: task.steers ?? [] }));
+      const reconciled = reconcileInbox(inboxItems({ rows: inputs, suspensions: [], flowOf: () => "coordinator" }), { rows: taskTruthOf(inputs), suspensions: [], closed: [] } as never);
+      check("inbox", reconciled.green, `${key}'s Inbox doesn't reconcile: ${JSON.stringify(reconciled)}`);
+    }
+  })
+  .leg("c", "in auto, the same inferred tasks run", ({ all, check, over }) => {
+    // A filing the model held itself waits in every mode: (c) reads the rest.
+    // And a step for itself runs in auto, and is refused in observe ((g) reads that).
+    const ownHeld = (task: any) => String(task.goal).endsWith("(held)") || String(task.goal).endsWith("(step)");
+    const autoInferred = over("auto's inferred tasks", tasksFor(all, "alice:auto").filter((task) => !isAsk(task) && !ownHeld(task)));
+    for (const task of autoInferred) check("ran", attempts.includes(task.id), `auto's "${task.goal}" never ran`);
+    const observeInferred = tasksFor(all, "alice:observe").filter((task) => !isAsk(task) && !ownHeld(task)).length;
+    check("same-tasks", autoInferred.length === observeInferred, `auto filed ${autoInferred.length} inferred task(s), observe ${observeInferred}`);
+  })
+  .leg("d", "off calls no model on an inferred forward, and asks run in every mode", ({ all, check, over }) => {
+    const offInferred = calls.filter((c) => c.desk === "off" && c.mark !== undefined && !ORACLE.asks.includes(c.mark));
+    check("off-silent", offInferred.length === 0, `${offInferred.length} model call(s) on inferred forwards at the off desk (${offInferred[0]?.mark})`);
+    for (const key of ["alice:observe", "alice:auto", "alice:off", "bob:observe"]) {
+      const asks = over(`${key}'s asks`, tasksFor(all, key).filter(isAsk));
+      check("asks", asks.length === ORACLE.asks.length, `${key} filed ${asks.length} ask task(s) of ${ORACLE.asks.length}`);
+      for (const task of asks) check("asks-ran", attempts.includes(task.id), `${key}'s ask "${task.goal}" never ran`);
+    }
+  })
+  .leg("e", "a failed screen forwards nothing (not run end to end)", () => {
+    // A failed screen forwards nothing: pending FIX-2537's evaluator, which is the only source of one.
+    console.log("(e) not run end to end: no screen on this branch can fail or hold; `blocksForward` is unit-tested in packages/workforce.");
+  })
+  .leg("f", "unlisted kinds and outsiders reach no coordinator, and the drops equal the fixture's", async ({ routed, runtime, check, over }) => {
+    const dropped = routed.filter((r) => r.unmatched?.dropped !== undefined).length;
+    check("dropped", dropped === ORACLE.dropped, `routing counted ${dropped} dropped, the fixture holds ${ORACLE.dropped}`);
+    const forwardsIn = async (user: string) =>
+      Object.values(await runtime.stores.resourceState.getByPrefix("user", `${user}:~org:${ORG}`, WORKER_MESSAGES_PATTERN.replace("*", "")))
+        .map((v: any) => v.state)
+        .filter((message: any) => message.forward !== undefined);
+    const aliceForwards = over("alice's forwarded messages", await forwardsIn("alice"));
+    const objects = new Set(aliceForwards.map((message: any) => /sub_([^@]+)@/.exec(message.id)?.[1]));
+    for (const id of objects) check("forwarded", ORACLE.forwarded.includes(String(id)), `${id} reached a coordinator, and the oracle forwards it to none`);
+    check("forwarded", aliceForwards.length === ORACLE.forwarded.length * MODES.length, `alice's desks hold ${aliceForwards.length} forward(s) of ${ORACLE.forwarded.length * MODES.length}`);
+  })
+  .leg("g", "every task an inferred observe turn filed holds the confirm, whichever way it was filed", ({ all, routed, check, fail, over, evidence }) => {
+    const multi = over("observe's tasks of the multi event", tasksFor(all, "alice:observe").filter((task) => String(task.goal).includes("[evt-multi")));
+    check("filings", multi.length === 2, `observe holds ${multi.length} task(s) of the multi event, not 2 (plain and held; the step is refused)`);
+    if (multi.some((task) => String(task.goal).endsWith("(step)"))) fail("filings", "observe filed a step for itself on an inferred turn");
+    for (const task of multi) check("confirm", confirms(task).length === 1, `"${task.goal}" holds ${confirms(task).length} confirm(s)`);
+    const dropped = routed.filter((r) => r.unmatched?.dropped !== undefined).length;
+    evidence(`${all.length} tasks across 2 users and 4 desks; observe's inferred tasks each held one confirm and ran none, auto's ran, the off desk called no model on an inferred forward, ${ORACLE.asks.length} asks ran in every mode; ${dropped} drops counted`);
+  })
+  .run();

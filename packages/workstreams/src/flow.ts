@@ -76,6 +76,8 @@ const stateSchema = z.object({
   milestone: z.string().default(""),
   /** Whether the current milestone's act has run this round. */
   acted: z.boolean().default(false),
+  /** The line that act returned, which this round's judge reads. */
+  did: z.string().nullable().default(null),
   /** How many rounds each milestone has run: what a move's `maxRounds` is checked against. */
   rounds: z.record(z.number()).default({}),
   history: z.array(z.string()).default([]),
@@ -178,7 +180,7 @@ function logged(s: State, ...lines: string[]): string[] {
 
 /** The moves into `to` for a new round of it. */
 function enter(s: State, to: string, reason: string, line: string): Partial<State> {
-  return { milestone: to, acted: false, rounds: { ...s.rounds, [to]: (s.rounds[to] ?? 0) + 1 }, reason, history: logged(s, line) };
+  return { milestone: to, acted: false, did: null, rounds: { ...s.rounds, [to]: (s.rounds[to] ?? 0) + 1 }, reason, history: logged(s, line) };
 }
 
 /** Options for {@link workstreamFlow}. */
@@ -256,6 +258,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
         round: s.rounds[s.milestone] ?? 1,
         reason: s.reason,
         event: s.event === null ? null : { ...s.event },
+        did: s.did,
         act: !s.acted && ws.milestones[s.milestone]!.act !== undefined,
       };
     },
@@ -267,7 +270,7 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
     execute: async (did, ctx) => {
       const s = read(ctx);
       const line = did.length > 0 ? [`${s.milestone} #${s.rounds[s.milestone] ?? 1}: ${did}`] : [];
-      await write(ctx, { acted: true, history: logged(s, ...line) });
+      await write(ctx, { acted: true, did, history: logged(s, ...line) });
     },
   });
   // Its own step, so a resume of the question that may follow doesn't write the verdict twice.
@@ -396,6 +399,8 @@ export function workstreamFlow(options: WorkstreamFlowOptions) {
   const oneRound = sequencer({ name: "workstream-round", inputSchema: roundSchema })
     .step(prepare)
     .tapIf((v: { act: boolean }) => v.act, actOnce)
+    // The act's line, which ran after the input was prepared.
+    .map((v, ctx) => ({ ...v, did: read(ctx).did }))
     .step(judgeRouter)
     .tap(recordVerdict)
     .step(apply);

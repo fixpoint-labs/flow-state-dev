@@ -96,7 +96,7 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
     "@mozilla/readability": "^0.6.0",
-    "ai": "^7.0.133",
+    "ai": "^7.1.16",
     "linkedom": "^0.18.12",
     "shell-quote": "^1.8.3",
     "turndown": "^7.2.4",
@@ -127,7 +127,7 @@
     }
   },
   "devDependencies": {
-    "@ai-sdk/mcp": "^2.0.7",
+    "@ai-sdk/mcp": "^2.0.120",
     "@flow-state-dev/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "@types/shell-quote": "^1.7.5",

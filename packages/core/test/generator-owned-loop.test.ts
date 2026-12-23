@@ -609,6 +609,61 @@ describe("generator owned step loop — non-streaming", () => {
     });
   });
 
+  // A provider rejects a call with two results for one tool_use (Anthropic:
+  // "each tool_use must have a single result"), which fails the whole turn.
+  it("sends one result for a framework call whose input failed the schema, though the raw turn carries the SDK's own", async () => {
+    const createTool = handler({
+      name: "createConcept",
+      inputSchema: z.object({ title: z.string(), storyBeats: z.string() }),
+      outputSchema: z.object({ id: z.string() }),
+      execute: () => ({ id: "c1" }),
+    });
+
+    // The AI SDK validates a Zod input schema itself; a call that fails it is
+    // marked invalid and its response messages carry an error result for it,
+    // even though the tool has no `execute`.
+    const rawAssistant = {
+      role: "assistant",
+      content: [{ type: "tool-call", toolCallId: "bad1", toolName: "createConcept", input: { title: "x" } }],
+    };
+    const rawSdkError = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "bad1",
+          toolName: "createConcept",
+          output: { type: "error-text", value: "Invalid input for tool createConcept: storyBeats: Required" },
+        },
+      ],
+    };
+
+    const { model, seen } = stepModel([
+      () => ({
+        toolCalls: [{ toolCallId: "bad1", toolName: "createConcept", args: { title: "x" } }],
+        finishReason: "tool-calls",
+        responseMessages: [rawAssistant, rawSdkError],
+      }),
+      () => ({ text: "done", finishReason: "stop" }),
+    ]);
+
+    const block = generator({ name: "invalid-input-gen", model, prompt: "p", tools: [createTool] });
+
+    await expect(runForTest(block, {}, createMockContext())).resolves.toBe("done");
+
+    const results = toolMessages(seen[1]!.messages).flatMap(
+      (m) => (m.content as Array<Record<string, unknown>>).filter((p) => p.toolCallId === "bad1")
+    );
+    expect(results).toHaveLength(1);
+    // The one result is FSD's: the framework ran the call, so it owns the error.
+    expect(results[0]!.output).toMatchObject({ type: "error-text" });
+    expect(String((results[0]!.output as { value: unknown }).value)).toContain("storyBeats");
+    // Not the SDK's duplicate kept in place of FSD's.
+    expect(String((results[0]!.output as { value: unknown }).value)).not.toContain(
+      "Invalid input for tool createConcept"
+    );
+  });
+
   it("still surfaces a model-visible error for a genuine hallucinated unknown tool", async () => {
     // A NON-provider-executed call that resolves to no framework tool is a
     // hallucination — the skip logic must not swallow it.

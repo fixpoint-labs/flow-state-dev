@@ -22,7 +22,7 @@ import { assertPatched, freePort, intentFreeEnv, loadFixture, modulePatchEnv, RE
 import { itemsOf, signedInClient } from "../../teammates-lab/lab.mts";
 import { scriptedGitHub, type ScriptedGitHub } from "./scripted-github.mts";
 
-const fixture = loadFixture<{ checks: [string, string]; filer: string; coder: string; owner: string; member: string; thread: string }>(import.meta.url);
+const fixture = loadFixture<{ checks: [string, string]; filer: string; coder: string; owner: string; member: string; finding: string }>(import.meta.url);
 /** How long a step that waits on polls may take: a review, the task's run and its push, and the next review are three. */
 const STEP_MS = 6 * 60_000;
 /** Longer than two polls: what an absence is watched for. */
@@ -58,7 +58,7 @@ interface Shared {
   cancel: (id: string) => Promise<unknown>;
   /** Where a task that stopped moving stands: its status, what holds it, and what it was told last. */
   stuck: (id: string) => Promise<string>;
-  /** The number of the pull request whose title starts `goal <mark> `, once it is open. */
+  /** The number of the pull request titled `goal <mark>`, once it is open. */
   pullOf: (mark: string) => Promise<number>;
   main: Filed;
   capped: Filed;
@@ -68,9 +68,13 @@ interface Shared {
 async function setup({ scratch, defer, say, until, control }: LegContext): Promise<Shared> {
   const gh = await scriptedGitHub(join(scratch, "github"), fixture.checks, { "README.md": "# App\n" });
   defer(() => gh.close());
-  const [home, data, workdir] = [join(scratch, "home"), join(scratch, "data"), join(scratch, "workdir")];
+  const [home, data, workdir, folder] = [join(scratch, "home"), join(scratch, "data"), join(scratch, "workdir"), join(scratch, "folder")];
   mkdirSync(home, { recursive: true });
   mkdirSync(data, { recursive: true });
+  // The coder that runs on the scripted harness: a worker of the folder's own.
+  const worker = join(folder, "workforce", "org", "workers", fixture.coder);
+  mkdirSync(worker, { recursive: true });
+  writeFileSync(join(worker, "WORKER.md"), "---\ndescription: Runs coding tasks on the scripted harness.\nflow: coder\nharness: goal-coder\n---\n\nYou run coding tasks.\n");
   writeFileSync(join(home, ".gitconfig"), gh.gitconfig);
   const gitEnv = { ...process.env, HOME: home, GIT_CONFIG_COUNT: "0" };
   execFileSync("git", ["clone", "-q", gh.remote, workdir], { env: { ...gitEnv, PATH: `${gh.bin}:${process.env.PATH ?? ""}` }, stdio: "pipe" });
@@ -81,7 +85,7 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
   const env = intentFreeEnv(gitEnv, {
     GOAL_CONTROL: "", GH_TOKEN: "", PATH: `${gh.bin}:${process.env.PATH ?? ""}`,
     GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo, GOAL_AGENT_REMOTE: gh.bare,
-    GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_THREAD: fixture.thread,
+    GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_FOLDER: folder, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_FINDING: fixture.finding,
     GOAL_NO_WORKSTREAM: control === "no-workstream" ? "1" : "",
     AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
     ...modulePatchEnv(MINUTE_POLL, REPO_ROOT, mark),
@@ -140,7 +144,7 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
   });
 
   const pullOf: Shared["pullOf"] = async (mark) => {
-    const found = await until(() => gh.pulls().find((pr) => pr.title.startsWith(`goal ${mark} `)), (pr) => pr !== undefined, { ms: STEP_MS, every: 1_000 });
+    const found = await until(() => gh.pulls().find((pr) => pr.title === `goal ${mark}`), (pr) => pr !== undefined, { ms: STEP_MS, every: 1_000 });
     if (found === undefined) throw new Error(`no pull request "goal ${mark}" was opened; host log tail:\n${log.slice(-2000)}`);
     return found.number;
   };
@@ -165,9 +169,12 @@ type Leg = LegContext & Shared;
 const carrying = (steers: Json[], text: string) => steers.filter((s) => String(s.message).includes(text)).length;
 const byWorkstream = (steers: Json[]) => steers.filter((s) => s.by === STEERER);
 
-/** One review by `session` on each of pull request `n`'s heads, and nobody else's. */
-const reviewsPerHead = (gh: ScriptedGitHub, n: number, session: string) =>
-  gh.heads(n).map((sha) => gh.pull(n).reviews.filter((r) => r.commit_id === sha).map((r) => String(r.body).includes(`GOAL-REVIEW ${sha} by workstream ${session}.`)));
+/** How a review of `sha` that Teammates posted starts. */
+const reviewOf = (sha: string) => `Review of ${sha.slice(0, 7)} by the goal-reviewer plugin.`;
+
+/** Per head of pull request `n`, whether each review on it is the app's, a comment and never an approval. */
+const reviewsPerHead = (gh: ScriptedGitHub, n: number) =>
+  gh.heads(n).map((sha) => gh.pull(n).reviews.filter((r) => r.commit_id === sha).map((r) => String(r.body).startsWith(reviewOf(sha)) && r.state === "COMMENTED"));
 
 await goal("workstream-kit › a coding task's pull request is reviewed to its merge", { model: "n/a", issue: "FIX-3315" })
   .control("no-workstream", { mustFail: ["a:review-on-the-pushed-head"], alsoRed: ["a:one-workstream"], legs: ["a"] })
@@ -181,7 +188,7 @@ await goal("workstream-kit › a coding task's pull request is reviewed to its m
     const first = gh.heads(n)[0]!;
 
     // Without the workstream a person reviews the first head by hand: the task still fixes on that.
-    if (control === "no-workstream") gh.review(n, `GOAL-REVIEW ${first} by hand.`, `${fixture.thread} GOAL-THREAD ${first}`);
+    if (control === "no-workstream") gh.review(n, `By hand. ${fixture.finding}`);
 
     // The task answers the review with a push. No check and no review follows it: only the poll says it was pushed.
     const pushed = (await until(() => gh.heads(n), (heads) => heads.length >= 2, { ms: STEP_MS, every: 1_000 }))[1];
@@ -236,16 +243,16 @@ await goal("workstream-kit › a coding task's pull request is reviewed to its m
     // One workstream a pull request, across every run of the task that followed both again.
     const [ones, twos] = [over("the first's workstreams", await readBy(n)), over("the second's workstreams", await readBy(second))];
     check("one-each", ones.length === 1 && twos.length === 1 && ones[0]!.session !== twos[0]!.session, `${ones.length} and ${twos.length} workstreams for the task's two pull requests`);
-    const every = over("heads", reviewsPerHead(gh, n, session));
-    equal("one-review-per-head", every, [[true], [true], [true]], "this workstream's reviews on each head");
-    equal("second-reviewed-once", reviewsPerHead(gh, second, twos[0]!.session), [[true]], "the second workstream's reviews on each head");
+    const every = over("heads", reviewsPerHead(gh, n));
+    equal("one-review-per-head", every, [[true], [true], [true]], "the app's reviews on each head");
+    equal("second-reviewed-once", reviewsPerHead(gh, second), [[true]], "the app's reviews on the second's head");
 
     // The task heard each review and the red check from GitHub, once, and nothing from the workstream.
     const steers = over("the task's steers", (settled.steers ?? []) as Json[]);
     equal("workstream-steers-nothing", byWorkstream(steers).map((s) => s.message), [], "what the workstream told the task");
-    equal("heard-the-review-once", carrying(steers, `GOAL-REVIEW ${first}`), 1, "steers that carry the first head's review");
+    equal("heard-the-review-once", carrying(steers, reviewOf(first)), 1, "steers that carry the first head's review");
     equal("heard-red-once", steers.filter((s) => s.message.includes("conclusion: failure") && s.message.includes(pushed)).length, 1, "steers that carry the red check");
-    const doubled = gh.heads(n).filter((sha) => carrying(steers, `GOAL-REVIEW ${sha}`) > 1);
+    const doubled = gh.heads(n).filter((sha) => carrying(steers, reviewOf(sha)) > 1);
     equal("nothing-heard-twice", doubled, [], "heads whose review reached the task more than once");
     evidence(`#${n} and #${second}: one workstream each; three heads reviewed once; done ${end!.at - asked}ms after the merge; ${steers.length} steers, none from the workstream`);
   })
@@ -264,9 +271,13 @@ await goal("workstream-kit › a coding task's pull request is reviewed to its m
       body: JSON.stringify({ suspensionId: stop.suspensionId, action: "submit", data: { verdict: "push" } }),
     });
     check("answered", answer.ok, `the owner's answer got ${answer.status}`);
-    // One more round reviews the waiting head, and that review leaves no thread, so it converges.
+    // One more round reviews the waiting head, and that review finds nothing, so it converges.
     await until(() => gh.pull(n).reviews.length, (count) => count > ROUNDS, { ms: STEP_MS, every: 1_000 });
-    equal("one-more-round", reviewsPerHead(gh, n, session), Array.from({ length: ROUNDS + 1 }, () => [true]), "this workstream's reviews on each head");
+    equal("one-more-round", reviewsPerHead(gh, n), Array.from({ length: ROUNDS + 1 }, () => [true]), "the app's reviews on each head");
+    // The answer woke the task too. A merge that lands while that run finishes asks for an accept (FIX-3362), and nobody accepts here.
+    await until(async () => byWorkstream((await task(capped.task)).steers ?? []).length, (told) => told === 2, { ms: STEP_MS, every: 1_000 });
+    await sleep(15_000);
+    await until(async () => (await task(capped.task)).status, (status) => status === "waiting", { ms: STEP_MS, every: 1_000 });
     for (const name of fixture.checks) gh.check(gh.pull(n).head, name, "success");
     gh.merge(n);
     const settled = await until(() => task(capped.task), (row) => row.status === "done", { ms: STEP_MS, every: 2_000 });
@@ -275,7 +286,7 @@ await goal("workstream-kit › a coding task's pull request is reviewed to its m
     const steers = over("the task's steers", (settled.steers ?? []) as Json[]);
     const told = byWorkstream(steers).map((s) => String(s.message));
     check("cap-and-answer-once", told.length === 2 && told[0]!.includes(`its cap of ${ROUNDS} rounds`) && told[1]!.includes("asked for one more round"), `the workstream told the task ${JSON.stringify(told)}`);
-    const heard = gh.heads(n).slice(0, ROUNDS).map((sha) => carrying(steers, `GOAL-REVIEW ${sha}`));
+    const heard = gh.heads(n).slice(0, ROUNDS).map((sha) => carrying(steers, reviewOf(sha)));
     equal("each-review-heard-once", heard, [1, 1, 1], "steers that carry each head's review");
     check("steers-have-room", steers.length <= MAX_STEERS - 5, `the task took ${steers.length} of its ${MAX_STEERS} steers`);
     evidence(`#${n}: asked after ${ROUNDS} reviews, reviewed once more, done; ${steers.length} of ${MAX_STEERS} steers, ${told.length} from the workstream`);

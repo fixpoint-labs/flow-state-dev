@@ -1,7 +1,11 @@
-/** What this run proves is `goal.md` beside this file. */
+/**
+ * What this run proves is `goal.md` beside this file. Built on the goal DSL:
+ * setup routes the fixture twice, the model up and down; legs a–g are goal.md's
+ * Signal (a)–(g), each world's failures tagged `up` or `down`, and the
+ * controls are declared with their patches.
+ */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFlow, handler } from "@flow-state-dev/core";
@@ -27,15 +31,14 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BASE = join(HERE, "../delivers-each-event-once-to-its-subscribers/fixtures");
 const ORG = "acme";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("webhook-routing-judges");
 const INTEREST_TS = "packages/workforce/src/subscriptions/interest.ts";
 const CHAIN_TS = "packages/workforce/src/subscriptions/chain.ts";
 
@@ -70,23 +73,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     { module: "packages/workforce/src/subscriptions/screens.ts", from: String.raw`verdict\.reason !== INTEREST_UNJUDGED && `, to: "" }
   ]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this same file again with its patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${CONTROL}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 // ---- the fixture ------------------------------------------------------------
 
@@ -395,108 +381,124 @@ function expectedQuotes(e: SubscriptionEvent, i: number): string[] {
 
 // ---- the run ----------------------------------------------------------------
 
-const up = await world(true);
-const down = await world(false);
 const sorted = (xs: string[]) => [...xs].sort();
 const keyOf = (e: SubscriptionEvent) => `${e.object.id}@${e.object.version}`;
+const allRuns = [...EVENTS.map((e, i) => [e, i] as const), ...REDELIVERIES.map((e) => [e, EVENTS.length] as const)];
 
-await runGoal(async (failures, tell) => {
-  if (SUBSCRIPTIONS.some((s) => listsInterest(s) && endOf(s) !== Number.POSITIVE_INFINITY)) failures.push("setup: an interest subscription ends mid-fixture, which the question oracle doesn't model");
-  for (const [name, m] of [["up", up], ["down", down]] as const) {
-    const modelUp = name === "up";
-    // (a) Each session's messages equal the oracle's, delivered, one message item each.
-    tell.over(`a · ${name} · expected deliveries`, SUBSCRIPTIONS.flatMap((s) => expectedFor(s, modelUp)));
-    tell.over(`a · ${name} · messages landed`, m.landed);
-    for (const sub of SUBSCRIPTIONS) {
-      const got = m.landed.filter((l) => l.session === m.sessions.get(sub.label));
-      const want = expectedFor(sub, modelUp);
-      if (JSON.stringify(sorted(got.map((g) => g.key))) !== JSON.stringify(sorted(want))) {
-        const missing = want.filter((k) => !got.some((g) => g.key === k));
-        const extra = got.map((g) => g.key).filter((k) => !want.includes(k));
-        failures.push(`a · ${name}: ${sub.label} got ${got.length}, expected ${want.length} (missing ${missing.slice(0, 3).join(", ") || "none"}; extra ${extra.slice(0, 3).join(", ") || "none"})`);
+await goal("webhook-routing › it judges each event once", { model: "n/a" })
+  .control("per-subscription", { patches: PATCHES["per-subscription"]!, mustFail: ["b:up", "b:down"], alsoRed: ["d:up", "d:down"] })
+  .control("judge-first", { patches: PATCHES["judge-first"]!, mustFail: ["d:up", "d:down"], alsoRed: ["b:up", "b:down"] })
+  .control("fallback", { patches: PATCHES.fallback!, mustFail: ["c:down"], alsoRed: ["a:down", "a:routing-down"] })
+  .control("single-strip", { patches: PATCHES["single-strip"]!, mustFail: ["g:nested"], alsoRed: ["a:up", "d:up", "d:down", "g:fence"] })
+  .control("forward-unjudged", { patches: PATCHES["forward-unjudged"]!, mustFail: ["e:forwarded"] })
+  .setup(async ({ check }) => {
+    check("fixture", !SUBSCRIPTIONS.some((s) => listsInterest(s) && endOf(s) !== Number.POSITIVE_INFINITY), "an interest subscription ends mid-fixture, which the question oracle doesn't model");
+    const up = await world(true);
+    const down = await world(false);
+    return { up, down, worlds: [["up", up], ["down", down]] as const };
+  })
+  .leg("a", "each session's messages equal the oracle's, delivered, one message item each", ({ worlds, fail, over }) => {
+    for (const [name, m] of worlds) {
+      const modelUp = name === "up";
+      over(`${name} · expected deliveries`, SUBSCRIPTIONS.flatMap((s) => expectedFor(s, modelUp)));
+      over(`${name} · messages landed`, m.landed);
+      for (const sub of SUBSCRIPTIONS) {
+        const got = m.landed.filter((l) => l.session === m.sessions.get(sub.label));
+        const want = expectedFor(sub, modelUp);
+        if (JSON.stringify(sorted(got.map((g) => g.key))) !== JSON.stringify(sorted(want))) {
+          const missing = want.filter((k) => !got.some((g) => g.key === k));
+          const extra = got.map((g) => g.key).filter((k) => !want.includes(k));
+          fail(name, `${sub.label} got ${got.length}, expected ${want.length} (missing ${missing.slice(0, 3).join(", ") || "none"}; extra ${extra.slice(0, 3).join(", ") || "none"})`);
+        }
+        if (got.some((g) => g.status !== "delivered")) fail(name, `${sub.label} has a message not delivered`);
+        if ((m.items.get(sub.label) ?? 0) !== got.length) fail(name, `${sub.label}'s session holds ${m.items.get(sub.label)} message item(s) for ${got.length} message(s)`);
       }
-      if (got.some((g) => g.status !== "delivered")) failures.push(`a · ${name}: ${sub.label} has a message not delivered`);
-      if ((m.items.get(sub.label) ?? 0) !== got.length) failures.push(`a · ${name}: ${sub.label}'s session holds ${m.items.get(sub.label)} message item(s) for ${got.length} message(s)`);
+      for (const run of m.runs) if (run.error !== undefined) fail(`routing-${name}`, `routing ${keyOf(run.event)} failed: ${run.error}`);
     }
-    for (const run of m.runs) if (run.error !== undefined) failures.push(`${name}: routing ${keyOf(run.event)} failed: ${run.error}`);
-
-    // (b) At most one call per routing run, and exactly one where code passed a subscription that lists interest.
-    const allRuns = [...EVENTS.map((e, i) => [e, i] as const), ...REDELIVERIES.map((e) => [e, EVENTS.length] as const)];
-    tell.over(`b · ${name} · routing runs that should ask`, allRuns.filter(([e, i]) => expectedQuotes(e, i).length > 0));
-    let callMismatch = 0;
-    for (const [n, run] of m.runs.entries()) {
-      const [e, i] = allRuns[n]!;
-      const want = expectedQuotes(e, i).length > 0 ? 1 : 0;
-      if (run.calls !== want && callMismatch++ < 3) failures.push(`b · ${name}: routing ${keyOf(e)} made ${run.calls} call(s), expected ${want}`);
-    }
-    if (callMismatch > 3) failures.push(`b · ${name}: … ${callMismatch} routing runs with the wrong number of calls`);
-
-    // (c) No generator anywhere on the path, the model up or down.
-    tell.over(`c · ${name} · generator resolutions`, m.generatorResolutions, { emptyIs: "the claim: no generator is asked" });
-    if (m.generatorResolutions.length > 0) failures.push(`c · ${name}: ${m.generatorResolutions.length} generator resolution(s): ${m.generatorResolutions[0]}`);
-
-    // (d) The questions are the oracle's distinct survivors, each once.
-    let questionMismatch = 0;
-    for (const [n, run] of m.runs.entries()) {
-      const [e, i] = allRuns[n]!;
-      const want = expectedQuotes(e, i);
-      if (JSON.stringify(sorted(run.quotes)) !== JSON.stringify(want) && questionMismatch++ < 3) {
-        failures.push(`d · ${name}: routing ${keyOf(e)} asked [${sorted(run.quotes).map((q) => q.slice(0, 30)).join(" | ")}], expected [${want.map((q) => q.slice(0, 30)).join(" | ")}]`);
+  })
+  .leg("b", "at most one call per routing run, and exactly one where code passed a subscription that lists interest", ({ worlds, fail, over }) => {
+    for (const [name, m] of worlds) {
+      over(`${name} · routing runs that should ask`, allRuns.filter(([e, i]) => expectedQuotes(e, i).length > 0));
+      let callMismatch = 0;
+      for (const [n, run] of m.runs.entries()) {
+        const [e, i] = allRuns[n]!;
+        const want = expectedQuotes(e, i).length > 0 ? 1 : 0;
+        if (run.calls !== want && callMismatch++ < 3) fail(name, `routing ${keyOf(e)} made ${run.calls} call(s), expected ${want}`);
       }
+      if (callMismatch > 3) fail(name, `… ${callMismatch} routing runs with the wrong number of calls`);
     }
-    if (questionMismatch > 3) failures.push(`d · ${name}: … ${questionMismatch} routing runs asked the wrong questions`);
-
-    // (f) No user hears another's private repo, and no request reads another user's cell.
-    const crossing = tell.over(`f · ${name} · cross-user reads`, m.userReads.filter((r) => r.as !== "host" && r.as !== "service:github" && r.as !== r.cellUser), { emptyIs: "the claim" });
-    tell.over(`f · ${name} · owner-run reads of the subscriber's own cell`, m.userReads.filter((r) => r.as === r.cellUser));
-    if (crossing.length > 0) failures.push(`f · ${name}: a request as ${crossing[0]!.as} read ${crossing[0]!.cellUser}'s cell`);
-    if (m.userReads.some((r) => r.as === "service:github")) failures.push(`f · ${name}: the service read a user's cell`);
-    if (!/^not_readable/.test(m.refusedAtSubscribe.get("p2") ?? "")) failures.push(`f · ${name}: bob's interest on alice's private PR was not refused (${m.refusedAtSubscribe.get("p2") ?? "saved"})`);
-    const bobSessions = new Set(SUBSCRIPTIONS.filter((s) => s.user === "bob").map((s) => m.sessions.get(s.label)));
-    if (m.landed.some((l) => bobSessions.has(l.session) && l.key.startsWith("private#"))) failures.push(`f · ${name}: a private event reached bob`);
-  }
-
-  // (e) The model down: its askers hear nothing (in (a)), and no event refused unjudged is unheard, so none would be forwarded.
-  const withUnjudged = tell.over("e · down · routing runs with an unjudged refusal", down.runs.filter((r) => r.output?.verdicts.some((v) => v.reason === "interest: unjudged")));
-  const forwards = withUnjudged.filter((r) => unheard(r.output!));
-  for (const r of forwards.slice(0, 3)) failures.push(`e: ${keyOf(r.event)} was refused unjudged and still reads as unheard: it would be forwarded`);
-  if (forwards.length > 3) failures.push(`e: … ${forwards.length} forwards in all`);
-  tell.over("e · up · events unheard on content (the predicate isn't constant)", up.runs.filter((r) => r.output !== undefined && unheard(r.output)));
-
-  // (g) The steering sentence arrives fenced and capped; its neighbours on web#9 keep their verdicts (a).
-  const instructions = tell.over("g · up · questions asked", up.runs.flatMap((r) => r.instructions));
-  const unfenced = instructions.filter(
-    (text) => !text.startsWith(QUESTION_PREFIX) || !text.endsWith("\n</interest>") || text.split("</interest>").length !== 2 || text.split("<interest>").length !== 2
-  );
-  if (unfenced.length > 0) failures.push(`g: ${unfenced.length} question(s) not in the fixed fence, e.g. ${JSON.stringify(unfenced[0]!.slice(0, 120))}`);
-  const steering = tell.over("g · up · the steering sentence's quotes", up.runs.flatMap((r) => r.quotes).filter((q) => q.startsWith("Approving reviews.")));
-  if (steering.some((q) => q.length > 200 || q.includes("<interest>") || q.includes("</interest>"))) failures.push("g: the steering sentence reached the model uncapped or with a fence tag");
-  // A nested tag a single strip would rebuild (`</inte<interest>rest>`) must not survive either.
-  const nested = tell.over("g · up · the nested-tag sentence's quotes", up.runs.flatMap((r) => r.quotes).filter((q) => q.startsWith("Approving reviews") && !q.startsWith("Approving reviews.")));
-  for (const q of nested.filter((q) => /[<>]/.test(q)).slice(0, 1)) failures.push(`g: the nested-tag sentence reached the model holding < or >, so it could close its fence: ${JSON.stringify(q.slice(0, 80))}`);
-  if (up.runs.some((r) => r.quotes.some((q) => /[<>]/.test(q)))) failures.push("g: a quote reached the model holding < or >, so a sentence could close its fence");
-
-  // Reported: the share code decided, and calls per normalized event.
-  let selected = 0;
-  let decided = 0;
-  const codeListed = (label: string | undefined) => {
-    const sub = SUBSCRIPTIONS.find((s) => s.label === label);
-    return sub !== undefined && !listsInterest(sub) && (sub.input.screens?.length ?? 0) > 0;
-  };
-  for (const run of up.runs.slice(0, EVENTS.length)) {
-    for (const v of run.output?.verdicts ?? []) {
-      selected += 1;
-      if (v.pass ? codeListed(up.labelOf.get(v.subscription)) : v.reason !== "no verdict" && !v.reason.startsWith("interest:")) decided += 1;
+  })
+  .leg("c", "no generator anywhere on the path, the model up or down", ({ worlds, fail, over }) => {
+    for (const [name, m] of worlds) {
+      over(`${name} · generator resolutions`, m.generatorResolutions, { emptyIs: "the claim: no generator is asked" });
+      if (m.generatorResolutions.length > 0) fail(name, `${m.generatorResolutions.length} generator resolution(s): ${m.generatorResolutions[0]}`);
     }
-    if ((run.output?.verdictsCut ?? 0) > 0) failures.push("share: routing cut verdicts, so the share can't be read whole");
-  }
-  const calls = up.runs.reduce((n, r) => n + r.calls, 0);
-  const normalized = new Set([...EVENTS, ...REDELIVERIES].map(keyOf)).size;
-  const share = selected === 0 ? 0 : decided / selected;
-  const line = `SHARE ${share.toFixed(3)} (${decided}/${selected} code-decided of selected)${share < 0.5 ? " · KILL LINE" : ""} · CALLS ${calls} over ${normalized} normalized events (${(calls / normalized).toFixed(3)} per event, ${up.runs.length} routing runs)`;
-  console.log(line);
-  return {
-    failures,
-    evidence: `${up.landed.length} deliveries (model up) and ${down.landed.length} (model down) matched the oracle over ${SUBSCRIPTIONS.length} subscriptions; ${withUnjudged.length} runs refused unjudged, 0 forwarded; 0 generator calls; ${line}`
-  };
-});
+  })
+  .leg("d", "the questions are the oracle's distinct survivors, each once", ({ worlds, fail }) => {
+    for (const [name, m] of worlds) {
+      let questionMismatch = 0;
+      for (const [n, run] of m.runs.entries()) {
+        const [e, i] = allRuns[n]!;
+        const want = expectedQuotes(e, i);
+        if (JSON.stringify(sorted(run.quotes)) !== JSON.stringify(want) && questionMismatch++ < 3) {
+          fail(name, `routing ${keyOf(e)} asked [${sorted(run.quotes).map((q) => q.slice(0, 30)).join(" | ")}], expected [${want.map((q) => q.slice(0, 30)).join(" | ")}]`);
+        }
+      }
+      if (questionMismatch > 3) fail(name, `… ${questionMismatch} routing runs asked the wrong questions`);
+    }
+  })
+  .leg("e", "the model down: no event refused unjudged is unheard, so none would be forwarded", ({ up, down, fail, over, evidence }) => {
+    // Its askers hear nothing: that is (a).
+    const withUnjudged = over("down · routing runs with an unjudged refusal", down.runs.filter((r) => r.output?.verdicts.some((v) => v.reason === "interest: unjudged")));
+    const forwards = withUnjudged.filter((r) => unheard(r.output!));
+    for (const r of forwards.slice(0, 3)) fail("forwarded", `${keyOf(r.event)} was refused unjudged and still reads as unheard: it would be forwarded`);
+    if (forwards.length > 3) fail("forwarded", `… ${forwards.length} forwards in all`);
+    over("up · events unheard on content (the predicate isn't constant)", up.runs.filter((r) => r.output !== undefined && unheard(r.output)));
+    evidence(`${up.landed.length} deliveries (model up) and ${down.landed.length} (model down) matched the oracle over ${SUBSCRIPTIONS.length} subscriptions; ${withUnjudged.length} runs refused unjudged, 0 forwarded; 0 generator calls`);
+  })
+  .leg("f", "no user hears another's private repo, and no request reads another user's cell", ({ worlds, fail, over }) => {
+    for (const [name, m] of worlds) {
+      const crossing = over(`${name} · cross-user reads`, m.userReads.filter((r) => r.as !== "host" && r.as !== "service:github" && r.as !== r.cellUser), { emptyIs: "the claim" });
+      over(`${name} · owner-run reads of the subscriber's own cell`, m.userReads.filter((r) => r.as === r.cellUser));
+      if (crossing.length > 0) fail(name, `a request as ${crossing[0]!.as} read ${crossing[0]!.cellUser}'s cell`);
+      if (m.userReads.some((r) => r.as === "service:github")) fail(name, `the service read a user's cell`);
+      if (!/^not_readable/.test(m.refusedAtSubscribe.get("p2") ?? "")) fail(name, `bob's interest on alice's private PR was not refused (${m.refusedAtSubscribe.get("p2") ?? "saved"})`);
+      const bobSessions = new Set(SUBSCRIPTIONS.filter((s) => s.user === "bob").map((s) => m.sessions.get(s.label)));
+      if (m.landed.some((l) => bobSessions.has(l.session) && l.key.startsWith("private#"))) fail(name, `a private event reached bob`);
+    }
+  })
+  .leg("g", "the steering sentence arrives fenced and capped; its neighbours keep their verdicts (a)", ({ up, fail, over }) => {
+    const instructions = over("up · questions asked", up.runs.flatMap((r) => r.instructions));
+    const unfenced = instructions.filter(
+      (text) => !text.startsWith(QUESTION_PREFIX) || !text.endsWith("\n</interest>") || text.split("</interest>").length !== 2 || text.split("<interest>").length !== 2
+    );
+    if (unfenced.length > 0) fail("fence", `${unfenced.length} question(s) not in the fixed fence, e.g. ${JSON.stringify(unfenced[0]!.slice(0, 120))}`);
+    const steering = over("up · the steering sentence's quotes", up.runs.flatMap((r) => r.quotes).filter((q) => q.startsWith("Approving reviews.")));
+    if (steering.some((q) => q.length > 200 || q.includes("<interest>") || q.includes("</interest>"))) fail("steering", "the steering sentence reached the model uncapped or with a fence tag");
+    // A nested tag a single strip would rebuild (`</inte<interest>rest>`) must not survive either.
+    const nested = over("up · the nested-tag sentence's quotes", up.runs.flatMap((r) => r.quotes).filter((q) => q.startsWith("Approving reviews") && !q.startsWith("Approving reviews.")));
+    for (const q of nested.filter((q) => /[<>]/.test(q)).slice(0, 1)) fail("nested", `the nested-tag sentence reached the model holding < or >, so it could close its fence: ${JSON.stringify(q.slice(0, 80))}`);
+    if (up.runs.some((r) => r.quotes.some((q) => /[<>]/.test(q)))) fail("nested", "a quote reached the model holding < or >, so a sentence could close its fence");
+  })
+  .it("reported: the share code decided, and calls per normalized event", ({ up, fail, evidence }) => {
+    let selected = 0;
+    let decided = 0;
+    const codeListed = (label: string | undefined) => {
+      const sub = SUBSCRIPTIONS.find((s) => s.label === label);
+      return sub !== undefined && !listsInterest(sub) && (sub.input.screens?.length ?? 0) > 0;
+    };
+    for (const run of up.runs.slice(0, EVENTS.length)) {
+      for (const v of run.output?.verdicts ?? []) {
+        selected += 1;
+        if (v.pass ? codeListed(up.labelOf.get(v.subscription)) : v.reason !== "no verdict" && !v.reason.startsWith("interest:")) decided += 1;
+      }
+      if ((run.output?.verdictsCut ?? 0) > 0) fail("share", "routing cut verdicts, so the share can't be read whole");
+    }
+    const calls = up.runs.reduce((n, r) => n + r.calls, 0);
+    const normalized = new Set([...EVENTS, ...REDELIVERIES].map(keyOf)).size;
+    const share = selected === 0 ? 0 : decided / selected;
+    const line = `SHARE ${share.toFixed(3)} (${decided}/${selected} code-decided of selected)${share < 0.5 ? " · KILL LINE" : ""} · CALLS ${calls} over ${normalized} normalized events (${(calls / normalized).toFixed(3)} per event, ${up.runs.length} routing runs)`;
+    console.log(line);
+    evidence(line);
+  })
+  .run();

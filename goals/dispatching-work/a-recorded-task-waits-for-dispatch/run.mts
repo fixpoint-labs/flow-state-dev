@@ -10,16 +10,21 @@
  * (`../../coordinators/files-tasks-down-the-owners-chain/store.mts`), except
  * what an action answered.
  *
+ * Built on the goal DSL, one leg whose tags keep their old names
+ * (`rec:not-started`, `lineage:refused`, `disp:ref-runs`, `disp:new-runs`).
+ * An attempt that fails is a note; only the last attempt's findings are graded.
+ *
  * Run:      pnpm tsx goals/dispatching-work/a-recorded-task-waits-for-dispatch/run.mts
- * Controls: GOAL_CONTROL=add-starts
+ * Controls: GOAL_CONTROL=add-starts (the DSL re-runs this file under its patch, which the Lab inherits)
  * Attempts: GOAL_ATTEMPTS=<n> fresh Labs, until it first passes (default 2; 1 under a control)
  */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, runGoal } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing } from "../../lib/index.mts";
+import type { ModulePatch } from "../../lib/module-patch.mts";
+import { goal } from "../../lib/goal.mts";
 import { buildShiftManagerPages, startShiftManager } from "../../lib/shift-manager.mts";
 import { loadScriptedClients } from "../../coordinators/files-tasks-down-the-owners-chain/scripted.mts";
 import { requests, sessions, taskRows, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
@@ -43,34 +48,17 @@ const TOUCH_MS = 30_000;
 
 // ---- controls -------------------------------------------------------------------------
 
-interface Control {
-  name: string;
-  assertions: string[];
-  patches: ModulePatch[];
-  does: string;
-}
-
-const CONTROLS: Record<string, Control> = {
-  "add-starts": {
-    name: "add-starts",
-    assertions: ["rec:not-started"],
-    patches: [
-      {
-        module: "packages/orchestration/src/skills/task-tools-mixin.ts",
-        from: String.raw`\.\.\.\(input\.held === true \? \{ held: true \} : \{\}\),`,
-        to: "",
-      },
-    ],
-    does: "the task tools drop createTask's held setting and file the row ready, so writing a task down for a delegate starts it, as before FIX-1875",
+/**
+ * `add-starts`: the task tools drop createTask's held setting and file the row ready, so writing a
+ * task down for a delegate starts it, as before FIX-1875.
+ */
+const ADD_STARTS: ModulePatch[] = [
+  {
+    module: "packages/orchestration/src/skills/task-tools-mixin.ts",
+    from: String.raw`\.\.\.\(input\.held === true \? \{ held: true \} : \{\}\),`,
+    to: "",
   },
-};
-
-const controlName = process.env.GOAL_CONTROL ?? "";
-if (controlName !== "" && CONTROLS[controlName] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${controlName}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = controlName === "" ? undefined : CONTROLS[controlName];
+];
 
 // ---- driving the Lab ----------------------------------------------------------------
 
@@ -182,8 +170,11 @@ async function drive(origin: string, store: string) {
 
 // ---- grading ----------------------------------------------------------------------------
 
-function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures: string[]; notes: string[] } {
-  const failures: string[] = [];
+/** One finding: its tag, and what it saw. */
+type Finding = { tag: string; detail: string };
+
+function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures: Finding[]; notes: string[] } {
+  const failures: Finding[] = [];
   const notes: string[] = [];
   const rows = taskRows(store, ALICE.userId, ORG);
   const all = sessions(store);
@@ -200,17 +191,18 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
     const rec = after.row;
     // A recorded row is held (FIX-2080): filed, and not started until released.
     if (rec === undefined || rec.status !== "waiting" || rec.attempts !== 0 || rec.run !== undefined || after.sessions !== 0) {
-      failures.push(
-        `rec:not-started — wanted the row createTask_tasks filed held ${form} to be held with no run after ${o.touches} touches over ${TOUCH_MS / 1000} s; ` +
+      failures.push({
+        tag: "rec:not-started",
+        detail: `wanted the row createTask_tasks filed held ${form} to be held with no run after ${o.touches} touches over ${TOUCH_MS / 1000} s; ` +
           `recording answered ${show(filed.output ?? filed.error)}, the row ${show(rec && { status: rec.status, attempts: rec.attempts, run: rec.run, assignee: rec.assignee })}, task sessions ${after.sessions}`,
-      );
+      });
     }
   }
 
   // lineage: another conversation's dispatch can't reach it, and changes nothing.
   const reachError = String(o.reached?.output?.error ?? o.reached?.error ?? "");
   if (o.reached === null || o.reached.output?.ok !== false || !reachError.startsWith("task_not_found") || JSON.stringify(o.afterReach) !== JSON.stringify(o.afterTouches.assigned.row)) {
-    failures.push(`lineage:refused — wanted Alice's other conversation's dispatch answered task_not_found and the row unchanged; it answered ${show(o.reached?.output ?? o.reached?.error)}, the row went from ${show(o.afterTouches.assigned.row)} to ${show(o.afterReach)}`);
+    failures.push({ tag: "lineage:refused", detail: `wanted Alice's other conversation's dispatch answered task_not_found and the row unchanged; it answered ${show(o.reached?.output ?? o.reached?.error)}, the row went from ${show(o.afterTouches.assigned.row)} to ${show(o.afterReach)}` });
   }
 
   // disp: each dispatched row ran once, for its delegate, started by the
@@ -224,10 +216,11 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
     const dispatchedAt = reqs.find((q) => q.id === dispatch?.requestId)?.createdAt;
     const afterDispatch = dispatchedAt !== undefined && opened.length === 1 && opened[0]!.createdAt >= dispatchedAt;
     if (r === undefined || r.status !== "done" || r.attempts !== 1 || r.assignee !== assignee || opened.length !== 1 || !afterDispatch || heard !== 1) {
-      failures.push(
-        `${label} — wanted the dispatch to start it, once, for ${assignee}, and it to complete with one completed notice; dispatch answered ${show(dispatch?.output ?? dispatch?.error)} at ${dispatchedAt}, ` +
+      failures.push({
+        tag: label,
+        detail: `wanted the dispatch to start it, once, for ${assignee}, and it to complete with one completed notice; dispatch answered ${show(dispatch?.output ?? dispatch?.error)} at ${dispatchedAt}, ` +
           `the row ${show(r && { status: r.status, attempts: r.attempts, assignee: r.assignee })}, task sessions ${show(opened.map((s) => s.createdAt))}, completed notices ${heard}`,
-      );
+      });
     }
     notes.push(`${label}: ${id} ${r?.status} for ${r?.assignee}, output ${show(r?.output)}`);
   };
@@ -241,68 +234,50 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
 
 // ---- the run --------------------------------------------------------------------------
 
-await runGoal(async () => {
-  const keys = keysServing(MODEL);
-  if (!keys.some((k) => (process.env[k] ?? "") !== "")) {
-    return { failures: [`blocked: no key serves ${MODEL}; none of ${keys.join(", ")} is set`], evidence: "" };
-  }
-  if ((process.env.AI_GATEWAY_API_KEY ?? "") === "") {
-    return { failures: [`blocked: the Lab reaches ${MODEL} through the AI Gateway, and AI_GATEWAY_API_KEY is not set`], evidence: "" };
-  }
-  mkdirSync(join(SCRATCH, "stores"), { recursive: true });
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  const env = control === undefined ? {} : modulePatchEnv(control.patches, REPO_ROOT, mark);
-  if (control !== undefined) say(`control ${control.name}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
+await goal("dispatching-work › a recorded task waits for dispatch", { model: MODEL, issue: "FIX-1875", needs: ["AI_GATEWAY_API_KEY"] })
+  // The recorded row for a delegate starts at once; its dispatch then finds it already started (disp:ref-runs).
+  .control("add-starts", { patches: ADD_STARTS, mustFail: ["rec:not-started"], alsoRed: ["disp:ref-runs"] })
+  .it("recording a task never starts it, and createTask starts a recorded or a new one now", async ({ control, fail, evidence }) => {
+    const keys = keysServing(MODEL);
+    if (!keys.some((k) => (process.env[k] ?? "") !== "")) throw new Error(`blocked: no key serves ${MODEL}; none of ${keys.join(", ")} is set`);
+    mkdirSync(join(SCRATCH, "stores"), { recursive: true });
+    const label = control === "" ? "plain" : control;
 
-  say("building Shift Manager's pages");
-  const pages = await buildShiftManagerPages(join(SCRATCH, "pages"), join(REPO_ROOT, "packages", "shift-manager"));
-  const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === undefined ? 2 : 1));
-  let result = { failures: ["no attempt ran"], notes: [] as string[] };
-  let passedOn = 0;
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const store = join(SCRATCH, "stores", `${RUN_STAMP}-${control?.name ?? "plain"}-${attempt}.sqlite`);
-    const served = await startShiftManager({
-      scratch: SCRATCH,
-      label: `${control?.name ?? "plain"}-${attempt}`,
-      config: join(HERE, "lab", "fsdev.config.mts"),
-      pages,
-      env: { GOAL_STORE: store, ...env },
-      root: join(REPO_ROOT, "packages", "shift-manager"),
-      tsx: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
-      timeoutMs: 180_000,
-    });
-    try {
-      say(`attempt ${attempt} of ${attempts}: the Lab at ${served.origin}, store ${store}, delegates on ${MODEL}`);
-      result = grade(await drive(served.origin, store), store);
-    } catch (error) {
-      result = { failures: [`setup — ${error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error)}`], notes: [] };
-    } finally {
-      await served.stop();
+    say("building Shift Manager's pages");
+    const pages = await buildShiftManagerPages(join(SCRATCH, "pages"), join(REPO_ROOT, "packages", "shift-manager"));
+    const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === "" ? 2 : 1));
+    // Each attempt's findings stay notes until the last attempt is graded: only that one's are failures.
+    let result: { failures: Finding[]; notes: string[] } = { failures: [{ tag: "setup", detail: "no attempt ran" }], notes: [] };
+    let passedOn = 0;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const store = join(SCRATCH, "stores", `${RUN_STAMP}-${label}-${attempt}.sqlite`);
+      const served = await startShiftManager({
+        scratch: SCRATCH,
+        label: `${label}-${attempt}`,
+        config: join(HERE, "lab", "fsdev.config.mts"),
+        pages,
+        env: { GOAL_STORE: store },
+        root: join(REPO_ROOT, "packages", "shift-manager"),
+        tsx: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
+        timeoutMs: 180_000,
+      });
+      try {
+        say(`attempt ${attempt} of ${attempts}: the Lab at ${served.origin}, store ${store}, delegates on ${MODEL}`);
+        result = grade(await drive(served.origin, store), store);
+      } catch (error) {
+        result = { failures: [{ tag: "setup", detail: error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error) }], notes: [] };
+      } finally {
+        await served.stop();
+      }
+      for (const note of result.notes) say(`attempt ${attempt}: ${note}`);
+      say(`attempt ${attempt}: ${result.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(result.failures.map((f) => f.tag))].join(", ")})`}`);
+      for (const failure of result.failures) say(`attempt ${attempt}: ${failure.tag} — ${failure.detail}`);
+      if (result.failures.length === 0) {
+        passedOn = attempt;
+        break;
+      }
     }
-    for (const note of result.notes) say(`attempt ${attempt}: ${note}`);
-    say(`attempt ${attempt}: ${result.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(result.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
-    for (const failure of result.failures) say(`attempt ${attempt}: ${failure}`);
-    if (result.failures.length === 0) {
-      passedOn = attempt;
-      break;
-    }
-  }
-  if (control !== undefined) assertPatched(control.patches, REPO_ROOT, mark);
-
-  const failures = [...result.failures];
-  if (control !== undefined) {
-    for (const assertion of control.assertions) {
-      const named = failures.some((f) => f.startsWith(`${assertion} `));
-      failures.unshift(
-        named
-          ? `control ${control.name}: ${assertion} failed, as it must`
-          : `control ${control.name}: ${assertion} did NOT fail, so the check can't see what the control removes`,
-      );
-    }
-  }
-  return {
-    failures,
-    evidence: `rec, lineage and disp PASS on attempt ${passedOn} of ${attempts}, delegates on ${MODEL} through Shift Manager's command`,
-  };
-});
+    for (const { tag, detail } of result.failures) fail(tag, detail);
+    evidence(`rec, lineage and disp PASS on attempt ${passedOn} of ${attempts}, delegates on ${MODEL} through Shift Manager's command`);
+  })
+  .run();

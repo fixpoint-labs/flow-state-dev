@@ -30,6 +30,7 @@ interface Pull {
   closedBy: string | null;
   head: string;
   reviews: Row[];
+  /** Comments on its conversation, not on a line. */
   comments: Row[];
 }
 
@@ -57,8 +58,8 @@ export interface ScriptedGitHub {
   heads(n: number): string[];
   /** Report `name` on commit `sha`: running without a conclusion. A second report updates the run. */
   check(sha: string, name: string, conclusion?: "success" | "failure"): void;
-  /** Post a review on pull request `n`'s head as the operator, with one review comment when `thread` is given. */
-  review(n: number, body: string, thread?: string): void;
+  /** Post a review on pull request `n`'s head as the operator. */
+  review(n: number, body: string): void;
   /** Merge pull request `n`, as its owner does. */
   merge(n: number): void;
   close(): void;
@@ -104,8 +105,18 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
   let api = "";
   const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
   const repository = { full_name: REPO, name: "app", private: false, default_branch: "main", owner: { login: "acme" }, url: `https://api.github.com/repos/${REPO}` };
+  /** Each file the pull request changes, with its diff, as GitHub lists them. */
+  const filesOf = (p: Pull): Row[] =>
+    git(bare, "diff", "--name-status", "--no-renames", `main...${p.head}`)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [status, filename] = line.split("\t") as [string, string];
+        const diff = git(bare, "diff", "--no-renames", `main...${p.head}`, "--", filename);
+        return { filename, status: { A: "added", D: "removed" }[status] ?? "modified", patch: diff.slice(diff.indexOf("\n@@") + 1) };
+      });
   const pullJson = (p: Pull) => ({
-    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: false, labels: [],
+    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: false, labels: [], changed_files: filesOf(p).length,
     state: p.state, merged: p.mergedAt !== null, merged_at: p.mergedAt, closed_at: p.state === "closed" ? p.updatedAt : null,
     created_at: p.createdAt, updated_at: p.updatedAt, user: user(p.by), author_association: "COLLABORATOR",
     head: { ref: p.branch, sha: p.head, repo: repository }, base: { ref: "main", sha: tip("main"), repo: repository },
@@ -115,11 +126,9 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
     started_at: run.startedAt, completed_at: run.completedAt, html_url: `https://github.com/${REPO}/runs/${run.id}`,
     app: { slug: "github-actions", type: "Bot", login: "github-actions[bot]" }, check_suite: { id: run.id + 500_000 },
   });
-  const review = (p: Pull, by: string, sha: string, body: string, comments: Row[]) => {
+  const review = (p: Pull, by: string, sha: string, body: string, event: string) => {
     const id = ++ids;
-    const base = { user: user(by), author_association: "OWNER", commit_id: sha };
-    p.reviews.push({ ...base, id, body, state: "COMMENTED", submitted_at: now(), html_url: `${url(p.number)}#pullrequestreview-${id}` });
-    for (const c of comments) p.comments.push({ ...base, id: ++ids, body: c.body, path: c.path, line: c.line, pull_request_review_id: id, created_at: now(), updated_at: now(), html_url: `${url(p.number)}#discussion_r${ids}`, pull_request_url: `https://api.github.com/repos/${REPO}/pulls/${p.number}` });
+    p.reviews.push({ id, user: user(by), author_association: "OWNER", commit_id: sha, body, state: ({ APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" } as Row)[event] ?? "COMMENTED", submitted_at: now(), html_url: `${url(p.number)}#pullrequestreview-${id}` });
     p.updatedAt = now();
     return p.reviews.at(-1)!;
   };
@@ -153,9 +162,16 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
       if (p === undefined) return [404, { message: "Not Found" }];
       const [, kind, , rest] = m;
       if (rest === undefined) return [200, kind === "pulls" ? pullJson(p) : { ...pullJson(p), pull_request: { url: `${api}${at}` }, closed_by: p.closedBy === null ? null : user(p.closedBy) }];
-      if (rest === "reviews" && method === "POST") return [200, review(p, login, body.commit_id ?? p.head, body.body ?? "", (body.comments ?? []) as Row[])];
+      if (rest === "reviews" && method === "POST") return [200, review(p, login, body.commit_id ?? p.head, body.body ?? "", body.event ?? "COMMENT")];
       if (rest === "reviews") return [200, p.reviews];
-      if (rest === "comments") return [200, kind === "pulls" ? p.comments : []];
+      if (rest === "files") return [200, filesOf(p)];
+      if (rest === "comments" && kind === "issues" && method === "POST") {
+        const id = ++ids;
+        p.comments.push({ id, user: user(login), author_association: "OWNER", body: body.body, created_at: now(), updated_at: now(), html_url: `${url(p.number)}#issuecomment-${id}`, issue_url: `https://api.github.com/repos/${REPO}/issues/${p.number}` });
+        p.updatedAt = now();
+        return [201, p.comments.at(-1)!];
+      }
+      if (rest === "comments") return [200, kind === "issues" ? p.comments : []];
       if (rest === "timeline") return [200, p.closedBy === null ? [] : [{ event: "closed", created_at: p.updatedAt, actor: user(p.closedBy) }]];
     }
     m = /^\/commits\/([0-9a-f]{40})\/(check-runs|check-suites|status)$/.exec(at);
@@ -266,10 +282,10 @@ exit 1
       if (run === undefined) runs.push((run = { id: ++ids, sha, name, startedAt: now(), completedAt: null, conclusion: null }));
       if (conclusion !== undefined) [run.conclusion, run.completedAt] = [conclusion, now()];
     },
-    review: (n, body, thread) => {
+    review: (n, body) => {
       refresh();
       const p = pulls[n - 1]!;
-      review(p, LOGINS["operator-token"]!, p.head, body, thread === undefined ? [] : [{ body: thread, path: "goal-work", line: 1 }]);
+      review(p, LOGINS["operator-token"]!, p.head, body, "COMMENT");
     },
     merge: (n) => (refresh(), merge(pulls[n - 1]!, LOGINS["operator-token"]!)),
     close: () => {

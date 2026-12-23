@@ -28,7 +28,8 @@
  * before 1.0 an old record is abandoned, never read (BP-034). No leg checks it.
  *
  * Model-free. `--at <ref>` reads another commit's tree (default `HEAD`). Control:
- *   --at <origin/main before FIX-2479>   must FAIL on open, with the open names listed
+ *   GOAL_CONTROL=before-renames (the same as `--at <origin/main before FIX-2479>`)
+ *     must FAIL on open, with the open names listed; it runs the open leg alone
  *
  * Run: pnpm tsx goals/vocabulary/resource-names/a-consumer-meets-one-word/run.mts [--at <ref>]
  */
@@ -37,7 +38,8 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, runGoal } from "../../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir } from "../../../lib/index.mts";
+import { goal } from "../../../lib/goal.mts";
 
 /** The rule as built: the glossary, the guard, and the modules the guard imports, so an older tree under `--at` runs it whole. */
 const RULE_FILES = ["docs/contributing/glossary.mjs", "scripts/check-retired-terms.mjs", "scripts/mechanism-exports.mjs", "scripts/pending-changesets.mjs"];
@@ -55,7 +57,9 @@ const RELEASED = [
   'Collection pattern "tenant/**" can reach the rows of owner-private collection "tenant/~u"',
 ];
 
-const at = process.argv.includes("--at") ? process.argv[process.argv.indexOf("--at") + 1]! : "HEAD";
+/** origin/main before FIX-2479: the tree before the renames, the control's. */
+const BEFORE_RENAMES = "e4c37df54";
+const at = process.env.GOAL_CONTROL === "before-renames" ? BEFORE_RENAMES : process.argv.includes("--at") ? process.argv[process.argv.indexOf("--at") + 1]! : "HEAD";
 const commit = execFileSync("git", ["rev-parse", at], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
 const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
 
@@ -98,78 +102,83 @@ function guard(dir: string, args: string[]): Run {
 /** The lines the guard's `--list` reports under the resource entry: `path:line  [collection-row]  text`. */
 const resourceLines = (out: string) => out.split("\n").filter((line) => line.includes(`  [${RULE}]  `));
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [`tree ${commit.slice(0, 10)}${commit === head ? "" : ` with the rule as built at ${head.slice(0, 10)}`}`];
+/** What the open leg found, which reaches counts its own reports past. */
+const memo: { open?: string[] } = {};
 
-  // ---- open ----
-  const tree = copyOf("open");
-  const listed = guard(tree, ["--list", RULE]);
-  const tracked = Number(/^tracked files: (\d+)$/m.exec(listed.out)?.[1] ?? 0);
-  tell.over("open: tracked files the guard read", tracked > 0 ? [tracked] : []);
-  const open = resourceLines(listed.out);
-  if (open.length > 0) failures.push(`open: OPEN ${open.length} — the resource entry reports, at whole-tree scope:\n    ${open.join("\n    ")}`);
-  else evidence.push(`open: OPEN 0 over ${tracked} tracked files`);
-
-  // ---- reaches ----
-  const id = randomBytes(3).toString("hex");
-  const names = { row: `Zq${id}Row`, item: `useZq${id}CollectionItem`, state: `Zq${id}State` };
-  const plants: Record<string, string> = {
-    [`packages/harness-manager/src/zz-goal-${id}.ts`]: `export type ${names.row} = { id: string };\n`,
-    [`packages/react/src/zz-goal-${id}.ts`]: `export function ${names.item}() {}\n`,
-    [`packages/workspace/src/zz-goal-${id}.ts`]: `export type ${names.state} =\n  | "idle"\n  | "done";\n`,
-  };
-  const planted = guard(copyOf("reaches", plants), ["--list", RULE]);
-  const reached = resourceLines(planted.out);
-  for (const path of tell.over("reaches: names committed to main", Object.keys(plants))) {
-    if (!reached.some((line) => line.startsWith(`${path}:1  `))) failures.push(`reaches: the whole-tree run did not report ${path}, committed to main with no diff to hold it`);
-  }
-  if (planted.status === 0) failures.push("reaches: the guard passed with the committed names in the tree");
-  evidence.push(`reaches: ${reached.length - open.length} committed names reported (${Object.values(names).join(", ")})`);
-
-  // ---- control ----
-  const control = guard(tree, ["--control"]);
-  const { PLANTS } = await import(`${pathToFileURL(join(tree, GUARD)).href}?${RUN_STAMP}`);
-  const ours = (PLANTS as Array<{ path: string; line: string; term: string | null }>).filter((p) => p.term === RULE);
-  const packageOf = (path: string) => /^(packages\/[^/]+)\//.exec(path)?.[1];
-  const fooRow = ours.filter((p) => /\bFooRow\b/.test(p.line));
-  const fooItem = ours.filter((p) => /\buseFooCollectionItem\b/.test(p.line));
-  const rowPackages = new Set(fooRow.map((p) => packageOf(p.path)).filter(Boolean));
-  if (rowPackages.size < 2) failures.push(`control: the guard plants a FooRow type in ${rowPackages.size} package(s); it must plant one in more than one`);
-  if (fooItem.length === 0) failures.push("control: the guard plants no useFooCollectionItem export");
-  for (const p of tell.over("control: FooRow and useFooCollectionItem plants", [...fooRow, ...fooItem])) {
-    if (!new RegExp(`^plant ${p.path.replace(/[./]/g, "\\$&")}:\\d+ \\(${RULE}(?:, read [\\w-]+)?\\): refused$`, "m").test(control.out)) failures.push(`control: the guard's --control did not refuse ${p.path} (${p.line})`);
-  }
-  if (control.status !== 0) failures.push(`control: the guard's --control failed\n${control.out.split("\n").filter((l) => /SLIPPED|CONTROL/.test(l)).join("\n")}`);
-  evidence.push(`control: FooRow refused in ${[...rowPackages].join(", ")}, useFooCollectionItem in ${fooItem.map((p) => packageOf(p.path)).join(", ")}`);
-
-  // ---- exemptions ----
-  const glossary = await import(`${pathToFileURL(join(tree, "docs/contributing/glossary.mjs")).href}?${RUN_STAMP}`);
-  const rule = glossary.TREE_RULES?.find((r: { id: string }) => r.id === RULE);
-  if (rule === undefined) failures.push(`exemptions: the glossary has no whole-tree rule "${RULE}" (TREE_RULES)`);
-  else if ("context" in rule) failures.push("exemptions: the resource matcher still narrows its Row declarations by a context");
-  const kept = ((glossary.TREE_EXEMPTIONS ?? []) as Array<Record<string, any>>).filter((e) => (e.rules ?? []).includes(RULE));
-  const paths = git(tree, ["ls-files", "-z"]).split("\0").filter(Boolean);
-  const SHAPES: Record<string, string> = { "store-adapter-rows": "id,path,rules,why", "ui-list-rows": "id,path,rules,why", "stored-field-names": "fields,id,rules,why", "released-quotes": "id,pages,quotes,rules,why" };
-  for (const e of tell.over("exemptions: the resource entry's exemptions", kept)) {
-    const shape = Object.keys(e).sort().join(",");
-    if (SHAPES[e.id] !== shape) {
-      failures.push(`exemptions: "${e.id ?? e.why}" (${shape}) is none of the allowed four: store-adapter and UI-list path rules, D2's stored field names, D4's released quotes`);
-      continue;
+await goal("vocabulary › resource names: a consumer meets one word", { model: "n/a" })
+  .control("before-renames", { mustFail: ["open:open"], legs: ["open"] })
+  .setup(({ evidence }) => {
+    evidence(`tree ${commit.slice(0, 10)}${commit === head ? "" : ` with the rule as built at ${head.slice(0, 10)}`}`);
+    return { tree: copyOf("open") };
+  })
+  .leg("open", "the guard's whole-tree run reports no line under the resource entry", ({ tree, fail, over, evidence }) => {
+    const listed = guard(tree, ["--list", RULE]);
+    const tracked = Number(/^tracked files: (\d+)$/m.exec(listed.out)?.[1] ?? 0);
+    over("tracked files the guard read", tracked > 0 ? [tracked] : []);
+    const open = memo.open = resourceLines(listed.out);
+    if (open.length > 0) fail("open", `OPEN ${open.length}: the resource entry reports, at whole-tree scope:\n    ${open.join("\n    ")}`);
+    else evidence(`OPEN 0 over ${tracked} tracked files`);
+  })
+  .leg("reaches", "names committed into main, with no diff to hold them, are each reported by the same run", ({ fail, over, evidence }) => {
+    const id = randomBytes(3).toString("hex");
+    const names = { row: `Zq${id}Row`, item: `useZq${id}CollectionItem`, state: `Zq${id}State` };
+    const plants: Record<string, string> = {
+      [`packages/harness-manager/src/zz-goal-${id}.ts`]: `export type ${names.row} = { id: string };\n`,
+      [`packages/react/src/zz-goal-${id}.ts`]: `export function ${names.item}() {}\n`,
+      [`packages/workspace/src/zz-goal-${id}.ts`]: `export type ${names.state} =\n  | "idle"\n  | "done";\n`,
+    };
+    const planted = guard(copyOf("reaches", plants), ["--list", RULE]);
+    const reached = resourceLines(planted.out);
+    for (const path of over("names committed to main", Object.keys(plants))) {
+      if (!reached.some((line) => line.startsWith(`${path}:1  `))) fail("reported", `the whole-tree run did not report ${path}, committed to main with no diff to hold it`);
     }
-    if (e.id === "store-adapter-rows" || e.id === "ui-list-rows") {
-      const kind = e.id === "store-adapter-rows" ? STORE_ADAPTER : UI_LIST;
-      const stray = paths.filter((p) => e.path.test(p) && !kind.test(p));
-      if (stray.length > 0) failures.push(`exemptions: "${e.id}" keeps files that are not ${e.id === "store-adapter-rows" ? "a store adapter" : "a UI list module"}: ${stray.slice(0, 5).join(", ")}`);
+    if (planted.status === 0) fail("guard-passed", "the guard passed with the committed names in the tree");
+    evidence(`${reached.length - (memo.open?.length ?? 0)} committed names reported (${Object.values(names).join(", ")})`);
+  })
+  .leg("control", "the guard's --control refuses its planted FooRow type and useFooCollectionItem export, in more than one package", async ({ tree, fail, over, evidence }) => {
+    const control = guard(tree, ["--control"]);
+    const { PLANTS } = await import(`${pathToFileURL(join(tree, GUARD)).href}?${RUN_STAMP}`);
+    const ours = (PLANTS as Array<{ path: string; line: string; term: string | null }>).filter((p) => p.term === RULE);
+    const packageOf = (path: string) => /^(packages\/[^/]+)\//.exec(path)?.[1];
+    const fooRow = ours.filter((p) => /\bFooRow\b/.test(p.line));
+    const fooItem = ours.filter((p) => /\buseFooCollectionItem\b/.test(p.line));
+    const rowPackages = new Set(fooRow.map((p) => packageOf(p.path)).filter(Boolean));
+    if (rowPackages.size < 2) fail("row-plants", `the guard plants a FooRow type in ${rowPackages.size} package(s); it must plant one in more than one`);
+    if (fooItem.length === 0) fail("item-plant", "the guard plants no useFooCollectionItem export");
+    for (const p of over("FooRow and useFooCollectionItem plants", [...fooRow, ...fooItem])) {
+      if (!new RegExp(`^plant ${p.path.replace(/[./]/g, "\\$&")}:\\d+ \\(${RULE}(?:, read [\\w-]+)?\\): refused$`, "m").test(control.out)) fail("refused", `the guard's --control did not refuse ${p.path} (${p.line})`);
     }
-    if (e.id === "released-quotes") {
-      const stray = paths.filter((p) => e.pages.test(p) && !PUBLISHED_PAGE.test(p));
-      if (stray.length > 0) failures.push(`exemptions: the released-quote rule reads pages that are not published: ${stray.slice(0, 5).join(", ")}`);
-      const quotes = e.quotes as RegExp[];
-      if (quotes.length !== RELEASED.length) failures.push(`exemptions: the released-quote rule names ${quotes.length} texts, not the three released messages`);
-      for (const text of RELEASED) if (!quotes.some((q) => new RegExp(q.source).test(text))) failures.push(`exemptions: the released-quote rule does not name "${text}"`);
-      for (const q of quotes) if (!RELEASED.some((text) => new RegExp(q.source).test(text))) failures.push(`exemptions: the released-quote rule names /${q.source}/, which is no released message`);
+    if (control.status !== 0) fail("verdict", `the guard's --control failed\n${control.out.split("\n").filter((l) => /SLIPPED|CONTROL/.test(l)).join("\n")}`);
+    evidence(`FooRow refused in ${[...rowPackages].join(", ")}, useFooCollectionItem in ${fooItem.map((p) => packageOf(p.path)).join(", ")}`);
+  })
+  .leg("exemptions", "the resource entry keeps nothing beyond the four decided exemptions", async ({ tree, fail, over, evidence }) => {
+    const glossary = await import(`${pathToFileURL(join(tree, "docs/contributing/glossary.mjs")).href}?${RUN_STAMP}`);
+    const rule = glossary.TREE_RULES?.find((r: { id: string }) => r.id === RULE);
+    if (rule === undefined) fail("rule", `the glossary has no whole-tree rule "${RULE}" (TREE_RULES)`);
+    else if ("context" in rule) fail("rule", "the resource matcher still narrows its Row declarations by a context");
+    const kept = ((glossary.TREE_EXEMPTIONS ?? []) as Array<Record<string, any>>).filter((e) => (e.rules ?? []).includes(RULE));
+    const paths = git(tree, ["ls-files", "-z"]).split("\0").filter(Boolean);
+    const SHAPES: Record<string, string> = { "store-adapter-rows": "id,path,rules,why", "ui-list-rows": "id,path,rules,why", "stored-field-names": "fields,id,rules,why", "released-quotes": "id,pages,quotes,rules,why" };
+    for (const e of over("the resource entry's exemptions", kept)) {
+      const shape = Object.keys(e).sort().join(",");
+      if (SHAPES[e.id] !== shape) {
+        fail("kinds", `"${e.id ?? e.why}" (${shape}) is none of the allowed four: store-adapter and UI-list path rules, D2's stored field names, D4's released quotes`);
+        continue;
+      }
+      if (e.id === "store-adapter-rows" || e.id === "ui-list-rows") {
+        const kind = e.id === "store-adapter-rows" ? STORE_ADAPTER : UI_LIST;
+        const stray = paths.filter((p) => e.path.test(p) && !kind.test(p));
+        if (stray.length > 0) fail("paths", `"${e.id}" keeps files that are not ${e.id === "store-adapter-rows" ? "a store adapter" : "a UI list module"}: ${stray.slice(0, 5).join(", ")}`);
+      }
+      if (e.id === "released-quotes") {
+        const stray = paths.filter((p) => e.pages.test(p) && !PUBLISHED_PAGE.test(p));
+        if (stray.length > 0) fail("quotes", `the released-quote rule reads pages that are not published: ${stray.slice(0, 5).join(", ")}`);
+        const quotes = e.quotes as RegExp[];
+        if (quotes.length !== RELEASED.length) fail("quotes", `the released-quote rule names ${quotes.length} texts, not the three released messages`);
+        for (const text of RELEASED) if (!quotes.some((q) => new RegExp(q.source).test(text))) fail("quotes", `the released-quote rule does not name "${text}"`);
+        for (const q of quotes) if (!RELEASED.some((text) => new RegExp(q.source).test(text))) fail("quotes", `the released-quote rule names /${q.source}/, which is no released message`);
+      }
     }
-  }
-  evidence.push(`exemptions: ${kept.map((e) => e.id).join(", ")}`);
-  return { failures, evidence: evidence.join("; ") };
-});
+    evidence(`${kept.map((e) => e.id).join(", ")}`);
+  })
+  .run();

@@ -46,7 +46,8 @@
  *     never kept from a conversation-result task. Must FAIL k's conversation half.
  *
  * Run: pnpm tsx goals/task-board/background-error-fails-the-attempt/run.mts
- * Legs: GOAL_LEGS=a,b,...,k (default: all)
+ * Legs: GOAL_LEGS=a,b,...,k (default: all); a leg that throws records
+ * `<leg>:threw` and the next leg still runs. `--list` prints legs and controls.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -77,67 +78,26 @@ import { messageLogOf } from "../../../packages/workforce/src/messages/message-l
 import { MESSAGE_RECEIVED_ENTRY } from "../../../packages/workforce/src/messages/keys.ts";
 import {
   RUN_STAMP,
-  runPatchedGoal,
   goalTmpDir,
   actingAs,
-  runGoal,
   silentLogger,
   untilIdle,
-  type ModulePatch,
   workforceTree,
   workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER = "u_background_error";
 const ORG = "org_background_error";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("background-error");
 /** Where each worker writes what it saw and did, from inside its own run. */
 const PROOFS = join(SCRATCH, "proofs.ndjson");
-const ALL_LEGS = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] as const;
 /** The memo worker's one answer. */
 const MEMO_ANSWER = "The memo is written.";
 
-const PATCHES: Record<string, ModulePatch[]> = {
-  // The gate is told of no background failures: today's behaviour.
-  "drop-background-failures": [
-    {
-      module: "packages/orchestration/src/task-board/task-request.ts",
-      from: String.raw`const background = ending.backgroundFailures\?\.\[0\];`,
-      to: "const background = undefined;"
-    }
-  ],
-  // The after-answer step fails a conversation-result task's attempt too.
-  "no-conversation-carve-out": [
-    {
-      module: "packages/workforce/src/agent-worker-flow.ts",
-      from: String.raw`if \(!\(await worksConversationResultTask\(ctx as never\)\)\) throw error;`,
-      to: "throw error;"
-    }
-  ]
-};
-const CONTROL_LEGS: Record<string, string[]> = {
-  "drop-background-failures": ["a", "b", "c", "d", "f", "g", "h", "i", "j", "k"],
-  "no-conversation-carve-out": ["k"]
-};
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this same file again with its patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH, GOAL_LEGS: process.env.GOAL_LEGS ?? CONTROL_LEGS[CONTROL]!.join(",") }
-  }).status);
-}
-const legs = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
 
 type Proof = {
   kind: "turn" | "woken" | "message" | "plain" | "step" | "capture";
@@ -511,15 +471,8 @@ const word = (name: string) => `${name} ${RUN_STAMP}`;
 // ---- the legs ----------------------------------------------------------------
 
 type Host = Awaited<ReturnType<ReturnType<typeof buildHost>["connect"]>>;
-type Tell = Parameters<Parameters<typeof runGoal>[0]>[1];
-
-interface Run {
-  h: Host;
-  conversation: string;
-  failures: string[];
-  notes: string[];
-  tell: Tell;
-}
+/** What every leg reads and writes through: the host, the desk's conversation, and the leg's own grading. */
+type Run = { h: Host; conversation: string } & Pick<LegContext, "fail" | "over" | "evidence">;
 
 const show = (value: unknown) => JSON.stringify(value);
 
@@ -555,32 +508,33 @@ const errorOf = (row: Task | undefined) => String(row?.error ?? row?.feedback ??
  */
 async function gradeRetried(run: Run, leg: string, taskId: string): Promise<void> {
   const row = await run.h.byId(taskId);
-  const turns = run.tell.over(`${leg} · the task's own turns`, proofsOf(taskId, "turn"));
+  const turns = run.over(`the task's own turns`, proofsOf(taskId, "turn"));
   const second = turns.find((t) => t.attempt === 2);
   const firstAnswers = turns.filter((t) => t.attempt === 1).map((t) => t.answer);
   if (row?.status !== "done" || row.attempts !== 2 || second === undefined || row.output !== second.answer) {
-    run.failures.push(
-      `${leg}:done-on-attempt-2 — wanted it completed on attempt 2 with that attempt's answer; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}, attempt 2 answered ${show(second?.answer)}`
+    run.fail(
+      "done-on-attempt-2",
+      `wanted it completed on attempt 2 with that attempt's answer; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}, attempt 2 answered ${show(second?.answer)}`
     );
   }
   if (firstAnswers.some((answer) => JSON.stringify(row).includes(String(answer)))) {
-    run.failures.push(`${leg}:no-attempt-1-result — attempt 1's answer ${show(firstAnswers)} is on the row: ${show(row)}`);
+    run.fail("no-attempt-1-result", `attempt 1's answer ${show(firstAnswers)} is on the row: ${show(row)}`);
   }
   const told = await heard(run, taskId);
-  if (told.length !== 1) run.failures.push(`${leg}:heard-once — wanted one ending heard; heard ${show(told)}`);
+  if (told.length !== 1) run.fail("heard-once", `wanted one ending heard; heard ${show(told)}`);
 }
 
 /** "As b": failed after 1 attempt, its error naming `stepName`, one ending heard. */
 async function gradeFailed(run: Run, leg: string, taskId: string, stepName: string): Promise<void> {
   const row = await run.h.byId(taskId);
   if (row?.status !== "failed" || row.attempts !== 1) {
-    run.failures.push(`${leg}:failed-after-1-attempt — wanted it failed after 1 attempt; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
+    run.fail("failed-after-1-attempt", `wanted it failed after 1 attempt; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
   }
   if (!errorOf(row).includes(`"${stepName}"`)) {
-    run.failures.push(`${leg}:names-the-step — wanted its error to name "${stepName}"; it reads ${show(errorOf(row))}`);
+    run.fail("names-the-step", `wanted its error to name "${stepName}"; it reads ${show(errorOf(row))}`);
   }
   const told = await heard(run, taskId);
-  if (told.length !== 1) run.failures.push(`${leg}:heard-once — wanted one failure notice; heard ${show(told)}`);
+  if (told.length !== 1) run.fail("heard-once", `wanted one failure notice; heard ${show(told)}`);
 }
 
 /** Resolve a task's pending stop and continue its request through the engine, under `signal` when given. */
@@ -619,12 +573,12 @@ async function legA(run: Run): Promise<void> {
   const turns = proofsOf(checkpointed, "turn");
   const [first, second] = [turns.find((t) => t.attempt === 1), turns.find((t) => t.attempt === 2)];
   if (row?.status !== "done" || row.attempts !== 2 || row.output !== `checkpoint ${second?.requestId}`) {
-    run.failures.push(`a:done-on-attempt-2 — wanted the checkpointed task completed on attempt 2 with that attempt's checkpoint; it is ${row?.status} on ${row?.attempts}, output ${show(row?.output)}`);
+    run.fail("done-on-attempt-2", `wanted the checkpointed task completed on attempt 2 with that attempt's checkpoint; it is ${row?.status} on ${row?.attempts}, output ${show(row?.output)}`);
   }
   if (second?.priorOutput !== `checkpoint ${first?.requestId}`) {
-    run.failures.push(`a:checkpoint-carries-over — wanted attempt 1's checkpoint on the row when attempt 2 began; it read ${show(second?.priorOutput)}`);
+    run.fail("checkpoint-carries-over", `wanted attempt 1's checkpoint on the row when attempt 2 began; it read ${show(second?.priorOutput)}`);
   }
-  run.notes.push(`a: plain, forEachSideChain and checkpointed tasks each completed on attempt 2; the checkpoint carried over`);
+  run.evidence(`plain, forEachSideChain and checkpointed tasks each completed on attempt 2; the checkpoint carried over`);
 }
 
 /** b. It always throws, one attempt. */
@@ -632,7 +586,7 @@ async function legB(run: Run): Promise<void> {
   const taskId = await file(run, word("[bg:always] write after you answer, always failing"), { maxAttempts: 1 });
   await settle(run);
   await gradeFailed(run, "b", taskId, "bg-after-answer");
-  run.notes.push(`b: failed after 1 attempt: ${errorOf(await run.h.byId(taskId)).slice(0, 80)}`);
+  run.evidence(`failed after 1 attempt: ${errorOf(await run.h.byId(taskId)).slice(0, 80)}`);
 }
 
 /** c. A step each of the flow's two requestFinished fills starts throws; one attempt each. */
@@ -642,7 +596,7 @@ async function legC(run: Run): Promise<void> {
   await settle(run);
   await gradeFailed(run, "c", finish, "bg-on-finished");
   await gradeFailed(run, "c", completed, "bg-on-completed");
-  run.notes.push(`c: the steps both requestFinished fills start each failed their task after 1 attempt`);
+  run.evidence(`the steps both requestFinished fills start each failed their task after 1 attempt`);
 }
 
 /** d. The same flow as a plain request: it completes, and no task row exists. */
@@ -651,21 +605,21 @@ async function legD(run: Run): Promise<void> {
   const session = await run.h.http.open("doer", { workerId: "eng.doer" });
   await run.h.http.act("doer", session, "respond", { message: word("[bg:always] a plain request") });
   await run.h.idle();
-  const requests = run.tell.over("d · the plain session's requests", (await run.h.requests(session)).filter((r) => r.actionName === "respond"));
+  const requests = run.over("the plain session's requests", (await run.h.requests(session)).filter((r) => r.actionName === "respond"));
   const threw = readProofs().filter((p) => p.kind === "step" && p.step === "bg-after-answer" && p.did === "threw" && p.sessionId === session);
   if (requests.some((r) => r.status !== "completed") || threw.length !== 1) {
-    run.failures.push(`d:completed — wanted the plain request completed with its background step having thrown; requests ${show(requests.map((r) => r.status))}, threw ${threw.length}`);
+    run.fail("completed", `wanted the plain request completed with its background step having thrown; requests ${show(requests.map((r) => r.status))}, threw ${threw.length}`);
   }
   const after = (await run.h.rows()).length;
-  if (after !== before) run.failures.push(`d:no-task-row — wanted no row filed; ${before} rows before, ${after} after`);
-  run.notes.push(`d: the plain request completed; its step threw and was logged; no row`);
+  if (after !== before) run.fail("no-task-row", `wanted no row filed; ${before} rows before, ${after} after`);
+  run.evidence(`the plain request completed; its step threw and was logged; no row`);
 }
 
 /** e. A cancel while background work runs. */
 async function legE(run: Run): Promise<void> {
   const taskId = await file(run, word("[cancel-steps][hold:1500] cancel me while I work"));
   if (!(await run.h.until(async () => (await run.h.byId(taskId))?.status === "running", 10_000))) {
-    run.failures.push(`e:cancelled — the task never started: ${show(await run.h.byId(taskId))}`);
+    run.fail("cancelled", `the task never started: ${show(await run.h.byId(taskId))}`);
     return;
   }
   await sleep(200);
@@ -679,19 +633,19 @@ async function legE(run: Run): Promise<void> {
   }
   await settle(run);
   const row = await run.h.byId(taskId);
-  const steps = run.tell.over(
-    "e · the cancel leg's steps",
+  const steps = run.over(
+    "the cancel leg's steps",
     readProofs().filter((p) => p.kind === "step" && (p.step === "bg-stops-on-cancel" || p.step === "bg-throws-anyway") && p.sessionId === row?.run?.sessionId)
   );
   if (row?.status !== "cancelled" || row.attempts !== 1 || row.error !== undefined || proofsOf(taskId, "turn").length > 1) {
-    run.failures.push(`e:cancelled — wanted it cancelled, not failed, not re-pended; it is ${row?.status} on attempt ${row?.attempts}, error ${show(row?.error)}; the cancel said ${show(cancelled)}`);
+    run.fail("cancelled", `wanted it cancelled, not failed, not re-pended; it is ${row?.status} on attempt ${row?.attempts}, error ${show(row?.error)}; the cancel said ${show(cancelled)}`);
   }
   if (!steps.some((p) => p.step === "bg-throws-anyway" && p.did === "threw") || !steps.some((p) => p.step === "bg-stops-on-cancel" && p.did === "stopped")) {
-    run.failures.push(`e:both-steps — wanted one step to stop on the cancel and one to throw after it anyway; they did ${show(steps.map((p) => [p.step, p.did]))}`);
+    run.fail("both-steps", `wanted one step to stop on the cancel and one to throw after it anyway; they did ${show(steps.map((p) => [p.step, p.did]))}`);
   }
   const request = (await run.h.requests(row?.run?.sessionId ?? "")).find((r) => r.id === requestId);
-  if (request?.status !== "aborted") run.failures.push(`e:request-stopped — wanted the task's request aborted; it is ${request?.status}`);
-  run.notes.push(`e: cancelled on attempt 1; steps ${show(steps.map((p) => [p.step, p.did]))}`);
+  if (request?.status !== "aborted") run.fail("request-stopped", `wanted the task's request aborted; it is ${request?.status}`);
+  run.evidence(`cancelled on attempt 1; steps ${show(steps.map((p) => [p.step, p.did]))}`);
 }
 
 /** f. A dropped connection (the resume's caller goes away), then the step throws. */
@@ -702,9 +656,9 @@ async function legF(run: Run): Promise<void> {
   transports.set(taskId, transport);
   await resumeStop(run, taskId, transport.signal);
   await settle(run);
-  if (!transport.signal.aborted) run.failures.push(`f:dropped — the resumed turn never dropped its caller`);
+  if (!transport.signal.aborted) run.fail("dropped", `the resumed turn never dropped its caller`);
   await gradeRetried(run, "f", taskId);
-  run.notes.push(`f: the caller dropped mid-resume; the step's failure still failed attempt 1`);
+  run.evidence(`the caller dropped mid-resume; the step's failure still failed attempt 1`);
 }
 
 /**
@@ -714,34 +668,35 @@ async function legF(run: Run): Promise<void> {
 async function legG(run: Run): Promise<void> {
   const taskId = await file(run, word("[message-first] a message arrives while you work"));
   await settle(run);
-  const messages = run.tell.over("g · the message turns", proofsOf(taskId, "message"));
+  const messages = run.over("the message turns", proofsOf(taskId, "message"));
   const threw = readProofs().filter((p) => p.kind === "step" && p.did === "threw" && messages.some((m) => m.requestId === p.requestId));
   if (messages.length === 0 || threw.length === 0) {
-    run.failures.push(`g:message-ran — wanted a message's turn on the task's session whose step threw; turns ${show(messages)}, threw ${show(threw)}`);
+    run.fail("message-ran", `wanted a message's turn on the task's session whose step threw; turns ${show(messages)}, threw ${show(threw)}`);
   }
   const inside = messages.filter((m) => m.claimed !== false || m.taskStatus !== "done");
   if (inside.length > 0) {
-    run.failures.push(`g:outside-the-task — wanted every message turn to run after the task completed, holding no claim; ${show(inside)}`);
+    run.fail("outside-the-task", `wanted every message turn to run after the task completed, holding no claim; ${show(inside)}`);
   }
   const row = await run.h.byId(taskId);
   const turn = proofsOf(taskId, "turn").find((t) => t.attempt === 1);
   if (row?.status !== "done" || row.attempts !== 1 || row.output !== turn?.answer || row.error != null || row.feedback != null) {
-    run.failures.push(
-      `g:done-on-attempt-1 — wanted it completed on attempt 1 with that attempt's answer, no error, no feedback; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}, error ${show(row?.error)}, feedback ${show(row?.feedback)}`
+    run.fail(
+      "done-on-attempt-1",
+      `wanted it completed on attempt 1 with that attempt's answer, no error, no feedback; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}, error ${show(row?.error)}, feedback ${show(row?.feedback)}`
     );
   }
   const told = await heard(run, taskId);
-  if (told.length !== 1) run.failures.push(`g:heard-once — wanted one ending heard; heard ${show(told)}`);
-  run.notes.push(`g: the message ran after the task completed on attempt 1, outside it; its step's failure was its own`);
+  if (told.length !== 1) run.fail("heard-once", `wanted one ending heard; heard ${show(told)}`);
+  run.evidence(`the message ran after the task completed on attempt 1, outside it; its step's failure was its own`);
 }
 
 /** h. An onTaskSettled turn whose step always throws, one attempt. */
 async function legH(run: Run): Promise<void> {
   const taskId = await file(run, word("[split:1:50][woken-bg] split it"), { maxAttempts: 1 });
   await settle(run);
-  run.tell.over("h · the woken turns", proofsOf(taskId, "woken"));
+  run.over("the woken turns", proofsOf(taskId, "woken"));
   await gradeFailed(run, "h", taskId, "bg-after-answer");
-  run.notes.push(`h: the woken turn's step failed the task after 1 attempt`);
+  run.evidence(`the woken turn's step failed the task after 1 attempt`);
 }
 
 /** i. The step fails, the request suspends, the resume reruns it. */
@@ -753,32 +708,32 @@ async function legI(run: Run): Promise<void> {
   for (const id of ids) {
     const row = await run.h.byId(id);
     if (row === undefined || parkedOn(row) !== "suspended") {
-      run.failures.push(`i:stopped — wanted it stopped and waiting; it is ${row?.status}, waiting on ${show(row?.holds)}`);
+      run.fail("stopped", `wanted it stopped and waiting; it is ${row?.status}, waiting on ${show(row?.holds)}`);
     }
   }
   for (const id of ids) await resumeStop(run, id);
   await settle(run);
-  const reruns = run.tell.over(
-    "i · the before-step's runs",
+  const reruns = run.over(
+    "the before-step's runs",
     readProofs().filter((p) => p.step === "bg-before" && (p.answer === 2))
   );
-  if (reruns.length < 2) run.failures.push(`i:reran — wanted the resume to rerun the failed step in both; it reran ${reruns.length}`);
+  if (reruns.length < 2) run.fail("reran", `wanted the resume to rerun the failed step in both; it reran ${reruns.length}`);
   await gradeFailed(run, "i", ids[0]!, "bg-before");
   const row = await run.h.byId(ids[1]!);
   if (row?.status !== "done" || row.attempts !== 1 || row.error !== undefined || row.feedback != null) {
-    run.failures.push(`i:clean-rerun-done — wanted the clean rerun done on attempt 1 with no failure; it is ${row?.status} on ${row?.attempts}, error ${show(row?.error)}, feedback ${show(row?.feedback)}`);
+    run.fail("clean-rerun-done", `wanted the clean rerun done on attempt 1 with no failure; it is ${row?.status} on ${row?.attempts}, error ${show(row?.error)}, feedback ${show(row?.feedback)}`);
   }
-  run.notes.push(`i: the throwing rerun failed the task; the clean rerun completed on attempt 1`);
+  run.evidence(`the throwing rerun failed the task; the clean rerun completed on attempt 1`);
 }
 
 /** j. A default .waitForSideChain() drains the failure; the pipeline goes on; one attempt. */
 async function legJ(run: Run): Promise<void> {
   const taskId = await file(run, word("[before:always] wait on a step that fails"), { maxAttempts: 1 });
   await settle(run);
-  const turns = run.tell.over("j · the turn past the wait", proofsOf(taskId, "turn"));
-  if (turns.length !== 1) run.failures.push(`j:went-on — wanted the turn past the wait to run once; it ran ${turns.length}`);
+  const turns = run.over("the turn past the wait", proofsOf(taskId, "turn"));
+  if (turns.length !== 1) run.fail("went-on", `wanted the turn past the wait to run once; it ran ${turns.length}`);
   await gradeFailed(run, "j", taskId, "bg-before");
-  run.notes.push(`j: the pipeline went on past the wait, and the drained failure failed the task`);
+  run.evidence(`the pipeline went on past the wait, and the drained failure failed the task`);
 }
 
 /** k. An agent worker whose capture fails once: conversation result, then filer result. */
@@ -786,40 +741,74 @@ async function legK(run: Run): Promise<void> {
   const toConversation = await file(run, word("Write the memo, back to the conversation"), { assignee: "eng.memo", resultTo: "conversation" });
   const toFiler = await file(run, word("Write the memo, back to me"), { assignee: "eng.memo" });
   await settle(run);
-  const captures = run.tell.over("k · the captures that threw", readProofs().filter((p) => p.kind === "capture" && p.did === "threw"));
-  if (captures.length < 2) run.failures.push(`k:capture-failed — wanted the capture to fail once in each task; it failed ${captures.length} times`);
+  const captures = run.over("the captures that threw", readProofs().filter((p) => p.kind === "capture" && p.did === "threw"));
+  if (captures.length < 2) run.fail("capture-failed", `wanted the capture to fail once in each task; it failed ${captures.length} times`);
   const conv = await run.h.byId(toConversation);
   if (conv?.status !== "done" || conv.attempts !== 1 || conv.output !== MEMO_ANSWER || conv.feedback != null || conv.error !== undefined) {
-    run.failures.push(
-      `k:conversation-done-on-attempt-1 — wanted the conversation-result task done on attempt 1 with its answer and no failure; it is ${conv?.status} on ${conv?.attempts}, output ${show(conv?.output)}, error ${show(conv?.error ?? conv?.feedback)}`
+    run.fail(
+      "conversation-done-on-attempt-1",
+      `wanted the conversation-result task done on attempt 1 with its answer and no failure; it is ${conv?.status} on ${conv?.attempts}, output ${show(conv?.output)}, error ${show(conv?.error ?? conv?.feedback)}`
     );
   }
   const filer = await run.h.byId(toFiler);
   if (filer?.status !== "done" || filer.attempts !== 2 || filer.output !== MEMO_ANSWER) {
-    run.failures.push(`k:done-on-attempt-2 — wanted the filer-result task retried and done on attempt 2; it is ${filer?.status} on ${filer?.attempts}, output ${show(filer?.output)}`);
+    run.fail("done-on-attempt-2", `wanted the filer-result task retried and done on attempt 2; it is ${filer?.status} on ${filer?.attempts}, output ${show(filer?.output)}`);
   }
   for (const id of [toConversation, toFiler]) {
     const told = await heard(run, id);
-    if (told.length !== 1) run.failures.push(`k:heard-once — task ${id} heard ${show(told)}`);
+    if (told.length !== 1) run.fail("heard-once", `task ${id} heard ${show(told)}`);
   }
-  run.notes.push(`k: conversation result done on attempt 1, filer result on attempt 2; the kept capture failure logged ${captureLog.length} time(s)`);
+  run.evidence(`conversation result done on attempt 1, filer result on attempt 2; the kept capture failure logged ${captureLog.length} time(s)`);
 }
 
-const LEGS: Record<string, (run: Run) => Promise<void>> = { a: legA, b: legB, c: legC, d: legD, e: legE, f: legF, g: legG, h: legH, i: legI, j: legJ, k: legK };
+/** A throw is the leg's failure (`<leg>:threw`), and the next leg still runs. */
+async function guarded(run: Run, leg: (run: Run) => Promise<void>): Promise<void> {
+  await leg(run).catch((error: unknown) => run.fail("threw", errorText(error)));
+}
 
-await runGoal(async (failures, tell) => {
-  writeFileSync(PROOFS, "", "utf8");
-  const host = buildHost(join(SCRATCH, `main-${RUN_STAMP}.sqlite`));
-  try {
+await goal("task-board › background error fails the attempt", { model: "n/a", issue: "FIX-2088" })
+  // The gate is told of no background failures: today's behaviour.
+  .control("drop-background-failures", {
+    patches: [
+      {
+        module: "packages/orchestration/src/task-board/task-request.ts",
+        from: String.raw`const background = ending.backgroundFailures\?\.\[0\];`,
+        to: "const background = undefined;",
+      },
+    ],
+    mustFail: ["a:done-on-attempt-2", "f:done-on-attempt-2", "b:failed-after-1-attempt", "c:failed-after-1-attempt", "h:failed-after-1-attempt", "j:failed-after-1-attempt", "i:failed-after-1-attempt", "k:done-on-attempt-2"],
+    // A completed attempt 1 keeps its answer and carries no error to name.
+    alsoRed: ["a:no-attempt-1-result", "a:checkpoint-carries-over", "b:names-the-step", "c:names-the-step", "h:names-the-step", "i:names-the-step", "j:names-the-step"],
+    legs: ["a", "b", "c", "d", "f", "g", "h", "i", "j", "k"],
+  })
+  // The after-answer step fails a conversation-result task's attempt too.
+  .control("no-conversation-carve-out", {
+    patches: [
+      {
+        module: "packages/workforce/src/agent-worker-flow.ts",
+        from: String.raw`if \(!\(await worksConversationResultTask\(ctx as never\)\)\) throw error;`,
+        to: "throw error;",
+      },
+    ],
+    mustFail: ["k:conversation-done-on-attempt-1"],
+    legs: ["k"],
+  })
+  .setup(async ({ defer }) => {
+    writeFileSync(PROOFS, "", "utf8");
+    const host = buildHost(join(SCRATCH, `main-${RUN_STAMP}.sqlite`));
+    defer(() => host.state.dispose());
     const h = await host.connect();
-    const run: Run = { h, conversation: await h.http.open("desk", { workerId: "lead" }), failures, notes: [], tell };
-    for (const name of ALL_LEGS) {
-      if (!legs.has(name)) continue;
-      // A throw is that leg's failure, and the next leg still runs.
-      await LEGS[name]!(run).catch((error: unknown) => failures.push(`${name}:threw — ${errorText(error)}`));
-    }
-    return { failures, evidence: run.notes.join("\n") };
-  } finally {
-    await host.state.dispose();
-  }
-});
+    return { h, conversation: await h.http.open("desk", { workerId: "lead" }) };
+  })
+  .leg("a", "work's background step throws on attempt 1: done on attempt 2 with that attempt's output, one ending heard", (run) => guarded(run, legA))
+  .leg("b", "it always throws, one attempt: failed, the step named, one notice", (run) => guarded(run, legB))
+  .leg("c", "a step a requestFinished fill starts throws, one attempt: failed as b", (run) => guarded(run, legC))
+  .leg("d", "the same flow as a plain request: the request completes, no task row", (run) => guarded(run, legD))
+  .leg("e", "a cancel while background work runs: cancelled, not failed, not re-pended", (run) => guarded(run, legE))
+  .leg("f", "a dropped connection, then the step throws: as a", (run) => guarded(run, legF))
+  .leg("g", "a queued message's request, its step throws: the message runs after the task settles, outside it", (run) => guarded(run, legG))
+  .leg("h", "an onTaskSettled turn whose step always throws, one attempt: as b", (run) => guarded(run, legH))
+  .leg("i", "the step fails, the request suspends, the resume reruns it: a throwing rerun fails as b, a clean one is done on attempt 1", (run) => guarded(run, legI))
+  .leg("j", "a default .waitForSideChain() drains the failure and the pipeline goes on, one attempt: as b", (run) => guarded(run, legJ))
+  .leg("k", "an agent worker whose capture fails once: a conversation-result task is done on attempt 1, a filer-result task as a", (run) => guarded(run, legK))
+  .run();

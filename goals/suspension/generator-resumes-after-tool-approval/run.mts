@@ -36,15 +36,8 @@
  *
  * Run: pnpm tsx goals/suspension/generator-resumes-after-tool-approval/run.mts
  */
-import {
-  KITCHEN_SINK,
-  gatewayModel,
-  goalAttempts,
-  goalModel,
-  loadFixture,
-  runGoal,
-  runHarness,
-} from "../../lib/index.mts";
+import { KITCHEN_SINK, gatewayModel, goalAttempts, goalModel, loadFixture, runHarness } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 // The harness builds its own gateway-bound resolver, so the model id must name
 // the gateway. openai/gpt-5.4-mini via the Vercel gateway.
@@ -73,118 +66,107 @@ interface Observation {
   firstResumeToolResults?: number;
 }
 
-await runGoal(() => {
-  let lastFlaky = "";
+await goal("suspension › a generator resumes after tool approval", { model: MODEL })
+  .it("a real model's tool loop suspends for approval and, on resume, continues past the approved call on the same request", ({ fail, check, evidence, say }) => {
+    let lastFlaky = "";
 
-  // A real model is nondeterministic. This retries the MODEL's decision to call
-  // the gated tool — never the resume mechanism, which is what the goal proves.
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const result = runHarness<Observation>({
-      app: KITCHEN_SINK,
-      harness: new URL("./harness.mts", import.meta.url),
-      env: {
-        FSD_ENV: "dev",
-        KS_GOAL_MODEL: MODEL,
-        KS_GOAL_TITLE: fixture.title,
-        KS_GOAL_CONFIRMATION_ID: fixture.confirmationId,
-        KS_GOAL_APPROVER: fixture.approver,
-      },
-    });
+    // A real model is nondeterministic. This retries the MODEL's decision to call
+    // the gated tool — never the resume mechanism, which is what the goal proves.
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const result = runHarness<Observation>({
+        app: KITCHEN_SINK,
+        harness: new URL("./harness.mts", import.meta.url),
+        env: {
+          FSD_ENV: "dev",
+          KS_GOAL_MODEL: MODEL,
+          KS_GOAL_TITLE: fixture.title,
+          KS_GOAL_CONFIRMATION_ID: fixture.confirmationId,
+          KS_GOAL_APPROVER: fixture.approver,
+        },
+      });
 
-    // Model flakiness (not a bug): the model didn't call the gated tool, so no
-    // suspension occurred. Retry rather than fail — the resume path was never
-    // exercised. A genuine driver error (ok:false, other reason) fails now.
-    if (result.ok !== true) {
-      if (typeof result.reason === "string" && result.reason.includes("did not suspend")) {
-        lastFlaky = `attempt ${attempt}: ${result.reason} (status=${result.status}, output=${JSON.stringify(result.output)})`;
-        console.error(`(retrying) ${lastFlaky}`);
-        continue;
+      // Model flakiness (not a bug): the model didn't call the gated tool, so no
+      // suspension occurred. Retry rather than fail — the resume path was never
+      // exercised. A genuine driver error (ok:false, other reason) fails now.
+      if (result.ok !== true) {
+        if (typeof result.reason === "string" && result.reason.includes("did not suspend")) {
+          lastFlaky = `attempt ${attempt}: ${result.reason} (status=${result.status}, output=${JSON.stringify(result.output)})`;
+          console.error(`(retrying) ${lastFlaky}`);
+          continue;
+        }
+        fail("driver", result.reason ?? "driver reported failure");
+        return;
       }
-      return { failures: [result.reason ?? "driver reported failure"], evidence: "" };
-    }
-    if (result.error) {
-      return { failures: [`resume errored: ${JSON.stringify(result.error)}`], evidence: "" };
-    }
+      if (result.error) {
+        fail("resume", `resume errored: ${JSON.stringify(result.error)}`);
+        return;
+      }
 
-    // --- The goal grade: held-out, content-based, anti-game -----------------
-    const output = result.output;
-    const outputStr = typeof output === "string" ? output : JSON.stringify(output ?? "");
-    const failures: string[] = [];
+      // --- The goal grade: held-out, content-based, anti-game -----------------
+      const output = result.output;
+      const outputStr = typeof output === "string" ? output : JSON.stringify(output ?? "");
 
-    // (a) The tool ACTUALLY RAN AFTER APPROVAL — the final answer quotes the
-    //     tool's held-out confirmation id, which the model never saw except as
-    //     the tool's post-approval result. This is the core anti-game signal.
-    if (!outputStr.includes(fixture.confirmationId)) {
-      failures.push(
+      // (a) The tool ACTUALLY RAN AFTER APPROVAL — the final answer quotes the
+      //     tool's held-out confirmation id, which the model never saw except as
+      //     the tool's post-approval result. This is the core anti-game signal.
+      const quoted = check(
+        "confirmation-id",
+        outputStr.includes(fixture.confirmationId),
         `final answer is missing the tool's held-out confirmation id "${fixture.confirmationId}" — ` +
           `the approved tool did not run post-approval, or its real result never reached the model`,
       );
-    }
-    // (b) The final answer must NOT merely echo the approval payload. If the
-    //     approver id appears but the confirmation id does not, that is a payload
-    //     echo, not the tool's result. (Belt-and-suspenders with (a).)
-    if (outputStr.includes(fixture.approver) && !outputStr.includes(fixture.confirmationId)) {
-      failures.push(
+      // (b) The final answer must NOT merely echo the approval payload. If the
+      //     approver id appears but the confirmation id does not, that is a payload
+      //     echo, not the tool's result. (Belt-and-suspenders with (a).)
+      check(
+        "no-echo",
+        !(outputStr.includes(fixture.approver) && !outputStr.includes(fixture.confirmationId)),
         `final answer echoed the approval payload "${fixture.approver}" instead of the tool's real result`,
       );
-    }
-    // (c) Request reached completion on the same request id.
-    if (result.status !== "completed") {
-      failures.push(`resumed request status is "${result.status}", expected "completed"`);
-    }
-    // (d) The tool's side effect fired exactly once — nothing before approval,
-    //     exactly one execution total. Not zero (payload echoed), not two (loop
-    //     re-ran the pre-suspension work).
-    if (result.sideEffectsAtSuspend !== 0) {
-      failures.push(
+      // (c) Request reached completion on the same request id.
+      const completed = check("completed", result.status === "completed", `resumed request status is "${result.status}", expected "completed"`);
+      // (d) The tool's side effect fired exactly once — nothing before approval,
+      //     exactly one execution total. Not zero (payload echoed), not two (loop
+      //     re-ran the pre-suspension work).
+      const gated = check(
+        "gated-first",
+        result.sideEffectsAtSuspend === 0,
         `tool did real work BEFORE approval (sideEffectsAtSuspend=${result.sideEffectsAtSuspend}); the gate did not run first`,
       );
-    }
-    if (result.sideEffects !== 1) {
-      failures.push(`tool side effect fired ${result.sideEffects} times, expected exactly 1`);
-    }
-    // (e) The model was NOT re-called for step 0 on resume. A correct resume
-    //     rebuilds step 0 from the durable log and re-enters the model at step 1
-    //     WITH the gated tool's result already in the messages — so the first
-    //     resume-phase model call must carry >=1 tool result. Step 0 (initial)
-    //     is exactly one model call, before the suspend.
-    if (result.initialModelCalls !== 1) {
-      failures.push(
-        `expected exactly 1 model call before suspend (step 0), saw ${result.initialModelCalls}`,
-      );
-    }
-    if ((result.resumeModelCalls ?? 0) < 1) {
-      failures.push(
+      const once = check("ran-once", result.sideEffects === 1, `tool side effect fired ${result.sideEffects} times, expected exactly 1`);
+      // (e) The model was NOT re-called for step 0 on resume. A correct resume
+      //     rebuilds step 0 from the durable log and re-enters the model at step 1
+      //     WITH the gated tool's result already in the messages — so the first
+      //     resume-phase model call must carry >=1 tool result. Step 0 (initial)
+      //     is exactly one model call, before the suspend.
+      const initial = check("one-call-before", result.initialModelCalls === 1, `expected exactly 1 model call before suspend (step 0), saw ${result.initialModelCalls}`);
+      const recalled = check(
+        "recalled",
+        (result.resumeModelCalls ?? 0) >= 1,
         `expected the model to be re-called on resume (step 1+), saw ${result.resumeModelCalls} resume-phase calls`,
       );
-    }
-    if ((result.firstResumeToolResults ?? -1) < 1) {
-      failures.push(
+      const replayed = check(
+        "replayed",
+        (result.firstResumeToolResults ?? -1) >= 1,
         `first resume-phase model call carried ${result.firstResumeToolResults} tool results — ` +
           `step 0 appears to have been re-issued to the model instead of replayed from the durable log`,
       );
+
+      if (!(quoted && completed && gated && once && initial && recalled && replayed)) say(`resumed output: ${outputStr}`);
+
+      evidence(
+        `a real ${MODEL} generator suspended inside its owned tool loop for approval and, on resume, ` +
+          `continued past the approved call on the same request. ` +
+          `Evidence: tool ran exactly once (0 before approval, 1 after); step 0 was replayed from the durable log ` +
+          `(${result.initialModelCalls} model call before suspend, first resume call carried ` +
+          `${result.firstResumeToolResults} tool result → step 0 NOT re-called); request reached "completed"; and the ` +
+          `final answer quotes the tool's held-out confirmation id "${fixture.confirmationId}" (not the approval payload). ` +
+          `Final answer: ${outputStr}` +
+          (attempt > 1 ? ` [passed on attempt ${attempt}; earlier flakiness: ${lastFlaky}]` : ""),
+      );
+      return;
     }
 
-    if (failures.length > 0) failures.push(`resumed output: ${outputStr}`);
-
-    return {
-      failures,
-      evidence:
-        `a real ${MODEL} generator suspended inside its owned tool loop for approval and, on resume, ` +
-        `continued past the approved call on the same request. ` +
-        `Evidence: tool ran exactly once (0 before approval, 1 after); step 0 was replayed from the durable log ` +
-        `(${result.initialModelCalls} model call before suspend, first resume call carried ` +
-        `${result.firstResumeToolResults} tool result → step 0 NOT re-called); request reached "completed"; and the ` +
-        `final answer quotes the tool's held-out confirmation id "${fixture.confirmationId}" (not the approval payload). ` +
-        `Final answer: ${outputStr}` +
-        (attempt > 1 ? ` [passed on attempt ${attempt}; earlier flakiness: ${lastFlaky}]` : ""),
-    };
-  }
-
-  return {
-    failures: [
-      `model did not call the gated tool in ${MAX_ATTEMPTS} attempts (no suspension induced) — last: ${lastFlaky}`,
-    ],
-    evidence: "",
-  };
-});
+    fail("suspended", `model did not call the gated tool in ${MAX_ATTEMPTS} attempts (no suspension induced) — last: ${lastFlaky}`);
+  })
+  .run();

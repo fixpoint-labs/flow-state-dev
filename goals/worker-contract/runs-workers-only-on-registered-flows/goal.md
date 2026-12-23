@@ -11,10 +11,10 @@
 **Model:** n/a — handlers and a scripted generator. The property is which flows boot and where a run's state lands, not model output.
 **Run:** `pnpm tsx goals/worker-contract/runs-workers-only-on-registered-flows/run.mts`
 **Controls:** none in the runner. The spec names today's `main` as the control, and the runner cannot load there: `workerFlows`, `sharedResource` and `writeShared` do not exist on `main`. So each leg's control reverts that leg's mechanism to `main`'s behaviour, one at a time, and must fail that leg only:
-- In `packages/workforce/src/workers/register.ts` and `packages/workforce/src/hire.ts`, comment out `checkWorkerFlows(…)` (no registration check, as on `main`). Must FAIL `[a] the app … registered`.
-- In `packages/workforce/src/agent-worker-flow.ts`, comment out `scope: "user",` (the drawer at the library's org default, as on `main`). Must FAIL `[b] alice's drawer rows are in the org's cells` and `[b] bob's run touched alice's drawer`.
-- In `packages/workforce/src/workers/installation.ts`, make the create check's standard-only `if` false (no standard-only, as on `main`). Must FAIL `[c] bob's own worker runs on the kept flow`.
-- In `packages/workforce/src/shared-resource.ts`, read `workerId` as `undefined` instead of the turn's verified worker. Must FAIL `[b] the shared note is …` (FIX-1788).
+- In `packages/workforce/src/workers/register.ts` and `packages/workforce/src/hire.ts`, comment out `checkWorkerFlows(…)` (no registration check, as on `main`). Must FAIL `a` (`a — the app … registered`).
+- In `packages/workforce/src/agent-worker-flow.ts`, comment out `scope: "user",` (the drawer at the library's org default, as on `main`). Must FAIL `b` (`b — alice's drawer rows are in the org's cells` and `b — bob's run touched alice's drawer`).
+- In `packages/workforce/src/workers/installation.ts`, make the create check's standard-only `if` false (no standard-only, as on `main`). Must FAIL `c` (`c — bob's own worker runs on the kept flow`).
+- In `packages/workforce/src/shared-resource.ts`, read `workerId` as `undefined` instead of the turn's verified worker. Must FAIL `b` (`b — the shared note is …`) (FIX-1788).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

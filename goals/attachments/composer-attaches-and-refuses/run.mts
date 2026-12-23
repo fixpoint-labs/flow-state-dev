@@ -14,9 +14,14 @@
  *   Browser:  headless Chromium. Everything graded is read off the page and
  *             the requests it makes, never the hook's state.
  *
+ * Legs (goal DSL): a pastes one image, picks a second and sends; c attaches
+ * ten and is refused three more, on the same page.
+ *
  * Control (same command): `GOAL_CONTROL=main-registry` puts the host's
  * `prompt-input` and `message` back as on `main` before this change. Must
- * fail `references` and `thumbnails`.
+ * fail `a:references` and `a:thumbnails` (also red: `a:downscale`,
+ * `a:keyboard`); leg c is not run under it, as `main`'s single-file picker
+ * throws there.
  *
  * `GOAL_REGISTRY=copy` copies the items in place of the install, where the
  * shadcn registry can't be reached; the verdict says so.
@@ -32,15 +37,13 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import type { Page, Request } from "playwright";
-import { REPO_ROOT, goalTmpDir, repoPath, runGoal, startHost, type Host } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, repoPath, type Host, type StartHostOptions } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { copyRegistryHost, installRegistryHost } from "../../lib/registry-host.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "main-registry"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: main-registry`);
 /** `main` before this change: what the control installs. */
 const BEFORE = "8e82e8ced";
-const MUST_FAIL_UNDER_CONTROL = ["references", "thumbnails"];
 /** `GOAL_REGISTRY=copy`: copy the items in place of `fsdev ui add`, on a machine that can't reach shadcn's registry. Said in the verdict. */
 const COPY = process.env.GOAL_REGISTRY === "copy";
 
@@ -97,10 +100,10 @@ const png = (name: string, width = 320 + randomInt(400), height = 240 + randomIn
 // ---- setup ------------------------------------------------------------------------
 
 /** The registry installed into a fresh host and the page built there; under the control, `main`'s items. */
-async function buildPage(): Promise<string> {
+async function buildPage(control: string): Promise<string> {
   const items = ["prompt-input", "message"];
   const { host } = COPY ? copyRegistryHost(join(SCRATCH, "registry"), items) : await installRegistryHost(join(SCRATCH, "registry"), items);
-  if (CONTROL === "main-registry") {
+  if (control === "main-registry") {
     for (const file of ["prompt-input.tsx", "message.tsx"]) {
       const old = execFileSync("git", ["show", `${BEFORE}:packages/ui/registry/components/${file}`], { cwd: REPO_ROOT, encoding: "utf8" });
       writeFileSync(join(host, "components", "flow-state", file), old);
@@ -119,9 +122,9 @@ async function buildPage(): Promise<string> {
   return pages;
 }
 
-/** The FSD server, in the scratch folder so its default blob folder lands there. */
-function startApi(): Promise<Host> {
-  return startHost({
+/** The FSD server, in the scratch folder so its default blob folder lands there; `host` defers its stop. */
+function startApi(host: (options: StartHostOptions) => Promise<Host>): Promise<Host> {
+  return host({
     name: "setup: the server",
     command: TSX,
     args: [HOST],
@@ -215,32 +218,20 @@ async function pickAgain(page: Page, files: Fixture[]): Promise<void> {
 const thumbnails = (page: Page): Promise<string[]> =>
   page.evaluate(() => [...document.querySelectorAll("form img")].filter((img) => (img as HTMLImageElement).naturalWidth > 0).map((img) => img.getAttribute("alt") ?? ""));
 
-/** Poll `read` until `done` holds or two seconds pass; the last reading either way. */
-async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
-  let value = await read();
-  for (let i = 0; i < 40 && !done(value); i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    value = await read();
-  }
-  return value;
-}
+/** Two seconds, read every 50 ms: how long a poll of the page waits. */
+const SOON = { ms: 2_000, every: 50 };
 
 // ---- the check ----------------------------------------------------------------------
 
-let api: Host | undefined;
-let site: Server | undefined;
-const failed = new Set<string>();
-await runGoal(async (failures, tell) => {
-  const miss = (signal: string, message: string) => {
-    failed.add(signal);
-    failures.push(`${signal}: ${message}`);
-  };
-  const browser = await launchChromium();
-  try {
-    const pages = await buildPage();
-    api = await startApi();
+await goal("attachments › composer attaches and refuses", { model: "n/a", issue: "FIX-2518" })
+  .control("main-registry", { mustFail: ["a:references", "a:thumbnails"], alsoRed: ["a:downscale", "a:keyboard"], legs: ["a"] })
+  .setup(async ({ control, defer, host }) => {
+    const browser = await launchChromium();
+    defer(() => browser.close());
+    const pages = await buildPage(control);
+    await startApi(host);
     const served = await servePage(pages);
-    site = served.server;
+    defer(() => served.server.close());
     const page = await browser.newPage();
     const uploads = new Map<string, Buffer>();
     // What each upload stored, read back from the server's blob folder by the id its answer names.
@@ -269,81 +260,75 @@ await runGoal(async (failures, tell) => {
     });
     await page.goto(`${served.origin}/`);
     await page.getByTestId("message-input").waitFor();
-
-    // --- Leg a: paste one image, pick a second, send with no text --------------------
+    return { page, uploads, requested };
+  })
+  .leg("a", "a pasted and a picked image are drawn, downscaled and sent as two references", async ({ page, uploads, check, fail, over, until, say, evidence }) => {
     const big = png(`wide-${randomInt(1e6)}.png`, 3000 + randomInt(1000), 2000 + randomInt(500));
     const small = png(`small-${randomInt(1e6)}.png`);
-    console.error("step: paste one, pick one");
+    say("step: paste one, pick one");
     await paste(page, [big]);
     await pick(page, [small]);
-    const shown = tell.over("thumbnails · images drawn before Send", await until(() => thumbnails(page), (names) => names.length >= 2), {
+    const shown = over("thumbnails · images drawn before Send", await until(() => thumbnails(page), (names) => names.length >= 2, SOON), {
       emptyIs: "nothing drawn is the failure this signal reports",
     });
-    for (const name of [big.name, small.name]) if (!shown.includes(name)) miss("thumbnails", `${name} is not drawn above the text before Send (drawn: ${shown.join(", ") || "none"})`);
+    for (const name of [big.name, small.name]) check("thumbnails", shown.includes(name), `${name} is not drawn above the text before Send (drawn: ${shown.join(", ") || "none"})`);
 
     // downscale: the wide image went up at most 1,568 px on its longest side.
-    const wideUpload = await until(async () => uploads.get(big.name), (b) => b !== undefined);
-    if (wideUpload === undefined || wideUpload.length < 24) miss("downscale", `${big.name} was never stored on attach`);
+    const wideUpload = await until(async () => uploads.get(big.name), (b) => b !== undefined, SOON);
+    if (wideUpload === undefined || wideUpload.length < 24) fail("downscale", `${big.name} was never stored on attach`);
     else {
       const { width, height } = pngSize(wideUpload);
-      if (Math.max(width, height) > MAX_EDGE) miss("downscale", `${big.name} went up at ${width}×${height}`);
+      check("downscale", Math.max(width, height) <= MAX_EDGE, `${big.name} went up at ${width}×${height}`);
     }
 
     // keyboard: + and both remove buttons are Tab stops, with labels.
     await page.locator("body").focus();
-    console.error("step: keyboard");
+    say("step: keyboard");
     const stops: string[] = [];
     for (let i = 0; i < 10; i += 1) {
       await page.keyboard.press("Tab");
       stops.push(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? ""));
     }
-    for (const label of ["Attach files", `Remove ${big.name}`, `Remove ${small.name}`]) if (!stops.includes(label)) miss("keyboard", `Tab never reaches "${label}" (stops: ${stops.join(" · ")})`);
+    for (const label of ["Attach files", `Remove ${big.name}`, `Remove ${small.name}`]) check("keyboard", stops.includes(label), `Tab never reaches "${label}" (stops: ${stops.join(" · ")})`);
 
     const send = page.locator('button[type="submit"]');
-    if (await send.isDisabled()) miss("send-enabled", "Send is disabled with no text and two files");
+    check("send-enabled", !(await send.isDisabled()), "Send is disabled with no text and two files");
     const sending = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/actions/send"), { timeout: 15_000 });
-    console.error("step: send");
+    say("step: send");
     await send.click({ force: true });
     const body = (await sending).postData() ?? "";
-    const refs = tell.over("references · fsd-blob references in the send", body.match(/fsd-blob:b_[A-Za-z0-9]+/g) ?? [], {
+    const refs = over("references · fsd-blob references in the send", body.match(/fsd-blob:b_[A-Za-z0-9]+/g) ?? [], {
       emptyIs: "no reference is the failure this signal reports",
     });
-    if (refs.length !== 2) miss("references", `the send carries ${refs.length} references, not 2`);
+    check("references", refs.length === 2, `the send carries ${refs.length} references, not 2`);
     const run = body.match(/[A-Za-z0-9+/=]{1024,}/);
-    if (run !== null) miss("references", `the send carries a base64 run of ${run[0].length} characters`);
-    tell.over("references · the send's body", [body]);
-    await until(() => page.getByTestId("sent-count").textContent(), (t) => t === "1");
-
-    // --- Leg c: three pasted at once, seven picked, then an 11th, a 25 MB file, a HEIC -
+    if (run !== null) fail("references", `the send carries a base64 run of ${run[0].length} characters`);
+    over("references · the send's body", [body]);
+    await until(() => page.getByTestId("sent-count").textContent(), (t) => t === "1", SOON);
+    evidence(`${COPY ? "[registry copied, not installed] " : ""}two thumbnails before Send; the send held ${refs.length} references and no base64 run; ${big.name} uploaded within ${MAX_EDGE}px; Tab reached + and both removes`);
+  })
+  .leg("c", "ten images are kept, and an 11th, a 25 MB file and a HEIC are refused by name", async ({ page, requested, check, fail, over, until, say, evidence }) => {
     const ten = Array.from({ length: 10 }, (_, i) => png(`p${i}-${randomInt(1e6)}.png`));
-    console.error("step: paste three, pick seven");
+    say("step: paste three, pick seven");
     await paste(page, ten.slice(0, 3));
-    const three = await until(() => thumbnails(page), (names) => names.length >= 3);
-    if (three.length !== 3) miss("thumbnails", `three images pasted at once draw ${three.length}`);
+    const three = await until(() => thumbnails(page), (names) => names.length >= 3, SOON);
+    check("thumbnails", three.length === 3, `three images pasted at once draw ${three.length}`);
     await pickAgain(page, ten.slice(3));
-    await until(() => thumbnails(page), (names) => names.length >= 10);
+    await until(() => thumbnails(page), (names) => names.length >= 10, SOON);
     const huge: Fixture = { name: `huge-${randomInt(1e6)}.png`, mimeType: "image/png", buffer: Buffer.concat([freshPng(8, 8), randomBytes(25 * 1024 * 1024)]) };
     const heic: Fixture = { name: `photo-${randomInt(1e6)}.heic`, mimeType: "image/heic", buffer: Buffer.concat([Buffer.from("\0\0\0\x18ftypheic", "binary"), randomBytes(4096)]) };
-    console.error("step: pick the 11th, a 25 MB file, a HEIC");
+    say("step: pick the 11th, a 25 MB file, a HEIC");
     await pickAgain(page, [png(`eleventh-${randomInt(1e6)}.png`), huge, heic]);
     const lines = ["Only 10 images per message", `${huge.name} is over 20 MB`, `${heic.name} isn't supported`];
     const announced = await until(
       () => page.evaluate(() => [...document.querySelectorAll('[aria-live="polite"], [aria-live="assertive"]')].map((el) => el.textContent ?? "").join("\n")),
       (text) => lines.every((line) => text.includes(line)),
+      SOON,
     );
-    for (const line of tell.over("refusals · the three lines", lines)) if (!announced.includes(line)) miss("refusals", `"${line}" is not shown in a live region (shown: ${JSON.stringify(announced)})`);
+    for (const line of over("refusals · the three lines", lines)) check("refusals", announced.includes(line), `"${line}" is not shown in a live region (shown: ${JSON.stringify(announced)})`);
     const kept = await thumbnails(page);
-    if (kept.length !== 10) miss("refusals", `${kept.length} images kept after the refusals, not 10`);
-    if (requested.has(huge.name) || requested.has(heic.name)) miss("refusals", "a refused file was uploaded");
-
-    if (CONTROL !== "") {
-      const green = MUST_FAIL_UNDER_CONTROL.filter((signal) => !failed.has(signal));
-      if (green.length > 0) failures.push(`WRONG: under ${CONTROL}, ${green.join(", ")} passed`);
-    }
-    return { failures, evidence: `${COPY ? "[registry copied, not installed] " : ""}two thumbnails before Send; the send held ${refs.length} references and no base64 run; ${big.name} uploaded within ${MAX_EDGE}px; three refusals announced; Tab reached + and both removes` };
-  } finally {
-    await browser.close();
-    site?.close();
-    api?.stop("SIGKILL");
-  }
-});
+    check("refusals", kept.length === 10, `${kept.length} images kept after the refusals, not 10`);
+    if (requested.has(huge.name) || requested.has(heic.name)) fail("refusals", "a refused file was uploaded");
+    evidence("three refusals announced; ten images kept");
+  })
+  .run();

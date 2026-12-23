@@ -20,6 +20,11 @@
  * The harness owns the real path and reports raw observations; this file owns
  * every assertion. See goal.md for the contract and the anti-game.
  *
+ * Built on the goal DSL: legs 0, a and b, tagged `0:integrity`, `a:hired`,
+ * `a:holds`, `a:generated` and `b:acts`. Leg 0 failing skips a and b, so no
+ * model call is spent; the harness runs once, for whichever of a and b runs
+ * first.
+ *
  * Run: pnpm tsx goals/workforce-packages/a-held-package-reaches-one-worker/run.mts
  */
 import { execFileSync } from "node:child_process";
@@ -35,9 +40,9 @@ import {
   goalAttempts,
   goalModel,
   loadFixture,
-  runGoal,
   runHarness,
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 // The harness builds its own gateway-bound resolver, so the id names the gateway.
 const MODEL = goalModel(gatewayModel());
@@ -180,21 +185,12 @@ function movedTree(): { root: string; cleanup: () => void } {
   return { root, cleanup: () => rmSync(scratch, { recursive: true, force: true }) };
 }
 
-await runGoal((failures) => {
-  const evidence: string[] = [];
-
-  // ---- leg 0 -------------------------------------------------------------
-  failures.push(...fixtureDrift());
-  if (failures.length > 0) {
-    return { failures, evidence: "stopped at leg 0: no model call was spent" };
-  }
-  evidence.push("leg 0: the tree, input.json and the generated module agree");
-
+/** The harness's one run on the tree (or, under move-to-sibling, its moved copy). */
+function observe(): Observation {
   const tree = CONTROL === "move-to-sibling" ? movedTree() : { root: TREE, cleanup: () => {} };
-  let o: Observation;
   try {
     const token = fixture.instructionToken;
-    o = runHarness<Observation>({
+    return runHarness<Observation>({
       app: KITCHEN_SINK,
       harness: new URL("./harness.mts", import.meta.url),
       env: {
@@ -216,34 +212,56 @@ await runGoal((failures) => {
   } finally {
     tree.cleanup();
   }
+}
 
-  if (o.ok !== true) return { failures: ["the harness did not complete"], evidence: "" };
-
-  // ---- leg (a): each seat holds what its folder holds ---------------------
-  {
-    const before = failures.length;
+await goal("workforce-packages › it a held package reaches one worker", { model: MODEL })
+  // The legs swap: both seats hold the package, and otto acts on it while iris doesn't.
+  .control("move-to-sibling", { mustFail: ["a:holds", "b:acts"] })
+  .control("drop-tools-line", { mustFail: ["b:acts"] })
+  .setup(() => {
+    let o: Observation | undefined;
+    /** Whether leg 0 found drift: a and b then spend no model call. */
+    return { leg0: { drift: false }, observed: () => (o ??= observe()) };
+  })
+  .leg("0", "the tree, input.json and the generated module agree, before any model call", (ctx) => {
+    const drift = fixtureDrift();
+    for (const line of drift) ctx.fail("integrity", line);
+    if (drift.length > 0) {
+      ctx.leg0.drift = true;
+      ctx.say("stopped at leg 0: no model call was spent");
+    } else ctx.evidence("the tree, input.json and the generated module agree");
+  })
+  .leg("a", "each seat reaches the hire holding what its folder holds, and the generated module carries its blocks", ({ leg0, observed, fail, evidence }) => {
+    if (leg0.drift) return;
+    const o = observed();
+    if (o.ok !== true) return fail("harness", "the harness did not complete");
+    let red = false;
     const expected = fixture.seats.map((s) => s.id).sort();
     if (JSON.stringify([...o.workerIds].sort()) !== JSON.stringify(expected)) {
-      failures.push(`hired ${JSON.stringify(o.workerIds)}, wanted ${JSON.stringify(expected)}`);
+      red = true;
+      fail("hired", `hired ${JSON.stringify(o.workerIds)}, wanted ${JSON.stringify(expected)}`);
     }
     for (const seat of fixture.seats) {
       const held = o.held[seat.id] ?? [];
       if (held.length > 0 !== seat.holds) {
-        failures.push(`leg (a): ${seat.id} reached the hire holding ${JSON.stringify(held)}, input.json says holds=${seat.holds}`);
+        red = true;
+        fail("holds", `${seat.id} reached the hire holding ${JSON.stringify(held)}, input.json says holds=${seat.holds}`);
       }
       for (const address of held) {
         if (!(o.generatedPackages[address] ?? []).includes("stamp-ticket")) {
-          failures.push(`leg (a): the generated module carries no stamp-ticket block for ${address}`);
+          red = true;
+          fail("generated", `the generated module carries no stamp-ticket block for ${address}`);
         }
       }
     }
-    if (failures.length === before) {
-      evidence.push(`leg (a): held ${JSON.stringify(o.held)}; the generated module carries ${Object.keys(o.generatedPackages).length} package address(es)`);
+    if (!red) {
+      evidence(`held ${JSON.stringify(o.held)}; the generated module carries ${Object.keys(o.generatedPackages).length} package address(es)`);
     }
-  }
-
-  // ---- leg (b): what each seat said and called ---------------------------
-  {
+  })
+  .leg("b", "the holder says the token and calls its tool, the sibling neither, and the tools: [] holder says it and calls nothing", ({ leg0, observed, fail, evidence }) => {
+    if (leg0.drift) return;
+    const o = observed();
+    if (o.ok !== true) return fail("harness", "the harness did not complete");
     // Graded as a SET. One shared kind and one shared question is always right
     // for somebody; the holder's call means something only beside a sibling
     // of the same kind that makes none, and a `tools: []` holder that has the
@@ -289,20 +307,19 @@ await runGoal((failures) => {
 
     const passing = graded.findIndex((p) => p.length === 0);
     if (passing === -1) {
-      failures.push(
-        `leg (b): no attempt had every seat acting on its own folder. ` +
+      fail(
+        "acts",
+        `no attempt had every seat acting on its own folder. ` +
           graded.map((p, i) => `attempt ${i + 1}: ${p.join("; ")}`).join(" | "),
       );
     } else {
       const turns = o.attempts[passing]!;
-      evidence.push(
-        `leg (b): on attempt ${passing + 1} of ${o.attempts.length}, ` +
+      evidence(
+        `on attempt ${passing + 1} of ${o.attempts.length}, ` +
           fixture.seats
             .map((s) => `${s.id} made ${turns[s.id]!.calls} call(s) and said ${JSON.stringify(turns[s.id]!.reply.slice(0, 100))}`)
             .join("; "),
       );
     }
-  }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

@@ -16,7 +16,8 @@
  * through the Lab's routes and through each run's own flow, never against
  * Shift Manager's reads.
  *
- * Legs (each failure is tagged `[<row>] <leg>`):
+ * Legs (each failure is tagged `<leg>`, its text led by `[<row>]`; on the
+ * goal DSL as one `.it`):
  *
  *   store         the board holds a running task on the flow two workers share,
  *                 a running task on a worker's flow of its own, a finished run,
@@ -53,12 +54,15 @@
  * never fired):
  *
  *   worker-session        the Session reads the worker's newest other session.
- *                         Must fail at "items equal the run session's".
+ *                         Must fail at "items equal the run session's"; "live"
+ *                         may go red with it on the running rows.
  *   optimistic-interrupt  Interrupt draws *interrupted* without aborting. Must
  *                         fail at "the request reads aborted first".
  *   board-flow            the run is opened through the board's flow, the
- *                         lead's. Must fail at "items equal the run session's"
- *                         on every row, since no run is on the lead's flow.
+ *                         lead's. Must fail at "the request reads aborted
+ *                         first" on every running row, since no run is on the
+ *                         lead's flow (goal.md: the Session's items no longer
+ *                         go through that flow).
  *   wrong-board           (`src/lib/inbox.ts`) the action row is built against
  *                         board id "plan", not "tasks". Must fail at release,
  *                         cancel and retry, the rows unchanged.
@@ -67,6 +71,7 @@
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-shows-and-stops-a-task-run/run.mts
  * Control:  GOAL_CONTROL=board-flow PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-shows-and-stops-a-task-run/run.mts
+ *           (`--list` prints each and the legs it must fail)
  * Before:   GOAL_PAGES=<pages built from another commit> … serves those pages instead of building.
  */
 import { join } from "node:path";
@@ -77,20 +82,10 @@ import { itemsForTask, type OutputItem } from "@flow-state-dev/core/items";
 import { OBSERVED_PLAN, OBSERVED_PLAN_LIST, planResourcesPrefix, readPlanTarget } from "@flow-state-dev/core/harness";
 import { DEFAULT_LEASE_DURATION_MS, RENEWAL_DIVISOR } from "@flow-state-dev/orchestration/internal";
 import { sessionIdOfFiling } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, readTree as readKitTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, readTree as readKitTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { servedAddresses, buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["worker-session", "optimistic-interrupt", "board-flow", "wrong-board", "no-error-body"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SHIFT_MANAGER = join(REPO_ROOT, "packages", "shift-manager");
@@ -634,7 +629,17 @@ async function checkError({ page, origin, fail, evidence }: Ctx, row: Row): Prom
 
 // ---- the goal ----------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it shows and stops a task run", { model: "n/a" })
+  // The Session draws another session, so a running row's next stored item is never drawn there either.
+  .control("worker-session", { mustFail: ["items equal the run session's"], alsoRed: ["live"] })
+  .control("optimistic-interrupt", { mustFail: ["the request reads aborted first"] })
+  // On every running row: no run is on the lead's flow.
+  .control("board-flow", { mustFail: ["the request reads aborted first"] })
+  .control("wrong-board", { mustFail: ["release", "cancel", "retry"] })
+  .control("no-error-body", { mustFail: ["error"] })
+  .it("a person opens one task, watches its own run live, and can stop it", async ({ control: CONTROL, fail: record, evidence: said }) => {
+  /** Each failure under its leg, led by the row it failed on. */
+  const failOn = (row: string) => (leg: string, why: string) => record(leg, `[${row}] ${why}`);
   const tree = await readTree();
   // GOAL_PAGES serves pages built elsewhere, e.g. from the commit before this
   // screen existed, to record the before-state.
@@ -702,7 +707,7 @@ await runGoal(async (failures) => {
       }
     };
     for (const { name, row, running } of cases) {
-      const fail = (leg: string, why: string) => failures.push(`[${name}] ${leg}: ${why}`);
+      const fail = failOn(name);
       const ctx: Ctx = { page, origin: served.origin, devtool: served.devtool, api, tree, fail, evidence };
       if (!(await reached(ctx, board, row))) continue;
       await leg(fail, "items equal the run session's", () => checkItems(ctx, row, running));
@@ -715,11 +720,11 @@ await runGoal(async (failures) => {
     const after = await api.rows(board);
     for (const { name, row } of cases) {
       const now = after.find((r) => r.id === row.id);
-      if (JSON.stringify(now?.run) !== JSON.stringify(row.run)) failures.push(`[${name}] reach: the row's run link changed to ${JSON.stringify(now?.run)}`);
+      if (JSON.stringify(now?.run) !== JSON.stringify(row.run)) failOn(name)("reach", `the row's run link changed to ${JSON.stringify(now?.run)}`);
     }
 
     // The row no run has claimed.
-    const unclaimedFail = (name: string, why: string) => failures.push(`[unclaimed] ${name}: ${why}`);
+    const unclaimedFail = failOn("unclaimed");
     if (await reached({ page, origin: served.origin, devtool: served.devtool, api, tree, fail: unclaimedFail, evidence }, board, unclaimed)) {
       await leg(unclaimedFail, "no run", async () => {
         if (!(await visible(page, "session-no-run", 5_000))) unclaimedFail("no run", "the Session doesn't say no run has started");
@@ -734,7 +739,7 @@ await runGoal(async (failures) => {
       devtool: served.devtool,
       api,
       tree,
-      fail: (leg, why) => failures.push(`[${name}] ${leg}: ${why}`),
+      fail: failOn(name),
       evidence,
     });
     const heldCtx = actionCtx("held");
@@ -754,13 +759,13 @@ await runGoal(async (failures) => {
     // Retry on a failed task too, so the leg stands on a row no other press touched.
     if (await reached(failedCtx, board, failed)) await leg(failedCtx.fail, "retry", () => checkRetry(failedCtx, board, failed));
 
-    if (pageErrors.length > 0) failures.push(`[page] reach: the page threw: ${pageErrors.join(" | ")}`);
+    if (pageErrors.length > 0) failOn("page")("reach", `the page threw: ${pageErrors.join(" | ")}`);
   } finally {
     await browser.close();
     await served.stop();
   }
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager built with Vite and served by its command over the run-lab; each row reached by clicking in Chromium and graded against the store, read through each run's own flow. ${evidence.join("; ")}`,
-  };
-});
+  said(
+    `Shift Manager built with Vite and served by its command over the run-lab; each row reached by clicking in Chromium and graded against the store, read through each run's own flow. ${evidence.join("; ")}`,
+  );
+  })
+  .run();

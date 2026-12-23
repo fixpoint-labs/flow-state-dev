@@ -26,8 +26,8 @@
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-shows-claude-usage-left/run.mts` (about 100 s: leg e waits out the minute between looks).
 
 **Controls:** each patches a module as the Lab loads it (`controls.mts`).
-- `GOAL_CONTROL=no-scale`: the fraction is stored as sent. Must fail **b:91**.
-- `GOAL_CONTROL=absent-as-zero`: an event with no percent is stored as 0%. Must fail **a:no-number**.
+- `GOAL_CONTROL=no-scale`: the fraction is stored as sent. Must fail **b:91**. **d:talk-writes-bob** goes red with it: the talk's 0.5 reads 0.5%.
+- `GOAL_CONTROL=absent-as-zero`: an event with no percent is stored as 0%. Must fail **a:no-number**. **c:reached**, **e:switch-clears** and **f:newer-kept** go red with it: each reads an event with no percent.
 - `GOAL_CONTROL=fan-out`: the usage record is one org-wide row. Must fail **d:no-claude-window**.
 - `GOAL_CONTROL=read-replaces-run`: a look replaces every window, the run's too. Must fail **e:keeps-the-runs-window**.
 

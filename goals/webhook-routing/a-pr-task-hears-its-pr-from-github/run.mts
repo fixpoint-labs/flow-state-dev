@@ -1,7 +1,12 @@
-/** What this run proves is `goal.md` beside this file. */
+/**
+ * What this run proves is `goal.md` beside this file. Built on the goal DSL:
+ * setup drives the opening turn and every delivery; legs a–h are goal.md's
+ * Signal (a)–(h), and the controls are declared on the goal. The two patched
+ * ones degrade production code as it loads; `session-id` swaps the app's
+ * service flow, which is built at load, so it reads `GOAL_CONTROL` there.
+ */
 import { createHmac } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFlow, defineWebhookBinding, handler, sequencer } from "@flow-state-dev/core";
@@ -33,15 +38,19 @@ import {
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceFolders, workforceTree } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { silentLogger, workforceFolders, workforceTree } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ORG = "acme";
 const SECRET = "goal-webhook-secret";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("webhook-routing-github");
+/**
+ * `session-id` swaps the app itself, built as this file loads, before the goal
+ * hands its legs `control`; the goal still refuses a name it doesn't declare.
+ */
+const SESSION_ID = process.env.GOAL_CONTROL === "session-id";
 
 /** The controls that degrade production code as it loads. `session-id` swaps the flow instead (below). */
 const PATCHES: Record<string, ModulePatch[]> = {
@@ -62,23 +71,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     }
   ]
 };
-const CONTROLS = [...Object.keys(PATCHES), "session-id"];
-if (CONTROL !== "" && !CONTROLS.includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${CONTROL}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
-
 // ---- the fixture ------------------------------------------------------------
 
 type Delivery = { label: string; event: string; payload: Record<string, any> };
@@ -173,7 +165,7 @@ const toBinding = (e: { payload: any }) => ({ label: String(e.payload?.action ??
 const prNumber = (e: { payload: any }) => `pr-${e.payload?.pull_request?.number ?? e.payload?.issue?.number ?? e.payload?.check_run?.pull_requests?.[0]?.number}`;
 // Otherwise GitHub's service flow is the workforce kit's own, configured below.
 const bindingFlows: FlowInstance[] =
-  CONTROL === "session-id"
+  SESSION_ID
     ? [defineFlow({
         kind: "github-service",
         actions: {},
@@ -213,7 +205,7 @@ const stores = inMemoryStores();
 const state = createFlowState({
   kits: [
     workforce({
-      ...(CONTROL === "session-id" ? {} : { github: { provider: github, trustedBots: TRUSTED_BOTS, capPerHour: 10_000 } })
+      ...(SESSION_ID ? {} : { github: { provider: github, trustedBots: TRUSTED_BOTS, capPerHour: 10_000 } })
     })
   ],
   folders: workforceFolders(directory),
@@ -319,65 +311,6 @@ async function landed(user: string): Promise<Array<{ session: string; key: strin
   });
 }
 
-// ---- the run ----------------------------------------------------------------
-
-const statuses: Record<string, number[]> = {};
-const record = (label: string, status: number) => (statuses[label] ??= []).push(status);
-
-const task = await createCoder("alice");
-const watcher = await createCoder("bob");
-const watched = await act("bob", watcher, "follow", { thread: REPO_THREAD });
-if (watched.output?.id === undefined) throw new Error(`setup: the watcher's subscribe failed: ${JSON.stringify(watched.output ?? watched.error)}`);
-
-// The opening turn: it records #412 and, before it ends, CI completes.
-duringTurn = async () => {
-  record("ci-during-turn", await post(byLabel("ci-during-turn")));
-};
-const turn = await act("alice", task, "turn", { command: "gh pr create --fill" });
-if (turn.error !== undefined) throw new Error(`setup: the coding turn failed: ${JSON.stringify(turn.error)}`);
-await settled();
-const afterTurn = await landed("alice");
-
-// The rest, in order. The member's review crashes partway through its fan-out the first time.
-for (const delivery of DELIVERIES.slice(1)) {
-  if (delivery.label === "member-review") failOwnerRunsOf = "bob";
-  record(delivery.label, await post(delivery));
-  await settled();
-  if (delivery.label === "member-review") {
-    record("member-review", await post(delivery));
-    await settled();
-  }
-}
-const firstPass = { alice: await landed("alice"), bob: await landed("bob") };
-
-// Every delivery again, as GitHub's redeliver button sends it; and one with a forged signature.
-for (const delivery of DELIVERIES) record(`again:${delivery.label}`, await post(delivery));
-await settled();
-const forged = await post(byLabel("member-review"), { secret: "not-the-secret" });
-// The poll's form of the two review requests, routed as a poll routes it.
-const apiEvents = API_FORMS.flatMap((form) =>
-  normalizeGitHubEvent({
-    eventType: "pull_request",
-    payload: {
-      action: "review_requested",
-      repository: form.repository,
-      sender: form.timelineEvent.actor,
-      requested_reviewer: form.timelineEvent.requested_reviewer,
-      // The timeline event's time is the occurrence's; the pull request's own has moved on.
-      pull_request: { ...form.pullRequest, updated_at: form.timelineEvent.created_at }
-    },
-    received: Date.now()
-  })
-);
-if (CONTROL !== "session-id") {
-  for (const input of apiEvents) {
-    const routed = await routeServiceEvent(captured!, { flowKind: "github-service", entry: "routeSubscriptionEvent", input, principal: { userId: "service:github", orgId: ORG } });
-    await Promise.all(routed.ownerRuns.map((run) => run.finished));
-  }
-}
-await settled();
-const final = { alice: await landed("alice"), bob: await landed("bob") };
-
 // ---- the oracle: the spec's rules over the fixture, written again here ---------
 
 type Expected = { label: string; key: string; kind: string; thread: string; afterClose: boolean };
@@ -428,89 +361,151 @@ const watcherWants = EXPECTED.map((e) => e.key);
 const sorted = (xs: string[]) => [...xs].sort();
 const keysIn = (messages: Array<{ session: string; key: string }>, session: string) => messages.filter((r) => r.session === session).map((r) => r.key);
 
-await runGoal(async (failures, tell) => {
-  // (a) The task's messages from service:github equal the expected set, each delivered.
-  tell.over("a · expected deliveries to the task", taskWants);
-  const taskGot = tell.over("a · the task's messages", keysIn(final.alice, task));
-  if (JSON.stringify(sorted(taskGot)) !== JSON.stringify(sorted(taskWants))) {
-    failures.push(
-      `a: the task has ${taskGot.length} message(s) for ${taskWants.length} expected (missing ${taskWants.filter((k) => !taskGot.includes(k)).join(", ") || "none"}; extra ${taskGot.filter((k) => !taskWants.includes(k)).join(", ") || "none"})`
-    );
-  }
-  const undelivered = final.alice.filter((r) => r.session === task && r.status !== "delivered");
-  if (undelivered.length > 0) failures.push(`a: ${undelivered.length} of the task's messages not delivered (${undelivered[0]!.status})`);
-  if (statuses["ci-during-turn"]?.[0] !== 202) failures.push(`a: the CI delivery during the turn answered ${statuses["ci-during-turn"]?.[0]}`);
+await goal("webhook-routing › it a PR task hears its PR from GitHub", { model: "n/a" })
+  .control("session-id", { mustFail: ["a:set"], alsoRed: ["b:heard", "c:sessions", "e:status", "e:copies", "f:ended", "g:both", "g:watcher"] })
+  .control("version-from-delivery", { patches: PATCHES["version-from-delivery"]!, mustFail: ["d:redelivery", "g:version"], alsoRed: ["a:set", "b:heard", "e:copies", "g:both", "g:watcher"] })
+  .control("subscribe-at-turn-end", { patches: PATCHES["subscribe-at-turn-end"]!, mustFail: ["b:heard"], alsoRed: ["a:set"] })
+  .setup(async ({ defer }) => {
+    defer(() => state.dispose());
 
-  // (b) The check completed before the opening turn ended is heard, before any redelivery.
-  const ciKey = EXPECTED.find((e) => e.label === "ci-during-turn")!.key;
-  const heardByTurnEnd = tell.over("b · the task's messages when the turn ended", keysIn(afterTurn, task), { emptyIs: "nothing when the check was lost" });
-  if (!heardByTurnEnd.includes(ciKey) && !keysIn(firstPass.alice, task).includes(ciKey)) failures.push(`b: the check that completed during the opening turn (${ciKey}) was never heard`);
+    const statuses: Record<string, number[]> = {};
+    const record = (label: string, status: number) => (statuses[label] ??= []).push(status);
 
-  // (c) 0 sessions made from an event: every session is a worker's, the service's routing one, or a subscription's owner-run one.
-  const sessions = tell.over("c · sessions in the store", await runtime.stores.session.list({}));
-  const fromEvents = tell.over(
-    "c · sessions made from an event",
-    sessions.filter((s: { id: string }) => s.id !== task && s.id !== watcher && !s.id.startsWith("service-route:") && !s.id.startsWith("owner-run:")),
-    { emptyIs: "the claim: no event makes a session" }
-  );
-  for (const s of fromEvents.slice(0, 3)) failures.push(`c: a session was made from an event: ${(s as { id: string }).id}`);
+    const task = await createCoder("alice");
+    const watcher = await createCoder("bob");
+    const watched = await act("bob", watcher, "follow", { thread: REPO_THREAD });
+    if (watched.output?.id === undefined) throw new Error(`setup: the watcher's subscribe failed: ${JSON.stringify(watched.output ?? watched.error)}`);
 
-  // (d) A redelivery adds nothing; a forged signature answers 401.
-  for (const who of ["alice", "bob"] as const) {
-    const before = firstPass[who].map((r) => `${r.session} ${r.key}`);
-    const after = final[who].map((r) => `${r.session} ${r.key}`);
-    const added = after.filter((k) => !before.includes(k));
-    // The poll's two review-request events are (g)'s; any other new message is a redelivery's.
-    if (added.length > 0) failures.push(`d: redelivering every delivery (and the poll's form) added ${added.length} message(s) for ${who}: ${added.slice(0, 2).join("; ")}`);
-  }
-  tell.over("d · redeliveries answered", Object.entries(statuses).filter(([label]) => label.startsWith("again:")));
-  if (forged !== 401) failures.push(`d: a forged signature answered ${forged}, not 401`);
+    // The opening turn: it records #412 and, before it ends, CI completes.
+    duringTurn = async () => {
+      record("ci-during-turn", await post(byLabel("ci-during-turn")));
+    };
+    const turn = await act("alice", task, "turn", { command: "gh pr create --fill" });
+    if (turn.error !== undefined) throw new Error(`setup: the coding turn failed: ${JSON.stringify(turn.error)}`);
+    await settled();
+    const afterTurn = await landed("alice");
 
-  // (e) A fan-out stopped partway, then redelivered, leaves each session one message.
-  const reviewKey = EXPECTED.find((e) => e.label === "member-review")!.key;
-  if (statuses["member-review"]?.[0] !== 503) failures.push(`e: the crashed fan-out answered ${statuses["member-review"]?.[0]}, not 503 (so GitHub would not be asked to redeliver)`);
-  for (const [who, session] of [["alice", task], ["bob", watcher]] as const) {
-    const copies = tell.over(`e · ${who}'s messages of the crashed review`, final[who].filter((r) => r.session === session && r.key === reviewKey));
-    if (copies.length !== 1) failures.push(`e: ${who}'s session has ${copies.length} message(s) of the review whose fan-out crashed`);
-  }
-
-  // (f) Nothing on #412 after the merge; the task's subscription ended; the repository's stays.
-  const subs = await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, SUBSCRIPTIONS_PATTERN.replace("*", ""));
-  const taskSub = tell.over("f · the task's subscriptions", Object.values(subs).map((v) => v.state as { thread: string; enabled: boolean; endedReason?: string }));
-  const onPr = taskSub.find((s) => s.thread === PR_THREAD);
-  if (onPr === undefined) failures.push("f: the task never subscribed to #412");
-  else if (onPr.enabled || onPr.endedReason !== "thread_closed") failures.push(`f: the task's subscription to #412 is ${onPr.enabled ? "still on" : `ended ${onPr.endedReason}`} after the merge`);
-  const afterCloseKey = DELIVERIES.find((d) => d.label === "after-close-comment")!;
-  const lateKey = `issue_comment:${afterCloseKey.payload.comment.id}@${Date.parse(afterCloseKey.payload.comment.updated_at)}`;
-  if (keysIn(final.alice, task).includes(lateKey)) failures.push("f: the task heard a comment after its pull request merged");
-  tell.over("f · the watcher's messages after the merge", keysIn(final.bob, watcher).filter((k) => k === lateKey));
-
-  // (g) One id and version by webhook and by the API; two in one second both land.
-  const webhookRequests = DELIVERIES.filter((d) => d.label.startsWith("review-request-")).flatMap((d) =>
-    normalizeGitHubEvent({ eventType: d.event, payload: d.payload, received: 1 })
-  );
-  tell.over("g · the webhook's review requests", webhookRequests);
-  tell.over("g · the API's review requests", apiEvents);
-  for (const event of apiEvents) {
-    if (!webhookRequests.some((w) => w.object.id === event.object.id && w.object.version === event.object.version)) {
-      failures.push(`g: the API form of ${event.object.id} names version ${event.object.version}, which no webhook event names`);
+    // The rest, in order. The member's review crashes partway through its fan-out the first time.
+    for (const delivery of DELIVERIES.slice(1)) {
+      if (delivery.label === "member-review") failOwnerRunsOf = "bob";
+      record(delivery.label, await post(delivery));
+      await settled();
+      if (delivery.label === "member-review") {
+        record("member-review", await post(delivery));
+        await settled();
+      }
     }
-  }
-  const watcherGot = keysIn(final.bob, watcher);
-  const requestKeys = tell.over("g · review requests the watcher holds", watcherGot.filter((k) => k.includes(":review_requested:")));
-  if (requestKeys.length !== 2) failures.push(`g: the watcher holds ${requestKeys.length} review request(s) of the two made in one second`);
-  if (JSON.stringify(sorted(watcherGot)) !== JSON.stringify(sorted(watcherWants))) {
-    failures.push(`g: the watcher has ${watcherGot.length} message(s) for ${watcherWants.length} expected (missing ${watcherWants.filter((k) => !watcherGot.includes(k)).join(", ") || "none"})`);
-  }
+    const firstPass = { alice: await landed("alice"), bob: await landed("bob") };
 
-  // (h) 0 model calls.
-  tell.over("h · model resolutions", modelCalls, { emptyIs: "the claim: nothing on this path asks a model" });
-  if (modelCalls.length > 0) failures.push(`h: ${modelCalls.length} model call(s): ${modelCalls[0]}`);
-  if (CONTROL === "session-id") console.log(`(control: today's binding ran ${bindingHits.length} time(s), each in a session named for its PR)`);
-
-  return {
-    failures,
-    evidence: `the task heard ${taskGot.length} of ${DELIVERIES.length} deliveries (the check during its turn among them), the watcher ${watcherGot.length}; ${DELIVERIES.length} redeliveries and the poll's form added nothing; 0 sessions from events; 0 model calls`
-  };
-});
-await state.dispose();
+    // Every delivery again, as GitHub's redeliver button sends it; and one with a forged signature.
+    for (const delivery of DELIVERIES) record(`again:${delivery.label}`, await post(delivery));
+    await settled();
+    const forged = await post(byLabel("member-review"), { secret: "not-the-secret" });
+    // The poll's form of the two review requests, routed as a poll routes it.
+    const apiEvents = API_FORMS.flatMap((form) =>
+      normalizeGitHubEvent({
+        eventType: "pull_request",
+        payload: {
+          action: "review_requested",
+          repository: form.repository,
+          sender: form.timelineEvent.actor,
+          requested_reviewer: form.timelineEvent.requested_reviewer,
+          // The timeline event's time is the occurrence's; the pull request's own has moved on.
+          pull_request: { ...form.pullRequest, updated_at: form.timelineEvent.created_at }
+        },
+        received: Date.now()
+      })
+    );
+    if (!SESSION_ID) {
+      for (const input of apiEvents) {
+        const routed = await routeServiceEvent(captured!, { flowKind: "github-service", entry: "routeSubscriptionEvent", input, principal: { userId: "service:github", orgId: ORG } });
+        await Promise.all(routed.ownerRuns.map((run) => run.finished));
+      }
+    }
+    await settled();
+    const final = { alice: await landed("alice"), bob: await landed("bob") };
+    return { statuses, task, watcher, afterTurn, firstPass, forged, apiEvents, final };
+  })
+  .leg("a", "the task's messages from service:github equal the expected set, each delivered", ({ statuses, task, final, fail, over }) => {
+    over("expected deliveries to the task", taskWants);
+    const taskGot = over("the task's messages", keysIn(final.alice, task));
+    if (JSON.stringify(sorted(taskGot)) !== JSON.stringify(sorted(taskWants))) {
+      fail(
+        "set",
+        `the task has ${taskGot.length} message(s) for ${taskWants.length} expected (missing ${taskWants.filter((k) => !taskGot.includes(k)).join(", ") || "none"}; extra ${taskGot.filter((k) => !taskWants.includes(k)).join(", ") || "none"})`
+      );
+    }
+    const undelivered = final.alice.filter((r) => r.session === task && r.status !== "delivered");
+    if (undelivered.length > 0) fail("delivered", `${undelivered.length} of the task's messages not delivered (${undelivered[0]!.status})`);
+    if (statuses["ci-during-turn"]?.[0] !== 202) fail("ci-status", `the CI delivery during the turn answered ${statuses["ci-during-turn"]?.[0]}`);
+  })
+  .leg("b", "the check completed before the opening turn ended is heard, before any redelivery", ({ task, afterTurn, firstPass, fail, over }) => {
+    const ciKey = EXPECTED.find((e) => e.label === "ci-during-turn")!.key;
+    const heardByTurnEnd = over("the task's messages when the turn ended", keysIn(afterTurn, task), { emptyIs: "nothing when the check was lost" });
+    if (!heardByTurnEnd.includes(ciKey) && !keysIn(firstPass.alice, task).includes(ciKey)) fail("heard", `the check that completed during the opening turn (${ciKey}) was never heard`);
+  })
+  .leg("c", "no session is made from an event", async ({ task, watcher, fail, over }) => {
+    // Every session is a worker's, the service's routing one, or a subscription's owner-run one.
+    const sessions = over("sessions in the store", await runtime.stores.session.list({}));
+    const fromEvents = over(
+      "sessions made from an event",
+      sessions.filter((s: { id: string }) => s.id !== task && s.id !== watcher && !s.id.startsWith("service-route:") && !s.id.startsWith("owner-run:")),
+      { emptyIs: "the claim: no event makes a session" }
+    );
+    for (const s of fromEvents.slice(0, 3)) fail("sessions", `a session was made from an event: ${(s as { id: string }).id}`);
+  })
+  .leg("d", "a redelivery adds nothing; a forged signature answers 401", ({ statuses, firstPass, final, forged, fail, over }) => {
+    for (const who of ["alice", "bob"] as const) {
+      const before = firstPass[who].map((r) => `${r.session} ${r.key}`);
+      const after = final[who].map((r) => `${r.session} ${r.key}`);
+      const added = after.filter((k) => !before.includes(k));
+      // The poll's two review-request events are (g)'s; any other new message is a redelivery's.
+      if (added.length > 0) fail("redelivery", `redelivering every delivery (and the poll's form) added ${added.length} message(s) for ${who}: ${added.slice(0, 2).join("; ")}`);
+    }
+    over("redeliveries answered", Object.entries(statuses).filter(([label]) => label.startsWith("again:")));
+    if (forged !== 401) fail("forged", `a forged signature answered ${forged}, not 401`);
+  })
+  .leg("e", "a fan-out stopped partway, then redelivered, leaves each session one message", ({ statuses, task, watcher, final, fail, over }) => {
+    const reviewKey = EXPECTED.find((e) => e.label === "member-review")!.key;
+    if (statuses["member-review"]?.[0] !== 503) fail("status", `the crashed fan-out answered ${statuses["member-review"]?.[0]}, not 503 (so GitHub would not be asked to redeliver)`);
+    for (const [who, session] of [["alice", task], ["bob", watcher]] as const) {
+      const copies = over(`${who}'s messages of the crashed review`, final[who].filter((r) => r.session === session && r.key === reviewKey));
+      if (copies.length !== 1) fail("copies", `${who}'s session has ${copies.length} message(s) of the review whose fan-out crashed`);
+    }
+  })
+  .leg("f", "nothing on #412 after the merge; the task's subscription ended; the repository's stays", async ({ task, watcher, final, fail, over }) => {
+    const subs = await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, SUBSCRIPTIONS_PATTERN.replace("*", ""));
+    const taskSub = over("the task's subscriptions", Object.values(subs).map((v) => v.state as { thread: string; enabled: boolean; endedReason?: string }));
+    const onPr = taskSub.find((s) => s.thread === PR_THREAD);
+    if (onPr === undefined) fail("subscribed", "the task never subscribed to #412");
+    else if (onPr.enabled || onPr.endedReason !== "thread_closed") fail("ended", `the task's subscription to #412 is ${onPr.enabled ? "still on" : `ended ${onPr.endedReason}`} after the merge`);
+    const afterCloseKey = DELIVERIES.find((d) => d.label === "after-close-comment")!;
+    const lateKey = `issue_comment:${afterCloseKey.payload.comment.id}@${Date.parse(afterCloseKey.payload.comment.updated_at)}`;
+    if (keysIn(final.alice, task).includes(lateKey)) fail("late", "the task heard a comment after its pull request merged");
+    over("the watcher's messages after the merge", keysIn(final.bob, watcher).filter((k) => k === lateKey));
+  })
+  .leg("g", "one id and version by webhook and by the API; two in one second both land", ({ watcher, apiEvents, final, fail, over }) => {
+    const webhookRequests = DELIVERIES.filter((d) => d.label.startsWith("review-request-")).flatMap((d) =>
+      normalizeGitHubEvent({ eventType: d.event, payload: d.payload, received: 1 })
+    );
+    over("the webhook's review requests", webhookRequests);
+    over("the API's review requests", apiEvents);
+    for (const event of apiEvents) {
+      if (!webhookRequests.some((w) => w.object.id === event.object.id && w.object.version === event.object.version)) {
+        fail("version", `the API form of ${event.object.id} names version ${event.object.version}, which no webhook event names`);
+      }
+    }
+    const watcherGot = keysIn(final.bob, watcher);
+    const requestKeys = over("review requests the watcher holds", watcherGot.filter((k) => k.includes(":review_requested:")));
+    if (requestKeys.length !== 2) fail("both", `the watcher holds ${requestKeys.length} review request(s) of the two made in one second`);
+    if (JSON.stringify(sorted(watcherGot)) !== JSON.stringify(sorted(watcherWants))) {
+      fail("watcher", `the watcher has ${watcherGot.length} message(s) for ${watcherWants.length} expected (missing ${watcherWants.filter((k) => !watcherGot.includes(k)).join(", ") || "none"})`);
+    }
+  })
+  .leg("h", "no model call", ({ control, task, watcher, final, fail, over, evidence }) => {
+    over("model resolutions", modelCalls, { emptyIs: "the claim: nothing on this path asks a model" });
+    if (modelCalls.length > 0) fail("model", `${modelCalls.length} model call(s): ${modelCalls[0]}`);
+    if (control === "session-id") console.log(`(control: today's binding ran ${bindingHits.length} time(s), each in a session named for its PR)`);
+    evidence(`the task heard ${keysIn(final.alice, task).length} of ${DELIVERIES.length} deliveries (the check during its turn among them), the watcher ${keysIn(final.bob, watcher).length}; ${DELIVERIES.length} redeliveries and the poll's form added nothing; 0 sessions from events; 0 model calls`);
+  })
+  .run();

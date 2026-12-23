@@ -34,6 +34,10 @@
  * Controls (each runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=timer       each live read keeps a fixed timer with the socket up: a's 0-reads must FAIL.
  *   GOAL_CONTROL=every-kind  the live reads read on every notice on their topic: b must FAIL.
+ *
+ * Built on the goal DSL as one `.it`: the legs run in turn on shared hosts, and
+ * each assertion keeps its tag (`a:within-1s`, …); a control must redden exactly
+ * its own. `--list` prints the controls.
  */
 import { Window } from "happy-dom";
 import * as React from "react";
@@ -53,7 +57,8 @@ import {
   WORKER_MESSAGES_RESOURCE,
 } from "@flow-state-dev/workforce";
 import { crossingBus } from "../../lib/crossing-bus.mts";
-import { runPatchedGoal, goalTmpDir, kitFlows, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { kitFlows, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
 import { PROJECTS_FLOW } from "@flow-state-dev/projects/browser";
 import { AppProvider as CcAppProvider, usePins as useCcPins, useThread as useCcThread, type ThreadView } from "../../../labs/claude-code-style/src/app/index.ts";
@@ -70,8 +75,6 @@ import { conversationBoardRef } from "../../../packages/shift-manager/src/lib/bo
 import { TaskProvider, useTask } from "../../../packages/shift-manager/src/lib/task.tsx";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-app-views");
 const BOUND_MS = 1_000;
 const IDLE_MS = 10_000;
 const ORG = "acme";
@@ -102,18 +105,11 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ],
 };
 
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
+/** The assertions each control must redden, and the co-failures it may also turn red. */
+const CONTROLS: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
+  "timer": { mustFail: ["a:idle-0-reads"] },
+  "every-kind": { mustFail: ["b:as-short"] }
+};
 
 const happy = new Window();
 // tsx compiles the apps' `.tsx` files with the classic JSX transform, which calls the global `React`.
@@ -488,7 +484,10 @@ async function shownAfter<T>(seen: Array<{ at: number; value: T }>, match: (valu
   return at === undefined ? undefined : Math.max(0, at - writtenAt);
 }
 
-await runGoal(async (failures, tell) => {
+const declared = goal("realtime › app views read on a notice", { model: "n/a" });
+for (const [name, grade] of Object.entries(CONTROLS)) declared.control(name, { patches: PATCHES[name]!, ...grade });
+await declared.it("each app view reads on a notice of its own kind, and not otherwise", async (ctx) => {
+  const { fail, over } = ctx;
   const evidence: string[] = [];
   const hosts: Host[] = [];
   const closers: Array<() => void> = [];
@@ -528,16 +527,16 @@ await runGoal(async (failures, tell) => {
         "Teammates Talk message": message,
         "Shift Manager message log": logged,
       };
-      const graded = tell.over("a:within-1s · each view showing the other session's change", Object.values(lat).filter((v): v is number => v !== undefined));
+      const graded = over("a:within-1s · each view showing the other session's change", Object.values(lat).filter((v): v is number => v !== undefined));
       for (const [what, ms] of Object.entries(lat)) {
-        if (ms === undefined) failures.push(`a:within-1s: ${what} never shown within 3 s`);
-        else if (ms >= BOUND_MS) failures.push(`a:within-1s: ${what} shown ${ms} ms after the write (bound ${BOUND_MS})`);
+        if (ms === undefined) fail("a:within-1s", `${what} never shown within 3 s`);
+        else if (ms >= BOUND_MS) fail("a:within-1s", `${what} shown ${ms} ms after the write (bound ${BOUND_MS})`);
       }
       if (graded.length === Object.keys(lat).length && graded.every((ms) => ms < BOUND_MS)) {
         evidence.push(`a: ${Object.entries(lat).map(([what, ms]) => `${what} ${Math.max(0, ms!)} ms`).join(", ")}`);
       }
       const moved = Object.entries(views.reads).filter(([name, reads]) => reads().length > before.get(name)!);
-      tell.over("a:within-1s · views that read on the changes", moved);
+      over("a:within-1s · views that read on the changes", moved);
 
       // A task screen waiting on its run's link: nothing read while it waits, then the link within 1 s.
       const task = await taskScreen(on, writer);
@@ -546,12 +545,12 @@ await runGoal(async (failures, tell) => {
       const waitFrom = task.boardReads().length;
       await delay(IDLE_MS);
       const waitReads = task.boardReads().length - waitFrom;
-      tell.over("a:idle-0-reads · task screen board reads over 10 s waiting on its link", [waitReads]);
-      if (waitReads > 0) failures.push(`a:idle-0-reads: Shift Manager task run link ${waitReads} board reads over ${IDLE_MS / 1000} s waiting`);
+      over("a:idle-0-reads · task screen board reads over 10 s waiting on its link", [waitReads]);
+      if (waitReads > 0) fail("a:idle-0-reads", `Shift Manager task run link ${waitReads} board reads over ${IDLE_MS / 1000} s waiting`);
       const linkedAt = await task.dispatch();
       const linkShown = await shownAfter(task.shown, (v) => v.linked, linkedAt);
-      tell.over("a:within-1s · task run link shown", linkShown === undefined ? [] : [linkShown]);
-      if (linkShown === undefined || linkShown >= BOUND_MS) failures.push(`a:within-1s: Shift Manager task run link shown ${linkShown ?? "never"} ms after its write (bound ${BOUND_MS})`);
+      over("a:within-1s · task run link shown", linkShown === undefined ? [] : [linkShown]);
+      if (linkShown === undefined || linkShown >= BOUND_MS) fail("a:within-1s", `Shift Manager task run link shown ${linkShown ?? "never"} ms after its write (bound ${BOUND_MS})`);
       else if (waitReads === 0) evidence.push(`a: task screen read its board 0 times over ${IDLE_MS / 1000} s waiting, and showed the run link ${linkShown} ms after its write`);
       task.close();
 
@@ -570,20 +569,20 @@ await runGoal(async (failures, tell) => {
         reread.set(name, at === undefined ? undefined : at - refreshedAt);
       }
       for (const [name, ms] of reread) {
-        if (ms === undefined || ms >= BOUND_MS) failures.push(`a:lab-read: ${name} read ${ms === undefined ? "never" : `${ms} ms`} after a Lab read (bound ${BOUND_MS})`);
+        if (ms === undefined || ms >= BOUND_MS) fail("a:lab-read", `${name} read ${ms === undefined ? "never" : `${ms} ms`} after a Lab read (bound ${BOUND_MS})`);
       }
       if ([...reread.values()].every((ms) => ms !== undefined && ms < BOUND_MS)) {
         evidence.push(`a: read again after a Lab read: ${[...reread].map(([name, ms]) => `${name} ${ms} ms`).join(", ")}`);
       }
-      tell.over("a:lab-read · reads after a Lab read", onLabRead.flatMap((name) => views.reads[name]!().slice(readsBefore.get(name)!)));
+      over("a:lab-read · reads after a Lab read", onLabRead.flatMap((name) => views.reads[name]!().slice(readsBefore.get(name)!)));
 
       await quiet(views.all);
       const idleFrom = new Map(Object.entries(views.reads).map(([name, reads]) => [name, reads().length]));
       await delay(IDLE_MS);
       const idle = Object.entries(views.reads).map(([name, reads]) => [name, reads().length - idleFrom.get(name)!] as const);
-      tell.over("a:idle-0-reads · reads per view over 10 s idle", idle);
+      over("a:idle-0-reads · reads per view over 10 s idle", idle);
       const busy = idle.filter(([, n]) => n > 0);
-      if (busy.length > 0) failures.push(`a:idle-0-reads: ${busy.map(([name, n]) => `${name} ${n}`).join(", ")} reads over ${IDLE_MS / 1000} s idle`);
+      if (busy.length > 0) fail("a:idle-0-reads", `${busy.map(([name, n]) => `${name} ${n}`).join(", ")} reads over ${IDLE_MS / 1000} s idle`);
       else evidence.push(`a: 0 reads over ${IDLE_MS / 1000} s idle in each of ${idle.length} views`);
     }
 
@@ -605,11 +604,11 @@ await runGoal(async (failures, tell) => {
       const long = await during(200);
       const short = await during(2, longTook);
       const requestViews = ["claude-code-style thread (running turn)", "Teammates conversation (answering)", "Teammates divider"];
-      tell.over("b:as-short · request views' reads, long reply", requestViews.map((name) => long.get(name)!));
+      over("b:as-short · request views' reads, long reply", requestViews.map((name) => long.get(name)!));
       const off = requestViews.filter((name) => long.get(name) !== short.get(name));
-      if (off.length > 0) failures.push(`b:as-short: ${off.map((name) => `${name} read ${long.get(name)} times for 200 items, ${short.get(name)} for 2`).join("; ")}`);
+      if (off.length > 0) fail("b:as-short", `${off.map((name) => `${name} read ${long.get(name)} times for 200 items, ${short.get(name)} for 2`).join("; ")}`);
       const smReads = long.get("Shift Manager conversation")! + short.get("Shift Manager conversation")!;
-      if (smReads !== 0) failures.push(`b:as-short: Shift Manager's conversation read ${smReads} times; the stream brings the items`);
+      if (smReads !== 0) fail("b:as-short", `Shift Manager's conversation read ${smReads} times; the stream brings the items`);
       if (off.length === 0 && smReads === 0) {
         evidence.push(`b: request views read ${requestViews.map((name) => long.get(name)).join("/")} times for 200 items, as for 2; Shift Manager's conversation read 0`);
       }
@@ -654,9 +653,9 @@ await runGoal(async (failures, tell) => {
         ["Shift Manager message log", logged, 5_000],
         ["Shift Manager task run link", linkShown, RUN_LINK_POLL_MS],
       ];
-      tell.over("c:within-poll · fallback views showing the change", paced.flatMap(([, ms]) => (ms === undefined ? [] : [ms])));
+      over("c:within-poll · fallback views showing the change", paced.flatMap(([, ms]) => (ms === undefined ? [] : [ms])));
       for (const [what, ms, pace] of paced) {
-        if (ms === undefined || ms >= pace + BOUND_MS) failures.push(`c:within-poll: ${what} on a host with no crossing bus: ${ms ?? "never"} ms (bound ${pace + BOUND_MS})`);
+        if (ms === undefined || ms >= pace + BOUND_MS) fail("c:within-poll", `${what} on a host with no crossing bus: ${ms ?? "never"} ms (bound ${pace + BOUND_MS})`);
       }
       if (paced.every(([, ms]) => ms !== undefined)) evidence.push(`c: with no crossing bus, ${paced.map(([what, ms]) => `${what} ${ms} ms`).join(", ")}`);
       // The in-process double still delivers what it hears, so a fast show alone doesn't prove the old
@@ -666,14 +665,14 @@ await runGoal(async (failures, tell) => {
       const from = new Map(kept.map((name) => [name, fallback.reads[name]!().length]));
       await delay(6_000);
       const timed = [...kept.map((name) => [name, fallback.reads[name]!().length - from.get(name)!] as const), ["Shift Manager task run link (6 s waiting)", waitReads] as const];
-      tell.over("c:fallback-reads · reads per moved view over 6 s idle, no crossing bus", timed);
+      over("c:fallback-reads · reads per moved view over 6 s idle, no crossing bus", timed);
       const still = timed.filter(([, n]) => n === 0);
-      if (still.length > 0) failures.push(`c:fallback-reads: ${still.map(([name]) => name).join(", ")} made no read over 6 s idle with no crossing bus`);
+      if (still.length > 0) fail("c:fallback-reads", `${still.map(([name]) => name).join(", ")} made no read over 6 s idle with no crossing bus`);
       else evidence.push(`c: over 6 s idle, ${timed.map(([name, n]) => `${name} ${n}`).join(", ")} reads on the fallback pace`);
     }
   } finally {
     for (const close of closers) close();
     for (const h of hosts) await h.handle.close();
   }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  ctx.evidence(evidence.join(" · "));
+}).run();

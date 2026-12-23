@@ -26,9 +26,9 @@
 
 Needs `git` and a writable temp directory. Leg b also needs a signed-in Claude Code Agent SDK or an Anthropic key.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them. Each failure is tagged by its leg.
 
-- `GOAL_CONTROL=drop-task`: the lab's prompt builder ignores the task the manager hands it. Leg a must FAIL on **a1, a2: the prompt does not carry the approved (posted) goal**. Leg b must FAIL on **b: the commit does not carry the goal's token**.
+- `GOAL_CONTROL=drop-task`: the lab's prompt builder ignores the task the manager hands it. Must FAIL **`a1`, `a2`: the prompt does not carry the approved (posted) goal**, and **`b`: the commit does not carry the goal's token**, so it runs both legs.
 
 The rest of leg a's assertions have no named control. Their red states were produced by mutating the lab once each, and are recorded in the verdict log.
 

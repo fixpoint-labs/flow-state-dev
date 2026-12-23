@@ -55,12 +55,16 @@ runs, so no `ANTHROPIC_API_KEY` is needed.
 
 **Controls:**
 - `GOAL_CONTROL=no-read`: `desk.main`'s `WORKER.md` names no `projectSource` preset (rewritten for
-  the run and restored after). Leg 1 must FAIL on *value named* or *0 tasks*.
+  the run and restored after). Must FAIL `1:value-named`; `1:one-clone-no-place`,
+  `1:lines-name-what-was-read`, `2:read-refused` and `2:refusal-reads-failed` may go red with it
+  (no read call is made).
 - `GOAL_CONTROL=old-lines`: the tool lines are graded as the lab's old `lib/tool-line.ts` drew
-  them (read from the last commit that had it): one fixed phrase per tool, never failed. *lines
-  name what was read* and *refusal reads failed* must FAIL.
+  them (read from the last commit that had it): one fixed phrase per tool, never failed.
+  `1:lines-name-what-was-read` and `2:refusal-reads-failed` must FAIL.
 - `GOAL_CONTROL=first-repository`: the lab's run source answers the first repository it lists
-  (the one the lab is started in), whatever the session's. Leg 2 must FAIL on *read refused*.
+  (the one the lab is started in), whatever the session's. Must FAIL `2:read-refused`;
+  `2:refusal-reads-failed`, `1:value-named`, `1:one-clone-no-place` and
+  `1:lines-name-what-was-read` may go red with it (leg 1 reads the wrong repository too).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

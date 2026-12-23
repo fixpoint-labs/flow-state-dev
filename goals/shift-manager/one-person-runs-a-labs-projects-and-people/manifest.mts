@@ -4,17 +4,20 @@
  * already failed on this commit stands for the child's "control must fail" and
  * is not run again (the closure rule, item 3).
  *
- * A control here passes only when its run exits 1 with a `FAIL —` list that
- * names the assertions its goal.md says it must fail ({@link EXPECTED}), and,
- * where that goal says "only", nothing else. A timeout, a crash, or a red at
- * some other assertion is not the control going red; one that exits 0 never
- * went red. Both are findings like any other.
+ * A child on the goal DSL grades its own control: it passes here when its run
+ * exits 0 with `CONTROL HELD`, and a `CONTROL BROKEN` is red at the wrong
+ * assertions. A child still on `runGoal` passes only when its run exits 1
+ * with a `FAIL —` list that names the assertions its goal.md says it must fail
+ * ({@link EXPECTED}), and, where that goal says "only", nothing else; one that
+ * exits 0 never went red. A timeout, a crash, or a red at some other assertion
+ * is not the control going red. Each is a finding like any other.
  */
 import { onClosed } from "../../lib/server.mts";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../../lib/index.mts";
+import { controlHeld, onGoalDsl } from "../../lib/goal.mts";
 
 export interface Entry {
   id: string;
@@ -49,77 +52,15 @@ function devteamBooters(): string[] {
 }
 
 /**
- * What each child control must fail, by name, as its own goal.md declares it:
+ * What each control of a child still on `runGoal` must fail, by name, as its
+ * own goal.md declares it (a child on the goal DSL grades itself):
  * every pattern in `legs` must match one of the child's `FAIL —` bullets, and
  * where the goal says the control fails there "only" (or "nowhere else"),
  * every bullet must match `only`. A control with no entry here is a finding:
  * a new one must be added with the assertion it names.
  */
 type Expect = { legs: RegExp[]; only?: RegExp };
-const EXPECTED: Record<string, Record<string, Expect>> = {
-  "goals/devforce-lab/it-answers-a-conversations-task": {
-    // `b:carrying-the-marker` and `b-sandbox:carrying-the-marker`; legs a, c and d stay green
-    "no-filing-project": {
-      legs: [/^\[control no-filing-project\] b:carrying-the-marker/, /^\[control no-filing-project\] b-sandbox:carrying-the-marker/],
-      only: /^\[control no-filing-project\] b(-sandbox)?:/,
-    },
-  },
-  // `one:read-the-projects`. Its `one:files-naming-storefront` is the model's guess without the list,
-  // red on most runs but not all, so it isn't required.
-  "goals/devforce-lab/it-names-the-project-a-coders-task-works-in": {
-    "no-project-list": { legs: [/^\[control no-project-list\] one:read-the-projects/] },
-  },
-  // `cursor:files-for-the-coder-in-fsd`: no coder's description names its agent, so nothing is filed.
-  "goals/devforce-lab/it-works-out-the-coder-and-project-itself": {
-    "no-harness-label": { legs: [/^\[control no-harness-label\] cursor:files-for-the-coder-in-fsd/] },
-  },
-  "goals/devforce-lab/it-codes-in-the-projects-repository": {
-    // `a:marker` (and every leg that needs a project's source)
-    "fixed-source": { legs: [/^\[control fixed-source\] a:marker — /] },
-    // `b:second-run-sees-file` (and `a:note-saved`, `b:file-saved`)
-    "no-sync-back": { legs: [/^\[control no-sync-back\] b:second-run-sees-file — /] },
-  },
-  // leg 1, "a row existed before any approval" (and legs 3 and 4c)
-  "goals/devforce-lab/it-waits-for-a-person-before-it-files": {
-    "no-gate": { legs: [/^leg 1: a row existed before any approval/] },
-  },
-  "goals/devforce-lab/it-wakes-the-worker-a-file-declared": {
-    // "the dispatch record names the seat that must never be reached" (its goal.md)
-    "address-the-reviewer": { legs: [/^\[control address-the-reviewer\] the drain dispatched to \[[^\]]*"eng\.reviewer"/] },
-    // the row does not settle done
-    "no-commit": { legs: [/^\[control no-commit\] the row settled "[^"]+" after a run that finished cleanly; wanted "completed"/] },
-    "stopped-at-limit": { legs: [/^\[control stopped-at-limit\] the row settled "[^"]+" .*wanted "completed" — the run stopped at its limit/] },
-    // its own brief's token cannot reach the prompt
-    "swap-documents": { legs: [/^\[control swap-documents\] the prompt does not carry FEATURE-BRIEF-/] },
-    // set equality, and the skill's token in the prompt
-    "drop-own-skill": { legs: [/^\[control drop-own-skill\] eng\.coder: holds skills .*wanted exactly/, /^\[control drop-own-skill\] the prompt does not carry BRANCH-NAMING-/] },
-  },
-  // Each "and nowhere else": the child prints the legs it failed, and every bullet is one of them.
-  "goals/shift-manager/it-draws-v2s-look": {
-    drift: { legs: [/^\[control drift\] legs failing: surface, type$/], only: /^\[control drift\] (legs failing: surface, type$|surface |type )/ },
-    unclassified: { legs: [/^\[control unclassified\] legs failing: totality$/, /^\[control unclassified\] totality .*"A line no row covers"/], only: /^\[control unclassified\] (legs failing: totality$|totality )/ },
-    missing: { legs: [/^\[control missing\] legs failing: totality$/, /^\[control missing\] totality .*Tasks ID: 0 element\(s\) match, 1 expected/], only: /^\[control missing\] (legs failing: totality$|totality )/ },
-  },
-  "goals/shift-manager/it-hands-a-run-the-work-it-approved": {
-    "drop-task": {
-      legs: [
-        /^leg a1: \[control drop-task\] the prompt does not carry the approved goal/,
-        /^leg a2: \[control drop-task\] the prompt does not carry the posted goal/,
-        /^leg b: \[control drop-task\] the commit does not carry the goal's token/,
-      ],
-    },
-  },
-  "goals/shift-manager/it-opens-a-lab": {
-    "static-names": { legs: [/^\[control static-names\] \[multi-worker-collab\] TEAMS equals the store's seats: missing \[[^\]]+\]/] },
-    "optimistic-post": { legs: [/^\[control optimistic-post\] \[devteam\] the post is in the stored transcript:/, /^\[control optimistic-post\] \[multi-worker-collab\] the post is in the stored transcript:/] },
-    "queued-shown": { legs: [/^\[control queued-shown\] \[devteam\] Tasks equals the store's open rows: .*extra \[[^\]]+\]/, /^\[control queued-shown\] \[devteam\] Tasks equals the store's open rows: the Queued toggle says/] },
-    "unanswerable-asks": { legs: [/^\[control unanswerable-asks\] \[devteam\] an answer lands in the store:/] },
-  },
-  "goals/shift-manager/it-sends-a-turn-into-a-worker-session": {
-    "optimistic-turn": { legs: [/^\[control optimistic-turn\] \[[^\]]+\] delivered:/] },
-    "fresh-session": { legs: [/^\[control fresh-session\] \[[^\]]+\] continued: .*resume id/] },
-  },
-};
+const EXPECTED: Record<string, Record<string, Expect>> = {};
 
 /** The bullets of a run's `FAIL —` list (runGoal's format), or `undefined` when it printed none. */
 export function failBullets(out: string): string[] | undefined {
@@ -154,9 +95,23 @@ export function manifest(): Entry[] {
   ];
 }
 
-/** The controls a goal names: in its goal.md, and in what `GOAL_CONTROL=list` prints when it takes it. */
+/**
+ * The controls a goal names: a goal on the DSL, what its `--list` prints; one
+ * still on `runGoal`, its goal.md and what `GOAL_CONTROL=list` prints when it takes it.
+ */
 export function ownControls(path: string): string[] {
   const names = new Set<string>();
+  if (onGoalDsl(join(path, "run.mts"))) {
+    const listed = spawnSync(join(REPO_ROOT, "node_modules", ".bin", "tsx"), [join(REPO_ROOT, path, "run.mts"), "--list"], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, GOAL_CONTROL: "" },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    if (listed.status !== 0) throw new Error(`${path}/run.mts --list exited ${listed.status}: ${`${listed.stderr}`.slice(-400)}`);
+    for (const m of listed.stdout.matchAll(/^ {2}control ([a-z0-9][a-z0-9-]*):/gm)) names.add(m[1]!);
+    return [...names].sort();
+  }
   const doc = readFileSync(join(REPO_ROOT, path, "goal.md"), "utf8").split("## Verdict log")[0]!;
   for (const m of doc.matchAll(/GOAL_CONTROL=([a-z0-9][a-z0-9-]*)/g)) if (m[1] !== "list") names.add(m[1]!);
   if (/GOAL_CONTROL=list/.test(doc)) {
@@ -209,7 +164,16 @@ function runOne(entry: Entry, control: string | null, logDir: string, env: Recor
       writeFileSync(log, out);
       const verdictLine = out.split("\n").filter((l) => /^(PASS|FAIL) —/.test(l) || /^\s+- /.test(l)).join("\n");
       const blocked = /precondition|not signed in|no credential|ANTHROPIC_API_KEY|authentication/i.test(verdictLine) && code !== 0;
-      const graded = control === null || code === 0 || blocked ? undefined : gradeControl(entry.path, control, code, out);
+      // A child on the goal DSL graded its own control; its CONTROL line says how.
+      const ownGrade = control !== null && onGoalDsl(join(entry.path, "run.mts")) ? out.split("\n").find((l) => l.startsWith("CONTROL ")) ?? `exit ${code}, no control verdict` : undefined;
+      const graded =
+        control === null || blocked
+          ? undefined
+          : ownGrade !== undefined
+            ? { ok: controlHeld(code, out), why: ownGrade }
+            : code === 0
+              ? undefined
+              : gradeControl(entry.path, control, code, out);
       const verdict: RunResult["verdict"] =
         control === null
           ? code === 0
@@ -217,11 +181,11 @@ function runOne(entry: Entry, control: string | null, logDir: string, env: Recor
             : blocked
               ? "BLOCKED"
               : "FAIL"
-          : code === 0
-            ? "PASS (control NOT red)"
-            : blocked
-              ? "BLOCKED"
-              : graded!.ok
+          : blocked
+            ? "BLOCKED"
+            : graded === undefined
+              ? "PASS (control NOT red)"
+              : graded.ok
                 ? "FAIL (expected)"
                 : "FAIL (not at its named assertion)";
       const tail = `${graded !== undefined && !graded.ok ? `${graded.why}\n` : ""}${verdictLine || out.slice(-800)}`;

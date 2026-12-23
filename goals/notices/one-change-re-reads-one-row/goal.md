@@ -14,7 +14,7 @@
 **Run:** `cd goals && pnpm tsx notices/one-change-re-reads-one-row/run.mts`
 **Controls:**
 - `GOAL_CONTROL=identity-only` — the board's partial answer re-runs only the entries whose keys equal the ids, so a follow-up's ending leaves its root stale. Must FAIL `b:equals-store`.
-- `GOAL_CONTROL=drop-ids` — the publish queue drops every notice's ids. Must FAIL `a:one-row`.
+- `GOAL_CONTROL=drop-ids` — the publish queue drops every notice's ids. Must FAIL `a:one-row` (also red: `setup`, which finds no ids heard with them on).
 
 **Not shown failing:** the board view hearing its ledger's user-topic notices (FIX-2625 D3), which name no task. With the task collection's board read unrecorded (`recordBoardRead` in `get-or-create.ts`), `a:one-row` fails: the board answers whole, 200 entries. Not kept as a control: it is the shape the owner ruled out, and `task-list-view-partial.test.ts` pins what the board's answer hears.
 

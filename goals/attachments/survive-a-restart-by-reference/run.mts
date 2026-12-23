@@ -15,7 +15,9 @@
  *             base64; Bob's read of each id is a 404.
  *   Repo:     no store adapter changed, no package gained a dependency.
  *
- * Controls (same command):
+ * One goal-DSL leg; its tags are bare (`reads`, `session-read`, `other-user`,
+ * `repo`). Controls (same command), each a load-time patch that reaches the
+ * host through the environment:
  *   `GOAL_CONTROL=memory-blobs`: the engine's default puts a durable
  *     profile's files in memory, as it would if blobs ignored where the
  *     sessions live. `reads` must fail.
@@ -32,21 +34,8 @@ import { join } from "node:path";
 import { createClient, type ClientFetch } from "@flow-state-dev/client";
 import { parseBlobRef } from "@flow-state-dev/core/attachments";
 import { makePdf } from "../../../packages/engine/test/blobs/pdf-fixture.ts";
-import {
-  REPO_ROOT,
-  assertPatched,
-  crashAndRestart,
-  describePatches,
-  goalTmpDir,
-  modulePatchEnv,
-  runGoal,
-  startHost,
-  type Host,
-  type ModulePatch,
-} from "../../lib/index.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "memory-blobs", "owner-blind"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: memory-blobs, owner-blind`);
+import { REPO_ROOT, crashAndRestart, goalTmpDir, type Host, type ModulePatch, type StartHostOptions } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 /** Files in memory whatever the sessions do: the default D1 rejected's opposite, for the control. */
 const MEMORY_BLOBS: ModulePatch[] = [
@@ -70,28 +59,25 @@ const OWNER_BLIND: ModulePatch[] = [
     to: "if (false)",
   },
 ];
-const PATCHES = CONTROL === "memory-blobs" ? MEMORY_BLOBS : CONTROL === "owner-blind" ? OWNER_BLIND : [];
 
 const PORT = 4_000 + Math.floor(Math.random() * 1_000);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const SCRATCH = goalTmpDir("survive-a-restart-by-reference");
 const DB = join(SCRATCH, "store.sqlite");
-const MARK = join(SCRATCH, "patched.txt");
 const HOST = join(REPO_ROOT, "goals", "attachments", "survive-a-restart-by-reference", "host.mts");
 const TSX = join(REPO_ROOT, "node_modules", ".bin", "tsx");
 const PDF_BYTES = 20 * 1024 * 1024;
 const SESSION_READ_LIMIT = 20 * 1024;
 
-/** Start the server in the scratch folder, on the shared store, and wait for it to answer. */
-function serve(): Promise<Host> {
-  const control = PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {};
+/** Start the server in the scratch folder, on the shared store, and wait for it to answer. A control's patch reaches it through the environment. */
+function serve(host: (options: StartHostOptions) => Promise<Host>): Promise<Host> {
   // The working directory is the scratch folder, so the default `.flow-state/data/app/blobs` lands there.
-  return startHost({
+  return host({
     name: "the host",
     command: TSX,
     args: [HOST],
     cwd: SCRATCH,
-    env: { ...process.env, ...control, PORT: String(PORT), GOAL_DB: DB },
+    env: { ...process.env, PORT: String(PORT), GOAL_DB: DB },
     port: PORT,
     ready: "/healthz",
     timeoutMs: 30_000,
@@ -119,13 +105,12 @@ function freshPng(): Uint8Array {
 /** A readable one-page PDF of exactly `PDF_BYTES`, new random bytes on every call. */
 const freshPdf = (): Uint8Array => makePdf(["goal"], { padTo: PDF_BYTES });
 
-/** The repo-side "not done if" lines: no store adapter changed, no dependency added. */
-function repoFailures(): string[] {
-  const failures: string[] = [];
+/** The repo-side "not done if" lines: no store adapter changed, no dependency added. Each failure is `repo`. */
+function repoCheck(fail: LegContext["fail"]): void {
   const base = execFileSync("git", ["merge-base", "HEAD", "origin/main"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
   const untouched = ["packages/store-sqlite", "packages/store-postgres", "packages/engine/src/stores/filesystem", "packages/engine/src/stores/memory"];
   const changed = execFileSync("git", ["diff", "--name-only", base, "--", ...untouched], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
-  if (changed !== "") failures.push(`repo: store adapters changed: ${changed.split("\n").join(", ")}`);
+  if (changed !== "") fail("repo", `store adapters changed: ${changed.split("\n").join(", ")}`);
   const manifests = execFileSync("git", ["diff", "--name-only", base, "--", "packages/*/package.json"], { cwd: REPO_ROOT, encoding: "utf8" })
     .trim()
     .split("\n")
@@ -143,18 +128,17 @@ function repoFailures(): string[] {
     };
     const before = read(base);
     const added = Object.keys(read(undefined)).filter((name) => !(name in before));
-    if (added.length > 0) failures.push(`repo: ${manifest} gained dependencies: ${added.join(", ")}`);
+    if (added.length > 0) fail("repo", `${manifest} gained dependencies: ${added.join(", ")}`);
   }
-  return failures;
 }
 
-let host: Host | undefined;
-await runGoal(async (failures, tell) => {
-  try {
-    if (CONTROL !== "") console.error(`control ${CONTROL}:\n${describePatches(PATCHES, REPO_ROOT)}`);
-
+await goal("attachments › survive a restart by reference", { model: "n/a", issue: "FIX-824" })
+  .control("memory-blobs", { patches: MEMORY_BLOBS, mustFail: ["reads"] })
+  .control("owner-blind", { patches: OWNER_BLIND, mustFail: ["other-user"] })
+  .it("eleven files come back byte for byte after a crash, to their owner only, and every session read holds references", async ({ host: start, defer, fail, over, evidence }) => {
+    defer(() => rmSync(SCRATCH, { recursive: true, force: true }));
     // --- Server A: upload eleven files, send them in one message -------------
-    host = await serve();
+    const host = await serve(start);
     const alice = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") });
     const files = [
       ...Array.from({ length: 10 }, (_, i) => ({ bytes: freshPng(), mediaType: "image/png", filename: `shot-${i + 1}.png` })),
@@ -178,54 +162,48 @@ await runGoal(async (failures, tell) => {
     if (ended.status !== "completed") throw new Error(`setup: the send ended ${ended.status}`);
 
     // --- The crash, and Server B on the same store and folder ----------------
-    host = await crashAndRestart(host.child, serve);
+    await crashAndRestart(host.child, () => serve(start));
 
     // reads: every file, through the read route, as its session's owner.
-    const ids = tell.over("reads · the eleven references", uploaded.map((u) => parseBlobRef(u.attachment.data)).filter((id): id is string => id !== undefined));
+    const ids = over("reads · the eleven references", uploaded.map((u) => parseBlobRef(u.attachment.data)).filter((id): id is string => id !== undefined));
     let matched = 0;
     for (const [index, id] of ids.entries()) {
       const read = await fetch(`${ORIGIN}/api/flows/blobs/${id}`, { headers: { "x-user": "alice" } });
       if (read.status !== 200) {
-        failures.push(`reads: ${uploaded[index]!.filename} answered ${read.status} after the restart`);
+        fail("reads", `${uploaded[index]!.filename} answered ${read.status} after the restart`);
         continue;
       }
       const got = sha(new Uint8Array(await read.arrayBuffer()));
-      if (got !== sha(uploaded[index]!.bytes)) failures.push(`reads: ${uploaded[index]!.filename} came back different (sha256 ${got.slice(0, 12)}…)`);
+      if (got !== sha(uploaded[index]!.bytes)) fail("reads", `${uploaded[index]!.filename} came back different (sha256 ${got.slice(0, 12)}…)`);
       else matched += 1;
     }
-    if (ids.length !== 11) failures.push(`reads: ${ids.length} references to read, expected 11`);
+    if (ids.length !== 11) fail("reads", `${ids.length} references to read, expected 11`);
 
     // session-read: what a reload reads, measured as it crosses the wire.
     const sessionRead =
       (await (await fetch(`${ORIGIN}/api/flows/sessions/${session.id}`, { headers: { "x-user": "alice" } })).text()) +
       (await (await fetch(`${ORIGIN}/api/flows/sessions/${session.id}/requests`, { headers: { "x-user": "alice" } })).text());
-    const refsInRead = new Set(tell.over("session-read · references in it", ids.filter((id) => sessionRead.includes(id))));
+    const refsInRead = new Set(over("session-read · references in it", ids.filter((id) => sessionRead.includes(id))));
     const base64Runs = sessionRead.match(/[A-Za-z0-9+/=]{1024,}/g) ?? [];
-    if (sessionRead.length >= SESSION_READ_LIMIT) failures.push(`session-read: ${sessionRead.length} bytes, expected under ${SESSION_READ_LIMIT}`);
-    if (refsInRead.size !== 11) failures.push(`session-read: holds ${refsInRead.size} of the 11 references`);
-    if (base64Runs.length > 0) failures.push(`session-read: holds ${base64Runs.length} base64 run(s) over 1 KB`);
+    if (sessionRead.length >= SESSION_READ_LIMIT) fail("session-read", `${sessionRead.length} bytes, expected under ${SESSION_READ_LIMIT}`);
+    if (refsInRead.size !== 11) fail("session-read", `holds ${refsInRead.size} of the 11 references`);
+    if (base64Runs.length > 0) fail("session-read", `holds ${base64Runs.length} base64 run(s) over 1 KB`);
 
     // other-user: Bob, signed in, reads each id and is told there is no such file.
-    const bobStatuses = tell.over(
+    const bobStatuses = over(
       "other-user · Bob's reads",
       await Promise.all(ids.map(async (id) => (await fetch(`${ORIGIN}/api/flows/blobs/${id}`, { headers: { "x-user": "bob" } })).status)),
     );
     const served = bobStatuses.filter((status) => status !== 404);
-    if (served.length > 0) failures.push(`other-user: Bob's reads answered ${JSON.stringify(bobStatuses)}, expected all 404`);
+    if (served.length > 0) fail("other-user", `Bob's reads answered ${JSON.stringify(bobStatuses)}, expected all 404`);
 
     // repo: the kill line's "no new dependency, no store adapter changed".
-    failures.push(...repoFailures());
+    repoCheck(fail);
 
-    if (CONTROL !== "") assertPatched(PATCHES, REPO_ROOT, MARK);
-    return {
-      failures,
-      evidence:
-        `crashed and restarted on the same SQLite store; ${matched}/11 files read back sha256-equal through the read route ` +
-        `(10 PNGs, a ${PDF_BYTES}-byte PDF); session read ${sessionRead.length} bytes with ${refsInRead.size} references and no base64 run; ` +
-        `Bob's 11 reads all 404; no store adapter changed, no dependency added`,
-    };
-  } finally {
-    host?.stop("SIGKILL");
-    rmSync(SCRATCH, { recursive: true, force: true });
-  }
-});
+    evidence(
+      `crashed and restarted on the same SQLite store; ${matched}/11 files read back sha256-equal through the read route ` +
+      `(10 PNGs, a ${PDF_BYTES}-byte PDF); session read ${sessionRead.length} bytes with ${refsInRead.size} references and no base64 run; ` +
+      `Bob's 11 reads all 404; no store adapter changed, no dependency added`,
+    );
+  })
+  .run();

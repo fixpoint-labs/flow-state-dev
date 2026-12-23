@@ -14,6 +14,7 @@
  * - **evidence**: `node fail.mjs`, which exits 1.
  *
  * Graded in a real browser on what the page loaded: the images' pixels, never the review's data.
+ * Setup builds the pages and opens Chromium; each of the three checks serves its own lab.
  *
  * Controls (same command): `GOAL_CONTROL=before-at-head` takes the "before" in the run's own
  * checkout, at its head; must FAIL pair. `GOAL_CONTROL=swapped` keeps the base's shots as the
@@ -32,33 +33,31 @@ import { reviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, Locator, Page } from "playwright";
-import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, REPO_ROOT, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium, preinstalledChromium } from "../../lib/playwright.mts";
 import { itemsOf, sleep, startTeammates } from "../lab.mts";
 
 type Rgb = [number, number, number];
 const fixture = loadFixture<{ filer: { id: string; name: string }; coder: string; task: { title: string; goal: string }; colours: { before: Rgb; after: Rgb } }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 const BOARD = "tasks";
 /** The scripted coder's pause before each of its five steps. */
 const STEP_MS = 200;
 
+const SCREENSHOTS = "packages/harness-manager/src/screenshots.ts";
 const CONTROLS: Record<string, ModulePatch[]> = {
-  "": [],
   // The before shot taken in the run's own checkout, at its head: two pictures of the same commit.
-  "before-at-head": [{ module: "packages/harness-manager/src/screenshots.ts", from: String.raw`shoot\(copy, beforeDir, "base"\)`, to: `shoot(run.workspacePath, beforeDir, "base")` }],
+  "before-at-head": [{ module: SCREENSHOTS, from: String.raw`shoot\(copy, beforeDir, "base"\)`, to: `shoot(run.workspacePath, beforeDir, "base")` }],
   // Before and after kept the wrong way round: a pair that loads and differs, in the wrong order.
-  swapped: [{ module: "packages/harness-manager/src/screenshots.ts", from: String.raw`keepPairs\(run\.ctx, await pngsIn\(beforeDir\), await pngsIn\(afterDir\)\)`, to: "keepPairs(run.ctx, await pngsIn(afterDir), await pngsIn(beforeDir))" }],
+  swapped: [{ module: SCREENSHOTS, from: String.raw`keepPairs\(run\.ctx, await pngsIn\(beforeDir\), await pngsIn\(afterDir\)\)`, to: "keepPairs(run.ctx, await pngsIn(afterDir), await pngsIn(beforeDir))" }],
   // The path filter gone: every run captures, whatever it touched.
-  "every-run": [{ module: "packages/harness-manager/src/screenshots.ts", from: String.raw`return cut \|\| diff\.files\.some\(\(file\) => matches\(file\.path\)\);`, to: "return true;" }],
+  "every-run": [{ module: SCREENSHOTS, from: String.raw`return cut \|\| diff\.files\.some\(\(file\) => matches\(file\.path\)\);`, to: "return true;" }],
   // No capture at all, as main was before this change.
   off: [{ module: "packages/harness-manager/src/command-check.ts", from: String.raw`const screenshots = options\.screenshots === undefined \? undefined :`, to: "const screenshots = true ? undefined :" }],
   // The review's images kept after it ends, as main was before they were deleted.
-  "keep-images": [{ module: "packages/harness-manager/src/screenshots.ts", from: String.raw`if \(refs\.length === 0\) return;`, to: "return;" }],
+  "keep-images": [{ module: SCREENSHOTS, from: String.raw`if \(refs\.length === 0\) return;`, to: "return;" }],
 };
-if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).filter(Boolean).join(", ")}`);
-const PATCHES = CONTROLS[CONTROL]!;
 
 /** The page the fixture draws: its button red until the run's note exists, then green. The button fills the middle of a 400×300 view. */
 const PAGE = `<!doctype html>
@@ -178,9 +177,8 @@ async function shown(root: Locator): Promise<Shown> {
 
 /** One lab with `screenshots` set as given: file the task, wait for its review, and open its review from the feed in the browser; with `drop`, accept it and read its images again. */
 async function leg(name: string, browser: Browser, setting: { command: string; paths: string }, drop = false): Promise<Seen> {
-  const dir = goalTmpDir(`a-review-shows-its-screenshots-${name}${CONTROL === "" ? "" : `-${CONTROL}`}`);
+  const dir = goalTmpDir(`a-review-shows-its-screenshots-${name}`);
   const log = join(dir, "shots.log");
-  const mark = join(dir, "patched.txt");
   const workdir = fixtureRepo(dir, log);
   const lab = await startTeammates(
     dir,
@@ -194,7 +192,6 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
       OPENROUTER_API_KEY: "",
       TEAMMATES_SCREENSHOTS: setting.command,
       TEAMMATES_SCREENSHOT_PATHS: setting.paths,
-      ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}),
     },
     workdir,
   );
@@ -250,7 +247,6 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
       }
       dropped = { status, waiting, reads: await reread() };
     }
-    if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
     return { open: inOpen, blobs, review, ranIn: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [], dropped };
   } finally {
     await page?.context().close().catch(() => undefined);
@@ -261,62 +257,64 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
 /** How far apart two colours are, channel by channel. */
 const near = (a: Rgb, b: Rgb) => a.every((v, i) => Math.abs(v - b[i]!) <= 24);
 
-await runGoal(async (failures, tell) => {
-  if (PATCHES.length > 0) console.error(describePatches(PATCHES, REPO_ROOT));
-  // The pages the lab serves, built from this checkout.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/teammates", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
-  const browser = await launchChromium();
-  const notes: string[] = [];
-  try {
-    // ── pair, edit, all: a run whose edit touches a screenshot path.
+await goal("teammates-lab › a review shows its screenshots", { model: "n/a", issue: "FIX-3045" })
+  // Each reddens only its own assertion, as goal.md → Controls says.
+  .control("before-at-head", { patches: CONTROLS["before-at-head"], mustFail: ["pair", "edit"] })
+  .control("swapped", { patches: CONTROLS.swapped, mustFail: ["edit"] })
+  .control("every-run", { patches: CONTROLS["every-run"], mustFail: ["quiet"] })
+  .control("off", { patches: CONTROLS.off, mustFail: ["pair", "all", "evidence"] })
+  .control("keep-images", { patches: CONTROLS["keep-images"], mustFail: ["dropped"] })
+  .setup(async ({ defer }) => {
+    // The pages the lab serves, built from this checkout.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/teammates", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
+    const browser = await launchChromium();
+    defer(() => browser.close().catch(() => undefined));
+    return { browser };
+  })
+  .it("a run whose edit touches a screenshot path shows its pages before and after, and drops them once accepted", async ({ browser, fail, over, evidence }) => {
     const ui = await leg("ui", browser, { command: "node shoot.mjs", paths: "SCRIPTED-RUN.md,page/**" }, true);
-    tell.over("ui · where the command ran", ui.ranIn);
+    over("ui · where the command ran", ui.ranIn);
     const first = ui.open.pairs.find((p) => p.name === "page");
     // pair: Open review draws the changed page as two images that loaded from the read route, decoded, and differ.
     if (first?.before == null || first.after == null) {
-      failures.push(`pair: Open review draws ${JSON.stringify(ui.open.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not a page pair whose two images loaded (problem: ${ui.open.problem})`);
+      fail("pair", `Open review draws ${JSON.stringify(ui.open.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not a page pair whose two images loaded (problem: ${ui.open.problem})`);
     } else if (first.before.digest === first.after.digest) {
-      failures.push(`pair: Open review's before and after of "${first.name}" are the same picture`);
+      fail("pair", `Open review's before and after of "${first.name}" are the same picture`);
     }
-    if (ui.blobs.filter((status) => status === 200).length < 2) failures.push(`pair: the page read ${ui.blobs.length} images from the blob route (${JSON.stringify(ui.blobs)}), not two`);
+    if (ui.blobs.filter((status) => status === 200).length < 2) fail("pair", `the page read ${ui.blobs.length} images from the blob route (${JSON.stringify(ui.blobs)}), not two`);
     // edit: the button is the before colour in one and the after colour in the other.
     if (first?.before != null && first.after != null) {
       if (!near(first.before.centre, fixture.colours.before) || !near(first.after.centre, fixture.colours.after)) {
-        failures.push(`edit: the button reads ${JSON.stringify(first.before.centre)} before and ${JSON.stringify(first.after.centre)} after, not ${JSON.stringify(fixture.colours.before)} then ${JSON.stringify(fixture.colours.after)}`);
+        fail("edit", `the button reads ${JSON.stringify(first.before.centre)} before and ${JSON.stringify(first.after.centre)} after, not ${JSON.stringify(fixture.colours.before)} then ${JSON.stringify(fixture.colours.after)}`);
       }
     }
     // all: Open review draws every pair the command wrote, each image loaded.
     const named = ui.open.pairs.map((p) => p.name).sort();
     if (JSON.stringify(named) !== JSON.stringify(["page", "still"]) || ui.open.pairs.some((p) => p.before === null || p.after === null)) {
-      failures.push(`all: Open review draws ${JSON.stringify(ui.open.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not page and still, each loaded`);
+      fail("all", `Open review draws ${JSON.stringify(ui.open.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not page and still, each loaded`);
     }
     // dropped: once the review is accepted and the task done, no image it showed can be read any more.
     // The same reads answer 200 while the review waits, so a 404 after is the delete, not a read that can't reach them.
     if (ui.dropped === null || ui.dropped.waiting.length < 2 || ui.dropped.waiting.some((status) => status !== 200)) {
-      failures.push(`dropped: while the review waits the read route answers ${JSON.stringify(ui.dropped?.waiting)} for the images the page loaded, not 200 for each`);
+      fail("dropped", `while the review waits the read route answers ${JSON.stringify(ui.dropped?.waiting)} for the images the page loaded, not 200 for each`);
     } else if (ui.dropped.status !== "completed" || ui.dropped.reads.some((status) => status !== 404)) {
-      failures.push(`dropped: after Accept the task is ${ui.dropped.status} and the read route answers ${JSON.stringify(ui.dropped.reads)} for the images the page loaded, not 404 for each`);
+      fail("dropped", `after Accept the task is ${ui.dropped.status} and the read route answers ${JSON.stringify(ui.dropped.reads)} for the images the page loaded, not 404 for each`);
     }
-    notes.push(`dropped: reads while waiting ${JSON.stringify(ui.dropped?.waiting)}, task ${ui.dropped?.status}, reads after ${JSON.stringify(ui.dropped?.reads)}`);
-    notes.push(`ui: ${first?.name} before ${JSON.stringify(first?.before?.centre)} after ${JSON.stringify(first?.after?.centre)}; open review ${named.join(", ")}; ${ui.blobs.length} blob reads; command ran ${ui.ranIn.length}×`);
-
-    // ── quiet: a run whose edit touches no screenshot path: no command, no images, no line.
+    evidence(`dropped: reads while waiting ${JSON.stringify(ui.dropped?.waiting)}, task ${ui.dropped?.status}, reads after ${JSON.stringify(ui.dropped?.reads)}`);
+    evidence(`ui: ${first?.name} before ${JSON.stringify(first?.before?.centre)} after ${JSON.stringify(first?.after?.centre)}; open review ${named.join(", ")}; ${ui.blobs.length} blob reads; command ran ${ui.ranIn.length}×`);
+  })
+  .it("a run whose edit touches no screenshot path runs no command and shows no images", async ({ browser, fail, evidence }) => {
     const quiet = await leg("quiet", browser, { command: "node shoot.mjs", paths: "page/**" });
-    if (quiet.ranIn.length > 0) failures.push(`quiet: the command ran in ${JSON.stringify(quiet.ranIn)} for a run that touched no screenshot path`);
+    if (quiet.ranIn.length > 0) fail("quiet", `the command ran in ${JSON.stringify(quiet.ranIn)} for a run that touched no screenshot path`);
     if (quiet.open.pairs.length > 0 || quiet.open.problem !== null) {
-      failures.push(`quiet: the review shows ${quiet.open.pairs.length} pairs and the line ${JSON.stringify(quiet.open.problem)}`);
+      fail("quiet", `the review shows ${quiet.open.pairs.length} pairs and the line ${JSON.stringify(quiet.open.problem)}`);
     }
-    if (quiet.review?.screenshots != null) failures.push(`quiet: the review's data carries screenshots ${JSON.stringify(quiet.review.screenshots)}`);
-    notes.push(`quiet: command ran ${quiet.ranIn.length}×, ${quiet.open.pairs.length} pairs`);
-
-    // ── evidence: a command that exits 1 leaves the review waiting, with the "No screenshots" line.
-    const evidence = await leg("evidence", browser, { command: "node fail.mjs", paths: "SCRIPTED-RUN.md" });
-    if (evidence.open.problem === null || !evidence.open.problem.startsWith("No screenshots:")) {
-      failures.push(`evidence: Open review reads ${JSON.stringify(evidence.open.problem)}, not a "No screenshots" line`);
-    }
-    notes.push(`evidence: review waiting, Open review says ${JSON.stringify(evidence.open.problem)}`);
-  } finally {
-    await browser.close().catch(() => undefined);
-  }
-  return { failures, evidence: notes.join("; ") };
-});
+    if (quiet.review?.screenshots != null) fail("quiet", `the review's data carries screenshots ${JSON.stringify(quiet.review.screenshots)}`);
+    evidence(`quiet: command ran ${quiet.ranIn.length}×, ${quiet.open.pairs.length} pairs`);
+  })
+  .it("a command that exits 1 leaves the review waiting, with the No screenshots line", async ({ browser, check, evidence }) => {
+    const failed = await leg("evidence", browser, { command: "node fail.mjs", paths: "SCRIPTED-RUN.md" });
+    check("evidence", failed.open.problem !== null && failed.open.problem.startsWith("No screenshots:"), `Open review reads ${JSON.stringify(failed.open.problem)}, not a "No screenshots" line`);
+    evidence(`evidence: review waiting, Open review says ${JSON.stringify(failed.open.problem)}`);
+  })
+  .run();

@@ -29,7 +29,7 @@
  * address; it reads the page, the tree on disk, and the store through the
  * Lab's routes.
  *
- * Controls:
+ * Controls (`--list` prints them; on the goal DSL as one `.it`):
  *   GOAL_CONTROL=no-page-config   the installed `@flow-state-dev/node` writes
  *                                 nothing into the pages it serves.
  *                                 Must fail a:Open trace opens the Lab's
@@ -48,12 +48,11 @@ import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileS
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Page } from "playwright";
 import { sessionIdOfFiling } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { installedNotLinked, installPackedRelease } from "../../lib/packed-install.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "no-page-config", "no-watch"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL=${CONTROL}`);
 
 /** The held-out Lab: the run-lab unless `GOAL_LAB` names another. */
 const LAB = resolve(process.env.GOAL_LAB ?? repoPath("packages", "shift-manager", "test", "fixtures", "run-lab"));
@@ -152,9 +151,12 @@ async function waitForKind(page: Page, workerId: string, kind: string, ms: numbe
 
 // ---- the check ------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it runs from an install", { model: "n/a" })
+  // TEAMS still draws: the page's reads work without the config.
+  .control("no-page-config", { mustFail: ["a:Open trace opens the Lab's session", "b:the change shows"] })
+  .control("no-watch", { mustFail: ["b:the change shows"] })
+  .it("someone outside this repository installs Shift Manager, opens their Lab with one command, and sees a saved change", async ({ control: CONTROL, fail: failed, evidence: said }) => {
   const evidence: string[] = [];
-  const failed = (assertion: string, detail: string) => failures.push(`${assertion}: ${detail}`);
 
   const { project, packed } = install();
   const antiGame = [...installedNotLinked(project), ...labStaysInside(LAB)];
@@ -251,8 +253,9 @@ await runGoal(async (failures) => {
     await Promise.race([served.exited, sleep(10_000)]);
   }
 
-  return { failures, evidence: evidence.join("; ") };
-});
+  said(evidence.join("; "));
+  })
+  .run();
 
 /** The `WORKER.md` of `workerId` (`<team>.<name>`) under a tree's `teams/<team>/workers/<name>/`. */
 function findWorkerFile(tree: string, workerId: string): string {

@@ -17,7 +17,8 @@
  * the v2 line it came from. The sidebar header's rows grade the shipped design
  * that replaced v2's shift switch (36bed1297 / #2825) and cite its source.
  *
- * Legs (each failure is tagged `<leg> [<screen> <shift> <width>]`):
+ * Legs (each failure is tagged `<leg>`, its text led by the screen states it
+ * failed in, `[<screen> <shift> <width>]`; on the goal DSL as one `.it`):
  *   type     both fonts loaded, not only named: every text element's family
  *            and weight has a loaded face; each row's family, size, weight and
  *            tracking
@@ -53,6 +54,7 @@
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-draws-v2s-look/run.mts
  * Control:  GOAL_CONTROL=drift PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-draws-v2s-look/run.mts
+ *           (`--list` prints each control and the legs it must turn red)
  * Before:   GOAL_PAGES=<pages built from another commit> … serves those pages instead of building.
  * Shots:    GOAL_SHOTS=<dir> … saves one screenshot per screen state.
  */
@@ -60,7 +62,8 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright";
-import { RUN_STAMP, goalTmpDir, loadFixture, readTree, repoPath, runGoal } from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, loadFixture, readTree, repoPath } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { hex, parseColour, type Rgb } from "../../lib/colour.mts";
 import { launchChromium } from "../../lib/playwright.mts";
@@ -77,17 +80,7 @@ import {
 } from "./rows/sidebar-and-shift-coordinator.mts";
 import { SLICE_C_EXCEPTIONS, SLICE_C_ROWS, SLICE_C_WHOLE } from "./look-c.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["drift", "unclassified", "missing"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_PAGES !== undefined) {
+if ((process.env.GOAL_CONTROL ?? "") !== "" && process.env.GOAL_PAGES !== undefined) {
   console.error("GOAL_CONTROL patches a build; it can't run over GOAL_PAGES");
   process.exit(2);
 }
@@ -486,15 +479,13 @@ class Failures {
     const key = `${leg}\u0000${what}`;
     this.byKey.set(key, (this.byKey.get(key) ?? new Set()).add(tag));
   }
-  lines(): string[] {
+  /** Each failure as its leg and a line naming the screen states it failed in. */
+  lines(): Array<[leg: string, line: string]> {
     return [...this.byKey].map(([key, tags]) => {
       const [leg, what] = key.split("\u0000");
       const all = [...tags];
-      return `${leg} [${all.slice(0, 6).join(", ")}${all.length > 6 ? `, and ${all.length - 6} more` : ""}] ${what}`;
+      return [leg!, `[${all.slice(0, 6).join(", ")}${all.length > 6 ? `, and ${all.length - 6} more` : ""}] ${what}`];
     });
-  }
-  legs(): Set<string> {
-    return new Set([...this.byKey.keys()].map((k) => k.split("\u0000")[0]!));
   }
 }
 
@@ -1039,9 +1030,17 @@ function checkCitations(): string[] {
 
 // ---- the goal ----------------------------------------------------------------------
 
-await runGoal(async () => {
+await goal("shift-manager › it draws v2's look", { model: "n/a" })
+  .control("drift", { mustFail: ["surface", "type"] })
+  .control("unclassified", { mustFail: ["totality"] })
+  // The removed column is the ID row's expected count, a totality failure.
+  .control("missing", { mustFail: ["totality"] })
+  .it("every screen of Shift Manager is drawn in design v2's look, day and night, wide and narrow", async ({ control: CONTROL, fail, evidence: said }) => {
   const setup = checkCitations();
-  if (setup.length > 0) return { failures: setup, evidence: "" };
+  if (setup.length > 0) {
+    for (const problem of setup) fail("setup", problem.replace(/^setup: /, ""));
+    return;
+  }
   const evidence: string[] = [];
   let pages = process.env.GOAL_PAGES;
   if (pages === undefined) {
@@ -1051,10 +1050,9 @@ await runGoal(async () => {
   }
   const failures = new Failures();
   for (const lab of Object.keys(LABS) as LabName[]) await checkLab(lab, pages, failures, evidence);
-  const lines = failures.lines();
-  const legs = [...failures.legs()].sort().join(", ");
-  return {
-    failures: (lines.length === 0 ? [] : [`legs failing: ${legs}`, ...lines]).map((f) => (CONTROL === "" ? f : `[control ${CONTROL}] ${f}`)),
-    evidence: `Shift Manager ${process.env.GOAL_PAGES === undefined ? "built" : `served from ${pages}`}, every screen read in Chromium, day and night, at ${WIDTHS.join(" and ")}px, against ${LOOK.length} look-table rows and ${EXCEPTIONS.length} exceptions. ${evidence.join("; ")}`,
-  };
-});
+  for (const [leg, line] of failures.lines()) fail(leg, line);
+  said(
+    `Shift Manager ${process.env.GOAL_PAGES === undefined ? "built" : `served from ${pages}`}, every screen read in Chromium, day and night, at ${WIDTHS.join(" and ")}px, against ${LOOK.length} look-table rows and ${EXCEPTIONS.length} exceptions. ${evidence.join("; ")}`,
+  );
+  })
+  .run();

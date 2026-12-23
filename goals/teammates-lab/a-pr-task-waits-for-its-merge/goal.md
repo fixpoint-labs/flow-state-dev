@@ -45,7 +45,7 @@ board, as the page sends them, so a board steer that left the wait open fails b:
 
 **Controls:** `GOAL_CONTROL=no-wait`: the coder flow built with `awaitPullRequests: false` (a
 scratch patch applied as the server loads, `goals/lib/module-patch`). Must FAIL a:open (the accept
-completes the task); b and c are then not reached.
+completes the task); b and c are then not reached (`b:reached`, `c:reached` go red with it).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

@@ -11,16 +11,22 @@
  * run wrote (`../files-tasks-down-the-owners-chain/store.mts`), except what an
  * action answered, which is what the person saw.
  *
+ * Built on the goal DSL: setup serves a fresh Lab per attempt until one
+ * passes and keeps the last attempt's grade; legs a, b and c replay it, each
+ * under its own tags. The controls are declared on the goal, as scratch
+ * patches the Lab's host loads.
+ *
  * Run:      pnpm tsx goals/coordinators/task-session-stays-open/run.mts
  * Controls: GOAL_CONTROL=new-session | drop-answer
  * Attempts: GOAL_ATTEMPTS=<n> fresh Labs, until it first passes (default 3; 1 under a control)
  */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, runGoal } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { REPO_ROOT, RUN_STAMP } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { buildShiftManagerPages, startShiftManager } from "../../lib/shift-manager.mts";
 import { loadScriptedClients } from "../files-tasks-down-the-owners-chain/scripted.mts";
 import { items, requests, sessions, taskRows, toolOutput, type StoredTask } from "../files-tasks-down-the-owners-chain/store.mts";
@@ -29,9 +35,7 @@ import { sleep } from "../../lib/time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
-const SCRATCH = goalTmpDir("task-session-stays-open");
 const MODEL = "openai/gpt-5.4-mini";
-const say = (s: string) => console.error(`[stays-open ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 600);
 const pick = <T,>(list: readonly T[]): T => list[randomBytes(1)[0]! % list.length]!;
 
@@ -55,6 +59,7 @@ const DECOY_REGION = "me-central";
 
 interface Control {
   name: string;
+  /** The tags that must go red. */
   assertions: string[];
   patches: ModulePatch[];
   does: string;
@@ -94,13 +99,6 @@ const CONTROLS: Record<string, Control> = {
     does: `the answer owes the task its next turn in its session, but that turn reads an answer naming ${DECOY_REGION}, a region the run never picks, in place of the one the app sent`,
   },
 };
-
-const controlName = process.env.GOAL_CONTROL ?? "";
-if (controlName !== "" && CONTROLS[controlName] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${controlName}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = controlName === "" ? undefined : CONTROLS[controlName];
 
 // ---- driving the Lab ----------------------------------------------------------------
 
@@ -275,68 +273,68 @@ function grade(o: Awaited<ReturnType<typeof drive>>, store: string): { failures:
 
 // ---- the run --------------------------------------------------------------------------
 
-await runGoal(async () => {
-  const keys = keysServing(MODEL);
-  if (!keys.some((k) => (process.env[k] ?? "") !== "")) {
-    return { failures: [`blocked: no key serves ${MODEL}; none of ${keys.join(", ")} is set`], evidence: "" };
+/** One leg's replay of the last attempt's grade: each failure whose tag is the leg's own. */
+const replay = (leg: string, { failures }: { failures: string[] }, { fail }: Pick<LegContext, "fail">) => {
+  for (const failure of failures) {
+    const [tag, ...rest] = failure.split(" — ");
+    if (tag!.startsWith(`${leg}:`)) fail(tag!.slice(leg.length + 1), rest.join(" — "));
   }
-  if ((process.env.AI_GATEWAY_API_KEY ?? "") === "") {
-    return { failures: [`blocked: the Lab reaches ${MODEL} through the AI Gateway, and AI_GATEWAY_API_KEY is not set`], evidence: "" };
-  }
-  mkdirSync(join(SCRATCH, "stores"), { recursive: true });
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  const env = control === undefined ? {} : modulePatchEnv(control.patches, REPO_ROOT, mark);
-  if (control !== undefined) say(`control ${control.name}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
+};
 
-  say("building Shift Manager's pages");
-  const pages = await buildShiftManagerPages(join(SCRATCH, "pages"), join(REPO_ROOT, "packages", "shift-manager"));
-  const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === undefined ? 3 : 1));
-  let result = { failures: ["no attempt ran"], notes: [] as string[] };
-  let passedOn = 0;
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const store = join(SCRATCH, "stores", `${RUN_STAMP}-${control?.name ?? "plain"}-${attempt}.sqlite`);
-    const served = await startShiftManager({
-      scratch: SCRATCH,
-      label: `${control?.name ?? "plain"}-${attempt}`,
-      config: join(HERE, "lab", "fsdev.config.mts"),
-      pages,
-      env: { GOAL_STORE: store, ...env },
-      root: join(REPO_ROOT, "packages", "shift-manager"),
-      tsx: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
-      timeoutMs: 180_000,
-    });
-    try {
-      say(`attempt ${attempt} of ${attempts}: the Lab at ${served.origin}, store ${store}, desk.ops on ${MODEL}`);
-      result = grade(await drive(served.origin, store), store);
-    } catch (error) {
-      result = { failures: [`setup — ${error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error)}`], notes: [] };
-    } finally {
-      await served.stop();
+await goal("coordinators › a task's session stays open until it's done", { model: MODEL, issue: "FIX-1817", needs: ["AI_GATEWAY_API_KEY"] })
+  .control("new-session", {
+    patches: CONTROLS["new-session"]!.patches,
+    mustFail: CONTROLS["new-session"]!.assertions,
+    // The follow-up's fresh session draws a ticket of its own.
+    alsoRed: ["c:same-session", "c:one-draw"],
+  })
+  .control("drop-answer", { patches: CONTROLS["drop-answer"]!.patches, mustFail: CONTROLS["drop-answer"]!.assertions })
+  .setup(async ({ scratch, control, say, fail }) => {
+    // The Lab reaches the model through the AI Gateway: `needs` refuses a run without its key.
+    const name = control === "" ? "plain" : control;
+    if (control !== "") say(`control ${control}: ${CONTROLS[control]!.does}`);
+    mkdirSync(join(scratch, "stores"), { recursive: true });
+    say("building Shift Manager's pages");
+    const pages = await buildShiftManagerPages(join(scratch, "pages"), join(REPO_ROOT, "packages", "shift-manager"));
+    const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === "" ? 3 : 1));
+    let result = { failures: ["no attempt ran"], notes: [] as string[] };
+    let passedOn = 0;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const store = join(scratch, "stores", `${RUN_STAMP}-${name}-${attempt}.sqlite`);
+      const served = await startShiftManager({
+        scratch,
+        label: `${name}-${attempt}`,
+        config: join(HERE, "lab", "fsdev.config.mts"),
+        pages,
+        env: { GOAL_STORE: store },
+        root: join(REPO_ROOT, "packages", "shift-manager"),
+        tsx: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
+        timeoutMs: 180_000,
+      });
+      try {
+        say(`attempt ${attempt} of ${attempts}: the Lab at ${served.origin}, store ${store}, desk.ops on ${MODEL}`);
+        result = grade(await drive(served.origin, store), store);
+      } catch (error) {
+        result = { failures: [`setup — ${error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error)}`], notes: [] };
+      } finally {
+        await served.stop();
+      }
+      for (const note of result.notes) say(`attempt ${attempt}: ${note}`);
+      say(`attempt ${attempt}: ${result.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(result.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
+      for (const failure of result.failures) say(`attempt ${attempt}: ${failure}`);
+      if (result.failures.length === 0) {
+        passedOn = attempt;
+        break;
+      }
     }
-    for (const note of result.notes) say(`attempt ${attempt}: ${note}`);
-    say(`attempt ${attempt}: ${result.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(result.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
-    for (const failure of result.failures) say(`attempt ${attempt}: ${failure}`);
-    if (result.failures.length === 0) {
-      passedOn = attempt;
-      break;
-    }
-  }
-  if (control !== undefined) assertPatched(control.patches, REPO_ROOT, mark);
-
-  const failures = [...result.failures];
-  if (control !== undefined) {
-    for (const assertion of control.assertions) {
-      const named = failures.some((f) => f.startsWith(`${assertion} `));
-      failures.unshift(
-        named
-          ? `control ${control.name}: ${assertion} failed, as it must`
-          : `control ${control.name}: ${assertion} did NOT fail, so the check can't see what the control removes`,
-      );
-    }
-  }
-  return {
-    failures,
-    evidence: `legs a, b, c PASS on attempt ${passedOn} of ${attempts}, desk.ops on ${MODEL} through Shift Manager's command`,
-  };
-});
+    // What failed before any leg graded (the Lab never served, say) is setup's.
+    for (const failure of result.failures) if (!/^[abc]:/.test(failure)) fail("lab", failure);
+    return { result, passedOn, attempts };
+  })
+  .leg("a", "the task held on its question carries on in its own session once answered, and finishes", ({ result, fail }) => replay("a", result, { fail }))
+  .leg("b", "the finished task's session answers what it did, with the task unchanged", ({ result, fail }) => replay("b", result, { fail }))
+  .leg("c", "a follow-up runs in the finished task's session", ({ result, passedOn, attempts, fail, evidence }) => {
+    replay("c", result, { fail });
+    evidence(`legs a, b, c PASS on attempt ${passedOn} of ${attempts}, desk.ops on ${MODEL} through Shift Manager's command`);
+  })
+  .run();

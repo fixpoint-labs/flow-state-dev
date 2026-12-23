@@ -21,7 +21,8 @@
  *   `maintain` and `write` pass, and anything else, a sender GitHub doesn't
  *   know as a collaborator included, is refused. When GitHub can't be
  *   asked (no token, a failed call), the screen throws, which refuses the
- *   event as failed rather than on its content. Users and bots stay apart: a
+ *   event as failed rather than on its content. A review the app itself posted for the run's
+ *   task passes unlisted (`../../subscriptions/app-reviews`). Users and bots stay apart: a
  *   bot's id is its app slug, the same form as a user's login, so a user who
  *   registers a listed bot's name is not that bot.
  * - **The follow** is `followPullRequest` listing that screen first, taking
@@ -109,9 +110,11 @@ export async function canWriteTo(options: {
 export function githubTrustedReviewersScreen(options: GitHubTrustedReviewersScreenOptions): CustomScreen {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   return {
-    describe: "a failed check, or the sender is a listed bot, or a listed user who can write to the repository",
+    describe: "a failed check, a review this app posted, or the sender is a listed bot, or a listed user who can write to the repository",
     ...(options.resources === undefined ? {} : { resources: options.resources }),
-    async screen(event, entry, ctx) {
+    async screen(event, entry, ctx, marks) {
+      // FIX-3353 D1: the review the app posted for this task, whoever its account is: adding the reviewer granted it.
+      if (marks.appReview) return undefined;
       // CI by type, whoever ran it: a check carries only its name, outcome, commit and link (normalize). A red one passes.
       if (event.kind === "check") return githubCheckFailed(event) ? undefined : "a check that didn't fail";
       // As GitHub sends a sender's id: lower-cased, a bot keeping its `[bot]` here to tell it apart.

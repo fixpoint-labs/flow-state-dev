@@ -10,9 +10,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
 import type { Client } from "@flow-state-dev/client";
+import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { codingTask, stubServer, TestProvider, POPUP_READ } from "./stub-server";
 import { PopupView } from "../src/components/Popups";
 import { scriptedServer, ScriptedProvider, rosterReadsBy, type ScriptedServer } from "./scripted-server";
+import { setUiFills } from "./ui-fills";
 
 const fast = () => scriptedServer({ speed: 0.05 });
 
@@ -55,12 +57,25 @@ describe("the page's address", () => {
     expect(workerRow("Lead").getAttribute("aria-current")).not.toBe("true");
   });
 
+  it("opens on the lead, at the top of the list, when the roster names another teammate first", async () => {
+    // The roster reads a teammate you hired or a plugin's ahead of the built-in team, and the groups arrive after it.
+    const lab = fast();
+    const client = rosterReadsBy(lab, async (_, read) => {
+      const { value, ...rest } = (await read()) as { value: RosterEntry[] };
+      return { ...rest, value: [...value].reverse() };
+    });
+    render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+    expect(await screen.findByLabelText("Message Lead")).toBeTruthy();
+    expect(workerRow("Lead").getAttribute("aria-current")).toBe("true");
+    expect(workers().querySelector("[data-worker]")).toBe(workerRow("Lead"));
+  });
+
   it("reopens the task popup that was open, after a reload", async () => {
     const adapter = fast();
     const { client } = stubServer({
       board: {
         "conversation:teammates.chief-of-staff": [
-          codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo in the README's first line", status: "running", detail: { answer: "Fixed the typo.", answerCut: false } }),
+          codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo in the README's first line", status: "running", detail: { answer: "Fixed the typo.", answerCut: false } }),
         ],
       },
     });
@@ -97,6 +112,13 @@ describe("the page's address", () => {
     expect(params().has("task")).toBe(false);
   });
 
+  it("opens the first teammate on a link naming a worker that isn't listed", async () => {
+    window.history.replaceState(null, "", "/?worker=teammates.plugin-builder");
+    render(<ScriptedProvider server={fast()}><App /></ScriptedProvider>);
+    expect(await screen.findByLabelText("Message Lead")).toBeTruthy();
+    await waitFor(() => expect(params().get("worker")).toBe("teammates.chief-of-staff"));
+  });
+
   it("closes a task popup whose task is gone, and keeps the teammate", async () => {
     const adapter = fast();
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);
@@ -130,6 +152,40 @@ describe("the page's address", () => {
     expect(params().get("worker")).toBe("teammates.writer");
   });
 
+  describe("a pick made before the roster is read", () => {
+    /** The app with its first roster read held until `land`, and a sidebar item that opens a plugin's sheet. */
+    function heldApp() {
+      setUiFills([
+        { slot: "sectionItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: () => <span>Spend by teammate</span> },
+        { slot: "sheets", key: "usage/spend", title: "Spend", component: () => <p>Lead spent $8.</p> },
+      ]);
+      const lab = fast();
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const client = rosterReadsBy(lab, (_, read) => held.then(read));
+      const steps = window.history.length;
+      render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+      return { land: () => act(async () => release()), stepsAdded: () => window.history.length - steps };
+    }
+
+    it("adds no Back step for the first teammate when a sheet, which the address doesn't name, was opened", async () => {
+      const app = heldApp();
+      fireEvent.click(await within(workers()).findByRole("button", { name: "Spend by teammate" }));
+      await screen.findByRole("dialog", { name: "Spend" });
+      await app.land();
+      await waitFor(() => expect(params().get("worker")).toBe("teammates.chief-of-staff"));
+      expect(app.stepsAdded()).toBe(0);
+    });
+
+    it("keeps the Back step for Settings, which the address names", async () => {
+      const app = heldApp();
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+      await app.land();
+      await waitFor(() => expect(params().get("screen")).toBe("settings"));
+      expect(app.stepsAdded()).toBe(1);
+    });
+  });
+
   it("keeps a task popup open when it moves to a task in another conversation and back", async () => {
     // Each conversation's tasks arrive as soon as they are watched, so only a
     // popup that judges one conversation's task by another's rows drops it.
@@ -143,7 +199,7 @@ describe("the page's address", () => {
     const missing: string[] = [];
     const draw = (sessionId: string, taskId: string) => (
       <TestProvider server={adapter} client={client}>
-        <PopupView popup={{ kind: "task", sessionId, taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} onMissing={() => missing.push(taskId)} />
+        <PopupView popup={{ kind: "task", sessionId, taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => {}} onMissing={() => missing.push(taskId)} />
       </TestProvider>
     );
     const { rerender } = render(draw("session-a", "task-a"));

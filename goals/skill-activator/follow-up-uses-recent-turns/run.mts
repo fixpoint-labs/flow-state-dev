@@ -19,7 +19,10 @@
  * OpenAI-compatible endpoint, used as an instance.
  *
  * Run: pnpm tsx goals/skill-activator/follow-up-uses-recent-turns/run.mts
- * Control: GOAL_CONTROL=no-recent (must FAIL on every targeted follow-up)
+ * Built on the goal DSL: one leg per model, each tagging `targeted` and
+ * `small-talk`.
+ *
+ * Control: GOAL_CONTROL=no-recent (must FAIL a:targeted and b:targeted)
  */
 import { createOpenAI } from "@ai-sdk/openai";
 import {
@@ -41,7 +44,8 @@ import {
   skillEvaluator,
 } from "@flow-state-dev/orchestration";
 import { z } from "zod";
-import { fail, loadFixture, runGoal, stripIntentOverrides } from "../../lib/index.mts";
+import { fail as abort, loadFixture, stripIntentOverrides } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 type Exchange = { ask: string; offer: string; followUp: string };
 type Fixture = {
@@ -58,12 +62,6 @@ const JEV = "typesafe-ai/jev";
 const ADAPTER_ID = "openai/gpt-5.4-mini";
 const RECENT = 3;
 const CONTROL = process.env.GOAL_CONTROL;
-if (CONTROL !== undefined && CONTROL !== "no-recent") {
-  fail(`unknown GOAL_CONTROL "${CONTROL}" (known: no-recent)`);
-}
-if (!process.env.AI_GATEWAY_API_KEY) {
-  fail("AI_GATEWAY_API_KEY is not set: this goal needs Vercel's AI Gateway to reach both models");
-}
 
 const initialSkills: InitialSkill[] = fx.skills.map((s) => ({
   name: s.name,
@@ -86,7 +84,7 @@ for (const { followUp } of [...fx.targeted, fx.smallTalk]) {
   const named = fx.skills.some(
     (s) => lower.includes(s.name) || s.name.split("-").some((w) => lower.includes(w)) || s.keywords.some((k) => lower.includes(k)),
   );
-  if (lower.startsWith("/") || named) fail(`fixture follow-up would not need the earlier turns: ${JSON.stringify(followUp)}`);
+  if (lower.startsWith("/") || named) abort(`fixture follow-up would not need the earlier turns: ${JSON.stringify(followUp)}`);
 }
 
 const openai = createOpenAI({
@@ -182,36 +180,34 @@ async function session(model: string | EvaluationModel, exchange: Exchange) {
 const label = (model: string | EvaluationModel) =>
   typeof model === "string" ? model : `${model.provider}/${model.modelId}`;
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-
-  for (const [leg, model] of [
-    ["a", JEV],
-    ["b", ADAPTER],
-  ] as const) {
-    for (const exchange of fx.targeted) {
-      const t = await session(model, exchange);
-      const tag = `${leg}: ${label(model)} on "${exchange.followUp}" after the ${exchange.expect} offer`;
-      if (t.error !== undefined) {
-        failures.push(`${tag}: the activator failed: ${t.error}`);
-        continue;
-      }
-      if (!t.ranTier3) failures.push(`${tag}: no evaluator row, so tier 3 never ran`);
-      // Anti-game: one catalog skill, and the one the earlier offer was about.
-      if (t.names!.length !== 1 || !catalogNames.has(t.names![0]!) || t.names![0] !== exchange.expect) {
-        failures.push(`${tag}: activated ${JSON.stringify(t.names)} (evaluator answered ${String(t.answered)}), expected ["${exchange.expect}"]`);
-        continue;
-      }
-      evidence.push(`${leg} "${exchange.followUp}" -> ${t.names![0]}`);
+/** One model's leg: each follow-up activates the offered skill; small talk after an offer activates nothing. */
+async function leg(model: string | EvaluationModel, { fail, evidence }: LegContext) {
+  for (const exchange of fx.targeted) {
+    const t = await session(model, exchange);
+    const on = `${label(model)} on "${exchange.followUp}" after the ${exchange.expect} offer`;
+    if (t.error !== undefined) {
+      fail("targeted", `${on}: the activator failed: ${t.error}`);
+      continue;
     }
-
-    const chat = await session(model, fx.smallTalk);
-    const tag = `${leg}: ${label(model)} on small talk after the offer`;
-    if (chat.error !== undefined) failures.push(`${tag}: the activator failed: ${chat.error}`);
-    else if (!chat.ranTier3) failures.push(`${tag}: no evaluator row, so tier 3 never ran`);
-    else if (chat.names!.length !== 0) failures.push(`${tag}: activated ${JSON.stringify(chat.names)}, expected nothing`);
-    else evidence.push(`${leg} small talk -> ${String(chat.answered)}, nothing activated`);
+    if (!t.ranTier3) fail("targeted", `${on}: no evaluator row, so tier 3 never ran`);
+    // Anti-game: one catalog skill, and the one the earlier offer was about.
+    if (t.names!.length !== 1 || !catalogNames.has(t.names![0]!) || t.names![0] !== exchange.expect) {
+      fail("targeted", `${on}: activated ${JSON.stringify(t.names)} (evaluator answered ${String(t.answered)}), expected ["${exchange.expect}"]`);
+      continue;
+    }
+    evidence(`"${exchange.followUp}" -> ${t.names![0]}`);
   }
 
-  return { failures, evidence: evidence.join("; ") };
-});
+  const chat = await session(model, fx.smallTalk);
+  const on = `${label(model)} on small talk after the offer`;
+  if (chat.error !== undefined) fail("small-talk", `${on}: the activator failed: ${chat.error}`);
+  else if (!chat.ranTier3) fail("small-talk", `${on}: no evaluator row, so tier 3 never ran`);
+  else if (chat.names!.length !== 0) fail("small-talk", `${on}: activated ${JSON.stringify(chat.names)}, expected nothing`);
+  else evidence(`small talk -> ${String(chat.answered)}, nothing activated`);
+}
+
+await goal("skill-activator › it activates the offered skill on a follow-up that needs the last few turns", { model: `${JEV}, ${ADAPTER_ID}`, issue: "FIX-1595", needs: ["AI_GATEWAY_API_KEY"] })
+  .control("no-recent", { mustFail: ["a:targeted", "b:targeted"] })
+  .leg("a", "on Jev, each follow-up activates the skill just offered, and small talk nothing", (ctx) => leg(JEV, ctx))
+  .leg("b", "on an OpenAI evaluation model, the same", (ctx) => leg(ADAPTER, ctx))
+  .run();

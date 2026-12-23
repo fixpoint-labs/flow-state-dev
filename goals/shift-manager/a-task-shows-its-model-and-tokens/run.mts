@@ -1,34 +1,39 @@
 /**
  * Goal check for FIX-2288. See goal.md.
  *
+ * On the goal DSL, as one `.it`: legs a to g share the Labs it starts (a
+ * development one, a production one, a Codex one and a Cursor one), so their
+ * tags are recorded by name (`b:rising`). Every Lab loads the scripted Agent
+ * SDK through the goal's own scratch patch (`sdkSeam`); a control's patches
+ * (`controls.mts`) are the DSL's and reach each Lab beside it.
+ *
  * Run:      pnpm tsx goals/shift-manager/a-task-shows-its-model-and-tokens/run.mts
  * Controls: GOAL_CONTROL=end-only | zero-unreported | last-attempt-only | config-model | from-traces | add-result | by-session
+ *           `--list` prints the tags each must turn red.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, runGoal } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv } from "../../lib/module-patch.mts";
+import { REPO_ROOT, RUN_STAMP } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
+import { assertPatched, modulePatchEnv } from "../../lib/module-patch.mts";
 import { buildShiftManagerPages, labRoutes, startShiftManager, type LabRoutes, type LabUser, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { workerUsageView } from "@flow-state-dev/workforce/browser";
 import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
 import { LAB_CROWD, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
-import { SPEND_TICK_MS } from "../../../packages/orchestration/src/task-board/task-request.ts";
-import { CONTROL_NAMES, CONTROLS, sdkSeam, type Control } from "./controls.mts";
+import { CONTROL_NAMES, CONTROLS, sdkSeam } from "./controls.mts";
 
-const SCRATCH = goalTmpDir("task-spend");
-const say = (s: string) => console.error(`[task-spend ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * The served Lab's spend tick, read from the source on disk: under the
+ * end-only control this process loads the patched module too, and its waits
+ * must stay the unpatched tick's.
+ */
+const SPEND_TICK_MS = Number(/export const SPEND_TICK_MS = ([\d_]+);/.exec(readFileSync(join(REPO_ROOT, "packages/orchestration/src/task-board/task-request.ts"), "utf8"))?.[1]?.replaceAll("_", "") ?? Number.NaN);
+if (!Number.isFinite(SPEND_TICK_MS)) throw new Error("setup: SPEND_TICK_MS is no longer a literal in task-request.ts");
 /** Long enough for the run's next spend tick to land after the pause it reached. */
 const PAST_A_TICK_MS = SPEND_TICK_MS + 1_500;
-
-const controlName = process.env.GOAL_CONTROL ?? "";
-if (controlName !== "" && !(CONTROL_NAMES as readonly string[]).includes(controlName)) {
-  console.error(`unknown GOAL_CONTROL "${controlName}"; known: ${CONTROL_NAMES.join(", ")}`);
-  process.exit(2);
-}
-const control: Control | undefined = controlName === "" ? undefined : CONTROLS[controlName as keyof typeof CONTROLS];
 
 /** One user per leg, so each leg's worker usage is only its own. */
 const USERS = {
@@ -49,13 +54,16 @@ const step = (input: number, output: number) => ({ input, output });
 const whole = (input: number, output: number) => ({ "claude-sonnet-4-5": { inputTokens: input, outputTokens: output, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } });
 const show = (spend: Spend | undefined) => JSON.stringify(spend);
 
-await runGoal(async () => {
+let declared = goal("shift-manager › a task shows its model and tokens", { model: "n/a", issue: "FIX-2288" });
+for (const name of CONTROL_NAMES) declared = declared.control(name, { patches: CONTROLS[name].patches, mustFail: CONTROLS[name].assertions, alsoRed: CONTROLS[name].alsoRed });
+
+await declared.it("a task's row shows its model and tokens, live and at the end", async ({ scratch: SCRATCH, say, fail, evidence }) => {
   const started = Date.now();
   const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
   const scriptedSdk = pathToFileURL(fileURLToPath(new URL("./lab/scripted-sdk.mjs", import.meta.url))).href;
-  const patches = [sdkSeam(scriptedSdk), ...(control?.patches ?? [])];
+  // The scripted SDK is every run's; a control's own patches come from the DSL.
+  const patches = [sdkSeam(scriptedSdk)];
   const patchEnv = modulePatchEnv(patches, REPO_ROOT, mark);
-  if (control !== undefined) say(`control ${control.name}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
 
   const setupFile = join(SCRATCH, "setup.json");
   const runLog = join(SCRATCH, "runs.log");
@@ -80,7 +88,6 @@ await runGoal(async () => {
 
   say("building Shift Manager's pages");
   const pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
-  const failures: string[] = [];
   const notes: string[] = [];
 
   /** Start a Lab over a store of its own, standing as `how` says. */
@@ -156,7 +163,7 @@ await runGoal(async () => {
   /** f: the task's final tokens equal what worker usage added for its worker over the leg. */
   const equalsUsage = (leg: string, spend: Spend | undefined, usage: { input: number; output: number }) => {
     if (spend?.inputTokens !== usage.input || spend?.outputTokens !== usage.output) {
-      failures.push(`f:equal — leg ${leg}: the task reads ${show(spend)}, its worker's usage added ${JSON.stringify(usage)}`);
+      fail("f:equal", `leg ${leg}: the task reads ${show(spend)}, its worker's usage added ${JSON.stringify(usage)}`);
     }
     notes.push(`f: ${leg} task ${JSON.stringify(tokens(spend))}, worker usage ${JSON.stringify(usage)}`);
   };
@@ -204,13 +211,13 @@ await runGoal(async () => {
     let devA: { row: TaskRow; usage: { input: number; output: number } } | undefined;
     let devB: Awaited<ReturnType<typeof legB>> | undefined;
     try {
-      if (!dev.stood.includes("traces=on")) failures.push(`setup — the development Lab stood "${dev.stood}"`);
+      if (!dev.stood.includes("traces=on")) fail("setup", `the development Lab stood "${dev.stood}"`);
 
       // a: a model worker's task.
       devA = await legA(dev.served, USERS.a, "a");
       const a = devA.row.spend;
       if (a?.model !== "openai/gpt-6-luna" || a.harness !== null || a.inputTokens !== 8 || a.outputTokens !== 8 || a.live !== false) {
-        failures.push(`a:model-and-8 — the researcher's task reads ${show(a)} (${devA.row.status})`);
+        fail("a:model-and-8", `the researcher's task reads ${show(a)} (${devA.row.status})`);
       }
       notes.push(`a: ${devA.row.status} ${show(a)}`);
       equalsUsage("a", a, devA.usage);
@@ -218,13 +225,13 @@ await runGoal(async () => {
       // b: a coder task on Claude Code, read mid-run.
       devB = await legB(dev.served, USERS.b, "b", true);
       const [atInit, afterOne, afterTwo, afterThree] = devB.reads;
-      if (atInit?.harness !== "claude-code" || atInit.model !== "claude-sonnet-4-5") failures.push(`b:model — before any message the row reads ${show(atInit)}`);
-      if (atInit?.inputTokens !== null || atInit.outputTokens !== null) failures.push(`b:null-before — before any message the row reads ${show(atInit)}`);
-      if (afterOne?.inputTokens !== 100 || afterOne.outputTokens !== 20 || afterOne.live !== true) failures.push(`b:rising — after the first message the row reads ${show(afterOne)}`);
-      if (afterTwo?.inputTokens !== 200 || afterTwo.outputTokens !== 40) failures.push(`b:rising — after the second message the row reads ${show(afterTwo)}`);
+      if (atInit?.harness !== "claude-code" || atInit.model !== "claude-sonnet-4-5") fail("b:model", `before any message the row reads ${show(atInit)}`);
+      if (atInit?.inputTokens !== null || atInit.outputTokens !== null) fail("b:null-before", `before any message the row reads ${show(atInit)}`);
+      if (afterOne?.inputTokens !== 100 || afterOne.outputTokens !== 20 || afterOne.live !== true) fail("b:rising", `after the first message the row reads ${show(afterOne)}`);
+      if (afterTwo?.inputTokens !== 200 || afterTwo.outputTokens !== 40) fail("b:rising", `after the second message the row reads ${show(afterTwo)}`);
       const end = devB.row.spend;
       if (end?.inputTokens !== 1000 || end.outputTokens !== 200 || end.live !== false || end.model !== "claude-sonnet-4-5") {
-        failures.push(`b:exact — at the end the row reads ${show(end)} (${devB.row.status})`);
+        fail("b:exact", `at the end the row reads ${show(end)} (${devB.row.status})`);
       }
       notes.push(`b: reads ${devB.reads.map(show).join(" → ")}; end ${devB.row.status} ${show(end)}; ${show(afterThree)} before the result`);
       equalsUsage("b", end, devB.usage);
@@ -233,8 +240,8 @@ await runGoal(async () => {
       const chiefD = await conversation(dev.served, USERS.d, "coordinator", "shift-coordinator");
       await chiefD.say("Please take this on. [[usage:d]]");
       const dEnd = await chiefD.ended("d", 240_000);
-      if (dEnd.status !== "done" || dEnd.attempts !== 2 || ranTimes("d") !== 2) failures.push(`d:setup — the task ended ${dEnd.status} after ${dEnd.attempts} attempt(s), ${ranTimes("d")} run(s)`);
-      if (dEnd.spend?.inputTokens !== 1230 || dEnd.spend.outputTokens !== 270) failures.push(`d:1500 — after two attempts the row reads ${show(dEnd.spend)}`);
+      if (dEnd.status !== "done" || dEnd.attempts !== 2 || ranTimes("d") !== 2) fail("d:setup", `the task ended ${dEnd.status} after ${dEnd.attempts} attempt(s), ${ranTimes("d")} run(s)`);
+      if (dEnd.spend?.inputTokens !== 1230 || dEnd.spend.outputTokens !== 270) fail("d:1500", `after two attempts the row reads ${show(dEnd.spend)}`);
       notes.push(`d: ${dEnd.status} after ${dEnd.attempts} attempts and ${ranTimes("d")} runs; ${show(dEnd.spend)}`);
       equalsUsage("d", dEnd.spend, await usageOf(dev.served, USERS.d, (r) => r.worker !== "shift-coordinator"));
 
@@ -250,22 +257,22 @@ await runGoal(async () => {
       await sleep(PAST_A_TICK_MS);
       const g2Row = await chiefG.rowOf("g2");
       const cancelled = await chiefG.act("updateTask_tasks", { id: g2Row.id, status: "cancelled" });
-      if (cancelled.output?.ok !== true) failures.push(`g:setup — the cancel answered ${JSON.stringify(cancelled.output ?? cancelled.error)}`);
+      if (cancelled.output?.ok !== true) fail("g:setup", `the cancel answered ${JSON.stringify(cancelled.output ?? cancelled.error)}`);
       // A row that never settles, or stays live, is one that doesn't hold only its own.
       const settledOwn = async (tag: string) => {
         try {
           return await chiefG.ended(tag, 60_000);
         } catch (error) {
-          failures.push(`g:own-only — ${(error as Error).message}`);
+          fail("g:own-only", `${(error as Error).message}`);
           return chiefG.rowOf(tag);
         }
       };
       const g2 = await settledOwn("g2");
       for (let n = 1; n <= 3; n += 1) release("g1-1", n);
       const g1 = await settledOwn("g1");
-      if (g1.spend?.inputTokens !== 1000 || g1.spend.outputTokens !== 200 || g1.spend.live !== false) failures.push(`g:own-only — the first task reads ${show(g1.spend)} (${g1.status})`);
+      if (g1.spend?.inputTokens !== 1000 || g1.spend.outputTokens !== 200 || g1.spend.live !== false) fail("g:own-only", `the first task reads ${show(g1.spend)} (${g1.status})`);
       if (g2.status !== "cancelled" || g2.spend?.inputTokens !== 100 || g2.spend.outputTokens !== 20 || g2.spend.live !== false) {
-        failures.push(`g:own-only — the cancelled task reads ${show(g2.spend)} (${g2.status})`);
+        fail("g:own-only", `the cancelled task reads ${show(g2.spend)} (${g2.status})`);
       }
       notes.push(`g: ${g1.status} ${show(g1.spend)}; ${g2.status} ${show(g2.spend)}`);
     } finally {
@@ -275,11 +282,11 @@ await runGoal(async () => {
     // ── Production: legs a and b give the same numbers. ──
     const prod = await start("production", { production: true });
     try {
-      if (!prod.stood.includes("NODE_ENV=production") || !prod.stood.includes("traces=off")) failures.push(`e:setup — the production Lab stood "${prod.stood}"`);
+      if (!prod.stood.includes("NODE_ENV=production") || !prod.stood.includes("traces=off")) fail("e:setup", `the production Lab stood "${prod.stood}"`);
       const pa = await legA(prod.served, USERS.a, "a-prod");
       const pb = await legB(prod.served, USERS.b, "b-prod", false);
       for (const [leg, there, here] of [["a", pa.row.spend, devA?.row.spend], ["b", pb.row.spend, devB?.row.spend]] as const) {
-        if (show(there) !== show(here)) failures.push(`e:same-numbers — leg ${leg} reads ${show(there)} in production, ${show(here)} in development`);
+        if (show(there) !== show(here)) fail("e:same-numbers", `leg ${leg} reads ${show(there)} in production, ${show(here)} in development`);
         notes.push(`e: ${leg} in production ${show(there)}`);
       }
     } finally {
@@ -301,11 +308,11 @@ await runGoal(async () => {
         await paused(`${vendor}-c`, 0);
         await sleep(PAST_A_TICK_MS);
         const mid = (await chief.rowOf("c")).spend;
-        if (mid?.harness !== vendor || mid.model !== model) failures.push(`c:model — ${vendor} mid-turn reads ${show(mid)}`);
-        if (mid?.inputTokens !== null || mid.outputTokens !== null || mid.unreported !== true) failures.push(`c:null — ${vendor} mid-turn reads ${show(mid)}`);
+        if (mid?.harness !== vendor || mid.model !== model) fail("c:model", `${vendor} mid-turn reads ${show(mid)}`);
+        if (mid?.inputTokens !== null || mid.outputTokens !== null || mid.unreported !== true) fail("c:null", `${vendor} mid-turn reads ${show(mid)}`);
         release(`${vendor}-c`, 0);
         const end = await chief.ended("c");
-        if (end.spend?.inputTokens !== want[0] || end.spend.outputTokens !== want[1] || end.spend.unreported !== false) failures.push(`c:after — ${vendor} at the end reads ${show(end.spend)} (${end.status})`);
+        if (end.spend?.inputTokens !== want[0] || end.spend.outputTokens !== want[1] || end.spend.unreported !== false) fail("c:after", `${vendor} at the end reads ${show(end.spend)} (${end.status})`);
         notes.push(`c: ${vendor} mid-turn ${show(mid)}; end ${end.status} ${show(end.spend)}`);
         equalsUsage(`c-${vendor}`, end.spend, await usageOf(lab.served, user, (r) => r.worker !== "shift-coordinator"));
       } finally {
@@ -323,17 +330,5 @@ await runGoal(async () => {
   assertPatched(patches, REPO_ROOT, mark);
   for (const note of notes) say(note);
 
-  if (control !== undefined) {
-    const red = control.assertions.filter((name) => failures.some((f) => f.startsWith(`${name} `)));
-    const missed = control.assertions.filter((name) => !red.includes(name));
-    failures.unshift(
-      missed.length === 0
-        ? `control ${control.name}: failed on ${red.join(", ")}, as it must`
-        : `control ${control.name}: did NOT fail on ${missed.join(", ")}, so the check can't see what the control removes`,
-    );
-  }
-  return {
-    failures,
-    evidence: `legs a to g PASS in ${Math.round((Date.now() - started) / 1000)} s`,
-  };
-});
+  evidence(`legs a to g in ${Math.round((Date.now() - started) / 1000)} s`);
+}).run();

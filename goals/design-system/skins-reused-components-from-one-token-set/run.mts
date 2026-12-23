@@ -24,6 +24,10 @@
  *   c:attention  under the theme, the attention colour is on every
  *                waiting-on-a-person part and on no other part
  *
+ * Built on the goal DSL: setup does steps 1 to 4 and reads the page (what
+ * it finds wrong is tagged `setup:<what>`, and a copy that isn't the
+ * registry's ends the run there); legs a, b and c grade the reads.
+ *
  * Controls:
  *   GOAL_CONTROL=hardcoded-accent  restore one fixed colour class in the
  *                                  host's copy of the tool line; b:themed must
@@ -55,14 +59,14 @@ import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hex, near, parseColour, readShiftManagerTheme, type ShiftManagerTheme, type Rgb } from "../../lib/colour.mts";
-import { goalTmpDir, repoPath, REPO_ROOT, runGoal } from "../../lib/index.mts";
+import { repoPath, REPO_ROOT } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 
 const execFileAsync = promisify(execFile);
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const UI = repoPath("packages/ui");
 const DESIGN_SYSTEM = repoPath("labs/design-system");
-const CONTROL = process.env.GOAL_CONTROL;
 const BASELINE = process.env.GOAL_BASELINE;
 
 /** The items installed, by name: the sweep's components and the stream cards the design shows. */
@@ -373,14 +377,27 @@ async function expand(page: import("playwright").Page): Promise<void> {
 // The run
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  const scratch = goalTmpDir("design-system");
-  const registryDir = join(scratch, "r");
-  const host = join(scratch, "host");
-  const dist = join(host, "dist");
-  const { server, origin } = await serve({ "/r/": () => registryDir, "/": () => dist });
+const any = (set: Rgb[], rgb: Rgb) => set.some((c) => near(c, rgb));
+// A fixed colour renders exactly as its probe does, so it is matched to
+// within rounding. The looser match would call Shift Manager's own near-blacks
+// Tailwind's stone palette.
+const exactly = (set: Rgb[], rgb: Rgb) => set.some((c) => c.every((v, i) => Math.abs(v - rgb[i]!) <= 1));
+const where = (s: Sample) => `${s.part} (${s.component}) ${s.el} ${s.prop}`;
 
-  try {
+await goal("design-system › it skins reused components from one token set", { model: "n/a" })
+  // `text-red-600` in place of `text-destructive` on a failed call's line in the host's copy of the tool component.
+  .control("hardcoded-accent", { mustFail: ["b:themed"] })
+  .setup(async ({ control, scratch, fail, defer }) => {
+    const registryDir = join(scratch, "r");
+    const host = join(scratch, "host");
+    const dist = join(host, "dist");
+    const { server, origin } = await serve({ "/r/": () => registryDir, "/": () => dist });
+    defer(() => {
+      server.close();
+      if (process.env.GOAL_KEEP === "1") console.log(`kept: ${scratch}`);
+      else rmSync(scratch, { recursive: true, force: true });
+    });
+
     // 1. The registry, as this checkout builds it, served where its own URLs point.
     execFileSync("pnpm", ["exec", "tsx", "scripts/build-registry.ts", "--base-url", `${origin}/r`, "--out", registryDir], {
       cwd: UI,
@@ -407,46 +424,49 @@ await runGoal(async (failures, tell) => {
       const asked = `${stdout}${stderr}`.match(/[^\n]*Would you like to[^\n?]*\?/g);
       if (asked) {
         const questions = [...new Set(asked.map((line) => line.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").trim()))];
-        return { failures: [`setup: fsdev ui add stopped to ask: ${questions.join(" | ")}`], evidence: "" };
+        throw new Error(`setup: fsdev ui add stopped to ask: ${questions.join(" | ")}`);
       }
     } catch (error) {
+      if ((error as Error).message.startsWith("setup: ")) throw error;
       const e = error as { stdout?: string; stderr?: string; message: string };
       const out = `${e.stdout ?? ""}${e.stderr ?? ""}`.trim().split("\n").slice(-15).join("\n");
-      return { failures: [`setup: the install failed: ${e.message}\n${out}`], evidence: "" };
+      throw new Error(`setup: the install failed: ${e.message}\n${out}`);
     }
-    if (existsSync(join(host, "node_modules"))) {
-      return { failures: ["setup: the CLI installed dependencies; the host's package.json is missing one"], evidence: "" };
-    }
+    if (existsSync(join(host, "node_modules"))) throw new Error("setup: the CLI installed dependencies; the host's package.json is missing one");
+    // What the install or its copies got wrong: recorded, and the run ends once all are named.
+    let copiesHold = true;
+    const broke = (tag: string, detail: string) => {
+      fail(tag, detail);
+      copiesHold = false;
+    };
     const unseeded = seedPrimitives(host);
-    if (unseeded.length > 0) failures.push(`setup: the CLI fetched primitives the Storybook set lacks: ${unseeded.join(", ")}`);
+    if (unseeded.length > 0) broke("install", `the CLI fetched primitives the Storybook set lacks: ${unseeded.join(", ")}`);
     const globals = readFileSync(join(host, "app/globals.css"), "utf8");
-    if (!/--attention:/.test(globals)) failures.push("setup: installing the sweep did not add the tokens item to the host's stylesheet");
+    if (!/--attention:/.test(globals)) broke("install", "installing the sweep did not add the tokens item to the host's stylesheet");
 
     // 3. Byte-identical copies, before anything reads them.
     const shipped = shippedFiles(registryDir, origin);
     const copies = walk(join(host, "components/flow-state"));
     for (const [target, source] of shipped) {
       const copy = join(host, target);
-      if (!existsSync(copy)) failures.push(`copies: ${target} was not installed`);
-      else if (!sameAsInstalled(readFileSync(copy, "utf8"), readFileSync(join(UI, source), "utf8"))) failures.push(`copies: ${target} differs from ${source}`);
+      if (!existsSync(copy)) broke("copies", `${target} was not installed`);
+      else if (!sameAsInstalled(readFileSync(copy, "utf8"), readFileSync(join(UI, source), "utf8"))) broke("copies", `${target} differs from ${source}`);
     }
     for (const copy of copies) {
-      if (![...shipped.keys()].includes(join("components/flow-state", copy))) failures.push(`copies: ${copy} has no registry source`);
+      if (![...shipped.keys()].includes(join("components/flow-state", copy))) broke("copies", `${copy} has no registry source`);
     }
     for (const file of FIXED_FILES) {
-      if (!copies.includes(file)) failures.push(`copies: the sweep did not install ${file}`);
+      if (!copies.includes(file)) broke("copies", `the sweep did not install ${file}`);
     }
-    if (failures.length > 0) return { failures, evidence: "" };
+    if (!copiesHold) throw new Error("setup: the host's install is not the registry's, so nothing below would grade the skin");
 
     // Controls: edit the host's copies only after they were proven identical.
-    if (CONTROL === "hardcoded-accent") {
+    if (control === "hardcoded-accent") {
       const toolPath = join(host, "components/flow-state/tool.tsx");
       const src = readFileSync(toolPath, "utf8");
       const failed = 'state === "error" && "text-destructive"';
-      if (!src.includes(failed)) return { failures: [`control: ${toolPath} has no ${failed} to replace`], evidence: "" };
+      if (!src.includes(failed)) throw new Error(`control: ${toolPath} has no ${failed} to replace`);
       writeFileSync(toolPath, src.replace(failed, 'state === "error" && "text-red-600"'));
-    } else if (CONTROL !== undefined) {
-      return { failures: [`unknown GOAL_CONTROL=${CONTROL}`], evidence: "" };
     }
     if (BASELINE !== undefined) {
       for (const file of FIXED_FILES) {
@@ -461,7 +481,7 @@ await runGoal(async (failures, tell) => {
     for (const css of ["app/globals.css", "app/themed.css"]) {
       const text = readFileSync(join(host, css), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
       const aimed = text.match(/(?:^|[\s,}])\.(?!dark\b)[a-zA-Z_-][\w-]*/gm);
-      if (aimed) failures.push(`anti-game: host stylesheet ${css} aims a rule at a component: ${aimed.join(" ")}`);
+      if (aimed) fail("anti-game", `host stylesheet ${css} aims a rule at a component: ${aimed.join(" ")}`);
     }
     linkModules(host);
 
@@ -510,7 +530,7 @@ await runGoal(async (failures, tell) => {
         reads[pass] = await page.evaluate(readPage, probeValues);
         await page.screenshot({ path: join(scratch, `${pass}.png`), fullPage: true });
         await page.close();
-        if (errors.length > 0) failures.push(`${pass}: the page threw: ${errors.join(" | ")}`);
+        if (errors.length > 0) fail("page", `${pass}: the page threw: ${errors.join(" | ")}`);
       }
     } finally {
       await browser.close();
@@ -519,32 +539,26 @@ await runGoal(async (failures, tell) => {
     // 6. Grade.
     const rgbOf = (read: PageRead, value: string) => parseColour(read.probes[value] ?? value)?.rgb ?? null;
     const setOf = (read: PageRead, values: string[]) => values.map((v) => rgbOf(read, v)).filter((v): v is Rgb => v !== null);
-    const any = (set: Rgb[], rgb: Rgb) => set.some((c) => near(c, rgb));
-    // A fixed colour renders exactly as its probe does, so it is matched to
-    // within rounding. The looser match would call Shift Manager's own near-blacks
-    // Tailwind's stone palette.
-    const exactly = (set: Rgb[], rgb: Rgb) => set.some((c) => c.every((v, i) => Math.abs(v - rgb[i]!) <= 1));
-    const where = (s: Sample) => `${s.part} (${s.component}) ${s.el} ${s.prop}`;
-
+    return { oracles, reads, rgbOf, setOf, shipped: shipped.size };
+  })
+  .leg("a", "with no theme, every painted colour is a registry default", ({ reads, oracles, setOf, check, over, fail }) => {
     // Every loop below grades what the browser sampled, so each pass's samples
     // are floored: zero sampled colours, fonts or corners is CAN'T TELL, not PASS.
     for (const [pass, read] of Object.entries(reads)) {
-      for (const part of tell.over(`${pass} · parts`, read.parts)) {
-        if (part.elements === 0) failures.push(`${pass}: ${part.name} rendered nothing`);
-      }
+      for (const part of over(`${pass} · parts`, read.parts)) check("rendered", part.elements !== 0, `${pass}: ${part.name} rendered nothing`);
     }
-
-    // a:neutral — every painted colour is a registry default (or the chrome's own fallback).
+    // Every painted colour is a registry default (or the chrome's own fallback).
     for (const pass of ["neutral-light", "neutral-dark"]) {
       const read = reads[pass]!;
       const allowed = setOf(read, [...oracles.defaults, ...oracles.chromeFallbacks]);
-      for (const s of tell.over(`a:neutral [${pass}] · colours sampled`, read.colours)) {
+      for (const s of over(`neutral [${pass}] · colours sampled`, read.colours)) {
         const c = parseColour(s.value);
-        if (c && !any(allowed, c.rgb)) failures.push(`a:neutral [${pass}] ${where(s)} → ${hex(c.rgb)} is not a registry default`);
+        if (c && !any(allowed, c.rgb)) fail("neutral", `[${pass}] ${where(s)} → ${hex(c.rgb)} is not a registry default`);
       }
     }
-
-    // b:themed — nothing on a default or a palette colour, everything on a theme value; fonts and corners.
+  })
+  .leg("b", "under Shift Manager light and dark, every colour, font and corner is the theme's", ({ reads, oracles, rgbOf, setOf, fail, over }) => {
+    // Nothing on a default or a palette colour, everything on a theme value; fonts and corners.
     const bFails: string[] = [];
     for (const [pass, variant] of [
       ["themed-light", "light"],
@@ -567,23 +581,32 @@ await runGoal(async (failures, tell) => {
           return probe !== null && probe.every((x, i) => Math.abs(x - rgb[i]!) <= 1);
         }) ?? "?";
       const theme = setOf(read, oracles.theme[variant]);
-      for (const s of tell.over(`b:themed [${variant}] · colours sampled`, read.colours)) {
+      for (const s of over(`themed [${variant}] · colours sampled`, read.colours)) {
         const c = parseColour(s.value);
         if (!c) continue;
-        if (exactly(forbidden, c.rgb)) bFails.push(`b:themed [${variant}] ${where(s)} → ${hex(c.rgb)} is a registry default or palette colour (${named(c.rgb)})`);
-        else if (!any(theme, c.rgb)) bFails.push(`b:themed [${variant}] ${where(s)} → ${hex(c.rgb)} is not a Shift Manager value`);
+        if (exactly(forbidden, c.rgb)) bFails.push(`[${variant}] ${where(s)} → ${hex(c.rgb)} is a registry default or palette colour (${named(c.rgb)})`);
+        else if (!any(theme, c.rgb)) bFails.push(`[${variant}] ${where(s)} → ${hex(c.rgb)} is not a Shift Manager value`);
       }
-      for (const s of tell.over(`b:themed [${variant}] · fonts sampled`, read.fonts)) {
+      for (const s of over(`themed [${variant}] · fonts sampled`, read.fonts)) {
         const first = s.value.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
-        if (!oracles.theme.families.includes(first)) bFails.push(`b:themed [${variant}] ${where(s)} → font ${first}`);
+        if (!oracles.theme.families.includes(first)) bFails.push(`[${variant}] ${where(s)} → font ${first}`);
       }
-      for (const s of tell.over(`b:themed [${variant}] · corners sampled`, read.radii)) {
-        if (parseFloat(s.value) < 1000) bFails.push(`b:themed [${variant}] ${where(s)} → corner ${s.value}`);
+      for (const s of over(`themed [${variant}] · corners sampled`, read.radii)) {
+        if (parseFloat(s.value) < 1000) bFails.push(`[${variant}] ${where(s)} → corner ${s.value}`);
       }
     }
-    failures.push(...bFails);
-
-    // c:attention — the highlighter on every must-act part, and on no other.
+    for (const line of bFails) fail("themed", line);
+    if (bFails.length > 0) {
+      const byComponent = new Map<string, number>();
+      for (const line of bFails) {
+        const component = line.match(/\(([^)]+)\)/)?.[1] ?? "?";
+        byComponent.set(component, (byComponent.get(component) ?? 0) + 1);
+      }
+      fail("themed", `summary — ${byComponent.size} components: ${[...byComponent].map(([c, n]) => `${c} ×${n}`).join(", ")}`);
+    }
+  })
+  .leg("c", "under the theme, the attention colour is on every part waiting on a person, and on no other", ({ reads, oracles, rgbOf, shipped, fail, evidence }) => {
+    // The highlighter on every must-act part, and on no other.
     for (const [pass, attention] of [
       ["themed-light", oracles.theme.attentionLight],
       ["themed-dark", oracles.theme.attentionDark],
@@ -596,35 +619,19 @@ await runGoal(async (failures, tell) => {
         const c = parseColour(s.value);
         if (!c || !near(c.rgb, target)) continue;
         onAttention.set(s.part, true);
-        if (s.means !== "attention") failures.push(`c:attention [${pass}] ${where(s)} carries the attention colour, and nobody is asked to act`);
+        if (s.means !== "attention") fail("attention", `[${pass}] ${where(s)} carries the attention colour, and nobody is asked to act`);
       }
       for (const part of read.parts) {
         if (part.means === "attention" && !onAttention.get(part.name)) {
-          failures.push(`c:attention [${pass}] ${part.name} (${part.component}) waits on a person but shows no attention colour`);
+          fail("attention", `[${pass}] ${part.name} (${part.component}) waits on a person but shows no attention colour`);
         }
       }
     }
-
-    if (bFails.length > 0) {
-      const byComponent = new Map<string, number>();
-      for (const line of bFails) {
-        const component = line.match(/\(([^)]+)\)/)?.[1] ?? "?";
-        byComponent.set(component, (byComponent.get(component) ?? 0) + 1);
-      }
-      failures.push(`b:themed summary — ${byComponent.size} components: ${[...byComponent].map(([c, n]) => `${c} ×${n}`).join(", ")}`);
-    }
-
     const r = reads["themed-light"]!;
-    return {
-      failures,
-      evidence:
-        `${r.parts.length} parts, ${r.parts.reduce((n, p) => n + p.elements, 0)} elements; ` +
+    evidence(
+      `${r.parts.length} parts, ${r.parts.reduce((n, p) => n + p.elements, 0)} elements; ` +
         `${Object.entries(reads).map(([p, x]) => `${p}: ${x.colours.length} colours`).join(", ")}; ` +
-        `${shipped.size} copies byte-identical; screenshots in ${scratch}`,
-    };
-  } finally {
-    server.close();
-    if (process.env.GOAL_KEEP === "1") console.log(`kept: ${scratch}`);
-    else rmSync(scratch, { recursive: true, force: true });
-  }
-});
+        `${shipped} copies byte-identical`,
+    );
+  })
+  .run();

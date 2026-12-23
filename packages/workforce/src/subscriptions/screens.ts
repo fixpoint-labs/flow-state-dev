@@ -11,7 +11,8 @@
  *   passes when the service lists it, or on to the custom screen a host's
  *   subscription names in `botsScreenedBy`, and an outsider (or a
  *   sender of unknown role) passes only a subscription that opted in.
- * - `own` drops the subscriber's own actions.
+ * - `own` drops the subscriber's own actions, except a review the app itself
+ *   posted for the subscriber's coding task (`appReview`, `app-reviews.ts`).
  * - `labels`: the event carries one of the listed labels.
  * - `words`: the title or text holds one of the listed words, ignoring case.
  * - `allow`: the sender is one of the listed ids.
@@ -47,8 +48,12 @@ export const screenVerdictSchema = z.object({ subscription: z.string().min(1), p
 
 export type ScreenVerdict = z.infer<typeof screenVerdictSchema>;
 
-/** A subscription the index nominated: its id, and what the screens read of it. */
-const candidateSchema = z.object({ subscription: z.string().min(1), entry: indexEntrySchema });
+/**
+ * A subscription the index nominated: its id, and what the screens read of it. `appReview`: the event
+ * is a review the app posted, with findings, for this subscription's user (`app-reviews.ts`). Only the
+ * lookup that nominates sets it: an event and an index entry have no such field.
+ */
+const candidateSchema = z.object({ subscription: z.string().min(1), entry: indexEntrySchema, appReview: z.literal(true).optional() });
 
 export type Candidate = z.infer<typeof candidateSchema>;
 
@@ -84,9 +89,15 @@ export interface ScreenOptions {
 export interface CustomScreen {
   /** What it passes, in a few words: the subscribe tool lists it, so a model knows when to list it. */
   readonly describe: string;
-  readonly screen: (event: SubscriptionEvent, entry: IndexEntry, ctx: BlockContext) => string | undefined | Promise<string | undefined>;
+  readonly screen: (event: SubscriptionEvent, entry: IndexEntry, ctx: BlockContext, marks: ScreenMarks) => string | undefined | Promise<string | undefined>;
   /** The resources it reads, declared on the steps that run it so the request carries them. */
   readonly resources?: Readonly<Record<string, DeclaredResourceEntry>>;
+}
+
+/** What the server knows of an event for one subscription, beside the event itself. */
+export interface ScreenMarks {
+  /** The event is a review the app itself posted for this subscription's coding task. */
+  readonly appReview: boolean;
 }
 
 /** The screens an app adds on one provider, declared once (D2). */
@@ -113,8 +124,8 @@ export function refusedOnContent(verdict: ScreenVerdict): boolean {
   return !verdict.pass && verdict.reason !== INTEREST_UNJUDGED && verdict.reason !== "no verdict" && verdict.failed !== true;
 }
 
-/** One config screen's answer for one subscription: `undefined` to pass, or why it refused. */
-export function screenRefusal(kind: ScreenKind, event: SubscriptionEvent, entry: IndexEntry, options: ScreenOptions): string | undefined {
+/** One config screen's answer for one subscription: `undefined` to pass, or why it refused. `appReview` as {@link ScreenMarks} says; absent, no. */
+export function screenRefusal(kind: ScreenKind, event: SubscriptionEvent, entry: IndexEntry, options: ScreenOptions, appReview = false): string | undefined {
   switch (kind) {
     case "sender": {
       // FIX-3315: a follow that reads the thread itself hears whoever sent it.
@@ -131,7 +142,7 @@ export function screenRefusal(kind: ScreenKind, event: SubscriptionEvent, entry:
       return outsidersPass ? undefined : `"${event.sender.id}" is outside the project (${role}), and this subscription takes no outsiders`;
     }
     case "own":
-      return entry.anySender !== true && entry.self !== undefined && event.sender.id === entry.self ? "the subscriber's own action" : undefined;
+      return !appReview && entry.anySender !== true && entry.self !== undefined && event.sender.id === entry.self ? "the subscriber's own action" : undefined;
     case "labels":
       for (const listed of entry.screens) {
         if (listed.screen === "labels" && !listed.any.some((label) => event.labels.includes(label))) return `none of the labels ${listed.any.join(", ")}`;
@@ -162,7 +173,7 @@ type Refusal = string | { readonly reason: string; readonly failed: true } | und
 
 function refusingStep(
   name: string,
-  refusal: (event: SubscriptionEvent, entry: IndexEntry, ctx: BlockContext) => Refusal | Promise<Refusal>,
+  refusal: (event: SubscriptionEvent, entry: IndexEntry, ctx: BlockContext, marks: ScreenMarks) => Refusal | Promise<Refusal>,
   resources?: Readonly<Record<string, DeclaredResourceEntry>>
 ) {
   return handler({
@@ -174,7 +185,7 @@ function refusingStep(
       const pending: Candidate[] = [];
       const verdicts = [...screening.verdicts];
       for (const candidate of screening.pending) {
-        const refused = await refusal(screening.event, candidate.entry, ctx);
+        const refused = await refusal(screening.event, candidate.entry, ctx, { appReview: candidate.appReview === true });
         if (refused === undefined) pending.push(candidate);
         else if (typeof refused === "string") verdicts.push({ subscription: candidate.subscription, pass: false, reason: refused });
         else verdicts.push({ subscription: candidate.subscription, pass: false, reason: refused.reason, failed: true });
@@ -186,8 +197,8 @@ function refusingStep(
 
 /** Run one config screen over the undecided. */
 export function screenStep(kind: ScreenKind, options: ScreenOptions) {
-  return refusingStep(`subscription-screen-${kind}`, (event, entry) => {
-    const refused = screenRefusal(kind, event, entry, options);
+  return refusingStep(`subscription-screen-${kind}`, (event, entry, _ctx, marks) => {
+    const refused = screenRefusal(kind, event, entry, options, marks.appReview);
     return refused === undefined ? undefined : `${kind}: ${refused}`;
   });
 }
@@ -207,11 +218,12 @@ async function customRefusal(
   screen: CustomScreen["screen"],
   event: SubscriptionEvent,
   entry: IndexEntry,
-  ctx: BlockContext
+  ctx: BlockContext,
+  marks: ScreenMarks
 ): Promise<string | typeof SCREEN_FAILED | undefined> {
   let answer: unknown;
   try {
-    answer = await screen(event, entry, ctx);
+    answer = await screen(event, entry, ctx, marks);
   } catch {
     return SCREEN_FAILED;
   }
@@ -229,8 +241,8 @@ function customVerdict(name: string, refused: string | typeof SCREEN_FAILED): Re
 export function customScreenStep(name: string, custom: CustomScreen) {
   return refusingStep(
     `subscription-screen-custom-${name}`,
-    async (event, entry, ctx) => {
-      const refused = listsCustom(entry, name) ? await customRefusal(custom.screen, event, entry, ctx) : undefined;
+    async (event, entry, ctx, marks) => {
+      const refused = listsCustom(entry, name) ? await customRefusal(custom.screen, event, entry, ctx, marks) : undefined;
       return refused === undefined ? undefined : customVerdict(name, refused);
     },
     custom.resources
@@ -262,11 +274,12 @@ export async function customScreensRefusal(
   custom: Readonly<Record<string, CustomScreen>>,
   event: SubscriptionEvent,
   entry: IndexEntry,
-  ctx: BlockContext
+  ctx: BlockContext,
+  marks: ScreenMarks
 ): Promise<string | undefined> {
   for (const [name, screen] of Object.entries(custom)) {
     if (!listsCustom(entry, name)) continue;
-    const refused = await customRefusal(screen.screen, event, entry, ctx);
+    const refused = await customRefusal(screen.screen, event, entry, ctx, marks);
     if (refused !== undefined) {
       const verdict = customVerdict(name, refused);
       return typeof verdict === "string" ? verdict : verdict!.reason;

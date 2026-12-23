@@ -7,7 +7,7 @@
 **Anti-game:** A hollow pass would assert which turns get `remember` (a model-judgement claim, and it passes only on this fixture), or check the evaluator ran without checking capture obeyed it (an implementation that ignores the evaluator passes). The check never asserts a turn's answer; it asserts the observer follows whatever the answer was, and that skips write nothing. d3 keeps the iff from passing vacuously on a run that only ever took one branch. The control proves d1 can fail.
 **Model:** real — evaluation: `typesafe-ai/jev` through Vercel's AI Gateway; with `GOAL_EVALUATION_MODEL=openai` (or no gateway key), `openai.evaluationModel(...)` through the gateway's OpenAI-compatible endpoint, or OpenAI directly. Observer: `openai/gpt-5.4-mini`.
 **Run:** `pnpm tsx goals/memory-evaluator-seam/evaluator-decides-observation/run.mts`
-**Controls:** `GOAL_CONTROL=ignore-evaluator` runs the same evaluator before capture but does not give it to capture, standing in for an implementation that ignores its evaluator: the answers still trace, and the observer runs on every turn. Must FAIL, naming **d1** on the skipped turns.
+**Controls:** `GOAL_CONTROL=ignore-evaluator` runs the same evaluator before capture but does not give it to capture, standing in for an implementation that ignores its evaluator: the answers still trace, and the observer runs on every turn. Must fail `d1` on the skipped turns; `d2` is allowed red with it (a skipped turn the observer wrote from). Prints `CONTROL HELD`.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

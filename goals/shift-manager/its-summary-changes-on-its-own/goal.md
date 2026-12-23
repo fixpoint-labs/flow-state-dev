@@ -22,9 +22,9 @@
 
 **Run:** `pnpm tsx --tsconfig goals/tsconfig.json goals/shift-manager/its-summary-changes-on-its-own/run.mts`. The `--tsconfig` gives Shift Manager's `@/…` imports their mapping. `GOAL_LEGS=a,a2,b,c,d,retry,live` runs some legs; d waits up to 33 s.
 
-**Controls:** each runs its leg with a scratch patch applied as the process loads (`goals/lib/module-patch.mts`), printed by the run and refused when it never reached the code.
-- `GOAL_CONTROL=no-subscribe` — a view's watch subscribes to none of the topics its answer names (`packages/client/src/view/view.ts`): the Inbox and Routines read only on mount and the person's own reads. Runs legs a and live. Must FAIL `a:ask-within-1s` and `live:routine-within-2s`.
-- `GOAL_CONTROL=resource-no-subscribe` — a whole collection's live read subscribes to no topic (`packages/react/src/hooks/useResource.ts`): PROJECTS reads only on mount. Must FAIL `live:project-within-2s`.
+**Controls** (`--list` prints them): each runs its leg with a scratch patch the goal DSL applies as the process loads (`goals/lib/module-patch.mts`), printed by the run and refused when it never reached the code.
+- `GOAL_CONTROL=no-subscribe` — a view's watch subscribes to none of the topics its answer names (`packages/client/src/view/view.ts`): the Inbox and Routines read only on mount and the person's own reads. Runs legs a and live. Must FAIL `a:ask-within-1s` and `live:routine-within-2s`. `live:own-reads` goes red with it (the routine never shows through the screen's own read).
+- `GOAL_CONTROL=resource-no-subscribe` — a whole collection's live read subscribes to no topic (`packages/react/src/hooks/useResource.ts`): PROJECTS reads only on mount. Must FAIL `live:project-within-2s`. `live:own-reads` goes red with it.
 - `GOAL_CONTROL=whole-read` — the directory reads every one of its parts again on any notice under the user or the org (`src/lib/directory-reads.ts`), as one whole-Lab read would. Must FAIL `live:own-reads`. Until FIX-2864 lands that signal is red without it, so this control can't yet show it fails only through its own defect.
 - `GOAL_CONTROL=hear-run` — the view lists the caller's sessions (`sessions.list`), which hears every turn's `run` on the user topic. Must FAIL `c:quiet`.
 - `GOAL_CONTROL=no-poll` — the view keeps no fallback timer. Must FAIL `d:ask-within-poll`.

@@ -1,24 +1,28 @@
 /**
- * Goal check — harness-manager › a task runs on its own coder (FIX-2878).
+ * Goal check: a coding task runs on the coder it is assigned to, settled once
+ * at its first claim.
  *
  * **Model-free.** A real `createFlowState` host on the harness kit and
  * workforce, Lead's conversation filing through the router a client files
  * with, and three scripted harnesses (`harnessStub`) under different ids that
- * all report one source: `alpha` (the kit's default), `beta`, and `planner`, a
- * read-only one. Every grade reads the run record the manager wrote, or the
- * report each scripted harness keeps of what it was handed (which harness ran,
- * on which model, with which access, resuming which session, on which
- * prompt). Never the task's stored input, and never what a filing tool said it
- * filed: a refusal's words are read from the refusal, and that nothing was
- * filed from the board's own rows.
+ * all report one source: `alpha`, `beta`, and `planner`, a read-only one, each
+ * run by a coder of its own. Every grade reads the run record the manager
+ * wrote, or the report each scripted harness keeps of what it was handed
+ * (which harness ran, on which model, with which access, resuming which
+ * session, on which prompt). Never the task's stored input, and never what a
+ * filing tool said it filed: a refusal's words are read from the refusal, and
+ * that nothing was filed from the board's own rows.
  *
- * Signals (each failure is tagged `<Signal>:<assertion>`): Inherit, Freeze,
- * Default, Review, Order, Legacy, Plan, Lock, Postcheck, Resume, No-pick,
- * Mode, Mode lock, Legacy write, Mode update (`goal.md`).
+ * Signals (each failure is tagged `<Signal>:<assertion>`): Coder, Freeze,
+ * Model, Default, Review, Outdated, Refused, Plan, Postcheck, Resume, Mode,
+ * Mode update (`goal.md`). Built on the goal DSL as one `.it`: the signals
+ * share one app and interleave, so they are tags, not legs (the
+ * coder-selection closure reads them as `<Signal>:`).
  *
  * Controls: `GOAL_CONTROL=<name>` (`./controls.mts`) runs this file again with
  * one scratch patch applied to the code under test as it loads
- * (`goals/lib/module-patch.mts`); each must FAIL the signal `goal.md` names.
+ * (`goals/lib/module-patch.mts`); each must FAIL the signal `goal.md` names,
+ * as the tags `GRADES` lists. `--list` prints them.
  *
  * Run: pnpm tsx goals/harness-manager/a-task-runs-on-its-own-coder/run.mts
  */
@@ -41,23 +45,14 @@ import { harnesses, type CoderFlowOptions } from "@flow-state-dev/harness-manage
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { filingTaskBoard, workerConfigOf } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { goalTmpDir, runGoal, runPatchedGoal, workforceFolders } from "../../lib/index.mts";
+import { goalTmpDir, workforceFolders } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
-import { PATCHES } from "./controls.mts";
+import { GRADES, PATCHES } from "./controls.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("own-coder");
 /** Where each app's repository, team and checkouts go; the control's patch mark stays beside it in SCRATCH. */
 const APPS = join(SCRATCH, "apps");
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this same file again with its patch applied as it loads.
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({ patches: PATCHES[CONTROL]!, scratch: SCRATCH, label: `control ${CONTROL}:`, env: { GOAL_SCRATCH: SCRATCH } }).status);
-}
 
 const USER = "alice";
 const USER_KEY = `${USER}:~org:${DEFAULT_ORG_ID}`;
@@ -73,7 +68,6 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 interface BootOptions {
   /** Coding workers by id, each its frontmatter beyond `flow: coder`. */
   workers: Record<string, string>;
-  defaultHarness?: "alpha" | "planner";
   defaultMode?: string;
   implementRequires?: ("issue" | "project")[];
   alpha?: Partial<Harness>;
@@ -174,7 +168,6 @@ async function boot(options: BootOptions) {
     kits: [
       harnesses({
         workspace: localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }),
-        defaultHarness: options.defaultHarness ?? "alpha",
         ...modes,
       }),
       workforce(),
@@ -292,24 +285,27 @@ const unstamped = (row: Record<string, any>, input: Record<string, unknown>) => 
 };
 const label = (model: HarnessModel | undefined | null) => (model === undefined || model === null ? String(model) : typeof model === "string" ? model : JSON.stringify(model));
 
-await runGoal(async (failures, tell) => {
+const declared = goal("harness-manager › a task runs on its own coder", { model: "n/a", issue: "FIX-2878" });
+// Each control is one scratch patch (`./controls.mts`), and must fail the signal `goal.md` names for it.
+for (const [name, patches] of Object.entries(PATCHES)) declared.control(name, { patches, ...GRADES[name]! });
+await declared
+  .it("each task runs on the coder it is assigned to, settled once at its first claim", async (ctx) => {
+  const tell = { over: ctx.over };
   const evidence: string[] = [];
   const graded = new Map<string, number>();
-  const check = (signal: string, ok: boolean, what: string) => {
+  /** Grade one assertion of a signal, tagged `<Signal>:<assertion>`. */
+  const check = (signal: string, assertion: string, ok: boolean, what: string) => {
     graded.set(signal, (graded.get(signal) ?? 0) + 1);
-    if (!ok) failures.push(`${signal}:${what}`);
+    return ctx.check(`${signal}:${assertion}`, ok, what);
   };
   rmSync(APPS, { recursive: true, force: true });
 
-  // ── The main app: alpha the default, beta another vendor, Shift Manager's two modes. ──
+  // ── The main app: a coder on alpha, one on beta (another vendor), a reviewer, two modes. ──
   // alpha names no default model; its list marks one, which moves later (Default).
   let listedDefault = "alpha-m1";
   const workers = {
     a: "harness: alpha\n",
     b: "harness: beta\n",
-    plain: "",
-    lockedb: "harness: beta\nlock:\n  harness: beta\n",
-    explainer: "lock:\n  mode: answer\n",
     reviewer: "harness: alpha\n",
   };
   const app = await boot({
@@ -318,90 +314,73 @@ await runGoal(async (failures, tell) => {
     alpha: { models: async () => ({ status: "models", models: [listedDefault, "alpha-m2"].map((id) => ({ id, label: id, isDefault: id === listedDefault })) }) },
   });
 
-  // Inherit + Mode (a child it files with no mode): a run on worker a, in implement, files to worker b,
-  // whose own harness is beta, naming beta in its input and no mode.
-  hooks.child = { when: "parent-run", assignee: "core.b", goal: "child-run", input: { harness: "beta", plan: true, issue: "FIX-21" } };
+  // Coder + Mode (a child it files with no mode): a run on worker a, in implement, files to worker b on beta.
+  hooks.child = { when: "parent-run", assignee: "core.b", goal: "child-run", input: { issue: "FIX-21" } };
   idOf(await app.run("core.a", { mode: "implement", issue: "FIX-1" }, "parent-run"), "the parent");
   await app.kick();
   const child = (await app.rows()).find((entry) => entry.row.assignee === "core.b" && entry.row.goal === "child-run")?.row;
-  if (child === undefined) failures.push("Inherit:the parent's run filed no child");
+  if (child === undefined) check("Coder", "child-filed", false, "the parent's run filed no child");
   else {
     await app.ended(child.id);
-    const runs = tell.over("Inherit child runs", app.ran("child-run"));
+    const runs = tell.over("Coder child runs", app.ran("child-run"));
     const [record] = await app.records(child.id);
-    evidence.push(`child ran on ${runs.map((r) => `${r.harness}/${label(r.model)}`).join(",")} frozen ${record?.frozenHarness}/${label(record?.frozenModel)}/${record?.frozenPlan}`);
-    check("Inherit", runs.length > 0 && runs.every((r) => r.harness === "alpha" && r.model === "alpha-m1"), `the child runs on the filing run's harness and model (ran ${runs.map((r) => `${r.harness}/${label(r.model)}`).join(", ")})`);
-    check("Inherit", runs.some((r) => r.prompt.includes("You are Coder b.")), "the child runs as worker b, the assignee its filer chose");
-    check("Inherit", record?.frozenHarness === "alpha" && record?.frozenModel === "alpha-m1" && record?.frozenPlan === false, `the child's run record freezes alpha, alpha-m1, plan false (froze ${record?.frozenHarness}, ${label(record?.frozenModel)}, ${record?.frozenPlan})`);
-    check("Mode", runs.some((r) => r.prompt.startsWith("mode answer")), "a child filed with no mode runs in the app's default, not its parent's implement");
+    evidence.push(`child ran on ${runs.map((r) => r.harness).join(",")} frozen ${record?.frozenHarness}/${record?.frozenPlan}`);
+    check("Coder", "child-own", runs.length === 1 && runs[0]!.harness === "beta" && runs[0]!.prompt.includes("You are Coder b."), `the child runs on its own coder's beta, not the filing run's alpha (ran ${runs.map((r) => r.harness).join(", ")})`);
+    check("Coder", "child-frozen", record?.frozenHarness === "beta" && record?.frozenPlan === false, `the child's run record freezes beta, plan false (froze ${record?.frozenHarness}, ${record?.frozenPlan})`);
+    check("Mode", "child-default", runs.some((r) => r.prompt.startsWith("mode answer")), "a child filed with no mode runs in the app's default, not its parent's implement");
+  }
 
-    // Freeze: a door talk and a message reach the run's frozen harness, though worker b's own is beta.
-    const session = (await app.row(child.id))?.run?.sessionId;
-    if (session === undefined) failures.push("Freeze:the child's run has no session to talk to");
-    else {
-      const said = await app.say(session, "door-line: and the archived rows?");
-      const talk = app.reports.filter((r) => r.prompt.includes("door-line"));
-      check("Freeze", said === undefined && talk.length === 1 && talk[0]!.harness === "alpha", `a door talk runs on alpha (said ${said}, ran ${talk.map((r) => r.harness).join(",")})`);
+  // Coder: a filing from the conversation, and a held task moved from a's alpha to b, both run on b's beta.
+  {
+    idOf(await app.run("core.b", undefined, "direct-run"), "the filing to b");
+    const held = idOf(await app.file("core.a", undefined, { goal: "moved-run", held: true }), "the held task");
+    const moved = await app.act("updateTask_tasks", { id: held, assignee: "core.b" });
+    if (moved?.ok !== true) throw new Error(`setup: the move was refused: ${JSON.stringify(moved)}`);
+    await app.release(held);
+    for (const [goal, assertion] of [["direct-run", "assigned"], ["moved-run", "moved"]] as const) {
+      const runs = tell.over(`Coder ${goal}s`, app.ran(goal));
+      check("Coder", assertion, runs.length === 1 && runs[0]!.harness === "beta" && runs[0]!.prompt.includes("You are Coder b."), `${goal} runs on worker b's beta (ran ${runs.map((r) => r.harness).join(",")})`);
     }
   }
-
-  // No-pick: no pick, outside any coding run, to worker b (own harness beta): lands on b, runs alpha's default.
-  const nopick = idOf(await app.run("core.b", undefined, "nopick-run"), "the no-pick filing");
+  // Refused: a filing or an edit that sends an agent, a plan setting or the old feature marker, by name; nothing changes.
   {
-    const runs = tell.over("No-pick runs", app.ran("nopick-run"));
-    const [record] = await app.records(nopick);
-    check("No-pick", runs.length === 1 && runs[0]!.harness === "alpha" && runs[0]!.model === "alpha-m1" && runs[0]!.prompt.includes("You are Coder b."), `lands on worker b and runs alpha on alpha-m1 (ran ${runs.map((r) => `${r.harness}/${label(r.model)}`).join(",")})`);
-    check("No-pick", record?.frozenPlan === false, `the plan setting alpha implies is frozen (${record?.frozenPlan})`);
+    const before = (await app.rows()).length;
+    const held = idOf(await app.file("core.a", undefined, { goal: "refused-edit", held: true }), "the task to edit");
+    for (const [field, value] of [["harness", "beta"], ["plan", true], ["harnessFeature", { issue: "FIX-9" }]] as const) {
+      const named = new RegExp(`^${field}_refused: a coding task takes no ${field}\\.`);
+      const filed = await app.file("core.a", { [field]: value });
+      check("Refused", "filing", !filed.ok && named.test(filed.error), `a filing sending ${field} is refused by name (${JSON.stringify(filed)})`);
+      const update = await app.act("updateTask_tasks", { id: held, input: { [field]: value } });
+      check("Refused", "update", update?.ok === false && named.test(update.error), `an update sending ${field} is refused by name (${JSON.stringify(update)})`);
+    }
+    check("Refused", "nothing-filed", (await app.rows()).length === before + 1, "nothing refused was filed");
   }
-  // No-pick: a user's own assignment to a worker locked to beta is the pick: it runs beta, and nothing is refused.
+  // Model: one the coder's agent lists runs, and is frozen; one it doesn't is refused with those it does.
   {
-    const assigned = idOf(await app.run("core.lockedb", undefined, "assigned-locked"), "the assignment to the locked worker");
-    const runs = tell.over("No-pick locked runs", app.ran("assigned-locked"));
-    check("No-pick", runs.length === 1 && runs[0]!.harness === "beta" && assigned !== undefined, `a user's assignment to a worker locked to beta runs on beta (ran ${runs.map((r) => r.harness).join(",") || "nothing"})`);
-  }
-  // Lock: a held task filed for alpha and moved onto the worker locked to beta is refused at the move, naming both, and stays where it was.
-  {
-    const held = idOf(await app.file("core.a", undefined, { goal: "move-to-locked", held: true }), "the held task");
-    const moved = await app.act("updateTask_tasks", { id: held, assignee: "core.lockedb" });
-    const named = moved?.ok === false && /harness_locked: worker "core\.lockedb" always runs with harness beta; this task asked for alpha\..*File it to a worker that isn't locked, or ask the user/.test(String(moved.error));
-    check("Lock", named && (await app.row(held))?.assignee === "core.a", `a task for alpha moved onto a worker locked to beta is refused naming both, and stays (${JSON.stringify(moved)})`);
-  }
-  // Lock: a stored task that reaches the locked worker is refused at claim, and nothing runs.
-  {
-    const held = idOf(await app.file("core.a", undefined, { goal: "moved-to-locked", held: true }), "the held task");
-    const refused = await app.release(held, (stored) => ({ ...stored, assignee: "core.lockedb" }));
-    check("Lock", refused?.status !== "completed" && /harness_locked/.test(refused?.error ?? "") && app.ran("moved-to-locked").length === 0, `a stored task reaching a locked worker is refused at claim (${refused?.status}: ${refused?.error})`);
+    const asked = idOf(await app.run("core.a", { model: "alpha-m2" }, "model-run"), "the task naming a model");
+    const runs = tell.over("Model runs", app.ran("model-run"));
+    const [record] = await app.records(asked);
+    check("Model", "runs", runs.length === 1 && runs[0]!.model === "alpha-m2" && record?.frozenModel === "alpha-m2", `a listed model runs and is frozen (ran ${runs.map((r) => label(r.model)).join(",")}, froze ${label(record?.frozenModel)})`);
+    const unlisted = await app.file("core.a", { model: "beta-m9" }, { goal: "model-unlisted" });
+    check("Model", "unlisted", !unlisted.ok && /^model_unlisted: .*beta-m9.*"alpha-m1" and "alpha-m2"/.test(unlisted.error) && app.ran("model-unlisted").length === 0, `a model alpha doesn't list is refused naming those it does (${JSON.stringify(unlisted)})`);
   }
 
-  // Default: the no-pick task is claimed again after alpha's listed default moved; it keeps alpha-m1.
+  // Default: a task naming no model, claimed again after alpha's listed default moved, keeps alpha-m1.
+  const unnamed = idOf(await app.run("core.a", undefined, "default-run"), "the filing with no model");
   listedDefault = "alpha-m2";
-  await app.release(nopick);
+  await app.release(unnamed);
   {
-    const runs = app.ran("nopick-run");
+    const runs = app.ran("default-run");
     const fresh = app.ran("kick").at(-1);
-    check("Default", runs.length === 2 && runs[1]!.model === "alpha-m1", `a retry runs the frozen model alpha-m1 (ran ${runs.map((r) => label(r.model)).join(",")})`);
-    check("Default", fresh?.model === "alpha-m2", `the default did move: a fresh task runs alpha-m2 (${label(fresh?.model)})`);
+    check("Default", "retry-frozen", runs.length === 2 && runs[1]!.model === "alpha-m1", `a retry runs the frozen model alpha-m1 (ran ${runs.map((r) => label(r.model)).join(",")})`);
+    check("Default", "moved", fresh?.model === "alpha-m2", `the default did move: a fresh task runs alpha-m2 (${label(fresh?.model)})`);
   }
 
-  // Order: a task with nothing on it, to a worker with no harness, runs on the kit's default.
+  // Outdated: a task the filing check never stamped, as an earlier build left it, is refused at its claim by name.
   {
-    const held = idOf(await app.file("core.plain", undefined, { goal: "order-run", held: true }), "the order task");
-    await app.release(held, (stored) => unstamped(stored, {}));
-    const runs = tell.over("Order runs", app.ran("order-run"));
-    check("Order", runs.length === 1 && runs[0]!.harness === "alpha", `runs on the kit's defaultHarness alpha (ran ${runs.map((r) => r.harness).join(",")})`);
-  }
-  // Legacy: a task in today's shape, unmarked, input.harness beta, claimed by worker a: runs on alpha.
-  {
-    const held = idOf(await app.file("core.a", undefined, { goal: "legacy-run", held: true }), "the legacy task");
-    await app.release(held, (stored) => unstamped(stored, { harness: "beta", model: "beta-m9" }));
-    const runs = tell.over("Legacy runs", app.ran("legacy-run"));
-    check("Legacy", runs.length === 1 && runs[0]!.harness === "alpha" && runs[0]!.model !== "beta-m9", `an unmarked stored harness is inert: runs on alpha (ran ${runs.map((r) => `${r.harness}/${label(r.model)}`).join(",")})`);
-  }
-  // Plan: plan true on a harness with no plan mode fails the claim by name.
-  {
-    const held = idOf(await app.file("core.a", undefined, { goal: "plan-on-alpha", held: true }), "the plan task");
-    const refused = await app.release(held, (stored) => ({ ...stored, input: { ...stored.input, plan: true } }));
-    check("Plan", /plan_unsupported: .*harness "alpha" isn't a plan harness/.test(refused?.error ?? "") && app.ran("plan-on-alpha").length === 0, `plan true on alpha fails the claim by name (${refused?.error})`);
+    const held = idOf(await app.file("core.a", undefined, { goal: "outdated-run", held: true }), "the outdated task");
+    const refused = await app.release(held, (stored) => unstamped(stored, { harness: "beta", model: "beta-m9" }));
+    check("Outdated", "refused", /was filed before a coding task took its agent/.test(refused?.error ?? "") && app.ran("outdated-run").length === 0, `an unstamped task is refused by name, and nothing runs (${refused?.status}: ${refused?.error})`);
   }
   // Resume: a row with a session and no frozen settings starts fresh, and a door talk on it is refused by name.
   {
@@ -415,10 +394,10 @@ await runGoal(async (failures, tell) => {
     };
     await stripped();
     const said = session === undefined ? "no session" : await app.say(session, "resume-door-line");
-    check("Resume", said !== undefined && /ran before its coder was recorded with it/.test(said) && !app.reports.some((r) => r.prompt.includes("resume-door-line")), `a door talk on a pre-freeze run is refused by name (${said})`);
+    check("Resume", "door-refused", said !== undefined && /ran before its coder was recorded with it/.test(said) && !app.reports.some((r) => r.prompt.includes("resume-door-line")), `a door talk on a pre-freeze run is refused by name (${said})`);
     await app.release(done);
     const runs = app.ran("resume-run");
-    check("Resume", runs.length === 2 && runs[1]!.resume === null, `the next claim starts a fresh session (resumed ${runs.map((r) => r.resume).join(",")})`);
+    check("Resume", "fresh-session", runs.length === 2 && runs[1]!.resume === null, `the next claim starts a fresh session (resumed ${runs.map((r) => r.resume).join(",")})`);
   }
 
   // Mode, at filing.
@@ -426,76 +405,62 @@ await runGoal(async (failures, tell) => {
     const before = (await app.rows()).length;
     for (const mode of ["review", "constructor", "toString"]) {
       const refused = await app.file("core.a", { mode });
-      check("Mode", !refused.ok && new RegExp(`mode_unknown: this app has no mode "${mode}"\\. Its modes are "implement" and "answer"`).test(refused.error), `mode ${mode} is refused at filing, naming it and the modes (${JSON.stringify(refused)})`);
+      check("Mode", "unknown", !refused.ok && new RegExp(`mode_unknown: this app has no mode "${mode}"\\. Its modes are "implement" and "answer"`).test(refused.error), `mode ${mode} is refused at filing, naming it and the modes (${JSON.stringify(refused)})`);
     }
     const noIssue = await app.file("core.a", { mode: "implement" });
-    check("Mode", !noIssue.ok && /mode_needs_input: mode "implement" needs "issue"/.test(noIssue.error), `implement with no issue is refused naming issue (${JSON.stringify(noIssue)})`);
-    check("Mode", (await app.rows()).length === before, "nothing refused was filed");
-  }
-  // Mode lock, at filing and at claim, with the app's default answer.
-  {
-    const refused = await app.file("core.explainer", { mode: "implement", issue: "FIX-2" });
-    check("Mode lock", !refused.ok && /^mode_locked: worker "core\.explainer" always runs with mode answer; this task asked for implement\./.test(refused.error), `implement to a worker locked to answer is refused (${JSON.stringify(refused)})`);
-    const agrees = await app.file("core.explainer", { issue: "FIX-2" }, { held: true });
-    check("Mode lock", agrees.ok, `with no mode, while the default agrees with the lock, the filing is accepted (${JSON.stringify(agrees)})`);
-    const moved = idOf(await app.file("core.a", { mode: "implement", issue: "FIX-3" }, { goal: "moved-to-explainer", held: true }), "the implement task");
-    const atClaim = await app.release(moved, (stored) => ({ ...stored, assignee: "core.explainer" }));
-    check("Mode lock", /mode_locked/.test(atClaim?.error ?? "") && app.ran("moved-to-explainer").length === 0, `a stored implement task reaching it is refused at claim (${atClaim?.error})`);
-  }
-  // Legacy write: a filing and an update that send harnessFeature are refused, and nothing changes.
-  {
-    const before = (await app.rows()).length;
-    const plain = await app.file("core.a", { harnessFeature: { issue: "FIX-9" } });
-    const locked = await app.file("core.explainer", { mode: "answer", harnessFeature: { issue: "FIX-9" } });
-    check("Legacy write", [plain, locked].every((f) => !f.ok && /^legacy_marker: /.test(f.error)) && (await app.rows()).length === before, `filings sending harnessFeature are refused, nothing filed (${JSON.stringify([plain, locked])})`);
-    const held = idOf(await app.file("core.explainer", undefined, { goal: "update-marker", held: true }), "the update task");
-    const update = await app.act("updateTask_tasks", { id: held, input: { harnessFeature: { issue: "FIX-9" } } });
-    check("Legacy write", update?.ok === false && /^legacy_marker: /.test(update.error), `an update sending harnessFeature is refused (${JSON.stringify(update)})`);
-    await app.release(held);
-    check("Legacy write", app.ran("update-marker").some((r) => r.prompt.startsWith("mode answer")), "the task refused the update still runs as answer");
+    check("Mode", "needs-issue", !noIssue.ok && /mode_needs_input: mode "implement" needs "issue"/.test(noIssue.error), `implement with no issue is refused naming issue (${JSON.stringify(noIssue)})`);
+    check("Mode", "nothing-filed", (await app.rows()).length === before, "nothing refused was filed");
   }
   // Mode update: before the first claim, an update is checked as a filing is; after it, the mode is frozen.
   {
-    const held = idOf(await app.file("core.explainer", undefined, { goal: "mode-update", held: true }), "the update task");
+    const held = idOf(await app.file("core.a", { mode: "answer" }, { goal: "mode-update", held: true }), "the update task");
     for (const [input, code] of [
       [{ mode: "review" }, "mode_unknown"],
       [{ mode: "implement" }, "mode_needs_input"],
-      [{ mode: "implement", issue: "FIX-10" }, "mode_locked"],
     ] as const) {
       const update = await app.act("updateTask_tasks", { id: held, input });
-      check("Mode update", update?.ok === false && update.error.startsWith(`${code}: `), `updating to ${JSON.stringify(input)} is refused with ${code} (${JSON.stringify(update)})`);
+      check("Mode update", "refused", update?.ok === false && update.error.startsWith(`${code}: `), `updating to ${JSON.stringify(input)} is refused with ${code} (${JSON.stringify(update)})`);
     }
     await app.release(held);
     const frozen = idOf(await app.run("core.a", undefined, "mode-frozen"), "the frozen task");
     await app.act("updateTask_tasks", { id: frozen, input: { mode: "implement", issue: "FIX-11" } });
     await app.release(frozen);
     const runs = app.ran("mode-frozen");
-    check("Mode update", runs.length === 2 && runs.every((r) => r.prompt.startsWith("mode answer")), `after the first claim the mode stays the frozen answer (ran ${runs.map((r) => r.prompt.split(" |")[0]).join(",")})`);
+    check("Mode update", "frozen", runs.length === 2 && runs.every((r) => r.prompt.startsWith("mode answer")), `after the first claim the mode stays the frozen answer (ran ${runs.map((r) => r.prompt.split(" |")[0]).join(",")})`);
   }
 
   // A held no-mode task for the redeploy, and a task claimed once in answer, before the default changes.
   const heldAnswer = idOf(await app.file("core.a", undefined, { goal: "held-before-default", held: true }), "the held task");
   const claimedAnswer = idOf(await app.run("core.a", undefined, "claimed-before-default"), "the claimed task");
+  const onBeta = idOf(await app.run("core.b", undefined, "coder-moves"), "the task on beta");
   const reviewed = idOf(await app.run("core.reviewer", undefined, "review-flip"), "the review task");
   await app.state.dispose();
 
-  // ── Redeployed: the default mode is implement, and the reviewer's file turns review on. ──
-  const again = await boot({ workers: { ...workers, reviewer: "harness: alpha\nreview: true\n" }, commits: true, defaultMode: "implement", again: app });
+  // ── Redeployed: the default mode is implement, worker b's file names alpha, and the reviewer's turns review on. ──
+  const again = await boot({ workers: { ...workers, b: "harness: alpha\n", reviewer: "harness: alpha\nreview: true\n" }, commits: true, defaultMode: "implement", again: app });
   {
     const noIssue = await again.file("core.a");
-    check("Mode", !noIssue.ok && /mode_needs_input: mode "implement" needs "issue"/.test(noIssue.error), `with an implement default, a filing with no mode and no issue is refused (${JSON.stringify(noIssue)})`);
-    const locked = await again.file("core.explainer", { issue: "FIX-12" });
-    check("Mode lock", !locked.ok && /^mode_locked: .*this task asked for implement\./.test(locked.error), `with an implement default, a no-mode filing to a worker locked to answer is refused (${JSON.stringify(locked)})`);
+    check("Mode", "default-needs-issue", !noIssue.ok && /mode_needs_input: mode "implement" needs "issue"/.test(noIssue.error), `with an implement default, a filing with no mode and no issue is refused (${JSON.stringify(noIssue)})`);
     await again.release(heldAnswer);
-    check("Mode", again.ran("held-before-default").some((r) => r.prompt.startsWith("mode answer")), "a task filed while the default was answer keeps answer at its first claim");
+    check("Mode", "held-keeps", again.ran("held-before-default").some((r) => r.prompt.startsWith("mode answer")), "a task filed while the default was answer keeps answer at its first claim");
     await again.release(claimedAnswer);
-    check("Mode", again.ran("claimed-before-default").some((r) => r.prompt.startsWith("mode answer")), "a task claimed in answer runs answer again after the default changed");
+    check("Mode", "claimed-keeps", again.ran("claimed-before-default").some((r) => r.prompt.startsWith("mode answer")), "a task claimed in answer runs answer again after the default changed");
+    // Freeze: a task claimed on beta before its worker's file named alpha keeps beta, for a line in its session and a retry.
+    const session = (await again.row(onBeta))?.run?.sessionId;
+    const said = session === undefined ? "no session" : await again.say(session, "door-line: and the archived rows?");
+    const talk = again.reports.filter((r) => r.prompt.includes("door-line"));
+    check("Freeze", "door-talk", said === undefined && talk.length === 1 && talk[0]!.harness === "beta", `a line in its session runs on beta (said ${said}, ran ${talk.map((r) => r.harness).join(",")})`);
+    await again.release(onBeta);
+    const retried = again.ran("coder-moves");
+    check("Freeze", "retry", retried.length === 1 && retried[0]!.harness === "beta", `a retry runs on beta (ran ${retried.map((r) => r.harness).join(",")})`);
+    const now = await again.run("core.b", { issue: "FIX-14" }, "coder-moved");
+    check("Freeze", "file-moved", now.ok && again.ran("coder-moved")[0]?.harness === "alpha", `the file did move: a fresh task on worker b runs on alpha (${JSON.stringify(now)}, ran ${again.ran("coder-moved").map((r) => r.harness).join(",")})`);
     // Review: claimed again after the worker's review flipped, it keeps the review its first claim froze.
     const kept = await again.release(reviewed);
     const fresh = await again.run("core.reviewer", { issue: "FIX-20" }, "review-fresh");
     const freshRow = fresh.ok ? await again.ended(fresh.taskId) : undefined;
-    check("Review", kept?.status === "done", `a retry after review flipped on runs the frozen review off (${kept?.status})`);
-    check("Review", freshRow !== undefined && freshRow.status !== "done", `the flip took: a fresh task on the reviewer waits for review (${freshRow?.status})`);
+    check("Review", "frozen", kept?.status === "done", `a retry after review flipped on runs the frozen review off (${kept?.status})`);
+    check("Review", "flipped", freshRow !== undefined && freshRow.status !== "done", `the flip took: a fresh task on the reviewer waits for review (${freshRow?.status})`);
   }
   await again.state.dispose();
 
@@ -506,43 +471,23 @@ await runGoal(async (failures, tell) => {
     await first.state.dispose();
     const second = await boot({ workers: { a: "harness: alpha\n" }, implementRequires: ["issue", "project"], again: first });
     const refused = await second.release(held);
-    check("Mode", /mode_needs_input: mode "implement" needs "project"/.test(refused?.error ?? "") && second.ran("requires-gained").length === 0, `refused at claim, naming the field (${refused?.error})`);
+    check("Mode", "requires-gained", /mode_needs_input: mode "implement" needs "project"/.test(refused?.error ?? "") && second.ran("requires-gained").length === 0, `refused at claim, naming the field (${refused?.error})`);
     await second.state.dispose();
   }
 
-  // ── A model lock with params: alpha's default is grok-5 at low effort. ──
+  // ── Plan: a coder on the read-only planner only plans. ──
   {
-    const models = await boot({
-      workers: { low: "lock:\n  model:\n    id: grok-5\n    params:\n      effort: low\n", high: "lock:\n  model:\n    id: grok-5\n    params:\n      effort: high\n" },
-      alpha: { defaultModel: { id: "grok-5", params: { effort: "low" } } },
-    });
-    const high = await models.file("core.high");
-    check("Lock", !high.ok && /^model_locked: worker "core\.high" always runs with model grok-5 \(effort high\); this task asked for grok-5 \(effort low\)\./.test(high.error), `a lock on grok-5 high refuses grok-5 low (${JSON.stringify(high)})`);
-    const low = await models.run("core.low", undefined, "model-lock-exact");
-    check("Lock", low.ok && models.ran("model-lock-exact").length === 1, `a lock on the exact selection takes it (${JSON.stringify(low)})`);
-    await models.state.dispose();
-  }
-
-  // ── Plan: the planner, read-only, is the default. ──
-  {
-    const plans = await boot({ workers: { p: "" }, defaultHarness: "planner" });
-    const flipped = idOf(await plans.run("core.p", { plan: false }, "plan-filed-false"), "the plan filing");
-    const updated = idOf(await plans.file("core.p", undefined, { goal: "plan-updated-false", held: true }), "the plan task");
-    await plans.act("updateTask_tasks", { id: updated, input: { plan: false } });
-    await plans.release(updated);
-    const stored = idOf(await plans.file("core.p", undefined, { goal: "plan-stored-false", held: true }), "the stored plan task");
-    await plans.release(stored, (row) => ({ ...row, input: { ...row.input, plan: false } }));
-    for (const [id, goal] of [[flipped, "plan-filed-false"], [updated, "plan-updated-false"], [stored, "plan-stored-false"]] as const) {
-      const runs = plans.ran(goal);
-      const [record] = await plans.records(id);
-      check("Plan", runs.length === 1 && runs[0]!.harness === "planner" && runs[0]!.access === "read-only" && record?.frozenPlan === true, `${goal} runs as a plan run (ran ${runs.map((r) => `${r.harness}/${r.access}`).join(",")}, frozen plan ${record?.frozenPlan})`);
-    }
+    const plans = await boot({ workers: { p: "harness: planner\n" } });
+    const planned = idOf(await plans.run("core.p", undefined, "plan-run"), "the plan filing");
+    const runs = plans.ran("plan-run");
+    const [record] = await plans.records(planned);
+    check("Plan", "planner", runs.length === 1 && runs[0]!.harness === "planner" && runs[0]!.access === "read-only" && record?.frozenPlan === true, `it runs as a plan run (ran ${runs.map((r) => `${r.harness}/${r.access}`).join(",")}, frozen plan ${record?.frozenPlan})`);
     await plans.state.dispose();
   }
 
   // ── Postcheck: the planner's vendor limit failed, so its runs do what they're told. ──
   {
-    const leaky = await boot({ workers: { p: "" }, defaultHarness: "planner", leakyPlanner: true });
+    const leaky = await boot({ workers: { p: "harness: planner\n" }, leakyPlanner: true });
     const cases: [string, (run: StubRun) => void, RegExp | null][] = [
       ["writes-a-file", (run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n"), /plan run wrote .*notes\.md/],
       ["switches-branch", (run) => void git(run.cwd, "checkout", "-q", "-B", "my-plan"), /plan run switched its checkout to refs\/heads\/my-plan/],
@@ -567,8 +512,8 @@ await runGoal(async (failures, tell) => {
       hooks.during = (run) => (run.prompt.includes(goal) ? during(run) : undefined);
       const filed = await leaky.run("core.p", undefined, goal);
       const ended = filed.ok ? await leaky.row(filed.taskId) : undefined;
-      if (refusal === null) check("Postcheck", ended?.status === "done", `${goal}: a plan run while another task branches and git fetches and packs passes (${ended?.status}: ${ended?.error})`);
-      else check("Postcheck", ended?.status !== "done" && refusal.test(ended?.error ?? ""), `${goal}: fails by name (${ended?.status}: ${ended?.error})`);
+      if (refusal === null) check("Postcheck", "others-move", ended?.status === "done", `${goal}: a plan run while another task branches and git fetches and packs passes (${ended?.status}: ${ended?.error})`);
+      else check("Postcheck", "by-name", ended?.status !== "done" && refusal.test(ended?.error ?? ""), `${goal}: fails by name (${ended?.status}: ${ended?.error})`);
     }
     hooks.during = undefined;
     await leaky.state.dispose();
@@ -576,5 +521,6 @@ await runGoal(async (failures, tell) => {
 
   rmSync(APPS, { recursive: true, force: true });
   evidence.unshift(`${[...graded.values()].reduce((a, b) => a + b, 0)} assertions over ${graded.size} signals (${[...graded].map(([signal, n]) => `${signal} ${n}`).join(", ")})`);
-  return { failures, evidence: evidence.join(" · ") };
-});
+  ctx.evidence(evidence.join(" · "));
+  })
+  .run();

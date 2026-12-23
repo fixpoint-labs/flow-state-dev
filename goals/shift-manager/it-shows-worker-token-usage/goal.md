@@ -37,8 +37,8 @@ The coder (and the Error Reporter's drafts) otherwise run on `claudeCodeHarness`
 
 **Controls:** each patches a module as the Lab loads it (`controls.mts`).
 - `GOAL_CONTROL=from-traces`: model calls count only where traces carry usage. Must fail **d:same-numbers**.
-- `GOAL_CONTROL=harness-only`: a worker's record counts harness runs only. Must fail **a:16-tokens**.
-- `GOAL_CONTROL=last-attempt-only`: each request's spend replaces the record's. Must fail **f:1500**.
+- `GOAL_CONTROL=harness-only`: a worker's record counts harness runs only. Must fail **a:16-tokens**. **a:no-cost** and **g:in-30-days** go red with it: the model-only researcher has no record at all.
+- `GOAL_CONTROL=last-attempt-only`: each request's spend replaces the record's. Must fail **f:1500**. **a:16-tokens** and **d:same-numbers** go red with it: a's second call and production's runs replace what was there.
 - `GOAL_CONTROL=cost-always`: every cost is shown, Claude Code's on a subscription and Codex's estimate. Must fail **b:no-cost** and **i:no-cost**.
 - `GOAL_CONTROL=no-user-filter`: the records are the org's. Must fail **e:only-alices**.
 - `GOAL_CONTROL=ignore-period`: the query reads every record whatever the period. Must fail **g:not-in-7-days**.

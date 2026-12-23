@@ -10,7 +10,7 @@ For the full workflow — when to write a fragment, the pre-1.0 discipline, the 
 
 A changeset is not required by default. Write one when somebody who has installed a published package needs to know: public API, a mixin, block, CLI command, hook, environment variable, or config key they call has changed, or behavior they can observe from outside the package has shifted. Name the Linear issue in the body — CI enforces it.
 
-Skip it otherwise, including for anything scoped to a private package (`labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `plugins/*`, `goals`). Say "no changeset needed" in the PR description if a reviewer might wonder. `pnpm changeset --empty` still works and still flips `changeset-bot` green, but it is a convenience, not an obligation.
+Skip it otherwise, including for anything scoped to a private package (`labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `plugins/*`, `integrations/*/*`, `goals`). Say "no changeset needed" in the PR description if a reviewer might wonder. `pnpm changeset --empty` still works and still flips `changeset-bot` green, but it is a convenience, not an obligation.
 
 ## Pre-1.0 discipline
 

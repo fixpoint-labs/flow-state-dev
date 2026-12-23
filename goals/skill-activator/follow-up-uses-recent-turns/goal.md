@@ -7,7 +7,7 @@
 **Anti-game:** A hollow pass would be one that asserts only on what the evaluator was handed (a mock could satisfy that while picks on a real model don't move), one that passes the earlier turns in the action input, or one where a keyword or slash tier matched. The check reads only which skill the turn activated; the follow-up's action input carries the message and nothing else; the fixture guard and the evaluator-row assertion rule out the other tiers.
 **Model:** real — `typesafe-ai/jev` via Vercel's AI Gateway through the app's default resolver, and `openai/gpt-5.4-mini` as an OpenAI evaluation model instance via the same gateway (`AI_GATEWAY_API_KEY`), as in the sibling `evaluator-picks-a-skill`.
 **Run:** `pnpm tsx goals/skill-activator/follow-up-uses-recent-turns/run.mts`
-**Controls:** `GOAL_CONTROL=no-recent` builds `skillEvaluator(model)` with no option. Must FAIL on every targeted follow-up, on both models (each activates nothing); small talk is unaffected.
+**Controls:** `GOAL_CONTROL=no-recent` builds `skillEvaluator(model)` with no option. Must FAIL `a:targeted` and `b:targeted`: every targeted follow-up, on both models (each activates nothing); small talk is unaffected.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

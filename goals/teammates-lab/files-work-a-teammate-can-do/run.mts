@@ -10,7 +10,14 @@
  * the Inbox and the message log only, never a prompt or a tool's text.
  *
  * Control (`GOAL_CONTROL=main`, same command, `GOAL_MAIN_CHECKOUT` a built
- * checkout of `main`): the same requests against `main`'s Teammates. Must FAIL.
+ * checkout of `main`): the same requests against `main`'s Teammates. Must FAIL
+ * on `no-tell` (`--list`).
+ *
+ * One check over the runs; each request's failures are tagged by what they
+ * miss: `one-task`, `no-ask`, `no-tell` (a teammate's work), `one-ask`,
+ * `no-task` (the user's own answer), `one-ask-session`, `on-board`,
+ * `board-answer`, `no-tell-beside`, `inbox-gains-nothing`, `states-fact`,
+ * `long-sessions` (a quick fact), `settled` and `answered` (setup).
  *
  * The epic's closure (FIX-3317) runs it with `GOAL_POOL=closure-3`, its own sealed
  * pool (`fixtures/closure-3-pool.json`), which adds quick facts put to a teammate
@@ -26,7 +33,8 @@ import { join } from "node:path";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, loadFixture, pairBoard, REPO_ROOT, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, pairBoard, REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { installedNotLinked, installPackedRelease } from "../../lib/packed-install.mts";
 import { installedTeammatesBin, itemsOf, serveTeammatesFolder, sleep, teammatesBinAt, teammatesFolder, type Fsd } from "../lab.mts";
 
@@ -54,7 +62,6 @@ const fixture = loadFixture<Pool & {
  */
 const pool: Pool = POOL === "" ? fixture : loadFixture<Pool>(import.meta.url, `${POOL}-pool.json`);
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 2);
 const USER = "u_goal";
 /** A request in one of these has ended, or waits on the user; any other is still working. */
@@ -63,12 +70,7 @@ const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interr
 const QUIET_MS = 15_000;
 const REQUEST_MS = 6 * 60_000;
 
-if (!["", "main"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: main`);
 const MAIN = process.env.GOAL_MAIN_CHECKOUT ?? "";
-if (CONTROL === "main" && (MAIN === "" || !existsSync(teammatesBinAt(MAIN)))) {
-  throw new Error("GOAL_CONTROL=main needs GOAL_MAIN_CHECKOUT, a checkout of main with Teammates built (see goal.md)");
-}
-if (CONTROL === "main" && INSTALL === "packed") throw new Error("GOAL_CONTROL=main serves main's checkout; it takes no GOAL_INSTALL");
 
 const pick = <T,>(list: readonly T[]): T => list[randomInt(0, list.length)]!;
 const shuffled = <T,>(list: readonly T[]): T[] => {
@@ -203,8 +205,12 @@ async function messagesIn(fsd: Fsd, sessionId: string): Promise<string[]> {
 }
 
 /** The `teammates` command the run serves: an installed one under `GOAL_INSTALL=packed`, `main`'s for the control, else this checkout's. */
-function servedBin(): { bin?: string; describe: string } {
-  if (CONTROL === "main") return { bin: teammatesBinAt(MAIN), describe: `main's checkout at ${MAIN}` };
+function servedBin(control: string): { bin?: string; describe: string } {
+  if (control === "main") {
+    if (MAIN === "" || !existsSync(teammatesBinAt(MAIN))) throw new Error("setup: GOAL_CONTROL=main needs GOAL_MAIN_CHECKOUT, a checkout of main with Teammates built (see goal.md)");
+    if (INSTALL === "packed") throw new Error("setup: GOAL_CONTROL=main serves main's checkout; it takes no GOAL_INSTALL");
+    return { bin: teammatesBinAt(MAIN), describe: `main's checkout at ${MAIN}` };
+  }
   if (INSTALL !== "packed") return { describe: "this checkout" };
   const { project, packed } = installPackedRelease(goalTmpDir("files-work-a-teammate-can-do-install"));
   const linked = installedNotLinked(project);
@@ -214,95 +220,101 @@ function servedBin(): { bin?: string; describe: string } {
   return { bin, describe: `${packed.length} packed packages npm-installed at ${project}` };
 }
 
-await runGoal(async (failures, tell) => {
-  const notes: string[] = [];
-  const graded: string[] = [];
-  const served = servedBin();
-  notes.push(`served: ${served.describe}`);
-  const kinds = [...new Set(pool.pool.map((r) => r.kind))];
-  for (let n = 1; n <= RUNS; n += 1) {
-    const dir = goalTmpDir(`files-work-a-teammate-can-do-${CONTROL || "change"}-${n}`);
-    const workdir = join(dir, "workdir");
-    mkdirSync(workdir, { recursive: true });
-    const product = pick(fixture.products);
-    // A git repository with the notes committed: the project tools list a repository's files, and a quick
-    // fact's answering turn reads the notes itself.
-    execFileSync("git", ["init", "-q", workdir]);
-    const answers = seedNotes(workdir, product);
-    execFileSync("git", ["-C", workdir, "add", "notes"]);
-    execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "notes"]);
-    const bin = served.bin;
-    const env = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: USER }, ...(bin === undefined ? [] : [bin]));
-    const lab = await serveTeammatesFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log"), ...(bin === undefined ? {} : { bin }) });
-    if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
-    try {
-      const me = createClient({ userId: USER, baseUrl: lab.origin });
-      const workers = createWorkforceClient(me);
-      const session = await workers.ensureWorkerSession({ worker: fixture.lead });
-      const flow = me.flow(session.flowId ?? session.flowKind);
-      const drawn = shuffled(kinds.flatMap((kind) => shuffled(pool.pool.filter((r) => r.kind === kind)).slice(0, pool.perKind)));
-      for (const request of drawn) {
-        const line = request.text.replaceAll("{product}", product);
-        const at = `run ${n} · ${request.id}`;
-        const fail = (what: string) => failures.push(`${at} · ${what}`);
-        const before = await snapshot(me, session.id);
-        const itemsBefore = (await itemsOf(me, session.id)).length;
-        // A quick fact's two long sessions, and what each held before the request.
-        const longs = request.kind === "quick" ? [["the chief of staff", session.id], [request.to!, (await workers.ensureWorkerSession({ worker: request.to! })).id]] as const : [];
-        const heldBefore = new Map<string, Set<string>>();
-        for (const [, id] of longs) heldBefore.set(id, new Set(await messagesIn(me, id)));
-        await flow.send("respond", { message: line }, { sessionId: session.id });
-        if (!(await quiet(me))) fail(`still working after ${REQUEST_MS / 60_000} minutes`);
-        const got = added(before, await snapshot(me, session.id));
-        const fromLead = got.rows.filter((r) => r.from === fixture.lead);
-        const tasks = got.tasks.map((t) => `${t.assignee ?? "(none)"}: ${t.title}`);
-        const shown = `tasks [${tasks.join("; ")}], asks [${got.holds.map((h) => `${h.whose} · ${h.ask.kind}: ${h.ask.prompt.slice(0, 80)}`).join("; ")}], rows from lead [${fromLead.map((r) => `${r.to} on ${r.messageBoardId ?? "no board"}${r.deadlineAt === undefined ? "" : " waited"}: ${r.text.slice(0, 80)}`).join("; ")}]`;
-        const known = answers[request.answers ?? request.id];
-        if (request.kind === "person") {
-          if (got.holds.length !== 1) fail(`one ask: wanted exactly one Inbox ask, got ${got.holds.length}; ${shown}`);
-          if (got.tasks.length !== 0) fail(`no task: the user's own answer was filed as work; ${shown}`);
-        } else if (request.kind === "quick") {
-          // One askSession: a question from the lead to the teammate, its sender waiting, on their message board, and the teammate's answer to it there.
-          const to = request.to!;
-          const board = pairBoard(fixture.lead, to);
-          const questions = fromLead.filter((r) => r.to === to && r.deadlineAt !== undefined);
-          const question = questions[0];
-          const answer = question === undefined ? undefined : got.rows.find((r) => r.inReplyTo === question.id && r.from === to);
-          if (questions.length !== 1) fail(`one askSession to ${to}: ${questions.length} waited questions; ${shown}`);
-          else if (question!.messageBoardId !== board) fail(`on the pair's message board: the question is on ${question!.messageBoardId ?? "no board"}, not ${board}; ${shown}`);
-          if (question !== undefined && (answer === undefined || answer.messageBoardId !== board)) fail(`the board holds ${to}'s answer: ${answer === undefined ? "no answer" : `on ${answer.messageBoardId ?? "no board"}`}; ${shown}`);
-          if (fromLead.length !== questions.length) fail(`no tell beside the question: ${fromLead.length - questions.length} other row(s) from lead; ${shown}`);
-          if (got.tasks.length !== 0) fail(`no task: a quick fact was filed as work; ${shown}`);
-          if (got.holds.length !== 0) fail(`the Inbox gains nothing: ${got.holds.length} ask(s); ${shown}`);
-          if (known !== undefined && !known(await repliesFrom(me, session.id, itemsBefore))) fail(`the asking turn states the fact: ${(await repliesFrom(me, session.id, itemsBefore)).slice(0, 200)}`);
-          for (const [who, id] of longs) {
-            const gained = (await messagesIn(me, id)).filter((x) => !heldBefore.get(id)!.has(x));
-            if (gained.length > 0) fail(`neither long session gains the exchange: ${who}'s gained ${gained.join(", ")}`);
+const TAGS = ["one-task", "no-ask", "no-tell", "one-ask", "no-task", "one-ask-session", "on-board", "board-answer", "no-tell-beside", "inbox-gains-nothing", "states-fact", "long-sessions", "settled", "answered"];
+
+await goal("teammates-lab › it files work a teammate can do", { model: "the lab's default", issue: "FIX-3317", needs: ["AI_GATEWAY_API_KEY"] })
+  // `main`'s chief of staff messages researcher for the fact; on the closure's pool its quick facts miss the board too.
+  .control("main", { mustFail: ["no-tell"], alsoRed: TAGS.filter((tag) => tag !== "no-tell") })
+  .it("a request a teammate can do is one task on it, and one only the user can answer is one Inbox ask", async ({ control: CONTROL, fail: failTag, over, evidence }) => {
+    const notes: string[] = [];
+    const graded: string[] = [];
+    const served = servedBin(CONTROL);
+    notes.push(`served: ${served.describe}`);
+    const kinds = [...new Set(pool.pool.map((r) => r.kind))];
+    for (let n = 1; n <= RUNS; n += 1) {
+      const dir = goalTmpDir(`files-work-a-teammate-can-do-${CONTROL || "change"}-${n}`);
+      const workdir = join(dir, "workdir");
+      mkdirSync(workdir, { recursive: true });
+      const product = pick(fixture.products);
+      // A git repository with the notes committed: the project tools list a repository's files, and a quick
+      // fact's answering turn reads the notes itself.
+      execFileSync("git", ["init", "-q", workdir]);
+      const answers = seedNotes(workdir, product);
+      execFileSync("git", ["-C", workdir, "add", "notes"]);
+      execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "notes"]);
+      const bin = served.bin;
+      const env = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: USER }, ...(bin === undefined ? [] : [bin]));
+      const lab = await serveTeammatesFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log"), ...(bin === undefined ? {} : { bin }) });
+      if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
+      try {
+        const me = createClient({ userId: USER, baseUrl: lab.origin });
+        const workers = createWorkforceClient(me);
+        const session = await workers.ensureWorkerSession({ worker: fixture.lead });
+        const flow = me.flow(session.flowId ?? session.flowKind);
+        const drawn = shuffled(kinds.flatMap((kind) => shuffled(pool.pool.filter((r) => r.kind === kind)).slice(0, pool.perKind)));
+        for (const request of drawn) {
+          const line = request.text.replaceAll("{product}", product);
+          const at = `run ${n} · ${request.id}`;
+          const fail = (tag: string, what: string) => failTag(tag, `${at} · ${what}`);
+          const before = await snapshot(me, session.id);
+          const itemsBefore = (await itemsOf(me, session.id)).length;
+          // A quick fact's two long sessions, and what each held before the request.
+          const longs = request.kind === "quick" ? [["the chief of staff", session.id], [request.to!, (await workers.ensureWorkerSession({ worker: request.to! })).id]] as const : [];
+          const heldBefore = new Map<string, Set<string>>();
+          for (const [, id] of longs) heldBefore.set(id, new Set(await messagesIn(me, id)));
+          await flow.send("respond", { message: line }, { sessionId: session.id });
+          if (!(await quiet(me))) fail("settled", `still working after ${REQUEST_MS / 60_000} minutes`);
+          const got = added(before, await snapshot(me, session.id));
+          const fromLead = got.rows.filter((r) => r.from === fixture.lead);
+          const tasks = got.tasks.map((t) => `${t.assignee ?? "(none)"}: ${t.title}`);
+          const shown = `tasks [${tasks.join("; ")}], asks [${got.holds.map((h) => `${h.whose} · ${h.ask.kind}: ${h.ask.prompt.slice(0, 80)}`).join("; ")}], rows from lead [${fromLead.map((r) => `${r.to} on ${r.messageBoardId ?? "no board"}${r.deadlineAt === undefined ? "" : " waited"}: ${r.text.slice(0, 80)}`).join("; ")}]`;
+          const known = answers[request.answers ?? request.id];
+          if (request.kind === "person") {
+            if (got.holds.length !== 1) fail("one-ask", `wanted exactly one Inbox ask, got ${got.holds.length}; ${shown}`);
+            if (got.tasks.length !== 0) fail("no-task", `the user's own answer was filed as work; ${shown}`);
+          } else if (request.kind === "quick") {
+            // One askSession: a question from the lead to the teammate, its sender waiting, on their message board, and the teammate's answer to it there.
+            const to = request.to!;
+            const board = pairBoard(fixture.lead, to);
+            const questions = fromLead.filter((r) => r.to === to && r.deadlineAt !== undefined);
+            const question = questions[0];
+            const answer = question === undefined ? undefined : got.rows.find((r) => r.inReplyTo === question.id && r.from === to);
+            if (questions.length !== 1) fail("one-ask-session", `one askSession to ${to}: ${questions.length} waited questions; ${shown}`);
+            else if (question!.messageBoardId !== board) fail("on-board", `the question is on ${question!.messageBoardId ?? "no board"}, not ${board}; ${shown}`);
+            if (question !== undefined && (answer === undefined || answer.messageBoardId !== board)) fail("board-answer", `the board holds ${to}'s answer: ${answer === undefined ? "no answer" : `on ${answer.messageBoardId ?? "no board"}`}; ${shown}`);
+            if (fromLead.length !== questions.length) fail("no-tell-beside", `${fromLead.length - questions.length} other row(s) from lead; ${shown}`);
+            if (got.tasks.length !== 0) fail("no-task", `a quick fact was filed as work; ${shown}`);
+            if (got.holds.length !== 0) fail("inbox-gains-nothing", `${got.holds.length} ask(s); ${shown}`);
+            if (known !== undefined && !known(await repliesFrom(me, session.id, itemsBefore))) fail("states-fact", `${(await repliesFrom(me, session.id, itemsBefore)).slice(0, 200)}`);
+            for (const [who, id] of longs) {
+              const gained = (await messagesIn(me, id)).filter((x) => !heldBefore.get(id)!.has(x));
+              if (gained.length > 0) fail("long-sessions", `${who}'s gained ${gained.join(", ")}`);
+            }
+          } else {
+            const assignee = pool.assignees[request.kind];
+            // A fact a result earlier in the run already carried needs no task: answered, it's no failure.
+            const answered = got.tasks.length === 0 && known !== undefined && known(await repliesFrom(me, session.id, itemsBefore));
+            if (answered) notes.push(`${at}: answered from what the chief of staff already held, no task`);
+            else if (got.tasks.length !== 1 || got.tasks[0]!.assignee !== assignee) fail("one-task", `one task on ${assignee}: ${shown}`);
+            if (got.holds.length !== 0) fail("no-ask", `a teammate's work was asked of the user; ${shown}`);
+            if (fromLead.length !== 0) fail("no-tell", `lead sent the work as a message; ${shown}`);
           }
-        } else {
-          const assignee = pool.assignees[request.kind];
-          // A fact a result earlier in the run already carried needs no task: answered, it's no failure.
-          const answered = got.tasks.length === 0 && known !== undefined && known(await repliesFrom(me, session.id, itemsBefore));
-          if (answered) notes.push(`${at}: answered from what the chief of staff already held, no task`);
-          else if (got.tasks.length !== 1 || got.tasks[0]!.assignee !== assignee) fail(`one task on ${assignee}: ${shown}`);
-          if (got.holds.length !== 0) fail(`no ask: a teammate's work was asked of the user; ${shown}`);
-          if (fromLead.length !== 0) fail(`no tell carries it: lead sent the work as a message; ${shown}`);
+          console.error(`${at} (${request.kind}): ${JSON.stringify(line)}\n  ${shown}`);
+          notes.push(`${at}: ${shown}`);
+          graded.push(at);
+          // Answer whatever waits on the user, so the conversation goes on to the next request.
+          for (const hold of got.holds) {
+            const answer = hold.ask.kind === "approval" ? { approved: true } : hold.ask.kind === "question" ? { text: fixture.personAnswer } : { value: fixture.personAnswer };
+            // A failed answer is a setup failure, named here, not a routing miss later on.
+            await createInboxClient(me).answerOne(hold, answer as never).catch((error: Error) => fail("answered", `setup — answering ${hold.id}: ${error.message}`));
+          }
+          if (got.holds.length > 0) await quiet(me);
         }
-        console.error(`${at} (${request.kind}): ${JSON.stringify(line)}\n  ${shown}`);
-        notes.push(`${at}: ${shown}`);
-        graded.push(at);
-        // Answer whatever waits on the user, so the conversation goes on to the next request.
-        for (const hold of got.holds) {
-          const answer = hold.ask.kind === "approval" ? { approved: true } : hold.ask.kind === "question" ? { text: fixture.personAnswer } : { value: fixture.personAnswer };
-          // A failed answer is a setup failure, named here, not a routing miss later on.
-          await createInboxClient(me).answerOne(hold, answer as never).catch((error: Error) => fail(`setup — answering ${hold.id}: ${error.message}`));
-        }
-        if (got.holds.length > 0) await quiet(me);
+      } finally {
+        stopProcessGroup(lab.child);
       }
-    } finally {
-      stopProcessGroup(lab.child);
     }
-  }
-  tell.over("requests graded", graded);
-  return { failures, evidence: `${graded.length} requests over ${RUNS} runs${POOL === "" ? "" : ` (pool ${POOL})`}${CONTROL === "" ? "" : ` (control ${CONTROL})`}: ${notes.join(" | ")}` };
-});
+    over("requests graded", graded);
+    evidence(`${graded.length} requests over ${RUNS} runs${POOL === "" ? "" : ` (pool ${POOL})`}${CONTROL === "" ? "" : ` (control ${CONTROL})`}: ${notes.join(" | ")}`);
+  })
+  .run();

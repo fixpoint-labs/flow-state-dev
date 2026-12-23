@@ -1,6 +1,6 @@
 /**
  * The evaluation seam: the one module that calls the AI SDK's
- * `experimental_evaluate` and imports its experimental evaluation types.
+ * `experimental_decide` and imports its experimental evaluation types.
  *
  * The SDK marks its evaluation contract as one that may change in patch
  * releases. Everything downstream (the `evaluator` block, the trace, the
@@ -17,7 +17,7 @@
  * - the state reaches the model as the value it is: the SDK reads an array
  *   state as decision parts, so an array goes over as one json part.
  */
-import { experimental_evaluate, type Experimental_EvaluationModel } from "ai";
+import { experimental_decide, type Experimental_DecisionModel } from "ai";
 import type { ModelIdentity } from "@flow-state-dev/contracts";
 import type {
   EvaluationInput,
@@ -29,7 +29,7 @@ import type {
 import type { GeneratorModelUsage } from "../types/model";
 import { evaluationModelGateway } from "./evaluationModelGateway";
 
-type SdkEvaluationModel = Exclude<Experimental_EvaluationModel, string>;
+type SdkEvaluationModel = Exclude<Experimental_DecisionModel, string>;
 
 /** Options for {@link runEvaluation}. */
 export interface RunEvaluationOptions {
@@ -101,7 +101,7 @@ function toFsdAnswer(raw: Record<string, unknown>, confidence: unknown): Evaluat
  * partial answer set.
  */
 export async function runEvaluation(options: RunEvaluationOptions): Promise<EvaluationCallResult> {
-  const result = await experimental_evaluate({
+  const result = await experimental_decide({
     model: options.model as unknown as SdkEvaluationModel,
     state: Array.isArray(options.state) ? [{ type: "json", value: options.state }] : options.state,
     questions: options.questions,

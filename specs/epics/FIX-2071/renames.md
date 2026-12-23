@@ -78,10 +78,10 @@ The four meanings of *hold* on the task surface, FIX-2092's held phase steps, *w
 waiting on a user and FIX-2214's status; FIX-2070's `onMessageReceived` field is `call`, so it is not one), and `updateTask`'s `question` field
 ([the project spec](https://github.com/fixpoint-labs/flow-state-dev/pull/3102), *Decided since the
 last refresh*). FIX-2239's message row says `queuedBehind`, not `heldBy`, so a queued message is not one of them.
-Decided in [FIX-2183's spec](../../issues/FIX-2183/SPEC.md): *hold* keeps one meaning, the filer's
+Decided in [FIX-2183's spec](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2183/SPEC.md): *hold* keeps one meaning, the filer's
 hold before a start; a task's open asks are `questions`; what keeps a running task open is
 `keptOpenBy`. Counts are on `main` at 78b0b07, re-derived by its
-[`poc/inventory/check.mjs`](../../issues/FIX-2183/poc/inventory/check.mjs).
+[`poc/inventory/check.mjs`](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2183/poc/inventory/check.mjs).
 
 | Retired | Becomes | Kept on purpose | Owner | Files |
 |---|---|---|---|---|

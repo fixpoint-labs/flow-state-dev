@@ -2,10 +2,9 @@
  * The team is the built-in workers plus the user's and the folder's own: a worker in
  * `~/.flow-state/workforce/` or a trusted folder's `.flow-state/workforce/` joins the roster, and
  * one in a folder nobody trusted doesn't. A worker there that claims a built-in's name, or the
- * privileges the host gives by worker (`delegates`, the reviewers' tool, Plugin Manager's mixin or
- * flow), stops the start,
- * naming its file: otherwise a folder's copy of the lead's `WORKER.md` would inherit its delegation
- * and the reviewers' tool by its file name.
+ * privileges the host gives by worker (the reviewers' tool, Plugin Manager's mixin or flow), stops
+ * the start, naming its file: otherwise a folder's copy of the lead's `WORKER.md` would inherit the
+ * reviewers' tool by its file name. A worker there may declare its own `delegates`.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -123,18 +122,26 @@ describe("what only the built-in team has", () => {
 
   it("refuses the folder's claim when the user's own claims the same name too", async () => {
     const s = scratch();
-    s.worker(s.user, "teams/teammates/workers/coder");
-    const folderFile = s.worker(s.folder, "teams/teammates/workers/coder");
-    await expect(open(s, sources(s, true))).rejects.toThrow(`${named(s.folder, "folder", folderFile)}: "teammates.coder"`);
+    s.worker(s.user, "teams/teammates/workers/codex");
+    const folderFile = s.worker(s.folder, "teams/teammates/workers/codex");
+    await expect(open(s, sources(s, true))).rejects.toThrow(`${named(s.folder, "folder", folderFile)}: "teammates.codex"`);
   });
 
-  it("refuses a worker under a new name that declares the reviewers' tool or delegates", async () => {
+  it("refuses a worker under a new name that declares the reviewers' tool", async () => {
     const s = scratch();
     const auditor = s.worker(s.folder, "org/workers/auditor", "mixins:\n  githubReviewers: [tool]\n");
-    const router = s.worker(s.user, "org/workers/router", "delegates: all\n");
-    const refused = open(s, sources(s, true));
-    await expect(refused).rejects.toThrow(`${named(s.folder, "folder", auditor)}: declares \`mixins.githubReviewers\``);
-    await expect(refused).rejects.toThrow(`${named(s.user, "user", router)}: declares \`delegates\``);
+    await expect(open(s, sources(s, true))).rejects.toThrow(`${named(s.folder, "folder", auditor)}: declares \`mixins.githubReviewers\``);
+  });
+
+  // A folder's or the user's worker hands work on like a built-in one: the page reads its list off the team.
+  it("starts with a user's and a folder's worker that declare delegates, and lists them beside the built-in team's", async () => {
+    const s = scratch();
+    s.worker(s.user, "org/workers/router", "delegates: all\n");
+    s.worker(s.folder, "org/workers/lead", "delegates: [teammates.codex, org.router]\n");
+    const team = await openBuiltInTeam(fileURLToPath(new URL("../workforce", import.meta.url)), sources(s, true), { model: "openai/gpt-6-luna" });
+    expect(team.delegates.router).toBe("all");
+    expect(team.delegates.lead).toEqual(["teammates.codex", "org.router"]);
+    expect(team.delegates[`teammates.${LEAD}`]).toBe("all");
   });
 
   // Plugin Manager's tools write code that runs with the operator's rights once applied.
@@ -167,6 +174,10 @@ describe("an enabled plugin", () => {
     // The app's own kit reads `notes/*.md`, so the plugin's required file has a reader at start.
     const notes = defineKit({ name: "notes", slots: { notes: slot.keyed(z.string(), { files: "notes/*.md", read: (file) => ({ [file.path]: file.text }) }) }, install: () => ({ flows: [] }) });
     expect(await open(s, folders, [notes()])).toEqual([...BUILT_IN, "greeter"].sort());
+    // The page groups the sidebar by it: the plugin's worker, and never the user's own.
+    s.worker(s.user, "org/workers/mine");
+    const team = await openBuiltInTeam(fileURLToPath(new URL("../workforce", import.meta.url)), folders, { model: "openai/gpt-6-luna" });
+    expect(team.plugins).toEqual({ greeter: "notes-plugin" });
   });
 
   it("whose required file no kit reads still stops the start, at the app's install", async () => {

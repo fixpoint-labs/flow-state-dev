@@ -28,10 +28,11 @@
  * Control: GOAL_CONTROL=settle-at-return checks the task where its entry
  * returns instead of after the request's last drain (a scratch patch to
  * orchestration as it loads; `goals/lib/module-patch.mts`). Must FAIL leg a on
- * `a:after-the-side-chains`.
+ * `a:after-the-side-chains`, and runs leg a only.
  *
  * Run: pnpm tsx goals/task-board/settles-when-its-work-is-over/run.mts
- * Legs: GOAL_LEGS=a,b,c,d (default: all; d waits out a two-minute lease)
+ * Legs: GOAL_LEGS=a,b,c,d (default: all; d waits out a two-minute lease).
+ * A leg that throws records `<leg>:threw` and the next leg still runs.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,23 +60,20 @@ import { messageLogOf } from "../../../packages/workforce/src/messages/message-l
 import { MESSAGE_RECEIVED_ENTRY } from "../../../packages/workforce/src/messages/keys.ts";
 import {
   RUN_STAMP,
-  runPatchedGoal,
   goalTmpDir,
   actingAs,
-  runGoal,
   silentLogger,
   untilIdle,
-  type ModulePatch,
   workforceTree,
   workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 const USER = "u_settles_when_over";
 const ORG = "org_settles_when_over";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("settles-when-over");
 /** Where each worker writes what it saw and did, from inside its own run. */
 const PROOFS = join(SCRATCH, "proofs.ndjson");
@@ -83,35 +81,6 @@ const PROOFS = join(SCRATCH, "proofs.ndjson");
 const BACKGROUND_MS = 400;
 /** The lease a claim commits to by default: leg d waits it out. */
 const LEASE_MS = 120_000;
-const ALL_LEGS = ["a", "b", "c", "d"] as const;
-
-const PATCHES: Record<string, ModulePatch[]> = {
-  // The check runs where the entry returns: no request-end hook, so the
-  // admission is checked inline, at the answer (today's settle point).
-  "settle-at-return": [
-    {
-      module: "packages/orchestration/src/task-board/task-request.ts",
-      from: String.raw`const registered = onRequestEnded\(ctx, \(ending\) => endRequest\(key, record, ending\)\);`,
-      to: "const registered = false;"
-    }
-  ]
-};
-const CONTROL_LEGS: Record<string, string[]> = { "settle-at-return": ["a"] };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this same file again with its patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH, GOAL_LEGS: process.env.GOAL_LEGS ?? CONTROL_LEGS[CONTROL]!.join(",") }
-  }).status);
-}
-const legs = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
 
 type Proof = {
   kind: "turn" | "woken" | "message" | "background" | "on-finished" | "piece";
@@ -411,16 +380,8 @@ const word = (name: string) => `${name} ${RUN_STAMP}`;
 
 type Host = Awaited<ReturnType<ReturnType<typeof buildHost>["connect"]>>;
 type Row = Task & { board: string };
-type Tell = Parameters<Parameters<typeof runGoal>[0]>[1];
-
-/** What every leg reads and writes through. */
-interface Run {
-  h: Host;
-  conversation: string;
-  failures: string[];
-  notes: string[];
-  tell: Tell;
-}
+/** What every leg reads and writes through: the host, the desk's conversation, and the leg's own grading. */
+type Run = { h: Host; conversation: string } & Pick<LegContext, "fail" | "over" | "evidence">;
 
 const show = (value: unknown) => JSON.stringify(value);
 
@@ -459,17 +420,18 @@ async function legA(run: Run): Promise<void> {
   const row = await run.h.byId(taskId);
   const turn = proofsOf(taskId, "turn")[0];
   const writes = readProofs().filter((p) => p.requestId === turn?.requestId && (p.kind === "background" || p.kind === "on-finished"));
-  run.tell.over("a · the background writes of the task's request", writes);
+  run.over("the background writes of the task's request", writes);
   if (writes.length !== 2 || !completedAfter(row, writes)) {
-    run.failures.push(
-      `a:after-the-side-chains — wanted the task completed after the last write of its request's side chain and of the one onFinished starts; it is ${row?.status} at ${row?.completedAt}, the writes ${show(writes.map((p) => [p.kind, p.at]))}`
+    run.fail(
+      "after-the-side-chains",
+      `wanted the task completed after the last write of its request's side chain and of the one onFinished starts; it is ${row?.status} at ${row?.completedAt}, the writes ${show(writes.map((p) => [p.kind, p.at]))}`
     );
   }
   const told = await heard(run, taskId);
   if (row?.output !== turn?.answer || told.length !== 1) {
-    run.failures.push(`a:once — wanted one ending, heard once, with the work's answer; output ${show(row?.output)}, heard ${show(told)}`);
+    run.fail("once", `wanted one ending, heard once, with the work's answer; output ${show(row?.output)}, heard ${show(told)}`);
   }
-  run.notes.push(`a: completed ${(row?.completedAt ?? 0) - Math.max(...writes.map((p) => p.at))} ms after the last background write`);
+  run.evidence(`completed ${(row?.completedAt ?? 0) - Math.max(...writes.map((p) => p.at))} ms after the last background write`);
 }
 
 /** Whether a task is running, waiting on pieces with no lease, while one of them is open. */
@@ -483,21 +445,21 @@ async function waitsOnOpenPieces(run: Run, taskId: string): Promise<boolean> {
 async function legBAfter(run: Run): Promise<number> {
   const taskId = await file(run, word("[split:2:600] split it"));
   if (!(await run.h.until(() => waitsOnOpenPieces(run, taskId), 10_000))) {
-    run.failures.push(`b:waiting-while-open — wanted the task running, waiting on its pieces with no lease, while one is open; read ${show(await run.h.byId(taskId))}`);
+    run.fail("waiting-while-open", `wanted the task running, waiting on its pieces with no lease, while one is open; read ${show(await run.h.byId(taskId))}`);
   }
   await run.h.idle();
   const row = await run.h.byId(taskId);
   const pieces = (await run.h.rows()).filter((r) => r.parent === taskId);
-  const woken = run.tell.over("b · the turns the pieces' endings woke", proofsOf(taskId, "woken"));
+  const woken = run.over("the turns the pieces' endings woke", proofsOf(taskId, "woken"));
   const lastWoken = woken.at(-1);
   const piecesDone = pieces.length === 2 && pieces.every((p) => p.status === "done");
   if (row?.status !== "done" || !piecesDone || row.output !== lastWoken?.answer || row.attempts !== 1) {
-    run.failures.push(`b:last-turns-answer — wanted it completed once with the last woken turn's answer, both pieces completed; it is ${row?.status}, output ${show(row?.output)}, last woken ${show(lastWoken?.answer)}, pieces ${show(pieces.map((p) => p.status))}`);
+    run.fail("last-turns-answer", `wanted it completed once with the last woken turn's answer, both pieces completed; it is ${row?.status}, output ${show(row?.output)}, last woken ${show(lastWoken?.answer)}, pieces ${show(pieces.map((p) => p.status))}`);
   }
   const running = (await run.h.rows()).filter((r) => r.status === "running" || r.status === "waiting");
   const told = await heard(run, taskId);
   if (told.length !== 1 || running.length !== 0) {
-    run.failures.push(`b:once — wanted one ending heard and no running row left; heard ${show(told)}, running ${show(running.map((r) => r.id))}`);
+    run.fail("once", `wanted one ending heard and no running row left; heard ${show(told)}, running ${show(running.map((r) => r.id))}`);
   }
   return woken.length;
 }
@@ -512,11 +474,11 @@ async function legBDuring(run: Run): Promise<unknown> {
   const woken = proofsOf(taskId, "woken").at(-1);
   const work = await requestIn(run, taskId, own?.requestId);
   if (piece?.completedAt === undefined || own === undefined || piece.completedAt > own.at) {
-    run.failures.push(`b:piece-ends-during-request — wanted the piece to end while the task's own turn ran; the piece ended ${piece?.completedAt}, the turn answered ${own?.at}`);
+    run.fail("piece-ends-during-request", `wanted the piece to end while the task's own turn ran; the piece ended ${piece?.completedAt}, the turn answered ${own?.at}`);
   }
   const fromWoken = row?.output === woken?.answer && row?.output !== own?.answer;
   if (row?.status !== "done" || !fromWoken || work?.status !== "done") {
-    run.failures.push(`b:settles-after-woken-turn — wanted the task's own check to leave it running and the woken turn's answer to be the output; it is ${row?.status}, output ${show(row?.output)}, woken ${show(woken?.answer)}, own ${show(own?.answer)}`);
+    run.fail("settles-after-woken-turn", `wanted the task's own check to leave it running and the woken turn's answer to be the output; it is ${row?.status}, output ${show(row?.output)}, woken ${show(woken?.answer)}, own ${show(own?.answer)}`);
   }
   return row?.output;
 }
@@ -524,7 +486,7 @@ async function legBDuring(run: Run): Promise<unknown> {
 async function legB(run: Run): Promise<void> {
   const woken = await legBAfter(run);
   const variant = await legBDuring(run);
-  run.notes.push(`b: ${woken} woken turns, output from the last; variant output ${show(variant)}`);
+  run.evidence(`${woken} woken turns, output from the last; variant output ${show(variant)}`);
 }
 
 /**
@@ -537,26 +499,26 @@ async function legCOne(run: Run, mark: string): Promise<number> {
   await run.h.idle();
   const row = await run.h.byId(taskId);
   const own = proofsOf(taskId, "turn")[0];
-  const said = run.tell.over(`c · ${mark}'s message turn`, proofsOf(taskId, "message"))[0];
+  const said = run.over(`${mark}'s message turn`, proofsOf(taskId, "message"))[0];
   const settledFirst = said !== undefined && row?.completedAt !== undefined && row.completedAt <= said.at;
   if (!settledFirst) {
-    run.failures.push(`c:settles-first — wanted ${mark}'s task completed when its work ended, before its message's turn began; the task ${row?.status} at ${row?.completedAt}, the message's turn at ${said?.at}`);
+    run.fail("settles-first", `wanted ${mark}'s task completed when its work ended, before its message's turn began; the task ${row?.status} at ${row?.completedAt}, the message's turn at ${said?.at}`);
   }
   if (said === undefined || said.claimed !== false || said.taskStatus !== "done" || said.reported !== undefined) {
-    run.failures.push(`c:outside-the-task — wanted ${mark}'s message turn to hold no claim, see the task completed, and report nothing; it ${show(said)}`);
+    run.fail("outside-the-task", `wanted ${mark}'s message turn to hold no claim, see the task completed, and report nothing; it ${show(said)}`);
   }
   if (row?.status !== "done" || row.output !== own?.answer || row.attempts !== 1 || row.checkpointed === true) {
-    run.failures.push(`c:output — wanted ${mark}'s task completed on attempt 1 with the work's answer, no checkpoint; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
+    run.fail("output", `wanted ${mark}'s task completed on attempt 1 with the work's answer, no checkpoint; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
   }
   const told = await heard(run, taskId);
-  if (told.length !== 1) run.failures.push(`c:once — ${mark}'s task heard ${show(told)}`);
+  if (told.length !== 1) run.fail("once", `${mark}'s task heard ${show(told)}`);
   return said === undefined || row?.completedAt === undefined ? Number.NaN : said.at - row.completedAt;
 }
 
 async function legC(run: Run): Promise<void> {
   const plain = await legCOne(run, "[message]");
   const checkpoint = await legCOne(run, "[message-checkpoint]");
-  run.notes.push(`c: both settled with the work's answer; their messages' turns began ${plain} ms and ${checkpoint} ms after, holding no claim`);
+  run.evidence(`both settled with the work's answer; their messages' turns began ${plain} ms and ${checkpoint} ms after, holding no claim`);
 }
 
 /** Each stop's reason, and whether it waits for a person: mirrored on its row as a suspension question (FIX-2133). */
@@ -576,7 +538,7 @@ async function resumeStop(run: Run, taskId: string, reason: string): Promise<voi
   const pending = (await run.h.runtime.stores.suspensions.list({ sessionId: session, status: "pending" } as never)) as Array<{ suspensionId: string; requestId: string }>;
   const suspension = pending[0];
   if (suspension === undefined) {
-    run.failures.push(`d:resumes — the ${reason} stop had no pending suspension to resume`);
+    run.fail("resumes", `the ${reason} stop had no pending suspension to resume`);
     return;
   }
   const action = reason === "user_input" ? "submit" : "approve";
@@ -592,9 +554,9 @@ async function resumeStop(run: Run, taskId: string, reason: string): Promise<voi
       runtimeConfig: run.h.runtime.runtimeConfig
     } as never);
     const ended = await finished;
-    if (ended.error !== undefined) run.failures.push(`d:resumes — the ${reason} resume ended with ${ended.error.message}`);
+    if (ended.error !== undefined) run.fail("resumes", `the ${reason} resume ended with ${ended.error.message}`);
   } catch (error) {
-    run.failures.push(`d:resumes — the ${reason} resume threw: ${errorText(error)}`);
+    run.fail("resumes", `the ${reason} resume threw: ${errorText(error)}`);
   }
 }
 
@@ -607,8 +569,9 @@ async function legD(run: Run): Promise<void> {
     const row = await run.h.byId(ids[i]!);
     const mirrored = row !== undefined && openHolds(row).some(isSuspensionHold);
     if (row === undefined || parkedOn(row) !== "suspended" || row.leaseUntil !== undefined || mirrored !== forPerson) {
-      run.failures.push(
-        `d:keeps-its-claim — wanted the ${reason} stop waiting on its stop, with no lease, ${forPerson ? "its stop mirrored as an open suspension question" : "and no suspension question"}; ` +
+      run.fail(
+        "keeps-its-claim",
+        `wanted the ${reason} stop waiting on its stop, with no lease, ${forPerson ? "its stop mirrored as an open suspension question" : "and no suspension question"}; ` +
           `read ${show(row && { status: row.status, leaseUntil: row.leaseUntil, holds: row.holds })}`
       );
     }
@@ -620,7 +583,7 @@ async function legD(run: Run): Promise<void> {
   for (const [i, [reason]] of STOPS.entries()) {
     const row = await run.h.byId(ids[i]!);
     if (row?.status !== "waiting" || row.attempts !== 1 || proofsOf(ids[i]!, "turn").length !== 0) {
-      run.failures.push(`d:not-run-twice — wanted the ${reason} stop still waiting on attempt 1 after the lease, its work not run again; it is ${row?.status} on attempt ${row?.attempts}`);
+      run.fail("not-run-twice", `wanted the ${reason} stop still waiting on attempt 1 after the lease, its work not run again; it is ${row?.status} on attempt ${row?.attempts}`);
     }
   }
   for (const [i, [reason]] of STOPS.entries()) await resumeStop(run, ids[i]!, reason);
@@ -628,27 +591,40 @@ async function legD(run: Run): Promise<void> {
   for (const [i, [reason]] of STOPS.entries()) {
     const row = await run.h.byId(ids[i]!);
     if (row?.status !== "done" || row.attempts !== 1 || !String(row.output).startsWith("resumed")) {
-      run.failures.push(`d:done-after-resume — wanted the ${reason} stop completed on attempt 1 with the resumed answer; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
+      run.fail("done-after-resume", `wanted the ${reason} stop completed on attempt 1 with the resumed answer; it is ${row?.status} on attempt ${row?.attempts}, output ${show(row?.output)}`);
     }
   }
-  run.notes.push(`d: both stops held their claim past the lease and completed on attempt 1 after the resume`);
+  run.evidence(`both stops held their claim past the lease and completed on attempt 1 after the resume`);
 }
 
-const LEGS: Record<string, (run: Run) => Promise<void>> = { a: legA, b: legB, c: legC, d: legD };
+/** A throw is the leg's failure (`<leg>:threw`), and the next leg still runs. */
+async function guarded(run: Run, leg: (run: Run) => Promise<void>): Promise<void> {
+  await leg(run).catch((error: unknown) => run.fail("threw", errorText(error)));
+}
 
-await runGoal(async (failures, tell) => {
-  writeFileSync(PROOFS, "", "utf8");
-  const host = buildHost(join(SCRATCH, `main-${RUN_STAMP}.sqlite`));
-  try {
+await goal("task-board › it settles when its work is over", { model: "n/a", issue: "FIX-2077" })
+  // The check runs where the entry returns: no request-end hook, so the
+  // admission is checked inline, at the answer (today's settle point).
+  .control("settle-at-return", {
+    patches: [
+      {
+        module: "packages/orchestration/src/task-board/task-request.ts",
+        from: String.raw`const registered = onRequestEnded\(ctx, \(ending\) => endRequest\(key, record, ending\)\);`,
+        to: "const registered = false;",
+      },
+    ],
+    mustFail: ["a:after-the-side-chains"],
+    legs: ["a"],
+  })
+  .setup(async ({ defer }) => {
+    writeFileSync(PROOFS, "", "utf8");
+    const host = buildHost(join(SCRATCH, `main-${RUN_STAMP}.sqlite`));
+    defer(() => host.state.dispose());
     const h = await host.connect();
-    const run: Run = { h, conversation: await h.http.open("desk", { workerId: "lead" }), failures, notes: [], tell };
-    for (const name of ALL_LEGS) {
-      if (!legs.has(name)) continue;
-      // A throw is that leg's failure, and the next leg still runs.
-      await LEGS[name]!(run).catch((error: unknown) => failures.push(`${name}:threw — ${errorText(error)}`));
-    }
-    return { failures, evidence: run.notes.join("\n") };
-  } finally {
-    await host.state.dispose();
-  }
-});
+    return { h, conversation: await h.http.open("desk", { workerId: "lead" }) };
+  })
+  .leg("a", "background work: settled after the last write of both side chains, once", (run) => guarded(run, legA))
+  .leg("b", "pieces: waiting while one is open, settled once with the last woken turn's answer", (run) => guarded(run, legB))
+  .leg("c", "a message queued mid-task runs after the task settles, outside it", (run) => guarded(run, legC))
+  .leg("d", "a wait and a person's stop keep their claim past the lease and settle on attempt 1 after the resume", (run) => guarded(run, legD))
+  .run();

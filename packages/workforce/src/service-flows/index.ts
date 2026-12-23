@@ -13,6 +13,7 @@
 export { normalizeGitHubEvent, type GitHubEventInput, type GitHubNormalizeOptions } from "./github/normalize";
 export {
   githubSubscriptionProvider,
+  type GitHubPost,
   type GitHubSubscriptionProvider,
   type GitHubSubscriptionProviderOptions
 } from "./github/provider";
@@ -51,3 +52,11 @@ export {
   type SubscriptionServiceOptions
 } from "./service-flow";
 export { pullRequestWorkstream, pullRequestWorkstreamKit, workstreamMessages, type PullRequestWorkstreamOptions } from "./github/pull-request-workstream";
+export {
+  pullRequestDiffSchema,
+  pullRequestReviewSchema,
+  type PullRequestDiff,
+  type PullRequestReview,
+  type PullRequestReviewer,
+  type PullRequestReviewGitHub
+} from "./github/pull-request-review";

@@ -789,7 +789,7 @@ mechanisms:
     doc: specs/issues/FIX-3308/SPEC.md
 
   - id: pull-request-workstream
-    job: "One workstream per pull request a coding task opens, reviewed to its merge: reviewed (the app's reviewer act on the current head), checksGreen (the head's required checks as a whole), merged; a push goes back to reviewed, three rounds, then the user picks one more round or stop. followPullRequest({ workstream }) opens it by key in the recording session with its own follow of the pull request; it steers the task only at the cap and with the answer, and a failed or cancelled task ends it. workstreamMessages is the workstreams kit's message entry for a Workforce app."
+    job: "One workstream per pull request a coding task opens, reviewed to its merge: reviewed (the app's reviewer judges the current head's diff, and the workstream posts its review, which the task hears), checksGreen (the head's required checks as a whole), merged; a push goes back to reviewed, three rounds, then the user picks one more round or stop. followPullRequest({ workstream }) opens it by key in the recording session with its own follow of the pull request; it steers the task only at the cap and with the answer, and a failed or cancelled task ends it. workstreamMessages is the workstreams kit's message entry for a Workforce app."
     package: "@flow-state-dev/workforce"
     anchor: pullRequestWorkstream
     file: packages/workforce/src/service-flows/github/pull-request-workstream.ts
@@ -1011,7 +1011,7 @@ mechanisms:
     builtOn: [task-board, coding-harness, harness-steering, workspace, kit, task-input-schema]
     overlaps:
       - { id: workspace, relation: distinct-jobs, note: "The checkout subpath runs git through the workspace host and re-exports run. A fixed repository is a localRepoWorkspaceHost from the workspace package. It is not a second workspace implementation." }
-      - { id: task-input-schema, relation: distinct-jobs, note: "The coder flow's task input (codingTaskInputSchema: mode, issue, the server-written run settings) is a declaration on task-input-schema, and isCheckedCodingTask is a reader of that declaration's stamp, for a reader of stored coding tasks outside the flow. Neither is a second input contract or a second stamp." }
+      - { id: task-input-schema, relation: distinct-jobs, note: "The coder flow's task input (codingTaskInputSchema: mode, issue, model) is a declaration on task-input-schema, and isCheckedCodingTask is a reader of that declaration's stamp, for a reader of stored coding tasks outside the flow. Neither is a second input contract or a second stamp." }
     status: canonical
     doc: packages/harness-manager/README.md
 

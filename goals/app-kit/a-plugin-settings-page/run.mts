@@ -42,14 +42,9 @@ import { createClient, viewRef } from "@flow-state-dev/client";
 import { enablePlugin, grantTrust, kitSettings, resolveTrust } from "@flow-state-dev/app/host";
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { treeHash } from "@flow-state-dev/engine/folder";
-import { fixturePath, freePort, goalTmpDir, REPO_ROOT, runGoal, startHost, type Host } from "../../lib/index.mts";
+import { fixturePath, freePort, goalTmpDir, REPO_ROOT, type Host, type StartHostOptions } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROL !== "no-operator-check") {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: no-operator-check`);
-  process.exit(2);
-}
 
 const OPERATOR = "goal-operator";
 const SECOND = "mallory";
@@ -123,8 +118,9 @@ async function buildPage(): Promise<void> {
   writeFileSync(join(staticDir, "index.html"), `<!doctype html><html><head><meta charset="utf-8"><title>goal app</title></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
 }
 
-async function startGoalHost(root: string, port: number): Promise<Host> {
-  return startHost({
+/** The goal host over `root`; it reads `GOAL_CONTROL` from the environment it inherits. */
+function startGoalHost(host: (options: StartHostOptions) => Promise<Host>, root: string, port: number): Promise<Host> {
+  return host({
     name: `the goal host (${root})`,
     command: "pnpm",
     args: ["exec", "tsx", fixture("server.mts")],
@@ -165,34 +161,42 @@ const read = (file: string): string => {
   }
 };
 
-await runGoal(async (failures, tell) => {
-  // The run's own home: the user scope and the trust record are the goal's.
-  process.env.HOME = home;
-  plant(trustedRoot, { ".flow-state/settings.json": "{}\n" });
-  plant(untrustedRoot, { ".flow-state/settings.json": "{}\n" });
-  await installPlugin(join(trustedRoot, ".flow-state"), "team-plugin", true);
-  await installPlugin(join(home, ".flow-state"), "my-plugin", true);
-  await installPlugin(join(untrustedRoot, ".flow-state"), "team-plugin", false);
-  await grantTrust(trustedRoot, []);
-  plant(trustedRoot, { ".flow-state/data/goal-app/last-failure.json": JSON.stringify({ message: "the goal's planted failed start", at: "2026-12-11T09:00:00.000Z" }) });
-  await buildPage();
+await goal("app-kit › a plugin settings page", { model: "n/a" })
+  // The host signs every caller in as the operator (`fixtures/server.mts` reads the control).
+  .control("no-operator-check", { mustFail: ["b:unchanged"], alsoRed: ["b:refused"] })
+  .setup(async ({ defer, host }) => {
+    // The run's own home: the user scope and the trust record are the goal's.
+    process.env.HOME = home;
+    plant(trustedRoot, { ".flow-state/settings.json": "{}\n" });
+    plant(untrustedRoot, { ".flow-state/settings.json": "{}\n" });
+    await installPlugin(join(trustedRoot, ".flow-state"), "team-plugin", true);
+    await installPlugin(join(home, ".flow-state"), "my-plugin", true);
+    await installPlugin(join(untrustedRoot, ".flow-state"), "team-plugin", false);
+    await grantTrust(trustedRoot, []);
+    plant(trustedRoot, { ".flow-state/data/goal-app/last-failure.json": JSON.stringify({ message: "the goal's planted failed start", at: "2026-12-11T09:00:00.000Z" }) });
+    await buildPage();
 
-  const folderFile = join(trustedRoot, ".flow-state", "settings.json");
-  const userFile = join(home, ".flow-state", "settings.json");
-  // Keys are per install (FIX-3230): the keys route writes the trusted folder's `.env`, never the user scope's.
-  const envFile = join(trustedRoot, ".flow-state", ".env");
-
-  const browser = await launchChromium();
-  const port = await freePort();
-  let host = await startGoalHost(trustedRoot, port);
-  const evidence: string[] = [];
-  try {
-    // --- a: the operator types into each plugin's page and saves ---
-    const op = await (await signedIn(browser, host.origin, OPERATOR)).newPage();
-    await op.goto(host.origin);
+    const browser = await launchChromium();
+    defer(() => browser.close());
+    const port = await freePort();
+    const trusted = await startGoalHost(host, trustedRoot, port);
+    const op = await (await signedIn(browser, trusted.origin, OPERATOR)).newPage();
+    return {
+      browser,
+      port,
+      trusted,
+      op,
+      folderFile: join(trustedRoot, ".flow-state", "settings.json"),
+      userFile: join(home, ".flow-state", "settings.json"),
+      // Keys are per install (FIX-3230): the keys route writes the trusted folder's `.env`, never the user scope's.
+      envFile: join(trustedRoot, ".flow-state", ".env"),
+    };
+  })
+  .leg("a", "the operator types into each plugin's page and saves; the plugin reads what was saved", async ({ op, trusted, folderFile, userFile, fail, check, over, evidence }) => {
+    await op.goto(trusted.origin);
     const team = section(op, "team-plugin", "folder");
     await team.locator("form").waitFor({ timeout: 15_000 });
-    tell.over("a · the team plugin's page", (await team.innerText()).split("\n").filter((l) => l.trim() !== ""));
+    over("the team plugin's page", (await team.innerText()).split("\n").filter((l) => l.trim() !== ""));
     await field(op, "team-plugin", "folder", "greeting").locator("input").fill(TYPED.greeting);
     await field(op, "team-plugin", "folder", "tone").locator("select").selectOption(TYPED.tone);
     await field(op, "team-plugin", "folder", "retries").locator("input").fill(String(TYPED.retries));
@@ -201,43 +205,43 @@ await runGoal(async (failures, tell) => {
     await field(op, "team-plugin", "folder", "tags").locator("textarea").fill(TYPED.tags.join("\n"));
     await field(op, "team-plugin", "folder", "setup").locator("input").fill(TYPED.setup);
     const note = await field(op, "team-plugin", "folder", "setup").locator("[data-trusted-only]").innerText().catch(() => "");
-    if (!/runs on this machine/i.test(note)) failures.push(`a:trusted-note: the trustedOnly field has no "runs on this machine" note (${JSON.stringify(note)})`);
+    check("trusted-note", /runs on this machine/i.test(note), `the trustedOnly field has no "runs on this machine" note (${JSON.stringify(note)})`);
     const failureShown = await op.locator("[data-last-failure]").innerText().catch(() => "");
-    if (!failureShown.includes("the goal's planted failed start")) failures.push(`a:status: the page doesn't show the last failed start (${JSON.stringify(failureShown)})`);
+    check("status", failureShown.includes("the goal's planted failed start"), `the page doesn't show the last failed start (${JSON.stringify(failureShown)})`);
     await team.getByRole("button", { name: "Save" }).click();
     await waitFor(() => readJson(folderFile).plugins?.["team-plugin"] !== undefined);
     await team.locator("[data-needs-init]").waitFor({ timeout: 10_000 }).catch(() => undefined);
     const initNote = await team.locator("[data-needs-init]").innerText().catch(() => "");
-    if (!initNote.includes("init")) failures.push(`a:trusted-note: after saving the trustedOnly field the page doesn't say the next start needs init (${JSON.stringify(initNote)})`);
+    check("trusted-note", initNote.includes("init"), `after saving the trustedOnly field the page doesn't say the next start needs init (${JSON.stringify(initNote)})`);
     await op.locator("[data-changed]").waitFor({ timeout: 10_000 }).catch(() => undefined);
     const changedShown = await op.locator("[data-changed]").innerText().catch(() => "");
-    if (!/restart/i.test(changedShown)) failures.push(`a:status: after a save the page doesn't say a restart applies it (${JSON.stringify(changedShown)})`);
-    evidence.push(`page: last failure ${JSON.stringify(failureShown)}, after save ${JSON.stringify(initNote)} / ${JSON.stringify(changedShown)}`);
+    check("status", /restart/i.test(changedShown), `after a save the page doesn't say a restart applies it (${JSON.stringify(changedShown)})`);
+    evidence(`page: last failure ${JSON.stringify(failureShown)}, after save ${JSON.stringify(initNote)} / ${JSON.stringify(changedShown)}`);
 
     const onDisk = readJson(folderFile).plugins?.["team-plugin"];
-    if (JSON.stringify(sortKeys(onDisk)) !== JSON.stringify(sortKeys(TYPED))) failures.push(`a:folder-file: settings.json → plugins.team-plugin is ${JSON.stringify(onDisk)}, typed ${JSON.stringify(TYPED)}`);
-    evidence.push(`folder file plugins.team-plugin = ${JSON.stringify(onDisk)}`);
+    check("folder-file", JSON.stringify(sortKeys(onDisk)) === JSON.stringify(sortKeys(TYPED)), `settings.json → plugins.team-plugin is ${JSON.stringify(onDisk)}, typed ${JSON.stringify(TYPED)}`);
+    evidence(`folder file plugins.team-plugin = ${JSON.stringify(onDisk)}`);
 
     // The plugin's own reader. The trustedOnly field applies from the folder only once trust confirms it (A1 (b)).
     const unconfirmed = await kitSettings(pluginKit, { key: pluginKit.key }).read({ workingRoot: trustedRoot, trust: await resolveTrust(trustedRoot, [pluginKit]) });
     const { setup: _setup, ...untrustedPart } = TYPED;
-    if (JSON.stringify(sortKeys(unconfirmed)) !== JSON.stringify(sortKeys(untrustedPart))) failures.push(`a:read: before init confirms, read returned ${JSON.stringify(unconfirmed)}, expected ${JSON.stringify(untrustedPart)}`);
+    check("read", JSON.stringify(sortKeys(unconfirmed)) === JSON.stringify(sortKeys(untrustedPart)), `before init confirms, read returned ${JSON.stringify(unconfirmed)}, expected ${JSON.stringify(untrustedPart)}`);
     await grantTrust(trustedRoot, [pluginKit]);
     const confirmed = await kitSettings(pluginKit, { key: pluginKit.key }).read({ workingRoot: trustedRoot, trust: await resolveTrust(trustedRoot, [pluginKit]) });
-    if (JSON.stringify(sortKeys(confirmed)) !== JSON.stringify(sortKeys(TYPED))) failures.push(`a:read: once confirmed, read returned ${JSON.stringify(confirmed)}, typed ${JSON.stringify(TYPED)}`);
-    evidence.push(`read before confirm = ${JSON.stringify(unconfirmed)}; after = ${JSON.stringify(confirmed)}`);
+    check("read", JSON.stringify(sortKeys(confirmed)) === JSON.stringify(sortKeys(TYPED)), `once confirmed, read returned ${JSON.stringify(confirmed)}, typed ${JSON.stringify(TYPED)}`);
+    evidence(`read before confirm = ${JSON.stringify(unconfirmed)}; after = ${JSON.stringify(confirmed)}`);
 
     const mine = section(op, "my-plugin", "user");
     await field(op, "my-plugin", "user", "greeting").locator("input").fill("just mine");
     await mine.getByRole("button", { name: "Save" }).click();
     await waitFor(() => (readJson(userFile).plugins?.["my-plugin"] ?? null) !== null);
     const userValue = readJson(userFile).plugins?.["my-plugin"];
-    if (JSON.stringify(userValue) !== JSON.stringify({ greeting: "just mine" })) failures.push(`a:user-scope: the user file's plugins.my-plugin is ${JSON.stringify(userValue)}`);
-    if (readJson(folderFile).plugins?.["my-plugin"] !== undefined) failures.push("a:user-scope: the user plugin's value landed in the folder file");
-    evidence.push(`user file plugins.my-plugin = ${JSON.stringify(userValue)}`);
-
-    // --- c: the keys route, as the operator ---
-    const opNode = nodeAs(host.origin, OPERATOR);
+    check("user-scope", JSON.stringify(userValue) === JSON.stringify({ greeting: "just mine" }), `the user file's plugins.my-plugin is ${JSON.stringify(userValue)}`);
+    if (readJson(folderFile).plugins?.["my-plugin"] !== undefined) fail("user-scope", "the user plugin's value landed in the folder file");
+    evidence(`user file plugins.my-plugin = ${JSON.stringify(userValue)}`);
+  })
+  .leg("c", "the keys route, as the operator, sets an allowed key and refuses the rest", async ({ trusted, envFile, check, fail, evidence }) => {
+    const opNode = nodeAs(trusted.origin, OPERATOR);
     const post = (body: unknown, headers: Record<string, string> = {}) =>
       opNode.fetcher(KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
     const statuses: Record<string, number> = {
@@ -249,56 +253,51 @@ await runGoal(async (failures, tell) => {
       notJson: (await post({ keys: { [KEY]: "sk-x" } }, { "content-type": "text/plain" })).status,
     };
     const want = { set: 200, offList: 400, tooLong: 400, noRoundTrip: 400, crossSite: 403, notJson: 415 };
-    for (const [name, status] of Object.entries(want)) if (statuses[name] !== status) failures.push(`c:keys: ${name} answered ${statuses[name]}, want ${status}`);
+    for (const [name, status] of Object.entries(want)) check("keys", statuses[name] === status, `${name} answered ${statuses[name]}, want ${status}`);
     const envText = read(envFile);
-    if (!envText.includes(`${KEY}=sk-goal-secret`)) failures.push(`c:keys: the install's .env doesn't hold the key set`);
+    check("keys", envText.includes(`${KEY}=sk-goal-secret`), `the install's .env doesn't hold the key set`);
     const mode = statSync(envFile).mode & 0o777;
-    if (mode !== 0o600) failures.push(`c:keys: the install's .env is mode ${mode.toString(8)}, want 600`);
+    check("keys", mode === 0o600, `the install's .env is mode ${mode.toString(8)}, want 600`);
     const keysView = (await opNode.client.view(viewRef("app-admin", "keys"))).value as { keys: { name: string; from: string | null }[] };
     const entry = keysView.keys.find((k) => k.name === KEY);
-    if (entry?.from !== "folder" && entry?.from !== "environment") failures.push(`c:keys: the keys view says ${KEY} is from ${JSON.stringify(entry?.from)}`);
-    if (JSON.stringify(keysView).includes("sk-goal-secret")) failures.push("c:keys: the keys view carries a key's value");
-    evidence.push(`keys route ${JSON.stringify(statuses)}, .env mode ${mode.toString(8)}, view ${JSON.stringify(entry)}`);
-
-    // --- b: a second principal the host signed in ---
+    check("keys", entry?.from === "folder" || entry?.from === "environment", `the keys view says ${KEY} is from ${JSON.stringify(entry?.from)}`);
+    if (JSON.stringify(keysView).includes("sk-goal-secret")) fail("keys", "the keys view carries a key's value");
+    evidence(`keys route ${JSON.stringify(statuses)}, .env mode ${mode.toString(8)}, view ${JSON.stringify(entry)}`);
+  })
+  .leg("b", "a second principal the host signed in sees no form, is refused, and changes nothing", async ({ browser, trusted, folderFile, userFile, envFile, check, evidence }) => {
     const before = { folder: read(folderFile), user: read(userFile), env: read(envFile) };
-    const mallory = await (await signedIn(browser, host.origin, SECOND)).newPage();
-    await mallory.goto(host.origin);
+    const mallory = await (await signedIn(browser, trusted.origin, SECOND)).newPage();
+    await mallory.goto(trusted.origin);
     await mallory.getByRole("alert").or(mallory.locator("form")).first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     const malloryForms = await mallory.locator("form").count();
-    if (malloryForms > 0) failures.push(`b:refused: the second principal's page draws ${malloryForms} settings form(s)`);
-    const second = nodeAs(host.origin, SECOND);
+    check("refused", malloryForms === 0, `the second principal's page draws ${malloryForms} settings form(s)`);
+    const second = nodeAs(trusted.origin, SECOND);
     const viewRefused = await second.client.view(viewRef("app-admin", "settings")).then(() => false, () => true);
-    if (!viewRefused) failures.push("b:refused: the settings view answered the second principal");
+    check("refused", viewRefused, "the settings view answered the second principal");
     const flow = second.client.flow("app-admin");
     const { id: sessionId } = await flow.createSession();
     const save = (await (await flow.send("saveSettings" as never, { plugin: "team-plugin", scope: "folder", value: { greeting: "mallory was here" } } as never, { sessionId })).result()) as { status: string };
-    if (save.status === "completed") failures.push("b:refused: the second principal's save completed");
+    check("refused", save.status !== "completed", "the second principal's save completed");
     const keyAnswer = (await second.fetcher(KEYS_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: { [KEY]: "sk-mallory" } }) })).status;
-    if (keyAnswer === 200) failures.push("b:refused: the second principal set a key");
+    check("refused", keyAnswer !== 200, "the second principal set a key");
     const after = { folder: read(folderFile), user: read(userFile), env: read(envFile) };
-    for (const name of ["folder", "user", "env"] as const) if (after[name] !== before[name]) failures.push(`b:unchanged: the ${name} file changed under the second principal`);
-    evidence.push(`second principal: ${malloryForms} forms, view refused ${viewRefused}, save ${save.status}, keys ${keyAnswer}`);
-
-    // --- d: a folder nobody trusted ---
-    host.stop();
-    await host.exited;
-    host = await startGoalHost(untrustedRoot, port);
-    await op.goto(host.origin);
+    for (const name of ["folder", "user", "env"] as const) check("unchanged", after[name] === before[name], `the ${name} file changed under the second principal`);
+    evidence(`second principal: ${malloryForms} forms, view refused ${viewRefused}, save ${save.status}, keys ${keyAnswer}`);
+  })
+  .leg("d", "on a folder nobody trusted, its plugin is listed as untrusted with no fields", async ({ op, port, trusted, host, check, evidence }) => {
+    trusted.stop();
+    await trusted.exited;
+    const untrusted = await startGoalHost(host, untrustedRoot, port);
+    await op.goto(untrusted.origin);
     const cloned = section(op, "team-plugin", "folder");
     await cloned.waitFor({ timeout: 15_000 });
     await cloned.getByText(/untrusted/i).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
     const clonedText = await cloned.innerText();
     const clonedFields = await cloned.locator("[data-field], form").count();
-    if (!/untrusted/i.test(clonedText) || clonedFields > 0) failures.push(`d:untrusted: the untrusted folder's plugin shows ${JSON.stringify(clonedText)} with ${clonedFields} field(s)`);
-    evidence.push(`untrusted folder: ${JSON.stringify(clonedText)}`);
-
-    return { failures, evidence: evidence.join("; ") };
-  } finally {
-    host.stop();
-    await browser.close();
-  }
-});
+    check("untrusted", /untrusted/i.test(clonedText) && clonedFields === 0, `the untrusted folder's plugin shows ${JSON.stringify(clonedText)} with ${clonedFields} field(s)`);
+    evidence(`untrusted folder: ${JSON.stringify(clonedText)}`);
+  })
+  .run();
 
 /** Wait until `done` holds, or ten seconds pass. */
 async function waitFor(done: () => boolean): Promise<void> {

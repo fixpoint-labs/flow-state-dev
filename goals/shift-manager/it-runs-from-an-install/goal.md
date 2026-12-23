@@ -18,7 +18,7 @@
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-runs-from-an-install/run.mts`
 
-**Controls:** each patches the installed project, never the checkout. Run them one at a time: each builds and installs every package.
+**Controls** (`--list` prints them): each patches the installed project, never the checkout. Run them one at a time: each builds and installs every package.
 
 - `GOAL_CONTROL=no-page-config`: the installed `@flow-state-dev/node` writes nothing into the pages it serves, so the page gets no DevTool address and no reload script. Must fail **a:Open trace opens the Lab's session** and **b:the change shows**. TEAMS still draws: the page's reads work without the config, so this control does not reach that assertion. The patch throws if it finds nothing to patch.
 - `GOAL_CONTROL=no-watch`: the command runs without `--dev`. Must fail **b:the change shows**.

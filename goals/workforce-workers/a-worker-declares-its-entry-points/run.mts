@@ -14,7 +14,8 @@
  *   e  on a real model, a worker asks the person with `askUser` with no task
  *      and on a task, and a teammate with `askSession`
  *
- * Legs d and e are the epic's closure (FIX-3317, leg b). `GOAL_LEGS=a,b,c`
+ * Legs d and e are the epic's closure (FIX-3317, leg b). Built on the goal
+ * DSL: each is its own leg, tagged `<leg>:<assertion>`; `GOAL_LEGS=a,b,c`
  * runs some legs.
  * `GOAL_COMMIT=<rev>` runs leg a in that commit's own tree and install (the
  * control: before this change the declaration doesn't compile). Legs b and c
@@ -38,7 +39,8 @@ import { inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchem
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { goalModel } from "../../lib/model.mts";
-import { REPO_ROOT, RUN_STAMP, actingAs, goalTmpDir, installWorkers, keysServing, loadFixture, pairBoard, runGoal, silentLogger, untilIdle, workforceFolders, workforceTree } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, actingAs, goalTmpDir, installWorkers, keysServing, loadFixture, pairBoard, silentLogger, untilIdle, workforceFolders, workforceTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
 
 type FixtureWorker = { id: string; flow: string; description: string; delegates?: string[] };
@@ -54,7 +56,6 @@ const fixture = loadFixture<Fixture>(import.meta.url);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USER_ID = "u_entry_points";
 const ORG_ID = "org_entry_points";
-const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,d,e").split(",").map((leg) => leg.trim()));
 
 /** The flow an app writes its worker inventory through, which its Inbox reads to know a worker's asks. Its one action is internal. */
 const inventoryWriterFlow = defineFlow({ kind: "inventory-writer", internal: { actions: { ...inventoryWriterActions() } } } as never)() as unknown as FlowInstance;
@@ -115,101 +116,110 @@ function compileIn(root: string): { own: string[]; elsewhere: number; status: nu
   return { own, elsewhere: lines.length - own.length, status: ran.status };
 }
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
+/** The flows, imported only once leg a has run: a tree they don't compile in has no legs b to e. */
+let imported: Promise<typeof import("./flows.mts")> | undefined;
+const loadFlows = async () => {
+  const { askerFlow, crewFlow, handFlow, quietFlow } = await (imported ??= import("./flows.mts"));
+  return { crew: crewFlow, hand: handFlow, quiet: quietFlow, asker: askerFlow };
+};
+const heardSoFar = async () => (await (imported ??= import("./flows.mts"))).heard;
 
-  // ---- a. the flows compile against the public exports ----------------------
-  const tree = checkoutFor(process.env.GOAL_COMMIT, "workers");
-  if (!LEGS.has("a") && tree.root !== REPO_ROOT) throw new Error("GOAL_COMMIT runs leg a only");
-  const compiled = LEGS.has("a") ? compileIn(tree.root) : { own: [], elsewhere: 0, status: 0 };
-  if (!LEGS.has("a")) evidence.push("a: not run");
-  else if (compiled.status !== 0 || compiled.own.length > 0) {
-    failures.push(`a:compiles · on ${tree.describe}, flows.mts doesn't compile: ${compiled.own.slice(0, 6).join(" | ") || `tsc exited ${compiled.status} with ${compiled.elsewhere} errors elsewhere`}`);
-  } else {
-    evidence.push(`a: flows.mts compiles on ${tree.describe}`);
-  }
-  if (tree.root !== REPO_ROOT) return { failures, evidence: evidence.join("; ") };
-
-  // The flows, imported only now: a tree they don't compile in has no legs b and c.
-  const { askerFlow, crewFlow, handFlow, quietFlow, heard } = await import("./flows.mts");
-  const flows = { crew: crewFlow, hand: handFlow, quiet: quietFlow, asker: askerFlow };
-
-  // ---- b. each team files, takes and hears ------------------------------------
-  for (const team of LEGS.has("b") ? tell.over("b · team shapes", fixture.teams) : []) {
-    const state = createFlowState({
-      kits: [workforce()],
-      folders: workforceFolders(workforceTree(manifests(team.workers))),
-      fill: { [workforce.slots.workerFlows]: flows },
-      stores: { default: { primary: inMemoryStores() } },
-      logger: silentLogger,
-      resolvePrincipal: (context: any) => {
-        const user = context.request?.headers.get("x-user");
-        return typeof user === "string" ? { userId: user, orgId: ORG_ID } : null;
-      }
-    } as never);
-    try {
-      const runtime = await state.getRuntime();
-      const lead = team.workers.find((w) => w.id === team.lead)!;
-      const { act, open } = actingAs(await state.getRouter(), USER_ID);
-      const conversation = await open(lead.flow, { workerId: lead.id });
-      const from = heard.length;
-      for (const filing of tell.over(`b · ${team.name} · filings`, team.filings)) {
-        await act(lead.flow, conversation, "respond", { message: `[file:${filing.for}] ${filing.goal} ${RUN_STAMP}` });
-      }
-      await untilIdle(runtime.stores);
-      const ran = heard.slice(from);
-      const requests = await runtime.stores.request.list({});
-      for (const filing of team.filings) {
-        const goal = `${filing.goal} ${RUN_STAMP}`;
-        const filed = ran.find((h) => h.entry === "onMessageReceived" && h.worker === lead.id && h.message.includes(goal) && h.filed !== undefined);
-        if (filed === undefined) {
-          failures.push(`b:files · ${team.name}: ${lead.id}'s message turn filed no task for "${filing.goal}"`);
-          continue;
-        }
-        const took = ran.filter((h) => h.entry === "onTaskReceived" && h.message.includes(goal));
-        if (took.length !== 1 || took[0]!.worker !== filing.for) {
-          failures.push(`b:takes · ${team.name}: "${filing.goal}" was taken by ${JSON.stringify(took.map((h) => h.worker))}, wanted ${filing.for} once`);
-        }
-        const settled = ran.filter((h) => h.entry === "onTaskSettled" && h.worker === lead.id && h.message.includes(filed.filed!));
-        if (settled.length !== 1) {
-          failures.push(`b:hears · ${team.name}: ${lead.id}'s onTaskSettled heard task ${filed.filed} end ${settled.length} times, wanted once`);
-        }
-      }
-      const inConversation = (name: string) => requests.filter((r: any) => r.sessionId === conversation && r.actionName === name && r.status === "completed").length;
-      if (inConversation("onTaskSettled") < team.filings.length) {
-        failures.push(`b:hears · ${team.name}: ${inConversation("onTaskSettled")} completed onTaskSettled in the conversation, wanted ${team.filings.length}`);
-      }
-      const takenElsewhere = requests.filter((r: any) => r.actionName === "onTaskReceived" && r.status === "completed" && r.sessionId !== conversation).length;
-      if (takenElsewhere !== team.filings.length) {
-        failures.push(`b:takes · ${team.name}: ${takenElsewhere} completed onTaskReceived in task sessions, wanted ${team.filings.length}`);
-      }
-      evidence.push(`b · ${team.name}: ${team.filings.length} filed, taken on onTaskReceived, heard on onTaskSettled`);
-    } finally {
-      await state.dispose();
+await goal("workforce-workers › a worker declares its entry points", { model: `n/a for legs a to d; leg e on ${goalModel()}` })
+  .setup(() => {
+    const tree = checkoutFor(process.env.GOAL_COMMIT, "workers");
+    if (tree.root !== REPO_ROOT && process.env.GOAL_LEGS !== undefined && !process.env.GOAL_LEGS.split(",").map((l) => l.trim()).includes("a")) {
+      throw new Error("GOAL_COMMIT runs leg a only");
     }
-  }
-
-  // ---- c. a lead whose delegates take nothing is refused ----------------------
-  if (LEGS.has("c")) await legC();
-  async function legC() {
-  let refusal: string | undefined;
-  try {
-    await installWorkers(workforceTree(manifests(fixture.noTaker.workers)), flows);
-  } catch (error) {
-    refusal = errorText(error);
-  }
-  const lead = fixture.noTaker.workers.find((w) => w.id === fixture.noTaker.lead)!;
-  if (refusal === undefined) {
-    failures.push(`c:refused · ${lead.id}, whose delegates take no task, registered`);
-  } else {
-    const missing = [`worker "${lead.id}"`, ...(lead.delegates ?? []).map((id) => `"${id}"`), "onTaskReceived"].filter((word) => !refusal!.includes(word));
-    if (missing.length > 0) failures.push(`c:names · the refusal doesn't name ${missing.join(", ")}: ${refusal}`);
-    else evidence.push(`c: ${lead.id} refused at registration, naming its delegates`);
-  }
-  }
-
-  // ---- d. a task's turn splits it -----------------------------------------------
-  if (LEGS.has("d")) {
+    return { tree };
+  })
+  .leg("a", "the worker flows compile against the packages' public exports, as an app compiles them", ({ tree, fail, evidence }) => {
+    const compiled = compileIn(tree.root);
+    if (compiled.status !== 0 || compiled.own.length > 0) {
+      fail("compiles", `on ${tree.describe}, flows.mts doesn't compile: ${compiled.own.slice(0, 6).join(" | ") || `tsc exited ${compiled.status} with ${compiled.elsewhere} errors elsewhere`}`);
+    } else {
+      evidence(`flows.mts compiles on ${tree.describe}`);
+    }
+  })
+  .leg("b", "each team shape files a task, its delegate takes it, and the lead hears it end", async ({ tree, fail, over, evidence }) => {
+    if (tree.root !== REPO_ROOT) return;
+    const flows = await loadFlows();
+    const heard = await heardSoFar();
+    for (const team of over("team shapes", fixture.teams)) {
+      const state = createFlowState({
+        kits: [workforce()],
+        folders: workforceFolders(workforceTree(manifests(team.workers))),
+        fill: { [workforce.slots.workerFlows]: flows },
+        stores: { default: { primary: inMemoryStores() } },
+        logger: silentLogger,
+        resolvePrincipal: (context: any) => {
+          const user = context.request?.headers.get("x-user");
+          return typeof user === "string" ? { userId: user, orgId: ORG_ID } : null;
+        }
+      } as never);
+      try {
+        const runtime = await state.getRuntime();
+        const lead = team.workers.find((w) => w.id === team.lead)!;
+        const { act, open } = actingAs(await state.getRouter(), USER_ID);
+        const conversation = await open(lead.flow, { workerId: lead.id });
+        const from = heard.length;
+        for (const filing of over(`${team.name} · filings`, team.filings)) {
+          await act(lead.flow, conversation, "respond", { message: `[file:${filing.for}] ${filing.goal} ${RUN_STAMP}` });
+        }
+        await untilIdle(runtime.stores);
+        const ran = heard.slice(from);
+        const requests = await runtime.stores.request.list({});
+        for (const filing of team.filings) {
+          const goal = `${filing.goal} ${RUN_STAMP}`;
+          const filed = ran.find((h) => h.entry === "onMessageReceived" && h.worker === lead.id && h.message.includes(goal) && h.filed !== undefined);
+          if (filed === undefined) {
+            fail("files", `${team.name}: ${lead.id}'s message turn filed no task for "${filing.goal}"`);
+            continue;
+          }
+          const took = ran.filter((h) => h.entry === "onTaskReceived" && h.message.includes(goal));
+          if (took.length !== 1 || took[0]!.worker !== filing.for) {
+            fail("takes", `${team.name}: "${filing.goal}" was taken by ${JSON.stringify(took.map((h) => h.worker))}, wanted ${filing.for} once`);
+          }
+          const settled = ran.filter((h) => h.entry === "onTaskSettled" && h.worker === lead.id && h.message.includes(filed.filed!));
+          if (settled.length !== 1) {
+            fail("hears", `${team.name}: ${lead.id}'s onTaskSettled heard task ${filed.filed} end ${settled.length} times, wanted once`);
+          }
+        }
+        const inConversation = (name: string) => requests.filter((r: any) => r.sessionId === conversation && r.actionName === name && r.status === "completed").length;
+        if (inConversation("onTaskSettled") < team.filings.length) {
+          fail("hears", `${team.name}: ${inConversation("onTaskSettled")} completed onTaskSettled in the conversation, wanted ${team.filings.length}`);
+        }
+        const takenElsewhere = requests.filter((r: any) => r.actionName === "onTaskReceived" && r.status === "completed" && r.sessionId !== conversation).length;
+        if (takenElsewhere !== team.filings.length) {
+          fail("takes", `${team.name}: ${takenElsewhere} completed onTaskReceived in task sessions, wanted ${team.filings.length}`);
+        }
+        evidence(`${team.name}: ${team.filings.length} filed, taken on onTaskReceived, heard on onTaskSettled`);
+      } finally {
+        await state.dispose();
+      }
+    }
+  })
+  .leg("c", "a lead whose delegates take nothing is refused at registration, by name", async ({ tree, fail, evidence }) => {
+    if (tree.root !== REPO_ROOT) return;
+    const flows = await loadFlows();
+    let refusal: string | undefined;
+    try {
+      await installWorkers(workforceTree(manifests(fixture.noTaker.workers)), flows);
+    } catch (error) {
+      refusal = errorText(error);
+    }
+    const lead = fixture.noTaker.workers.find((w) => w.id === fixture.noTaker.lead)!;
+    if (refusal === undefined) {
+      fail("refused", `${lead.id}, whose delegates take no task, registered`);
+    } else {
+      const missing = [`worker "${lead.id}"`, ...(lead.delegates ?? []).map((id) => `"${id}"`), "onTaskReceived"].filter((word) => !refusal!.includes(word));
+      if (missing.length > 0) fail("names", `the refusal doesn't name ${missing.join(", ")}: ${refusal}`);
+      else evidence(`${lead.id} refused at registration, naming its delegates`);
+    }
+  })
+  .leg("d", "a task's turn splits it, and the task ends after its pieces", async ({ tree, fail, over, evidence }) => {
+    if (tree.root !== REPO_ROOT) return;
+    const flows = await loadFlows();
+    const heard = await heardSoFar();
     const { workers, lead: leadId, filing } = fixture.split;
     const state = await hostFor(workers, flows);
     try {
@@ -228,35 +238,35 @@ await runGoal(async (failures, tell) => {
       const split = ran.find((h) => h.entry === "onTaskReceived" && h.worker === filing.for && h.filed !== undefined);
       const pieceIds = split?.filed?.split(",") ?? [];
       const pieces = rows.filter((row) => pieceIds.includes(row.id));
-      tell.over("d · pieces", pieces);
-      if (task === undefined) failures.push(`d:splits · ${leadId} filed no task for ${filing.for}`);
-      if (split === undefined || pieces.length !== filing.pieces.length) failures.push(`d:splits · ${filing.for}'s task turn filed ${pieces.length} pieces, wanted ${filing.pieces.length}`);
+      over("pieces", pieces);
+      if (task === undefined) fail("splits", `${leadId} filed no task for ${filing.for}`);
+      if (split === undefined || pieces.length !== filing.pieces.length) fail("splits", `${filing.for}'s task turn filed ${pieces.length} pieces, wanted ${filing.pieces.length}`);
       // Under the task: each piece's parent is the task the split worked.
       for (const piece of pieces) {
-        if (task !== undefined && piece.parent !== task.id) failures.push(`d:under · piece ${piece.id} for ${piece.assignee} is under ${piece.parent ?? "nothing"}, not ${task.id}`);
+        if (task !== undefined && piece.parent !== task.id) fail("under", `piece ${piece.id} for ${piece.assignee} is under ${piece.parent ?? "nothing"}, not ${task.id}`);
         const took = ran.filter((h) => h.entry === "onTaskReceived" && h.worker === piece.assignee && h.message.includes(`a piece for ${piece.assignee}`));
-        if (took.length !== 1) failures.push(`d:pieces-taken · ${piece.assignee} took its piece ${took.length} times, wanted once`);
-        if (piece.status !== "done") failures.push(`d:pieces-taken · piece ${piece.id} is ${piece.status}`);
+        if (took.length !== 1) fail("pieces-taken", `${piece.assignee} took its piece ${took.length} times, wanted once`);
+        if (piece.status !== "done") fail("pieces-taken", `piece ${piece.id} is ${piece.status}`);
         const endings = ran.filter((h) => h.entry === "onTaskSettled" && h.worker === filing.for && h.message.includes(piece.id));
-        if (endings.length !== 1) failures.push(`d:hears-pieces · ${filing.for} heard piece ${piece.id} end ${endings.length} times, wanted once`);
+        if (endings.length !== 1) fail("hears-pieces", `${filing.for} heard piece ${piece.id} end ${endings.length} times, wanted once`);
       }
       // The task ends after its pieces, and its filer hears it once, after both.
       if (task !== undefined) {
-        if (task.status !== "done") failures.push(`d:ends-after-pieces · the split task is ${task.status}`);
+        if (task.status !== "done") fail("ends-after-pieces", `the split task is ${task.status}`);
         const at = (h: (typeof ran)[number]) => ran.indexOf(h);
         const leadHeard = ran.filter((h) => h.entry === "onTaskSettled" && h.worker === leadId && h.message.includes(task.id));
         const lastPiece = Math.max(...ran.filter((h) => h.entry === "onTaskSettled" && h.worker === filing.for).map(at));
-        if (leadHeard.length !== 1) failures.push(`d:ends-after-pieces · ${leadId} heard the split task end ${leadHeard.length} times, wanted once`);
-        else if (at(leadHeard[0]!) < lastPiece) failures.push(`d:ends-after-pieces · ${leadId} heard the split task end before its pieces did`);
+        if (leadHeard.length !== 1) fail("ends-after-pieces", `${leadId} heard the split task end ${leadHeard.length} times, wanted once`);
+        else if (at(leadHeard[0]!) < lastPiece) fail("ends-after-pieces", `${leadId} heard the split task end before its pieces did`);
       }
-      evidence.push(`d: ${filing.for} split its task ${task?.id ?? "?"} into ${pieces.map((p) => `${p.assignee} (${p.status}, under ${p.parent ?? "nothing"})`).join(", ")}; the task ${task?.status ?? "?"}`);
+      evidence(`${filing.for} split its task ${task?.id ?? "?"} into ${pieces.map((p) => `${p.assignee} (${p.status}, under ${p.parent ?? "nothing"})`).join(", ")}; the task ${task?.status ?? "?"}`);
     } finally {
       await state.dispose();
     }
-  }
-
-  // ---- e. on a real model: askUser with no task and on a task, askSession ----------
-  if (LEGS.has("e")) {
+  })
+  .leg("e", "on a real model, askUser with no task and on a task, and askSession", async ({ tree, fail, evidence }) => {
+    if (tree.root !== REPO_ROOT) return;
+    const flows = await loadFlows();
     const keys = keysServing(goalModel());
     if (!keys.some((key) => (process.env[key] ?? "") !== "")) throw new Error(`leg e needs a real model: set one of ${keys.join(", ")}`);
     const asks = fixture.asks;
@@ -294,12 +304,12 @@ await runGoal(async (failures, tell) => {
       await client.flow(asker.flow).send("respond", { message: asks.noTask }, { sessionId: talk });
       await untilIdle(runtime.stores);
       const got1 = (await holds()).filter((h) => !before1.has(h.hold.id));
-      if (got1.length !== 1 || got1[0]!.task !== undefined) failures.push(`e:asks-user-no-task · the Inbox gained ${got1.length} asks (${got1.map((h) => h.task ?? "no task").join(", ")}), wanted one with no task`);
+      if (got1.length !== 1 || got1[0]!.task !== undefined) fail("asks-user-no-task", `the Inbox gained ${got1.length} asks (${got1.map((h) => h.task ?? "no task").join(", ")}), wanted one with no task`);
       const answeredAt = (await itemsIn(talk)).length;
       for (const { hold } of got1) await inbox.answerOne(hold, (hold.ask.kind === "question" ? { text: colour } : { value: colour }) as never);
       await untilIdle(runtime.stores);
       const shown = await said(talk, answeredAt);
-      if (!shown.toLowerCase().includes(colour)) failures.push(`e:asks-user-no-task · after the answer, the conversation shows no reply stating "${colour}": ${JSON.stringify(shown.slice(0, 300))}`);
+      if (!shown.toLowerCase().includes(colour)) fail("asks-user-no-task", `after the answer, the conversation shows no reply stating "${colour}": ${JSON.stringify(shown.slice(0, 300))}`);
 
       // 2 · askUser on a task: the task waits on its own hold; the answer reaches its next turn, and it completes.
       const desk = await open(lead.flow, { workerId: lead.id });
@@ -308,7 +318,7 @@ await runGoal(async (failures, tell) => {
       await untilIdle(runtime.stores);
       const got2 = (await holds()).filter((h) => !before2.has(h.hold.id));
       const onTask = (await taskRows(runtime)).find((row) => row.assignee === asker.id);
-      if (got2.length !== 1 || onTask === undefined || got2[0]!.task !== onTask.id) failures.push(`e:asks-user-on-task · the Inbox gained ${got2.length} asks (${got2.map((h) => h.task ?? "no task").join(", ")}), wanted one on ${asker.id}'s task ${onTask?.id ?? "(none filed)"}`);
+      if (got2.length !== 1 || onTask === undefined || got2[0]!.task !== onTask.id) fail("asks-user-on-task", `the Inbox gained ${got2.length} asks (${got2.map((h) => h.task ?? "no task").join(", ")}), wanted one on ${asker.id}'s task ${onTask?.id ?? "(none filed)"}`);
       for (const { hold } of got2) await inbox.answerOne(hold, (hold.ask.kind === "question" ? { text: city } : { value: city }) as never);
       await untilIdle(runtime.stores);
       // The answer starts the task's next turn, which may still be running once the store reads idle: wait for the task to end.
@@ -318,7 +328,7 @@ await runGoal(async (failures, tell) => {
         await new Promise((r) => setTimeout(r, 500));
         ended = await read();
       }
-      if (ended?.status !== "done" || !JSON.stringify(ended.output ?? "").includes(city)) failures.push(`e:asks-user-on-task · the task is ${ended?.status ?? "missing"}, its result ${JSON.stringify(ended?.output ?? "").slice(0, 200)}; wanted done, stating "${city}"`);
+      if (ended?.status !== "done" || !JSON.stringify(ended.output ?? "").includes(city)) fail("asks-user-on-task", `the task is ${ended?.status ?? "missing"}, its result ${JSON.stringify(ended?.output ?? "").slice(0, 200)}; wanted done, stating "${city}"`);
 
       // 3 · askSession: one question to the mate on their message board, answered there; nothing in the Inbox, no task.
       const board = pairBoard(asker.id, asks.mate);
@@ -336,14 +346,13 @@ await runGoal(async (failures, tell) => {
       const rows = (await rowsOf()).filter((row) => !rowsBefore.has(row.id));
       const question = rows.find((row) => row.from === asker.id && row.to === asks.mate && row.deadlineAt !== undefined);
       const answer = question === undefined ? undefined : rows.find((row) => row.inReplyTo === question.id && row.from === asks.mate);
-      if (question === undefined || question.messageBoardId !== board) failures.push(`e:asks-session · no waited question from ${asker.id} to ${asks.mate} on ${board}: ${rows.map((row) => `${row.from}>${row.to} [${row.messageBoardId ?? "no board"}]`).join("; ") || "no rows"}`);
-      else if (answer === undefined || answer.messageBoardId !== board) failures.push(`e:asks-session · ${asks.mate} put no answer to it on ${board}`);
-      if ((await holds()).some((h) => !before3.has(h.hold.id))) failures.push("e:asks-session · the Inbox gained an ask");
-      if ((await taskRows(runtime)).length !== tasksBefore) failures.push("e:asks-session · a task was filed");
-      evidence.push(`e: askUser with no task answered "${colour}"; on ${asker.id}'s task ${ended?.status ?? "?"} with "${city}"; askSession ${question === undefined ? "none" : `${question.from}>${question.to} on ${question.messageBoardId}, answered ${answer === undefined ? "no" : `"${answer.text.slice(0, 60)}"`}`}`);
+      if (question === undefined || question.messageBoardId !== board) fail("asks-session", `no waited question from ${asker.id} to ${asks.mate} on ${board}: ${rows.map((row) => `${row.from}>${row.to} [${row.messageBoardId ?? "no board"}]`).join("; ") || "no rows"}`);
+      else if (answer === undefined || answer.messageBoardId !== board) fail("asks-session", `${asks.mate} put no answer to it on ${board}`);
+      if ((await holds()).some((h) => !before3.has(h.hold.id))) fail("asks-session", "the Inbox gained an ask");
+      if ((await taskRows(runtime)).length !== tasksBefore) fail("asks-session", "a task was filed");
+      evidence(`askUser with no task answered "${colour}"; on ${asker.id}'s task ${ended?.status ?? "?"} with "${city}"; askSession ${question === undefined ? "none" : `${question.from}>${question.to} on ${question.messageBoardId}, answered ${answer === undefined ? "no" : `"${answer.text.slice(0, 60)}"`}`}`);
     } finally {
       await state.dispose();
     }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

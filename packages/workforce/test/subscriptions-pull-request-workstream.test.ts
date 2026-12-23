@@ -10,102 +10,17 @@
  * answer), so the task never hears a review twice. A task that fails or is cancelled leaves no
  * workstream waiting.
  */
-import { handler } from "@flow-state-dev/core";
-import type { BlockContext } from "@flow-state-dev/core/types";
-import { WORKSTREAM_FLOW, workstreams, type MilestoneInput } from "@flow-state-dev/workstreams";
+import { WORKSTREAM_FLOW, workstreams } from "@flow-state-dev/workstreams";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 import { followPullRequest, pullRequestWorkstream, workstreamMessages } from "../src/service-flows";
 import { messageOf } from "./conversation-board-harness";
+import { PR, scriptedGitHub, scriptedReviewer, sha } from "./subscriptions-pull-request-github";
 import { bootSubscriptionsHost, event, github, type SubscriptionsHost } from "./subscriptions-harness";
 
-const sha = (n: number) => n.toString(16).padStart(40, "0");
-const REQUIRED = ["ci / test", "ci / lint"];
-
-/** GitHub Actions' app id: the app a scripted check run is from unless it says another. */
-const ACTIONS = 15368;
-/** Classic protection's checks by name alone, as GitHub returns ones any app may report. */
-const anyApp = (names: readonly string[]) => names.map((context) => ({ context, app_id: null }));
-
-/** acme/api as the workstream's judges read it, one pull request at a time; its reviews are the reviewer's. */
-function scriptedGitHub() {
-  const prs = new Map<number, { head: string; state: "open" | "closed" | "merged"; reviews: Array<{ commit_id: string; state: string }>; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null; app: { id: number } }>; statuses: Array<{ context: string; head: string; state: string }> }>();
-  let runId = 0;
-  /** What the base branch requires: by classic protection, by its rulesets' active rules, and what this token can't read. */
-  let classic: Array<{ context: string; app_id: number | null }> = anyApp(REQUIRED);
-  let rules: Array<Record<string, unknown>> = [];
-  const unreadable = new Set<"branch" | "rules">();
-  const pr = (n: number) => {
-    if (!prs.has(n)) prs.set(n, { head: sha(n * 100 + 1), state: "open", reviews: [], runs: [], statuses: [] });
-    return prs.get(n)!;
-  };
-  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  const call = async (_ctx: BlockContext, path: string) => {
-    const at = /^\/repos\/acme\/api\/(.+?)(\?.*)?$/.exec(path)?.[1] ?? "";
-    let m: RegExpExecArray | null;
-    if ((m = /^pulls\/(\d+)$/.exec(at))) {
-      const p = pr(Number(m[1]));
-      return json({ number: Number(m[1]), head: { sha: p.head }, base: { ref: "main" }, state: p.state === "open" ? "open" : "closed", merged: p.state === "merged" });
-    }
-    if ((m = /^pulls\/(\d+)\/reviews$/.exec(at))) return json(pr(Number(m[1])).reviews);
-    // The branch itself says what classic protection requires, to a token that is no admin's.
-    if (at === "branches/main") {
-      if (unreadable.has("branch")) return json({ message: "Not Found" }, 404);
-      return json({ name: "main", protected: classic.length + rules.length > 0, protection: { enabled: classic.length > 0, required_status_checks: { enforcement_level: classic.length > 0 ? "non_admins" : "off", contexts: classic.map((check) => check.context), checks: classic } } });
-    }
-    // Only an admin's token reads the protection's own route.
-    if (at.startsWith("branches/main/protection")) return json({ message: "Resource not accessible by integration" }, 403);
-    // The active rules, a page at a time: a bare list, whatever ruleset each is from.
-    if (at === "rules/branches/main") {
-      if (unreadable.has("rules")) return json({ message: "Resource not accessible by integration" }, 403);
-      const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1);
-      const last = Math.max(1, rules.length);
-      const link = `<https://api.github.com/repos/acme/api/rules/branches/main?per_page=100&page=${last}>; rel="last"`;
-      // One rule a page, so a rule past the first page is one a reader can miss.
-      return new Response(JSON.stringify(rules.slice(page - 1, page)), { status: 200, headers: { "content-type": "application/json", ...(last > 1 ? { link } : {}) } });
-    }
-    if ((m = /^commits\/([0-9a-f]{40})\/check-runs$/.exec(at))) {
-      // A hundred a page, oldest first, the last page named in `link` as GitHub names it.
-      const runs = [...prs.values()].flatMap((p) => p.runs).filter((r) => r.head === m![1]);
-      const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1);
-      const last = Math.max(1, Math.ceil(runs.length / 100));
-      const link = `<https://api.github.com/repos/acme/api/commits/${m[1]}/check-runs?per_page=100&page=${last}>; rel="last"`;
-      return new Response(JSON.stringify({ total_count: runs.length, check_runs: runs.slice((page - 1) * 100, page * 100) }), { status: 200, headers: { "content-type": "application/json", ...(last > 1 ? { link } : {}) } });
-    }
-    if ((m = /^commits\/([0-9a-f]{40})\/status$/.exec(at))) {
-      // The combined status: each context's latest commit status on the head.
-      const latest = new Map([...prs.values()].flatMap((p) => p.statuses).filter((s) => s.head === m![1]).map((s) => [s.context, s]));
-      return json({ total_count: latest.size, statuses: [...latest.values()] });
-    }
-    return json({ message: "Not Found" }, 404);
-  };
-  return {
-    call,
-    pr,
-    /** What `main` requires from here on: by classic protection (a bare name: from any app), and by rulesets. */
-    requires: (by: { classic?: Array<string | { context: string; app_id: number | null }>; rules?: Array<Record<string, unknown>> }) => void ([classic, rules] = [(by.classic ?? []).flatMap((check) => (typeof check === "string" ? anyApp([check]) : [check])), by.rules ?? []]),
-    unreadable: (what: "branch" | "rules") => void unreadable.add(what),
-    push: (n: number, head: string) => void (pr(n).head = head),
-    check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null, app = ACTIONS) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion, app: { id: app } }),
-    /** A legacy commit status on the head, as an external CI posts one. */
-    status: (n: number, context: string, state: "pending" | "success" | "failure") => void pr(n).statuses.push({ context, head: pr(n).head, state }),
-    /** The reviews on each head, oldest first. */
-    reviewsPerHead: (n: number) => Object.fromEntries([...new Set(pr(n).reviews.map((r) => r.commit_id))].map((head) => [head, pr(n).reviews.filter((r) => r.commit_id === head).length])),
-  };
-}
-
-/** A host whose follow opens the Pull Request workstream, its reviewer posting one review on the head it reads. */
-function bootHost(options: { hold?: Promise<void>; withWorkstream?: boolean } = {}) {
+/** A host whose follow opens the Pull Request workstream, its reviewer finding nothing unless `say` says more. */
+function bootHost(options: { hold?: Promise<void>; withWorkstream?: boolean; say?: Parameters<typeof scriptedReviewer>[0] } = {}) {
   const gh = scriptedGitHub();
-  const review = handler({
-    name: "scripted-reviewer",
-    inputSchema: z.object({}).passthrough(),
-    execute: async (milestone) => {
-      const number = ((milestone as MilestoneInput).input as { number: number }).number;
-      gh.pr(number).reviews.push({ commit_id: gh.pr(number).head, state: "COMMENTED" });
-      return `reviewed ${gh.pr(number).head.slice(0, 7)}`;
-    },
-  });
+  const { review, read } = scriptedReviewer(options.say);
   const workstream = pullRequestWorkstream({ review, github: gh });
   const host = bootSubscriptionsHost({
     durable: true,
@@ -113,10 +28,9 @@ function bootHost(options: { hold?: Promise<void>; withWorkstream?: boolean } = 
     follower: (installation) => followPullRequest({ providers: [github], installation, ...(options.withWorkstream === false ? {} : { workstream }) }),
     kitsOf: (installation) => [workstreams({ workstreams: [workstream], onMessageReceived: workstreamMessages(installation) })],
   });
-  return { host, gh };
+  return { host, gh, read };
 }
 
-const PR = (n: number) => `github:acme/api#${n}`;
 const pushEvent = (n: number, head: string) => event({ kind: "push", threads: ["github:acme/api", PR(n)], object: { id: `push:${PR(n)}:${head}`, version: Date.now() }, sender: { id: "alice-gh", name: "Alice", role: "member" }, title: `Pull request #${n} pushed`, text: `head: ${head}` });
 const checkEvent = (n: number) => event({ kind: "check", threads: ["github:acme/api", PR(n)], sender: { id: "github-actions", name: "github-actions", role: "bot" } });
 const mergedEvent = (n: number) => event({ kind: "pull_request", threads: ["github:acme/api", PR(n)], closes: true, title: `Pull request #${n} merged`, text: "" });
@@ -157,6 +71,19 @@ async function stopOf(host: SubscriptionsHost, sessionId: string) {
   if (parked === undefined) return undefined;
   const [gate] = (await runtime.runtimeConfig.durabilityProvider!.listSuspended({ status: "pending" })).filter((s: any) => s.requestId === parked.id);
   return gate === undefined ? undefined : { requestId: parked.id, suspensionId: (gate as { suspensionId: string }).suspensionId };
+}
+
+/** Answer the workstream's question as alice, through the stop's own answer route. */
+async function answer(host: SubscriptionsHost, stop: { requestId: string; suspensionId: string }, data: Record<string, unknown>) {
+  const res = await (await host.router()).POST(
+    new Request(`http://localhost/api/flows/${WORKSTREAM_FLOW}/requests/${stop.requestId}/answer`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-user": "alice" },
+      body: JSON.stringify({ suspensionId: stop.suspensionId, action: "submit", data }),
+    }),
+    { params: { path: [WORKSTREAM_FLOW, "requests", stop.requestId, "answer"] } },
+  );
+  expect(res.status).toBeLessThan(400);
 }
 
 const waitFor = async <T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 5_000) => {
@@ -458,15 +385,7 @@ describe("the Pull Request workstream", () => {
       const followUpId = (followUp.output as { taskId: string }).taskId;
 
       // The user stops it, with a note, through the stop's own answer route.
-      const answered = await (await host.router()).POST(
-        new Request(`http://localhost/api/flows/${WORKSTREAM_FLOW}/requests/${stop!.requestId}/answer`, {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-user": "alice" },
-          body: JSON.stringify({ suspensionId: stop!.suspensionId, action: "submit", data: { verdict: "stop", note: "I'll merge it by hand" } }),
-        }),
-        { params: { path: [WORKSTREAM_FLOW, "requests", stop!.requestId, "answer"] } },
-      );
-      expect(answered.status).toBeLessThan(400);
+      await answer(host, stop!, { verdict: "stop", note: "I'll merge it by hand" });
       const ended = await waitFor(() => stateOf(host, ws!), (s) => s.status !== "open");
       expect(ended).toMatchObject({ status: "ended", endedBecause: "I'll merge it by hand" });
       const told = await steersFrom();
@@ -535,4 +454,216 @@ describe("the Pull Request workstream", () => {
       await host.dispose();
     }
   }, 30_000);
+});
+
+// FIX-3353 D2.
+describe("one review of a head", () => {
+  /** A pull request alice's task opened, its workstream's session, and what its reviewer was handed. */
+  async function opened(n: number, arrange: (gh: ReturnType<typeof scriptedGitHub>) => void, say?: Parameters<typeof scriptedReviewer>[0]) {
+    const { host, gh, read } = bootHost(say === undefined ? {} : { say: (diff) => say(diff) });
+    arrange(gh);
+    const session = await host.follower("alice");
+    await host.act("alice", session, "respond", { message: `opened it [follow-pr:${n}] [run-task:task-7]` }, "follower");
+    const [ws] = await workstreamSessions(host, "alice");
+    await quietOn(host, ws!);
+    return { host, gh, read, session, ws: ws!, state: () => stateOf(host, ws!) };
+  }
+
+  it("hands the reviewer the change, and posts what it says as a COMMENT on that head, whatever the reviewer asked for", async () => {
+    const { host, gh, read } = await opened(
+      430,
+      (gh) => {
+        Object.assign(gh.pr(430), { title: "Add totals", body: "Adds them." });
+        gh.pr(430).files.push({ filename: "logo.png", status: "added", changes: 0 }, { filename: "b.ts", status: "renamed", changes: 0, previous_filename: "a.ts" });
+      },
+      () => ({ summary: "Approved.", event: "APPROVE", findings: [{ path: "src/a.ts", line: 1, text: "Wrong total." }] }) as never,
+    );
+    try {
+      expect(read).toEqual([
+        {
+          title: "Add totals",
+          description: "Adds them.",
+          files: [
+            { path: "src/a.ts", status: "modified", previousPath: null, patch: "@@ -1 +1 @@\n-a\n+b" },
+            { path: "b.ts", status: "renamed", previousPath: "a.ts", patch: "" },
+          ],
+          omitted: ["logo.png"],
+        },
+      ]);
+      expect(gh.posts).toHaveLength(1);
+      expect(gh.posts[0]!.body).toMatchObject({ commit_id: gh.pr(430).head, event: "COMMENT" });
+      expect(String(gh.posts[0]!.body.body).split("\n")[0]).toBe(`Review of ${gh.pr(430).head.slice(0, 7)} by scripted-reviewer.`);
+      expect(gh.posts[0]!.body.body).toContain("- `src/a.ts:1`: Wrong total.");
+      expect(gh.posts[0]!.body.body).toContain("Not read: `logo.png`.");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("counts only its own review: another's on the head, approving or not, leaves the head to review", async () => {
+    const { host, gh, state } = await opened(431, () => undefined);
+    try {
+      const head = sha(9431);
+      gh.push(431, head);
+      gh.pr(431).reviews.push({ id: 1, commit_id: head, state: "APPROVED", body: "LGTM", user: { login: "octocat" } }, { id: 2, commit_id: head, state: "COMMENTED", body: "Looks fine to me.", user: { login: "alice-gh" } });
+      await host.route(pushEvent(431, head));
+      expect(gh.posts.map((p) => p.body.commit_id)).toEqual([expect.any(String), head]);
+      expect((await state()).rounds.reviewed).toBe(2);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("asks at once, with the reason, when the reviewer fails; posts nothing, counts nothing, and tries again when told to", async () => {
+    let key = false;
+    const { host, gh, session, ws, state } = await opened(432, () => undefined, () => {
+      if (!key) throw new Error("no API key for openai");
+      return { summary: "Fine.", findings: [] };
+    });
+    try {
+      const asked = await state();
+      expect(asked).toMatchObject({ milestone: "reviewed", rounds: { reviewed: 1 } });
+      expect(asked.question).toContain("no API key for openai");
+      expect(gh.posts).toEqual([]);
+      key = true;
+      await answer(host, (await stopOf(host, ws))!, { verdict: "push" });
+      const after = await waitFor(state, (s) => s.milestone === "checksGreen");
+      expect(after).toMatchObject({ milestone: "checksGreen", question: null });
+      expect(gh.posts).toHaveLength(1);
+      expect(await host.heard(session)).toEqual([]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  // A steer runs the task's turn. It was never told the review failed, so it has nothing to hear of a second try.
+  it("doesn't wake the task to say a failed review is tried again", async () => {
+    let release!: () => void;
+    let key = false;
+    const { host, gh } = bootHost({
+      hold: new Promise<void>((resolve) => (release = resolve)),
+      say: () => {
+        if (!key) throw new Error("no API key for openai");
+        return { summary: "Fine.", findings: [] };
+      },
+    });
+    try {
+      const conv = await host.conversation("alice", "lead");
+      const filed = await host.act("alice", conv, "createTask_tasks", { goal: "open the PR [follow-pr:413] [run-task:own] [hold]", assignee: "eng.follower" });
+      expect(filed.error, messageOf(filed.error)).toBeUndefined();
+      const [ws] = await waitFor(() => workstreamSessions(host, "alice"), (s) => s.length === 1);
+      await stateOf(host, ws!);
+      key = true;
+      await answer(host, (await stopOf(host, ws!))!, { verdict: "push" });
+      await waitFor(() => stateOf(host, ws!), (s) => s.milestone === "checksGreen");
+      expect(gh.posts).toHaveLength(1);
+      const task = (await host.rows("alice")).find((r) => r.assignee === "eng.follower");
+      expect(task?.steers ?? []).toEqual([]);
+    } finally {
+      release();
+      await host.dispose();
+    }
+  });
+
+  it("asks when GitHub can't be read, after trying for a short while", async () => {
+    const { host, gh, state } = await opened(433, (gh) => void (gh.failing.reads = 503));
+    try {
+      const asked = await waitFor(state, (s) => s.question !== null, 20_000);
+      expect(asked.question).toContain("503");
+      expect(gh.posts).toEqual([]);
+    } finally {
+      await host.dispose();
+    }
+  }, 40_000);
+
+  it("reads again after a dropped connection, and the head is reviewed with nobody asked", async () => {
+    const { host, gh, state } = await opened(434, (gh) => {
+      gh.failing.reads = "dropped";
+      setTimeout(() => delete gh.failing.reads, 300);
+    });
+    try {
+      expect(await waitFor(state, (s) => s.milestone === "checksGreen")).toMatchObject({ milestone: "checksGreen", question: null, rounds: { reviewed: 1 } });
+      expect(gh.posts).toHaveLength(1);
+    } finally {
+      await host.dispose();
+    }
+  }, 20_000);
+
+  it("finds the review it posted when GitHub's answer was lost, and never posts a second", async () => {
+    const { host, gh, state } = await opened(435, (gh) => Object.assign(gh.failing, { posts: "dropped", postLands: true }));
+    try {
+      expect(await state()).toMatchObject({ milestone: "checksGreen", question: null, rounds: { reviewed: 1 } });
+      expect(gh.posts).toHaveLength(1);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it.each([
+    ["GitHub refuses the post", (gh: ReturnType<typeof scriptedGitHub>) => void (gh.failing.posts = 422), "422"],
+    // The task could never recognise it: loud here rather than a review nobody acts on.
+    ["GitHub stores another text than was sent", (gh: ReturnType<typeof scriptedGitHub>) => void (gh.stored.as = (body) => body.trimEnd() + "\n"), "another text"],
+  ])("asks when %s", async (_what, arrange, reason) => {
+    const { host, gh, state } = await opened(436, arrange);
+    try {
+      expect((await state()).question).toContain(reason);
+      expect(gh.posts).toHaveLength(1);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("posts nothing on a head that moved while it was reviewed, and reviews the new one", async () => {
+    const next = sha(9437);
+    let github!: ReturnType<typeof scriptedGitHub>;
+    const { host, gh, state } = await opened(437, (gh) => (github = gh), () => (github.push(437, next), { summary: "Fine.", findings: [] }));
+    try {
+      expect(gh.posts.map((p) => p.body.commit_id)).toEqual([next]);
+      expect(await state()).toMatchObject({ milestone: "checksGreen", rounds: { reviewed: 2 } });
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("posts nothing on a pull request that closed while it was reviewed", async () => {
+    let github!: ReturnType<typeof scriptedGitHub>;
+    const { host, gh, state } = await opened(438, (gh) => (github = gh), () => ((github.pr(438).state = "closed"), { summary: "Fine.", findings: [] }));
+    try {
+      expect(gh.posts).toEqual([]);
+      expect(await state()).toMatchObject({ status: "ended" });
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("reviews what fits of a large change, by whole files, and names the rest", async () => {
+    const { host, gh, read } = await opened(439, (gh) => {
+      gh.pr(439).files = [
+        { filename: "small.ts", status: "modified", changes: 1, patch: "+small" },
+        { filename: "huge.ts", status: "modified", changes: 9, patch: "+".repeat(64_000) },
+        { filename: "last.ts", status: "modified", changes: 1, patch: "+last" },
+      ];
+    });
+    try {
+      expect(read[0]!.files.map((f) => f.path)).toEqual(["small.ts", "last.ts"]);
+      expect(read[0]!.omitted).toEqual(["huge.ts"]);
+      expect(gh.posts[0]!.body.body).toContain("Not read: `huge.ts`.");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("asks no reviewer when nothing fits, and says so in the review", async () => {
+    const { host, gh, read, state } = await opened(440, (gh) => {
+      gh.pr(440).files = [{ filename: "huge.ts", status: "modified", changes: 9, patch: "+".repeat(64_001) }];
+    });
+    try {
+      expect(read).toEqual([]);
+      expect(gh.posts[0]!.body.body).toContain("Not read: `huge.ts`.");
+      expect(gh.posts[0]!.body.body).not.toContain("No findings");
+      expect((await state()).milestone).toBe("checksGreen");
+    } finally {
+      await host.dispose();
+    }
+  });
 });

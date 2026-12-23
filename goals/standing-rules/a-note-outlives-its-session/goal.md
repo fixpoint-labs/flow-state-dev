@@ -20,7 +20,7 @@
 
 **Run:** `pnpm tsx goals/standing-rules/a-note-outlives-its-session/run.mts` (`GOAL_WORKERS=researcher` or `shift-coordinator` runs one).
 
-**Controls:** `GOAL_CONTROL=no-rules-context` swaps `packages/workforce/src/standing-rules/rules-mixin.ts`'s context entry for one that returns nothing, as the server loads it (`module-patch`), and fails at setup if the patch never reached the module. The tools still save the notes, so only a later session can tell. It must fail **next-session-follows**, and stops after **person-scoped**.
+**Controls:** `GOAL_CONTROL=no-rules-context` swaps `packages/workforce/src/standing-rules/rules-mixin.ts`'s context entry for one that returns nothing, as the server loads it (`module-patch`), and fails at setup if the patch never reached the module. The tools still save the notes, so only a later session can tell. It must fail **next-session-follows** (`<worker>:next-session-follows`, for each worker run), and stops after **person-scoped**.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

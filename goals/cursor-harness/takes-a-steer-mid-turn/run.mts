@@ -8,10 +8,13 @@
  * - **h** a harness manager over Cursor: `steer` on the task mid-step.
  * - **w** a turn waiting on a background subagent, steered during the wait.
  * Graded on files in the worktree, rows and session state, and counts of runs
- * and sends, never on what the model says.
+ * and sends, never on what the model says. Built on the goal DSL: each leg is
+ * a `.leg`, its tags read `k:taken`, `h:live` and so on, and the control is a
+ * switch the legs read as `control`.
  *
  * Run:      CURSOR_API_KEY=… pnpm tsx goals/cursor-harness/takes-a-steer-mid-turn/run.mts
- * Control:  GOAL_CONTROL=no-live-steer (no run offers a steer; k, h and w must FAIL)
+ * Control:  GOAL_CONTROL=no-live-steer (no run offers a steer; k:taken, w:taken and h:live must go red)
+ * `--list` prints the legs and the control.
  */
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { randomUUID } from "node:crypto";
@@ -35,7 +38,8 @@ import {
   type Task,
 } from "@flow-state-dev/orchestration/tasks";
 import { testFlow } from "@flow-state-dev/testing";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { seedRepo } from "../../../packages/harness-manager/test/fixtures.ts";
 import { CURSOR_SESSION, cursorSessionFlow } from "../../../apps/kitchen-sink/lib/cursor-mode.ts";
 import { sendLine, type LineOutcome } from "../../../apps/kitchen-sink/lib/harness-line.ts";
@@ -49,11 +53,6 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROL !== "no-live-steer") {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; this goal understands no-live-steer`);
-}
-if (!process.env.CURSOR_API_KEY) throw new Error("CURSOR_API_KEY is required: this goal runs real Cursor.");
 /** How long one real turn may take. */
 const TURN_MS = 600_000;
 
@@ -126,9 +125,14 @@ function kitchenSinkSession(name: string) {
   return { run, worktree, steered, line, turns: () => turns };
 }
 
-await runGoal(async (failures) => {
-  // ── Leg k: Kitchen Sink's /cursor, a line typed mid-turn ──────────────────
-  {
+await goal("cursor-harness › it takes a steer mid-turn", { model: fixture.model, needs: ["CURSOR_API_KEY"] })
+  // No run offers a steer: Kitchen Sink holds no offer, and the manager is built without `onSteerable`.
+  // Each leg's line then waits for a turn of its own, so what that turn does is the model's call.
+  .control("no-live-steer", {
+    mustFail: ["k:taken", "w:taken", "h:live"],
+    alsoRed: ["k:one-turn", "k:recorded", "w:token", "h:one-run", "h:attempts", "h:token"],
+  })
+  .leg("k", "Kitchen Sink's /cursor: a line typed mid-turn joins the running turn", async ({ check }) => {
     const token = `k-${randomUUID()}`;
     const ks = kitchenSinkSession("k");
     const first = ks.run("turn", { prompt: slowTask() });
@@ -136,16 +140,14 @@ await runGoal(async (failures) => {
     const { outcome, pending } = await ks.line(steerLine(token));
     const results = (await Promise.all([first, ...pending])) as Array<{ status: string; output?: { sessionId?: string } }>;
     const dir = ks.worktree();
-    if (ks.turns() !== 1) failures.push(`k: ${ks.turns()} turn requests, not one: the line did not join the running turn`);
-    if (outcome !== "taken") failures.push(`k: the line was ${outcome}, not taken into the running turn`);
-    if (results[0]?.status !== "completed") failures.push(`k: the turn ended ${results[0]?.status}, not completed (a cancel?)`);
-    if (!(await ks.steered()).some((l) => l.includes(token))) failures.push("k: the turn record doesn't say it took the line");
-    if (!holds(join(dir, "steer-token.txt"), token)) failures.push("k: steer-token.txt with the token is missing");
-    if (!existsSync(join(dir, `step-${fixture.steps}.txt`))) failures.push(`k: step-${fixture.steps}.txt is missing: the turn didn't carry on`);
-  }
-
-  // ── Leg w: a turn waiting on its background work ──────────────────────────
-  {
+    check("one-turn", ks.turns() === 1, `${ks.turns()} turn requests, not one: the line did not join the running turn`);
+    check("taken", outcome === "taken", `the line was ${outcome}, not taken into the running turn`);
+    check("completed", results[0]?.status === "completed", `the turn ended ${results[0]?.status}, not completed (a cancel?)`);
+    check("recorded", (await ks.steered()).some((l) => l.includes(token)), "the turn record doesn't say it took the line");
+    check("token", holds(join(dir, "steer-token.txt"), token), "steer-token.txt with the token is missing");
+    check("carried-on", existsSync(join(dir, `step-${fixture.steps}.txt`)), `step-${fixture.steps}.txt is missing: the turn didn't carry on`);
+  })
+  .leg("w", "a turn waiting on its background work takes a line during the wait", async ({ check }) => {
     const token = `w-${randomUUID()}`;
     const ks = kitchenSinkSession("w");
     const first = ks.run("turn", {
@@ -161,14 +163,12 @@ await runGoal(async (failures) => {
     const { outcome, pending } = await ks.line(steerLine(token));
     await Promise.all([first, ...pending]);
     const dir = ks.worktree();
-    if (!sentWhileWaiting) failures.push("w: the background work had already finished, so the line didn't land during the wait");
-    if (outcome !== "taken") failures.push(`w: the line was ${outcome}, not taken live during the wait`);
-    if (!holds(join(dir, "steer-token.txt"), token)) failures.push("w: steer-token.txt with the token is missing");
-    if (!existsSync(join(dir, "bg-done.txt"))) failures.push("w: bg-done.txt is missing: the background result never arrived");
-  }
-
-  // ── Leg h: a harness manager over Cursor, a steer mid-step ────────────────
-  {
+    check("waiting", sentWhileWaiting, "the background work had already finished, so the line didn't land during the wait");
+    check("taken", outcome === "taken", `the line was ${outcome}, not taken live during the wait`);
+    check("token", holds(join(dir, "steer-token.txt"), token), "steer-token.txt with the token is missing");
+    check("background", existsSync(join(dir, "bg-done.txt")), "bg-done.txt is missing: the background result never arrived");
+  })
+  .leg("h", "a harness manager over Cursor takes a steer mid-step, in the same run", async ({ control, check, defer, evidence }) => {
     const token = `h-${randomUUID()}`;
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "steer-goal-h-")));
     const sourceRepo = join(dir, "repo");
@@ -195,7 +195,7 @@ await runGoal(async (failures) => {
             runs += 1;
             await feeds.onSession(id, ctx);
           },
-          ...(CONTROL === "no-live-steer" ? {} : { onSteerable: feeds.onSteerable }),
+          ...(control === "no-live-steer" ? {} : { onSteerable: feeds.onSteerable }),
           agent: { model: { id: fixture.model }, mode: "agent" },
         }) as unknown as HarnessBlock,
     });
@@ -256,25 +256,19 @@ await runGoal(async (failures) => {
       runAction({ flow, actionName, input, userId: "goal", orgId: "org_goal", sessionId: "s_goal", stores: rt.stores, runtimeConfig: { ...rt.runtimeConfig } } as never);
     const row = async (): Promise<Task | undefined> =>
       (await rt.stores.resourceState.get("org", "org_goal", `${BOARD}/${TASK}`))?.state as Task | undefined;
-    try {
-      await act("seed");
-      void act("drain");
-      await until(() => checkout !== "" && existsSync(join(checkout, "step-1.txt")), "h: the step's first file");
-      await act("steer", { message: steerLine(token) });
-      await until(async () => ["done", "failed", "cancelled"].includes((await row())?.status ?? ""), "h: the task to end");
-      const done = await row();
-      if (runs !== 1) failures.push(`h: ${runs} Cursor runs, not one: the steer took a step of its own`);
-      if (done?.status !== "done") failures.push(`h: the task ended ${done?.status}`);
-      if (done?.attempts !== 1) failures.push(`h: attempt ${done?.attempts}, not 1`);
-      const steers = done?.steers ?? [];
-      if (steers.length !== 1 || steers[0]?.takenBy !== 1 || !steers[0]?.takenIn?.startsWith("live:")) {
-        failures.push(`h: the steer wasn't taken once, live: ${JSON.stringify(steers)}`);
-      }
-      if (!holds(join(checkout, "steer-token.txt"), token)) failures.push("h: steer-token.txt with the token is missing");
-    } finally {
-      await (state as { dispose(): Promise<void> }).dispose();
-    }
-  }
-
-  return { failures, evidence: "k, w and h: the line joined the running Cursor turn, once, with no second run" };
-});
+    defer(() => (state as { dispose(): Promise<void> }).dispose());
+    await act("seed");
+    void act("drain");
+    await until(() => checkout !== "" && existsSync(join(checkout, "step-1.txt")), "h: the step's first file");
+    await act("steer", { message: steerLine(token) });
+    await until(async () => ["done", "failed", "cancelled"].includes((await row())?.status ?? ""), "h: the task to end");
+    const done = await row();
+    check("one-run", runs === 1, `${runs} Cursor runs, not one: the steer took a step of its own`);
+    check("done", done?.status === "done", `the task ended ${done?.status}`);
+    check("attempts", done?.attempts === 1, `attempt ${done?.attempts}, not 1`);
+    const steers = done?.steers ?? [];
+    check("live", steers.length === 1 && steers[0]?.takenBy === 1 && steers[0]?.takenIn?.startsWith("live:") === true, `the steer wasn't taken once, live: ${JSON.stringify(steers)}`);
+    check("token", holds(join(checkout, "steer-token.txt"), token), "steer-token.txt with the token is missing");
+    evidence("k, w and h: the line joined the running Cursor turn, once, with no second run");
+  })
+  .run();

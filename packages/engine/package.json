@@ -122,7 +122,7 @@
     "@flow-state-dev/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "@types/picomatch": "^3.0.1",
-    "ai": "^7.0.133",
+    "ai": "^7.1.16",
     "zod": "^3.25.76"
   },
   "scripts": {

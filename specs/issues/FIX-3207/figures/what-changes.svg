@@ -65,7 +65,7 @@
   <text class="t-b" x="28" y="266">1 · ~/.flow-state/ (user)</text>
   <rect class="new" x="16" y="294" width="250" height="40" rx="5"/>
   <text class="t-b" x="28" y="314">2 · &lt;repo&gt;/.flow-state/ if trusted</text>
-  <text class="t-s" x="16" y="354">a file on a built-in’s name, delegates or reviewers’ tool: refused</text>
+  <text class="t-s" x="16" y="354">a file on a built-in’s name or reviewers’ tool: refused</text>
   <path class="arrn" d="M266,218 L330,246"/>
   <path class="ahn" d="M330.0,246.0 L321.1,246.5 L324.3,239.1 z"/>
   <path class="arrn" d="M266,266 L330,266"/>

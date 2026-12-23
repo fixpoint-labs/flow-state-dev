@@ -24,7 +24,7 @@
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-takes-its-look-from-the-design-system/run.mts` (`GOAL_KEEP=1` keeps the screenshots).
 
-**Controls:**
+**Controls** (`--list` prints them; each failure is tagged by its leg, and a control holds only when nothing else goes red):
 - `GOAL_CONTROL=hardcoded-accent`: Shift Manager's quiet tool line (`ToolLine.tsx`, which draws every tool call) paints its label with Shift Manager's accent (`--attention`, light) as a literal class, in both builds. Must fail at **neutral** naming `tool`, light and dark, and nowhere else.
 - `GOAL_CONTROL=switch-ignored`: the theme mark does nothing when clicked (`ShiftManagerMark.tsx`'s `onClick={look.cycle}` patched out). Must fail at **switch**, on every step after the first click, and nowhere else.
 - `GOAL_CONTROL=fonts-not-loaded`: the build as written imports a copy of the design-system stylesheet with only its font imports blanked, so the families are named and no face is declared. Must fail at **themed** on the fonts, light and dark, and nowhere else.

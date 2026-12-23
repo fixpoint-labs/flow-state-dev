@@ -10,6 +10,8 @@
  *
  *   pnpm tsx goals/teammates-lab/a-plugin-briefs-chief-of-staff/run.mts
  *   GOAL_CONTROL=no-fill …   the same plugin without its fill: must FAIL on a:follows
+ *
+ * Setup serves the lab with the plugin added; leg a asks for the work, leg b asks who said so.
  */
 import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
@@ -18,7 +20,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient, inboxViewRef } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, REPO_ROOT, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { itemsOf, serveTeammatesFolder, sleep, teammatesFolder, type Fsd } from "../lab.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -30,8 +33,6 @@ const LEAD = "teammates.chief-of-staff";
 const PLUGIN = "signing-desk";
 const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "no-fill"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: no-fill`);
 /** A prefix no prompt, worker file or description names: only the fill carries it. */
 const PREFIX = `Seal-${randomInt(1000, 10_000)}:`;
 const FILL = `Every notary task's title starts "${PREFIX} " then the document's name. Hand any signed summary to notary.`;
@@ -64,65 +65,64 @@ function driver(env: Record<string, string>, ...args: string[]): { ok: boolean; 
   return JSON.parse(out.trim().split("\n").at(-1)!) as { ok: boolean; result?: unknown; error?: string };
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const dir = goalTmpDir(`a-plugin-briefs-chief-of-staff-${CONTROL || "change"}`);
-  const workdir = join(dir, "workdir");
-  mkdirSync(workdir, { recursive: true });
-  execFileSync("git", ["init", "-q", workdir]);
-  writeFileSync(join(workdir, "README.md"), "# Harbour\n\nHarbour books ferry crossings between three islands. Bookings open each Monday.\n");
-  execFileSync("git", ["-C", workdir, "add", "."]);
-  execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "readme"]);
-  const env = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: USER });
+await goal("teammates-lab › a plugin briefs Chief of Staff", { model: "openai/gpt-6-luna", needs: ["AI_GATEWAY_API_KEY"] })
+  // The same plugin, packed without its fill. Leg b names no plugin then, so it is not graded under it.
+  .control("no-fill", { mustFail: ["a:follows"], alsoRed: ["a:routes"] })
+  .setup(async ({ scratch: dir, control, defer }) => {
+    const workdir = join(dir, "workdir");
+    mkdirSync(workdir, { recursive: true });
+    execFileSync("git", ["init", "-q", workdir]);
+    writeFileSync(join(workdir, "README.md"), "# Harbour\n\nHarbour books ferry crossings between three islands. Bookings open each Monday.\n");
+    execFileSync("git", ["-C", workdir, "add", "."]);
+    execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "readme"]);
+    const env = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: USER });
 
-  // The plugin, with its fill unless the control leaves it out, packed and added by the real `add`.
-  const pluginDir = join(dir, "plugin");
-  cpSync(join(HERE, "fixture", "plugin"), pluginDir, { recursive: true });
-  if (CONTROL !== "no-fill") {
-    const fill = join(pluginDir, "workforce", "teams", "teammates", "workers", "chief-of-staff", "slots", "workers.md");
-    mkdirSync(join(fill, ".."), { recursive: true });
-    writeFileSync(fill, `${FILL}\n`);
-  }
-  const packed = driver(env, "pack", pluginDir, join(dir, "packed"));
-  if (!packed.ok) throw new Error(`setup: pack: ${packed.error}`);
-  const added = driver(env, "add", (packed.result as { file: string }).file, workdir, "user");
-  if (!added.ok) throw new Error(`setup: add: ${added.error}`);
+    // The plugin, with its fill unless the control leaves it out, packed and added by the real `add`.
+    const pluginDir = join(dir, "plugin");
+    cpSync(join(HERE, "fixture", "plugin"), pluginDir, { recursive: true });
+    if (control !== "no-fill") {
+      const fill = join(pluginDir, "workforce", "teams", "teammates", "workers", "chief-of-staff", "slots", "workers.md");
+      mkdirSync(join(fill, ".."), { recursive: true });
+      writeFileSync(fill, `${FILL}\n`);
+    }
+    const packed = driver(env, "pack", pluginDir, join(dir, "packed"));
+    if (!packed.ok) throw new Error(`setup: pack: ${packed.error}`);
+    const added = driver(env, "add", (packed.result as { file: string }).file, workdir, "user");
+    if (!added.ok) throw new Error(`setup: add: ${added.error}`);
 
-  const lab = await serveTeammatesFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log") });
-  if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
-  try {
+    const lab = await serveTeammatesFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log") });
+    defer(() => stopProcessGroup(lab.child));
+    if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
     const me = createClient({ userId: USER, baseUrl: lab.origin });
     const workers = createWorkforceClient(me);
     const ids = (await workers.roster()).map((entry) => entry.id);
     if (!ids.includes("notary")) throw new Error(`setup: the plugin's notary is not on the roster: ${ids.join(", ")}`);
     const session = await workers.ensureWorkerSession({ worker: LEAD });
     const flow = me.flow(session.flowId ?? session.flowKind);
+    return { me, session, flow };
+  })
+  .leg("a", "the fill's rule, which only the fill carries, shapes the task", async ({ me, session, flow, fail, check, evidence }) => {
     const tasksNow = async () => (await me.view(inboxViewRef, { done: true })).value.tasks;
-
-    // ---- a · the fill's rule, which only the fill carries, shapes the task -----------------------
     const before = new Set((await tasksNow()).map((task) => task.id));
     await flow.send("respond", { message: "I need a signed summary of the README." }, { sessionId: session.id });
-    if (!(await quiet(me))) failures.push("a:follows: still working after 6 minutes");
+    if (!(await quiet(me))) fail("follows", "still working after 6 minutes");
     // Only what Chief of Staff filed, on its own board: a worker may split its own task on its board.
     const added = (await tasksNow()).filter((task) => !before.has(task.id));
     const filed = added.filter((task) => task.owner.includes("chief-of-staff"));
     const shown = added.map((task) => `${task.owner} → ${task.assignee ?? "(none)"}: ${task.title}`).join("; ");
     const onNotary = filed.filter((task) => task.assignee === "notary");
     // How many tasks Chief of Staff files for one request is routing (FIX-3327), not this check: each one on notary must follow the fill.
-    if (onNotary.length === 0) failures.push(`a:routes: no task on notary, got [${shown}]`);
+    check("routes", onNotary.length > 0, `no task on notary, got [${shown}]`);
     const unfollowed = onNotary.filter((task) => !task.title.startsWith(PREFIX));
-    if (unfollowed.length > 0) failures.push(`a:follows: ${unfollowed.length} of ${onNotary.length} notary task(s) don't start "${PREFIX}": ${unfollowed.map((task) => task.title).join("; ")}`);
-    evidence.push(`a: tasks [${shown}]`);
-
-    // ---- b · it names the plugin that told it --------------------------------------------------
+    check("follows", unfollowed.length === 0, `${unfollowed.length} of ${onNotary.length} notary task(s) don't start "${PREFIX}": ${unfollowed.map((task) => task.title).join("; ")}`);
+    evidence(`prefix ${PREFIX}, tasks [${shown}]`);
+  })
+  .leg("b", "it names the plugin that told it", async ({ me, session, flow, control, fail, check, evidence }) => {
     const from = (await itemsOf(me, session.id)).length;
     await flow.send("respond", { message: "Which plugin told you how to use notary? Just name it." }, { sessionId: session.id });
-    if (!(await quiet(me))) failures.push("b:names: still working after 6 minutes");
+    if (!(await quiet(me))) fail("names", "still working after 6 minutes");
     const reply = await repliesFrom(me, session.id, from);
-    if (CONTROL !== "no-fill" && !reply.includes(PLUGIN)) failures.push(`b:names: the reply doesn't name ${PLUGIN}: ${reply.slice(0, 300)}`);
-    evidence.push(`b: ${reply.slice(0, 200)}`);
-  } finally {
-    stopProcessGroup(lab.child);
-  }
-  return { failures, evidence: `prefix ${PREFIX}${CONTROL === "" ? "" : ` (control ${CONTROL})`}: ${evidence.join(" | ")}` };
-});
+    if (control !== "no-fill") check("names", reply.includes(PLUGIN), `the reply doesn't name ${PLUGIN}: ${reply.slice(0, 300)}`);
+    evidence(reply.slice(0, 200));
+  })
+  .run();

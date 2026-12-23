@@ -1,9 +1,9 @@
 import { FolderIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { HARNESS_DOT, harnessName, harnessState } from "../lib/harness";
+import type { CoderChip } from "../lib/coders";
+import { HARNESS_DOT, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
-import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { shortModelName as shortModel } from "./TeammateForms";
 
 /** A borderless control on the settings line. */
@@ -32,32 +32,29 @@ function folderDetail(context: Pick<AppContext, "folder" | "coding" | "setup" | 
  * The notch's settings line, under the teammate's description: borderless
  * items between small dots, with no bar or divider of their own. The working
  * folder (its last two segments; the tooltip has the whole path and the setup
- * and checks a coding worktree runs, or, with coding off, why it is off), the teammate's model, and its default
- * coding harness, which shows a red dot and a small **Sign in →** when it
- * can't run here; **Sign in →** takes you to the harness list beside it.
+ * and checks a coding worktree runs, or, with coding off, why it is off), the teammate's model, and its preferred
+ * coder when it has one, which shows a red dot and a small **Sign in →** when it
+ * can't run here; **Sign in →** takes you to the coder list beside it.
  * Every value is the server's, read through the lab's `lab-context` and
- * `harness-readiness` flows; the model and harness are the teammate's own
- * when it sets them (Edit), else the lab's. {@link ContextProblems} draws
+ * `harness-readiness` flows; the model is the teammate's own
+ * when it sets one (Edit), else the lab's. {@link ContextProblems} draws
  * what would make a coding task fail, which the notch shows even closed.
  */
 export function ContextStrip({
   context,
-  harnesses,
   onSignIn,
   model,
-  harness,
+  coder,
 }: {
   context: AppContext | undefined;
-  harnesses: HarnessReadinessChipRow[] | undefined;
-  /** Takes you to the harness list, from a default harness that can't run here. */
+  /** Takes you to the coder list, from a preferred coder that can't run here. */
   onSignIn: () => void;
   /** The teammate's model. */
   model?: string;
-  /** The teammate's default coding harness. */
-  harness?: string;
+  /** The teammate's preferred coder, while it can hand work to it. */
+  coder?: CoderChip;
 }) {
-  const entry = harness === undefined ? undefined : harnesses?.find((r) => r.harness === harness);
-  const blocked = entry !== undefined && harnessState(entry) === "not-ready";
+  const blocked = coder !== undefined && harnessState(coder) === "not-ready";
   const items: ReactNode[] = [
     context === undefined ? (
       <span key="reading" className="px-1.5 text-xs text-text-2">
@@ -77,12 +74,12 @@ export function ContextStrip({
         <span className="truncate font-mono">{shortModel(model)}</span>
       </span>
     ),
-    harness === undefined ? null : (
-      <span key="harness" className="inline-flex items-center gap-1" data-testid="context-harness">
-        <span className={cn(ITEM, "hover:bg-transparent")} title={`Coding tasks start on ${entry?.label ?? harnessName(harness)} unless a line names another`}>
-          <span className="sr-only">Default coding harness </span>
+    coder === undefined ? null : (
+      <span key="coder" className="inline-flex items-center gap-1" data-testid="context-coder">
+        <span className={cn(ITEM, "hover:bg-transparent")} title={`Coding tasks go to ${coder.label} unless you name another`}>
+          <span className="sr-only">Preferred coder </span>
           {blocked ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", HARNESS_DOT["not-ready"])} /> : null}
-          <span className="truncate">{entry?.label ?? harnessName(harness)}</span>
+          <span className="truncate">{coder.label}</span>
           {blocked ? <span className="sr-only">, can't run here</span> : null}
         </span>
         {blocked ? (

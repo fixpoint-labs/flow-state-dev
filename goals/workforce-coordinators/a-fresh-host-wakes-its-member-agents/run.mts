@@ -44,29 +44,15 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KITCHEN_SINK, goalTmpDir, readTree, runGoal, workforceTree } from "../../lib/index.mts";
+import { KITCHEN_SINK, goalTmpDir, readTree, workforceTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import type { FreshHost, HostSeams } from "./host.mts";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const HOST_SOURCE = fileURLToPath(new URL("./host.mts", import.meta.url));
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-
-/** The legs each control must redden, and only those. */
-const EXPECTED: Record<string, string[]> = {
-  // No flow takes a task, so no worker is a delegate: the message reaches none, and nothing answers.
-  "no-wake": ["woken", "answers"],
-  // Each round's answers go back out: each delegate hears the other's answer and answers it.
-  "answers-go-on": ["answers", "quiet"],
-  // No resolver names the org: every session lands in the development default.
-  "no-org": ["org"],
-};
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
-
 /** The control's seams on the host, or none. */
-function controlSeams(): HostSeams {
-  switch (CONTROL) {
+function controlSeams(control: string | undefined): HostSeams {
+  switch (control) {
     case "no-wake":
       // The agent flow read as declaring no task entry (FIX-2083: a delegate is a worker whose flow takes tasks).
       return {
@@ -108,9 +94,14 @@ async function quiet(app: FreshHost, ms: number): Promise<void> {
   }
 }
 
-async function checkHost(failures: string[], sqliteFile?: string): Promise<string> {
+/** Run every leg against one fresh host; each red is reported through `record` under its leg's name. */
+async function checkHost(record: (leg: string, line: string) => void, control: string | undefined, sqliteFile?: string): Promise<string> {
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  const red = new Set<string>();
+  const fail = (leg: string, line: string) => {
+    red.add(leg);
+    record(leg, line);
+  };
 
   // ---- import: the flow is there to register --------------------------------
   const workforce = (await import("@flow-state-dev/workforce")) as Record<string, unknown>;
@@ -153,7 +144,7 @@ async function checkHost(failures: string[], sqliteFile?: string): Promise<strin
   const asks = /export const WORKER_ASKS = \{([\s\S]*?)\} as const/.exec(shell)?.[1];
   if (asks === undefined) fail("source", "kitchen-sink's lib/workforce-shell.ts has no WORKER_ASKS to read");
   else if (/\bwake\s*:/.test(asks)) fail("source", "kitchen-sink's WORKER_ASKS still carries a wake column");
-  if (!failures.some((f) => f.startsWith("[source]"))) {
+  if (!red.has("source")) {
     evidence.push(
       `host.mts imports only ${[...new Set(imports)].join(", ")}, registers defineCoordinatorFlow and builds no dispatcher or router; ` +
         `${coordinator.id} routes to everyone; kitchen-sink configures the workforce kit's coordinator and builds neither`,
@@ -162,14 +153,14 @@ async function checkHost(failures: string[], sqliteFile?: string): Promise<strin
 
   const { startFreshHost, OWNER, ORG, REPLY_MARKER } = await import("./host.mts");
   const tree =
-    CONTROL === "answers-go-on"
+    control === "answers-go-on"
       ? workforceTree(
           workers.map((w) => (w.declared.flow === "coordinator" ? { ...w, declared: { ...w.declared, rounds: 1 } } : w)),
           {},
           [TREE],
         )
       : TREE;
-  const app = await startFreshHost(tree, controlSeams(), sqliteFile);
+  const app = await startFreshHost(tree, controlSeams(control), sqliteFile);
   const call = async (method: "GET" | "POST", segments: string[], body?: unknown, query = "") => {
     const res = await createInProcessFetch(app.router)(`http://fresh-host.local/api/flows/${segments.map(encodeURIComponent).join("/")}${query}`, {
         method,
@@ -292,7 +283,7 @@ async function checkHost(failures: string[], sqliteFile?: string): Promise<strin
       // leg grades the org of the ones there are.
       if (!made.some((s) => s.id === conversation)) fail("org", `the store holds no session ${conversation}`);
       for (const s of off) fail("org", `${s.flowId ?? s.flowKind} session ${s.id} carries org ${String(s.orgId)} (want ${ORG})`);
-      if (!failures.some((f) => f.startsWith("[org]"))) {
+      if (!red.has("org")) {
         evidence.push(`${conversation} and its ${delegateSessions.length} delegate session(s) carry ${ORG}`);
       }
     }
@@ -300,35 +291,26 @@ async function checkHost(failures: string[], sqliteFile?: string): Promise<strin
     await app.state.dispose();
   }
 
-  // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
   return evidence.join("; ");
 }
 
-await runGoal(async (failures) => {
-  const store = process.env.GOAL_STORE;
-  if (store !== undefined && store !== "memory" && store !== "sqlite") {
-    throw new Error(`unknown GOAL_STORE "${store}"; expected memory or sqlite`);
-  }
-  const stores = store === undefined ? ["memory", "sqlite"] : [store];
-  const evidence: string[] = [];
-  for (const backend of stores) {
-    const findings: string[] = [];
-    try {
-      const sqliteFile = backend === "sqlite" ? join(goalTmpDir("fresh-coordinator"), "goal.sqlite") : undefined;
-      evidence.push(`${backend}: ${await checkHost(findings, sqliteFile)}`);
-    } finally {
-      failures.push(...findings.map((finding) => `${finding} (${backend})`));
+// A control must redden each leg it names, and only those (the goal DSL refuses any other red).
+await goal("workforce-coordinators › a fresh host wakes its member agents", { model: "n/a (scripted)" })
+  // No flow takes a task, so no worker is a delegate: the message reaches none, and nothing answers.
+  .control("no-wake", { mustFail: ["woken", "answers"] })
+  // Each round's answers go back out: each delegate hears the other's answer and answers it.
+  .control("answers-go-on", { mustFail: ["answers", "quiet"] })
+  // No resolver names the org: every session lands in the development default.
+  .control("no-org", { mustFail: ["org"] })
+  .it("a host with none of kitchen-sink's code hands each post to every agent delegate once, and an answer wakes nobody", async ({ control, fail, evidence }) => {
+    const store = process.env.GOAL_STORE;
+    if (store !== undefined && store !== "memory" && store !== "sqlite") {
+      throw new Error(`unknown GOAL_STORE "${store}"; expected memory or sqlite`);
     }
-  }
-  return { failures, evidence: evidence.join("\n") };
-});
+    const stores = store === undefined ? ["memory", "sqlite"] : [store];
+    for (const backend of stores) {
+      const sqliteFile = backend === "sqlite" ? join(goalTmpDir("fresh-coordinator"), "goal.sqlite") : undefined;
+      evidence(`${backend}: ${await checkHost((leg, line) => fail(leg, `${line} (${backend})`), control, sqliteFile)}`);
+    }
+  })
+  .run();

@@ -1,7 +1,7 @@
 /**
  * The `teammates` kit's `config` (`kit.mts`): Teammates' settings, `.flow-state/settings.json` →
- * `teammates`. The fields that run a command on this machine, choose who and what runs it, or hand
- * a run the server's keys (`user`, `coding`, `harness`, `setup`, `checks`, `pass`,
+ * `teammates`. The fields that run a command on this machine, choose who runs it, or hand
+ * a run the server's keys (`user`, `coding`, `setup`, `checks`, `pass`,
  * `claudeUserSettings`) are `trustedOnly`:
  * a folder nobody trusted can't set them.
  */
@@ -9,7 +9,9 @@ import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { HARNESSES } from "./harnesses.ts";
+
+/** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
+export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
 
 /** A line a coding run starts with no shell: one command, refused when it is read, where it was written. */
 const command = z
@@ -40,7 +42,7 @@ export const configSchema = z
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
     coding: trustedOnly(z.boolean()).optional().describe("Whether the team codes: coding agents, worktrees and coding tasks. Off, the team still talks, researches and writes. Default on."),
-    harness: trustedOnly(z.enum(HARNESSES)).optional().describe("The coding agent a conversation with no *Code with* pick runs its tasks on."),
+    harness: z.undefined({ invalid_type_error: `\`harness\` ${HARNESS_SETTING_GONE}` }),
     setup: trustedOnly(command).optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),
     checks: trustedOnly(z.array(command)).optional().describe("The commands a coding run must pass before its task is done."),
     pass: trustedOnly(pass).optional().describe("The server's keys every coding run is handed by name, beyond its coding agent's own, such as `LINEAR_API_KEY`."),

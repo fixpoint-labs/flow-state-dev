@@ -1,14 +1,20 @@
 /**
  * Goal check for FIX-2145. See goal.md.
  *
+ * On the goal DSL, as one `.it`: legs a to i share one Lab, so their tags are
+ * recorded by name. The Lab loads the scripted Agent SDK through the goal's own
+ * scratch patch; a control's patches (`controls.mts`) are the DSL's and reach
+ * the Lab beside it.
+ *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-shows-worker-token-usage/run.mts
  * Controls: GOAL_CONTROL=from-traces | harness-only | last-attempt-only | cost-always | no-user-filter | ignore-period
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, runGoal } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv } from "../../lib/module-patch.mts";
+import { REPO_ROOT, RUN_STAMP } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
+import { assertPatched, modulePatchEnv } from "../../lib/module-patch.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import {
   buildShiftManagerPages,
@@ -23,19 +29,10 @@ import { workerUsageView } from "@flow-state-dev/workforce/browser";
 import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
 import { LAB_CROWD, LAB_USERS, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
-import { CONTROL_NAMES, CONTROLS, sdkSeam, type Control } from "./controls.mts";
+import { CONTROL_NAMES, CONTROLS, sdkSeam } from "./controls.mts";
 
-const SCRATCH = goalTmpDir("worker-usage");
-const say = (s: string) => console.error(`[worker-usage ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const controlName = process.env.GOAL_CONTROL ?? "";
-if (controlName !== "" && !(CONTROL_NAMES as readonly string[]).includes(controlName)) {
-  console.error(`unknown GOAL_CONTROL "${controlName}"; known: ${CONTROL_NAMES.join(", ")}`);
-  process.exit(2);
-}
-const control: Control | undefined = controlName === "" ? undefined : CONTROLS[controlName as keyof typeof CONTROLS];
 
 /** One person per leg, so each leg reads records only it wrote. */
 const PEOPLE = {
@@ -64,13 +61,15 @@ const attempt = (answer: string, input: number, output: number, costUsd: number 
 const SUBSCRIPTION = { email: "person@goal.test", subscriptionType: "max" };
 const API_KEY = { apiKeySource: "ANTHROPIC_API_KEY" };
 
-await runGoal(async () => {
+let declared = goal("shift-manager › it shows worker token usage", { model: "n/a", issue: "FIX-2145" });
+for (const name of CONTROL_NAMES) declared = declared.control(name, { patches: CONTROLS[name].patches, mustFail: CONTROLS[name].assertions, alsoRed: CONTROLS[name].alsoRed });
+
+await declared.it("each worker's token usage is what its runs spent, for its user and period", async ({ scratch: SCRATCH, say, fail, evidence }) => {
   const started = Date.now();
   const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
   const scriptedSdk = pathToFileURL(fileURLToPath(new URL("./lab/scripted-sdk.mjs", import.meta.url))).href;
-  const patches = [sdkSeam(scriptedSdk), ...(control?.patches ?? [])];
+  const patches = [sdkSeam(scriptedSdk)];
   const patchEnv = modulePatchEnv(patches, REPO_ROOT, mark);
-  if (control !== undefined) say(`control ${control.name}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
 
   const setupFile = join(SCRATCH, "setup.json");
   const runLog = join(SCRATCH, "runs.log");
@@ -85,7 +84,6 @@ await runGoal(async () => {
   const pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
   const storeDir = join(SCRATCH, "store");
   mkdirSync(storeDir, { recursive: true });
-  const failures: string[] = [];
   const notes: string[] = [];
 
   /** Start the Lab over the one store, standing as `how` says. */
@@ -186,8 +184,8 @@ await runGoal(async () => {
   };
   /** The worker section never calls a total what is left. */
   const noQuota = (leg: string, text: string) => {
-    if (/\b(left|remaining|limit)\b/i.test(text)) failures.push(`${leg}:usage-not-quota — the worker section says "${text}"`);
-    if (!/usage/i.test(text)) failures.push(`${leg}:says-usage — the worker section never says "usage": "${text}"`);
+    if (/\b(left|remaining|limit)\b/i.test(text)) fail(`${leg}:usage-not-quota`, `the worker section says "${text}"`);
+    if (!/usage/i.test(text)) fail(`${leg}:says-usage`, `the worker section never says "usage": "${text}"`);
   };
 
   try {
@@ -213,24 +211,24 @@ await runGoal(async () => {
     let firstB: Row | undefined;
     let firstC: Row | undefined;
     try {
-      if (!dev.stood.includes("traces=on")) failures.push(`setup — the development Lab stood "${dev.stood}"`);
+      if (!dev.stood.includes("traces=on")) fail("setup", `the development Lab stood "${dev.stood}"`);
 
       // a: a model-only worker answers twice, 4 + 4 tokens a call.
       await talkToResearcher(dev.served, PEOPLE.a, 2, "a");
       firstA = rowOf(await query(dev.served, PEOPLE.a), "researcher");
       const aModel = firstA?.bySource.find((s) => s.kind === "model");
-      if (firstA?.tokens.input !== 8 || firstA.tokens.output !== 8 || aModel?.runs !== 2) failures.push(`a:16-tokens — the researcher's row is ${JSON.stringify(firstA)}`);
-      if (firstA?.costUsd !== null || aModel?.costUsd !== null) failures.push(`a:no-cost — a model call shows a cost: ${JSON.stringify(firstA)}`);
+      if (firstA?.tokens.input !== 8 || firstA.tokens.output !== 8 || aModel?.runs !== 2) fail("a:16-tokens", `the researcher's row is ${JSON.stringify(firstA)}`);
+      if (firstA?.costUsd !== null || aModel?.costUsd !== null) fail("a:no-cost", `a model call shows a cost: ${JSON.stringify(firstA)}`);
       notes.push(`a: researcher ${JSON.stringify(firstA?.tokens)} by ${JSON.stringify(firstA?.bySource.map((s) => [s.source, s.runs]))}`);
 
       // b: the coder on Claude Code, on a subscription.
       const bTask = await runTask(dev.served, PEOPLE.b, "b");
-      if (bTask.status !== "done") failures.push(`b:run — the task ended ${bTask.status}: ${bTask.error ?? ""}`);
+      if (bTask.status !== "done") fail("b:run", `the task ended ${bTask.status}: ${bTask.error ?? ""}`);
       const coderOf = (rows: Row[]) => rows.find((row) => row.bySource.some((s) => s.kind === "harness"));
       firstB = coderOf(await query(dev.served, PEOPLE.b));
       const bClaude = firstB?.bySource.find((s) => s.source === "claude-code");
-      if (bClaude?.inputTokens !== 1000 || bClaude.outputTokens !== 200 || bClaude.billing !== "subscription") failures.push(`b:1200 — the coder's row is ${JSON.stringify(firstB)}`);
-      if (bClaude?.costUsd !== null || firstB?.costUsd !== null) failures.push(`b:no-cost — a subscription run shows a cost: ${JSON.stringify(firstB)}`);
+      if (bClaude?.inputTokens !== 1000 || bClaude.outputTokens !== 200 || bClaude.billing !== "subscription") fail("b:1200", `the coder's row is ${JSON.stringify(firstB)}`);
+      if (bClaude?.costUsd !== null || firstB?.costUsd !== null) fail("b:no-cost", `a subscription run shows a cost: ${JSON.stringify(firstB)}`);
       notes.push(`b: ${firstB?.worker} ${JSON.stringify(bClaude)}`);
 
       // c: the same on an API key: tokens and the cost Claude Code reported.
@@ -238,7 +236,7 @@ await runGoal(async () => {
       firstC = coderOf(await query(dev.served, PEOPLE.c));
       const cClaude = firstC?.bySource.find((s) => s.source === "claude-code");
       if (cClaude?.inputTokens !== 1000 || cClaude.outputTokens !== 200 || cClaude.billing !== "api-key" || cClaude.costUsd !== 0.42) {
-        failures.push(`c:reported-cost — the coder's row is ${JSON.stringify(firstC)}`);
+        fail("c:reported-cost", `the coder's row is ${JSON.stringify(firstC)}`);
       }
       notes.push(`c: ${firstC?.worker} ${JSON.stringify(cClaude)}`);
 
@@ -247,10 +245,10 @@ await runGoal(async () => {
       const cView = await view(dev.served, PEOPLE.c, false);
       const bShown = bView.rows.flatMap((r) => r.sources).find((s) => s.source === "claude-code");
       const cShown = cView.rows.flatMap((r) => r.sources).find((s) => s.source === "claude-code");
-      if (bShown?.cost !== "cost not reported" || !bShown.name?.includes("subscription")) failures.push(`b:no-cost — the view shows ${JSON.stringify(bShown)}`);
-      if (cShown?.cost !== "$0.42, reported by Claude Code" || !cShown.name?.includes("API key")) failures.push(`c:reported-cost — the view shows ${JSON.stringify(cShown)}`);
-      if (cShown?.tokens !== "1,200 tokens") failures.push(`c:view-tokens — the view shows ${JSON.stringify(cShown)}`);
-      if (cView.order.at(-1) !== "worker-usage" || cView.order.length < 2) failures.push(`view:under-the-windows — Usage is laid out ${JSON.stringify(cView.order)}`);
+      if (bShown?.cost !== "cost not reported" || !bShown.name?.includes("subscription")) fail("b:no-cost", `the view shows ${JSON.stringify(bShown)}`);
+      if (cShown?.cost !== "$0.42, reported by Claude Code" || !cShown.name?.includes("API key")) fail("c:reported-cost", `the view shows ${JSON.stringify(cShown)}`);
+      if (cShown?.tokens !== "1,200 tokens") fail("c:view-tokens", `the view shows ${JSON.stringify(cShown)}`);
+      if (cView.order.at(-1) !== "worker-usage" || cView.order.length < 2) fail("view:under-the-windows", `Usage is laid out ${JSON.stringify(cView.order)}`);
       noQuota("b", bView.text);
       noQuota("c", cView.text);
       notes.push(`view: b ${JSON.stringify(bShown)}; c ${JSON.stringify(cShown)}; order ${JSON.stringify(cView.order)}`);
@@ -261,41 +259,41 @@ await runGoal(async () => {
       const aliceRows = await query(dev.served, PEOPLE.alice);
       const bobRows = await query(dev.served, PEOPLE.bob);
       const total = (rows: Row[]) => rows.reduce((sum, row) => sum + row.tokens.input + row.tokens.output, 0);
-      if (total(aliceRows) !== 1200) failures.push(`e:only-alices — Alice reads ${total(aliceRows)} tokens: ${JSON.stringify(aliceRows)}`);
-      if (total(bobRows) !== 600) failures.push(`e:only-bobs — Bob reads ${total(bobRows)} tokens: ${JSON.stringify(bobRows)}`);
+      if (total(aliceRows) !== 1200) fail("e:only-alices", `Alice reads ${total(aliceRows)} tokens: ${JSON.stringify(aliceRows)}`);
+      if (total(bobRows) !== 600) fail("e:only-bobs", `Bob reads ${total(bobRows)} tokens: ${JSON.stringify(bobRows)}`);
       notes.push(`e: Alice ${total(aliceRows)}, Bob ${total(bobRows)}`);
 
       // f: attempt one answers nothing and fails its check; attempt two passes. Both count.
       const fTask = await runTask(dev.served, PEOPLE.f, "f");
-      if (fTask.status !== "done" || ranTimes("f") !== 2) failures.push(`f:setup — the task ended ${fTask.status} after ${ranTimes("f")} attempt(s)`);
+      if (fTask.status !== "done" || ranTimes("f") !== 2) fail("f:setup", `the task ended ${fTask.status} after ${ranTimes("f")} attempt(s)`);
       const fRow = coderOf(await query(dev.served, PEOPLE.f));
       const fClaude = fRow?.bySource.find((s) => s.source === "claude-code");
-      if ((fClaude?.inputTokens ?? 0) + (fClaude?.outputTokens ?? 0) !== 1500 || fClaude?.runs !== 2) failures.push(`f:1500 — after two attempts the coder's row is ${JSON.stringify(fRow)}`);
+      if ((fClaude?.inputTokens ?? 0) + (fClaude?.outputTokens ?? 0) !== 1500 || fClaude?.runs !== 2) fail("f:1500", `after two attempts the coder's row is ${JSON.stringify(fRow)}`);
       notes.push(`f: ${fTask.status} after ${ranTimes("f")} attempts; ${JSON.stringify(fClaude)}`);
 
       // h: a task that fails for good; the Error Reporter drafts its report, under the operator.
       const hTask = await runTask(dev.served, PEOPLE.h, "h");
-      if (hTask.status === "done") failures.push(`h:setup — the task tagged h completed`);
+      if (hTask.status === "done") fail("h:setup", `the task tagged h completed`);
       let reporterRow: Row | undefined;
       for (const until = Date.now() + 120_000; Date.now() < until && reporterRow === undefined; await sleep(1_000)) {
         reporterRow = rowOf(await query(dev.served, PEOPLE.operator), "error-reporter");
       }
       const reported = reporterRow?.bySource.find((s) => s.source === "claude-code");
       if (reported === undefined || ranTimes("report") < 1 || reported.inputTokens !== 900 * reported.runs || reported.outputTokens !== 100 * reported.runs) {
-        failures.push(`h:under-the-reporter — after ${ranTimes("report")} draft run(s) the operator reads ${JSON.stringify(reporterRow)}`);
+        fail("h:under-the-reporter", `after ${ranTimes("report")} draft run(s) the operator reads ${JSON.stringify(reporterRow)}`);
       }
       notes.push(`h: task ${hTask.status} after ${ranTimes("h")} attempts; Error Reporter ${JSON.stringify(reported)}`);
 
       // g, second half: 8 days old, after a restart: in 30 days, not in 7.
       const g7 = await query(dev.served, PEOPLE.g, 7);
       const g30 = await query(dev.served, PEOPLE.g, 30);
-      if (rowOf(g7, "researcher") !== undefined) failures.push(`g:not-in-7-days — 7 days reads ${JSON.stringify(g7)}`);
-      if (rowOf(g30, "researcher")?.tokens.input !== 4) failures.push(`g:in-30-days — 30 days reads ${JSON.stringify(g30)}`);
+      if (rowOf(g7, "researcher") !== undefined) fail("g:not-in-7-days", `7 days reads ${JSON.stringify(g7)}`);
+      if (rowOf(g30, "researcher")?.tokens.input !== 4) fail("g:in-30-days", `30 days reads ${JSON.stringify(g30)}`);
       const gView7 = await view(dev.served, PEOPLE.g, false, 7);
       const gView30 = await view(dev.served, PEOPLE.g, false, 30);
-      if (gView7.rows.length !== 0) failures.push(`g:not-in-7-days — the view's 7 days shows ${JSON.stringify(gView7.rows)}`);
-      if (gView30.rows[0]?.worker !== "researcher") failures.push(`g:in-30-days — the view's 30 days shows ${JSON.stringify(gView30.rows)}`);
-      if (!/UTC/.test(gView30.text)) failures.push(`g:utc — the view doesn't say its days are UTC: "${gView30.text}"`);
+      if (gView7.rows.length !== 0) fail("g:not-in-7-days", `the view's 7 days shows ${JSON.stringify(gView7.rows)}`);
+      if (gView30.rows[0]?.worker !== "researcher") fail("g:in-30-days", `the view's 30 days shows ${JSON.stringify(gView30.rows)}`);
+      if (!/UTC/.test(gView30.text)) fail("g:utc", `the view doesn't say its days are UTC: "${gView30.text}"`);
       notes.push(`g: 7 days ${g7.length} row(s), 30 days ${JSON.stringify(rowOf(g30, "researcher")?.tokens)}; view 7 ${gView7.rows.length}, 30 ${gView30.rows.length}`);
     } finally {
       await stop("dev", dev.served);
@@ -307,7 +305,7 @@ await runGoal(async () => {
     writeSetup();
     const prod = await start("production", { production: true });
     try {
-      if (!prod.stood.includes("NODE_ENV=production") || !prod.stood.includes("traces=off")) failures.push(`d:setup — the production Lab stood "${prod.stood}"`);
+      if (!prod.stood.includes("NODE_ENV=production") || !prod.stood.includes("traces=off")) fail("d:setup", `the production Lab stood "${prod.stood}"`);
       await talkToResearcher(prod.served, PEOPLE.a, 2, "a-prod");
       await runTask(prod.served, PEOPLE.b, "b-prod");
       await runTask(prod.served, PEOPLE.c, "c-prod");
@@ -316,12 +314,12 @@ await runGoal(async () => {
       for (const [leg, person, first] of [["a", PEOPLE.a, firstA], ["b", PEOPLE.b, firstB], ["c", PEOPLE.c, firstC]] as const) {
         const after = rowOf(await query(prod.served, person), first?.worker ?? "");
         if (JSON.stringify(shape(after)) !== JSON.stringify(doubled(first))) {
-          failures.push(`d:same-numbers — leg ${leg} in production added ${JSON.stringify(shape(after))} over development's ${JSON.stringify(shape(first))}`);
+          fail("d:same-numbers", `leg ${leg} in production added ${JSON.stringify(shape(after))} over development's ${JSON.stringify(shape(first))}`);
         }
         notes.push(`d: ${leg} after production ${JSON.stringify(shape(after))}`);
       }
       // g survives a second restart too.
-      if (rowOf(await query(prod.served, PEOPLE.g, 30), "researcher")?.tokens.input !== 4) failures.push(`g:in-30-days — after a second restart 30 days lost the record`);
+      if (rowOf(await query(prod.served, PEOPLE.g, 30), "researcher")?.tokens.input !== 4) fail("g:in-30-days", `after a second restart 30 days lost the record`);
     } finally {
       await stop("production", prod.served);
     }
@@ -332,14 +330,14 @@ await runGoal(async () => {
     const onCodex = await start("codex", { harness: "codex" });
     try {
       const iTask = await runTask(onCodex.served, PEOPLE.i, "i");
-      if (iTask.status !== "done") failures.push(`i:run — the task ended ${iTask.status}: ${iTask.error ?? ""}`);
+      if (iTask.status !== "done") fail("i:run", `the task ended ${iTask.status}: ${iTask.error ?? ""}`);
       const iRow = (await query(onCodex.served, PEOPLE.i)).find((row) => row.bySource.some((s) => s.source === "codex"));
       const iCodex = iRow?.bySource.find((s) => s.source === "codex");
-      if (iCodex?.inputTokens !== 700 || iCodex.outputTokens !== 300 || iCodex.billing !== "api-key") failures.push(`i:codex-tokens — the coder's row is ${JSON.stringify(iRow)}`);
-      if (iCodex?.costUsd !== null || iRow?.costUsd !== null) failures.push(`i:no-cost — Codex shows a cost: ${JSON.stringify(iRow)}`);
+      if (iCodex?.inputTokens !== 700 || iCodex.outputTokens !== 300 || iCodex.billing !== "api-key") fail("i:codex-tokens", `the coder's row is ${JSON.stringify(iRow)}`);
+      if (iCodex?.costUsd !== null || iRow?.costUsd !== null) fail("i:no-cost", `Codex shows a cost: ${JSON.stringify(iRow)}`);
       const iView = await view(onCodex.served, PEOPLE.i, false);
       const iShown = iView.rows.flatMap((r) => r.sources).find((s) => s.source === "codex");
-      if (iShown?.cost !== "cost not reported") failures.push(`i:no-cost — the view shows ${JSON.stringify(iShown)}`);
+      if (iShown?.cost !== "cost not reported") fail("i:no-cost", `the view shows ${JSON.stringify(iShown)}`);
       notes.push(`i: ${iRow?.worker} ${JSON.stringify(iCodex)}; view ${JSON.stringify(iShown)}`);
     } finally {
       await stop("codex", onCodex.served);
@@ -352,17 +350,5 @@ await runGoal(async () => {
   if (process.env.GOAL_KEEP_STORE === undefined) rmSync(storeDir, { recursive: true, force: true });
   for (const note of notes) say(note);
 
-  if (control !== undefined) {
-    const red = control.assertions.filter((name) => failures.some((f) => f.startsWith(`${name} `)));
-    const missed = control.assertions.filter((name) => !red.includes(name));
-    failures.unshift(
-      missed.length === 0
-        ? `control ${control.name}: failed on ${red.join(", ")}, as it must`
-        : `control ${control.name}: did NOT fail on ${missed.join(", ")}, so the check can't see what the control removes`,
-    );
-  }
-  return {
-    failures,
-    evidence: `legs a to i PASS in ${Math.round((Date.now() - started) / 1000)} s`,
-  };
-});
+  evidence(`legs a to i PASS in ${Math.round((Date.now() - started) / 1000)} s`);
+}).run();

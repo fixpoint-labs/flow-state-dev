@@ -367,7 +367,6 @@ export type {
   ChoiceQuestion,
   EvaluationInput,
   EvaluationModel,
-  EvaluationQuestionType,
   EvaluatorAnswer,
   EvaluatorAnswers,
   EvaluatorOutput,

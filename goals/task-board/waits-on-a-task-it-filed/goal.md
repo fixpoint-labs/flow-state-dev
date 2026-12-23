@@ -23,7 +23,7 @@ Leg `d` (a plan's drain waiting on a step filed `session: "new"`) and its contro
 
 **Controls:** a scratch patch to the code under test, applied as it loads (`goals/lib/module-patch.mts`), printed by the run, and refused when it never reached the code.
 
-- `GOAL_CONTROL=deadline-cancels`: the deadline cancels the waited-on task, as before FIX-2082 (`packages/orchestration/src/tasks/helpers/wait-on-task.ts`). Must FAIL leg `c` on *"at the deadline the task is in_progress on attempt 1"* and *"a second wait gets it completed"*.
+- `GOAL_CONTROL=deadline-cancels`: the deadline cancels the waited-on task, as before FIX-2082 (`packages/orchestration/src/tasks/helpers/wait-on-task.ts`). Must FAIL leg `c` on *"at the deadline the task is in_progress on attempt 1"* and *"a second wait gets it completed"*. Every later deadline in leg `c` cancels its task too, so *"an ending after the deadline reaches the running request once, on its next read"*, *"a request that ended without reading it hears it once"* and the kill case's *"killed mid-wait, the deadline resumes it within due time plus 2 s"* may go red with them.
 
 On `main` before FIX-2082 legs `a` and `b` fail: `getTask` takes no `wait`, a task session's request is refused any wait, and no dispatcher waits.
 

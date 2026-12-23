@@ -37,6 +37,8 @@ export const milestoneInputSchema = z.object({
   reason: z.string(),
   /** The data of the event that started this turn, or null when no event did. */
   event: z.record(z.unknown()).nullable(),
+  /** The line the milestone's act returned this round, for its judge; null while the act runs, or when the milestone has none. */
+  did: z.string().nullable(),
 });
 export type MilestoneInput = z.infer<typeof milestoneInputSchema>;
 

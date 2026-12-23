@@ -12,6 +12,9 @@
  * helper and the real `--preview`. Every verdict probes the port and the
  * process table; the host's listing is only ever compared against them.
  *
+ * Built on the goal DSL: one check, each verdict its own tag; the control is
+ * declared on the goal and read by the removal.
+ *
  * Run:      pnpm tsx goals/workspace/host-owned-process/run.mts
  * Control:  GOAL_CONTROL=no-stop (removal skips the stop: must FAIL stopped-before-removal, and nothing else)
  */
@@ -22,17 +25,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localWorkspaceHost, occupyWorktree, releaseLock, stopProcessGroups } from "@flow-state-dev/workspace";
 import { locateSessionWorktree, provisionSessionWorktree, worktreeRoot } from "../../../apps/kitchen-sink/lib/harness-worktree.ts";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 type Leg = "removed" | "restarted" | "stopped" | "killed";
 const fixture = loadFixture<{ processName: string; branches: Record<Leg, string>; liveUser: string; otherUser: string }>(import.meta.url);
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-/** Each control must redden exactly these legs. */
-const EXPECTED: Record<string, string[]> = { "no-stop": ["stopped-before-removal"] };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const git = (cwd: string, ...args: string[]) =>
@@ -103,14 +100,12 @@ for (const leg of Object.keys(fixture.branches) as Leg[]) {
   cwd[leg] = (await host.provision({ kind: "repo", repo }, { place: ["runs", leg], branch: fixture.branches[leg] })).cwd;
 }
 
-await runGoal(async (failures, tell) => {
-  const legs: Record<string, boolean> = {};
-  const check = (name: string, ok: boolean, detail: string) => {
-    legs[name] = ok;
-    if (!ok) failures.push(`${name}: ${detail}`);
-  };
-  const groups: number[] = [];
-  try {
+await goal("workspace › it keeps a worktree's process running until it is stopped or the worktree is removed", { model: "n/a" })
+  // Removal skips the stop: it must redden this, and nothing else.
+  .control("no-stop", { mustFail: ["stopped-before-removal"] })
+  .it("a worktree's process runs until it is stopped or the worktree is removed", async ({ control, check, over, evidence, defer }) => {
+    const groups: number[] = [];
+    defer(() => stopProcessGroups(groups, { graceMs: 100 }));
     // ---- serve, from a short-lived process: it has ended by the time the port is probed ----
     const served = fsdev(root, "--serve", cwd.removed, "--name", fixture.processName);
     const port = portIn(served.stdout ?? "");
@@ -133,7 +128,7 @@ await runGoal(async (failures, tell) => {
     if (livePid !== null) groups.push(groupOf(livePid));
     if (killedPid !== null) await stopProcessGroups([groupOf(killedPid)], { graceMs: 100 });
     const restarted = await appHost().processes!();
-    const listedPorts = tell.over("restart · processes a fresh host lists", restarted.map((entry) => entry.port));
+    const listedPorts = over("restart · processes a fresh host lists", restarted.map((entry) => entry.port));
     check(
       "after-restart",
       livePid !== null && (await pidOn(livePort)) === livePid && listedPorts.includes(livePort) && !listedPorts.includes(killedPort),
@@ -162,7 +157,7 @@ await runGoal(async (failures, tell) => {
     // ---- removal: the port answered until the remove, then is closed, and no member of the group is left ----
     const answeredBefore = await answersNow(port);
     const removal =
-      CONTROL === "no-stop"
+      control === "no-stop"
         ? // The removal as it was: git takes the tree, and whatever runs there is left alone.
           spawnSync("git", ["worktree", "remove", cwd.removed], { cwd: repo, encoding: "utf8" })
         : fsdev(root, "--remove", cwd.removed);
@@ -219,22 +214,10 @@ await runGoal(async (failures, tell) => {
     );
     git(repo, "switch", "-q", "main");
 
-    if (CONTROL !== "") {
-      const red = Object.entries(legs).filter(([, ok]) => !ok).map(([name]) => name).sort();
-      const want = [...EXPECTED[CONTROL]!].sort();
-      if (JSON.stringify(red) === JSON.stringify(want)) {
-        return { failures: [...failures, `control ${CONTROL} reddened exactly ${want.join(", ")}, as it must`], evidence: "" };
-      }
-      return { failures: [...failures, `control ${CONTROL} reddened ${JSON.stringify(red)}, expected ${JSON.stringify(want)}`], evidence: "" };
-    }
-    return {
-      failures,
-      evidence:
-        `a ${fixture.processName} server outlived the command that served it (pid ${pid}, port ${port}); a fresh host listed the live one and dropped the killed one; ` +
-        `--stop closed its port and group; removal closed port ${port} and left nothing of group ${group} though it ignores SIGTERM; ` +
-        `${fixture.liveUser} works in the checkout, ${fixture.otherUser} in a worktree with the checkout untouched; the preview refused while the checkout was held, and the live session refused on the preview`,
-    };
-  } finally {
-    await stopProcessGroups(groups, { graceMs: 100 });
-  }
-});
+    evidence(
+      `a ${fixture.processName} server outlived the command that served it (pid ${pid}, port ${port}); a fresh host listed the live one and dropped the killed one; ` +
+      `--stop closed its port and group; removal closed port ${port} and left nothing of group ${group} though it ignores SIGTERM; ` +
+      `${fixture.liveUser} works in the checkout, ${fixture.otherUser} in a worktree with the checkout untouched; the preview refused while the checkout was held, and the live session refused on the preview`,
+    );
+  })
+  .run();

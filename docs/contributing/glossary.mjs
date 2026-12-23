@@ -753,6 +753,14 @@ export const ENTRIES = [
     retires: [{ id: "hired-roster", check: "guard", re: /hired[ _-]?roster/gi, say: "roster" }],
   },
   {
+    term: "userSession",
+    means:
+      "A worker's setting, and a field on its roster entry: how apps offer the worker to its user by default. `ongoing` is one long-lived session, `as-needed` (what leaving it out means) a session for each piece of work, `none` no conversation at all, since its work comes by task, routine or message. It refuses nothing: any worker's session still opens, and answers if its flow does. It is not `hears`, a flow's word on where another worker's message may land, though a flow with `hears: \"task-sessions\"` always reads as `none`. Nor is it a delegate's `session: \"ongoing\"`, the one session a delegate keeps for the tasks of one conversation or workgroup: neither sets the other.",
+    decision: "FIX-3349 D1, D2",
+    // Not published until the release that ships it.
+    retires: [],
+  },
+  {
     term: "Coordinator",
     means: "A worker that hands each message to its delegates as routed tasks. Never a mailbox.",
     decision: "Workforce vocabulary; FIX-2248 WR-7",
@@ -1008,8 +1016,8 @@ export const ENTRIES = [
   },
   {
     term: "Harness",
-    means: "A coding agent a run drives as a block (Claude Code, Codex, Cursor): handed a prompt, it runs its own loop in a working folder and returns a run handle. As a value (`Harness`, from `@flow-state-dev/core/harness`) it is what fills the harness kit's `harnesses` slot: `{ id, label?, agent, readiness, pass, usage?, models?, defaultModel? }`. A coding task's run settings name one by `id`, and so does a worker's `harness:` line, which a task carrying none runs on. Its `defaultModel` is the model a task naming none freezes at its first claim.",
-    decision: "Owner, 2026-11-11 (epic FIX-2618 O1, the harness shape); FIX-2627; FIX-2878 (a task's run settings name it)",
+    means: "A coding agent a run drives as a block (Claude Code, Codex, Cursor): handed a prompt, it runs its own loop in a working folder and returns a run handle. As a value (`Harness`, from `@flow-state-dev/core/harness`) it is what fills the harness kit's `harnesses` slot: `{ id, label?, agent, readiness, pass, usage?, models?, defaultModel? }`. A coder names the one it runs by `id`, in its `harness:` line; a coder may leave it out only when the app fills exactly one. Its `defaultModel` is the model a task naming none freezes at its first claim.",
+    decision: "Owner, 2026-11-11 (epic FIX-2618 O1, the harness shape); FIX-2627; FIX-3351 D2 (the coder names it)",
     retires: [],
   },
   {
@@ -1043,15 +1051,30 @@ export const ENTRIES = [
   },
   {
     term: "Run settings",
-    means: "What a coding task's run runs with: its `harness`, `model` and `plan`. Only the server writes them on a task, at filing: a filer's are dropped. A task filed from a coding run carries that run's; any other carries the server's default (the default harness, its `defaultModel` and the plan setting it implies). A model is an id, or an id with params, and other params are another model; one the harness doesn't list is refused at the first claim, which runs the harness's default and records why. `plan` is always on for a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`), and a task asking for plan on any other harness is refused at its claim; a plan run that wrote in its own checkout is not done.",
-    decision: "Epic FIX-2876 ER-2, ER-9, ER-10; FIX-2878",
-    retires: [],
+    means: "What a coding task's run runs with: its coder's `harness`, the task's `model` (else the harness's `defaultModel`), whether it plans, its review and its mode, frozen on the run record at the task's first claim. A task carries only `mode`, `issue` and `model`: a filer sets the model, checked against the coder's list at filing, and a `harness` or `plan` on a task is refused by name. A model is an id, or an id with params (an effort), and other params are another model. A run plans when its harness is a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`); a plan run that wrote in its own checkout is not done.",
+    decision: "FIX-3351 D2 (the coder settles the agent, the filer writes the model), over epic FIX-2876 ER-2, ER-10; ER-9; FIX-2878",
+    // Code only: the published pages and READMEs that still name them are rewritten at release (`/release-docs`).
+    retires: [
+      {
+        id: "coder-lock",
+        check: "sweep",
+        files: CODE,
+        pattern: /\b(harness_locked|WorkerLock|harnessLock)\b/,
+      },
+    ],
   },
   {
-    term: "Lock",
-    means: "A coding worker's `lock:`: the values its tasks must run with, for any of the run settings and the mode. A task that differs on a locked field is refused by name, at filing and at claim, never swapped to fit.",
-    decision: "Epic FIX-2876 ER-11; FIX-2878 D3",
-    retires: [],
+    term: "Preferred coder",
+    means: "The coder a teammate hands a coding task to when the user names none (`preferredCoder`, a coder's worker id, in the teammate's settings). Advice the teammate is told, never enforced; its delegate list is what the board enforces. One off that list counts as none.",
+    decision: "Owner, 2026-12-22 (FIX-3351 D3): replaces *Code with*, a per-conversation pick of the coding agent",
+    retires: [
+      {
+        id: "code-with",
+        check: "sweep",
+        files: CODE,
+        pattern: /\b(codeWith\w*|CodeWith\w*|CODE_WITH_FIELD|defaultHarness)\b/,
+      },
+    ],
   },
   {
     term: "Starter",
@@ -1264,10 +1287,10 @@ export const ENTRIES = [
     retires: [],
   },
   {
-    term: "Sidebar and section (Teammates)",
+    term: "Sidebar, section and page (Teammates)",
     means:
-      "A sidebar is a whole list panel picked on Teammates' left rail: the default one (the team) or a plugin's own, a fill of `teammates.slots.sidebars`. A section is a part of the default sidebar under its own header and fold, a fill of `teammates.slots.sections`, with its items in `teammates.slots.sectionItems`. Neither is a tab; tabs are the right panel's.",
-    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias",
+      "A sidebar is a whole list panel picked on Teammates' left rail: the default one (the team) or a plugin's own, a fill of `teammates.slots.sidebars`. A page is a plugin's screen in the main area, where a conversation is, a fill of `teammates.slots.pages`. Each has a tab on the left rail; a sidebar that `opens` a page shares one with it. A content tab is a plugin's screen beside one teammate's conversation, in the main area, a fill of `teammates.slots.contentTabs`; the conversation is always one of the tabs. A section is a part of the default sidebar under its own header and fold, a fill of `teammates.slots.sections`, with its items in `teammates.slots.sectionItems`. The tab is the button that picks a sidebar or a page, never the thing itself; the right panel's tabs are its own.",
+    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias. Page added by FIX-3345, content tab by FIX-3278",
     retires: [{ name: "tabItems" }, { name: "BUILT_IN_TABS" }, { name: "TeammatesTabProps" }],
   },
 ];
@@ -1939,7 +1962,7 @@ const KEPT_EXAMPLES = /^\.agents\/skills\/concept-doc\/example\//;
  * Tooling the checks can't read as prose: scripts, CI and hook config, other harnesses' settings
  * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin.
  */
-const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\//;
+const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\//;
 
 /** Tracked files the sweep deliberately does not read, each with its reason. */
 export const EXCLUDE = [

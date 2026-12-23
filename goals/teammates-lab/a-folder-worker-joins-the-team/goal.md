@@ -13,7 +13,7 @@
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/teammates-lab/a-folder-worker-joins-the-team/run.mts`
 **Controls:** each patches the code as the app loads it (`goals/lib/module-patch`).
-- `GOAL_CONTROL=no-folders`: the start hook hands Workforce no folders, as on `main`. Must fail `a:folder`, `b:user` and `c:plugin`.
+- `GOAL_CONTROL=no-folders`: the start hook hands Workforce no folders, as on `main`. Must fail `a:folder`, `b:user` and `c:plugin`; `d:report` and `e:reserved` go red with them (no folder is read, so none is reported and no folder claim is met).
 - `GOAL_CONTROL=no-reserve`: the reservation check is skipped. Must fail `e:reserved`.
 
 ## Verdict log

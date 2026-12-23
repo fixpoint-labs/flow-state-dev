@@ -19,7 +19,7 @@
 
 **Run:** `pnpm tsx goals/vocabulary/resource-names/a-consumer-meets-one-word/run.mts` (reads `HEAD`; `--at <ref>` reads another commit's tree with this checkout's rule laid over it: the glossary, the guard and the modules the guard imports). Takes about a minute and a half, so it is run by hand, not in CI.
 
-**Control:** `--at e4c37df54` (origin/main before FIX-2479): the tree before the renames. Must FAIL on `open`, listing the open names.
+**Control:** `GOAL_CONTROL=before-renames`, the same as `--at e4c37df54` (origin/main before FIX-2479), on the open leg alone: the tree before the renames. Must FAIL on `open`, listing the open names.
 
 ## Verdict log
 

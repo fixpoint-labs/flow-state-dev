@@ -84,6 +84,14 @@ describe("a roster row's shown settings", () => {
   });
 });
 
+// FIX-3295 D3. A screen that changes who a worker hands work to patches these, so a flow that shows nothing must still show them.
+it("shows who a worker can hand work to on any flow, though its flow names no setting to show", async () => {
+  const h = host();
+  expect((await h.rosterAction("alice", "hire", { id: "lead", flow: "fixture-worker", settings: { delegates: ["scribe"], delegatesExcept: ["mine"] } })).error).toBeUndefined();
+  const { entries } = await h.rawRoster("alice");
+  expect(entries.find((entry) => entry.id === "lead")?.settings).toEqual({ delegates: ["scribe"], delegatesExcept: ["mine"] });
+});
+
 describe("a flow's showSettings, checked at hire", () => {
   const stores = () => createInMemoryStores();
 

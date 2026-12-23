@@ -76,7 +76,7 @@ you fetch it first.
 
 | | |
 |---|---|
-| **Instead of** | The coordinator attaching a project's MCP servers to the workers it hands work to, through `handOff` (retiring, [FIX-1870 D2](../FIX-1870/DECISIONS.md#d2)) or a field on `dispatchTask` · or MCP servers in a worker's `WORKER.md` |
+| **Instead of** | The coordinator attaching a project's MCP servers to the workers it hands work to, through `handOff` (retiring, [FIX-1870 D2](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/DECISIONS.md#d2)) or a field on `dispatchTask` · or MCP servers in a worker's `WORKER.md` |
 | **Because** | A hand-over carries config only on the paths that use it: a row approved in Inbox, or filed by the chief of staff, would miss it. The run's own task row names its project on every path, and that read already gives the run its repository. A worker serves many projects, so its file can't say which tracker a project uses |
 | **Locks in** | MCP servers are a project setting, read when a coding run starts. FSD connects to them for the run with its owner's key, and the harness gets their tools only, through one generic option, `mcpTools` ([ER-9](BUSINESS-RULES.md#what-no-child-may-do)). A row names a host-approved server alias only; the alias's endpoint is host config, the key is each person's own, set on Settings, and the key reaches FSD's MCP connection only ([ER-6](BUSINESS-RULES.md#what-a-person-gets-and-what-they-dont), [ER-14](BUSINESS-RULES.md#what-no-child-may-do)). A row that could name a URL and a variable could send any host secret anywhere. Coding runs only in this epic, Claude Code first; Cursor and Codex later |
 

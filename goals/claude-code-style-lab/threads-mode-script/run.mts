@@ -11,9 +11,11 @@
  * repository's worktrees and branches), never from the lab's hooks or its React state. Answers and
  * reviews are typed and clicked, never sent through a package call.
  *
+ * A failure's tag is its signal's number (`1` to `6`), or `setup` for the header.
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command). Each plants a change for the
  * run and puts it back after:
- *   - `no-delegates`: the lead's `WORKER.md` with no delegates. Must FAIL signal 2.
+ *   - `no-delegates`: the lead's `WORKER.md` with no delegates. Must FAIL signal 2 (1 may go red with it).
  *   - `ongoing`: the lead told to file each thread with `session: "ongoing"`. Must FAIL signal 2.
  *   - `no-review`: the thread worker's `WORKER.md` without its review line. Must FAIL signal 4.
  *   - `no-project`: a lead session made with no project. Must FAIL signal 6, with the
@@ -28,9 +30,10 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
-import { goalAttempts, goalTmpDir, loadFixture, REPO_ROOT, runGoal, RUN_STAMP, stopProcessGroup, type Tell } from "../../lib/index.mts";
+import { goalAttempts, goalTmpDir, loadFixture, REPO_ROOT, RUN_STAMP, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { clonesUnder, git, LAB, labCheckout, makeRepository, sleep, startLab } from "../lab.mts";
+import { clonesUnder, failEach, git, LAB, labCheckout, makeRepository, sleep, startLab } from "../lab.mts";
 
 const fixture = loadFixture<{ project: string; ask: string; answer: string; change: string }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -98,7 +101,7 @@ function plant(control: string): () => void {
 const OPEN = new Set(["queued", "running", "waiting"]);
 
 /** One attempt: a fresh lab, a fresh project, the six steps. */
-async function attempt(n: number, failures: string[], notes: string[], tell: Tell): Promise<"retry" | "graded"> {
+async function attempt(n: number, failures: string[], notes: string[], over: LegContext["over"]): Promise<"retry" | "graded"> {
   const scratch = goalTmpDir(`claude-code-style-threads-${n}`);
   const before = failures.length;
   // A retry is for a model that gave nothing to grade, never a way past a signal that already failed.
@@ -220,7 +223,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       // Side by side: three open at once, none waiting in line, each in a run session of its own.
       if (filed.length >= 3 && filed.every((task) => OPEN.has(task.status) && task.status !== "queued") && sessions.size === filed.length) together = filed;
     }
-    tell.over("page polls while the threads start", timeline);
+    over("page polls while the threads start", timeline);
     const last = await snapshot(page);
     const mine = last.user.find((text) => text.includes(fixture.ask.slice(0, 40)));
     if (mine === undefined) failures.push("1: your line never showed in the thread");
@@ -394,7 +397,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       if (git(repo, "status", "--porcelain") !== "") failures.push("6: the merge left the project's files changed");
     } else if (git(repo, "rev-parse", "HEAD") !== repoHead || git(repo, "status", "--porcelain") !== "") failures.push("6: the project's checked-out branch or files changed");
     if (labCheckout() !== labBefore) failures.push("6: the lab's own checkout changed");
-    if (errors.length > 0) failures.push(`page errors: ${errors.join(" | ")}`);
+    if (errors.length > 0) failures.push(`page-errors: ${errors.join(" | ")}`);
     notes.push(`${together.length} threads side by side; answered "${asked.title}"; coding thread ${coding.id}; worktree ${committed[0] ?? "none"}`);
     return "graded";
   } finally {
@@ -403,25 +406,29 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
   }
 }
 
-await runGoal(async (failures, tell) => {
-  // The pages `--app` serves are the lab's built ones.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
-  const unplant = plant(CONTROL);
-  try {
+await goal("claude-code-style-lab › threads-mode script", { model: "the lab's default" })
+  .control("no-delegates", { mustFail: ["2"], alsoRed: ["1"] })
+  .control("ongoing", { mustFail: ["2"] })
+  .control("no-review", { mustFail: ["4"] })
+  .control("no-project", { mustFail: ["6"] })
+  .control("no-mapping", { mustFail: ["6"] })
+  .it("threads mode files threads, asks, reviews and changes code as the script says", async ({ control, fail, over, evidence, defer }) => {
+    // The pages `--app` serves are the lab's built ones.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
+    defer(plant(control));
     const notes: string[] = [];
     const attempts = goalAttempts(3);
     for (let n = 1; n <= attempts; n += 1) {
-      const before = failures.length;
-      const outcome = await attempt(n, failures, notes, tell);
+      const failures: string[] = [];
+      const outcome = await attempt(n, failures, notes, over);
       if (outcome === "graded") {
-        tell.over("attempts graded", [n]);
-        return { failures, evidence: `attempt ${n} of ${attempts}: ${notes.join("; ")}` };
+        over("attempts graded", [n]);
+        failEach(failures, fail);
+        evidence(`attempt ${n} of ${attempts}: ${notes.join("; ")}`);
+        return;
       }
-      notes.push(...failures.splice(before).map((failure) => `attempt ${n}: ${failure}`));
+      notes.push(...failures.map((failure) => `attempt ${n}: ${failure}`));
     }
-    failures.push(`the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
-    return { failures, evidence: "" };
-  } finally {
-    unplant();
-  }
-});
+    fail("attempts", `the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
+  })
+  .run();

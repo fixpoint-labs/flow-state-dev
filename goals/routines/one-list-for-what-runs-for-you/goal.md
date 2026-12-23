@@ -25,7 +25,7 @@
 
 **Controls:** each patches the code under test as it loads (`goals/lib/module-patch.mts`); nothing is written to the checkout.
 
-- `GOAL_CONTROL=schedules-only`: the list reads the schedule collection only. Must FAIL `a:every-writer` (and `a:the-seed`, `a:equals-the-store`, `g:lists`, `f:once`).
+- `GOAL_CONTROL=schedules-only`: the list reads the schedule collection only. Must FAIL `a:every-writer` (and `a:the-seed`, `a:equals-the-store`, `g:lists`, `f:once`; and `f:change-reaches-the-routine`, `f:keeps-the-pause`, since the seeded event routine is never listed, so it is neither paused nor read back).
 - `GOAL_CONTROL=pause-keeps-index`: a pause turns the subscription off and leaves its index entry (graded before any event, since delivery heals a stale entry). Must FAIL `b:out-of-the-index` (and `c:read-rechecked`, `f:keeps-the-pause`, by the same cause).
 - `GOAL_CONTROL=seed-unpauses`: a seed writes declared routines on (the clock routine `enabled: true`, the event routine as a fresh subscribe). Must FAIL `f:keeps-the-pause`.
 - `GOAL_CONTROL=resume-drops-task`: a resume turns it on without its task (the resume's transition drops `taskId`). Must FAIL `h:keeps-its-task`.

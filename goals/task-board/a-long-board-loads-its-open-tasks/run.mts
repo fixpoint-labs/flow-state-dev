@@ -6,19 +6,19 @@
  * file, Postgres on PGlite), serving one flow over a durable task board (a
  * session-scoped task ledger). Per board in the fixture, in a session of its
  * own:
- *   1. Open the empty board once, then seed its finished and open rows
- *      through the board's resource collection, a thousand a request.
- *   2. `dispatch`: one request resolves the board and claims the next task.
- *   3. `history`: one request reads a page of the board's history, then a
- *      second request reads the page after its cursor.
- *   4. `byId`: one request reads one finished task by id.
+ *   setup  open the empty board once, then seed its finished and open rows
+ *          through the board's resource collection, a thousand a request.
+ *   a      `dispatch`: one request resolves the board and claims the next task.
+ *   b      `history`: one request reads a page of the board's history, then a
+ *          second request reads the page after its cursor.
+ *   c      `byId`: one request reads one finished task by id.
  *
  * Each request's reads are the rows the store returned to it: every key under
  * the board's prefix that `get`, `getByPrefix`, `getAll` or
  * `listAcrossSessions` handed back, wrapped on the store under the engine.
  * Rows, never wall time.
  *
- * Signals (each failure is tagged `<signal>:<store>:<board>`):
+ * What each leg must see (failures are tagged `<leg>:<store>:<board>`):
  *   a  the dispatch request reads no more rows than the board's open tasks,
  *      no finished one, and claims an open task
  *   b  a history read returns one page (the fixture's size, finished tasks,
@@ -43,7 +43,8 @@ import { defineTaskCollection, taskSchema, type TaskCollectionRef } from "@flow-
 import { taskBoard, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import { createPostgresStores } from "@flow-state-dev/store-postgres/host";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
-import { goalTmpDir, loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const fixtureSchema = z.object({
   boards: z.array(z.object({ name: z.string(), finished: z.number().int().min(1), open: z.number().int().min(1) })).min(1),
@@ -212,73 +213,92 @@ const ids = (tag: "f" | "o", from: number, count: number) =>
 
 // ── the run ──────────────────────────────────────────────────────────────────
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  for (const name of ["memory", "sqlite", "postgres"] as const) {
-    const raw = await rawStores(name);
-    const reads = recordReads(raw);
-    const act = await boot(raw);
-    for (const shape of tell.over(`${name} · boards`, fixture.boards)) {
-      const session = `s_${shape.name}`;
-      const tag = (signal: string) => `${signal}:${name}:${shape.name}`;
-      const finished = ids("f", 1, shape.finished);
-      const open = ids("o", shape.finished + 1, shape.open);
-      const isFinished = new Set(finished);
+/** One board shape, seeded in its own session on one store. */
+interface Seeded {
+  name: StoreName;
+  shape: (typeof fixture.boards)[number];
+  session: string;
+  finished: string[];
+  isFinished: Set<string>;
+  act: Awaited<ReturnType<typeof boot>>;
+  reads: { take(): string[] };
+}
 
-      // 1. The empty board, then its rows.
-      await act("open", {}, session);
-      for (let i = 0; i < finished.length; i += SEED_BATCH) await act("seed", { ids: finished.slice(i, i + SEED_BATCH), finished: true }, session);
-      for (let i = 0; i < open.length; i += SEED_BATCH) await act("seed", { ids: open.slice(i, i + SEED_BATCH), finished: false }, session);
-      reads.take();
+await goal("task-board › a long board loads its open tasks", { model: "n/a", issue: "FIX-3306" })
+  .setup(async ({ defer }) => {
+    const seeded: Seeded[] = [];
+    for (const name of ["memory", "sqlite", "postgres"] as const) {
+      const raw = await rawStores(name);
+      defer(() => (raw as { close?: () => void }).close?.());
+      const reads = recordReads(raw);
+      const act = await boot(raw);
+      for (const shape of fixture.boards) {
+        const session = `s_${shape.name}`;
+        const finished = ids("f", 1, shape.finished);
+        const open = ids("o", shape.finished + 1, shape.open);
 
-      // 2. Dispatch.
+        // 1. The empty board, then its rows.
+        await act("open", {}, session);
+        for (let i = 0; i < finished.length; i += SEED_BATCH) await act("seed", { ids: finished.slice(i, i + SEED_BATCH), finished: true }, session);
+        for (let i = 0; i < open.length; i += SEED_BATCH) await act("seed", { ids: open.slice(i, i + SEED_BATCH), finished: false }, session);
+        reads.take();
+        seeded.push({ name, shape, session, finished, isFinished: new Set(finished), act, reads });
+      }
+    }
+    return { seeded };
+  })
+  .leg("a", "the dispatch request reads no more rows than the open tasks, no finished one, and claims an open task", async ({ seeded, over, check, evidence }) => {
+    for (const { name, shape, session, isFinished, act, reads } of over("boards", seeded)) {
+      const tag = `${name}:${shape.name}`;
       const dispatched = (await act("dispatch", {}, session)) as { claimed: string | null };
       const dispatchReads = reads.take();
       const dispatchFinished = dispatchReads.filter((id) => isFinished.has(id)).length;
-      if (dispatchReads.length > shape.open) failures.push(`${tag("a")}: the dispatch request read ${dispatchReads.length} rows, want at most the ${shape.open} open`);
-      if (dispatchFinished > 0) failures.push(`${tag("a")}: the dispatch request read ${dispatchFinished} finished rows, want 0`);
-      if (dispatched.claimed === null || isFinished.has(dispatched.claimed)) failures.push(`${tag("a")}: claimed ${JSON.stringify(dispatched.claimed)}, want an open task`);
-
-      // 3. History, a page and the page after it.
+      check(tag, dispatchReads.length <= shape.open, `the dispatch request read ${dispatchReads.length} rows, want at most the ${shape.open} open`);
+      check(tag, dispatchFinished === 0, `the dispatch request read ${dispatchFinished} finished rows, want 0`);
+      check(tag, dispatched.claimed !== null && !isFinished.has(dispatched.claimed), `claimed ${JSON.stringify(dispatched.claimed)}, want an open task`);
+      evidence(`${tag} (${shape.finished} finished, ${shape.open} open) dispatch read ${dispatchReads.length} (${dispatchFinished} finished)`);
+    }
+  })
+  .leg("b", "a history read returns one page of finished tasks, newest first, with a cursor to the next", async ({ seeded, over, check, fail, evidence }) => {
+    for (const { name, shape, session, finished, isFinished, act, reads } of over("boards", seeded)) {
+      const tag = `${name}:${shape.name}`;
+      reads.take();
       const first = (await act("history", { limit: fixture.page }, session)) as { missing?: true; tasks?: Array<{ id: string; status: string }>; next?: string | null };
       const firstReads = reads.take();
-      let historyNote = "no page read";
       if (first.missing === true || first.tasks === undefined) {
-        failures.push(`${tag("b")}: the board has no history page read`);
-      } else {
-        const newestFirst = [...finished].reverse().slice(0, fixture.page);
-        const got = tell.over(`${name} · ${shape.name} · first page`, first.tasks.map((task) => task.id));
-        if (JSON.stringify(got) !== JSON.stringify(newestFirst)) failures.push(`${tag("b")}: the first page was ${got.length} tasks from ${got[0]} to ${got.at(-1)}, want the ${newestFirst.length} newest finished from ${newestFirst[0]}`);
-        if (first.next == null) failures.push(`${tag("b")}: the first page carried no cursor, with ${shape.finished} finished tasks`);
-        const finishedRead = firstReads.filter((id) => isFinished.has(id)).length;
-        if (finishedRead > fixture.page) failures.push(`${tag("b")}: the history read read ${finishedRead} finished rows, want at most the page of ${fixture.page}`);
-        let secondNote = "";
-        if (first.next != null) {
-          const second = (await act("history", { limit: fixture.page, cursor: first.next }, session)) as { tasks: Array<{ id: string }> };
-          const secondReads = reads.take().filter((id) => isFinished.has(id)).length;
-          const want = [...finished].reverse().slice(fixture.page, fixture.page * 2);
-          const gotNext = second.tasks.map((task) => task.id);
-          if (JSON.stringify(gotNext) !== JSON.stringify(want)) failures.push(`${tag("b")}: the cursor's page was ${gotNext.length} tasks from ${gotNext[0]}, want ${want.length} from ${want[0]}`);
-          if (secondReads > fixture.page) failures.push(`${tag("b")}: the cursor's page read ${secondReads} finished rows, want at most ${fixture.page}`);
-          secondNote = `, next page ${gotNext.length} (${secondReads} finished read)`;
-        }
-        historyNote = `page ${got.length} + cursor (${finishedRead} finished read${secondNote})`;
+        fail(tag, "the board has no history page read");
+        continue;
       }
-
-      // 4. One finished task by id.
+      const newestFirst = [...finished].reverse().slice(0, fixture.page);
+      const got = over(`${tag} · first page`, first.tasks.map((task) => task.id));
+      check(tag, JSON.stringify(got) === JSON.stringify(newestFirst), `the first page was ${got.length} tasks from ${got[0]} to ${got.at(-1)}, want the ${newestFirst.length} newest finished from ${newestFirst[0]}`);
+      check(tag, first.next != null, `the first page carried no cursor, with ${shape.finished} finished tasks`);
+      const finishedRead = firstReads.filter((id) => isFinished.has(id)).length;
+      check(tag, finishedRead <= fixture.page, `the history read read ${finishedRead} finished rows, want at most the page of ${fixture.page}`);
+      let secondNote = "";
+      if (first.next != null) {
+        const second = (await act("history", { limit: fixture.page, cursor: first.next }, session)) as { tasks: Array<{ id: string }> };
+        const secondReads = reads.take().filter((id) => isFinished.has(id)).length;
+        const want = [...finished].reverse().slice(fixture.page, fixture.page * 2);
+        const gotNext = second.tasks.map((task) => task.id);
+        check(tag, JSON.stringify(gotNext) === JSON.stringify(want), `the cursor's page was ${gotNext.length} tasks from ${gotNext[0]}, want ${want.length} from ${want[0]}`);
+        check(tag, secondReads <= fixture.page, `the cursor's page read ${secondReads} finished rows, want at most ${fixture.page}`);
+        secondNote = `, next page ${gotNext.length} (${secondReads} finished read)`;
+      }
+      evidence(`${tag} history page ${got.length} + cursor (${finishedRead} finished read${secondNote})`);
+    }
+  })
+  .leg("c", "a finished task by id is one read of a finished row, and comes back done", async ({ seeded, over, check, evidence }) => {
+    for (const { name, shape, session, finished, isFinished, act, reads } of over("boards", seeded)) {
+      const tag = `${name}:${shape.name}`;
+      reads.take();
       const target = finished[Math.floor(finished.length / 2)]!;
       const found = (await act("byId", { id: target }, session)) as { status: string | null };
       const byIdReads = reads.take();
       const byIdFinished = byIdReads.filter((id) => isFinished.has(id));
-      if (found.status !== DONE) failures.push(`${tag("c")}: ${target} came back ${JSON.stringify(found.status)}, want ${DONE}`);
-      if (byIdFinished.length !== 1 || byIdFinished[0] !== target) failures.push(`${tag("c")}: reading ${target} by id read ${byIdFinished.length} finished rows, want the one`);
-
-      evidence.push(
-        `${name}/${shape.name} (${shape.finished} finished, ${shape.open} open): dispatch read ${dispatchReads.length} (${dispatchFinished} finished); ` +
-          `history ${historyNote}; by id ${byIdFinished.length} finished of ${byIdReads.length} read`
-      );
+      check(tag, found.status === DONE, `${target} came back ${JSON.stringify(found.status)}, want ${DONE}`);
+      check(tag, byIdFinished.length === 1 && byIdFinished[0] === target, `reading ${target} by id read ${byIdFinished.length} finished rows, want the one`);
+      evidence(`${tag} by id ${byIdFinished.length} finished of ${byIdReads.length} read`);
     }
-    (raw as { close?: () => void }).close?.();
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  })
+  .run();

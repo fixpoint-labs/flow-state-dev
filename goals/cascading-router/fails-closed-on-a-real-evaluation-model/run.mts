@@ -13,8 +13,10 @@
  * Leg (o): the same tree on `openai.evaluationModel("gpt-5.4-mini")`. Every
  * ticket must land on `ambiguous` with reason `no-confidence`, at level 1.
  *
+ * Built on the goal DSL: legs j and o, tagged as goal.md → Signal names them.
+ *
  * Run: pnpm tsx goals/cascading-router/fails-closed-on-a-real-evaluation-model/run.mts
- * Control: GOAL_CONTROL=open-on-missing (must FAIL leg o)
+ * Control: GOAL_CONTROL=open-on-missing (must fail o:ambiguous and o:one-verdict)
  */
 import { createOpenAI, openai } from "@ai-sdk/openai";
 import {
@@ -35,7 +37,8 @@ import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { createResponseEmitter } from "@flow-state-dev/engine/host";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { fail, loadFixture, runGoal, stripIntentOverrides } from "../../lib/index.mts";
+import { loadFixture, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 type Ticket = { id: string; message: string };
 type Fixture = {
@@ -51,13 +54,6 @@ const fx = loadFixture<Fixture>(import.meta.url);
 stripIntentOverrides();
 const JEV = "typesafe-ai/jev";
 const OPENAI_MODEL = "gpt-5.4-mini";
-const CONTROL = process.env.GOAL_CONTROL;
-if (CONTROL !== undefined && CONTROL !== "open-on-missing") {
-  fail(`unknown GOAL_CONTROL "${CONTROL}" (known: open-on-missing)`);
-}
-if (!process.env.AI_GATEWAY_API_KEY) {
-  fail("AI_GATEWAY_API_KEY is not set: this goal needs Vercel's AI Gateway to reach Jev");
-}
 
 /**
  * OpenAI's evaluation adapter. Direct with `OPENAI_API_KEY`; otherwise the same
@@ -186,61 +182,48 @@ async function run(model: string | EvaluationModel, ticket: Ticket, requestId: s
 
 const inRange = (c: unknown) => typeof c === "number" && c >= 0 && c <= 1;
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-
-  // ---- Leg (j): Jev reports confidence, and a clear ticket reaches the gated leaf ----
-  {
+await goal("cascading-router › it fails closed on a real evaluation model", { model: JEV, issue: "FIX-1558", needs: ["AI_GATEWAY_API_KEY"] })
+  // A gate that opens on a missing confidence. Where level 1 then opens onto level 2, o:level-2 goes red too.
+  .control("open-on-missing", { mustFail: ["o:ambiguous", "o:one-verdict"], alsoRed: ["o:level-2"] })
+  .leg("j", "Jev reports confidence, and a clear ticket reaches the gated leaf", async ({ fail, check, evidence }) => {
     const ticket = fx.clearTicket;
     const { result, received, verdicts, answers } = await run(JEV, ticket, "req_cascade_jev");
     if (result.error !== undefined) {
-      failures.push(`j0: the Jev run failed: ${result.error.message}`);
-    } else {
-      if ((result.output as { handledBy?: string })?.handledBy !== "escalate") {
-        failures.push(`j1: a clear billing-urgent ticket did not reach the gated leaf: ${JSON.stringify({ output: result.output, verdicts })}`);
-      }
-      if (!isDeepStrictEqual(received.escalate, [ticket])) {
-        failures.push(`j1: the leaf did not receive the ticket: ${JSON.stringify(received.escalate)}`);
-      }
-      const levels = verdicts.map((v) => v.level);
-      if (!isDeepStrictEqual(levels, ["root", "root/billing"]) || verdicts.some((v) => v.edge === undefined)) {
-        failures.push(`j2: expected an opened edge at both levels: ${JSON.stringify(verdicts)}`);
-      }
-      const walked = answers.map((a) => a.block);
-      const missing = answers.filter((a) => !inRange(Object.values(a.answers ?? {})[0]?.confidence));
-      if (!isDeepStrictEqual(walked, ["department", "billing-urgency"]) || missing.length > 0) {
-        failures.push(`j3: each walked level's answer must carry Jev's confidence: ${JSON.stringify(answers)}`);
-      }
-      evidence.push(
-        `Jev: ${ticket.id} → ${verdicts.map((v) => `${v.level}:${v.edge ?? v.ambiguous}(${String(v.confidence ?? "-")})`).join(" → ")} → escalate got the ticket`
-      );
+      fail("runs", `the Jev run failed: ${result.error.message}`);
+      return;
     }
-  }
-
-  // ---- Leg (o): OpenAI reports no confidence, so every ticket goes to ambiguous at level 1 ----
-  {
+    check("leaf", (result.output as { handledBy?: string })?.handledBy === "escalate", `a clear billing-urgent ticket did not reach the gated leaf: ${JSON.stringify({ output: result.output, verdicts })}`);
+    check("leaf", isDeepStrictEqual(received.escalate, [ticket]), `the leaf did not receive the ticket: ${JSON.stringify(received.escalate)}`);
+    const levels = verdicts.map((v) => v.level);
+    check("edges", isDeepStrictEqual(levels, ["root", "root/billing"]) && !verdicts.some((v) => v.edge === undefined), `expected an opened edge at both levels: ${JSON.stringify(verdicts)}`);
+    const walked = answers.map((a) => a.block);
+    const missing = answers.filter((a) => !inRange(Object.values(a.answers ?? {})[0]?.confidence));
+    check("confidence", isDeepStrictEqual(walked, ["department", "billing-urgency"]) && missing.length === 0, `each walked level's answer must carry Jev's confidence: ${JSON.stringify(answers)}`);
+    evidence(`Jev: ${ticket.id} → ${verdicts.map((v) => `${v.level}:${v.edge ?? v.ambiguous}(${String(v.confidence ?? "-")})`).join(" → ")} → escalate got the ticket`);
+  })
+  .leg("o", "OpenAI reports no confidence, so every ticket goes to ambiguous at level 1", async ({ control, fail, check, evidence }) => {
     const { model, via } = openaiEvaluationModel();
-    const gated = CONTROL === "open-on-missing" ? openOnMissing(model) : model;
+    const gated = control === "open-on-missing" ? openOnMissing(model) : model;
     const routed: string[] = [];
     for (const ticket of fx.tickets) {
       const { result, received, verdicts, answers } = await run(gated, ticket, `req_cascade_openai_${ticket.id}`);
       if (result.error !== undefined) {
-        failures.push(`o0: the OpenAI run for ${ticket.id} failed: ${result.error.message}`);
+        fail("runs", `the OpenAI run for ${ticket.id} failed: ${result.error.message}`);
         continue;
       }
-      if ((result.output as { handledBy?: string })?.handledBy !== "review" || !isDeepStrictEqual(received.review, [ticket])) {
-        failures.push(`o1: ${ticket.id} did not land on ambiguous with its ticket: ${JSON.stringify({ output: result.output, verdicts })}`);
-      }
-      if (verdicts.length !== 1 || verdicts[0]!.level !== "root" || verdicts[0]!.ambiguous !== "no-confidence") {
-        failures.push(`o2: ${ticket.id} expected one verdict, ambiguous/no-confidence at root: ${JSON.stringify(verdicts)}`);
-      }
-      if (answers.some((a) => a.block === "billing-urgency")) {
-        failures.push(`o3: ${ticket.id} asked level 2 after level 1 failed closed`);
-      }
+      check(
+        "ambiguous",
+        (result.output as { handledBy?: string })?.handledBy === "review" && isDeepStrictEqual(received.review, [ticket]),
+        `${ticket.id} did not land on ambiguous with its ticket: ${JSON.stringify({ output: result.output, verdicts })}`,
+      );
+      check(
+        "one-verdict",
+        verdicts.length === 1 && verdicts[0]!.level === "root" && verdicts[0]!.ambiguous === "no-confidence",
+        `${ticket.id} expected one verdict, ambiguous/no-confidence at root: ${JSON.stringify(verdicts)}`,
+      );
+      check("level-2", !answers.some((a) => a.block === "billing-urgency"), `${ticket.id} asked level 2 after level 1 failed closed`);
       routed.push(`${ticket.id} chose ${verdicts.map((v) => `${v.choice ?? v.edge}, ${v.ambiguous ?? "edge opened"}`).join(" → ")}`);
     }
-    evidence.push(`OpenAI ${OPENAI_MODEL} (${via}): ${routed.join("; ")}; all → review`);
-  }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+    evidence(`OpenAI ${OPENAI_MODEL} (${via}): ${routed.join("; ")}; all → review`);
+  })
+  .run();

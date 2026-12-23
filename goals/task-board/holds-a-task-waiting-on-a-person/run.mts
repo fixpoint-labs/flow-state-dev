@@ -31,9 +31,13 @@
  *      raw ctx.suspend
  *   g  no deadline: still waiting past the sweep's interval and a board touch
  *
- * Controls (scratch patches as the code under test loads, printed by the run):
+ * Legs run a, b, c, c', d, e, g on one host (e restarts it), then f on its
+ * own; a leg that throws records `<leg>:threw` and the next still runs.
+ *
+ * Controls (scratch patches as the code under test loads, printed by the run;
+ * each with the timing patches, each running only its leg):
  *   stop-fails-attempt, public-resume, stored-user-only, cancel-after-add,
- *   default-deadline. Each must FAIL the leg goal.md names.
+ *   default-deadline. Each must FAIL the tag goal.md names. `--list` prints them.
  *
  * Run: pnpm tsx goals/task-board/holds-a-task-waiting-on-a-person/run.mts
  * Legs: GOAL_LEGS=a,b,c,cprime,d,e,f,g (default: all; e waits out a 60 s resume lease)
@@ -70,7 +74,6 @@ import {
   runPatchedGoal,
   goalTmpDir,
   actingAs,
-  runGoal,
   silentLogger,
   untilIdle,
   type ModulePatch,
@@ -78,12 +81,11 @@ import {
   workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 const USER = "u_holds_waiting";
 const ORG = "org_holds_waiting";
 const ROLE = process.env.GOAL_ROLE ?? "main";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("holds-waiting-on-a-person");
 const PROOFS = join(SCRATCH, "proofs.ndjson");
 /** The lease a claim commits to, shortened so "past three lease periods" is seconds, not minutes. */
@@ -96,7 +98,6 @@ const RESUME_LEASE_MS = 60_000;
 const HOST_DEADLINE_MS = 7_777_000;
 /** A raw `ctx.suspend`'s own `timeoutMs` in leg f. */
 const RAW_TIMEOUT_MS = 5_555_000;
-const ALL_LEGS = ["a", "b", "c", "cprime", "d", "e", "f", "g"] as const;
 
 // ---- patches ------------------------------------------------------------------
 
@@ -125,7 +126,7 @@ const TIMING: ModulePatch[] = [
   }
 ];
 
-const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
+const CONTROLS: Record<string, { patches: ModulePatch[]; mustFail: string[]; alsoRed?: string[]; legs: string[] }> = {
   // A stop of a task waiting on a user fails the try, as a stopped request did.
   "stop-fails-attempt": {
     patches: [
@@ -135,6 +136,9 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
         to: "await board.fail(row.id, STOPPED_WHILE_WAITING,"
       }
     ],
+    mustFail: ["d:cancelled-on-try-1"],
+    // A stop that fails the try leaves the task waiting, so its item stays listed.
+    alsoRed: ["d:item-closed"],
     legs: ["d"]
   },
   // The screen's answer goes through the public resume route instead.
@@ -146,6 +150,9 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
         to: "${base}/resume"
       }
     ],
+    mustFail: ["a:answered"],
+    // The answer never lands, so the task stays waiting.
+    alsoRed: ["a:once", "a:message-after-stop", "a:item-closed"],
     legs: ["a"]
   },
   // The answer route checks only the stored stop's user.
@@ -157,11 +164,15 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
         to: "owner.userId !== (ctx.principal?.userId ?? owner.userId)"
       }
     ],
+    mustFail: ["a:another-tenant"],
+    // The other tenant's answer takes the stop first.
+    alsoRed: ["a:answered", "a:once"],
     legs: ["a"]
   },
   // Today's order: the piece is added, and only then cancelled for its cancelled task.
   "cancel-after-add": {
     patches: [{ module: "packages/workforce/src/conversation-board/board.ts", from: String.raw`await refuseUnderCancelledTask\(\);`, to: "" }],
+    mustFail: ["cprime:never-claimable"],
     legs: ["cprime"]
   },
   // A stop with no deadline gets one anyway.
@@ -173,27 +184,21 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
         to: "options.deadline ?? ctx.requestHost?.userDeadlineMs ?? 1500"
       }
     ],
+    mustFail: ["g:still-suspended"],
     legs: ["g"]
   }
 };
 
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const PATCHES = [...TIMING, ...(CONTROLS[CONTROL]?.patches ?? [])];
-
-// Every run re-runs this file with its patches applied as it loads.
+// Every run carries the timing patches: a plain run re-runs this file under
+// them here, and a control re-runs it under them and its own (`goal` below).
+// Its scratch and trace setting reach every process it starts.
 if (process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES,
-    scratch: SCRATCH,
-    label: `${CONTROL === "" ? "timing patches" : `control ${CONTROL}`}:`,
-    env: { GOAL_SCRATCH: SCRATCH, FSDEV_TRACE_OBSERVABILITY: "0", GOAL_LEGS: process.env.GOAL_LEGS ?? (CONTROL === "" ? ALL_LEGS.join(",") : CONTROLS[CONTROL]!.legs.join(",")) },
-    verify: ROLE === "main" ? "unless-usage-error" : false
-  }).status);
+  process.env.GOAL_SCRATCH = SCRATCH;
+  process.env.FSDEV_TRACE_OBSERVABILITY = "0";
+  if ((process.env.GOAL_CONTROL ?? "") === "" && !process.argv.includes("--list")) {
+    process.exit(runPatchedGoal({ patches: TIMING, scratch: SCRATCH, label: "timing patches:", verify: "unless-usage-error" }).status);
+  }
 }
-const legs = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
 
 // ---- proofs -------------------------------------------------------------------
 
@@ -468,14 +473,8 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
 }
 
 type Host = Awaited<ReturnType<ReturnType<typeof buildHost>["connect"]>>;
-type Tell = Parameters<Parameters<typeof runGoal>[0]>[1];
-interface Run {
-  h: Host;
-  conversation: string;
-  failures: string[];
-  notes: string[];
-  tell: Tell;
-}
+/** What every leg reads and writes through: the host, the desk's conversation, and the leg's own grading. */
+type Run = { h: Host; conversation: string } & Pick<LegContext, "fail" | "over" | "evidence">;
 const show = (value: unknown) => JSON.stringify(value);
 const word = (text: string) => `${text} ${RUN_STAMP}`;
 
@@ -547,7 +546,7 @@ async function untilWaiting(run: Run, id: string, leg: string): Promise<boolean>
     if (stop?.kind === "suspension") answeredAt.set(id, { requestId: stop.requestId, suspensionId: stop.suspensionId });
     return true;
   }
-  run.failures.push(`${leg}:waiting — the task never waited on a user; it is ${show(await run.h.byId(id))}`);
+  run.fail("waiting", `the task never waited on a user; it is ${show(await run.h.byId(id))}`);
   return false;
 }
 /** A message's row in the user's message log, as the server stored it. */
@@ -575,23 +574,23 @@ async function legA(run: Run): Promise<void> {
   const row = await run.h.byId(id);
   const shownStop = stopHoldOf(read);
   if (shownStop?.ask.prompt !== PROMPTS.input || shownStop.ask.kind !== "input" || read?.status !== "waiting") {
-    run.failures.push(`a:shown — wanted getTask to show it waiting on a user's stop for "${PROMPTS.input}"; it shows ${show(read && { status: read.status, holds: read.holds })}`);
+    run.fail("shown", `wanted getTask to show it waiting on a user's stop for "${PROMPTS.input}"; it shows ${show(read && { status: read.status, holds: read.holds })}`);
   }
   const listed = (await run.h.act(run.conversation, "listTasks_tasks", {}))?.tasks?.find((t: { id: string }) => t.id === id);
   if (stopHoldOf(listed)?.ask.prompt !== PROMPTS.input) {
-    run.failures.push(`a:listed — wanted listTasks to show it waiting on a user; it lists ${show(listed)}`);
+    run.fail("listed", `wanted listTasks to show it waiting on a user; it lists ${show(listed)}`);
   }
   if (row?.attempts !== 1 || row.leaseUntil != null || proofsOf(id, "work").length !== 1) {
-    run.failures.push(`a:kept — wanted try 1, no lease and the work run once past three leases; attempts ${row?.attempts}, lease ${row?.leaseUntil}, work ${proofsOf(id, "work").length}`);
+    run.fail("kept", `wanted try 1, no lease and the work run once past three leases; attempts ${row?.attempts}, lease ${row?.leaseUntil}, work ${proofsOf(id, "work").length}`);
   }
   // The piece the request filed before it stopped ended during the stop, and its notice's turn ran then.
   const piece = (await run.h.rows()).find((r) => r.parent === id);
   const woken = proofsOf(id, "woken");
   if (piece?.status !== "done" || woken.length === 0) {
-    run.failures.push(`a:notice-during-stop — wanted the filed piece to end and its notice's turn to run while the task waited; piece ${piece?.status}, woken turns ${woken.length}`);
+    run.fail("notice-during-stop", `wanted the filed piece to end and its notice's turn to run while the task waited; piece ${piece?.status}, woken turns ${woken.length}`);
   }
   const { sessionId } = await runOf(run, id);
-  const pending = run.tell.over("a · the stop in the Inbox's pending read", await pendingIn(sessionId));
+  const pending = run.over("the stop in the Inbox's pending read", await pendingIn(sessionId));
   // A message to the session meanwhile (epic FIX-2070 D3): it queues behind the user's stop, and the task keeps waiting.
   const messageId = (await run.h.http.act("doer", sessionId!, "sendMessage", {})) as string;
   await run.h.idle();
@@ -599,22 +598,22 @@ async function legA(run: Run): Promise<void> {
   const queued = await messageRowOf(run, messageId);
   const still = await run.h.byId(id);
   if (heardWhileWaiting.length !== 0 || queued?.status !== "unconfirmed" || queued.queuedBehind !== "user" || stopHoldOf(still) === undefined || proofsOf(id, "work").length !== 1) {
-    run.failures.push(`a:message-while-waiting — wanted a message to the waiting session to queue behind the user's stop (no turn yet, its row unconfirmed and queued behind "user") while the task keeps waiting; turns ${heardWhileWaiting.length}, row ${show(queued && { status: queued.status, queuedBehind: queued.queuedBehind })}, task ${still?.status}/${show(still?.holds)}`);
+    run.fail("message-while-waiting", `wanted a message to the waiting session to queue behind the user's stop (no turn yet, its row unconfirmed and queued behind "user") while the task keeps waiting; turns ${heardWhileWaiting.length}, row ${show(queued && { status: queued.status, queuedBehind: queued.queuedBehind })}, task ${still?.status}/${show(still?.holds)}`);
   }
   // Another tenant and another org, with the stop's user id: told the stop doesn't exist.
   const tenant = await answer(run, id, { action: "submit", data: "us-east" }, { tenant: "t_other" });
   const org = await answer(run, id, { action: "submit", data: "us-east" }, { org: "org_other" });
   // Another org is turned away by the host's org guard (403) before the answer route reads anything.
   if (tenant.status !== 404 || (org.status !== 404 && org.status !== 403)) {
-    run.failures.push(`a:another-tenant — wanted another tenant told the stop doesn't exist (404), and another org refused; they got ${tenant.status} and ${org.status}`);
+    run.fail("another-tenant", `wanted another tenant told the stop doesn't exist (404), and another org refused; they got ${tenant.status} and ${org.status}`);
   }
   const answered = await answer(run, id, { action: "submit", data: "eu-west" });
-  if (answered.status !== 202) run.failures.push(`a:answered — wanted the answer through the route a screen uses accepted; it got ${answered.status}: ${answered.error}`);
+  if (answered.status !== 202) run.fail("answered", `wanted the answer through the route a screen uses accepted; it got ${answered.status}: ${answered.error}`);
   await run.h.idle();
   const done = await run.h.byId(id);
   const asked = proofsOf(id, "asked");
   if (done?.status !== "done" || done.attempts !== 1 || proofsOf(id, "work").length !== 1 || asked.length !== 1 || show((asked[0]?.result as any)?.answer) !== show("eu-west")) {
-    run.failures.push(`a:once — wanted it completed on try 1 with the answer, its work run once; it is ${done?.status} on try ${done?.attempts}, work ${proofsOf(id, "work").length}, asked ${show(asked.map((p) => p.result))}`);
+    run.fail("once", `wanted it completed on try 1 with the answer, its work run once; it is ${done?.status} on try ${done?.attempts}, work ${proofsOf(id, "work").length}, asked ${show(asked.map((p) => p.result))}`);
   }
   // The stopped request ended, so the queued message lands: one turn, after the task completed, outside it.
   await run.h.until(async () => (await messageRowOf(run, messageId))?.status === "delivered", 15_000);
@@ -623,13 +622,13 @@ async function legA(run: Run): Promise<void> {
   // (Its reply comes back to this same session, so a second turn is the reply's.)
   const heard = readProofs().filter((p) => p.kind === "message" && p.sessionId === sessionId);
   if (landed?.status !== "delivered" || landed.queuedBehind !== undefined || heard.length === 0 || heard.some((p) => p.claimed !== false) || heard.some((p) => p.at < (done?.completedAt ?? Infinity))) {
-    run.failures.push(`a:message-after-stop — wanted the queued message to land once the stopped request ended: its row delivered, no longer queued, its turn after the task completed and outside it; row ${show(landed && { status: landed.status, queuedBehind: landed.queuedBehind })}, turns ${show(heard.map((p) => ({ claimed: p.claimed, at: p.at })))}, task completed at ${done?.completedAt}`);
+    run.fail("message-after-stop", `wanted the queued message to land once the stopped request ended: its row delivered, no longer queued, its turn after the task completed and outside it; row ${show(landed && { status: landed.status, queuedBehind: landed.queuedBehind })}, turns ${show(heard.map((p) => ({ claimed: p.claimed, at: p.at })))}, task completed at ${done?.completedAt}`);
   }
   const again = await answer(run, id, { action: "submit", data: "us-east" });
   if (!(await itemGone(run, id)) || again.status !== 409) {
-    run.failures.push(`a:item-closed — wanted the item off the pending list and a second answer told it's resolved; listed ${(await pendingIn(sessionId)).length}, second answer ${again.status}`);
+    run.fail("item-closed", `wanted the item off the pending list and a second answer told it's resolved; listed ${(await pendingIn(sessionId)).length}, second answer ${again.status}`);
   }
-  run.notes.push(`a: waited past ${3 * LEASE_MS} ms on try 1, listed (${pending.length}), refused across tenant and org (${tenant.status}/${org.status}), answered once, the piece's notice ran during the stop; a message meanwhile queued behind the stop and landed after the task completed, outside it`);
+  run.evidence(`waited past ${3 * LEASE_MS} ms on try 1, listed (${pending.length}), refused across tenant and org (${tenant.status}/${org.status}), answered once, the piece's notice ran during the stop; a message meanwhile queued behind the stop and landed after the task completed, outside it`);
 }
 
 /** b. Deadlines: input unhandled fails try 1, caught completes, approval is a no that runs no step again. */
@@ -644,24 +643,24 @@ async function legB(run: Run): Promise<void> {
   const failedTry = proofsOf(unhandled, "asked").find((p) => p.error === "SuspensionTimeoutError");
   const u = await run.h.byId(unhandled);
   if (failedTry === undefined || ((u?.attempts ?? 0) < 2 && u?.status !== "failed")) {
-    run.failures.push(`b:input-fails-try — wanted an unhandled input's deadline to throw and fail try 1; threw ${show(proofsOf(unhandled, "asked").map((p) => p.error))}, row ${u?.status} on try ${u?.attempts}`);
+    run.fail("input-fails-try", `wanted an unhandled input's deadline to throw and fail try 1; threw ${show(proofsOf(unhandled, "asked").map((p) => p.error))}, row ${u?.status} on try ${u?.attempts}`);
   }
   const c = await run.h.byId(caught);
   if (c?.status !== "done" || c.attempts !== 1 || !String(c.output).includes("wentAhead")) {
-    run.failures.push(`b:input-caught — wanted a caught deadline to complete try 1; it is ${c?.status} on try ${c?.attempts}, output ${show(c?.output)}`);
+    run.fail("input-caught", `wanted a caught deadline to complete try 1; it is ${c?.status} on try ${c?.attempts}, output ${show(c?.output)}`);
   }
   const a = await run.h.byId(approval);
   const said = proofsOf(approval, "asked")[0]?.result as { approved?: boolean; deadline?: boolean } | undefined;
   if (a?.status !== "done" || a.attempts !== 1 || said?.approved !== false || said?.deadline !== true || proofsOf(approval, "work").length !== 1) {
-    run.failures.push(`b:approval-no — wanted an approval at its deadline to read as a no on try 1, its work run once; it is ${a?.status} on try ${a?.attempts}, read ${show(said)}, work ${proofsOf(approval, "work").length}`);
+    run.fail("approval-no", `wanted an approval at its deadline to read as a no on try 1, its work run once; it is ${a?.status} on try ${a?.attempts}, read ${show(said)}, work ${proofsOf(approval, "work").length}`);
   }
   for (const id of [caught, approval]) {
-    if (!(await itemGone(run, id))) run.failures.push(`b:item-closed — ${id}'s item is still listed after its deadline`);
+    if (!(await itemGone(run, id))) run.fail("item-closed", `${id}'s item is still listed after its deadline`);
   }
   // The unhandled input asks again on its next try: cancel it, so it doesn't stay.
   await run.h.act(run.conversation, "updateTask_tasks", { id: unhandled, status: "cancelled" }).catch(() => undefined);
   await run.h.idle();
-  run.notes.push(`b: the unhandled input failed try 1 (${failedTry?.error}), the caught one completed, the approval read as a no at its deadline with its work run once`);
+  run.evidence(`the unhandled input failed try 1 (${failedTry?.error}), the caught one completed, the approval read as a no at its deadline with its work run once`);
 }
 
 /** c. Cancelled: the block runs on once with nothing kept; a later answer is told it's resolved. */
@@ -673,22 +672,22 @@ async function legC(run: Run): Promise<void> {
   await run.h.idle();
   const asked = proofsOf(id, "asked");
   if (asked.length !== 1 || (asked[0]?.result as { cancelled?: boolean } | undefined)?.cancelled !== true) {
-    run.failures.push(`c:runs-on-once — wanted the block to resume cancelled once; it read ${show(asked.map((p) => p.result ?? p.error))} (cancel answered ${show(cancelled)})`);
+    run.fail("runs-on-once", `wanted the block to resume cancelled once; it read ${show(asked.map((p) => p.result ?? p.error))} (cancel answered ${show(cancelled)})`);
   }
   if (after.status !== 409 && after.status !== 404) {
-    run.failures.push(`c:answer-after-cancel — wanted an answer after the cancel told the stop is resolved; it got ${after.status}`);
+    run.fail("answer-after-cancel", `wanted an answer after the cancel told the stop is resolved; it got ${after.status}`);
   }
   const report = proofsOf(id, "report")[0]?.outcome;
   const filed = proofsOf(id, "file")[0]?.outcome;
   if (report === undefined || report === "recorded" || filed === undefined || !filed.startsWith("refused")) {
-    run.failures.push(`c:writes-refused — wanted its progress write and its filing refused; report ${report}, filing ${filed}`);
+    run.fail("writes-refused", `wanted its progress write and its filing refused; report ${report}, filing ${filed}`);
   }
   const row = await run.h.byId(id);
   const open = (await run.h.rows()).filter((r) => r.parent === id && r.status !== "cancelled" && r.status !== "done" && r.status !== "failed");
   if (row?.status !== "cancelled" || row.output !== undefined || row.checkpointed === true || open.length !== 0) {
-    run.failures.push(`c:stays-cancelled — wanted it cancelled with no output and no open child; it is ${row?.status}, output ${show(row?.output)}, open children ${open.length}`);
+    run.fail("stays-cancelled", `wanted it cancelled with no output and no open child; it is ${row?.status}, output ${show(row?.output)}, open children ${open.length}`);
   }
-  if (!(await itemGone(run, id))) run.failures.push("c:item-closed — its item is still listed after the cancel");
+  if (!(await itemGone(run, id))) run.fail("item-closed", "its item is still listed after the cancel");
   // An answer and a cancel at once: one wins, the stop resumes once.
   const raced = await file(run, word("[ask:approval] race me"));
   if (!(await untilWaiting(run, raced, "c"))) return;
@@ -700,9 +699,9 @@ async function legC(run: Run): Promise<void> {
   const racedAsks = proofsOf(raced, "asked");
   const racedRow = await run.h.byId(raced);
   if (racedAsks.length !== 1 || racedRow?.status !== "cancelled") {
-    run.failures.push(`c:race-once — wanted an answer and a cancel together to resume the stop once, and the task cancelled; resumes ${racedAsks.length}, row ${racedRow?.status}`);
+    run.fail("race-once", `wanted an answer and a cancel together to resume the stop once, and the task cancelled; resumes ${racedAsks.length}, row ${racedRow?.status}`);
   }
-  run.notes.push(`c: resumed cancelled once, report ${report}, filing ${filed}, later answer ${after.status}; race: answer ${answeredRace.status}, ${racedAsks.length} resume`);
+  run.evidence(`resumed cancelled once, report ${report}, filing ${filed}, later answer ${after.status}; race: answer ${answeredRace.status}, ${racedAsks.length} resume`);
 }
 
 /**
@@ -735,11 +734,11 @@ async function legCPrime(run: Run, dbFile: string): Promise<void> {
   const claimed = existsSync(claimerDone) ? (JSON.parse(readFileSync(claimerDone, "utf8")) as { claimed: string[]; latched: boolean }) : undefined;
   const pieces = (await run.h.rows()).filter((r) => r.parent === id);
   const ran = readProofs().filter((p) => p.kind === "piece" && pieces.some((r) => r.id === p.taskId));
-  if (claimed === undefined) run.failures.push("cprime:claimer — the claimer process reported nothing");
+  if (claimed === undefined) run.fail("claimer", "the claimer process reported nothing");
   if ((claimed?.claimed.length ?? 0) > 0 || ran.length > 0 || pieces.some((r) => (r.attempts ?? 0) > 0)) {
-    run.failures.push(`cprime:never-claimable — wanted no claimable child of the cancelled task; the claimer took ${show(claimed?.claimed)}, pieces ${show(pieces.map((r) => [r.status, r.attempts]))}, ran ${ran.length}`);
+    run.fail("never-claimable", `wanted no claimable child of the cancelled task; the claimer took ${show(claimed?.claimed)}, pieces ${show(pieces.map((r) => [r.status, r.attempts]))}, ran ${ran.length}`);
   }
-  run.notes.push(`c': the filing ${proofsOf(id, "file")[0]?.outcome}; the claimer ${claimed?.latched ? "was latched into the add and" : "never saw an add and"} claimed ${claimed?.claimed.length ?? "?"}`);
+  run.evidence(`the filing ${proofsOf(id, "file")[0]?.outcome}; the claimer ${claimed?.latched ? "was latched into the add and" : "never saw an add and"} claimed ${claimed?.claimed.length ?? "?"}`);
 }
 
 /** d. Stopped: the run ends, its item closes, and the task is cancelled on try 1. */
@@ -754,13 +753,13 @@ async function legD(run: Run): Promise<void> {
   const row = await run.h.byId(id);
   const request = await run.h.runtime.stores.request.get(requestId!);
   if (row?.status !== "cancelled" || row.attempts !== 1) {
-    run.failures.push(`d:cancelled-on-try-1 — wanted a stop to cancel the task on try 1; it is ${row?.status} on try ${row?.attempts} (stop answered ${stopped.status})`);
+    run.fail("cancelled-on-try-1", `wanted a stop to cancel the task on try 1; it is ${row?.status} on try ${row?.attempts} (stop answered ${stopped.status})`);
   }
   if (request?.status !== "aborted" || proofsOf(id, "asked").length !== 0 || proofsOf(id, "work").length !== 1) {
-    run.failures.push(`d:run-ends — wanted the run ended aborted with no block run past the stop; request ${request?.status}, asked ${proofsOf(id, "asked").length}, work ${proofsOf(id, "work").length}`);
+    run.fail("run-ends", `wanted the run ended aborted with no block run past the stop; request ${request?.status}, asked ${proofsOf(id, "asked").length}, work ${proofsOf(id, "work").length}`);
   }
-  if ((await pendingIn(sessionId)).length !== 0) run.failures.push("d:item-closed — its item is still listed after the stop");
-  run.notes.push(`d: the stop (${stopped.status}) ended the run ${request?.status} and cancelled the task on try ${row?.attempts}`);
+  if ((await pendingIn(sessionId)).length !== 0) run.fail("item-closed", "its item is still listed after the stop");
+  run.evidence(`the stop (${stopped.status}) ended the run ${request?.status} and cancelled the task on try ${row?.attempts}`);
 }
 
 /** e. A crash after the cancel's row write: after a restart, a board touch resumes the block cancelled. */
@@ -775,14 +774,14 @@ async function legE(run: Run, dbFile: string, restart: () => Promise<Run>): Prom
   const sawLatch = await waitFile(latched, 60_000);
   killGroup(host);
   if (!sawLatch || !existsSync(ids)) {
-    run.failures.push("e:latched — the crash host never reached the moment after the cancel's row write");
+    run.fail("latched", "the crash host never reached the moment after the cancel's row write");
     return run;
   }
   const { taskId } = JSON.parse(readFileSync(ids, "utf8")) as { taskId: string };
   const next = await restart();
   const row = await next.h.byId(taskId);
   if (row?.status !== "cancelled" || proofsOf(taskId, "asked").length !== 0) {
-    next.failures.push(`e:killed-between — wanted the row cancelled and the block not yet resumed when the host died; row ${row?.status}, resumes ${proofsOf(taskId, "asked").length}`);
+    next.fail("killed-between", `wanted the row cancelled and the block not yet resumed when the host died; row ${row?.status}, resumes ${proofsOf(taskId, "asked").length}`);
   }
   // The dead host's resume lease runs out; then a board touch pays the cancel's debt.
   await sleep(RESUME_LEASE_MS + 2_000);
@@ -792,9 +791,9 @@ async function legE(run: Run, dbFile: string, restart: () => Promise<Run>): Prom
   const asked = proofsOf(taskId, "asked");
   const { sessionId } = await runOf(next, taskId);
   if (asked.length !== 1 || (asked[0]?.result as { cancelled?: boolean } | undefined)?.cancelled !== true || (await pendingIn(sessionId)).length !== 0) {
-    next.failures.push(`e:resumed-cancelled — wanted a board touch after the restart to resume the block cancelled and close its item; resumes ${show(asked.map((p) => p.result ?? p.error))}, listed ${(await pendingIn(sessionId)).length}`);
+    next.fail("resumed-cancelled", `wanted a board touch after the restart to resume the block cancelled and close its item; resumes ${show(asked.map((p) => p.result ?? p.error))}, listed ${(await pendingIn(sessionId)).length}`);
   }
-  next.notes.push(`e: killed after the cancel's row write; after the restart and a board touch the block resumed ${show(asked[0]?.result)}`);
+  next.evidence(`killed after the cancel's row write; after the restart and a board touch the block resumed ${show(asked[0]?.result)}`);
   return next;
 }
 
@@ -815,14 +814,14 @@ async function legF(run: Run): Promise<void> {
   const b = await deadlineOf(rawTimed);
   const c = await deadlineOf(rawNone);
   if (!near(a.record, a.created, HOST_DEADLINE_MS) || a.row !== a.record) {
-    run.failures.push(`f:host-setting — wanted a suspendForUser with no deadline to persist the host's ${HOST_DEADLINE_MS} ms; it persisted ${show(a)}`);
+    run.fail("host-setting", `wanted a suspendForUser with no deadline to persist the host's ${HOST_DEADLINE_MS} ms; it persisted ${show(a)}`);
   }
   if (!near(b.record, b.created, RAW_TIMEOUT_MS) || c.record !== undefined) {
-    run.failures.push(`f:raw-keeps-its-own — wanted a raw ctx.suspend to keep its own timeoutMs, none meaning none; with ${RAW_TIMEOUT_MS} it persisted ${show(b)}, with none ${show(c)}`);
+    run.fail("raw-keeps-its-own", `wanted a raw ctx.suspend to keep its own timeoutMs, none meaning none; with ${RAW_TIMEOUT_MS} it persisted ${show(b)}, with none ${show(c)}`);
   }
   for (const id of [own, rawTimed, rawNone]) await run.h.act(run.conversation, "updateTask_tasks", { id, status: "cancelled" }).catch(() => undefined);
   await run.h.idle();
-  run.notes.push(`f: suspendForUser took the host's ${HOST_DEADLINE_MS} ms; a raw stop kept ${RAW_TIMEOUT_MS} ms and none. A held question's half is goals/task-board/waits-on-its-questions, leg f`);
+  run.evidence(`suspendForUser took the host's ${HOST_DEADLINE_MS} ms; a raw stop kept ${RAW_TIMEOUT_MS} ms and none. A held question's half is goals/task-board/waits-on-its-questions, leg f`);
 }
 
 /** g. No deadline: still waiting past the sweep's interval and a board touch. */
@@ -839,11 +838,11 @@ async function legG(run: Run): Promise<void> {
   const listed = await pendingIn((await runOf(run, id)).sessionId);
   const rowStop = stopHoldOf(row);
   if (request?.status !== "suspended" || record?.status !== "pending" || record.expiresAt !== undefined || rowStop === undefined || rowStop.due !== undefined || listed.length !== 1) {
-    run.failures.push(`g:still-suspended — wanted a stop with no deadline still suspended and listed past the sweep's interval; request ${request?.status}, stop ${record?.status} expiring ${record?.expiresAt}, row ${row?.status}/${show(row?.holds)}, listed ${listed.length}`);
+    run.fail("still-suspended", `wanted a stop with no deadline still suspended and listed past the sweep's interval; request ${request?.status}, stop ${record?.status} expiring ${record?.expiresAt}, row ${row?.status}/${show(row?.holds)}, listed ${listed.length}`);
   }
   await run.h.act(run.conversation, "updateTask_tasks", { id, status: "cancelled" }).catch(() => undefined);
   await run.h.idle();
-  run.notes.push(`g: no deadline set, still suspended and listed ${SWEEP_MS * 2 + 2_000} ms on`);
+  run.evidence(`no deadline set, still suspended and listed ${SWEEP_MS * 2 + 2_000} ms on`);
 }
 
 // ---- helpers for the other processes -----------------------------------------------
@@ -864,7 +863,7 @@ function killGroup(child: ChildProcess): void {
 async function crashHost(): Promise<void> {
   const host = buildHost(process.env.GOAL_DB!);
   const h = await host.connect();
-  const run: Run = { h, conversation: process.env.GOAL_CONVERSATION!, failures: [], notes: [], tell: { over: (_n, v) => [...v] } as Tell };
+  const run: Run = { h, conversation: process.env.GOAL_CONVERSATION!, fail: () => undefined, over: ((_n: string, v: unknown[]) => [...v]) as Run["over"], evidence: () => undefined };
   const id = await file(run, word("[ask:input] crash after the cancel"));
   await h.until(() => waitingOnUser(run, id), 15_000);
   writeFileSync(process.env.GOAL_IDS!, JSON.stringify({ taskId: id }));
@@ -897,46 +896,59 @@ if (ROLE === "crash-host") {
 } else if (ROLE === "claimer") {
   await claimer();
   process.exit(0);
-} else {
-  const LEGS: Record<string, (run: Run) => Promise<void>> = { a: legA, b: legB, c: legC, d: legD, g: legG };
-  await runGoal(async (failures, tell) => {
+}
+
+/** A throw is the leg's failure (`<leg>:threw`), and the next leg still runs. */
+async function guarded(fail: LegContext["fail"], body: () => Promise<void>): Promise<void> {
+  try {
+    await body();
+  } catch (error) {
+    fail("threw", error instanceof Error ? (error.stack ?? error.message) : String(error));
+  }
+}
+
+/** The leg's view of the main host: its host and conversation, graded as this leg. */
+type Main = { host: ReturnType<typeof buildHost>; h: Host; conversation: string; stopped?: Promise<void> };
+const onMain = (main: Main, ctx: Pick<LegContext, "fail" | "over" | "evidence">): Run => ({ h: main.h, conversation: main.conversation, fail: ctx.fail, over: ctx.over, evidence: ctx.evidence });
+/** Stop the main host, once: before leg f's own host, or at the end. */
+const stopMain = (main: Main) => (main.stopped ??= main.host.state.dispose());
+
+let goalRun = goal("task-board › holds a task waiting on a person", { model: "n/a", issue: "FIX-2129" });
+for (const [name, { patches, ...spec }] of Object.entries(CONTROLS)) goalRun = goalRun.control(name, { patches: [...TIMING, ...patches], ...spec });
+await goalRun
+  .setup(async ({ defer }) => {
     writeFileSync(PROOFS, "", "utf8");
     const dbFile = join(SCRATCH, `main-${RUN_STAMP}.sqlite`);
-    let host = buildHost(dbFile);
-    const notes: string[] = [];
-    let run: Run = { h: await host.connect(), conversation: "", failures, notes, tell };
-    run.conversation = await run.h.http.open("desk", { workerId: "lead" });
-    try {
-      for (const name of ALL_LEGS) {
-        if (!legs.has(name) || name === "f") continue;
-        const go =
-          name === "cprime"
-            ? () => legCPrime(run, dbFile)
-            : name === "e"
-              ? async () => {
-                  await host.state.dispose();
-                  run = await legE(run, dbFile, async () => {
-                    host = buildHost(dbFile);
-                    return { ...run, h: await host.connect() };
-                  });
-                }
-              : () => LEGS[name]!(run);
-        await go().catch((error: unknown) => failures.push(`${name}:threw — ${error instanceof Error ? error.stack ?? error.message : String(error)}`));
-      }
-    } finally {
-      await host.state.dispose();
-    }
-    if (legs.has("f")) {
-      // Its own host: the setting is set there.
+    const host = buildHost(dbFile);
+    const main: Main = { host, h: await host.connect(), conversation: "" };
+    defer(() => stopMain(main));
+    main.conversation = await main.h.http.open("desk", { workerId: "lead" });
+    return { main, dbFile };
+  })
+  .leg("a", "answered: shown waiting on a user, kept past three lease periods, not answerable from another tenant or org, answered once on try 1", (ctx) => guarded(ctx.fail, () => legA(onMain(ctx.main, ctx))))
+  .leg("b", "deadlines: an unhandled input fails try 1, a caught one completes, an approval reads as a no and runs no completed step again", (ctx) => guarded(ctx.fail, () => legB(onMain(ctx.main, ctx))))
+  .leg("c", "cancelled: the block runs on once, its writes and filing refused, the row stays cancelled; an answer after the cancel is told it's resolved", (ctx) => guarded(ctx.fail, () => legC(onMain(ctx.main, ctx))))
+  .leg("cprime", "a cancelled block's filing on its task session's board, with a claimer in another process latched in after a child's add: never claimable", (ctx) => guarded(ctx.fail, () => legCPrime(onMain(ctx.main, ctx), ctx.dbFile)))
+  .leg("d", "stopped: the task is cancelled on try 1", (ctx) => guarded(ctx.fail, () => legD(onMain(ctx.main, ctx))))
+  .leg("e", "a crash after the cancel's row write: a board touch after a restart resumes the block cancelled", (ctx) =>
+    guarded(ctx.fail, async () => {
+      const { main, dbFile } = ctx;
+      await main.host.state.dispose();
+      const next = await legE(onMain(main, ctx), dbFile, async () => {
+        main.host = buildHost(dbFile);
+        return { ...onMain(main, ctx), h: await main.host.connect() };
+      });
+      main.h = next.h;
+    }),
+  )
+  .leg("g", "no deadline: still waiting past the sweep's interval and a board touch", (ctx) => guarded(ctx.fail, () => legG(onMain(ctx.main, ctx))))
+  .leg("f", "the host's setting for a user's stop: read by suspendForUser, never by a raw ctx.suspend", ({ main, fail, over, evidence, defer }) =>
+    guarded(fail, async () => {
+      await stopMain(main);
       const fHost = buildHost(join(SCRATCH, `f-${RUN_STAMP}.sqlite`), { userDeadlineMs: HOST_DEADLINE_MS });
-      try {
-        const fRun: Run = { h: await fHost.connect(), conversation: "", failures, notes, tell };
-        fRun.conversation = await fRun.h.http.open("desk", { workerId: "lead" });
-        await legF(fRun).catch((error: unknown) => failures.push(`f:threw — ${errorText(error)}`));
-      } finally {
-        await fHost.state.dispose();
-      }
-    }
-    return { failures, evidence: notes.join("\n") };
-  });
-}
+      defer(() => fHost.state.dispose());
+      const h = await fHost.connect();
+      await legF({ h, conversation: await h.http.open("desk", { workerId: "lead" }), fail, over, evidence });
+    }),
+  )
+  .run();

@@ -27,19 +27,20 @@
  *      naming `ANTHROPIC_API_KEY`, and the harness kit's `readiness` view,
  *      read with no session, returns Claude Code not ready with that remedy (FIX-2391).
  *
- * `GOAL_LEG=a,c` runs only those legs (default: all three). An empty or
- * unknown selection is refused, so no run passes by checking nothing.
+ * On the goal DSL: `GOAL_LEGS=a,c` runs only those legs (default: all three);
+ * an unknown leg is refused.
  *
- * Controls:
+ * Controls (`--list` prints them; each is a scratch patch the goal DSL applies
+ * as the code loads, reaching the script each leg starts through its env):
  *   GOAL_CONTROL=silent-stub  `harness.mts` patched, in the process under test only,
  *                             to fall back to the scripted coder, saying nothing
  *                             about Claude Code. Leg c must FAIL on
  *                             `c:coder-stays-claude-code` and `c:logs-what-to-set`,
- *                             in both forms.
+ *                             in both forms. Runs leg c.
  *   GOAL_CONTROL=no-checkout  the profile patched, in the process under test only,
  *                             to open its Lab with no checkout mapping. Leg b must
  *                             FAIL on `b:worktrees-in-checkout`, with each run
- *                             refused by its remote and nothing cloned.
+ *                             refused by its remote and nothing cloned. Runs leg b.
  *
  * Run:   pnpm tsx goals/shift-manager/it-opens-on-fsd-and-shift-manager/run.mts
  */
@@ -47,7 +48,8 @@ import { onClosed } from "../../lib/server.mts";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
-import { goalTmpDir, intentFreeEnv, keysServing, modulePatchEnv, assertPatched, describePatches, runGoal, RUN_STAMP, REPO_ROOT, repoPath, type ModulePatch } from "../../lib/index.mts";
+import { goalTmpDir, intentFreeEnv, keysServing, RUN_STAMP, REPO_ROOT, repoPath, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { buildShiftManagerPages, devteamShiftCoordinatorModel, labApi, labRoutes, servedAddresses } from "../../lib/shift-manager.mts";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
@@ -55,11 +57,6 @@ import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
 /** One row of the readiness view, as this goal reads it. */
 type ReadinessRow = { harness: string; ready: boolean; remedy: string | null };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const ALL_LEGS = ["a", "b", "c"] as const;
-const LEGS = new Set((process.env.GOAL_LEG ?? ALL_LEGS.join(",")).split(",").map((l) => l.trim()).filter(Boolean));
-if (LEGS.size === 0) throw new Error(`GOAL_LEG="${process.env.GOAL_LEG}" names no leg; use a comma-separated subset of ${ALL_LEGS.join(", ")}`);
-for (const l of LEGS) if (!(ALL_LEGS as readonly string[]).includes(l)) throw new Error(`unknown leg "${l}" in GOAL_LEG; use a comma-separated subset of ${ALL_LEGS.join(", ")}`);
 const SCRATCH = goalTmpDir("it-opens-on-fsd-and-shift-manager");
 const SCRIPT = repoPath("packages", "shift-manager", "scripts", "checkout.mts");
 const TSX = repoPath("node_modules", ".bin", "tsx");
@@ -87,9 +84,6 @@ const NO_CHECKOUT: ModulePatch[] = [
     to: "remotes: { allow: [] } }",
   },
 ];
-
-const CONTROLS = ["silent-stub", "no-checkout"];
-if (CONTROL !== "" && !CONTROLS.includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; this goal knows ${CONTROLS.join(", ")}`);
 
 type Started = { log: () => string; exited: Promise<number | null>; origin?: string; stop: () => Promise<void> };
 
@@ -167,14 +161,21 @@ const ITEMS = [
 const ITEM_BUDGET_MS = 14 * 60_000;
 const SETTLED = new Set(["done", "failed", "cancelled"]);
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const note = (assertion: string, why: string) => failures.push(`${CONTROL === "" ? "" : `[control ${CONTROL}] `}${assertion} — ${why}`);
+await goal("shift-manager › it opens on FSD and Shift Manager", { model: devteamShiftCoordinatorModel() })
+  .control("silent-stub", {
+    patches: SILENT_STUB,
+    mustFail: ["c:coder-stays-claude-code (start)", "c:coder-stays-claude-code (dev)", "c:logs-what-to-set (start)", "c:logs-what-to-set (dev)"],
+    legs: ["c"],
+  })
+  // Each run is refused by its remote, so neither task completes.
+  .control("no-checkout", { patches: NO_CHECKOUT, mustFail: ["b:worktrees-in-checkout"], alsoRed: ["b:fsd:completed", "b:shift-manager:completed"], legs: ["b"] })
   // Every leg starts the script on the built pages, so build them whichever legs run.
-  pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
-
+  .setup(async () => {
+    pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
+    return {};
+  })
   // ---- (a) the projects a person sees ------------------------------------
-  if (LEGS.has("a")) {
+  .leg("a", "the projects a person sees are exactly FSD and Shift Manager, shared, on this repository", async ({ fail: note, evidence: said }) => {
     const started = await startScript(legEnv("a"));
     try {
       if (started.origin === undefined) {
@@ -192,24 +193,24 @@ await runGoal(async (failures) => {
       const own = at("user") === undefined ? [] : await api.collection(sessionId, at("user")!);
       const ids = shared.map((p) => String(p.id)).sort();
       if (JSON.stringify(ids) !== JSON.stringify(["fsd", "shift-manager"]) || own.length > 0) {
-        note("a:exactly-fsd-and-shift-manager", `the person sees shared ${JSON.stringify(ids)} and ${own.length} private`);
+        note("exactly-fsd-and-shift-manager", `the person sees shared ${JSON.stringify(ids)} and ${own.length} private`);
       }
       for (const p of shared) {
-        if (p.repository !== REPOSITORY) note("a:names-this-repository", `${p.id} names ${JSON.stringify(p.repository)}`);
+        if (p.repository !== REPOSITORY) note("names-this-repository", `${p.id} names ${JSON.stringify(p.repository)}`);
       }
       const brief = (id: string) => String(shared.find((p) => p.id === id)?.brief ?? "");
-      if (!/packages\//.test(brief("fsd")) || /packages\/shift-manager/.test(brief("fsd"))) note("a:briefs-name-their-focus", `fsd's brief: ${brief("fsd")}`);
-      if (!/packages\/shift-manager/.test(brief("shift-manager"))) note("a:briefs-name-their-focus", `shift-manager's brief: ${brief("shift-manager")}`);
+      if (!/packages\//.test(brief("fsd")) || /packages\/shift-manager/.test(brief("fsd"))) note("briefs-name-their-focus", `fsd's brief: ${brief("fsd")}`);
+      if (!/packages\/shift-manager/.test(brief("shift-manager"))) note("briefs-name-their-focus", `shift-manager's brief: ${brief("shift-manager")}`);
       const coderLine = started.log().split("\n").find((l) => l.startsWith("Coder:"));
-      if (coderLine === undefined || !coderLine.includes("Claude Code")) note("a:start-line-names-the-coder", `start line: ${coderLine ?? "none"}`);
-      evidence.push(`a: shared ${ids.join(", ")} on ${REPOSITORY}, none private; "${coderLine}"`);
+      if (coderLine === undefined || !coderLine.includes("Claude Code")) note("start-line-names-the-coder", `start line: ${coderLine ?? "none"}`);
+      said(`shared ${ids.join(", ")} on ${REPOSITORY}, none private; "${coderLine}"`);
     } finally {
       await started.stop();
     }
-  }
+  })
 
   // ---- (b) one item on each project, in a worktree of this checkout -------
-  if (LEGS.has("b")) {
+  .leg("b", "one item on each project runs in a worktree of this checkout, cut from main, and commits what it was asked", async ({ control: CONTROL, fail: note, evidence: said }) => {
     const keys = keysServing(devteamShiftCoordinatorModel());
     if (!keys.some((k) => process.env[k])) throw new Error(`setup: leg b needs the Shift Coordinator's model key (${keys.join(" or ")})`);
     const head = git(REPO_ROOT, "rev-parse", "--abbrev-ref", "HEAD");
@@ -223,18 +224,12 @@ await runGoal(async (failures) => {
     const runs = join(realpathSync(SCRATCH), "store-b", "fsd-runs");
     const ours = () => worktrees().filter((w) => w.path.startsWith(`${runs}${sep}`));
     const found: Array<{ task?: Record<string, any>; places: Array<{ path: string; branch?: string }> }> = [];
-    const mark = join(SCRATCH, "no-checkout.mark");
-    if (CONTROL === "no-checkout") {
-      console.error(describePatches(NO_CHECKOUT, REPO_ROOT));
-      Object.assign(env, modulePatchEnv(NO_CHECKOUT, REPO_ROOT, mark));
-    }
     const branchesBefore = new Set(git(REPO_ROOT, "branch", "--format=%(refname:short)").split("\n"));
     const started = await startScript(env);
     try {
       if (started.origin === undefined) {
         throw new Error(`setup: leg b needs a Claude credential (sign in, or set ANTHROPIC_API_KEY); the script exited:\n${started.log().slice(-1500)}`);
       }
-      if (CONTROL === "no-checkout") assertPatched(NO_CHECKOUT, REPO_ROOT, mark);
       const user = await pageUser(started.origin);
       const http = labRoutes(started.origin, { userId: user.userId, bearer: user.bearerToken ?? "" });
       // The coder's row, never the post: the post completes when the EM says it handed the
@@ -259,29 +254,29 @@ await runGoal(async (failures) => {
           `On ${item.title} (the shared project "${item.id}"), have the coder create the file ${item.file} ` +
           `containing exactly the line "${item.stamp}", and commit it on its branch. Nothing else.`;
         const turn = await http.act("coordinator", sessionId, "respond", { message: ask });
-        if (turn.error !== undefined) note(`b:${item.id}:asked`, `the Shift Coordinator's turn failed: ${turn.error}`);
+        if (turn.error !== undefined) note(`${item.id}:asked`, `the Shift Coordinator's turn failed: ${turn.error}`);
         let task: Record<string, any> | undefined;
         for (const until = Date.now() + ITEM_BUDGET_MS; Date.now() < until; await new Promise((r) => setTimeout(r, 2_000))) {
           task = await filedFor(sessionId);
           if (task !== undefined && SETTLED.has(task.status)) break;
         }
         const said = JSON.stringify(task ?? null);
-        if (task?.status !== "done") note(`b:${item.id}:completed`, `the task is ${task === undefined ? "never filed" : `${task.status}: ${said.slice(0, 600)}`}`);
+        if (task?.status !== "done") note(`${item.id}:completed`, `the task is ${task === undefined ? "never filed" : `${task.status}: ${said.slice(0, 600)}`}`);
         found.push({ task, places: ours().filter((w) => !before.has(w.path)) });
         if (CONTROL === "no-checkout") {
           // The control's own evidence: refused by name, and nothing fetched.
           // A board's row says it errored, not why: the why is its run's recorded answer.
           const run = task?.run?.sessionId === undefined ? [] : await http.requests(String(task.run.sessionId));
           const why = `${said} ${JSON.stringify(run)}`;
-          if (!why.includes("remote-not-allowed")) note(`b:${item.id}:refused-by-name`, `under the control the task is ${why.slice(0, 600)}`);
+          if (!why.includes("remote-not-allowed")) note(`${item.id}:refused-by-name`, `under the control the task is ${why.slice(0, 600)}`);
           const clones = join(runs, ".clones");
-          if (existsSync(clones) && readdirSync(clones).length > 0) note(`b:${item.id}:nothing-cloned`, `${clones} holds ${readdirSync(clones).join(", ")}`);
+          if (existsSync(clones) && readdirSync(clones).length > 0) note(`${item.id}:nothing-cloned`, `${clones} holds ${readdirSync(clones).join(", ")}`);
         }
       }
       // One new place per item, each a worktree of this checkout on a branch of its own.
       if (found.some((f) => f.places.length !== 1 || f.places[0]!.branch === undefined)) {
         note(
-          "b:worktrees-in-checkout",
+          "worktrees-in-checkout",
           `git worktree list in ${REPO_ROOT} names ${found.map((f, i) => `${f.places.length} new place(s) for ${ITEMS[i]!.id}`).join(" and ")} under ${runs}`,
         );
       }
@@ -290,7 +285,7 @@ await runGoal(async (failures) => {
         const branch = place?.branch;
         if (place === undefined || branch === undefined) continue;
         if (!isAncestor(mainCommit, branch) || isAncestor(headCommit, branch)) {
-          note(`b:${item.id}:from-main`, `${branch} ${isAncestor(headCommit, branch) ? `descends from the checked-out ${head}` : "does not descend from main"}`);
+          note(`${item.id}:from-main`, `${branch} ${isAncestor(headCommit, branch) ? `descends from the checked-out ${head}` : "does not descend from main"}`);
         }
         const changed = git(REPO_ROOT, "diff", "--name-only", `${mainCommit}...${branch}`).split("\n").filter(Boolean);
         let body = "";
@@ -299,9 +294,9 @@ await runGoal(async (failures) => {
         } catch {
           body = "";
         }
-        if (!changed.includes(item.file) || !body.includes(item.stamp)) note(`b:${item.id}:commits-the-file`, `${branch} changes ${JSON.stringify(changed)}; ${item.file} reads ${JSON.stringify(body.slice(0, 200))}`);
-        if (changed.includes("SCRIPTED-RUN.md")) note(`b:${item.id}:not-the-script`, `${branch} commits SCRIPTED-RUN.md: the scripted coder ran`);
-        evidence.push(`b (${item.id}): task ${found[i]!.task?.id} completed in ${place.path} on ${branch}, from main, committing ${item.file}`);
+        if (!changed.includes(item.file) || !body.includes(item.stamp)) note(`${item.id}:commits-the-file`, `${branch} changes ${JSON.stringify(changed)}; ${item.file} reads ${JSON.stringify(body.slice(0, 200))}`);
+        if (changed.includes("SCRIPTED-RUN.md")) note(`${item.id}:not-the-script`, `${branch} commits SCRIPTED-RUN.md: the scripted coder ran`);
+        said(`${item.id}: task ${found[i]!.task?.id} completed in ${place.path} on ${branch}, from main, committing ${item.file}`);
       }
     } finally {
       await started.stop();
@@ -312,33 +307,30 @@ await runGoal(async (failures) => {
       for (const w of made) if (w.branch !== undefined && !branchesBefore.has(w.branch)) git(REPO_ROOT, "branch", "-D", w.branch);
       if (made.length > 0) console.error(`removed ${made.length} worktree(s) and their branches from ${REPO_ROOT}`);
     }
-  }
+  })
 
   // ---- (c) no credential: it starts, on Claude Code, and says what to set ---
-  if (LEGS.has("c")) {
+  .leg("c", "with no Claude credential it starts on Claude Code and says what to set, as start and as dev", async ({ fail: note, evidence: said }) => {
     for (const form of ["start", "dev"] as const) {
       const home = mkdtempSync(join(SCRATCH, "empty-home-"));
-      const mark = join(SCRATCH, `silent-stub-${form}.mark`);
-      const env = legEnv(`c-${form}`, { HOME: home, ...(CONTROL === "silent-stub" ? modulePatchEnv(SILENT_STUB, REPO_ROOT, mark) : {}) });
+      const env = legEnv(`c-${form}`, { HOME: home });
       delete env.ANTHROPIC_API_KEY;
       delete env.CLAUDE_CODE_OAUTH_TOKEN;
-      if (CONTROL === "silent-stub" && form === "start") console.error(describePatches(SILENT_STUB, REPO_ROOT));
       const started = await startScript(env, form);
       try {
         if (started.origin === undefined) {
-          note(`c:starts (${form})`, `it exited ${await started.exited} before listening: ${started.log().slice(-600)}`);
+          note(`starts (${form})`, `it exited ${await started.exited} before listening: ${started.log().slice(-600)}`);
           continue;
         }
-        if (CONTROL === "silent-stub") assertPatched(SILENT_STUB, REPO_ROOT, mark);
         const log = started.log();
         const coderLine = log.split("\n").find((l) => l.startsWith("Coder:")) ?? "";
-        if (!coderLine.includes("Claude Code")) note(`c:coder-stays-claude-code (${form})`, `start line: ${coderLine || "none"}`);
+        if (!coderLine.includes("Claude Code")) note(`coder-stays-claude-code (${form})`, `start line: ${coderLine || "none"}`);
         // The harness kit logs the readiness table once its check answers, which can be after the Lab listens:
         // read the log until the row is there, for as long as one check may take and a little more.
         const rowOf = () => started.log().split("\n").find((l) => l.includes("✗ Claude Code"));
         for (const until = Date.now() + 45_000; rowOf() === undefined && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 250));
         const row = rowOf() ?? "";
-        if (!row.includes("ANTHROPIC_API_KEY")) note(`c:logs-what-to-set (${form})`, `no not-ready Claude Code row naming ANTHROPIC_API_KEY: ${JSON.stringify(row || started.log().slice(-600))}`);
+        if (!row.includes("ANTHROPIC_API_KEY")) note(`logs-what-to-set (${form})`, `no not-ready Claude Code row naming ANTHROPIC_API_KEY: ${JSON.stringify(row || started.log().slice(-600))}`);
         const user = await pageUser(started.origin);
         const person = { userId: user.userId, bearer: user.bearerToken ?? "" };
         // The harness kit's readiness view, read with no session.
@@ -350,14 +342,12 @@ await runGoal(async (failures) => {
           );
         const claude = read.rows.find((r) => r.harness === "claude-code");
         if (read.error !== undefined || claude?.ready !== false || !String(claude.remedy).includes("ANTHROPIC_API_KEY")) {
-          note(`c:read-says-what-to-set (${form})`, JSON.stringify(claude ?? read.error ?? null));
+          note(`read-says-what-to-set (${form})`, JSON.stringify(claude ?? read.error ?? null));
         }
-        evidence.push(`c (${form}): listened; "${coderLine}"; ${row.trim().slice(0, 200)}; read ${JSON.stringify(claude ?? null).slice(0, 200)}`);
+        said(`${form}: listened; "${coderLine}"; ${row.trim().slice(0, 200)}; read ${JSON.stringify(claude ?? null).slice(0, 200)}`);
       } finally {
         await started.stop();
       }
     }
-  }
-
-  return { failures, evidence: evidence.join(" · ") };
-});
+  })
+  .run();

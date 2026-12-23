@@ -18,12 +18,12 @@
 
 **Model:** real: the lab's default.
 
-**Run:** `pnpm tsx goals/task-board/one-ask-to-a-person-or-a-session/run.mts` (needs `AI_GATEWAY_API_KEY` and the lab's pages built, `pnpm --filter @flow-state-dev/teammates build`; unset `FSDEV_*`). `GOAL_STEPS=1,3` runs some steps.
+**Run:** `pnpm tsx goals/task-board/one-ask-to-a-person-or-a-session/run.mts` (needs `AI_GATEWAY_API_KEY` and the lab's pages built, `pnpm --filter @flow-state-dev/teammates build`; unset `FSDEV_*`). `GOAL_LEGS=1,3` runs some steps (legs `1` to `4`).
 
 **Controls:** on the same command, as scratch patches to the code under test:
 
-- `GOAL_CONTROL=no-ask-user`: no turn is offered `askUser` and `createTask` drops its `askUser` field, as on `main`, where neither exists. Must FAIL steps 1, 2 and 3 on *one Inbox card*.
-- `GOAL_CONTROL=session-on-user-stop`: `askSession` stops for the user (`ctx.suspendForUser`) before it waits, the epic's first wording (FIX-3300 D1). Must FAIL step 4 on *the Inbox gains nothing*.
+- `GOAL_CONTROL=no-ask-user`: no turn is offered `askUser` and `createTask` drops its `askUser` field, as on `main`, where neither exists. Must FAIL steps 1, 2 and 3 on *one Inbox card* (`1:one-card`, `2:one-card`, `3:one-card`); it runs legs 1 to 3.
+- `GOAL_CONTROL=session-on-user-stop`: `askSession` stops for the user (`ctx.suspendForUser`) before it waits, the epic's first wording (FIX-3300 D1). Must FAIL step 4 on *the Inbox gains nothing* (`4:no-card`); it runs leg 4. With the ask stopped for the user, `4:one-ask` and `4:states-fact` go red with it.
 
 The spec named today's `main` as the control; the patch removes the two surfaces this change adds from this checkout, so no second built checkout is needed (FIX-3300 DECISIONS, *Changed in the build*).
 

@@ -3,6 +3,8 @@
  * restart, over HTTP, the CLI, and the queue worker's job processor.
  *
  * Real path, no mocking, no model, out of CI. See goal.md for the contract.
+ * Built on the goal DSL: setup opens on-disk SQLite stores the legs share;
+ * legs a–e are goal.md's Signal (a)–(e).
  *
  * Run: pnpm tsx goals/flow-instances/owner-continuity/run.mts
  */
@@ -18,7 +20,8 @@ import { createFlowJobProcessor } from "@flow-state-dev/bullmq";
 import type { FlowJobData } from "@flow-state-dev/bullmq";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
 import type { FlowInstance } from "@flow-state-dev/core/types";
-import { REPO_ROOT, intentFreeEnv, loadFixture, runGoal, waitForRequestStatus, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { REPO_ROOT, intentFreeEnv, loadFixture, waitForRequestStatus, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { REVIEW_KIND, reviewInstance } from "./fixtures/review";
 
 type Copy = { id: string; marker: string };
@@ -71,75 +74,73 @@ function cli(cwd: string, args: string[]): { status: number; stdout: string; std
   }
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const dir = mkdtempSync(join(tmpdir(), "fsd-owner-continuity-"));
-  const dbFile = join(dir, "goal.db");
-  const east = () => reviewInstance(fixture.east.id, fixture.east.marker) as unknown as FlowInstance;
-  const west = () => reviewInstance(fixture.west.id, fixture.west.marker) as unknown as FlowInstance;
-  const sEast = "s_east";
-  const sWest = "s_west";
+const close = (stores: StoreRegistry) => (stores as unknown as { close(): void }).close();
+const east = () => reviewInstance(fixture.east.id, fixture.east.marker) as unknown as FlowInstance;
+const west = () => reviewInstance(fixture.west.id, fixture.west.marker) as unknown as FlowInstance;
+const sEast = "s_east";
+const sWest = "s_west";
 
-  // ---- (a) HTTP: address A, address B, and the bare kind ----------------
-  let stores: StoreRegistry = createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry;
-  {
+await goal("flow-instances › it keeps saved work with the instance that created it", { model: "n/a", issue: "FIX-1322" })
+  .setup(({ defer }) => {
+    const dir = mkdtempSync(join(tmpdir(), "fsd-owner-continuity-"));
+    const dbFile = join(dir, "goal.db");
+    // Leg b reopens the file, so the stores the legs read live in one holder.
+    const db = { stores: createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry };
+    defer(() => close(db.stores));
+    return { db, dbFile };
+  })
+  .leg("a", "over HTTP, A and B each write their own marker and owner; the bare kind is 404", async ({ db, check, evidence }) => {
+    const { stores } = db;
     const { router } = host(stores, east(), west());
     for (const [copy, session] of [[fixture.east, sEast], [fixture.west, sWest]] as const) {
       const res = await act(router, copy.id, session);
       const body = (await res.json()) as { request?: { id: string; flowId?: string } };
-      if (res.status !== 202) failures.push(`${copy.id}: expected 202, got ${res.status}`);
-      if (body.request?.flowId !== copy.id) failures.push(`${copy.id}: response flowId ${body.request?.flowId}`);
+      check("accepted", res.status === 202, `${copy.id}: expected 202, got ${res.status}`);
+      check("owner", body.request?.flowId === copy.id, `${copy.id}: response flowId ${body.request?.flowId}`);
       const status = await waitForRequestStatus(stores, body.request?.id ?? "");
-      if (status !== "completed") failures.push(`${copy.id}: request ended ${status}`);
+      check("completed", status === "completed", `${copy.id}: request ended ${status}`);
       const o = await owned(stores, session);
-      if (o.marker !== copy.marker || o.flowId !== copy.id || o.flowKind !== REVIEW_KIND) {
-        failures.push(`${copy.id}: session ${session} holds ${JSON.stringify(o)}`);
-      }
+      check("owner", o.marker === copy.marker && o.flowId === copy.id && o.flowKind === REVIEW_KIND, `${copy.id}: session ${session} holds ${JSON.stringify(o)}`);
       const record = await stores.request.get(body.request?.id ?? "");
-      if (record?.flowId !== copy.id) failures.push(`${copy.id}: request record flowId ${record?.flowId}`);
+      check("owner", record?.flowId === copy.id, `${copy.id}: request record flowId ${record?.flowId}`);
     }
     const bare = await act(router, REVIEW_KIND, "s_bare");
-    if (bare.status !== 404) failures.push(`bare kind: expected 404, got ${bare.status}`);
-    evidence.push("HTTP: A and B each wrote their own marker and owner; the bare kind was 404");
-  }
-
-  // ---- (b) restart over the same file, B removed, A alone --------------
-  (stores as unknown as { close(): void }).close();
-  stores = createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry;
-  {
-    const { router } = host(stores, east());
-    const again = await act(router, fixture.east.id, sEast);
-    const body = (await again.json()) as { request?: { id: string } };
-    if (again.status !== 202) failures.push(`restart: A re-entry expected 202, got ${again.status}`);
-    if ((await waitForRequestStatus(stores, body.request?.id ?? "")) !== "completed") failures.push("restart: A re-entry did not complete");
-    const o = await owned(stores, sEast);
-    if (o.marker !== fixture.east.marker || o.flowId !== fixture.east.id) {
-      failures.push(`restart: A's session drifted to ${JSON.stringify(o)}`);
+    check("bare", bare.status === 404, `bare kind: expected 404, got ${bare.status}`);
+    evidence("HTTP: A and B each wrote their own marker and owner; the bare kind was 404");
+  })
+  .leg("b", "after a restart with B removed, A stays A, and a B-only host refuses A's session with nothing changed", async ({ db, dbFile, check, evidence }) => {
+    close(db.stores);
+    db.stores = createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry;
+    const { stores } = db;
+    {
+      const { router } = host(stores, east());
+      const again = await act(router, fixture.east.id, sEast);
+      const body = (await again.json()) as { request?: { id: string } };
+      check("reentry", again.status === 202, `restart: A re-entry expected 202, got ${again.status}`);
+      check("reentry", (await waitForRequestStatus(stores, body.request?.id ?? "")) === "completed", "restart: A re-entry did not complete");
+      const o = await owned(stores, sEast);
+      check("reentry", o.marker === fixture.east.marker && o.flowId === fixture.east.id, `restart: A's session drifted to ${JSON.stringify(o)}`);
     }
-    // (c) the owner's host reads the state route
+    {
+      const { router } = host(stores, west());
+      const before = await owned(stores, sEast);
+      const refused = await act(router, fixture.west.id, sEast);
+      const body = (await refused.json()) as { error?: string };
+      check("refused", refused.status === 409 && body.error === "wrong-instance-session", `B on A's session: expected 409 wrong-instance-session, got ${refused.status} ${body.error}`);
+      const after = await owned(stores, sEast);
+      check("unchanged", JSON.stringify(before) === JSON.stringify(after), "B's refusal changed A's session");
+      check("unchanged", !(await stores.request.list({ sessionId: sEast })).some((r) => r.flowId !== fixture.east.id), "a request under A's session is not A's");
+    }
+    evidence("restart: A stayed A with B gone; a B-only host refused A's session with nothing changed");
+  })
+  .leg("c", "the owner's host reads A's session state route", async ({ db, check }) => {
+    const { router } = host(db.stores, east());
     const state = await router.GET(new Request(`http://goal/api/flows/sessions/${sEast}/state`), {
       params: { path: ["sessions", sEast, "state"] },
     });
-    if (state.status !== 200) failures.push(`state route on the owner: ${state.status}`);
-  }
-  {
-    const { router } = host(stores, west());
-    const before = await owned(stores, sEast);
-    const refused = await act(router, fixture.west.id, sEast);
-    const body = (await refused.json()) as { error?: string };
-    if (refused.status !== 409 || body.error !== "wrong-instance-session") {
-      failures.push(`B on A's session: expected 409 wrong-instance-session, got ${refused.status} ${body.error}`);
-    }
-    const after = await owned(stores, sEast);
-    if (JSON.stringify(before) !== JSON.stringify(after)) failures.push("B's refusal changed A's session");
-    if ((await stores.request.list({ sessionId: sEast })).some((r) => r.flowId !== fixture.east.id)) {
-      failures.push("a request under A's session is not A's");
-    }
-    evidence.push("restart: A stayed A with B gone; a B-only host refused A's session with nothing changed");
-  }
-
-  // ---- (d) CLI discovery path ------------------------------------------
-  {
+    check("state", state.status === 200, `state route on the owner: ${state.status}`);
+  })
+  .leg("d", "through the CLI, both ids run their own copy, the bare kind is refused naming both, and B cannot re-enter A's session", async ({ check, evidence }) => {
     const cwd = mkdtempSync(join(tmpdir(), "fsd-owner-continuity-cli-"));
     const flowDir = join(REPO_ROOT, "goals", "flow-instances", "owner-continuity", "fixtures", "flows");
     const run = (address: string, session: string) =>
@@ -148,37 +149,28 @@ await runGoal(async (failures) => {
 
     const a = run(fixture.east.id, "cli_s_a");
     const aDone = JSON.parse(lastLine(a.stdout) || "{}") as { type?: string; output?: { marker?: string } };
-    if (a.status !== 0 || aDone.type !== "flow_complete" || aDone.output?.marker !== "east-ran") {
-      failures.push(`cli A: status ${a.status}, last event ${lastLine(a.stdout)} ${a.stderr.slice(0, 200)}`);
-    }
+    check("a", a.status === 0 && aDone.type === "flow_complete" && aDone.output?.marker === "east-ran", `cli A: status ${a.status}, last event ${lastLine(a.stdout)} ${a.stderr.slice(0, 200)}`);
     const b = run(fixture.west.id, "cli_s_b");
     const bDone = JSON.parse(lastLine(b.stdout) || "{}") as { type?: string; output?: { marker?: string } };
-    if (b.status !== 0 || bDone.output?.marker !== "west-ran") failures.push(`cli B: status ${b.status}`);
+    check("b", b.status === 0 && bDone.output?.marker === "west-ran", `cli B: status ${b.status}`);
 
     const bare = run(REVIEW_KIND, "cli_s_bare");
-    if (bare.status === 0 || !bare.stderr.includes(fixture.east.id) || !bare.stderr.includes(fixture.west.id)) {
-      failures.push(`cli bare kind: status ${bare.status}, stderr ${bare.stderr.slice(0, 200)}`);
-    }
+    check("bare", bare.status !== 0 && bare.stderr.includes(fixture.east.id) && bare.stderr.includes(fixture.west.id), `cli bare kind: status ${bare.status}, stderr ${bare.stderr.slice(0, 200)}`);
     const foreign = run(fixture.west.id, "cli_s_a");
     const refusal = `${foreign.stdout}${foreign.stderr}`;
-    if (foreign.status === 0 || !refusal.includes(`belongs to flow instance "${fixture.east.id}", not "${fixture.west.id}"`)) {
-      failures.push(`cli B on A's session: status ${foreign.status} ${foreign.stderr.slice(0, 200)}`);
-    }
+    check("refused", foreign.status !== 0 && refusal.includes(`belongs to flow instance "${fixture.east.id}", not "${fixture.west.id}"`), `cli B on A's session: status ${foreign.status} ${foreign.stderr.slice(0, 200)}`);
     // Read the session from the CLI's default local SQLite store.
     const cliStores = createSQLiteStores({ filename: join(cwd, ".flow-state", "data", "fsdev", "fsdev.db") });
     try {
       const record = await cliStores.session.get("cli_s_a");
-      if (record?.state.marker !== "east-ran" || record.flowId !== fixture.east.id) {
-        failures.push(`cli: A's session on disk is ${JSON.stringify(record)}`);
-      }
+      check("unchanged", record?.state.marker === "east-ran" && record.flowId === fixture.east.id, `cli: A's session on disk is ${JSON.stringify(record)}`);
     } finally {
       cliStores.close();
     }
-    evidence.push("CLI: both ids ran their own copy, the bare kind was refused naming both, B could not re-enter A's session");
-  }
-
-  // ---- (e) BullMQ job processor over the same registry and stores -------
-  {
+    evidence("CLI: both ids ran their own copy, the bare kind was refused naming both, B could not re-enter A's session");
+  })
+  .leg("e", "the queue job processor runs A's job as A and refuses B's job on A's session unrecoverably, writing nothing", async ({ db, check, evidence }) => {
+    const { stores } = db;
     const registry = createFlowRegistry();
     registry.registerMany([east(), west()]);
     const process_ = createFlowJobProcessor({ registry, stores, runtimeConfig: { logger: silentLogger } as never });
@@ -187,7 +179,7 @@ await runGoal(async (failures) => {
 
     await process_(job({ flowKind: fixture.east.id, actionName: "run", input: {}, userId: USER, sessionId: "q_s_a", requestId: "req_q_a" }));
     const qa = await owned(stores, "q_s_a");
-    if (qa.marker !== fixture.east.marker || qa.flowId !== fixture.east.id) failures.push(`queue A: ${JSON.stringify(qa)}`);
+    check("a", qa.marker === fixture.east.marker && qa.flowId === fixture.east.id, `queue A: ${JSON.stringify(qa)}`);
 
     const before = await owned(stores, sEast);
     let refusal: unknown;
@@ -196,12 +188,9 @@ await runGoal(async (failures) => {
     } catch (err) {
       refusal = err;
     }
-    if (!(refusal instanceof UnrecoverableError)) failures.push(`queue B on A's session: expected UnrecoverableError, got ${String(refusal)}`);
-    if (JSON.stringify(before) !== JSON.stringify(await owned(stores, sEast))) failures.push("queue refusal changed A's session");
-    if ((await stores.request.get("req_q_b")) !== undefined) failures.push("queue refusal wrote a request record");
-    evidence.push("queue processor: A's job ran A; B's job on A's session failed unrecoverably with nothing written");
-  }
-
-  (stores as unknown as { close(): void }).close();
-  return { failures, evidence: evidence.join("; ") };
-});
+    check("refused", refusal instanceof UnrecoverableError, `queue B on A's session: expected UnrecoverableError, got ${String(refusal)}`);
+    check("unchanged", JSON.stringify(before) === JSON.stringify(await owned(stores, sEast)), "queue refusal changed A's session");
+    check("unchanged", (await stores.request.get("req_q_b")) === undefined, "queue refusal wrote a request record");
+    evidence("queue processor: A's job ran A; B's job on A's session failed unrecoverably with nothing written");
+  })
+  .run();

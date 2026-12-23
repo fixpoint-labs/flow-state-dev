@@ -6,14 +6,15 @@
  * reads (react's `useSessionFeed` and workforce's session turns view, under
  * the lab's provider), the surface the conversation draws.
  *
- * Signals, per run:
- *   - steps during the turn: a view the conversation showed before the answer
+ * Signals, per run, by tag:
+ *   - `steps-during`: a view the conversation showed before the answer
  *     landed holds a step line naming one of the working folder's files.
- *   - folded after: once the answer lands and the turn ends, every run of
+ *   - `folded-after`: once the answer lands and the turn ends, every run of
  *     steps in the turn reads done (or failed) and closed, and none is running.
  *
  * Control (`GOAL_CONTROL=popup-only`, same command): the conversation's
- * lines draw no steps, as before; *steps during the turn* must FAIL.
+ * lines draw no steps, as before; `steps-during` must FAIL (`folded-after`
+ * goes red with it: the ended turn draws no run either).
  *
  * Run: pnpm tsx goals/teammates-lab/shows-a-workers-steps/run.mts
  */
@@ -22,14 +23,8 @@ import { randomInt } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
-import {
-  runPatchedGoal,
-  goalTmpDir,
-  loadFixture,
-  runGoal,
-  stopProcessGroup,
-  type ModulePatch,
-} from "../../lib/index.mts";
+import { loadFixture, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import type { ItemLine } from "@flow-state-dev/react";
 import { stepRun, stepsOf, type StepRun, type ToolStep } from "../../../packages/ui/registry/components/conversation-lines.tsx";
 import { textOf } from "../../../packages/teammates/src/components/lines.tsx";
@@ -38,9 +33,7 @@ import { sleep, startTeammates } from "../lab.mts";
 import { teammatesScreen } from "../screen.mts";
 
 const fixture = loadFixture<{ worker: string; path: string; line: string; decoys: Record<string, string>; asks: string[] }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("shows-a-workers-steps");
 const USER = "u_goal";
 /** How long a turn may take, and how long the conversation must stay still once it ends. */
 const TURN_MS = 5 * 60_000;
@@ -54,17 +47,6 @@ const POPUP_ONLY: ModulePatch[] = [
     to: `conversationLines(items, lineTurns, { renderers: teammatesRenderers }).filter((line) => line.kind !== "steps")`,
   },
 ];
-if (!["", "popup-only"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
-
-// The screen half runs in this process, so the control re-runs this file with the patch applied as it loads.
-if (CONTROL === "popup-only" && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: POPUP_ONLY,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
 
 /** The working folder: a git checkout with the decoys, and the one file whose body holds the value. */
 function seedWorkdir(dir: string, value: string): string {
@@ -109,60 +91,64 @@ const FILES = [fixture.path, ...Object.keys(fixture.decoys)].map((path) => path.
 /** A run's step that names one of the working folder's files. */
 const namesAFile = (run: Steps) => run.steps.find((s) => FILES.some((file) => s.text.includes(file)));
 
-await runGoal(async (failures, tell) => {
-  const notes: string[] = [];
-  const graded: number[] = [];
-  for (let n = 1; n <= RUNS; n += 1) {
-    const fail = (what: string) => failures.push(`run ${n} · ${what}`);
-    const dir = join(SCRATCH, `run-${n}`);
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    const value = `ORCHID-${randomInt(1000, 9999)}`;
-    const lab = await startTeammates(dir, USER, {}, seedWorkdir(join(dir, "workdir"), value));
-    try {
-      const screen = await teammatesScreen(createClient({ userId: USER, baseUrl: lab.origin }));
-      const sessionId = await screen.calls.open(fixture.worker);
-      const seen: Seen[] = [];
-      const stop = screen.watch(sessionId, (view) => seen.push({ at: Date.now(), view }));
-      const ask = fixture.asks[randomInt(0, fixture.asks.length)]!;
+await goal("teammates-lab › it shows a worker's steps", { model: "openai/gpt-6-luna", issue: "FIX-2393", needs: ["AI_GATEWAY_API_KEY"] })
+  // The screen half runs in this process, so the patch reaches it as this file re-runs under it.
+  .control("popup-only", { patches: POPUP_ONLY, mustFail: ["steps-during"], alsoRed: ["folded-after"] })
+  .it("a worker's tool steps show during its turn, and fold once it is done", async ({ scratch, fail: failTag, over, evidence }) => {
+    const notes: string[] = [];
+    const graded: number[] = [];
+    for (let n = 1; n <= RUNS; n += 1) {
+      const fail = (tag: string, what: string) => failTag(tag, `run ${n} · ${what}`);
+      const dir = join(scratch, `run-${n}`);
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      const value = `ORCHID-${randomInt(1000, 9999)}`;
+      const lab = await startTeammates(dir, USER, {}, seedWorkdir(join(dir, "workdir"), value));
       try {
-        await screen.calls.send(sessionId, ask);
-        // The turn is over once the conversation says it isn't answering and has held still a while.
-        const until = Date.now() + TURN_MS;
-        while (Date.now() < until) {
-          const last = seen[seen.length - 1];
-          if (last !== undefined && !last.view.running && afterAsk(last.view, ask, value).asked && Date.now() - last.at > SETTLE_MS) break;
-          await sleep(500);
+        const screen = await teammatesScreen(createClient({ userId: USER, baseUrl: lab.origin }));
+        const sessionId = await screen.calls.open(fixture.worker);
+        const seen: Seen[] = [];
+        const stop = screen.watch(sessionId, (view) => seen.push({ at: Date.now(), view }));
+        const ask = fixture.asks[randomInt(0, fixture.asks.length)]!;
+        try {
+          await screen.calls.send(sessionId, ask);
+          // The turn is over once the conversation says it isn't answering and has held still a while.
+          const until = Date.now() + TURN_MS;
+          while (Date.now() < until) {
+            const last = seen[seen.length - 1];
+            if (last !== undefined && !last.view.running && afterAsk(last.view, ask, value).asked && Date.now() - last.at > SETTLE_MS) break;
+            await sleep(500);
+          }
+        } finally {
+          stop();
+          screen.close();
         }
+        const final = seen[seen.length - 1]?.view;
+        if (final === undefined || !afterAsk(final, ask, value).asked) throw new Error(`run ${n}: the conversation never showed the question`);
+        if (final.running) throw new Error(`run ${n}: the turn did not end within ${TURN_MS / 1000}s`);
+        const end = afterAsk(final, ask, value);
+        if (!end.answered) throw new Error(`run ${n}: the answer never named ${value}, nothing to grade: ${JSON.stringify(final.lines.slice(-2).map(wordsOf)).slice(0, 400)}`);
+
+        // ── Steps during the turn: before the answer landed, a step line named a file.
+        const during = seen.map((s) => afterAsk(s.view, ask, value)).filter((a) => a.asked && !a.answered);
+        const early = during.flatMap((a) => a.runs).map(namesAFile).find((step) => step !== undefined);
+        if (early === undefined) {
+          const runs = during.flatMap((a) => a.runs.map((r) => r.label));
+          fail("steps-during", `no view before the answer held a step naming a file (${during.length} views; runs [${[...new Set(runs)].join(" | ")}])`);
+        }
+
+        // ── Folded after: the turn's runs read done and closed once it ended.
+        if (end.runs.length === 0) fail("folded-after", "the ended turn shows no run of steps");
+        for (const run of end.runs) {
+          if (run.open || run.state === "running" || run.state === "waiting") fail("folded-after", `"${run.label}" reads ${run.state}, ${run.open ? "open" : "closed"}`);
+        }
+        notes.push(`run ${n}: ${during.length} views before the answer, first step "${early?.text ?? "none"}"; after: [${end.runs.map((r) => `${r.label} (${r.state})`).join(" | ")}]`);
       } finally {
-        stop();
-        screen.close();
+        stopProcessGroup(lab.child);
       }
-      const final = seen[seen.length - 1]?.view;
-      if (final === undefined || !afterAsk(final, ask, value).asked) throw new Error(`run ${n}: the conversation never showed the question`);
-      if (final.running) throw new Error(`run ${n}: the turn did not end within ${TURN_MS / 1000}s`);
-      const end = afterAsk(final, ask, value);
-      if (!end.answered) throw new Error(`run ${n}: the answer never named ${value}, nothing to grade: ${JSON.stringify(final.lines.slice(-2).map(wordsOf)).slice(0, 400)}`);
-
-      // ── Steps during the turn: before the answer landed, a step line named a file.
-      const during = seen.map((s) => afterAsk(s.view, ask, value)).filter((a) => a.asked && !a.answered);
-      const early = during.flatMap((a) => a.runs).map(namesAFile).find((step) => step !== undefined);
-      if (early === undefined) {
-        const runs = during.flatMap((a) => a.runs.map((r) => r.label));
-        fail(`steps during the turn: no view before the answer held a step naming a file (${during.length} views; runs [${[...new Set(runs)].join(" | ")}])`);
-      }
-
-      // ── Folded after: the turn's runs read done and closed once it ended.
-      if (end.runs.length === 0) fail("folded after: the ended turn shows no run of steps");
-      for (const run of end.runs) {
-        if (run.open || run.state === "running" || run.state === "waiting") fail(`folded after: "${run.label}" reads ${run.state}, ${run.open ? "open" : "closed"}`);
-      }
-      notes.push(`run ${n}: ${during.length} views before the answer, first step "${early?.text ?? "none"}"; after: [${end.runs.map((r) => `${r.label} (${r.state})`).join(" | ")}]`);
-    } finally {
-      stopProcessGroup(lab.child);
+      graded.push(n);
     }
-    graded.push(n);
-  }
-  tell.over("runs graded", graded);
-  return { failures, evidence: `${RUNS} of ${RUNS} runs: ${notes.join("; ")}` };
-});
+    over("runs graded", graded);
+    evidence(`${RUNS} of ${RUNS} runs: ${notes.join("; ")}`);
+  })
+  .run();

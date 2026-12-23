@@ -1,6 +1,11 @@
-/** What this run proves is `goal.md` beside this file. */
+/**
+ * What this run proves is `goal.md` beside this file. Built on the goal DSL: four
+ * legs, each its own boot of the app over its own SQLite file, tagged by the
+ * signal letter they grade (`1:n`, `4:c`), and a last check that no rejection went
+ * unhandled. The controls are declared on the goal; each degrades one behaviour
+ * in the code under test, as it loads.
+ */
 import { at, moveTo } from "./clock.mts";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,16 +37,17 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { SUBSCRIPTION_POLLS_PATTERN, workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(HERE, "../delivers-each-event-once-to-its-subscribers/fixtures");
 const ORG = "acme";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("webhook-routing-poll");
+/** The run's scratch directory: the goal's setup sets it before any leg boots. */
+let SCRATCH = "";
 const MINUTE = 60_000;
 // The bearer the app's schedule tick dispatches with, which the run's principal resolver admits as the scheduler.
 process.env.CRON_SECRET ??= "poll-goal-scheduler";
@@ -109,26 +115,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
   // A poll's fire runs whether or not its last is still running.
   "overlap-allow": [{ module: "packages/workforce/src/subscriptions/poll.ts", from: String.raw`onOverlap: "skip",`, to: 'onOverlap: "allow",' }]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${CONTROL}`);
-  mkdirSync(SCRATCH, { recursive: true });
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
-mkdirSync(SCRATCH, { recursive: true });
-// Each run starts from empty files.
-for (const leg of ["probe", "leg1", "leg2", "leg3", "leg4"]) for (const suffix of ["", "-wal", "-shm"]) rmSync(join(SCRATCH, `${leg}.sqlite${suffix}`), { force: true });
 
 // ---- the fixture, as a provider's timeline ------------------------------------
 
@@ -546,106 +532,128 @@ function pollOracle(sub: FixtureSubscription, calls: Call[], unsubscribedAt: Map
 
 const sorted = (xs: string[]) => [...xs].sort();
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  // A rejection nothing handled (a re-entered fire whose run throws, say) fails the run with a verdict, not a crash before one.
-  const stray: string[] = [];
-  process.on("unhandledRejection", (error) => void stray.push(errorText(error)));
-  /** (a): each session's delivered messages equal its oracle exactly, once each. */
-  const gradeMessages = (leg: string, landed: Awaited<ReturnType<App["landed"]>>, sessions: Map<string, string>, oracle: (sub: FixtureSubscription) => string[]) => {
-    tell.over(`${leg} · a · messages landed`, landed);
-    tell.over(`${leg} · a · expected deliveries`, SUBSCRIPTIONS.flatMap((s) => oracle(s)));
-    for (const sub of SUBSCRIPTIONS) {
-      const got = landed.filter((l) => l.session === sessions.get(sub.label) && l.status === "delivered").map((l) => l.key);
-      const want = oracle(sub);
-      if (JSON.stringify(sorted(got)) !== JSON.stringify(sorted(want))) {
-        const missing = want.filter((k) => !got.includes(k));
-        const extra = got.filter((k) => !want.includes(k));
-        failures.push(`${leg} · a: ${sub.label} got ${got.length}, expected ${want.length} (missing ${missing.slice(0, 3).join(", ") || "none"}; extra ${extra.slice(0, 3).join(", ") || "none"})`);
-      }
-    }
-  };
-  /** (b), (c): every poll's fires are exactly its cadence apart, so none under the floor and none when not due. */
-  const gradeFires = (leg: string, fires: App["fires"], cadence: (key: string) => number, skipped?: { key: string; at: number }) => {
-    const byPoll = new Map<string, number[]>();
-    for (const f of fires) byPoll.set(`${f.user} ${f.key}`, [...(byPoll.get(`${f.user} ${f.key}`) ?? []), f.at]);
-    tell.over(`${leg} · b · fires`, fires);
-    for (const [poll, times] of byPoll) {
-      const minutes = cadence(poll.split(" ")[1]!);
-      for (let i = 1; i < times.length; i += 1) {
-        const gap = (times[i]! - times[i - 1]!) / MINUTE;
-        if (gap < 5) failures.push(`${leg} · b: ${poll} fired ${gap} minute(s) after its last fire`);
-        else if (gap !== minutes) failures.push(`${leg} · c: ${poll} fired ${gap} minutes after its last, not at its ${minutes}-minute cadence`);
-        if (gap < 5 || gap !== minutes) break;
-      }
-    }
-    // The one fire (o) has skipped is answered 200: every other is accepted.
-    const refused = fires.filter((f) => f.status !== 202 && !(f.key === skipped?.key && f.at === skipped.at));
-    if (refused.length > 0) failures.push(`${leg} · c: ${refused.length} fire(s) not accepted (first ${refused[0]!.status})`);
-  };
-  /** (f), (l): each fetch ran as the poll's own user, and a user fetched a thread at most once a cadence. */
-  const gradeFetches = (leg: string, calls: Call[]) => {
-    tell.over(`${leg} · l · fetches`, calls);
-    const byPair = new Map<string, number[]>();
-    for (const c of calls) byPair.set(`${c.user} ${c.thread}`, [...(byPair.get(`${c.user} ${c.thread}`) ?? []), c.beat]);
-    for (const [pair, times] of byPair) {
-      // By beat: two fetches a cadence apart are exactly a cadence of beats apart.
-      const close = times.slice(1).filter((t, i) => t - times[i]! < 5 * MINUTE).length;
-      if (close > 0) failures.push(`${leg} · l: ${pair} was fetched ${close} time(s) within five minutes of its last fetch`);
-    }
-    const twoSessions = tell.over(`${leg} · l · alice's fetches of #412 (two sessions)`, calls.filter((c) => c.user === "alice" && c.thread === "github:acme/api#412"));
-    if (twoSessions.length === 0) failures.push(`${leg} · l: alice's two sessions on #412 were never fetched`);
-    // (f): bob never polls a thread only alice can read.
-    const crossing = calls.filter((c) => !readable(c.user, c.thread));
-    tell.over(`${leg} · f · fetches of a thread their user can't read`, crossing, { emptyIs: "the claim: no poll ran on another user's access" });
-    for (const c of crossing.slice(0, 3)) failures.push(`${leg} · f: ${c.user} polled ${c.thread}`);
-  };
-  const defaultCadence = () => 5;
-  /**
-   * (m): each poll's accepted fires name one session, read from their request
-   * records; it is a schedule session (by prefix), its row is the poll user's
-   * on the service flow, and its listing, read as the DevTool reads it, holds
-   * every fire. No two polls share one, and the service flow holds no one-off
-   * session, pushed deliveries included. Returns each poll's session.
-   */
-  const gradeSessions = async (leg: string, app: App, answers: App["answers"]) => {
-    const accepted = tell.over(`${leg} · m · accepted fires`, answers.filter((a) => a.status === 202));
-    const byPoll = new Map<string, typeof accepted>();
-    for (const a of accepted) byPoll.set(a.scheduleId, [...(byPoll.get(a.scheduleId) ?? []), a]);
-    const sessionOf = new Map<string, string>();
-    for (const [scheduleId, fires] of byPoll) {
-      const poll = defaultParseScheduleId(scheduleId)!;
-      const label = `${poll.userId} ${decodeURIComponent(poll.collectionKey)}`;
-      const named = new Set<string>();
-      for (const f of fires) named.add(String((f.body.requestId === undefined ? undefined : await app.stores.request.get(f.body.requestId))?.sessionId));
-      if (named.size !== 1) {
-        failures.push(`${leg} · m: ${label}'s ${fires.length} fires ran in ${named.size} sessions (${[...named].slice(0, 3).join(", ")})`);
-        continue;
-      }
-      const sessionId = [...named][0]!;
-      if (!sessionId.startsWith(SCHEDULE_SESSION)) {
-        failures.push(`${leg} · m: ${label}'s fires ran in ${sessionId}, not a schedule session`);
-        continue;
-      }
-      sessionOf.set(scheduleId, sessionId);
-      const row = await app.stores.session.get(sessionId);
-      if (row === undefined) failures.push(`${leg} · m: ${label}'s session ${sessionId} has no row`);
-      else if (row.userId !== poll.userId || row.flowKind !== "github-service") failures.push(`${leg} · m: ${label}'s session belongs to ${row.userId} on ${row.flowKind}`);
-      const listed = await app.http("GET", ["sessions", sessionId, "requests"], poll.userId);
-      const ids = new Set(((listed.body.requests ?? []) as Array<{ id: string }>).map((r) => r.id));
-      const missing = fires.filter((f) => !ids.has(f.body.requestId!));
-      if (listed.status !== 200 || missing.length > 0) failures.push(`${leg} · m: ${label}'s session listing (${listed.status}) misses ${missing.length} of its ${fires.length} fires`);
-    }
-    const shared = [...sessionOf.values()].filter((s, i, all) => all.indexOf(s) !== i);
-    if (shared.length > 0) failures.push(`${leg} · m: ${shared.length} poll(s) share a session with another`);
-    const sessions = tell.over(`${leg} · m · the service flow's sessions`, await app.stores.session.list({ flowKind: "github-service", parentage: "all" }));
-    const oneOff = sessions.filter((s) => s.id.startsWith("ephemeral_"));
-    if (oneOff.length > 0) failures.push(`${leg} · m: ${oneOff.length} one-off session(s) on the service flow (first ${oneOff[0]!.id})`);
-    return sessionOf;
-  };
+/** Rejections nothing handled, over the whole run: the last check reads them. */
+const stray: string[] = [];
+process.on("unhandledRejection", (error) => void stray.push(errorText(error)));
 
-  // ---- leg 1: polled only, webhook off ------------------------------------------
-  {
+/** What a grading helper reports through: its leg's own fail and over. */
+type Grade = Pick<LegContext, "fail" | "over">;
+
+/** (a): each session's delivered messages equal its oracle exactly, once each. */
+const gradeMessages = (g: Grade, landed: Awaited<ReturnType<App["landed"]>>, sessions: Map<string, string>, oracle: (sub: FixtureSubscription) => string[]) => {
+  g.over(`a · messages landed`, landed);
+  g.over(`a · expected deliveries`, SUBSCRIPTIONS.flatMap((s) => oracle(s)));
+  for (const sub of SUBSCRIPTIONS) {
+    const got = landed.filter((l) => l.session === sessions.get(sub.label) && l.status === "delivered").map((l) => l.key);
+    const want = oracle(sub);
+    if (JSON.stringify(sorted(got)) !== JSON.stringify(sorted(want))) {
+      const missing = want.filter((k) => !got.includes(k));
+      const extra = got.filter((k) => !want.includes(k));
+      g.fail("a", `${sub.label} got ${got.length}, expected ${want.length} (missing ${missing.slice(0, 3).join(", ") || "none"}; extra ${extra.slice(0, 3).join(", ") || "none"})`);
+    }
+  }
+};
+/** (b), (c): every poll's fires are exactly its cadence apart, so none under the floor and none when not due. */
+const gradeFires = (g: Grade, fires: App["fires"], cadence: (key: string) => number, skipped?: { key: string; at: number }) => {
+  const byPoll = new Map<string, number[]>();
+  for (const f of fires) byPoll.set(`${f.user} ${f.key}`, [...(byPoll.get(`${f.user} ${f.key}`) ?? []), f.at]);
+  g.over(`b · fires`, fires);
+  for (const [poll, times] of byPoll) {
+    const minutes = cadence(poll.split(" ")[1]!);
+    for (let i = 1; i < times.length; i += 1) {
+      const gap = (times[i]! - times[i - 1]!) / MINUTE;
+      if (gap < 5) g.fail("b", `${poll} fired ${gap} minute(s) after its last fire`);
+      else if (gap !== minutes) g.fail("c", `${poll} fired ${gap} minutes after its last, not at its ${minutes}-minute cadence`);
+      if (gap < 5 || gap !== minutes) break;
+    }
+  }
+  // The one fire (o) has skipped is answered 200: every other is accepted.
+  const refused = fires.filter((f) => f.status !== 202 && !(f.key === skipped?.key && f.at === skipped.at));
+  if (refused.length > 0) g.fail("c", `${refused.length} fire(s) not accepted (first ${refused[0]!.status})`);
+};
+/** (f), (l): each fetch ran as the poll's own user, and a user fetched a thread at most once a cadence. */
+const gradeFetches = (g: Grade, calls: Call[]) => {
+  g.over(`l · fetches`, calls);
+  const byPair = new Map<string, number[]>();
+  for (const c of calls) byPair.set(`${c.user} ${c.thread}`, [...(byPair.get(`${c.user} ${c.thread}`) ?? []), c.beat]);
+  for (const [pair, times] of byPair) {
+    // By beat: two fetches a cadence apart are exactly a cadence of beats apart.
+    const close = times.slice(1).filter((t, i) => t - times[i]! < 5 * MINUTE).length;
+    if (close > 0) g.fail("l", `${pair} was fetched ${close} time(s) within five minutes of its last fetch`);
+  }
+  const twoSessions = g.over(`l · alice's fetches of #412 (two sessions)`, calls.filter((c) => c.user === "alice" && c.thread === "github:acme/api#412"));
+  if (twoSessions.length === 0) g.fail("l", `alice's two sessions on #412 were never fetched`);
+  // (f): bob never polls a thread only alice can read.
+  const crossing = calls.filter((c) => !readable(c.user, c.thread));
+  g.over(`f · fetches of a thread their user can't read`, crossing, { emptyIs: "the claim: no poll ran on another user's access" });
+  for (const c of crossing.slice(0, 3)) g.fail("f", `${c.user} polled ${c.thread}`);
+};
+const defaultCadence = () => 5;
+/**
+ * (m): each poll's accepted fires name one session, read from their request
+ * records; it is a schedule session (by prefix), its row is the poll user's
+ * on the service flow, and its listing, read as the DevTool reads it, holds
+ * every fire. No two polls share one, and the service flow holds no one-off
+ * session, pushed deliveries included. Returns each poll's session.
+ */
+const gradeSessions = async (g: Grade, app: App, answers: App["answers"]) => {
+  const accepted = g.over(`m · accepted fires`, answers.filter((a) => a.status === 202));
+  const byPoll = new Map<string, typeof accepted>();
+  for (const a of accepted) byPoll.set(a.scheduleId, [...(byPoll.get(a.scheduleId) ?? []), a]);
+  const sessionOf = new Map<string, string>();
+  for (const [scheduleId, fires] of byPoll) {
+    const poll = defaultParseScheduleId(scheduleId)!;
+    const label = `${poll.userId} ${decodeURIComponent(poll.collectionKey)}`;
+    const named = new Set<string>();
+    for (const f of fires) named.add(String((f.body.requestId === undefined ? undefined : await app.stores.request.get(f.body.requestId))?.sessionId));
+    if (named.size !== 1) {
+      g.fail("m", `${label}'s ${fires.length} fires ran in ${named.size} sessions (${[...named].slice(0, 3).join(", ")})`);
+      continue;
+    }
+    const sessionId = [...named][0]!;
+    if (!sessionId.startsWith(SCHEDULE_SESSION)) {
+      g.fail("m", `${label}'s fires ran in ${sessionId}, not a schedule session`);
+      continue;
+    }
+    sessionOf.set(scheduleId, sessionId);
+    const row = await app.stores.session.get(sessionId);
+    if (row === undefined) g.fail("m", `${label}'s session ${sessionId} has no row`);
+    else if (row.userId !== poll.userId || row.flowKind !== "github-service") g.fail("m", `${label}'s session belongs to ${row.userId} on ${row.flowKind}`);
+    const listed = await app.http("GET", ["sessions", sessionId, "requests"], poll.userId);
+    const ids = new Set(((listed.body.requests ?? []) as Array<{ id: string }>).map((r) => r.id));
+    const missing = fires.filter((f) => !ids.has(f.body.requestId!));
+    if (listed.status !== 200 || missing.length > 0) g.fail("m", `${label}'s session listing (${listed.status}) misses ${missing.length} of its ${fires.length} fires`);
+  }
+  const shared = [...sessionOf.values()].filter((s, i, all) => all.indexOf(s) !== i);
+  if (shared.length > 0) g.fail("m", `${shared.length} poll(s) share a session with another`);
+  const sessions = g.over(`m · the service flow's sessions`, await app.stores.session.list({ flowKind: "github-service", parentage: "all" }));
+  const oneOff = sessions.filter((s) => s.id.startsWith("ephemeral_"));
+  if (oneOff.length > 0) g.fail("m", `${oneOff.length} one-off session(s) on the service flow (first ${oneOff[0]!.id})`);
+  return sessionOf;
+};
+
+await goal("webhook-routing › it polls each event once without a webhook", { model: "n/a" })
+  .control("poll-per-subscription", { patches: PATCHES["poll-per-subscription"]!, mustFail: ["1:l"], alsoRed: ["1:c", "1:o", "4:c", "4:j", "4:k"] })
+  .control("mark-moves", { patches: PATCHES["mark-moves"]!, mustFail: ["2:e"], alsoRed: ["1:a", "2:a"] })
+  .control("walk-all", { patches: PATCHES["walk-all"]!, mustFail: ["1:b", "2:b", "4:b"], alsoRed: ["1:c", "1:l", "2:c", "4:c"] })
+  .control("under-floor", { patches: PATCHES["under-floor"]!, mustFail: ["1:b", "2:b", "4:b"], alsoRed: ["1:c", "1:l"] })
+  .control("hold-forever", { patches: PATCHES["hold-forever"]!, mustFail: ["2:i"] })
+  .control("etag-while-held", { patches: PATCHES["etag-while-held"]!, mustFail: ["2:e"], alsoRed: ["2:a", "2:i"] })
+  .control("keep-removed", { patches: PATCHES["keep-removed"]!, mustFail: ["4:j"] })
+  .control("ignore-cadence", { patches: PATCHES["ignore-cadence"]!, mustFail: ["4:c"] })
+  .control("session-per-fire", { patches: PATCHES["session-per-fire"]!, mustFail: ["1:m",  "2:m",  "3:m",  "4:m"] })
+  .control("no-reserve", { patches: PATCHES["no-reserve"]!, mustFail: ["1:n"], alsoRed: ["1:a", "1:c"] })
+  .control("colon-id", { patches: PATCHES["colon-id"]!, mustFail: ["1:n"], alsoRed: ["1:a", "1:m"] })
+  .control("reentry-open", { patches: PATCHES["reentry-open"]!, mustFail: ["1:n"] })
+  .control("overlap-allow", { patches: PATCHES["overlap-allow"]!, mustFail: ["1:o"] })
+  .setup(({ scratch }) => {
+    SCRATCH = scratch;
+    mkdirSync(SCRATCH, { recursive: true });
+    // Each run starts from empty files.
+    for (const leg of ["probe", "leg1", "leg2", "leg3", "leg4"]) for (const suffix of ["", "-wal", "-shm"]) rmSync(join(SCRATCH, `${leg}.sqlite${suffix}`), { force: true });
+    return {};
+  })
+  .leg("1", "polled only, webhook off", async ({ fail, over, evidence }) => {
     // Two of alice's polls the provider troubles, each on a thread only one of her subscriptions follows, with no screen:
     // (n) on the first, and (o) on the busiest of the rest.
     const eventsOn = (thread: string) => EVENTS.filter((e) => e.threads.includes(thread));
@@ -692,7 +700,7 @@ await runGoal(async (failures, tell) => {
 
     // (n), before alice's first fire: bob creates a session at her poll's id on the service flow, and on a flow of his
     // own with the id split across the tenant header and joined into the id. None may leave a session at that id.
-    const target = tell.over("leg 1 · n · alice's poll session, read by the probe", probed?.startsWith(SCHEDULE_SESSION) === true ? [probed] : []);
+    const target = over("n · alice's poll session, read by the probe", probed?.startsWith(SCHEDULE_SESSION) === true ? [probed] : []);
     const refusals: Array<{ what: string; status: number }> = [];
     for (const id of target) {
       const cut = id.includes(":") ? id.indexOf(":") : SCHEDULE_SESSION.length;
@@ -704,7 +712,7 @@ await runGoal(async (failures, tell) => {
       await app.http("POST", ["follower", "sessions"], "bob", { ...follower, sessionId: rest }, { "x-tenant-id": head });
       await app.http("POST", ["follower", "sessions"], "bob", { ...follower, sessionId: `${head}:${rest}` });
       const taken = await app.stores.session.get(id);
-      if (taken !== undefined) failures.push(`leg 1 · n: before alice's first fire, a session at her poll's id is ${taken.userId}'s, on ${taken.flowKind}`);
+      if (taken !== undefined) fail("n", `before alice's first fire, a session at her poll's id is ${taken.userId}'s, on ${taken.flowKind}`);
     }
 
     // (n): the beat her fetch failed, alice reads her session's listing and asks to retry that fire. (o): the beat after
@@ -729,65 +737,63 @@ await runGoal(async (failures, tell) => {
     const landed = await app.landed();
     const oracle = (sub: FixtureSubscription) => pollOracle(sub, app.calls, ended);
     const deliveredTo = (sub: FixtureSubscription, key: string) => landed.filter((l) => l.session === made.sessions.get(sub.label) && l.key === key && l.status === "delivered").length;
-    gradeMessages("leg 1", landed, made.sessions, oracle);
+    gradeMessages({ fail, over }, landed, made.sessions, oracle);
     const skippedAt = held === undefined ? undefined : { key: encodeURIComponent(oSub.input.thread), at: held.beat + 5 * MINUTE };
-    gradeFires("leg 1", app.fires, defaultCadence, skippedAt);
-    gradeFetches("leg 1", app.calls);
-    const unchanged = tell.over("leg 1 · d · unchanged polls", app.calls.filter((c) => c.unchanged));
-    const sessionOf = await gradeSessions("leg 1", app, app.answers);
+    gradeFires({ fail, over }, app.fires, defaultCadence, skippedAt);
+    gradeFetches({ fail, over }, app.calls);
+    const unchanged = over("d · unchanged polls", app.calls.filter((c) => c.unchanged));
+    const sessionOf = await gradeSessions({ fail, over }, app, app.answers);
 
     // (n), after: the probed id is the session alice's poll ran in; bob's action to it and read of it are refused, and it is hers.
     for (const id of target) {
       const ran = [...sessionOf].find(([scheduleId]) => isPoll(scheduleId, nSub))?.[1];
-      if (ran !== id) failures.push(`leg 1 · n: alice's poll ran in ${ran}, not the probed ${id}, so bob's creates aimed elsewhere`);
+      if (ran !== id) fail("n", `alice's poll ran in ${ran}, not the probed ${id}, so bob's creates aimed elsewhere`);
       const action = await app.http("POST", ["follower", id, "actions", "respond"], "bob", { userId: "bob", input: { message: "mine now" } });
       refusals.push({ what: "bob's action to her poll's session", status: action.status });
       const read = await app.http("GET", ["sessions", id, "state"], "bob");
       refusals.push({ what: "bob's read of her poll's session state", status: read.status });
       const row = await app.stores.session.get(id);
-      if (row?.userId !== "alice") failures.push(`leg 1 · n: the session at alice's poll's id is ${row?.userId ?? "nobody"}'s`);
+      if (row?.userId !== "alice") fail("n", `the session at alice's poll's id is ${row?.userId ?? "nobody"}'s`);
     }
-    for (const r of refusals) if (r.status < 300) failures.push(`leg 1 · n: ${r.what} was answered ${r.status}`);
+    for (const r of refusals) if (r.status < 300) fail("n", `${r.what} was answered ${r.status}`);
     const nGot = landed.filter((l) => l.session === made.sessions.get(nSub.label) && l.status === "delivered").map((l) => l.key);
-    if (JSON.stringify(sorted(nGot)) !== JSON.stringify(sorted(oracle(nSub)))) failures.push(`leg 1 · n: alice's poll delivered ${nGot.length}, the oracle ${oracle(nSub).length}`);
+    if (JSON.stringify(sorted(nGot)) !== JSON.stringify(sorted(oracle(nSub)))) fail("n", `alice's poll delivered ${nGot.length}, the oracle ${oracle(nSub).length}`);
     // (n): her retry of the failed fire is refused, her listing marks it not retryable, and the next fire delivers what it missed.
-    for (const r of tell.over("leg 1 · n · alice's retry of her failed fire", retry === undefined ? [] : [retry])) {
-      if (r.requestStatus !== "failed") failures.push(`leg 1 · n: the fire whose fetch failed ended ${r.requestStatus}`);
-      if (r.status < 300) failures.push(`leg 1 · n: alice's retry of her failed fire was answered ${r.status}`);
-      if (r.retryable !== false) failures.push(`leg 1 · n: her session's listing marks the failed fire retryable: ${String(r.retryable)}`);
+    for (const r of over("n · alice's retry of her failed fire", retry === undefined ? [] : [retry])) {
+      if (r.requestStatus !== "failed") fail("n", `the fire whose fetch failed ended ${r.requestStatus}`);
+      if (r.status < 300) fail("n", `alice's retry of her failed fire was answered ${r.status}`);
+      if (r.retryable !== false) fail("n", `her session's listing marks the failed fire retryable: ${String(r.retryable)}`);
     }
-    const missed = tell.over("leg 1 · n · what the failed fetch missed, that alice's poll owes", (failed?.missed ?? []).map(keyOf).filter((k) => oracle(nSub).includes(k)));
-    for (const k of missed) if (deliveredTo(nSub, k) !== 1) failures.push(`leg 1 · n: ${k}, missed by the failed fetch, was delivered ${deliveredTo(nSub, k)} time(s)`);
+    const missed = over("n · what the failed fetch missed, that alice's poll owes", (failed?.missed ?? []).map(keyOf).filter((k) => oracle(nSub).includes(k)));
+    for (const k of missed) if (deliveredTo(nSub, k) !== 1) fail("n", `${k}, missed by the failed fetch, was delivered ${deliveredTo(nSub, k)} time(s)`);
 
     // (o): the fire due while the held one ran was skipped; no poll's session ever held two running requests; the
     // events after the held answer's time landed once each, fetched by a fire after the skipped one.
-    for (const h of tell.over("leg 1 · o · held answers", held === undefined ? [] : [held])) {
+    for (const h of over("o · held answers", held === undefined ? [] : [held])) {
       const due = app.answers.find((a) => isPoll(a.scheduleId, oSub) && a.at === h.beat + 5 * MINUTE);
-      if (due?.body.status !== "skipped") failures.push(`leg 1 · o: the fire due while the held one ran was answered ${due?.status} ${due?.body.status ?? "(none)"}`);
-      const after = tell.over("leg 1 · o · the held event and the next", eventsOn(oSub.input.thread).filter((e) => e.at > h.now && oracle(oSub).includes(keyOf(e))).slice(0, 2));
+      if (due?.body.status !== "skipped") fail("o", `the fire due while the held one ran was answered ${due?.status} ${due?.body.status ?? "(none)"}`);
+      const after = over("o · the held event and the next", eventsOn(oSub.input.thread).filter((e) => e.at > h.now && oracle(oSub).includes(keyOf(e))).slice(0, 2));
       for (const e of after) {
-        if (deliveredTo(oSub, keyOf(e)) !== 1) failures.push(`leg 1 · o: ${keyOf(e)}, after the held answer, was delivered ${deliveredTo(oSub, keyOf(e))} time(s)`);
+        if (deliveredTo(oSub, keyOf(e)) !== 1) fail("o", `${keyOf(e)}, after the held answer, was delivered ${deliveredTo(oSub, keyOf(e))} time(s)`);
         const fetchedBy = app.calls.find((c) => c.user === oSub.user && c.thread === oSub.input.thread && c.beat > h.beat + 5 * MINUTE && !c.unchanged && c.failed !== true && (c.since ?? -Infinity) <= e.at && c.now >= e.at);
-        if (fetchedBy === undefined) failures.push(`leg 1 · o: no fire after the skipped one fetched ${keyOf(e)}`);
+        if (fetchedBy === undefined) fail("o", `no fire after the skipped one fetched ${keyOf(e)}`);
       }
     }
     const heldSession = [...sessionOf].find(([scheduleId]) => isPoll(scheduleId, oSub))?.[1];
-    tell.over("leg 1 · o · requests in the held poll's session", heldSession === undefined ? [] : await app.stores.request.list({ sessionId: heldSession }));
+    over("o · requests in the held poll's session", heldSession === undefined ? [] : await app.stores.request.list({ sessionId: heldSession }));
     for (const [scheduleId, sessionId] of sessionOf) {
       const runs = (await app.stores.request.list({ sessionId })).sort((a, b) => a.startedAtMs - b.startedAtMs);
       const overlaps = runs.filter((r, i) => i > 0 && r.startedAtMs < (runs[i - 1]!.finalizedAtMs ?? Infinity)).length;
-      if (overlaps > 0) failures.push(`leg 1 · o: ${decodeURIComponent(defaultParseScheduleId(scheduleId)!.collectionKey)}'s session held two running requests ${overlaps} time(s)`);
+      if (overlaps > 0) fail("o", `${decodeURIComponent(defaultParseScheduleId(scheduleId)!.collectionKey)}'s session held two running requests ${overlaps} time(s)`);
     }
-    evidence.push(
-      `leg 1: ${landed.length} messages over ${made.ids.size} subscriptions, ${app.fires.length} fires, ${app.calls.length} fetches (${unchanged.length} unchanged); ` +
+    evidence(
+      `${landed.length} messages over ${made.ids.size} subscriptions, ${app.fires.length} fires, ${app.calls.length} fetches (${unchanged.length} unchanged); ` +
         `${sessionOf.size} poll sessions; bob refused ${refusals.length} times; a failed fetch's ${missed.length} missed event(s) caught up, its retry answered ${retry?.status}; ` +
         `a held answer's next fire ${app.answers.find((a) => held !== undefined && isPoll(a.scheduleId, oSub) && a.at === held.beat + 5 * MINUTE)?.body.status}`
     );
     await app.dispose();
-  }
-
-  // ---- leg 2: polled, with lost and never-taken deliveries ----------------------
-  {
+  })
+  .leg("2", "polled, with lost and never-taken deliveries", async ({ fail, over, evidence }) => {
     // Losses on each session's last expected delivery, so no later event on its thread can carry the retry.
     const lastOf = SUBSCRIPTIONS.filter((s) => s.unsubscribeAt === undefined && pushOracle(s).length > 0).map((s) => ({ sub: s, key: pushOracle(s).at(-1)! }));
     const pick = (from: number, n: number) => lastOf.slice(from, from + n);
@@ -806,47 +812,43 @@ await runGoal(async (failures, tell) => {
     const ended = await runTimeline(lossy, made, false);
     const landed = await lossy.landed();
     const neverKey = never.map((p) => `${p.sub.label} ${p.key}`);
-    gradeMessages("leg 2", landed, made.sessions, (sub) => pollOracle(sub, lossy.calls, ended).filter((key) => !neverKey.includes(`${sub.label} ${key}`)));
+    gradeMessages({ fail, over }, landed, made.sessions, (sub) => pollOracle(sub, lossy.calls, ended).filter((key) => !neverKey.includes(`${sub.label} ${key}`)));
     // (e): each lost or untaken delivery landed exactly once, after its loss.
-    tell.over("leg 2 · e · injected losses", Array.from({ length: lossy.injected.lost + lossy.injected.untaken }));
-    if (lossy.injected.lost < lost.length) failures.push(`leg 2 · e: only ${lossy.injected.lost} of ${lost.length} planned losses happened`);
+    over("e · injected losses", Array.from({ length: lossy.injected.lost + lossy.injected.untaken }));
+    if (lossy.injected.lost < lost.length) fail("e", `only ${lossy.injected.lost} of ${lost.length} planned losses happened`);
     for (const p of [...lost, ...untaken]) {
       const delivered = landed.filter((l) => l.id === idOf(p) && l.status === "delivered");
-      if (delivered.length !== 1) failures.push(`leg 2 · e: ${p.sub.label}'s lost ${p.key} landed ${delivered.length} time(s)`);
+      if (delivered.length !== 1) fail("e", `${p.sub.label}'s lost ${p.key} landed ${delivered.length} time(s)`);
     }
     // (i): the never-taken one was given up after three polls: nothing owed at the end, and the mark moved past it.
-    tell.over("leg 2 · i · never-taken deliveries", never);
+    over("i · never-taken deliveries", never);
     for (const p of never) {
       const neverAt = EVENTS.find((e) => `${e.object.id}@${e.object.version}` === p.key)!.at;
       const poll = (await lossy.storedAt(p.sub.user, SUBSCRIPTION_POLLS_PATTERN)).find((r) => r.input.thread === p.sub.input.thread);
       if (poll === undefined || (poll.input.owed ?? []).length > 0 || !(poll.input.polledThrough > neverAt)) {
-        failures.push(`leg 2 · i: ${p.sub.label}'s never-taken ${p.key} is still owed (mark ${poll?.input.polledThrough}, its time ${neverAt})`);
+        fail("i", `${p.sub.label}'s never-taken ${p.key} is still owed (mark ${poll?.input.polledThrough}, its time ${neverAt})`);
       }
     }
-    gradeFires("leg 2", lossy.fires, defaultCadence);
-    await gradeSessions("leg 2", lossy, lossy.answers);
-    evidence.push(`leg 2: ${lossy.injected.lost} lost, ${lossy.injected.untaken} untaken, ${lossy.injected.never} never-taken dispatches; ${landed.length} messages`);
+    gradeFires({ fail, over }, lossy.fires, defaultCadence);
+    await gradeSessions({ fail, over }, lossy, lossy.answers);
+    evidence(`${lossy.injected.lost} lost, ${lossy.injected.untaken} untaken, ${lossy.injected.never} never-taken dispatches; ${landed.length} messages`);
     await lossy.dispose();
-  }
-
-  // ---- leg 3: pushed and polled -------------------------------------------------
-  {
+  })
+  .leg("3", "pushed and polled", async ({ fail, over, evidence }) => {
     const app = await boot({ db: join(SCRATCH, "leg3.sqlite") });
     const made = await subscribeAll(app);
     await runTimeline(app, made, true);
     const landed = await app.landed();
-    gradeMessages("leg 3", landed, made.sessions, pushOracle);
+    gradeMessages({ fail, over }, landed, made.sessions, pushOracle);
     const twice = landed.filter((l, i) => landed.findIndex((m) => m.id === l.id) !== i);
-    if (twice.length > 0) failures.push(`leg 3 · a: ${twice.length} delivery(ies) landed twice`);
+    if (twice.length > 0) fail("a", `${twice.length} delivery(ies) landed twice`);
     // Pushed deliveries make no one-off session either: routing runs in the service's routing session, each owner's run in its owner-run session.
-    await gradeSessions("leg 3", app, app.answers);
-    evidence.push(`leg 3: ${landed.length} messages, pushed and polled`);
+    await gradeSessions({ fail, over }, app, app.answers);
+    evidence(`${landed.length} messages, pushed and polled`);
     await app.dispose();
-  }
-
-  // ---- leg 4: cadence, a restart, and a declared routine leaving config ---------
+  })
   // The routines' own seed writes the declared routine; what polling owns is ending it once config drops it.
-  {
+  .leg("4", "cadence, a restart, and a declared routine leaving config", async ({ fail, over, evidence }) => {
     const declared: DeclaredRoutine[] = [{ id: "web-pr", trigger: { event: { provider: "github", thread: "github:acme/web#9", interest: "the web PR" } }, worker: "eng.follower" }];
     const db = join(SCRATCH, "leg4.sqlite");
     moveTo(T0 - 2 * MINUTE);
@@ -856,11 +858,11 @@ await runGoal(async (failures, tell) => {
     await cold.subscribe("alice", repoSession, { thread: "github:acme/api", interest: "the repo", everyMinutes: 15 });
     const web = (await cold.subscribe("alice", webSession, { thread: "github:acme/web#9", interest: "the web PR" })).id!;
     const seeded = await cold.seed("alice");
-    if (seeded.error !== undefined) failures.push(`leg 4 · j: the roster's seed failed: ${JSON.stringify(seeded.error)}`);
+    if (seeded.error !== undefined) fail("j", `the roster's seed failed: ${JSON.stringify(seeded.error)}`);
     // The declared routines' key for entry web-pr, written again here, not imported: cfg_ and a hash of the roster flow and the entry id.
     const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode("workforce-roster\nweb-pr")));
     const declaredKey = `cfg_${[...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-    if ((await cold.storedAt("alice", "workforce/subscriptions/*")).find((r) => r.id === declaredKey)?.enabled !== true) failures.push("leg 4 · j: the seed wrote no declared subscription");
+    if ((await cold.storedAt("alice", "workforce/subscriptions/*")).find((r) => r.id === declaredKey)?.enabled !== true) fail("j", "the seed wrote no declared subscription");
     const three = await cold.subscribe("alice", repoSession, { thread: "github:acme/web", interest: "too often", everyMinutes: 3 });
     for (let t = T0 - MINUTE; t <= T0 + 30 * MINUTE; t += MINUTE) {
       moveTo(t);
@@ -874,9 +876,9 @@ await runGoal(async (failures, tell) => {
     // A restart over config without the entry: a new process over the same file adds no poll, and the polls keep firing.
     const warm = await boot({ db, declared: [] });
     const pollsAfter = (await warm.storedAt("alice", SUBSCRIPTION_POLLS_PATTERN)).length;
-    tell.over("leg 4 · j · polls before the restart", Array.from({ length: pollsBefore }));
-    if (pollsAfter !== pollsBefore || pollsBefore !== 2) failures.push(`leg 4 · j: ${pollsBefore} poll(s) before the restart, ${pollsAfter} after, for two threads`);
-    if (coldMessages === 0) failures.push("leg 4 · j: the polled subscriptions heard nothing");
+    over("j · polls before the restart", Array.from({ length: pollsBefore }));
+    if (pollsAfter !== pollsBefore || pollsBefore !== 2) fail("j", `${pollsBefore} poll(s) before the restart, ${pollsAfter} after, for two threads`);
+    if (coldMessages === 0) fail("j", "the polled subscriptions heard nothing");
     // The declared entry left config: its subscription ends at its next fire, with no roster run; the session's own subscription stays.
     for (let t = T0 + 31 * MINUTE; t <= T0 + 50 * MINUTE; t += MINUTE) {
       moveTo(t);
@@ -885,23 +887,24 @@ await runGoal(async (failures, tell) => {
     }
     const after = await warm.storedAt("alice", "workforce/subscriptions/*");
     const removed = after.find((r) => r.id === declaredKey);
-    if (removed?.enabled !== false || removed.endedReason !== "config_removed") failures.push(`leg 4 · j: the removed entry's subscription is ${JSON.stringify({ enabled: removed?.enabled, endedReason: removed?.endedReason })}`);
-    if (after.find((r) => r.id === web)?.enabled !== true) failures.push("leg 4 · j: the session's own subscription ended with the declared one");
-    if (warm.fires.length === 0) failures.push("leg 4 · j: nothing fired after the restart");
+    if (removed?.enabled !== false || removed.endedReason !== "config_removed") fail("j", `the removed entry's subscription is ${JSON.stringify({ enabled: removed?.enabled, endedReason: removed?.endedReason })}`);
+    if (after.find((r) => r.id === web)?.enabled !== true) fail("j", "the session's own subscription ended with the declared one");
+    if (warm.fires.length === 0) fail("j", "nothing fired after the restart");
     // (k): the 15-minute poll fires 15 minutes apart; a cadence of 3 is refused.
     const all = [...coldFires, ...warm.fires];
     const repoKey = encodeURIComponent("github:acme/api");
-    const repoFires = tell.over("leg 4 · k · the 15-minute poll's fires", all.filter((f) => f.key === repoKey));
-    gradeFires("leg 4", all, (key) => (key === repoKey ? 15 : 5));
-    if (repoFires.length < 3) failures.push(`leg 4 · k: the 15-minute poll fired ${repoFires.length} time(s) in 50 minutes`);
-    if (three.id !== undefined) failures.push("leg 4 · k: a cadence of 3 was accepted");
+    const repoFires = over("k · the 15-minute poll's fires", all.filter((f) => f.key === repoKey));
+    gradeFires({ fail, over }, all, (key) => (key === repoKey ? 15 : 5));
+    if (repoFires.length < 3) fail("k", `the 15-minute poll fired ${repoFires.length} time(s) in 50 minutes`);
+    if (three.id !== undefined) fail("k", "a cadence of 3 was accepted");
     // (m) across the restart: each poll's fires before and after it ran in the one session.
-    await gradeSessions("leg 4", warm, [...cold.answers, ...warm.answers]);
-    evidence.push(`leg 4: ${pollsBefore} polls before a restart and ${pollsAfter} after; the repo poll fired ${repoFires.length} times; the removed declared subscription ${removed?.endedReason}`);
+    await gradeSessions({ fail, over }, warm, [...cold.answers, ...warm.answers]);
+    evidence(`${pollsBefore} polls before a restart and ${pollsAfter} after; the repo poll fired ${repoFires.length} times; the removed declared subscription ${removed?.endedReason}`);
     await warm.dispose();
-  }
-
-  for (const message of stray.slice(0, 3)) failures.push(`a rejection nothing handled: ${message}`);
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .it("no rejection goes unhandled", ({ fail }) => {
+    // A rejection nothing handled (a re-entered fire whose run throws, say) fails the run with a verdict, not a crash before one.
+    for (const message of stray.slice(0, 3)) fail("unhandled", `a rejection nothing handled: ${message}`);
+  })
+  .run();
 void at;

@@ -26,7 +26,7 @@ The controls below are the other half of this. A control has to fail **at the le
 
 **Run:** `pnpm tsx goals/workforce-workers/the-built-in-kind-answers-from-a-file-alone/run.mts`
 
-**Controls:** `GOAL_CONTROL=withhold-instructions|cross-wire|partial-hire` on the same command. Each must FAIL, and the failure must name the grading assertion rather than leg 0.
+**Controls:** `GOAL_CONTROL=withhold-instructions|cross-wire|partial-hire` on the same command. Each must FAIL, and the failure must name the grading assertion rather than leg 0: `b:steered` for `withhold-instructions` and `cross-wire`, `c:refused` for `partial-hire`.
 
 > **On where the answer attempts live.** They run inside one harness execution, not as a retry loop in `run.mts`. `runHarness` shells out with `execFileSync`, so every call is a fresh child process — a caller-side retry would re-run loading, hiring and registration on each attempt, re-running the mechanism under test and letting a transient fault in it be retried away as model flakiness. The harness hires once and repeats only the question; load, hire and registration failures are returned as themselves and never retried.
 

@@ -183,6 +183,9 @@ export type CodexThreadEvent =
 // ---------------------------------------------------------------------------
 
 // BP-031.
+/** How hard a Codex run thinks, as the SDK names the levels. */
+export type CodexEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
+
 /**
  * The SDK's `ThreadOptions`, forwarded verbatim and typed locally.
  *
@@ -196,15 +199,7 @@ export interface CodexThreadOptions {
   threadSource?: string;
   sandboxMode?: "read-only" | "workspace-write" | "danger-full-access";
   skipGitRepoCheck?: boolean;
-  modelReasoningEffort?:
-    | "minimal"
-    | "low"
-    | "medium"
-    | "high"
-    | "xhigh"
-    | "max"
-    | "ultra"
-    | "persistent";
+  modelReasoningEffort?: CodexEffort;
   networkAccessEnabled?: boolean;
   webSearchMode?: "disabled" | "cached" | "live";
   webSearchEnabled?: boolean;

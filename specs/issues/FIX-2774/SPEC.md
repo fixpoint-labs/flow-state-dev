@@ -155,7 +155,7 @@ and in harness-manager's coding board view.
 | harness-manager's coding board view (FIX-2725 D2): `inboxItems` over one conversation's ledger, at user scope | **Pattern followed**, for every conversation at once. Not reused: it answers one conversation and coding rows only |
 | `reads.ts`'s `inboxSection` (FIX-2133): today's merge of every board row (with its `holder`), the found asks and `flowOf` into `inboxItems`, failing whole when a board didn't load | **Lifted** into the view, not re-derived: the same row mapping, suspension mapping and `flowOf`, with the session list's flows replaced by the view's `sessions.read` answers. It is the merge the view must reproduce |
 | workforce's roster view and `readRosterEntries`; the inventory collection the roster flow declares | **Reused** for the worker flow kinds, as `workerFlowNames` reads them in the browser |
-| [FIX-2409](../FIX-2409/SPEC.md)'s live snapshot read and its goal `its-summary-changes-on-its-own` | **Superseded** for these screens: the goal is re-pointed at the view, its four legs kept |
+| [FIX-2409](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2409/SPEC.md)'s live snapshot read and its goal `its-summary-changes-on-its-own` | **Superseded** for these screens: the goal is re-pointed at the view, its four legs kept |
 | [FIX-1662 PLAN S3](../FIX-1662/PLAN.md): the count and the list from one snapshot | **Kept**, from one view |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
