@@ -6,7 +6,7 @@ import { z } from "zod";
 import { type Act, apply, NO_ROOMS, Refused, type Rooms } from "../ui/rules";
 
 const id = z.string().min(1).max(160);
-const theory = z.object({ id, text: z.string(), by: z.string(), verdict: z.enum(["open", "out", "holds"]), why: z.string(), ended: z.boolean() });
+const theory = z.object({ id, text: z.string(), by: z.string(), verdict: z.enum(["open", "out", "holds"]), why: z.string(), lead: z.string().optional(), ended: z.boolean() });
 const entry = z.object({
   id: z.string(),
   at: z.number(),

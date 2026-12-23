@@ -55,8 +55,8 @@ const model = (play?: (chief: boolean) => GeneratorModelResult | undefined) => {
     const tracer = /Follow the failing path/.test(all);
     if (tracer && !all.includes("On Friday")) return callTool("askUser", { questions: [{ kind: "question", prompt: "When did it start?" }] });
     if (!all.includes("on the timeline.")) return callTool("logFinding", { text: tracer ? "A field was renamed" : "The disk is half empty", source: "app.log" });
-    if (tracer) return all.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only coupon orders fail." });
-    return all.includes("is struck out") ? say("Not it.") : callTool("settleTheory", { verdict: "ruled out", why: "There is plenty of space." });
+    if (tracer) return all.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only coupon orders fail.", instead: "" });
+    return all.includes("is struck out") ? say("Not it.") : callTool("settleTheory", { verdict: "ruled out", why: "There is plenty of space.", instead: "The disk got slow" });
   };
   const made: GeneratorModel = { modelId: "scripted/war-room", generate: step, generateStep: step };
   return Object.assign(() => made, { resolveId: (id: string) => id });
@@ -261,9 +261,29 @@ describe("war-room screens", () => {
     fireEvent.click(await mine.findByRole("button", { name: /^Rule out/ }));
     fireEvent.change(mine.getByLabelText("Why can’t this be the cause?"), { target: { value: "We rolled it back" } });
     fireEvent.click(mine.getByRole("button", { name: "Rule it out" }));
-    fireEvent.click(await at.findByRole("button", { name: "Ask for new theories" }, SOON));
+    const more = await at.findByRole("button", { name: "Ask for new theories" }, SOON);
+    // What Chief of Staff said to the first request isn't an answer to this one.
+    expect(at.getByText(/a card above points to what might be/)).toBeTruthy();
+    expect(at.queryByText(/They are on it/)).toBeNull();
+    // It waits while Chief of Staff reads that a task ended.
+    await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(false), SOON);
+    fireEvent.click(more);
     await waitFor(() => expect(told).toHaveLength(2), SOON);
+    expect(told[1]).toContain("Name this first, in these words, since a teammate found it: “The disk got slow”");
     for (const known of ["Already ruled out", "We rolled it back", "The disk is half empty (app.log)"]) expect(told[1]).toContain(known);
+  }, 40_000);
+
+  it("puts a teammate on the cause it found while striking its own theory", async () => {
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    const at = windowOf(app, built);
+    await openRoom(at);
+    const struck = within((await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON)).closest("li")!);
+    expect(struck.getByText("The disk got slow")).toBeTruthy();
+    fireEvent.click(struck.getByRole("button", { name: "Check “The disk got slow”" }));
+    expect(await at.findByRole("heading", { name: /^The disk got slow/ }, SOON)).toBeTruthy();
+    // Once it is a theory of its own there is nothing left to press.
+    expect(struck.queryByRole("button", { name: /^Check/ })).toBeNull();
+    await waitFor(async () => expect((await rooms(app)).rooms[0]!.theories.find((one) => one.text === "The disk got slow")?.by).toBe("Digger"), SOON);
   }, 40_000);
 
   it("deletes a past room only when told twice", async () => {

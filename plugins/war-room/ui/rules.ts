@@ -16,6 +16,8 @@ export interface Theory {
   readonly verdict: Verdict;
   /** Why it was ruled out, or why it holds. Empty while it is open. */
   readonly why: string;
+  /** The cause its teammate found instead, when it struck this one. Nobody has checked it yet. */
+  readonly lead?: string;
   /** Its teammate's work ended, whatever came of it. */
   readonly ended: boolean;
 }
@@ -59,14 +61,14 @@ export interface Rooms {
 
 export const NO_ROOMS: Rooms = { rooms: [], version: 0 };
 export const MOST = { rooms: 12, theories: 6, log: 80 } as const;
-export const LONGEST = { broken: 100, theory: 140, finding: 160, source: 200, why: 160, note: 280, part: 600 } as const;
+export const LONGEST = { broken: 100, theory: 140, lead: 90, finding: 160, source: 200, why: 160, note: 280, part: 600 } as const;
 
 /** What can be done to a room. `key` names the timeline entry it makes, so the screen's copy and the stored one are the same. */
 export type Act =
   | { readonly do: "open"; readonly key: string; readonly broken: string; readonly desk: string; readonly own: boolean }
   | { readonly do: "take"; readonly key: string; readonly theory: string; readonly text: string }
   | { readonly do: "find"; readonly key: string; readonly theory: string; readonly text: string; readonly source: string }
-  | { readonly do: "settle"; readonly key: string; readonly theory: string; readonly verdict: "out" | "holds"; readonly why: string }
+  | { readonly do: "settle"; readonly key: string; readonly theory: string; readonly verdict: "out" | "holds"; readonly why: string; readonly lead?: string }
   | { readonly do: "back"; readonly key: string; readonly theory: string }
   | { readonly do: "ended"; readonly theory: string }
   | { readonly do: "note"; readonly key: string; readonly text: string }
@@ -144,12 +146,13 @@ function changed(room: Room, act: Exclude<Act, { do: "open" | "remove" }>, { by,
         // A verdict stands on something found, never on having found nothing.
         if (!room.log.some((entry) => entry.kind === "finding" && entry.theory === theory.id)) throw new Refused("Log what you found first. Finding nothing doesn't settle a theory.");
       }
-      return { ...room, theories: mark(theory.id, { verdict: act.verdict, why }), log: log(act.verdict, why, { theory: theory.id }) };
+      const lead = act.verdict === "out" && act.lead !== undefined && flat(act.lead) !== "" ? clip(act.lead.replace(/[.\s]+$/, ""), LONGEST.lead) : undefined;
+      return { ...room, theories: mark(theory.id, { verdict: act.verdict, why, lead }), log: log(act.verdict, why, { theory: theory.id }) };
     }
     case "back": {
       const theory = theoryOf(room, act.theory);
       if (theory.verdict === "open") return room;
-      return { ...room, theories: mark(theory.id, { verdict: "open", why: "" }), log: log("back", theory.text, { theory: theory.id }) };
+      return { ...room, theories: mark(theory.id, { verdict: "open", why: "", lead: undefined }), log: log("back", theory.text, { theory: theory.id }) };
     }
     case "note":
       return { ...room, log: log("note", line(act.text, LONGEST.note, "A note")) };
@@ -255,7 +258,7 @@ export function lasted(ms: number): string {
 export interface Postmortem {
   readonly summary: string;
   readonly cause: { readonly text: string; readonly why: string; readonly findings: readonly Entry[] } | null;
-  readonly out: readonly { readonly text: string; readonly why: string; readonly findings: readonly Entry[] }[];
+  readonly out: readonly { readonly text: string; readonly why: string; readonly lead: string | undefined; readonly findings: readonly Entry[] }[];
   /** It held up too, and the user called another one. */
   readonly held: readonly Theory[];
   readonly open: readonly Theory[];
@@ -280,7 +283,7 @@ export function postmortem(room: Room): Postmortem {
   return {
     summary: `${end}${looked}${times}`,
     cause: cause === undefined ? null : { text: cause.text, why: cause.why, findings: found(cause) },
-    out: out.map((one) => ({ text: one.text, why: one.why, findings: found(one) })),
+    out: out.map((one) => ({ text: one.text, why: one.why, lead: one.lead, findings: found(one) })),
     held: left.filter((one) => one.verdict === "holds"),
     open: left.filter((one) => one.verdict === "open"),
   };
@@ -312,7 +315,7 @@ const clock = (at: number) => new Date(at).toLocaleString(undefined, { month: "s
 /** The postmortem as Markdown, to paste where the team keeps them. */
 export function asText(room: Room): string {
   const { summary, cause, out, held, open } = postmortem(room);
-  const because = (one: { text: string; why: string }) => `- ${one.text}: ${one.why}`;
+  const because = (one: { text: string; why: string; lead?: string }) => `- ${one.text}: ${one.why}${one.lead === undefined ? "" : ` (points to: ${one.lead})`}`;
   const found = (findings: readonly Entry[]) => findings.map((one) => `- ${one.text} (${one.source})`);
   const part = (title: string, lines: readonly string[]) => (lines.length === 0 ? [] : ["", `## ${title}`, "", ...lines]);
   return [

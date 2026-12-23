@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { Button } from "./shared/parts";
 import { useKept } from "./api";
 import { type Card, type State, TEAM } from "./cards";
-import { asText, type Entry, lasted, LONGEST, openFor, postmortem, type Room, said } from "./rules";
+import { asText, type Entry, lasted, LONGEST, MOST, openFor, postmortem, type Room, said } from "./rules";
 
 const STATES: Readonly<Record<State, string>> = { out: "Ruled out", holds: "Holds up", next: "Up next", looking: "Is looking", asks: "Asks you", stopped: "Stopped", unsettled: "Not settled" };
 
@@ -13,13 +13,15 @@ export interface Hands {
   readonly out: (card: Card, why: string) => boolean;
   readonly back: (card: Card) => void;
   readonly again: (card: Card) => Promise<boolean>;
+  /** Put the teammate that struck this theory on the cause it found instead. */
+  readonly follow: (card: Card) => Promise<boolean>;
   readonly reply: (card: Card, words: string) => Promise<boolean>;
   readonly openTask?: (card: Card) => void;
 }
 
 /** The theories side by side, each with its teammate. `waiting`: teammates without one are about to get one. */
 export function Wall({ room, cards, hands, waiting = false }: { room: Room; cards: readonly Card[]; hands?: Hands; waiting?: boolean }) {
-  const card = (one: Card) => <One key={one.id} room={room} card={one} last={one.id === last} only={holding.length === 1 && holding[0] === one} hands={hands} />;
+  const card = (one: Card) => <One key={one.id} room={room} card={one} last={one.id === last} only={holding.length === 1 && holding[0] === one} free={holding.length === 0 && cards.length < MOST.theories && !cards.some((other) => other.text === one.lead)} hands={hands} />;
   const left = cards.filter((card) => card.state !== "out");
   const holding = cards.filter((card) => card.state === "holds");
   const last = cards.length > 1 && left.length === 1 ? left[0]!.id : undefined;
@@ -45,7 +47,7 @@ export function Wall({ room, cards, hands, waiting = false }: { room: Room; card
   );
 }
 
-function One({ room, card: given, last, only, hands }: { room: Room; card: Card; last: boolean; only: boolean; hands?: Hands }) {
+function One({ room, card: given, last, only, free, hands }: { room: Room; card: Card; last: boolean; only: boolean; free: boolean; hands?: Hands }) {
   // Once answered it isn't asking any more, though the next read is still to come.
   const [answered, setAnswered] = useState<string>();
   const card: Card = given.state === "asks" && given.ask!.hold === answered ? { ...given, state: "looking" } : given;
@@ -77,6 +79,11 @@ function One({ room, card: given, last, only, hands }: { room: Room; card: Card;
         {card.state === "out" ? <span className="wr-hidden"> (ruled out)</span> : null}
       </h3>
       {card.why !== "" ? <p className="wr-why">{card.why}</p> : newest !== undefined ? <p className="wr-why" key={newest.id}>{newest.text}</p> : null}
+      {card.lead === undefined ? null : (
+        <p className="wr-why wr-lead">
+          <b>Points to:</b> {card.lead}
+        </p>
+      )}
       {cause ? <Stamp tone="cause" still={still}>The cause</Stamp> : card.state === "out" ? <Stamp tone="out" still={still}>Ruled out</Stamp> : null}
       {card.state === "stopped" && !closed ? <p className="wr-why">{card.task?.status === "failed" ? `${card.by} ran into a problem and stopped.` : "Its work was stopped."}</p> : null}
       {card.state === "unsettled" && !closed && newest === undefined ? <p className="wr-why">Ended without finding proof either way.</p> : null}
@@ -95,6 +102,18 @@ function One({ room, card: given, last, only, hands }: { room: Room; card: Card;
         />
       ) : (
         <div className="wr-acts">
+          {card.lead === undefined || !free ? null : (
+            <Button
+              aria-label={`Check “${card.lead}”`}
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void hands.follow(card).then(() => setBusy(false));
+              }}
+            >
+              Check that
+            </Button>
+          )}
           {card.state === "out" ? (
             <Button look="quiet" aria-label={`Put it back: “${card.text}”`} onClick={() => hands.back(card)}>
               Put it back

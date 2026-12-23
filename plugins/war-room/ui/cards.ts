@@ -25,7 +25,7 @@ const HANDED_OUT = 5 * 60_000;
 
 /** out, holds: a verdict. next, looking, asks: at work. stopped: it failed. unsettled: it ended with no verdict. */
 export type State = "out" | "holds" | "next" | "looking" | "asks" | "stopped" | "unsettled";
-export interface Card extends Pick<Theory, "id" | "text" | "by" | "verdict" | "why"> {
+export interface Card extends Pick<Theory, "id" | "text" | "by" | "verdict" | "why" | "lead"> {
   readonly state: State;
   readonly task: Task | undefined;
   /** What only the user can answer. `here`: the answer can be given on the card. */
@@ -56,8 +56,8 @@ export function cardsOf(room: Room, rooms: readonly Room[], tasks: readonly Task
     const task = latest.get(theory.id);
     const hold = task?.status === "waiting" ? task.holds.find((one) => one.actor === "user" || one.ask.kind === "question") : undefined;
     const ask = hold === undefined ? undefined : { hold: hold.id, prompt: hold.ask.prompt, here: hold.ask.kind === "question" };
-    const { id, text, by, verdict, why } = theory;
-    return { id, text, by, verdict, why, task, ask, state: stateOf(theory, task, ask) };
+    const { id, text, by, verdict, why, lead } = theory;
+    return { id, text, by, verdict, why, lead, task, ask, state: stateOf(theory, task, ask) };
   };
   const others = rooms.filter((one) => one !== room && one.desk === room.desk);
   const before = Math.max(0, ...others.map((one) => one.closedAt ?? 0));

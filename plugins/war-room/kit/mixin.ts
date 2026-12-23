@@ -24,7 +24,7 @@ export function roomInWords(room: Room, mine: string): string {
   const stands = { open: "open", out: "ruled out", holds: "holds" } as const;
   return [
     `Broken: ${room.broken}`,
-    ...room.theories.map((one) => `${one.id === mine ? "Your theory" : `${one.by}'s theory`} (${stands[one.verdict]}): ${one.text}${one.why === "" ? "" : ` Because: ${one.why}`}`),
+    ...room.theories.map((one) => `${one.id === mine ? "Your theory" : `${one.by}'s theory`} (${stands[one.verdict]}): ${one.text}${one.why === "" ? "" : ` Because: ${one.why}`}${one.lead === undefined ? "" : ` Points to: ${one.lead}`}`),
     "What is known so far:",
     ...room.log
       .filter((entry) => entry.kind === "finding" || entry.kind === "note")
@@ -94,13 +94,14 @@ const settleTheory = handler({
   inputSchema: z.object({
     verdict: z.enum(["ruled out", "holds"]).describe("ruled out: a finding shows it can't be the cause. holds: the findings explain what is broken."),
     why: z.string().describe(`The reason, one plain sentence, at most ${LONGEST.why} characters.`),
+    instead: z.string().describe(`When you rule it out and your findings show what did break it: that cause as a short statement in everyday words, at most ${LONGEST.lead} characters. Otherwise empty.`),
   }),
   outputSchema: answer,
   resources,
   execute: (input, ctx) =>
     say(
       ctx,
-      (post, now) => inMyRoom(post, now, { do: "settle", key: freshId("e"), theory: post.theory, verdict: input.verdict === "holds" ? "holds" : "out", why: input.why }),
+      (post, now) => inMyRoom(post, now, { do: "settle", key: freshId("e"), theory: post.theory, verdict: input.verdict === "holds" ? "holds" : "out", why: input.why, lead: input.instead }),
       () => (input.verdict === "holds" ? "Marked as holding. The user decides whether it is the cause." : "The theory is struck out."),
     ),
 });

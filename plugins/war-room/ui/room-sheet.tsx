@@ -196,6 +196,7 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
     },
     back: (card) => void act({ do: "back", key: freshId("e"), theory: card.id }),
     again: (card) => desk.again(room, card),
+    follow: (card) => desk.add(room, card.lead!, TEAM.find((one) => one.name === card.by)!.id),
     reply: async (card, words) => {
       // On the timeline first, so what the answer leads to comes after it.
       act({ do: "note", key: freshId("e"), text: `${words} (answering ${card.by})` });
@@ -326,7 +327,7 @@ function Nobody({ room, desk }: { room: Room; desk: Desk }) {
 
 /** Every theory was struck. What was found on the way is what the next ones start from. */
 function AllOut({ room, desk }: { room: Room; desk: Desk }) {
-  if (desk.busy)
+  if (desk.picking)
     return (
       <p className="wr-next" role="status">
         Chief of Staff is picking new theories from what was found.
@@ -335,8 +336,8 @@ function AllOut({ room, desk }: { room: Room; desk: Desk }) {
   if (room.theories.length >= MOST.theories) return <p className="wr-next">None of these was it, and the room is full. Put one back, or close the room.</p>;
   return (
     <div className="wr-next">
-      <p>{desk.answer === undefined || desk.answer === "" ? "None of these was it. What was found still points somewhere." : `No new theories yet. Chief of Staff said: ${desk.answer}`}</p>
-      <Button look="primary" onClick={() => desk.handOut(room)}>
+      <p>{desk.answer === undefined || desk.answer === "" ? room.theories.some((one) => one.lead !== undefined) ? "None of these was it, but a card above points to what might be. Check that, or ask for new theories." : "None of these was it. What was found still points somewhere." : `No new theories yet. Chief of Staff said: ${desk.answer}`}</p>
+      <Button look="primary" disabled={desk.busy} onClick={() => desk.handOut(room)}>
         Ask for new theories
       </Button>
     </div>

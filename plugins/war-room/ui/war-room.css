@@ -226,6 +226,11 @@
   overflow-wrap: anywhere;
   animation: wr-rise var(--move) var(--ease);
 }
+.wr-lead {
+  padding-left: var(--s2);
+  border-left: 2px solid var(--done);
+  color: var(--ink);
+}
 .wr-card > .wr-acts {
   margin: auto calc(-1 * var(--s1)) 0;
 }

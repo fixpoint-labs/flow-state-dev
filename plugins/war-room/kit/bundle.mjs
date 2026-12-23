@@ -15,7 +15,7 @@ import { z } from "zod";
 // ../../plugins/war-room/ui/rules.ts
 var NO_ROOMS = { rooms: [], version: 0 };
 var MOST = { rooms: 12, theories: 6, log: 80 };
-var LONGEST = { broken: 100, theory: 140, finding: 160, source: 200, why: 160, note: 280, part: 600 };
+var LONGEST = { broken: 100, theory: 140, lead: 90, finding: 160, source: 200, why: 160, note: 280, part: 600 };
 var Refused = class extends Error {
 };
 var flat = (text) => text.replaceAll("`", "").trim().replace(/\s+/g, " ");
@@ -71,12 +71,13 @@ function changed(room2, act2, { by, at }) {
         if (theory2.verdict === "out") throw new Refused("This theory is already ruled out.");
         if (!room2.log.some((entry2) => entry2.kind === "finding" && entry2.theory === theory2.id)) throw new Refused("Log what you found first. Finding nothing doesn't settle a theory.");
       }
-      return { ...room2, theories: mark(theory2.id, { verdict: act2.verdict, why }), log: log(act2.verdict, why, { theory: theory2.id }) };
+      const lead = act2.verdict === "out" && act2.lead !== void 0 && flat(act2.lead) !== "" ? clip(act2.lead.replace(/[.\s]+$/, ""), LONGEST.lead) : void 0;
+      return { ...room2, theories: mark(theory2.id, { verdict: act2.verdict, why, lead }), log: log(act2.verdict, why, { theory: theory2.id }) };
     }
     case "back": {
       const theory2 = theoryOf(room2, act2.theory);
       if (theory2.verdict === "open") return room2;
-      return { ...room2, theories: mark(theory2.id, { verdict: "open", why: "" }), log: log("back", theory2.text, { theory: theory2.id }) };
+      return { ...room2, theories: mark(theory2.id, { verdict: "open", why: "", lead: void 0 }), log: log("back", theory2.text, { theory: theory2.id }) };
     }
     case "note":
       return { ...room2, log: log("note", line(act2.text, LONGEST.note, "A note")) };
@@ -133,7 +134,7 @@ var freshId = (prefix) => prefix + Array.from(crypto.getRandomValues(new Uint8Ar
 
 // ../../plugins/war-room/kit/store.ts
 var id = z.string().min(1).max(160);
-var theory = z.object({ id, text: z.string(), by: z.string(), verdict: z.enum(["open", "out", "holds"]), why: z.string(), ended: z.boolean() });
+var theory = z.object({ id, text: z.string(), by: z.string(), verdict: z.enum(["open", "out", "holds"]), why: z.string(), lead: z.string().optional(), ended: z.boolean() });
 var entry = z.object({
   id: z.string(),
   at: z.number(),
@@ -220,7 +221,7 @@ function roomInWords(room2, mine) {
   const stands = { open: "open", out: "ruled out", holds: "holds" };
   return [
     `Broken: ${room2.broken}`,
-    ...room2.theories.map((one) => `${one.id === mine ? "Your theory" : `${one.by}'s theory`} (${stands[one.verdict]}): ${one.text}${one.why === "" ? "" : ` Because: ${one.why}`}`),
+    ...room2.theories.map((one) => `${one.id === mine ? "Your theory" : `${one.by}'s theory`} (${stands[one.verdict]}): ${one.text}${one.why === "" ? "" : ` Because: ${one.why}`}${one.lead === void 0 ? "" : ` Points to: ${one.lead}`}`),
     "What is known so far:",
     ...room2.log.filter((entry2) => entry2.kind === "finding" || entry2.kind === "note").map((entry2) => entry2.kind === "note" ? `- The user says: ${entry2.text}` : `- ${entry2.by}, on \u201C${name(entry2.theory)}\u201D: ${entry2.text} (${entry2.source})`)
   ].join("\n");
@@ -278,13 +279,14 @@ var settleTheory = handler2({
   description: "Say what became of your own theory, after you logged the finding that decides it. Having found nothing doesn't settle a theory.",
   inputSchema: z3.object({
     verdict: z3.enum(["ruled out", "holds"]).describe("ruled out: a finding shows it can't be the cause. holds: the findings explain what is broken."),
-    why: z3.string().describe(`The reason, one plain sentence, at most ${LONGEST.why} characters.`)
+    why: z3.string().describe(`The reason, one plain sentence, at most ${LONGEST.why} characters.`),
+    instead: z3.string().describe(`When you rule it out and your findings show what did break it: that cause as a short statement in everyday words, at most ${LONGEST.lead} characters. Otherwise empty.`)
   }),
   outputSchema: answer,
   resources,
   execute: (input, ctx) => say(
     ctx,
-    (post, now) => inMyRoom(post, now, { do: "settle", key: freshId("e"), theory: post.theory, verdict: input.verdict === "holds" ? "holds" : "out", why: input.why }),
+    (post, now) => inMyRoom(post, now, { do: "settle", key: freshId("e"), theory: post.theory, verdict: input.verdict === "holds" ? "holds" : "out", why: input.why, lead: input.instead }),
     () => input.verdict === "holds" ? "Marked as holding. The user decides whether it is the cause." : "The theory is struck out."
   )
 });

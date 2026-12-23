@@ -71,6 +71,17 @@ describe("the rules of a room", () => {
     expect(room(on(out, "You", { do: "back", key: "b", theory: "a" })).theories[0]).toMatchObject({ verdict: "open", why: "" });
   });
 
+  it("keeps the cause a teammate found while striking its own theory, until that theory is put back", () => {
+    const strike = { do: "settle", key: "s", theory: "a", verdict: "out", why: "Totals are fine", lead: "The payment timeout was cut" } as const;
+    const out = on(on(started(), "Tracer", find("a")), "Tracer", strike);
+    expect(room(out).theories[0]!.lead).toBe("The payment timeout was cut");
+    expect(asText(room(out))).toContain("Totals are fine (points to: The payment timeout was cut)");
+    expect(room(on(out, "You", { do: "back", key: "b", theory: "a" })).theories[0]!.lead).toBeUndefined();
+    // Nothing found instead is no lead, and a theory that holds has none.
+    expect(room(on(started(), "You", { ...strike, lead: " " })).theories[0]!.lead).toBeUndefined();
+    expect(room(on(started(), "You", { ...strike, verdict: "holds" })).theories[0]!.lead).toBeUndefined();
+  });
+
   it("goes on with the same timeline when a closed room is reopened, and takes nothing while it is closed", () => {
     const closed = on(started(), "You", { do: "cause", key: "c", theory: "a" });
     expect(room(closed)).toMatchObject({ cause: "a" });
@@ -209,12 +220,12 @@ const incident = ({ worker, prompt, step, last }: Turn): GeneratorModelResult =>
   if (worker === "tracer") {
     if (!prompt.includes("Friday")) return callTool("askUser", { questions: [{ kind: "question", prompt: "When did it start?" }] });
     if (!prompt.includes("on the timeline")) return callTool("logFinding", { text: "It reads a field that was renamed", source: "src/total.js:9" });
-    return prompt.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only orders with a coupon fail." });
+    return prompt.includes("Marked as holding") ? say("It holds.") : callTool("settleTheory", { verdict: "holds", why: "Only orders with a coupon fail.", instead: "" });
   }
   // The first try has nothing to stand on, and is refused.
-  if (step === 1) return callTool("settleTheory", { verdict: "ruled out", why: "I looked." });
+  if (step === 1) return callTool("settleTheory", { verdict: "ruled out", why: "I looked.", instead: "" });
   if (step === 2) return callTool("logFinding", { text: `${worker} saw nothing wrong`, source: "app.log" });
-  return step === 3 ? callTool("settleTheory", { verdict: "ruled out", why: `Not it, says ${worker}.` }) : say("Ruled out.");
+  return step === 3 ? callTool("settleTheory", { verdict: "ruled out", why: `Not it, says ${worker}.`, instead: "" }) : say("Ruled out.");
 };
 const soon = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 15_000, interval: 100 });
 
