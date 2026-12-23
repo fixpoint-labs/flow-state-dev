@@ -4,7 +4,7 @@
  * operator last enabled them.
  *
  * Model-free. The bundled `agents-skills` and `claude-skills` plugins
- * (`packages/workforce/plugins/`) are packed and added with the fixture app's
+ * (`plugins/`) are packed and added with the fixture app's
  * own command (`fixture/app.mts`, `createAppCli` with nothing of its own), as
  * a user types it: `add`'s "Enable this tree?" answered on a terminal
  * (`script`), or with no terminal. Every assertion reads `fsdev run` against
@@ -169,8 +169,8 @@ await goalRun.it("the repo's .agents and .claude skills reach every worker, held
   rmSync(HOME, { recursive: true, force: true });
   // A worker in the user scope: the person's own, beside the folder's.
   plant(HOME, { ".flow-state/workforce/org/workers/mine/WORKER.md": worker("my own worker") });
-  const agentsSkills = packed(join(REPO_ROOT, "packages/workforce/plugins/agents-skills"), "agents-skills");
-  const claudeSkills = packed(join(REPO_ROOT, "packages/workforce/plugins/claude-skills"), "claude-skills");
+  const agentsSkills = packed(join(REPO_ROOT, "plugins/agents-skills"), "agents-skills");
+  const claudeSkills = packed(join(REPO_ROOT, "plugins/claude-skills"), "claude-skills");
   const helper = packed(join(FIXTURE, "plugins/helper"), "helper");
 
   // a:fills · after add with a yes, a worker from each of three roots holds both skills, and the agents reference is served.
