@@ -25,14 +25,25 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 
 | Slot | Props |
 |---|---|
-| `panelTabs` | `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: the open teammate, its conversation |
-| `replyButtons` | `{ workerId, sessionId, replyId, text, openSheet(key, item?), ReplyButton }`: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
-| `sheets` | `{ item? }`: the thing it was opened on, when it was |
+| `panelTabs` | `{ workerId, sessionId, SheetItem }` and the links below: the open teammate, its conversation |
+| `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
+| `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
 | `sidebars`, `sections`, `sectionItems` | none |
 | `workerSettings` | `{ mode, workerId?, settings, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |
 | `item-renderers.renderers` (a card in the conversation) | `{ item }`: the data item the tool wrote; what it carries is `item.value` |
 
 Write the props you use as a local type: the component can't import Teammates' own.
+
+### Links
+
+A panel tab, a reply's button and a sheet each get three calls that open something. Whatever your
+screen names, a teammate, a task or an item, make it a button that opens it:
+
+- `openTeammate(workerId)` opens that teammate's conversation and closes the sheet. An id that isn't
+  on the team any more opens nothing.
+- `openTask({ sessionId, taskId })` opens a task over the conversation. `sessionId` is the
+  conversation that filed it: `ownerSessionId` in the `workforce-roster` `inbox` view.
+- `openSheet(key, item?)` opens a sheet. From a sheet, it takes that sheet's place.
 
 ## Reading and changing data (ui/api.ts)
 

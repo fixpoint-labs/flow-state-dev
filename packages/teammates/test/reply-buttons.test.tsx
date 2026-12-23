@@ -11,6 +11,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlowProvider, type ItemLine } from "@flow-state-dev/react";
 import { App } from "../src/components/App";
+import { FillLinksProvider } from "../src/components/fill-links";
 import type { TeammatesReplyButtonProps, TeammatesSheetProps } from "../src/components/fill-props";
 import { InPopup, Line, teammatesRenderers, ToolCallsOf } from "../src/components/lines";
 import { onCaughtError, ReplyButtonsProvider } from "../src/components/ReplyButtons";
@@ -25,13 +26,13 @@ afterEach(() => {
 });
 beforeEach(() => setUiFills());
 
-const openSheet = vi.fn();
+const links = { openSheet: vi.fn(), openTeammate: vi.fn(), openTask: vi.fn() };
 function Conversation({ lines, popup = false }: { lines: readonly ItemLine[]; popup?: boolean }) {
   const [server] = useState(() => scriptedServer({ speed: 0.05 }));
   return (
     <TestProvider server={server}>
       <FlowProvider renderers={teammatesRenderers}>
-        <ReplyButtonsProvider workerId="teammates.lead" sessionId="s1" openSheet={openSheet}>
+        <FillLinksProvider value={links}><ReplyButtonsProvider workerId="teammates.lead" sessionId="s1">
           <InPopup.Provider value={popup}>
             <ToolCallsOf lines={lines}>
               {lines.map((line) => (
@@ -39,7 +40,7 @@ function Conversation({ lines, popup = false }: { lines: readonly ItemLine[]; po
               ))}
             </ToolCallsOf>
           </InPopup.Provider>
-        </ReplyButtonsProvider>
+        </ReplyButtonsProvider></FillLinksProvider>
       </FlowProvider>
     </TestProvider>
   );
@@ -77,8 +78,8 @@ describe("a plugin's buttons under a reply", () => {
     starts[0]!.click();
     starts[1]!.click();
     expect(pressed.mock.calls.map(([told]) => told)).toEqual([
-      { workerId: "teammates.lead", sessionId: "s1", replyId: "a1", text: "The **date** holds.", openSheet },
-      { workerId: "teammates.lead", sessionId: "s1", replyId: "a2", text: "Still open.", openSheet },
+      { workerId: "teammates.lead", sessionId: "s1", replyId: "a1", text: "The **date** holds.", ...links },
+      { workerId: "teammates.lead", sessionId: "s1", replyId: "a2", text: "Still open.", ...links },
     ]);
   });
 

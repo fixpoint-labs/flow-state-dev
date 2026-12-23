@@ -13,7 +13,7 @@ import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { z } from "zod";
 import { configSchema } from "./server/config-schema.ts";
-export type { TeammatesPanelTabProps, TeammatesReplyButtonProps, TeammatesSheetProps, TeammatesWorkerSettingsProps } from "./src/components/fill-props.ts";
+export type { TeammatesLinks, TeammatesPanelTabProps, TeammatesReplyButtonProps, TeammatesSheetProps, TeammatesWorkerSettingsProps } from "./src/components/fill-props.ts";
 
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`

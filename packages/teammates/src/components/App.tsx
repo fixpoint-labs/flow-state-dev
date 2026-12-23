@@ -18,6 +18,8 @@ import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/com
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
+import type { TeammatesLinks } from "./fill-props";
+import { FillLinksProvider } from "./fill-links";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
@@ -290,8 +292,12 @@ export function App() {
 
   // Keep the address on what is open, once the roster is read.
   useEffect(() => {
-    if (!ready) return;
     const task = popup?.kind === "task" ? popup : undefined;
+    if (!ready) {
+      // A pick the address doesn't name (a plugin's sheet) leaves no step to the first write, which names the teammate the page landed on.
+      if (task === undefined && screen === undefined) how.current = "replace";
+      return;
+    }
     writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, screen }, how.current);
     how.current = "replace";
   }, [ready, selected, popup, screen]);
@@ -354,6 +360,20 @@ export function App() {
   }, [panelOver, setPanelFolded]);
   // Stable, as the panel's sheet context reads it.
   const openFromPanel = useMemo(() => fromPanel(togglePopup), [fromPanel, togglePopup]);
+  // What a plugin's screens open things with. What opens shows: the sheet the click was in closes, and so
+  // does a panel over the conversation. An id the list doesn't show opens nothing.
+  const links = useMemo<TeammatesLinks>(
+    () => ({
+      openSheet: (sheet, item) => openPopup({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }),
+      openTeammate: (id) => {
+        if (!landedTalking.current.some((w) => w.id === id)) return;
+        setPopup(undefined);
+        fromPanel(selectWorker)(id);
+      },
+      openTask: fromPanel((task) => openPopup({ kind: "task", ...task })),
+    }),
+    [openPopup, fromPanel, selectWorker],
+  );
   const panelOverRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Opened over the conversation, the cursor goes into it: onto the panel's place, which stays while its tabs settle.
@@ -362,9 +382,10 @@ export function App() {
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
-      // The teammates in the order the list draws them; the ends hold.
-      const at = teammates.findIndex((w) => w.id === selected);
-      const next = teammates[at === -1 ? (by === 1 ? 0 : teammates.length - 1) : at + by];
+      // The teammates in the order the sidebar draws them: the team list, then Experts. The ends hold.
+      const drawn = [...groups.team, ...groups.delegates];
+      const at = drawn.findIndex((w) => w.id === selected);
+      const next = drawn[at === -1 ? (by === 1 ? 0 : drawn.length - 1) : at + by];
       if (next !== undefined) selectWorker(next.id);
     },
     help: () => setKeysOpen(true),
@@ -393,6 +414,7 @@ export function App() {
     <SessionOverlayProvider>
       {/* What the panel shows, for the task popup to dock beside. */}
       <TaskAnchorsProvider>
+        <FillLinksProvider value={links}>
         <div
           className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
           style={{ gridTemplateColumns: columns }}
@@ -501,6 +523,7 @@ export function App() {
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
           <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses ?? NO_HARNESSES} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
+        </FillLinksProvider>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
   );
