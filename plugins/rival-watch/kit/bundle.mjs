@@ -77,10 +77,19 @@ function headingOf(lines2, at) {
   for (let i = at - 1; i >= 0; i -= 1) if (!/[\d\p{Sc}]/u.test(lines2[i])) return keyOf(lines2[i]);
   return "";
 }
+var PLAN = /^(?:\S+ ){0,2}(?:free|basic|starter|solo|personal|standard|plus|pro|professional|premium|growth|team|teams|business|scale|enterprise)(?: \S+)?$/i;
+function planOf(lines2, at) {
+  for (let i = at - 1; i >= 0; i -= 1) if (hasPrice(lines2[i]) || PLAN.test(lines2[i])) return keyOf(lines2[i]);
+  return "";
+}
 function movedLines(before, after, pairs) {
   const [keptBefore, keptAfter] = [new Set(pairs.map(([i]) => i)), new Set(pairs.map(([, j]) => j))];
-  const placeOf = (lines2, i) => `${keyOf(lines2[i])}
-${hasPrice(lines2[i]) && !lines2[i].includes("|") ? headingOf(lines2, i) : ""}`;
+  const placeOf = (lines2, i) => {
+    const line = lines2[i];
+    const free = line.includes("|") || PLAN.test(line) || hasPrice(lines2[i + 1] ?? "");
+    return `${keyOf(line)}
+${hasPrice(line) ? line.includes("|") ? "" : headingOf(lines2, i) : free ? "" : planOf(lines2, i)}`;
+  };
   const came = /* @__PURE__ */ new Map();
   after.forEach((_, j) => {
     if (keptAfter.has(j)) return;
@@ -103,11 +112,15 @@ function compare(before, after, comings = {}) {
   const [movedFrom, movedTo] = movedLines(before, after, pairs);
   const isCut = before.length >= MOST.lines || after.length >= MOST.lines;
   let [a, b] = [0, 0];
-  for (const [nextA, nextB] of [...pairs, ...isCut ? [] : [[before.length, after.length]]]) {
+  for (const [nextA, nextB] of [...pairs, [before.length, after.length]]) {
     const gone = [];
     const come = [];
     for (let i = a; i < nextA; i += 1) if (!movedFrom.has(i)) gone.push(before[i]);
     for (let j = b; j < nextB; j += 1) if (!movedTo.has(j)) come.push(after[j]);
+    if (isCut && nextA === before.length && nextB === after.length) {
+      const both = Math.min(gone.length, come.length);
+      gone.length = come.length = both;
+    }
     for (const line of gone) {
       const [key, times] = [keyOf(line), counted.get(keyOf(line)) ?? 0];
       counted.delete(key);

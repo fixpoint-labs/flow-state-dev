@@ -172,10 +172,12 @@ function useOutcomes(client: Client, watch: Watch | undefined, record: (act: Act
       if (handover === null) continue;
       const { flow, requestId, at } = handover;
       const kept = localStorage.getItem(sentKey(id));
-      if (kept !== null && requestId === "") {
-        const sent = JSON.parse(kept) as { at: number; flow: string; sessionId: string; requestId: string };
-        if (sent.at === at) see(`sent ${sent.requestId}`, () => record({ do: "handed", id, ...sent }).then(() => true));
-      } else if (kept !== null) localStorage.removeItem(sentKey(id));
+      const sent = kept === null ? undefined : (JSON.parse(kept) as { at: number; flow: string; sessionId: string; requestId: string });
+      // Only of this very handover: this window may still show an older one.
+      if (sent?.at === at) {
+        if (requestId === "") see(`sent ${sent.requestId}`, () => record({ do: "handed", id, ...sent }).then(() => true));
+        else localStorage.removeItem(sentKey(id));
+      }
       if (handover.state === "sent")
         see(`answer ${requestId}`, async () => {
           const done = await client.flow(flow).request(requestId).result();

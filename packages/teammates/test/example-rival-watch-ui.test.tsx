@@ -129,6 +129,7 @@ describe("rival-watch screens", () => {
     expect(lost.handed).toBeLessThan(0);
     expect(lost.answered).toBeLessThan(0);
     expect(sent).toBe(1);
+    await waitFor(() => expect(Object.keys(localStorage).filter((key) => key.startsWith("rival-watch.sent."))).toEqual([]));
   }, 60_000);
 
   it("keeps a change the model made little of within reach", async () => {

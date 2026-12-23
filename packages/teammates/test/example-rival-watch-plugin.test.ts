@@ -235,8 +235,18 @@ describe("rival-watch rules", () => {
     const news = (before: string[], after: string[]) => compare(before, after).edits.map(({ before, after }) => ({ before, after }));
     expect(news(["Pro", "$19", "Team", "$49"], ["Pro", "$49", "Team", "$49"])).toEqual([{ before: ["$19"], after: ["$49"] }]);
     expect(news(["Pro", "$19", "Team", "$49"], ["Pro", "$49", "Team", "$19"]).length).toBeGreaterThan(0);
-    // The same plans in another order are no news.
+    expect(news(["Free", "Single sign-on", "Pro", "Priority support"], ["Free", "Pro", "Single sign-on", "Priority support"]).length).toBeGreaterThan(0);
+    // The same plans in another order are no news, nor are a plan's features.
+    expect(news(["Pro", "$19", "Exports", "Reports"], ["Pro", "$19", "Reports", "Exports"])).toEqual([]);
     expect(news(["Pro", "$19", "Team", "$49"], ["Team", "$49", "Pro", "$19"])).toEqual([]);
+    expect(news(["Baker", "$19", "Exports", "Miller", "$49", "Help"], ["Miller", "$49", "Help", "Baker", "$19", "Exports"])).toEqual([]);
+  });
+
+  it("sees a changed price at the end of a page too long to keep whole, and not the cut itself", () => {
+    const long = Array.from({ length: 1999 }, (_, i) => `Line ${i} of a long page`);
+    expect(compare([...long, "$19"], [...long, "$49"]).edits).toMatchObject([{ before: ["$19"], after: ["$49"] }]);
+    // One new line at the top pushes the last one out.
+    expect(compare([...long, "$19"], ["New here", ...long]).edits).toMatchObject([{ before: [], after: ["New here"] }]);
   });
 
   it("keeps the telling lines of a long change and counts the rest", () => {

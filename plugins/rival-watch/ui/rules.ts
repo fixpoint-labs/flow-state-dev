@@ -209,14 +209,25 @@ function headingOf(lines: readonly string[], at: number): string {
   for (let i = at - 1; i >= 0; i -= 1) if (!/[\d\p{Sc}]/u.test(lines[i]!)) return keyOf(lines[i]!);
   return "";
 }
+const PLAN = /^(?:\S+ ){0,2}(?:free|basic|starter|solo|personal|standard|plus|pro|professional|premium|growth|team|teams|business|scale|enterprise)(?: \S+)?$/i;
+/** The nearest plan or price above `at`: the plan a feature belongs to. */
+function planOf(lines: readonly string[], at: number): string {
+  for (let i = at - 1; i >= 0; i -= 1) if (hasPrice(lines[i]!) || PLAN.test(lines[i]!)) return keyOf(lines[i]!);
+  return "";
+}
 /**
  * Of the lines that didn't stay, the ones that only changed places: one gone for one come. A plan that
- * loses a line another plan still has really lost it. A price moved only together with its heading;
- * in a table its row names it already.
+ * loses a line another plan still has really lost it. A feature that went to
+ * another plan, or a price without its heading, didn't just move. In a table the row names it already.
  */
 function movedLines(before: readonly string[], after: readonly string[], pairs: readonly (readonly [number, number])[]): [Set<number>, Set<number>] {
   const [keptBefore, keptAfter] = [new Set(pairs.map(([i]) => i)), new Set(pairs.map(([, j]) => j))];
-  const placeOf = (lines: readonly string[], i: number) => `${keyOf(lines[i]!)}\n${hasPrice(lines[i]!) && !lines[i]!.includes("|") ? headingOf(lines, i) : ""}`;
+  const placeOf = (lines: readonly string[], i: number) => {
+    const line = lines[i]!;
+    // A plan's own name, with its price under it, may stand anywhere.
+    const free = line.includes("|") || PLAN.test(line) || hasPrice(lines[i + 1] ?? "");
+    return `${keyOf(line)}\n${hasPrice(line) ? (line.includes("|") ? "" : headingOf(lines, i)) : free ? "" : planOf(lines, i)}`;
+  };
   const came = new Map<string, number[]>();
   after.forEach((_, j) => {
     if (keptAfter.has(j)) return;
@@ -239,14 +250,18 @@ export function compare(before: readonly string[], after: readonly string[], com
   const counted = new Map(Object.entries(comings));
   const pairs = stayed(keysBefore, keysAfter);
   const [movedFrom, movedTo] = movedLines(before, after, pairs);
-  // Past the most lines kept, what is at the end came and went by the cut alone.
   const isCut = before.length >= MOST.lines || after.length >= MOST.lines;
   let [a, b] = [0, 0];
-  for (const [nextA, nextB] of [...pairs, ...(isCut ? [] : [[before.length, after.length] as const])]) {
+  for (const [nextA, nextB] of [...pairs, [before.length, after.length] as const]) {
     const gone: string[] = [];
     const come: string[] = [];
     for (let i = a; i < nextA; i += 1) if (!movedFrom.has(i)) gone.push(before[i]!);
     for (let j = b; j < nextB; j += 1) if (!movedTo.has(j)) come.push(after[j]!);
+    if (isCut && nextA === before.length && nextB === after.length) {
+      // Past the most lines kept, a line at the end can come or go by the cut alone. One in another's place can't.
+      const both = Math.min(gone.length, come.length);
+      gone.length = come.length = both;
+    }
     for (const line of gone) {
       const [key, times] = [keyOf(line), counted.get(keyOf(line)) ?? 0];
       // Last again, as the one that left most recently.
