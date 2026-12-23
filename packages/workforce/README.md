@@ -27,4 +27,8 @@ export const flowstate = createFlowState({
 
 With no `folders`, the kit reads no files.
 
+In a worker flow of your own, build the `onMessageReceived` internal action with `messageReceivedEntry`, or the hire refuses the flow; `promptedMessageTurn` adapts a turn that takes `{ message }`, and `hears: "task-sessions"` (type `MessageHearing`) limits the worker to hearing messages in its task sessions.
+
+To read a row of the message log, parse it with `workerMessageResourceStateSchema` (type `WorkerMessageResourceState`).
+
 Reference: [the `workforce` section of the Flow State API reference](https://flow-state.dev/docs/reference/api/workforce).
