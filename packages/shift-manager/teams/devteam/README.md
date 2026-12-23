@@ -62,8 +62,9 @@ Eight Markdown files, and **none of them is named anywhere in this directory's
 code** except the root of the tree. Everything else is walked.
 
 Nothing in either `WORKER.md` names Claude Code, Codex or Cursor. The harness is
-one list the Lab hands the harness kit (`openLab({ harnesses, defaultHarness })`),
-and a worker picks from it with its `harness:` setting.
+one list the Lab hands the harness kit (`openLab({ harnesses, coderHarness })`),
+and each coding worker runs the one its `harness:` setting names. `openLab` writes `coderHarness`
+as that setting on the coder and the reviewer.
 
 ## What this directory owns, and why each piece is here
 
@@ -161,11 +162,11 @@ may take. Unset, the Lab puts no cap of its own on a run: a run that goes quiet 
 harness-manager's idle window, and a busy one runs up to its default cap. `DEVFORCE_LAB_RUN_MINUTES`
 caps every run at that many whole minutes. A value that isn't a positive whole number is refused at start.
 
-That is the coder a worker naming no harness runs on. All four are one list, the harness kit's
+The Lab writes that one as `harness:` on the coder and the reviewer. All four are one list, the harness kit's
 `harnesses` slot: the coder runs on it, and the readiness view checks and lists the same four
 (the scripted coder is always ready). A `coder` worker hired with `settings: { harness: "cursor" }`
-(or `codex`, or `claude-code`) runs its tasks on that harness instead, and never falls back to the
-starting coder. A task on a harness this machine isn't set up for is refused at once, saying why.
+(or `codex`, or `claude-code`) runs its tasks on that harness instead. One
+hired with no `harness` is refused, naming the four, and no task falls back to another harness. A task on a harness this machine isn't set up for is refused at once, saying why.
 A name the Lab doesn't run is refused at hire, with the names it does.
 
 The scripted coder (`stub`) pauses 2 s before each of its five steps so you can watch them arrive.
