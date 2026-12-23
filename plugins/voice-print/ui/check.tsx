@@ -1,0 +1,138 @@
+/** Check any text against the rules: each passage that breaks one, with what to put there, to take or leave. */
+import type { FormEvent } from "react";
+import { Copy } from "./buttons";
+import { Change } from "./marked";
+import { applied, LONGEST, type Suggestion, tooLong } from "./rules";
+import { errorText } from "./shared/page";
+import { Button, Problem } from "./shared/parts";
+
+/** The text under check. The sheet holds it, so another tab doesn't lose it. */
+export interface Checking {
+  readonly text: string;
+  readonly found?: { readonly suggestions: readonly Suggestion[]; readonly rules: number };
+  readonly busy?: boolean;
+  readonly problem?: string;
+  /** What was decided on each suggestion. */
+  readonly taken: Readonly<Record<number, boolean>>;
+}
+export const NOTHING: Checking = { text: "", taken: {} };
+type Set = (next: Checking) => void;
+type Run = (text: string) => Promise<NonNullable<Checking["found"]>>;
+const rulesOf = (count: number) => (count === 1 ? "your rule" : `your ${count} rules`);
+
+export function Check({ rules, now, set, run }: { rules: number; now: Checking; set: Set; run: Run }) {
+  if (rules === 0 && now.found === undefined) return <p className="vp-hint">There are no rules to check against yet. Add some under Rules.</p>;
+  return now.found === undefined ? <Paste rules={rules} now={now} set={set} run={run} /> : <Found now={now} found={now.found} set={set} />;
+}
+
+function Paste({ rules, now, set, run }: { rules: number; now: Checking; set: Set; run: Run }) {
+  const { text, busy = false } = now;
+  const problem = tooLong(text, LONGEST.check) ?? now.problem;
+  const check = async (event: FormEvent) => {
+    event.preventDefault();
+    set({ text, busy: true, taken: {} });
+    try {
+      set({ text, found: await run(text), taken: {} });
+    } catch (error) {
+      set({ text, problem: errorText(error), taken: {} });
+    }
+  };
+  return (
+    <form className="vp-ask" onSubmit={(event) => void check(event)}>
+      <label htmlFor="vp-check">Paste a text to check</label>
+      <textarea id="vp-check" className="vp-field vp-paste" rows={10} disabled={busy} placeholder="Anything about to go out: yours, a colleague’s or a teammate’s." value={text} onChange={(event) => set({ text: event.target.value, taken: {} })} />
+      <div className="vp-acts">
+        <Button type="submit" look="primary" disabled={busy || text.trim() === "" || text.length > LONGEST.check}>
+          {busy ? "Checking" : `Check against ${rulesOf(rules)}`}
+        </Button>
+        <span className="vp-hint" role="status">
+          {busy ? "This can take up to half a minute." : "Nothing changes until you accept it."}
+        </span>
+      </div>
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+    </form>
+  );
+}
+
+function Found({ now, found, set }: { now: Checking; found: NonNullable<Checking["found"]>; set: Set }) {
+  const { suggestions } = found;
+  const { text, taken } = now;
+  const open = suggestions.filter((_, at) => taken[at] === undefined).length;
+  const result = applied(text, suggestions, (at) => taken[at] === true);
+  const decide = (at: number, yes: boolean | undefined) => {
+    const { [at]: _was, ...rest } = taken;
+    set({ ...now, taken: yes === undefined ? rest : { ...rest, [at]: yes } });
+  };
+  const all = () => set({ ...now, taken: Object.fromEntries(suggestions.map((_, at) => [at, taken[at] ?? true])) });
+  return (
+    <section className="vp-found" aria-label="What the check found">
+      <h3 role="status">
+        {suggestions.length === 0 ? `Nothing found against ${rulesOf(found.rules)}.` : open === 0 ? "All decided." : `${open === 1 ? "1 place" : `${open} places`} to look at`}
+      </h3>
+      <p className="vp-marked">
+        {open === 0 ? (
+          result
+        ) : (
+          <>
+            {suggestions.map((one, at) => {
+              const before = text.slice(at === 0 ? 0 : suggestions[at - 1]!.at + suggestions[at - 1]!.before.length, one.at);
+              return (
+                <span key={one.at}>
+                  {before}
+                  {taken[at] === undefined ? <Change edit={{ ...one, gap: "" }} /> : taken[at] ? one.after : one.before}
+                </span>
+              );
+            })}
+            {text.slice(suggestions.length === 0 ? 0 : suggestions.at(-1)!.at + suggestions.at(-1)!.before.length)}
+          </>
+        )}
+      </p>
+      <div className="vp-acts">
+        {open === 0 ? null : (
+          <Button look="primary" onClick={all}>
+            {open === 1 ? "Accept it" : `Accept all ${open}`}
+          </Button>
+        )}
+        <Copy text={result} look={open === 0 ? "primary" : undefined}>
+          Copy the text
+        </Copy>
+        <Button look="quiet" onClick={() => set({ text: result, taken: {} })}>
+          Edit and check again
+        </Button>
+        <Button look="quiet" onClick={() => set(NOTHING)}>
+          Check another
+        </Button>
+      </div>
+      {suggestions.length === 0 ? null : (
+        <ul className="vp-suggestions">
+          {suggestions.map((one, at) => (
+            <li key={one.at} data-decided={taken[at] !== undefined || undefined}>
+              <div>
+                <p className="vp-suggestion">
+                  <Change edit={{ ...one, gap: "" }} />
+                </p>
+                <p className="vp-from">{one.rule}</p>
+              </div>
+              <span className="vp-acts">
+                {taken[at] === undefined ? (
+                  <>
+                    <Button aria-label={`Accept “${one.after === "" ? `cut ${one.before}` : one.after}”`} onClick={() => decide(at, true)}>
+                      Accept
+                    </Button>
+                    <Button look="quiet" aria-label={`Skip “${one.before}”`} onClick={() => decide(at, false)}>
+                      Skip
+                    </Button>
+                  </>
+                ) : (
+                  <Button look="quiet" aria-label={`${taken[at] ? "Accepted" : "Skipped"} “${one.before}”. Undo`} onClick={() => decide(at, undefined)}>
+                    {taken[at] ? "Accepted" : "Skipped"} · Undo
+                  </Button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

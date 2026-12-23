@@ -5,7 +5,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Drafts, LONGEST, MOST, NO_DRAFTS, NO_VOICE, Refused, type Voice } from "../ui/rules";
 
-const proof = z.object({ draft: z.string().max(80), title: z.string().max(80), edit: z.number(), before: z.string().max(LONGEST.quote), after: z.string().max(LONGEST.quote) });
+const proof = z.object({ from: z.enum(["edit", "writing"]), draft: z.string().max(80), title: z.string().max(80), edit: z.number(), before: z.string().max(LONGEST.quote), after: z.string().max(LONGEST.quote) });
 export const ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(LONGEST.rule), learned: z.string().max(LONGEST.rule).nullable().default(null), proofs: z.array(proof).max(MOST.proofs) });
 export const voiceSchema = z.object({ rules: z.array(ruleSchema), dropped: z.array(z.string()), writers: z.array(z.string()), cleared: z.number(), version: z.number() });
 export const draftSchema = z.object({
@@ -19,8 +19,7 @@ export const draftSchema = z.object({
   rules: z.number().nullable().default(null),
   original: z.string(),
   final: z.string(),
-  words: z.number(),
-  marks: z.array(z.object({ at: z.number(), size: z.number() })),
+  edits: z.number(),
   learning: z.enum(["no", "waiting", "reading", "read"]),
   readingSince: z.number(),
 });

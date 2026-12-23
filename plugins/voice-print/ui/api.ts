@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
-import type { Draft, Rule, Voice } from "./rules";
+import type { Draft, Suggestion, Voice } from "./rules";
 
 const FLOW = "voice-print";
 /** A draft as the list reads it: without its text. */
@@ -49,15 +49,38 @@ export function useActs(refresh: () => void) {
   return { act, problem, clear: useCallback(() => setProblem(undefined), []) };
 }
 
-/** Have a finished draft's edits read. Not in the queue of other changes: a model takes its time. */
-export function useLearn(refresh: () => void) {
+/** Run an action that asks a model, naming the app's own. Not in the queue of other changes: a model takes its time. */
+function useAskModel() {
   const run = useRun(FLOW);
   const model = useLive<{ model?: string }>("lab-context", "context").value?.model;
   return useCallback(
+    async <T>(action: string, input: Record<string, unknown>): Promise<T> => {
+      if (model === undefined) throw new Error("Teammates hasn't said which model it uses yet. Try again in a moment.");
+      const out = await run<T & { problem?: string }>(action, { ...input, model });
+      if (out?.problem !== undefined) throw new Error(out.problem);
+      return out;
+    },
+    [run, model],
+  );
+}
+/** Learn from something the user wrote. Answers with how many rules were added; throws in words. */
+export function useStudy(refresh: () => void) {
+  const ask = useAskModel();
+  return useCallback((text: string) => ask<{ added: number }>("study", { text }).finally(refresh), [ask, refresh]);
+}
+/** Check a text against the rules. Throws in words. */
+export function useCheck() {
+  const ask = useAskModel();
+  return useCallback((text: string) => ask<{ suggestions: Suggestion[]; rules: number }>("check", { text }), [ask]);
+}
+
+/** Have a finished draft's edits read. Answers with why not, when it didn't. */
+export function useLearn(refresh: () => void) {
+  const ask = useAskModel();
+  return useCallback(
     async (id: string) => {
       try {
-        if (model === undefined) throw new Error("Teammates hasn't said which model it uses yet. Try again in a moment.");
-        const going = run("learn", { id, model });
+        const going = ask("learn", { id });
         // Show that it is being read as soon as that is stored.
         setTimeout(refresh, 250);
         await going;
@@ -68,7 +91,7 @@ export function useLearn(refresh: () => void) {
         refresh();
       }
     },
-    [run, model, refresh],
+    [ask, refresh],
   );
 }
 
@@ -150,4 +173,3 @@ export const nameOfMate = async (client: ReturnType<typeof usePageClient>, id: s
   const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; name: string | null }[];
   return roster.find((one) => one.id === id)?.name ?? "A teammate";
 };
-export type { Rule };

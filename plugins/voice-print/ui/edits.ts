@@ -11,10 +11,6 @@ export interface Edit {
   readonly after: string;
   /** The space before it, when there is one. */
   readonly gap: string;
-  /** Where it is, 0 to 1, reading what was taken out and what was put in in order. */
-  readonly at: number;
-  /** How many words it touched. */
-  readonly size: number;
 }
 /** A stretch of the edited draft: unchanged words, or the edit numbered `edit` (from 0). */
 export type Part = { readonly text: string } | { readonly edit: number };
@@ -166,24 +162,18 @@ export function compare(original: string, final: string): Marked {
   const b = tokens(final);
   const edits: Edit[] = [];
   const parts: Part[] = [];
-  const spots: number[] = [];
-  /** How far into the marked-up draft we are, in tokens. */
-  let read = 0;
   const add = (from: Hunk) => {
     const before = a.slice(...from.a);
     const after = b.slice(...from.b);
     if (joined(before) === joined(after) || [...before, ...after].every(isBreak)) return plain(from.b[1]);
     parts.push({ edit: edits.length });
-    spots.push(read + (before.length + after.length) / 2);
-    read += before.length + after.length;
     shown = from.b[1];
-    edits.push({ before: joined(before), after: joined(after), gap: (before[0] ?? after[0])?.gap ?? "", at: 0, size: Math.max(1, before.filter(isWord).length, after.filter(isWord).length) });
+    edits.push({ before: joined(before), after: joined(after), gap: (before[0] ?? after[0])?.gap ?? "" });
   };
   let shown = 0;
   const plain = (to: number) => {
     if (to <= shown) return;
     parts.push({ text: b.slice(shown, to).map((token) => token.gap + token.text).join("") });
-    read += to - shown;
     shown = to;
   };
   for (const hunk of hunks(a, b)) {
@@ -198,7 +188,7 @@ export function compare(original: string, final: string): Marked {
     for (let at = 0; at < most; at += 1) add({ a: was[at - offA] ?? [0, 0], b: now[at - offB] ?? [shown, shown] });
   }
   plain(b.length);
-  return { edits: edits.map((edit, at) => ({ ...edit, at: spots[at]! / Math.max(1, read) })), parts };
+  return { edits, parts };
 }
 
 export const wordsOf = (text: string): number => tokens(text).filter(isWord).length;

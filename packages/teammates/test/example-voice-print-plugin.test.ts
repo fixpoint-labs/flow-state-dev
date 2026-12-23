@@ -7,7 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compare } from "../../../plugins/voice-print/ui/edits";
-import { answered, arrived, asked, type Draft, type Drafts, dropped, finished, type Found, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, plainText, putBack, read, reading, Refused, reworded, type Rule, taken, typed, verdict, WRITER } from "../../../plugins/voice-print/ui/rules";
+import { added, answered, applied, arrived, asGuide, asked, type Draft, type Drafts, dropped, finished, type Found, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, placed, plainText, putBack, read, reading, Refused, reworded, type Rule, sourceOf, studied, taken, typed, verdict, WRITER } from "../../../plugins/voice-print/ui/rules";
 import { SAMPLE } from "../../../plugins/voice-print/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -52,14 +52,11 @@ describe("counting edits", () => {
     expect(pairs("yes 👍🏽 ok", "yes 👋🏽 ok")).toHaveLength(1);
   });
 
-  it("puts the draft back together from its parts, and places each edit in order", () => {
+  it("puts the draft back together from its parts, word for word", () => {
     for (const { original, final } of SAMPLE.drafts) {
       const { edits, parts } = compare(original, final);
       const text = parts.map((part) => ("text" in part ? part.text : edits[part.edit]!.after === "" ? "" : edits[part.edit]!.gap + edits[part.edit]!.after)).join("");
       expect(text.replace(/\s/g, "")).toBe(final.replace(/\s/g, ""));
-      const spots = edits.map((edit) => edit.at);
-      expect(spots).toEqual([...spots].sort((a, b) => a - b));
-      expect(spots.every((at) => at >= 0 && at <= 1)).toBe(true);
     }
   });
 
@@ -82,7 +79,7 @@ describe("drafts", () => {
     expect(only(done)).toMatchObject({ state: "done", learning: "waiting" });
     expect(() => finished(done, "d", "Hi.")).toThrow("another window");
     expect(() => finished(now, "d", "  ")).toThrow(Refused);
-    expect(only(finished(now, "d", "Hello there."))).toMatchObject({ marks: [], learning: "no" });
+    expect(only(finished(now, "d", "Hello there."))).toMatchObject({ edits: 0, learning: "no" });
   });
 
   it("takes a reply once, whichever way it came, without its markdown", () => {
@@ -117,7 +114,7 @@ describe("drafts", () => {
     let now = NO_DRAFTS;
     for (let i = 0; i < MOST.texts + 2; i += 1) now = finished(start(`d${i}`, `Draft ${i} is long.`, now), `d${i}`, `Draft ${i}.`);
     expect(now.drafts[0]).toMatchObject({ original: "", final: "" });
-    expect(now.drafts[0]!.marks).toHaveLength(1);
+    expect(now.drafts[0]!.edits).toBe(1);
     expect(now.drafts.at(-1)!.original).not.toBe("");
   });
 });
@@ -130,7 +127,7 @@ describe("rules", () => {
   it("learns nothing without a real edit behind it", () => {
     expect(learn([{ rule: "Be bold.", edits: [], again: null }, { rule: "Be bolder.", edits: [9, 0, 1.5], again: null }]).rules).toEqual([]);
     const { rules } = learn([{ rule: "Write numbers as figures.", edits: [2, 9], again: null }]);
-    expect(rules[0]!.proofs).toEqual([{ draft: "d", title: "A draft", edit: 1, before: "two", after: "2" }]);
+    expect(rules[0]!.proofs).toEqual([{ from: "edit", draft: "d", title: "A draft", edit: 1, before: "two", after: "2" }]);
   });
 
   it("adds an edit to the rule it shows again, once, and leaves the user's words alone", () => {
@@ -145,7 +142,7 @@ describe("rules", () => {
   });
 
   it("keeps the newest edits behind a rule when it has more than it can hold", () => {
-    const many = Array.from({ length: 15 }, (_, at) => ({ before: `a${at}`, after: `b${at}`, gap: "", at: 0, size: 1 }));
+    const many = Array.from({ length: 15 }, (_, at) => ({ before: `a${at}`, after: `b${at}`, gap: "" }));
     expect(learned(NO_VOICE, from, many, [{ rule: "Short.", edits: many.map((_, at) => at + 1), again: null }]).rules[0]!.proofs).toHaveLength(MOST.proofs);
   });
   it("brings back only a rule that was deleted, in words it had", () => {
@@ -171,6 +168,68 @@ describe("rules", () => {
     expect(inWords(now, WRITER)).toContain("never change the facts");
     expect(inWords(now, "teammates.researcher")).toBe("");
     expect(inWords(NO_VOICE, WRITER)).toBe("");
+  });
+});
+
+describe("learning from the user's own writing", () => {
+  const text = "The launch moves to Thursday.\nWe found 2 bugs. We are fixing both.";
+  it("keeps only a habit with a passage that is really there, quoted", () => {
+    const { rules } = studied(NO_VOICE, { id: "w", text }, [
+      { rule: "Write numbers as figures.", quotes: ["We  found 2 bugs.", "We found 9 bugs."], again: null },
+      { rule: "Use exclamation marks.", quotes: ["Great news!"], again: null },
+    ]);
+    expect(rules.map((rule) => rule.text)).toEqual(["Write numbers as figures."]);
+    expect(rules[0]!.proofs).toEqual([{ from: "writing", draft: "w", title: "Your writing", edit: 0, before: "", after: "We found 2 bugs." }]);
+    expect(sourceOf(rules[0]!)).toBe("From your own writing");
+    expect(inWords({ ...NO_VOICE, rules }, WRITER)).toContain("For example, they wrote “We found 2 bugs.”");
+    expect(asGuide(rules)).toBe("# How I write\n\n- Write numbers as figures. Example: “We found 2 bugs.”\n");
+  });
+
+  it("doesn't bring back a deleted rule, but lets the user type it themselves", () => {
+    const habit = [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: null }];
+    const now = studied(NO_VOICE, { id: "w", text }, habit);
+    const less = dropped(now, now.rules[0]!.id);
+    expect(studied(less, { id: "x", text }, habit).rules).toEqual([]);
+    const mine = added(less, " Write numbers as figures. ");
+    expect(mine.rules[0]).toMatchObject({ text: "Write numbers as figures.", proofs: [] });
+    expect(sourceOf(mine.rules[0]!)).toBe("Added by you");
+    expect(() => added(mine, "write numbers as figures")).toThrow("already have");
+    expect(() => added(mine, " ")).toThrow(Refused);
+  });
+});
+
+describe("checking a text", () => {
+  const RULES = [{ text: "Write numbers as figures." }, { text: "No filler." }];
+  const find = (text: string, ...found: [rule: number, quote: string, better: string][]) => placed(text, RULES, found.map(([rule, quote, better]) => ({ rule, quote, better })));
+
+  it("drops what isn't in the text, breaks no rule there is, changes nothing, or lies over another", () => {
+    const text = "We have two plans and three really good ideas.";
+    const got = find(text, [1, "two", "2"], [1, "four", "4"], [3, "plans", "offers"], [1, "good", "good"], [1, "three", "3"], [2, "three really good", "3 good"]);
+    expect(got.map((one) => [one.before, one.after, one.rule])).toEqual([["two", "2", RULES[0]!.text], ["three", "3", RULES[0]!.text]]);
+  });
+
+  it("finds the same words twice, and a passage across a line break", () => {
+    const text = "two here,\ntwo there. That is\nreally all.";
+    const got = find(text, [1, "two", "2"], [1, "two", "2"], [2, "is really all", "is all"]);
+    expect(got.map((one) => one.at)).toEqual([0, 10, text.indexOf("is\nreally")]);
+    expect(applied(text, got, () => true)).toBe("2 here,\n2 there. That is all.");
+  });
+
+  it("never finds a word inside another, except where words have no spaces between them", () => {
+    expect(find("The network has two.", [1, "two", "2"]).map((one) => one.at)).toEqual([16]);
+    expect(find("A network.", [1, "two", "2"])).toEqual([]);
+    expect(find("我们有两个计划。", [1, "两个", "2个"])).toHaveLength(1);
+    expect(find("Pay $10/month (net).", [1, "$10/month (net).", "$10."])).toHaveLength(1);
+  });
+
+  it("puts in only what was accepted, and closes the gap a cut leaves", () => {
+    const text = "Hi all! We are really late, very. Bye now!\n\nThe end.";
+    const got = find(text, [2, "Hi all!", ""], [2, "really", ""], [2, "very", ""], [2, "Bye now!", ""]);
+    expect(applied(text, got, () => false)).toBe(text);
+    expect(applied(text, got, (at) => at !== 2)).toBe("We are late, very.\n\nThe end.");
+    const letter = "Hi team,\n\nWe ship.\n\nThanks!\n\nMore soon.\n\nBest, Al";
+    expect(applied(letter, find(letter, [2, "Hi team,", ""], [2, "Thanks!", ""], [2, "Best, Al", ""]), () => true)).toBe("We ship.\n\nMore soon.");
+    expect(applied("It is very.", find("It is very.", [2, "very", ""]), () => true)).toBe("It is.");
   });
 });
 
@@ -205,6 +264,48 @@ const turn = async (app: OpenedPlugin, worker: string, message: string) => {
   const { requestId } = await workforce.send(session.id, message);
   return app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
 };
+
+describe("reading a text", () => {
+  /** A model that gives `answer` to any prompt holding `about`. */
+  const reader = (about: string, answer: unknown) => {
+    const prompts: string[] = [];
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+      const prompt = options.messages.map((one: { content?: unknown }) => (typeof one.content === "string" ? one.content : JSON.stringify(one.content))).join("\n");
+      if (!prompt.includes(about) || answer === "fail") throw new Error("The model is down");
+      prompts.push(prompt);
+      return say(JSON.stringify(answer));
+    };
+    return { prompts, resolver: Object.assign(() => ({ modelId: "scripted/voice-print", generate: step, generateStep: step }), { resolveId: (id: string) => id }) as unknown as ModelResolver };
+  };
+  const TEXT = "We found 2 bugs. Refunds go out today.";
+
+  it("learns rules from the user's writing without putting the writing in their record, and only for that user", async () => {
+    const app = await openPlugin(SLUG, { model: reader("Their writing:", { rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: null }, { rule: "Made up.", quotes: ["Not there."], again: null }] }).resolver });
+    expect((await act(app, "study", { text: TEXT, model: "any" })).output).toEqual({ added: 1 });
+    expect((await shown(app)).voice.rules.map((rule) => rule.text)).toEqual(["Write numbers as figures."]);
+    expect(JSON.stringify(await shown(app))).not.toContain("Refunds");
+    expect((await shown(app, "bob")).voice.rules).toEqual([]);
+  });
+
+  it("checks a text against the rules, and leaves them as they are", async () => {
+    const { resolver, prompts } = reader("The text to check:", { suggestions: [{ rule: 1, quote: "two", better: "2" }, { rule: 1, quote: "nine", better: "9" }] });
+    const app = await openPlugin(SLUG, { model: resolver });
+    expect((await act(app, "check", { text: "We have two.", model: "any" })).status).not.toBe("completed");
+    await act(app, "add", { text: "Write numbers as figures." });
+    const before = await shown(app);
+    expect((await act(app, "check", { text: "We have two.", model: "any" })).output).toEqual({ suggestions: [{ at: 8, before: "two", after: "2", rule: "Write numbers as figures." }], rules: 1 });
+    expect(prompts[0]).toContain("1. Write numbers as figures.");
+    expect(await shown(app)).toEqual(before);
+  });
+
+  it("says so when the model fails, and changes nothing", async () => {
+    const app = await openPlugin(SLUG, { model: reader("", "fail").resolver });
+    await act(app, "add", { text: "Write numbers as figures." });
+    expect((await act(app, "study", { text: TEXT, model: "any" })).output).toMatchObject({ added: 0, problem: expect.stringContaining("couldn't be read") });
+    expect((await act(app, "check", { text: TEXT, model: "any" })).output).toMatchObject({ suggestions: [], problem: expect.stringContaining("didn't finish") });
+    expect((await shown(app)).voice.rules).toHaveLength(1);
+  });
+});
 
 describe("the model that reads the edits", () => {
   const keys = (...set: string[]) => {

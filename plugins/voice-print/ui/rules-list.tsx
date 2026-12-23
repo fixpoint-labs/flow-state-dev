@@ -1,20 +1,34 @@
-/** The rules: each with the edits behind it, to reword or delete, and who writes by them. */
+/** The rules: each with what it was learned from, to reword or delete, and who writes by them. */
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Act, Mate } from "./api";
-import { LONGEST, type Proof, type Rule, said } from "./rules";
-import { Button } from "./shared/parts";
+import { Copy, lostFocus } from "./buttons";
+import { asGuide, LONGEST, type Proof, type Rule, sourceOf, tooLong } from "./rules";
+import { errorText } from "./shared/page";
+import { Button, Problem } from "./shared/parts";
 
-export function Rules({ rules, act, fresh, children }: { rules: readonly Rule[]; act: Act; /** The draft last read: its rules are new. */ fresh?: string; /** Who follows them. */ children: ReactNode }) {
+/** The style guide: its rules, the ways to add more, and who follows it. */
+export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonly Rule[]; act: Act; /** What was read last: its rules are new. */ fresh?: string; onStudy: Study; /** Who follows them. */ children: ReactNode }) {
   const [gone, setGone] = useState<{ rule: Rule; at: number }>();
+  const [adding, setAdding] = useState<"rule" | "writing">();
   const undo = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // The deleted rule took its button with it. The keyboard goes on from Undo.
-    if (gone !== undefined && (document.activeElement === null || document.activeElement === document.body)) undo.current?.focus({ preventScroll: true });
+    if (gone !== undefined && lostFocus()) undo.current?.focus({ preventScroll: true });
   }, [gone, rules]);
+  const toggle = (what: "rule" | "writing") => setAdding(adding === what ? undefined : what);
   return (
-    <section className="vp-rules" aria-label="What it learned">
-      <h3>{rules.length === 0 ? "Nothing learned yet" : rules.length === 1 ? "1 rule learned" : `${rules.length} rules learned`}</h3>
+    <section className="vp-rules" aria-label="Rules">
       {children}
+      <div className="vp-acts">
+        <Button aria-expanded={adding === "writing"} onClick={() => toggle("writing")}>
+          Learn from your writing
+        </Button>
+        <Button aria-expanded={adding === "rule"} onClick={() => toggle("rule")}>
+          Add a rule
+        </Button>
+        {rules.length === 0 ? null : <Copy text={asGuide(rules)}>Copy as Markdown</Copy>}
+      </div>
+      {adding === "rule" ? <NewRule act={act} /> : adding === "writing" ? <FromWriting onStudy={onStudy} /> : null}
       {gone === undefined || rules.some((rule) => rule.id === gone.rule.id) ? null : (
         <p className="vp-undo" role="status">
           <span>Deleted “{gone.rule.text}” It won’t be learned again.</span>
@@ -23,6 +37,7 @@ export function Rules({ rules, act, fresh, children }: { rules: readonly Rule[];
           </button>
         </p>
       )}
+      {rules.length === 0 ? <p className="vp-hint">No rules yet.</p> : null}
       <ul>
         {rules.map((rule, at) => (
           <OneRule
@@ -37,6 +52,61 @@ export function Rules({ rules, act, fresh, children }: { rules: readonly Rule[];
         ))}
       </ul>
     </section>
+  );
+}
+
+function NewRule({ act }: { act: Act }) {
+  const [words, setWords] = useState("");
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    if (words.trim() !== "" && (await act("add", { text: words })) !== undefined) setWords("");
+  };
+  return (
+    <form className="vp-rule-head" onSubmit={(event) => void add(event)}>
+      <input autoFocus className="vp-field" aria-label="A new rule" placeholder="Give the deadline in the first sentence" maxLength={LONGEST.rule} value={words} onChange={(event) => setWords(event.target.value)} />
+      <Button type="submit" look="primary" disabled={words.trim() === ""}>
+        Add
+      </Button>
+    </form>
+  );
+}
+
+/** Reads a text and answers with how many rules it added. Throws in words. */
+export type Study = (text: string) => Promise<number>;
+/** Paste something you wrote; its habits become rules. */
+export function FromWriting({ onStudy }: { onStudy: Study }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ problem: boolean; words: string }>();
+  const long = tooLong(text, LONGEST.writing);
+  const learn = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || text.trim() === "") return;
+    setBusy(true);
+    setSaid(undefined);
+    try {
+      const added = await onStudy(text);
+      setText("");
+      setSaid({ problem: false, words: added === 0 ? "Nothing new came from it." : `Added ${added === 1 ? "1 rule" : `${added} rules`}.` });
+    } catch (error) {
+      setSaid({ problem: true, words: errorText(error) });
+    }
+    setBusy(false);
+  };
+  return (
+    <form className="vp-ask" onSubmit={(event) => void learn(event)}>
+      <label htmlFor="vp-writing">Paste something you wrote</label>
+      <textarea id="vp-writing" className="vp-field" rows={6} disabled={busy} placeholder="An email, a memo or a post you were happy with. Longer is better." value={text} onChange={(event) => setText(event.target.value)} />
+      <div className="vp-acts">
+        <Button type="submit" look="primary" disabled={busy || text.trim() === "" || long !== undefined}>
+          {busy ? "Reading" : "Learn from it"}
+        </Button>
+        <span className="vp-hint" role="status">
+          {busy ? "This takes a few seconds." : said?.problem === false ? said.words : "Your teammates get the rules and a short quote for each, not the text."}
+        </span>
+      </div>
+      {long !== undefined ? <Problem>{long}</Problem> : said?.problem === true ? <Problem>{said.words}</Problem> : null}
+    </form>
   );
 }
 
@@ -67,7 +137,6 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
     if (words !== undefined && words.trim() !== rule.text && (await act("reword", { id: rule.id, text: words })) === undefined) return;
     close();
   };
-  const drafts = new Set(rule.proofs.map((proof) => proof.draft)).size;
   const some = all ? rule.proofs : rule.proofs.slice(-2);
   return (
     <li className="vp-rule" data-fresh={fresh || undefined}>
@@ -104,13 +173,15 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
           </span>
         </form>
       )}
-      <ul className="vp-proofs" aria-label="The edits behind it">
-        {some.map((proof) => (
-          <Quote key={`${proof.draft} ${proof.edit}`} proof={proof} />
-        ))}
-      </ul>
+      {some.length === 0 ? null : (
+        <ul className="vp-proofs" aria-label="What it was learned from">
+          {some.map((proof) => (
+            <Quote key={`${proof.draft} ${proof.edit}`} proof={proof} />
+          ))}
+        </ul>
+      )}
       <p className="vp-from">
-        From {said(rule.proofs.length)} in {drafts === 1 ? `“${rule.proofs[0]!.title}”` : `${drafts} drafts`}.{rule.learned === null ? "" : ` You reworded it from “${rule.learned}”`}
+        {sourceOf(rule)}.{rule.learned === null ? "" : ` You reworded it from “${rule.learned}”`}
         {rule.proofs.length <= 2 ? null : (
           <button type="button" className="vp-more" onClick={() => setAll(!all)}>
             {all ? "Show fewer" : `Show all ${rule.proofs.length}`}
@@ -121,14 +192,17 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
   );
 }
 
-const Quote = ({ proof: { before, after } }: { proof: Proof }) => (
-  <li>
-    {before === "" ? <span className="vp-nothing">Added</span> : <del>{before}</del>}
-    <span aria-hidden="true">→</span>
-    <span className="vp-hidden">became</span>
-    {after === "" ? <span className="vp-nothing">cut</span> : <ins>{after}</ins>}
-  </li>
-);
+const Quote = ({ proof: { from, before, after } }: { proof: Proof }) =>
+  from === "writing" ? (
+    <li>“{after}”</li>
+  ) : (
+    <li>
+      {before === "" ? <span className="vp-nothing">Added</span> : <del>{before}</del>}
+      <span aria-hidden="true">→</span>
+      <span className="vp-hidden">became</span>
+      {after === "" ? <span className="vp-nothing">cut</span> : <ins>{after}</ins>}
+    </li>
+  );
 
 /** Who is given the rules: a switch for each teammate who writes. */
 export function Writers({ mates, writers, act }: { mates: readonly Mate[]; writers: readonly string[]; act: Act }) {
@@ -140,7 +214,7 @@ export function Writers({ mates, writers, act }: { mates: readonly Mate[]; write
   };
   return (
     <section className="vp-writers" aria-label="Who writes like you">
-      <span className="vp-hint">Who follows them, from their next message on:</span>
+      <span className="vp-hint">Followed by</span>
       <div>
         {mates.map((mate) => {
           const on = writers.includes(mate.id);

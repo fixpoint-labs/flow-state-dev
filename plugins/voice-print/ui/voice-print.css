@@ -1,6 +1,5 @@
 /* Voice Print's own styles. Every class starts with "vp-"; colours are Teammates' variables. */
 .vp-root {
-  /* Strong enough for a thin line on each ground. */
   --vp-voice: color-mix(in srgb, var(--accent) 52%, #6a2c74);
   --vp-new: color-mix(in srgb, var(--accent-soft) 85%, var(--card));
   gap: var(--s5);
@@ -13,13 +12,12 @@
   font-weight: 600;
 }
 .vp-title {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.3;
   letter-spacing: -0.01em;
   text-wrap: balance;
   outline: none;
-  animation: vp-appear var(--settle) both;
 }
 .vp-hint {
   font-size: 13px;
@@ -55,21 +53,55 @@
   font-size: 13px;
 }
 
-/* The print */
-.vp-print ol {
+/* Tabs */
+.vp-tabs {
+  display: flex;
+  gap: var(--s5);
+  border-bottom: 1px solid var(--line);
+}
+.vp-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.vp-tabs button:hover,
+.vp-tabs button[aria-current] {
+  color: var(--ink);
+}
+.vp-tabs button[aria-current] {
+  border-bottom-color: var(--ink);
+}
+.vp-tabs span {
+  color: var(--ink3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The drafts */
+.vp-drafts ol {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.vp-print li {
+.vp-drafts li {
   border-top: 1px solid var(--line);
 }
-.vp-print li:last-child {
+.vp-drafts li:last-child {
   border-bottom: 1px solid var(--line);
 }
 .vp-line {
   display: grid;
-  grid-template-columns: 200px 1fr 80px;
+  grid-template-columns: 1fr 120px 76px;
   align-items: center;
   gap: var(--s3);
   width: 100%;
@@ -97,43 +129,24 @@ li[data-open] .vp-line-title {
   font-weight: 600;
   color: var(--ink);
 }
+.vp-line-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--wash2);
+  overflow: hidden;
+}
+.vp-line-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--vp-voice);
+  transition: width var(--move) var(--ease);
+}
 .vp-line-count {
-  font-size: 15px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
-}
-li[data-flat] .vp-line-count {
-  font-weight: 600;
-  color: var(--vp-voice);
-}
-.vp-wave {
-  display: block;
-  width: 100%;
-  height: 40px;
-  overflow: visible;
-}
-.vp-wave path {
-  fill: none;
-  stroke: var(--vp-voice);
-  stroke-width: 2;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-  transition: d var(--move) var(--ease);
-}
-/* The lines are drawn one after another, the way they came. */
-.vp-print svg {
-  animation: vp-draw 700ms calc(var(--vp-at) * 110ms) var(--ease) both;
-}
-.vp-line-wait {
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--line2) 0 35%, var(--vp-voice) 50%, var(--line2) 65% 100%) 0 0 / 300% 100%;
-  animation: vp-pass 2.2s linear infinite;
-}
-.vp-line-wait[data-stopped] {
-  background: var(--line2);
-  animation: none;
 }
 .vp-detail {
   display: flex;
@@ -149,23 +162,6 @@ li[data-flat] .vp-line-count {
   font-size: 15px;
   line-height: 1.6;
   resize: none;
-}
-
-.vp-detail[data-below] {
-  padding: var(--s4) 0 0;
-}
-
-.vp-finish {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2) var(--s3);
-}
-.vp-finish > p {
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--vp-voice);
-  animation: vp-land var(--settle) var(--ease) both;
 }
 
 /* A marked-up draft */
@@ -215,7 +211,7 @@ li[data-flat] .vp-line-count {
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -262,7 +258,7 @@ li[data-flat] .vp-line-count {
   border-top: 1px solid var(--line);
 }
 .vp-rule[data-fresh] {
-  animation: vp-land var(--settle) var(--ease) both;
+  animation: vp-appear var(--settle) both;
 }
 .vp-rule-head {
   display: flex;
@@ -376,37 +372,66 @@ li[data-flat] .vp-line-count {
   justify-content: flex-end;
 }
 
+/* A checked text */
+.vp-paste {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.vp-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.vp-suggestions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vp-suggestions li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+.vp-suggestions li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vp-suggestions li > span {
+  flex: none;
+}
+.vp-suggestions li[data-decided] > div {
+  opacity: 0.55;
+}
+
 /* The sample */
 .vp-sample {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
 }
-.vp-sample > p {
-  font-size: 14px;
-  color: var(--ink2);
-}
-.vp-sample strong {
-  color: var(--ink);
+.vp-sample > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
 }
 
 @media (max-width: 560px) {
   .vp-line {
-    grid-template-columns: 1fr auto;
-    gap: 0 var(--s3);
-    min-height: 0;
-    padding: 6px 0 2px;
+    grid-template-columns: 1fr 68px;
+    gap: var(--s2);
+    padding: 0;
   }
-  .vp-line > .vp-wave {
-    height: 28px;
+  .vp-line-bar {
+    display: none;
   }
-  .vp-line > .vp-wave,
-  .vp-line > .vp-line-wait {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .vp-line > .vp-line-wait {
-    margin: 13px 0;
+  .vp-suggestions li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--s2);
   }
   .vp-detail {
     padding-inline: 0;
@@ -431,41 +456,14 @@ li[data-flat] .vp-line-count {
 }
 @media (pointer: coarse) {
   .vp-switch,
-  .vp-taught button {
+  .vp-taught button,
+  .vp-tabs button {
     min-height: 44px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .vp-root * {
-    animation-delay: 0s !important;
-  }
-}
-
-@keyframes vp-draw {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-@keyframes vp-pass {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -50% 0;
-  }
-}
 @keyframes vp-breathe {
   50% {
     opacity: 0.3;
-  }
-}
-@keyframes vp-land {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
   }
 }

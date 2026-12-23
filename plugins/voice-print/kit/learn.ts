@@ -52,7 +52,7 @@ const reader = generator({
     "- Be concrete. \"Be concise\" is useless; say what to cut or how long a sentence may be, as far as the edits show it.",
     "- Join edits that show the same habit into one rule, and list every edit that shows it.",
     "- When an edit shows a rule already held, give that rule's id in `again` with its text unchanged.",
-    "- An edit that corrects a fact, a name, a date or what is being said teaches nothing about style. Leave it out. Never put this draft's own facts in a rule.",
+    "- An edit that corrects a fact, a name, a date or what is being said, or fills or removes a gap in [brackets], teaches nothing about style. Leave it out. Never put this draft's own facts in a rule.",
     "- Don't bring back a rule the person deleted, in any wording, and don't add one that contradicts a rule already held.",
     "- List an edit under a rule only when a writer who followed that rule would not have needed the edit.",
     "- One edit is enough when the habit is plain. When you would be guessing, leave it out. An empty list is a fine answer.",

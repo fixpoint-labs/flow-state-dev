@@ -1,29 +1,28 @@
 # Voice Print
 
-Edit a few drafts and your teammates learn to write like you. Each draft is a line of sound with a spike for every edit. As the rules sink in, the line goes flat.
+A style guide learned from your own writing, that your teammates follow in everything they write for you.
 
-![Six drafts, from twelve edits to none](screenshot.png)
+![Checking a text against six rules](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/voice-print --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/voice-print-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Voice Print** in the sidebar. The sample shows six drafts. Press a line to see its edits, and a rule to see the edits behind it.
-4. Say what you need written and press **Write a draft**. Edit it until it sounds like you, then press **Learn from … edits**.
-5. Ask for another. It follows your rules. When a draft needs no edits, **Copy as a picture** gives you the lines and counts to share, with none of your words.
-6. The sample goes away with your first draft. **Delete all rules and drafts** starts over.
+3. Press **Voice Print** in the sidebar. Paste an email or a memo you were happy with and press **Learn from it**. Each rule comes with the words of yours it was learned from.
+4. Open **Check a text**, paste something that is about to go out, and check it. Accept or skip each suggestion, then copy the text.
+5. Open **Drafts** and have something written. It follows your rules. Whatever you change in it teaches the next draft.
 
 You can also press **Edit as mine** under any longer reply in a conversation.
 
 ## How it works
 
-- **An edit** is one changed passage inside a sentence, or a sentence added or taken out. Spaces don't count. The count is a comparison of the two texts, not a model's opinion.
-- **A rule** comes from one model call that reads your edits. It is stored only with the edits it came from, and they are always shown under it. A correction of a fact teaches nothing.
-- **Change** a rule in your own words, or **delete** it. A deleted rule isn't learned again.
-- The switches under **rules learned** decide which teammates follow the rules, from their next message on. Writer does to begin with. They follow them in conversations and in tasks. The coding teammates can't.
+- **Learning** is one model call over your writing, or over your edits to a draft. A rule is stored only with a passage that is really in the text, or an edit you really made, and that is always shown under it. A correction of a fact teaches nothing.
+- **Change** a rule in your own words, **delete** it, or **add** your own. A deleted rule isn't learned again.
+- **Checking** is one model call that points at passages that break a rule. A suggestion is shown only when its passage is really in your text. The model can miss some, and nothing changes until you accept it.
+- **Followed by** decides which teammates get the rules, from their next message on, in conversations and in tasks. Writer does to begin with. The coding teammates can't.
 - The rules are about wording. What you ask for in the moment comes first.
-
-A draft asked for here is written in a conversation of its own, so what changes between drafts is the rules. Teammates may still remember other things about you on their own.
+- **An edit** is one changed passage inside a sentence, or a sentence added or taken out. The count is a comparison of the two texts, not a model's opinion.
+- **Copy as Markdown** gives you the guide to use anywhere else.
 
 It holds 20 rules, and 40 drafts with the text of the newest 12.
 

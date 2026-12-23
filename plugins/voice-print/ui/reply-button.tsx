@@ -29,7 +29,7 @@ export default function ReplyEntry({ workerId, replyId, text, openSheet, ReplyBu
     setBusy(false);
     if (made?.id !== undefined) openSheet(SHEET, made.id);
   };
-  if (mine !== undefined) return <ReplyButton onClick={() => openSheet(SHEET, mine.id)}>{mine.state === "done" ? `You made ${said(mine.marks.length)}` : "Keep editing"}</ReplyButton>;
+  if (mine !== undefined) return <ReplyButton onClick={() => openSheet(SHEET, mine.id)}>{mine.state === "done" ? `You made ${said(mine.edits)}` : "Keep editing"}</ReplyButton>;
   return (
     <ReplyButton disabled={busy} onClick={() => void take()}>
       {problem ?? "Edit as mine"}

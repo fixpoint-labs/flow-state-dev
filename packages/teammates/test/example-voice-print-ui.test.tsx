@@ -20,7 +20,13 @@ function model(teammates: string[]) {
   const talk = scriptedModel(teammates.map(say));
   const base = (talk.resolver as unknown as () => GeneratorModel)();
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) =>
-    JSON.stringify(options.messages).includes("Their edits to this draft:") ? say(JSON.stringify({ rules: [{ rule: "No greeting.", edits: [1], again: null }] })) : base.generateStep!(options);
+{
+    const prompt = JSON.stringify(options.messages);
+    if (prompt.includes("Their edits to this draft:")) return say(JSON.stringify({ rules: [{ rule: "No greeting.", edits: [1], again: null }] }));
+    if (prompt.includes("Their writing:")) return say(JSON.stringify({ rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: null }] }));
+    if (prompt.includes("The text to check:")) return say(JSON.stringify({ suggestions: [{ rule: 1, quote: "two", better: "2" }, { rule: 1, quote: "three", better: "3" }] }));
+    return base.generateStep!(options);
+  };
   const scripted: GeneratorModel = { modelId: "scripted/voice-print", generate: step, generateStep: step };
   return { resolver: Object.assign(() => scripted, { resolveId: (id: string) => id }) as ModelResolver, calls: talk.calls };
 }
@@ -41,43 +47,109 @@ const later = { timeout: 8_000 };
 const editor = () => screen.findByLabelText(/^The draft\. Edit it/, {}, later) as Promise<HTMLTextAreaElement>;
 
 describe("voice-print screens", () => {
-  it("opens on one field and a labelled sample that goes from twelve edits to none, and stores none of it", async () => {
+  const tab = (name: RegExp) => fireEvent.click(within(screen.getByRole("navigation", { name: "Voice Print" })).getByRole("button", { name }));
+
+  it("opens on a labelled sample that one press removes for good, and stores none of it", async () => {
+    localStorage.clear();
     const { app, show } = await open();
-    show();
-    expect(await screen.findByLabelText("What do you need written?")).toBeTruthy();
-    expect(screen.getByText("Sample.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Launch moves to Thursday.*12 edits/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Checkout is fixed.*No edits/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /12 edits/ }));
-    fireEvent.click(screen.getByRole("button", { name: "No exclamation marks." }));
+    const page = show();
+    const sample = within(await screen.findByRole("region", { name: "Sample" }));
+    expect(sample.getByRole("button", { name: /Checkout is fixed.*No edits/ })).toBeTruthy();
+    fireEvent.click(sample.getByRole("button", { name: /Launch moves to Thursday.*12 edits/ }));
+    fireEvent.click(sample.getByRole("button", { name: "No exclamation marks." }));
     expect(document.querySelectorAll(".vp-change[data-lit]")).toHaveLength(2);
     expect(((await app.client().view(viewRef(SLUG, "show"), {} as never)).value as { drafts: unknown[] }).drafts).toEqual([]);
+    fireEvent.click(sample.getByRole("button", { name: "Remove the sample" }));
+    page.unmount();
+    show();
+    expect(await screen.findByLabelText("Paste something you wrote")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Sample" })).toBeNull();
+    localStorage.clear();
   });
+
+  it("learns a rule from pasted writing, checks a text by it, and gives back the text with what was accepted", async () => {
+    const { show } = await open(model([]).resolver);
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+    show();
+    const learn = async () => {
+      fireEvent.change(await screen.findByLabelText("Paste something you wrote"), { target: { value: "We found 2 bugs. Refunds go out today." } });
+      fireEvent.click(screen.getByRole("button", { name: "Learn from it" }));
+    };
+    await learn();
+    const rules = within(await screen.findByRole("region", { name: "Rules" }, later));
+    expect(rules.getByText("Write numbers as figures.")).toBeTruthy();
+    expect(rules.getByText("“We found 2 bugs.”")).toBeTruthy();
+    expect(rules.getByText(/From your own writing/)).toBeTruthy();
+    fireEvent.click(rules.getByRole("button", { name: "Copy as Markdown" }));
+    await waitFor(() => expect(copied.at(-1)).toContain("- Write numbers as figures."));
+
+    tab(/Check a text/);
+    // Too long is said, never cut short.
+    const long = "word ".repeat(3_000);
+    fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: long } });
+    expect(screen.getByText(/That is 15,000 characters/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Check against your rule" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Paste a text to check") as HTMLTextAreaElement).value).toBe(long);
+    fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "We have two plans and three ideas." } });
+    fireEvent.click(screen.getByRole("button", { name: "Check against your rule" }));
+    // Leaving while it checks loses nothing.
+    tab(/Rules/);
+    tab(/Check a text/);
+    expect(await screen.findByText("2 places to look at", {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Accept “2”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip “three”" }));
+    // Another tab doesn't lose it.
+    tab(/Rules/);
+    tab(/Check a text/);
+    expect(screen.getByText("All decided.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy the text" }));
+    await waitFor(() => expect(copied.at(-1)).toBe("We have 2 plans and three ideas."));
+    fireEvent.click(screen.getByRole("button", { name: "Edit and check again" }));
+    expect((screen.getByLabelText("Paste a text to check") as HTMLTextAreaElement).value).toBe("We have 2 plans and three ideas.");
+  }, 40_000);
+
+  it("adds a rule the user types, and says when it is there already", async () => {
+    const { app, show } = await open();
+    await act(app, "add", { text: "No greeting." });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a rule" }));
+    const type = (text: string) => {
+      fireEvent.change(screen.getByLabelText("A new rule"), { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    };
+    type("no greeting");
+    expect(await screen.findByText("You already have that rule.", {}, later)).toBeTruthy();
+    type("Dates first.");
+    expect(await screen.findByRole("button", { name: "Delete “Dates first.”" }, later)).toBeTruthy();
+    expect(screen.queryByText("You already have that rule.")).toBeNull();
+  }, 30_000);
 
   it("goes from a draft with edits, to the rule they show, to a draft that needs none", async () => {
     const { resolver, calls } = model(["Hi all! We ship today.", "We ship again tomorrow."]);
     const { show } = await open(resolver);
     show();
-    fireEvent.change(await screen.findByLabelText("What do you need written?"), { target: { value: "A note: we ship today" } });
+    fireEvent.change(await screen.findByLabelText("Or have a draft written, and edit it"), { target: { value: "A note: we ship today" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "Write a draft" }) as HTMLButtonElement).disabled).toBe(false), later);
     fireEvent.click(screen.getByRole("button", { name: "Write a draft" }));
     fireEvent.change(await editor(), { target: { value: "We ship today." } });
     fireEvent.click(await screen.findByRole("button", { name: "Learn from 1 edit" }));
-    const learned = await screen.findByRole("region", { name: "What it learned" }, later);
-    await waitFor(() => expect(within(learned).getByText("No greeting.")).toBeTruthy(), later);
-    expect(within(learned).getByText("Hi all!")).toBeTruthy();
+    expect(await screen.findByText("What this draft taught", {}, later)).toBeTruthy();
     // What was typed isn't saved once more after the draft is closed, which would be refused.
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText("Sample.")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Sample" })).toBeNull();
+    tab(/Rules/);
+    const rules = within(screen.getByRole("region", { name: "Rules" }));
+    expect(rules.getByText("No greeting.")).toBeTruthy();
+    expect(rules.getByText("Hi all!")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Ask for another. Writer now follows this rule."), { target: { value: "A note: we ship tomorrow" } });
+    tab(/Drafts/);
+    fireEvent.change(screen.getByLabelText("Have a draft written by your rule"), { target: { value: "A note: we ship tomorrow" } });
     fireEvent.click(screen.getByRole("button", { name: "Write a draft" }));
-    await editor();
+    await waitFor(async () => expect((await editor()).value).toBe("We ship again tomorrow."), later);
     expect(calls.at(-1)!.prompt).toContain("1. No greeting.");
     fireEvent.click(screen.getByRole("button", { name: "Good as it is" }));
     expect(await screen.findByRole("heading", { name: "Your first draft took 1 edit. The last took none." }, later)).toBeTruthy();
-    expect(await screen.findByText("Not one edit.", {}, later)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy as a picture" })).toBeTruthy();
   }, 40_000);
 
   it("holds what was typed when the sheet closes, and shows it in another window", async () => {
@@ -151,12 +223,12 @@ describe("voice-print screens", () => {
     await act(app, "asked", { id: "gone", ask: "Another", by: "Writer", rules: 0, turn: { flow: "agent", request: "no-such-request" } });
     let refusals = 1;
     show({}, (input, init) => (String(input).includes(sent.id) && refusals-- > 0 ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
-    const field = "What’s next to write?";
+    const field = "Have a draft written";
     fireEvent.change(await screen.findByLabelText(field), { target: { value: "Half typed" } });
     fireEvent.change(await editor(), { target: { value: "We ship today." } });
     expect(screen.queryByLabelText(field)).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: /^Learn from/ }));
-    expect(((await screen.findByLabelText(/What’s next to write|Ask for another/, {}, later)) as HTMLTextAreaElement).value).toBe("Half typed");
+    expect(((await screen.findByLabelText(/^Have a draft written/, {}, later)) as HTMLTextAreaElement).value).toBe("Half typed");
     fireEvent.click(await screen.findByRole("button", { name: /Another.*Didn’t come/ }, later));
     expect(await screen.findByText("The draft was lost.", {}, later)).toBeTruthy();
     // Asked again, it comes, and the lost one is gone.
@@ -195,7 +267,8 @@ describe("voice-print screens", () => {
     // With its only draft removed, the next can still be asked for.
     await act(app, "remove", { id: "d" });
     await waitFor(() => expect(document.querySelector(".vp-line")).toBeNull(), later);
-    expect(screen.getByLabelText(/Ask for another/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Drafts/ }));
+    expect(screen.getByLabelText(/^Have a draft written/)).toBeTruthy();
   }, 30_000);
 
   it("says so when Teammates isn't answering, and keeps what is on screen", async () => {

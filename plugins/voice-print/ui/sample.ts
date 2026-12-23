@@ -1,5 +1,5 @@
 /** The sample: six invented drafts by one invented person, and what each taught. Only the page has it; its edits are counted like real ones. */
-import { compare, wordsOf } from "./edits";
+import { compare } from "./edits";
 import type { Draft, Rule } from "./rules";
 
 const TEXTS: readonly (readonly [title: string, original: string, final: string])[] = [
@@ -52,12 +52,12 @@ const DRAFTS: readonly Draft[] = TEXTS.map(([title, original, final], at) => {
   return {
     id: `sample-${at}`, title, ask: "", by: "Writer", turn: null, state: "done", problem: null,
     rules: TAUGHT.filter(([, draft]) => draft < at).length,
-    original, final, words: wordsOf(original), marks: edits.map(({ at: spot, size }) => ({ at: spot, size })), learning: edits.length === 0 ? "no" : "read", readingSince: 0,
+    original, final, edits: edits.length, learning: edits.length === 0 ? "no" : "read", readingSince: 0,
   };
 });
 const RULES: readonly Rule[] = TAUGHT.map(([text, draft, numbers], at) => {
   const { id, title, original, final } = DRAFTS[draft]!;
   const { edits } = compare(original, final);
-  return { id: `sample-rule-${at}`, text, learned: null, proofs: numbers.map((edit) => ({ draft: id, title, edit, before: edits[edit]!.before, after: edits[edit]!.after })) };
+  return { id: `sample-rule-${at}`, text, learned: null, proofs: numbers.map((edit) => ({ from: "edit" as const, draft: id, title, edit, before: edits[edit]!.before, after: edits[edit]!.after })) };
 });
 export const SAMPLE = { drafts: DRAFTS, rules: RULES } as const;
