@@ -63,8 +63,8 @@ export interface Seen {
 
 export const MOST = { lines: 30, checks: 8, leans: 6, removed: 5 } as const;
 export const LONGEST = { title: 80, line: 240, note: 200, path: 200, quote: 300 } as const;
-/** How soon after a yes the same checker's no corrects it. */
-const TAKEN_BACK = 5 * 60_000;
+/** How soon after a yes the same checker's no corrects it: within the same look, before anybody changed the project. */
+const TAKEN_BACK = 60_000;
 export const NO_SPEC: Spec = { title: "", lines: [], removed: [], version: 0 };
 export const NOTHING_SEEN: Seen = { checks: {} };
 

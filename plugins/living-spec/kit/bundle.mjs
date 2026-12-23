@@ -10,7 +10,7 @@ import { z as z2 } from "zod";
 // ../../plugins/living-spec/ui/rules.ts
 var MOST = { lines: 30, checks: 8, leans: 6, removed: 5 };
 var LONGEST = { title: 80, line: 240, note: 200, path: 200, quote: 300 };
-var TAKEN_BACK = 5 * 6e4;
+var TAKEN_BACK = 6e4;
 var NO_SPEC = { title: "", lines: [], removed: [], version: 0 };
 var Refused = class extends Error {
 };
@@ -225,22 +225,26 @@ import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 
 // ../../plugins/living-spec/kit/comments.ts
-var C_LIKE = /\.(?:[cm]?[jt]sx?|jsonc|java|kts?|go|rs|c|cc|cpp|h|hpp|cs|swift|php|scala|dart|proto|groovy|scss|less)$/i;
-var HASHED = /\.(?:py|rb|sh|bash|zsh|ya?ml|toml|tf|pl|r|ex|exs|php|conf|graphql)$|(?:^|\/)(?:Dockerfile|Makefile)[^/]*$/i;
-var DASHED = /\.(?:sql|lua)$/i;
+var SCRIPT = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i;
+var C_LIKE = /\.(?:[cm]?[jt]sx?|vue|svelte|jsonc|java|kts?|go|rs|c|cc|cpp|h|hpp|cs|swift|php|scala|dart|proto|groovy|scss|less|tf|sol)$/i;
+var HASHED = /\.(?:py|rb|sh|bash|zsh|ya?ml|toml|tf|pl|r|exs?|php|conf|cfg|ini|properties|graphql|ps1)$|(?:^|\/)(?:Dockerfile|Makefile)[^/]*$/i;
+var DASHED = /\.(?:sql|lua|hs)$/i;
 var MARKED = /\.(?:html?|xml|svg|vue|svelte|md|mdx)$/i;
 function withoutComments(path, text) {
-  const slashes = C_LIKE.test(path) || /\.(?:vue|svelte)$/i.test(path);
+  const slashes = C_LIKE.test(path);
   const stars = slashes || /\.(?:css|sql)$/i.test(path);
   const hashes = HASHED.test(path);
   const dashes = DASHED.test(path);
   const marks = MARKED.test(path);
-  if (!slashes && !stars && !hashes && !dashes && !marks) return text;
-  const quoted = !marks;
+  if (!stars && !hashes && !dashes && !marks) return text;
+  const script = SCRIPT.test(path);
+  const [python, lua, php, jsx, styles] = ["py", "lua", "php", "[jt]sx", "(?:sc|le)ss"].map((end) => new RegExp(`\\.${end}$`, "i").test(path));
+  const quoted = !marks || script;
   let out = "";
   let at = 0;
   let kept = 0;
-  const skipTo = (end) => {
+  const holes = [];
+  const drop = (end) => {
     out += `${text.slice(kept, at)} `;
     at = kept = end === -1 ? text.length : end;
   };
@@ -248,17 +252,43 @@ function withoutComments(path, text) {
     const found = text.indexOf(mark, from);
     return found === -1 ? -1 : found + mark.length;
   };
+  const lineEnd = () => text.indexOf("\n", at);
+  const template = () => {
+    for (; at < text.length; at += 1) {
+      if (text[at] === "\\") at += 1;
+      else if (text[at] === "`") return void (at += 1);
+      else if (text[at] === "$" && text[at + 1] === "{") {
+        holes.push(0);
+        return void (at += 2);
+      }
+    }
+  };
   while (at < text.length) {
     const char = text[at];
-    const next = text[at + 1];
+    const [before, next] = [text[at - 1] ?? "\n", text[at + 1]];
     if (char === "\\") at += 2;
-    else if (stars && char === "/" && next === "*") skipTo(after("*/", at + 2));
-    else if (slashes && char === "/" && next === "/" && text[at - 1] !== ":") skipTo(text.indexOf("\n", at));
-    else if (hashes && char === "#" && (at === 0 || /\s/.test(text[at - 1]))) skipTo(text.indexOf("\n", at));
-    else if (dashes && char === "-" && next === "-") skipTo(text.indexOf("\n", at));
-    else if (marks && text.startsWith("<!--", at)) skipTo(after("-->", at + 4));
-    else if (quoted && (char === '"' || char === "'" || char === "`")) at = pastText(text, at, char);
-    else if (slashes && char === "/" && /(?:^|[(,=:[!&|?{};\n]|\breturn)\s*$/.test(text.slice(Math.max(0, at - 12), at))) at = pastPattern(text, at);
+    else if (stars && char === "/" && next === "*" && !(jsx && /\w/.test(before))) drop(after("*/", at + 2));
+    else if (slashes && char === "/" && next === "/" && before !== ":" && !(styles && before === "(") && !text.startsWith("//go:", at)) drop(lineEnd());
+    else if (hashes && char === "#" && /\s/.test(before) && !(php && next === "[")) drop(lineEnd());
+    else if (dashes && char === "-" && next === "-") drop(lua && text.startsWith("[[", at + 2) ? after("]]", at) : lineEnd());
+    else if (marks && text.startsWith("<!--", at)) drop(after("-->", at + 4));
+    else if (python && (text.startsWith('"""', at) || text.startsWith("'''", at))) {
+      const end = after(text.slice(at, at + 3), at + 3);
+      if (/(?:^|\n)[ \t]*$/.test(text.slice(Math.max(0, at - 80), at))) drop(end);
+      else at = end === -1 ? text.length : end;
+    } else if (script && char === "`") {
+      at += 1;
+      template();
+    } else if (holes.length > 0 && (char === "{" || char === "}")) {
+      at += 1;
+      if (char === "{") holes[holes.length - 1] += 1;
+      else if (holes.at(-1) > 0) holes[holes.length - 1] -= 1;
+      else {
+        holes.pop();
+        template();
+      }
+    } else if (quoted && (char === '"' || char === "'" || char === "`")) at = pastText(text, at, char);
+    else if (script && char === "/" && /(?:^|=>|[(,=:[!&|?{};\n]|\breturn)\s*$/.test(text.slice(Math.max(0, at - 12), at))) at = pastPattern(text, at);
     else at += 1;
   }
   return out + text.slice(kept);
@@ -286,7 +316,7 @@ function pastPattern(text, from) {
 var MOST_BYTES = 1e6;
 var APART = /^(?:\.git|\.flow-state|node_modules)$/;
 var BUILT = /^(?:dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:.*[-_.])?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$|^client_secret|[-_]key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
+var SECRET = /^\.env(?!.*\.(?:example|sample|template)$)|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:credentials|secrets?)$|^(?:.*[-_.])?(?:credentials|secrets?)\.(?:json|ya?ml|toml|ini|txt)$|^client_secret|(?:gcp|service|account|private|api|admin)[-_]?key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
 var Missing = class extends Refused {
 };
 function projectFolder(ctx) {
@@ -316,8 +346,8 @@ function git(root, ...args) {
   return new Promise((done) => {
     execFile(
       "git",
-      ["-C", root, "-c", "core.fsmonitor=false", "--literal-pathspecs", ...args],
-      { env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64e6, timeout: 2e4 },
+      ["-C", root, "--work-tree=.", "-c", "core.fsmonitor=false", "--literal-pathspecs", ...args],
+      { env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64e6, timeout: 8e3 },
       (error, out) => done(error === null ? out : error.code === 1 && out === "" ? "" : void 0)
     );
   });
@@ -330,13 +360,14 @@ var pathsIn = (out) => shallowFirst([...new Set(out.split("\0"))].filter((path) 
 async function tracked(root, folder) {
   if (!existsSync(join(root, ".git"))) return void 0;
   const out = await git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder === "" ? "." : folder);
-  return out === void 0 ? void 0 : pathsIn(out);
+  if (out === void 0) throw new Refused("Git can't say which files belong to this project, so none are read. Run `git status` in the project's folder to see why.");
+  return pathsIn(out);
 }
 async function ownPlace(root, path) {
   const place = await placeOf(root, path);
   const [names, inside] = await Promise.all([tracked(root, path.replace(/^\.\//, "")), realpath(root)]);
   const real = place.slice(inside.length).split(sep).filter(Boolean).join("/");
-  if (names !== void 0 && names.length === 0 && (await tracked(root, real))?.length === 0) throw new Refused(`${path} can't be used: git ignores it, so it may be private or made by a build.`);
+  if (names !== void 0 && names.length === 0 && (await tracked(root, real))?.length === 0) throw new Refused(`${path} can't be used: to git it isn't part of this project. It is ignored, or belongs to another repository inside this one.`);
   if (names === void 0 && real.split("/").some((part2) => BUILT.test(part2))) throw new Refused(`${path} can't be used: it is in a folder that usually holds built files.`);
   return place;
 }
@@ -422,25 +453,33 @@ async function folderIn(root, under3) {
 async function listFiles(root, under3) {
   const folder = await folderIn(root, under3);
   const all = await tracked(root, folder);
+  if (all !== void 0) {
+    const gone = new Set((await git(root, "ls-files", "-z", "--deleted"))?.split("\0"));
+    if (gone.size > 1) all.splice(0, all.length, ...all.filter((path) => !gone.has(path)));
+  }
   const { paths, more } = all === void 0 ? await walk(root, folder, 400) : { paths: all.slice(0, 400), more: all.length > 400 };
   return paths.length === 0 ? "No files there." : `${paths.join("\n")}${more ? `
 There are ${all === void 0 ? "more" : `${all.length - 400} more, deeper down`}. List one folder at a time.` : ""}`;
 }
 var MOST_LOOKED = 4e3;
 async function candidates(root, wanted, folder) {
-  if (await tracked(root, folder) === void 0) return walk(root, folder, MOST_LOOKED);
+  if (await tracked(root, folder) === void 0) return { ...await walk(root, folder, MOST_LOOKED), inside: [] };
   const word = (wanted.match(/[\x21-\x7e]+/g) ?? []).sort((a, b) => b.length - a.length)[0];
-  const out = word === void 0 ? void 0 : await git(root, "grep", "-l", "-z", "-F", "-i", "-I", "--no-textconv", "--untracked", "-e", word, "--", folder === "" ? "." : folder);
-  return { paths: out === void 0 ? await tracked(root, folder) ?? [] : pathsIn(out), more: false };
+  const out = word === void 0 ? void 0 : await git(root, "grep", "-l", "-z", "-F", "-i", "--no-textconv", "--untracked", "-e", word, "--", folder === "" ? "." : folder);
+  const at = folder === "" ? "." : folder;
+  const [staged, others] = await Promise.all([git(root, "ls-files", "-z", "--stage", "--", at), git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", at)]);
+  const inside = [...(staged ?? "").split("\0").flatMap((one) => one.startsWith("160000 ") ? [one.slice(one.indexOf("	") + 1)] : []), ...(others ?? "").split("\0").filter((path) => path.endsWith("/"))];
+  return { paths: out === void 0 ? await tracked(root, folder) ?? [] : pathsIn(out), more: false, inside };
 }
 async function searchFiles(root, text, under3) {
   const wanted = squeezed(text).trim().toLowerCase();
   if (wanted === "") throw new Refused("Say what text to look for.");
-  const { paths, more } = await candidates(root, wanted, await folderIn(root, under3));
+  const { paths, more, inside } = await candidates(root, wanted, await folderIn(root, under3));
   const found = [];
   const unread = [];
   const partly = () => [
     ...more ? [`Only the first ${MOST_LOOKED} files were searched. Search one folder at a time before you say that something is missing.`] : [],
+    ...inside.length === 0 ? [] : [`Not searched, as other repositories inside this one: ${inside.slice(0, 5).join(", ")}${inside.length > 5 ? ` and ${inside.length - 5} more` : ""}.`],
     ...unread.length === 0 ? [] : [`Not read, as too large or not text: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`]
   ];
   for (const [at, path] of paths.entries()) {
@@ -646,7 +685,7 @@ function reason(spec, line2, verdict, seen, tasks) {
     case "unreadable":
       return seen.unreadable === void 0 ? [{ code: check.path }, " can\u2019t be read right now."] : ["The project\u2019s files can\u2019t be read right now."];
     case "unchecked":
-      return [undone === "" ? "Nobody has checked it yet." : undone.trim()];
+      return [undone === "" ? "Not checked yet." : undone.trim()];
   }
 }
 var flat = (said) => said.map((part2) => typeof part2 === "string" ? part2 : part2.code).join("");

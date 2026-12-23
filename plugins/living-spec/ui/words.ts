@@ -58,7 +58,7 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
     case "unreadable":
       return seen.unreadable === undefined ? [{ code: check.path }, " can’t be read right now."] : ["The project’s files can’t be read right now."];
     case "unchecked":
-      return [undone === "" ? "Nobody has checked it yet." : undone.trim()];
+      return [undone === "" ? "Not checked yet." : undone.trim()];
   }
 }
 /** `said` as plain text. */

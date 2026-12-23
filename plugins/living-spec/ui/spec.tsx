@@ -140,7 +140,7 @@ function Write({ held, work, children }: { held: Held; work: Work; children: Rea
           <label htmlFor="ls-text">Requirements, one on each line</label>
           <textarea id="ls-text" className="ls-field" rows={5} placeholder={"An export holds at most 10,000 rows.\nIt opens in Excel without a warning."} value={text} onChange={(event) => setText(event.target.value)} />
           <div className="ls-acts">
-            <Button type="submit" look="primary" disabled={found.length === 0 || starting}>
+            <Button type="submit" look="primary" disabled={found.length === 0 || found.length > MOST.lines || starting}>
               {starting ? "Saving" : found.length === 0 ? "Create the spec" : `Create with ${lines(found.length)}`}
             </Button>
             {found.length > MOST.lines ? <small>A spec holds {MOST.lines} lines. This is {found.length}.</small> : null}
@@ -167,7 +167,10 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
   };
   const pane = useRef<HTMLElement>(null);
   const beside = line?.id;
-  useEffect(() => pane.current?.scrollIntoView?.({ block: "nearest" }), [beside]);
+  useEffect(() => {
+    // Some browsers answer with a promise, which React would take for the way to clean up.
+    void pane.current?.scrollIntoView?.({ block: "nearest" });
+  }, [beside]);
   const some = waiting > 0 && waiting < held.verdicts.size;
   // The form that started it is gone, and the keyboard's place with it.
   useEffect(() => {
@@ -396,10 +399,10 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
               </Button>
             ) : null}
           </div>
-          {changes.length > 0 && work.coder?.ready === true && !work.coder.chosen ? <small>Coder will use {work.coder.label}. You can pick another tool in Chief of Staff’s conversation first.</small> : null}
           {open && changes.length > 0 && work.coder?.ready === false ? <small>{work.coder.why}</small> : null}
         </>
       )}
+      {changes.length + wrong.length > 0 && work.coder?.ready === true && !work.coder.chosen ? <small>Coder will use {work.coder.label}. You can pick another tool in Chief of Staff’s conversation first.</small> : null}
       {work.busy ? (
         <p className="ls-busy" role="status">
           Spec Checker is checking{work.checking.size === 0 ? "" : ` ${lines(work.checking.size)}`}.

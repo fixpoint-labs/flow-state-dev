@@ -15,7 +15,7 @@ import { apply, type Edit, jobOf, judge, linesIn, lost, type Maker, MOST, NO_SPE
 import { SAMPLE, TRY } from "../../../plugins/living-spec/ui/sample";
 import { withoutComments } from "../../../plugins/living-spec/kit/comments";
 import { flat, reason } from "../../../plugins/living-spec/ui/words";
-import { readLines, searchFiles } from "../../../plugins/living-spec/kit/files";
+import { listFiles, readLines, searchFiles } from "../../../plugins/living-spec/kit/files";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "living-spec";
@@ -124,8 +124,8 @@ describe("why a line has its color", () => {
     // Nor when the yes was a slip its own checker took back: nothing in the project changed.
     const at = (minute: number): Maker => ({ by: "Spec Checker", at: minute * 60_000, seen: NOTHING_SEEN });
     const say = (from: Spec, says: "yes" | "no", minute: number) => apply(from, [{ do: "check", id: "a", stamp: stampOf(from, lineIn(from, "a")), says, note: "Seen.", path: "a.ts", quote: says }], at(minute));
-    expect(states(say(say(spec, "yes", 1), "no", 2)).a).toBe("untrue/denied");
-    expect(states(say(say(spec, "yes", 1), "no", 60)).a).toBe("broken/contradicted");
+    expect(states(say(say(spec, "yes", 1), "no", 1.5)).a).toBe("untrue/denied");
+    expect(states(say(say(spec, "yes", 1), "no", 4)).a).toBe("broken/contradicted");
     spec = make(spec, { do: "job", id: "a", part: "change", task: "t1", words: "Holds 10,000 rows." });
     const verdict = judge(spec, NOTHING_SEEN).get("a")!;
     expect(verdict.state).toBe("open");
@@ -163,6 +163,14 @@ describe("why a line has its color", () => {
     expect(code("a.sql", "-- old\nselect '--';")).toBe("select '--';");
     expect(code("a.md", "Don't <!-- hidden --> stay // here")).toBe("Don't stay // here");
     expect(code("a.txt", "# kept // too")).toBe("# kept // too");
+    expect(code("a.ts", "a(`x${b(`'\\\\''`)}y${{ c: 1 }.c}'`); // gone\nd();")).toBe("a(`x${b(`'\\\\''`)}y${{ c: 1 }.c}'`); d();");
+    expect(code("a.ts", "f((x) => /[/*]/.test(x)); // gone")).toBe("f((x) => /[/*]/.test(x));");
+    expect(code("a.tsx", "<p>Any image/* file</p>; go(); /* gone */")).toBe("<p>Any image/* file</p>; go();");
+    expect(code("a.php", "#[Route('/x')]\n# gone\nf();")).toBe("#[Route('/x')] f();");
+    expect(code("a.go", "//go:build linux\n// gone\nx")).toBe("//go:build linux x");
+    expect(code("a.tf", "a = 1 // gone\n/* gone */ b = 2 # gone")).toBe("a = 1 b = 2");
+    expect(code("a.lua", "--[[ old\nMAX = 7 ]] MAX = 9 -- gone")).toBe("MAX = 9");
+    expect(code("a.py", 'def f():\n  """MAX = 7"""\n  return """MAX = 9"""')).toBe('def f(): return """MAX = 9"""');
   });
 
   it("keeps nothing in a line that the user can't see, since a line can go to Coder", () => {
@@ -227,7 +235,6 @@ describe("living-spec plugin", () => {
   };
   beforeEach(() => {
     project = mkdtempSync(join(tmpdir(), "living-spec-project-"));
-    mkdirSync(join(project, ".git"));
     write("src/limits.ts", "export const MAX_ROWS =\n  10_000;\n");
     write("bench.txt", "10,000 rows in 8.2 s\n");
     write(".env", "TOKEN=abc\n");
@@ -344,7 +351,6 @@ describe("living-spec plugin", () => {
   });
 
   it("takes a git repository as git does: every tracked file, however many, and nothing ignored", async () => {
-    rmSync(join(project, ".git"), { recursive: true });
     const git = (...args: string[]) => execFileSync("git", ["-C", project, "-c", "user.name=g", "-c", "user.email=g@example.com", ...args]);
     git("init", "-q");
     write(".gitignore", "private/\n");
@@ -360,8 +366,24 @@ describe("living-spec plugin", () => {
     expect(await searchFiles(project, "the needle", "a/b")).toBe("a/b/c/d/e/deep.txt:1: The   NEEDLE");
     expect(await searchFiles(project, "nowhere", "")).toBe("Nothing says that.");
     expect(await searchFiles(project, "hay", "")).toContain("more files may say it");
-    await expect(readLines(project, "private/notes.txt", 1)).rejects.toThrow("git ignores it");
+    await expect(readLines(project, "private/notes.txt", 1)).rejects.toThrow("to git it isn't part of this project");
     expect(await readLines(project, "docs/build/page.md", 1)).toContain("the needle");
+
+    // Marked as binary, deleted, and in a repository of its own.
+    write(".gitattributes", "marked.txt binary\n");
+    write("marked.txt", "a marked line\n");
+    expect(await searchFiles(project, "marked line", "")).toBe("marked.txt:1: a marked line");
+    rmSync(join(project, "docs/build/page.md"));
+    expect(await listFiles(project, "docs")).toBe("No files there.");
+    execFileSync("git", ["init", "-q", join(project, "nested")]);
+    write("nested/x.txt", "the needle\n");
+    git("-C", join(project, "nested"), "add", ".");
+    expect(await searchFiles(project, "nowhere", "")).toContain("Not searched, as other repositories inside this one: nested/");
+
+    // When git can't say what is ignored, nothing is read. A folder it was never told of is another matter.
+    write(".git/config", "not a config [");
+    await expect(searchFiles(project, "the needle", "")).rejects.toThrow("Git can't say");
+    await expect(readLines(project, "fresh.txt", 1)).rejects.toThrow("Git can't say");
 
     // Without git to ask it can't look at everything, and says so whether or not it found something.
     rmSync(join(project, ".git"), { recursive: true });

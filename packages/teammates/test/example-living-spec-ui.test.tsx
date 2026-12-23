@@ -1,6 +1,6 @@
 /** The `living-spec` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ComponentType, useState } from "react";
@@ -24,7 +24,6 @@ beforeAll(() => provideHostLibraries({}));
 beforeEach(() => {
   localStorage.clear();
   project = mkdtempSync(join(tmpdir(), "living-spec-ui-"));
-  mkdirSync(join(project, ".git"));
   writeFileSync(join(project, "limits.ts"), "MAX_ROWS = 10_000");
 });
 afterEach(async () => {
@@ -131,7 +130,7 @@ describe("living-spec screens", () => {
     await screen.findByRole("button", { name: "Copied" });
     vi.unstubAllGlobals();
     expect(copied).toMatch(/# Exports\n\n- \[x\] Holds 10,000 rows\.\n  - Proven: .*MAX_ROWS = 10_000.*limits\.ts/);
-    expect(copied).toContain("- [ ] Opens in Excel.\n  - Not proven: Nobody has checked it yet.");
+    expect(copied).toContain("- [ ] Opens in Excel.\n  - Not proven: Not checked yet.");
   }, 20_000);
 
   it("says what saving costs before it is saved, and Esc keeps everything as it was", async () => {
@@ -300,8 +299,13 @@ describe("living-spec screens", () => {
         </FlowProvider>
       );
     };
-    render(<Main />);
+    // As in a browser where it answers with a promise.
+    const scrolled = vi.fn(() => Promise.resolve());
+    Element.prototype.scrollIntoView = scrolled as never;
+    const shown = render(<Main />);
     await waitFor(() => expect(colors()).toEqual(["proven", "proven"]), later);
+    fireEvent.click(line(0).getByRole("button", { name: /^Proven/ }));
+    expect(screen.getByRole("region", { name: "Line 1" })).toBeTruthy();
     fireEvent.click(line(1).getByRole("button", { name: /^Proven/ }));
     expect(screen.getByText("b", { selector: "output" })).toBeTruthy();
     const pane = within(screen.getByRole("region", { name: "Line 2" }));
@@ -311,5 +315,10 @@ describe("living-spec screens", () => {
     expect(screen.getByText("none", { selector: "output" })).toBeTruthy();
     expect(colors()).toEqual(["proven"]);
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    // Leaving with a line open.
+    fireEvent.click(line(0).getByRole("button", { name: /^Proven/ }));
+    expect(scrolled).toHaveBeenCalled();
+    expect(() => shown.unmount()).not.toThrow();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   }, 20_000);
 });

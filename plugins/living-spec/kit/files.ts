@@ -17,7 +17,7 @@ const APART = /^(?:\.git|\.flow-state|node_modules)$/;
 /** Where git can't say what is the project's own: folders that usually hold built files. */
 const BUILT = /^(?:dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
 /** Names that suggest a secret. Refused even where git tracks the file. */
-const SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:.*[-_.])?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$|^client_secret|[-_]key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
+const SECRET = /^\.env(?!.*\.(?:example|sample|template)$)|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:credentials|secrets?)$|^(?:.*[-_.])?(?:credentials|secrets?)\.(?:json|ya?ml|toml|ini|txt)$|^client_secret|(?:gcp|service|account|private|api|admin)[-_]?key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
 /** A file that isn't there, told apart from one that can't be read. */
 class Missing extends Refused {}
 
@@ -52,7 +52,7 @@ function git(root: string, ...args: string[]): Promise<string | undefined> {
   // The project's settings can't have git start a program, and a hook's environment can't send it elsewhere.
   const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_INDEX_FILE: _index, ...env } = process.env;
   return new Promise((done) => {
-    execFile("git", ["-C", root, "-c", "core.fsmonitor=false", "--literal-pathspecs", ...args], { env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64_000_000, timeout: 20_000 }, (error, out) =>
+    execFile("git", ["-C", root, "--work-tree=.", "-c", "core.fsmonitor=false", "--literal-pathspecs", ...args], { env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64_000_000, timeout: 8_000 }, (error, out) =>
       done(error === null ? out : error.code === 1 && out === "" ? "" : undefined),
     );
   });
@@ -62,11 +62,12 @@ const shallowFirst = (paths: string[]) => {
   return paths.sort((a, b) => depth.get(a)! - depth.get(b)! || (a < b ? -1 : 1));
 };
 const pathsIn = (out: string) => shallowFirst([...new Set(out.split("\0"))].filter((path) => path !== "" && !path.endsWith("/") && !path.split("/").some((part) => APART.test(part) || SECRET.test(part))));
-/** The files git counts as the project's under `folder`, or undefined where there is no git to ask. */
+/** The files git counts as the project's under `folder`, or undefined where there is no repository. Refused when git can't say, since a file it ignores may be private. */
 async function tracked(root: string, folder: string): Promise<string[] | undefined> {
   if (!existsSync(join(root, ".git"))) return undefined;
   const out = await git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder === "" ? "." : folder);
-  return out === undefined ? undefined : pathsIn(out);
+  if (out === undefined) throw new Refused("Git can't say which files belong to this project, so none are read. Run `git status` in the project's folder to see why.");
+  return pathsIn(out);
 }
 /** `path`'s real place, when it is one of the project's own files: what may be read out, or be proof. */
 async function ownPlace(root: string, path: string): Promise<string> {
@@ -74,7 +75,7 @@ async function ownPlace(root: string, path: string): Promise<string> {
   const [names, inside] = await Promise.all([tracked(root, path.replace(/^\.\//, "")), realpath(root)]);
   const real = place.slice(inside.length).split(sep).filter(Boolean).join("/");
   // Through a link inside the project, or in another case, the file's own name counts.
-  if (names !== undefined && names.length === 0 && (await tracked(root, real))?.length === 0) throw new Refused(`${path} can't be used: git ignores it, so it may be private or made by a build.`);
+  if (names !== undefined && names.length === 0 && (await tracked(root, real))?.length === 0) throw new Refused(`${path} can't be used: to git it isn't part of this project. It is ignored, or belongs to another repository inside this one.`);
   if (names === undefined && real.split("/").some((part) => BUILT.test(part))) throw new Refused(`${path} can't be used: it is in a folder that usually holds built files.`);
   return place;
 }
@@ -179,29 +180,38 @@ async function folderIn(root: string, under: string): Promise<string> {
 export async function listFiles(root: string, under: string): Promise<string> {
   const folder = await folderIn(root, under);
   const all = await tracked(root, folder);
+  if (all !== undefined) {
+    // Git still counts a file that was deleted and not committed.
+    const gone = new Set((await git(root, "ls-files", "-z", "--deleted"))?.split("\0"));
+    if (gone.size > 1) all.splice(0, all.length, ...all.filter((path) => !gone.has(path)));
+  }
   const { paths, more } = all === undefined ? await walk(root, folder, 400) : { paths: all.slice(0, 400), more: all.length > 400 };
   return paths.length === 0 ? "No files there." : `${paths.join("\n")}${more ? `\nThere are ${all === undefined ? "more" : `${all.length - 400} more, deeper down`}. List one folder at a time.` : ""}`;
 }
 
 const MOST_LOOKED = 4_000;
 /** The files worth reading for `wanted`. Git finds them quickly in the whole project; without it, the first {@link MOST_LOOKED}. */
-async function candidates(root: string, wanted: string, folder: string): Promise<{ paths: string[]; more: boolean }> {
-  if ((await tracked(root, folder)) === undefined) return walk(root, folder, MOST_LOOKED);
+async function candidates(root: string, wanted: string, folder: string): Promise<{ paths: string[]; more: boolean; /** Other repositories inside this one, which git doesn't look in. */ inside: string[] }> {
+  if ((await tracked(root, folder)) === undefined) return { ...(await walk(root, folder, MOST_LOOKED)), inside: [] };
   // Git looks at one line at a time and folds the case of plain letters only, so it is given one plain word.
   const word = (wanted.match(/[\x21-\x7e]+/g) ?? []).sort((a, b) => b.length - a.length)[0];
-  const out = word === undefined ? undefined : await git(root, "grep", "-l", "-z", "-F", "-i", "-I", "--no-textconv", "--untracked", "-e", word, "--", folder === "" ? "." : folder);
-  return { paths: out === undefined ? (await tracked(root, folder)) ?? [] : pathsIn(out), more: false };
+  const out = word === undefined ? undefined : await git(root, "grep", "-l", "-z", "-F", "-i", "--no-textconv", "--untracked", "-e", word, "--", folder === "" ? "." : folder);
+  const at = folder === "" ? "." : folder;
+  const [staged, others] = await Promise.all([git(root, "ls-files", "-z", "--stage", "--", at), git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", at)]);
+  const inside = [...(staged ?? "").split("\0").flatMap((one) => (one.startsWith("160000 ") ? [one.slice(one.indexOf("\t") + 1)] : [])), ...(others ?? "").split("\0").filter((path) => path.endsWith("/"))];
+  return { paths: out === undefined ? (await tracked(root, folder)) ?? [] : pathsIn(out), more: false, inside };
 }
 
 /** Up to 40 lines that say `text`, whatever its case and spacing, as `path:line: words`. Says so whenever it didn't look at everything. */
 export async function searchFiles(root: string, text: string, under: string): Promise<string> {
   const wanted = squeezed(text).trim().toLowerCase();
   if (wanted === "") throw new Refused("Say what text to look for.");
-  const { paths, more } = await candidates(root, wanted, await folderIn(root, under));
+  const { paths, more, inside } = await candidates(root, wanted, await folderIn(root, under));
   const found: string[] = [];
   const unread: string[] = [];
   const partly = () => [
     ...(more ? [`Only the first ${MOST_LOOKED} files were searched. Search one folder at a time before you say that something is missing.`] : []),
+    ...(inside.length === 0 ? [] : [`Not searched, as other repositories inside this one: ${inside.slice(0, 5).join(", ")}${inside.length > 5 ? ` and ${inside.length - 5} more` : ""}.`]),
     ...(unread.length === 0 ? [] : [`Not read, as too large or not text: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`]),
   ];
   for (const [at, path] of paths.entries()) {
