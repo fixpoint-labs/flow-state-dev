@@ -1,0 +1,11 @@
+{
+  "name": "soundscape",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Your team's work as quiet sound. When something is stuck, you hear it.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

@@ -1,0 +1,387 @@
+/* The plugin's own styles. The scene is the icon's drawing, with a Night version; the rest is Teammates' colours. */
+.ss-root {
+  --ss-sky: #f4b9c4;
+  --ss-sky2: #fbe3dc;
+  --ss-dusk: #8f86a6;
+  --ss-dusk2: #bdb3c4;
+  --ss-bar: #7a68d8;
+  --ss-sea: #263c4b;
+  --ss-sun: #e4573d;
+  --ss-gap: #fffbe0;
+}
+:is(.dark) .ss-root {
+  --ss-sky: #3b2440;
+  --ss-sky2: #7a4557;
+  --ss-dusk: #15141d;
+  --ss-dusk2: #2c2a3b;
+  --ss-bar: #9385e6;
+  --ss-sea: #101d26;
+  --ss-sun: #e8694f;
+  --ss-gap: #e8f551;
+}
+.ss-scene {
+  position: relative;
+  height: 280px;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: linear-gradient(var(--ss-sky), var(--ss-sky2));
+  isolation: isolate;
+}
+/* The dusk lies over the sky and fades in, since a gradient can't. */
+.ss-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(var(--ss-dusk), var(--ss-dusk2));
+  opacity: 0;
+  transition: opacity calc(var(--settle) * 3);
+}
+.ss-scene[data-stuck="true"]::before {
+  opacity: 1;
+}
+.ss-sun {
+  position: absolute;
+  z-index: -1;
+  top: 30px;
+  right: 9%;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--ss-sun);
+  transition: transform calc(var(--settle) * 4) var(--ease);
+}
+.ss-scene[data-stuck="true"] .ss-sun {
+  transform: translateY(150px);
+}
+.ss-chime {
+  position: absolute;
+  bottom: 90px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ss-sun);
+  opacity: 0;
+}
+.ss-bars {
+  position: absolute;
+  inset: 24px 24px 34px;
+  display: flex;
+  justify-content: center;
+  gap: clamp(10px, 4%, 32px);
+}
+.ss-group {
+  display: flex;
+  flex: 0 1 150px;
+  flex-direction: column;
+  min-width: 0;
+  animation: ss-appear var(--settle) both;
+}
+.ss-tune {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: 10%;
+}
+.ss-tune i {
+  flex: 1;
+  min-width: 0;
+  border-radius: 99px 99px 0 0;
+  background: color-mix(in srgb, var(--ss-bar) 62%, var(--ss-sky2));
+  transform-origin: bottom;
+  filter: none;
+  transition: background var(--settle);
+}
+.ss-scene[data-playing="true"] .ss-tune i,
+.ss-scene[data-stuck="true"] .ss-tune i {
+  background: var(--ss-bar);
+}
+.ss-scene[data-stuck="true"] .ss-group[data-state="working"] i {
+  background: color-mix(in srgb, var(--ss-bar) 45%, var(--ss-dusk2));
+}
+/* The note that is missing. */
+.ss-scene .ss-tune i[data-missing="true"] {
+  border: 2px dashed var(--ss-gap);
+  border-bottom: 0;
+  background: transparent;
+}
+.ss-names {
+  position: absolute;
+  inset: auto 24px 0;
+  display: flex;
+  justify-content: center;
+  gap: clamp(10px, 4%, 32px);
+}
+.ss-names span {
+  flex: 0 1 150px;
+  min-width: 0;
+  padding-bottom: 12px;
+  overflow: hidden;
+  color: #f3efe4;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ss-water {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 60px;
+  fill: var(--ss-sea);
+}
+.ss-stage {
+  position: relative;
+}
+.ss-quiet {
+  position: absolute;
+  inset: 34% 24px auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s3);
+  color: #3a2230;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: center;
+}
+:is(.dark) .ss-quiet {
+  color: #f6e6e2;
+}
+.ss-root .ss-lead {
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.ss-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+}
+.ss-play {
+  min-width: 104px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.ss-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.ss-mute {
+  width: 36px;
+  padding: 0;
+}
+.ss-volume input {
+  width: 130px;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+.ss-volume input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--ink3), var(--ink3)) 0 / var(--ss-level) 100% no-repeat var(--line3);
+}
+.ss-volume input::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--ink3), var(--ink3)) 0 / var(--ss-level) 100% no-repeat var(--line3);
+}
+.ss-volume input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--ink);
+  appearance: none;
+}
+.ss-volume input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.ss-count {
+  margin-left: auto;
+  color: var(--ink3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  list-style: none;
+}
+.ss-entry,
+.ss-more {
+  padding: var(--s3) var(--s4);
+}
+.ss-entry + .ss-entry,
+.ss-more {
+  border-top: 1px solid var(--line);
+}
+.ss-more {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s2);
+}
+.ss-who {
+  font-weight: 600;
+}
+.ss-what {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink2);
+}
+.ss-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ss-link:hover {
+  text-decoration-color: currentColor;
+}
+.ss-state {
+  color: var(--ink3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ss-state[data-state="stuck"] {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--hl);
+  color: #1b1a15;
+  font-weight: 500;
+}
+.ss-state[data-state="failed"] {
+  color: var(--red);
+  font-weight: 500;
+}
+.ss-question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.ss-question form {
+  display: flex;
+  gap: var(--s2);
+  width: 100%;
+}
+.ss-question form .ss-btn {
+  min-height: 38px;
+}
+.ss-yes-no {
+  display: flex;
+  gap: var(--s2);
+}
+.ss-entry-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin: var(--s1) 0 -4px;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-entry-foot .ss-btn {
+  margin-left: -12px;
+}
+.ss-entry-foot span + .ss-btn {
+  margin-left: 0;
+  margin-right: -12px;
+}
+
+.ss-legend dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--s3) var(--s5);
+  margin: 0;
+}
+.ss-legend dt {
+  font-weight: 600;
+}
+.ss-mark {
+  display: block;
+  margin-bottom: var(--s2);
+  overflow: hidden;
+}
+.ss-mark-bar {
+  fill: var(--ss-bar);
+}
+.ss-mark-chime {
+  fill: var(--ss-sun);
+}
+.ss-mark-gap {
+  fill: none;
+  stroke: var(--ink3);
+  stroke-width: 1.4;
+  stroke-dasharray: 2.6 2.2;
+}
+.ss-legend dd {
+  margin: 0;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-legend-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s4);
+  color: var(--ink3);
+  font-size: 13px;
+}
+
+/* A narrow window: Play and the volume side by side, and a lower picture. */
+@media (max-width: 640px) {
+  .ss-scene {
+    height: 220px;
+  }
+  .ss-controls {
+    gap: var(--s2) var(--s2);
+  }
+  .ss-volume {
+    flex: 1;
+    min-width: 0;
+  }
+  .ss-volume input {
+    flex: 1;
+    width: 40px;
+  }
+  .ss-count {
+    width: 100%;
+    margin-left: 0;
+  }
+  .ss-count:empty {
+    display: none;
+  }
+}
