@@ -20,7 +20,7 @@ function pickStamper(writer2, offered) {
 
 // ../../plugins/fact-stamp/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/fact-stamp/ui/rules.ts
@@ -271,19 +271,18 @@ var resources = {
   factStamp: defineResource({ scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY })
 };
 var refOf = (ctx) => ctx.resources.factStamp;
+var step = async (ctx, next) => await retryOnConflict(() => updateStateWith(refOf(ctx), next));
 var readDesk = (ctx) => refOf(ctx).state;
-var freshDesk = async (ctx) => await updateStateWith(refOf(ctx), (now) => ({ state: now, result: now }));
-async function change(ctx, work) {
-  return await updateStateWith(refOf(ctx), (now) => {
-    try {
-      const desk = apply(now, work);
-      return { state: desk, result: { desk } };
-    } catch (error) {
-      if (!(error instanceof Refused)) throw error;
-      return { state: now, result: { desk: now, refused: error.message } };
-    }
-  });
-}
+var freshDesk = async (ctx) => step(ctx, (now) => ({ state: now, result: now }));
+var change = (ctx, work) => step(ctx, (now) => {
+  try {
+    const desk = apply(now, work);
+    return { state: desk, result: { desk } };
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return { state: now, result: { desk: now, refused: error.message } };
+  }
+});
 
 // ../../plugins/fact-stamp/kit/flow.ts
 var id2 = z2.string().min(1).max(80);

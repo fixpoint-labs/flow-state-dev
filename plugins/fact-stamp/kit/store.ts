@@ -1,6 +1,6 @@
 /** Where the drafts live: one record per user, shared by the screens and the checker's tools. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Desk, EMPTY, Refused, type Work } from "../ui/rules";
@@ -40,19 +40,20 @@ export const resources = {
 } as const;
 
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { factStamp: { readonly state: Desk } }).factStamp;
+/** One step on the desk as it is now. Several conversations and the user can write at once, and the write alone gives up after three tries. */
+const step = async <T>(ctx: BlockContext, next: (now: Desk) => { state: Desk; result: T }): Promise<T> => (await retryOnConflict(() => updateStateWith(refOf(ctx) as never, next as never))) as T;
 export const readDesk = (ctx: BlockContext): Desk => refOf(ctx).state;
 /** The desk as it is now. A teammate's turn is one long request, and `readDesk` in it doesn't see what the screens changed meanwhile. */
-export const freshDesk = async (ctx: BlockContext): Promise<Desk> => (await updateStateWith(refOf(ctx) as never, (now: Desk) => ({ state: now, result: now }) as never)) as Desk;
+export const freshDesk = async (ctx: BlockContext): Promise<Desk> => step(ctx, (now) => ({ state: now, result: now }));
 
 /** Do `work` on the desk as it is now, in one step. A refusal comes back in words. */
-export async function change(ctx: BlockContext, work: Work): Promise<{ desk: Desk; refused?: string }> {
-  return (await updateStateWith(refOf(ctx) as never, (now: Desk) => {
+export const change = (ctx: BlockContext, work: Work): Promise<{ desk: Desk; refused?: string }> =>
+  step<{ desk: Desk; refused?: string }>(ctx, (now) => {
     try {
       const desk = apply(now, work);
-      return { state: desk, result: { desk } } as never;
+      return { state: desk, result: { desk } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { state: now, result: { desk: now, refused: error.message } } as never;
+      return { state: now, result: { desk: now, refused: error.message } };
     }
-  })) as { desk: Desk; refused?: string };
-}
+  });
