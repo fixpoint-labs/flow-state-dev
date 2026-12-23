@@ -1,6 +1,7 @@
 /**
- * Which coding harnesses can run on this machine, as the list the
- * conversation's notch shows open: a status dot, name and state per harness
+ * A teammate's coders and whether each can run on this machine, as the list
+ * the conversation's notch shows open (for a teammate with none, the coding
+ * agents themselves): a status dot, name and state per row, the preferred coder marked
  * (green ready, red not ready, grey for a check that got no answer), what a
  * ready one's runs sign in with (*Login*, with the account, or *API key*), a *How
  * to fix* on one that can't run that shows what to do, and Re-check, which
@@ -14,20 +15,25 @@ import { RefreshCwIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import { HARNESS_DOT, HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
+import type { CoderRow } from "../lib/coders";
 import type { HarnessReadinessChipRow, HarnessReadinessProps } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { errorText } from "@flow-state-dev/core/helpers";
+
+/** A coder, or one of the machine's coding agents. */
+type Row = HarnessReadinessChipRow | CoderRow;
 
 /** The `data-ready` value each state is marked with. */
 const READY_MARK = { ready: "true", "not-ready": "false", unknown: "unknown" } as const;
 
-/** One harness in the pill: its dot and name, and for one that can't run, a How to fix that shows what to do. It is named for what it does: it shows the remedy, it signs in to nothing. */
-function HarnessEntry({ row }: { row: HarnessReadinessChipRow }) {
+/** One row of the list, a coder or a coding agent: its dot and name, and for one that can't run, a How to fix that shows what to do. It is named for what it does: it shows the remedy, it signs in to nothing. */
+function HarnessEntry({ row }: { row: Row }) {
   const state = harnessState(row);
   const why = [row.reason, row.remedy].filter(Boolean).join(". ");
   const credential = harnessCredentialWords(row);
   return (
     <span
       data-harness={row.harness}
+      data-coder={"coder" in row ? row.coder : undefined}
       data-ready={READY_MARK[state]}
       title={row.ready ? `${row.label} is ready` : row.unanswered ? `${row.label}: the check got no answer` : why}
       className="relative flex items-center gap-2 rounded-md px-2 py-1.5 text-xs"
@@ -42,6 +48,7 @@ function HarnessEntry({ row }: { row: HarnessReadinessChipRow }) {
           </span>
         )}
       </span>
+      {"coder" in row && row.preferred ? <span className="shrink-0 rounded-full border border-border px-1.5 leading-[18px] text-text-2">Preferred</span> : null}
       <span aria-hidden className="ml-auto shrink-0 pl-2 text-text-3">
         {HARNESS_STATUS_WORDS[state]}
       </span>
@@ -72,8 +79,8 @@ const LINK = "rounded-sm font-medium text-brand hover:underline focus-visible:ou
 const RECHECK =
   "mt-1 flex w-full items-center gap-2 rounded-md border-t border-border px-2 py-1.5 text-xs text-text-2 hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring";
 
-/** The list: each harness on its own line, then Re-check. */
-export function HarnessesPill({ rows, recheck, className }: HarnessReadinessProps) {
+/** The list, named `label`: each row on its own line, then Re-check. */
+export function HarnessesPill({ label = "Coding agents", rows, recheck, className }: Omit<HarnessReadinessProps, "rows"> & { label?: string; rows: readonly Row[] | undefined }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const press = async () => {
@@ -90,14 +97,14 @@ export function HarnessesPill({ rows, recheck, className }: HarnessReadinessProp
   };
   return (
     <div className={["flex flex-col", className].filter(Boolean).join(" ")}>
-      <div role="group" aria-label="Coding harnesses" className="flex flex-col">
+      <div role="group" aria-label={label} className="flex flex-col">
         {rows === undefined ? (
           <span className="px-2 py-1.5 text-xs text-text-2">Checking…</span>
         ) : (
-          rows.map((row) => <HarnessEntry key={row.harness} row={row} />)
+          rows.map((row) => <HarnessEntry key={"coder" in row ? row.coder : row.harness} row={row} />)
         )}
         {recheck === undefined ? null : (
-          <button type="button" aria-label="Re-check harnesses" className={RECHECK} disabled={busy || rows === undefined} onClick={() => void press()}>
+          <button type="button" aria-label="Re-check coding agents" className={RECHECK} disabled={busy || rows === undefined} onClick={() => void press()}>
             <RefreshCwIcon aria-hidden className={["size-3.5", busy ? "animate-spin" : ""].join(" ")} />
             Re-check
           </button>

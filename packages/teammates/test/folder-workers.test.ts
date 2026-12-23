@@ -122,9 +122,9 @@ describe("what only the built-in team has", () => {
 
   it("refuses the folder's claim when the user's own claims the same name too", async () => {
     const s = scratch();
-    s.worker(s.user, "teams/teammates/workers/coder");
-    const folderFile = s.worker(s.folder, "teams/teammates/workers/coder");
-    await expect(open(s, sources(s, true))).rejects.toThrow(`${named(s.folder, "folder", folderFile)}: "teammates.coder"`);
+    s.worker(s.user, "teams/teammates/workers/codex");
+    const folderFile = s.worker(s.folder, "teams/teammates/workers/codex");
+    await expect(open(s, sources(s, true))).rejects.toThrow(`${named(s.folder, "folder", folderFile)}: "teammates.codex"`);
   });
 
   it("refuses a worker under a new name that declares the reviewers' tool", async () => {
@@ -137,10 +137,10 @@ describe("what only the built-in team has", () => {
   it("starts with a user's and a folder's worker that declare delegates, and lists them beside the built-in team's", async () => {
     const s = scratch();
     s.worker(s.user, "org/workers/router", "delegates: all\n");
-    s.worker(s.folder, "org/workers/lead", "delegates: [teammates.coder, org.router]\n");
+    s.worker(s.folder, "org/workers/lead", "delegates: [teammates.codex, org.router]\n");
     const team = await openBuiltInTeam(fileURLToPath(new URL("../workforce", import.meta.url)), sources(s, true), { model: "openai/gpt-6-luna" });
     expect(team.delegates.router).toBe("all");
-    expect(team.delegates.lead).toEqual(["teammates.coder", "org.router"]);
+    expect(team.delegates.lead).toEqual(["teammates.codex", "org.router"]);
     expect(team.delegates[`teammates.${LEAD}`]).toBe("all");
   });
 

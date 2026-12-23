@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * A first run teaches (FIX-2403): a strip over the conversation says what the
- * lab works on and with, the harness chips say which can run, and an empty
+ * lab works on and with, its header says which of its coders can run, and an empty
  * conversation names who its worker hands work to, from the roster and the
  * declared delegates as read, and offers lines that fill the composer without
  * sending them.
@@ -33,6 +33,11 @@ describe("the first run's lines", () => {
     expect(emptyLine(lead, one)).toBe("Lead runs the work with you: it asks Scout and starts coding tasks on Forge. This is your one conversation with it.");
     expect(emptyLine(lead, two)).toContain("asks Scribe and starts coding tasks on Anvil");
     expect(starterLines(lead, two)).toContain("Ask Scribe to look into something for me");
+    // With one coder it is named; with several, only the preferred one: naming another would be a pick nobody made.
+    expect(starterLines(lead, two)).toContain("Have Anvil make a small change in the working folder");
+    const several = [...two, row("t.forge", "Forge", coder)];
+    expect(starterLines(lead, several)).toContain("Make a small change in the working folder");
+    expect(starterLines({ ...lead, settings: { preferredCoder: "t.forge" } }, several)).toContain("Have Forge make a small change in the working folder");
     expect(emptyLine(row("t.scout", "Scout", { description: "Finds facts." }), [])).toBe("Say hello to Scout. This is your one conversation with it. Finds facts.");
   });
 });
@@ -54,29 +59,27 @@ describe("the sidebar's groups", () => {
   });
 });
 
-/** Opens the conversation's notch, where the settings line and the harness list are. */
+/** Opens the conversation's notch, where the settings line and the coders are. */
 const openNotch = async () => fireEvent.click(await screen.findByRole("button", { name: /^Details for / }, { timeout: 3_000 }));
 
 describe("the context strip", () => {
-  it("shows the folder the server read, the teammate's model and default harness, and the harness list with its remedy, one click away", async () => {
+  it("shows the folder the server read, the teammate's model, and its coders with what to do for one that can't run, one click away", async () => {
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
-    // Closed, the notch says how many harnesses can run; the list is inside it.
-    const count = await screen.findByTestId("context-harnesses");
-    await waitFor(() => expect(count.title).toMatch(/^\d of \d harnesses can run here$/));
-    expect(screen.queryByRole("group", { name: "Coding harnesses" })).toBeNull();
+    // Closed, the notch says how many of its coders can run; the list is inside it.
+    await waitFor(() => expect(screen.getByTestId("context-coders").title).toMatch(/^\d of \d coders ready$/));
+    expect(screen.queryByRole("group", { name: "Coders" })).toBeNull();
     await openNotch();
     const strip = await screen.findByRole("region", { name: "Working context" });
     // The folder reads by its last two segments; the whole path is in its tooltip.
     await waitFor(() => expect(within(strip).getByTestId("context-folder").textContent).toBe("Working folder work / launch-site"));
     expect(within(strip).getByTestId("context-folder").title).toContain("Working folder: /work/launch-site");
-    // The settings line names the teammate's model and default harness, with no "Model" or "Default" label on screen.
+    // The settings line names the teammate's model, with no "Model" label on screen.
     await waitFor(() => expect(within(strip).getByTestId("context-model")).toBeTruthy());
-    expect(within(strip).getByTestId("context-harness")).toBeTruthy();
     expect(within(strip).getByTestId("context-model").querySelector(":not(.sr-only)")?.textContent).not.toMatch(/model/i);
-    // Each harness's state is in the open notch.
-    const chips = await screen.findByRole("group", { name: "Coding harnesses" });
+    // Each coder's state is in the open notch.
+    const chips = await screen.findByRole("group", { name: "Coders" });
     await waitFor(() => expect(chips.querySelector('[data-harness="codex"]')?.textContent).toContain("Run `codex login`"));
-    // A harness that can't run shows How to fix, not its error, until asked: then what to do.
+    // A coder that can't run shows How to fix, not its error, until asked: then what to do.
     const codex = chips.querySelector<HTMLElement>('[data-harness="codex"]')!;
     const howToFix = within(codex).getByRole("button", { name: "How to fix" });
     const remedy = () => screen.queryByRole("dialog", { name: "How to fix Codex" });
@@ -84,14 +87,14 @@ describe("the context strip", () => {
     fireEvent.click(howToFix);
     expect(remedy()?.textContent).toContain("Run `codex login`");
     expect(howToFix.getAttribute("aria-expanded")).toBe("true");
-    expect(within(chips).getByRole("button", { name: "Re-check harnesses" })).toBeTruthy();
+    expect(within(chips).getByRole("button", { name: "Re-check coding agents" })).toBeTruthy();
   });
 
   // The remedy must never be stuck open: whichever way the user dismisses it, it closes and focus goes back to How to fix.
   it("closes the How to fix remedy with How to fix again, Escape, or a click outside, and gives focus back to How to fix", async () => {
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
     await openNotch();
-    const chips = await screen.findByRole("group", { name: "Coding harnesses" });
+    const chips = await screen.findByRole("group", { name: "Coders" });
     await waitFor(() => expect(chips.querySelector('[data-harness="codex"] button')).not.toBeNull());
     const howToFix = within(chips.querySelector<HTMLElement>('[data-harness="codex"]')!).getByRole("button", { name: "How to fix" });
     const remedy = () => screen.queryByRole("dialog", { name: "How to fix Codex" });
@@ -125,46 +128,6 @@ describe("the context strip", () => {
       },
     }) as unknown as Client;
 
-  it("warns in the composer when the teammate's default harness can't run here, so a coding task isn't sent to one that will fail", async () => {
-    const lab = scriptedServer({ speed: 0.05 });
-    const client = editedReads(lab, (view, value) =>
-      view === "readiness"
-        ? (value as { harness: string }[]).map((chip) => (chip.harness === "cursor" ? { ...chip, ready: false, reason: "Cursor has no key", remedy: "Set CURSOR_API_KEY" } : chip))
-        : value,
-    );
-    render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
-    const warning = await screen.findByTestId("harness-warning");
-    expect(warning.textContent).toContain("Set CURSOR_API_KEY");
-  });
-
-  it("marks the teammate's default harness when it can't run here, and its Sign in takes you to its remedy in the harness list", async () => {
-    const lab = scriptedServer({ speed: 0.05 });
-    const unready = (ready: boolean) =>
-      editedReads(lab, (view, value) =>
-        view === "readiness" && !ready
-          ? (value as { harness: string }[]).map((chip) => (chip.harness === "cursor" ? { ...chip, ready: false, reason: "Cursor has no key", remedy: "Set CURSOR_API_KEY" } : chip))
-          : value,
-      );
-    render(<ScriptedProvider server={lab} client={unready(false)}><App /></ScriptedProvider>);
-    await openNotch();
-    const harness = await screen.findByTestId("context-harness");
-    const signIn = await within(harness).findByRole("button", { name: "Sign in →" });
-    expect(harness.textContent).toContain("can't run here");
-    fireEvent.click(signIn);
-    const chips = await screen.findByRole("group", { name: "Coding harnesses" });
-    const cursor = chips.querySelector<HTMLElement>('[data-harness="cursor"]')!;
-    expect(cursor.textContent).toContain("Set CURSOR_API_KEY");
-    expect(document.activeElement).toBe(within(cursor).getByRole("button", { name: "How to fix" }));
-    cleanup();
-    // Ready, it is just its name: no mark and no Sign in.
-    render(<ScriptedProvider server={lab} client={unready(true)}><App /></ScriptedProvider>);
-    await openNotch();
-    const fine = await screen.findByTestId("context-harness");
-    await waitFor(() => expect(screen.getByTestId("context-harnesses").title).toMatch(/of/));
-    expect(within(fine).queryByRole("button", { name: "Sign in →" })).toBeNull();
-    expect(fine.textContent).not.toContain("can't run here");
-  });
-
   it("says in the folder's tooltip what each coding worktree runs before and after its run", async () => {
     const lab = scriptedServer({ speed: 0.05 });
     const client = editedReads(lab, (view, value) => (view === "context" ? { ...(value as object), setup: "pnpm install --frozen-lockfile", checks: ["pnpm typecheck", "pnpm test"] } : value));
@@ -196,13 +159,14 @@ describe("the context strip", () => {
     const client = editedReads(lab, (view, value) => (view === "context" ? { ...(value as object), folder: null, coding: off } : value));
     render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
     expect((await screen.findByTestId("coding-off", {}, { timeout: 3_000 })).textContent).toBe("Coding is off: git isn't installed. Install it and restart.");
-    expect(screen.queryByRole("button", { name: /^Code with/ })).toBeNull();
+    expect(screen.queryByTestId("context-coders")).toBeNull();
     await openNotch();
     const strip = await screen.findByRole("region", { name: "Working context" });
     const folder = await within(strip).findByTestId("context-folder");
     expect(folder.textContent).toBe("Working folder none · coding off");
     expect(folder.title).toBe("No working folder. Coding is off: git isn't installed. Install it and restart.");
-    expect(within(strip).queryByTestId("context-harness")).toBeNull();
+    expect(within(strip).queryByTestId("context-coder")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Coding agents" })).toBeNull();
   });
 });
 

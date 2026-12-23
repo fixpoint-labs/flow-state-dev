@@ -135,7 +135,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const kits = [
     workforce({
       agent: {
-        settings: { icon: z.string().optional(), color: z.string().optional(), suggestions: z.array(z.string().trim().min(1)).max(3).optional(), preferredCoder: z.string().trim().min(1).optional() },
+        settings: { icon: z.string().optional(), color: z.string().optional(), suggestions: z.array(z.string().trim().min(1)).max(3).optional(), preferredCoder: z.string().trim().min(1).nullable().optional() },
         showSettings: ["icon", "color", "model", "suggestions", "preferredCoder"],
         retiredSettings: ["harness"],
         model: options.model,
@@ -171,7 +171,7 @@ export async function openTeammates(options: TeammatesOptions) {
   // Every UI slot's fills (the sidebar's tabs, items and sheets), built now and listed to the page by a view: a plugin's draws after a restart, with no page build.
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   team.listSlots(kits, fill, options.kits ?? []); // what Plugin Manager's slot tools list
-  return createFlowState({
+  const state = createFlowState({
     kits: [...kits, ui.kit],
     folders,
     fill,
@@ -187,4 +187,6 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });
+  await state.getRuntime(); // A folder or plugin the install refuses stops the start, naming it, rather than answering 500.
+  return state;
 }

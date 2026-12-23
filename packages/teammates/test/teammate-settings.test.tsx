@@ -16,9 +16,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoutes } from "../flows/lab-context.mts";
-import { Composer } from "../src/components/Composer";
 import { EditForm, HireForm, shortModelName, TeammateDialog, type SettingsChoices } from "../src/components/TeammateForms";
-import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 afterEach(cleanup);
 
@@ -27,8 +25,6 @@ const MODELS = [
   { id: "anthropic/claude-opus-5-5", available: true, via: "anthropic key" },
   { id: "xai/grok-5", available: false, reason: "no key or gateway for xai" },
 ];
-const chip = (harness: string, label: string, ready: boolean): HarnessReadinessChipRow => ({ harness, label, ready, reason: ready ? null : "not signed in", remedy: null, unanswered: false });
-const HARNESSES = [chip("claude-code", "Claude Code", true), chip("cursor", "Cursor", false)];
 const CHOICES: SettingsChoices = { models: MODELS };
 
 const options = (select: HTMLElement) => [...(select as HTMLSelectElement).options].map((o) => ({ text: o.textContent, disabled: o.disabled }));
@@ -132,17 +128,6 @@ describe("the dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit teammate" }));
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  });
-});
-
-describe("Code with", () => {
-  it("starts on the lab's default harness, and the line goes as typed", async () => {
-    const onSend = vi.fn(async () => {});
-    render(<Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={onSend} harnesses={HARNESSES} defaultHarness="claude-code" />);
-    expect(screen.getByRole("button", { name: /^Code with Claude Code/ })).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Fix the flaky test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("Fix the flaky test", []));
   });
 });
 

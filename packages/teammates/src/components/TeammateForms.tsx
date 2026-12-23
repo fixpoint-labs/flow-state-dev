@@ -13,8 +13,7 @@
  *
  * The model is what the teammate's own replies run on: the teammate's setting,
  * saved through the roster's `settingsPatch` so the settings the page doesn't
- * show (Lead's `delegates`, its mixins) are left as they were. A coding
- * task's harness is no teammate's setting: it is the lab's default.
+ * show (Lead's `delegates`, its mixins) are left as they were.
  *
  * A plugin adds a part of either form with the `workerSettings` slot, and
  * stages values the form's one save writes with its own.

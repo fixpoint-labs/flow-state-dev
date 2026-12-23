@@ -51,10 +51,9 @@ function workingFolder(): string {
 }
 
 /** The lab's own host, in process, and a client of it as the page's user. */
-async function openApp(harness?: "claude-code" | "codex" | "cursor") {
+async function openApp() {
   const repo = workingFolder();
   const flowState = await openTeammates({
-    ...(harness === undefined ? {} : { harness }),
     store: join(repo, "..", "teammates.sqlite"),
     model: "test/scripted",
     userId: "you",
@@ -164,22 +163,5 @@ describe("the lab-context view", () => {
       expect(answer.topics).toEqual([]);
     }
     expect(await stores.session.list({})).toEqual([]);
-  });
-});
-
-// FIX-3258 D3. Teammates has no implicit coding agent: with no `harness` setting nothing is chosen,
-// so the readiness rows mark none; the setting's agent is the one marked.
-describe("the coding agent the lab marks", () => {
-  const marked = async (client: Awaited<ReturnType<typeof openApp>>["client"]) =>
-    (await client.view(harnessReadinessViewRef("harnesses"), {})).value.filter((entry) => entry.chosen).map((entry) => entry.harness);
-
-  it("is none with no harness setting", async () => {
-    const { client } = await openApp();
-    expect(await marked(client)).toEqual([]);
-  });
-
-  it("is the harness setting's agent when it names one", async () => {
-    const { client } = await openApp("codex");
-    expect(await marked(client)).toEqual(["codex"]);
   });
 });
