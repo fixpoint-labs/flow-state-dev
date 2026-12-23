@@ -69,7 +69,7 @@ function stand(finding3, seen) {
         if (typed !== void 0) showed.add(typed);
         [state, because] = ["confirmed", "You confirmed it."];
       } else {
-        if (entry2.is === "not") real = false;
+        if (entry2.is !== "accepted") real = false;
         [state, because] = [entry2.is, entry2.is === "fixed" ? state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed." : entry2.why === "" ? "You decided." : `You said: ${entry2.why}`];
       }
     } else if (entry2.do === "again") {
@@ -93,19 +93,19 @@ function stand(finding3, seen) {
           typed = void 0;
           shown3 ||= proves || real;
           reopen(
-            shown3 ? `A live request to ${placeOf(sent2)} showed it. ${sent2.says}${entry2.changed ? " The file has changed since this was last shown, so restart your app if it still runs the older code." : ""}` : `A live request to ${placeOf(sent2)} got through. ${sent2.says} Only you know whether that should be private. If it should, say it\u2019s real.`
+            shown3 ? `A live request to ${placeOf(sent2)} showed it. ${sent2.says}${entry2.changed ? " The file has changed since this was last shown, so restart your app if it still runs the older code." : ""}` : `A live request to ${placeOf(sent2)} got through. ${sent2.says} ${liveFor(finding3) === "origin" ? "When someone is signed in, does this address show their own data? If it does, say it\u2019s real." : "Only you know whether that should be private."}`
           );
         }
       } else if (read2?.result === "open") {
         shown3 = exact || shown3 && !(sent2?.result === "no" && known);
         reopen(sent2?.result === "no" ? `The request doesn\u2019t show it, but the code still reads as open. ${read2.says}` : read2.says);
       } else if (sent2?.result === "no" && known) {
-        if (!settled) [state, because] = ["looksFixed", entry2.changed ? `The request that got through no longer does. ${sent2.says} Look at the change before you mark it fixed.` : `The request no longer gets through, but this file hasn\u2019t changed. The fix may be in another file, or your app may answer differently for another reason. ${sent2.says}`];
+        if (!settled) [state, because] = ["looksFixed", entry2.changed ? `The request that got through no longer does. ${sent2.says} Look at the change before you mark it fixed.` : `The request no longer gets through, though this file is as it was when it last did. The fix may be in another file, your app may have run older code then, or something else may have changed the answer. ${sent2.says}`];
       } else if (read2?.result === "fixed") {
         if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request got through before. Send that request again to see.";
         else if (!settled) [state, because] = ["looksFixed", read2.says];
       } else if (sent2?.result === "no") because = `This request never showed it, so it can\u2019t show that it\u2019s closed. ${sent2.says}`;
-      else because = sent2?.says ?? read2?.says ?? because;
+      else because = `${sent2?.says ?? read2?.says ?? because}${shown3 && !exact ? " This was confirmed earlier, and stays so until a test can tell." : ""}`;
     }
     if (state === "fixed" || state === "looksFixed" || state === "not") shown3 = false;
   }
@@ -345,15 +345,12 @@ var KNOWN = [
 ];
 function standsIn(name, found) {
   if (name === PRIVATE) return !/[A-Za-z0-9+/]{60}/.test(found.replace(/\\[nr]|\s|["'`+,]/g, "").replace(/-----[A-Z]*-----/g, "-"));
-  let run = 1;
   let climb = 1;
   for (let at = 1; at < found.length; at += 1) {
-    const step2 = found.charCodeAt(at) - found.charCodeAt(at - 1);
-    run = step2 === 0 ? run + 1 : 1;
-    climb = step2 === 1 ? climb + 1 : 1;
-    if (run >= 5 || climb >= 6) return true;
+    climb = found.charCodeAt(at) - found.charCodeAt(at - 1) === 1 ? climb + 1 : 1;
+    if (climb >= 6) return true;
   }
-  return /EXAMPLE|PLACEHOLDER|REPLACE|CHANGE_?ME|DUMMY|YOUR[_-]/i.test(found);
+  return /(.{1,4})\1{4}/.test(found) || /FAKE|EXAMPLE|PLACEHOLDER|REPLACE|CHANGE_?ME|DUMMY|YOUR[_-]/i.test(found);
 }
 var IN_ADDRESS = /(\b[a-z][a-z0-9+]*:\/\/[^\s:/@"'`]+:)([^\s@"'`$<{]+)(?=@)/gi;
 var NAME = "(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|private[_-]?key|credential)[\\w-]*";

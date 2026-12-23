@@ -49,9 +49,15 @@ describe("security-review screens", () => {
     expect(screen.getByText("Sample.")).toBeTruthy();
     press(/Sign-in sends people to any address/);
     expect(screen.getByText(/The file changed since the last look/)).toBeTruthy();
-    // The answer is played: the sample has no server behind it.
+    // The answer is played: the sample has no server behind it. It keeps to the rules all the same.
+    const path = screen.getByLabelText("Path");
+    fireEvent.change(path, { target: { value: "/pricing" } });
     press("Send request");
-    expect(within(screen.getByRole("article")).getByText("Confirmed")).toBeTruthy();
+    expect((await within(screen.getByRole("article")).findAllByText(/an address you chose, localhost:3000\/pricing/)).length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("article")).getByText("Unconfirmed")).toBeTruthy();
+    fireEvent.change(path, { target: { value: "/login/done" } });
+    press("Send request again");
+    expect(await within(screen.getByRole("article")).findByText("Confirmed")).toBeTruthy();
     press("All findings");
     fireEvent.click(screen.getByRole("tab", { name: "Report" }));
     expect(screen.getByText("Security review of lantern-invoices")).toBeTruthy();

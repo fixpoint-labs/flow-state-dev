@@ -193,6 +193,8 @@ function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; 
     if (done) onDone();
     return done;
   };
+  // The question is about the address the review read, not one the user typed in.
+  const asked = finding.log.findLast((entry) => entry.do === "tested" && entry.sent !== null);
   const testing = held.testing === finding.id;
   const closed = state === "not" || state === "accepted";
   if (saying !== undefined)
@@ -229,7 +231,7 @@ function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; 
           {finding.quote === "" ? "Look for the file again" : testing ? "Reading the code…" : "Read the code again"}
         </Button>
       )}
-      {state === "unconfirmed" || state === "aside" ? <Button look={next === "real" ? "primary" : undefined} onClick={() => void decide("real")}>It’s real</Button> : null}
+      {state === "unconfirmed" || state === "aside" ? <Button look={next === "real" ? "primary" : undefined} onClick={() => void decide("real")}>{next === "real" && finding.check === "signin" && asked?.do === "tested" && asked.sent?.chosen === false ? "Yes, it should be private" : "It’s real"}</Button> : null}
       {state === "looksFixed" || ((state === "confirmed" || state === "unconfirmed") && held.seen[finding.id]?.hash !== finding.hash) ? <Button look={next === "mark" ? "primary" : undefined} onClick={() => void decide("fixed")}>Mark fixed</Button> : null}
       {state === "unconfirmed" || state === "confirmed" || state === "aside" ? (
         <Button look="quiet" onClick={() => setSaying("not")}>

@@ -160,7 +160,8 @@ describe("security-review plugin", () => {
     write("src/invoices.ts", OPEN);
     guarded = false;
     expect(only(await it.show())).toMatchObject({ state: "fixed", again: "The code that closed this has changed." });
-    expect(only(await it.test("sr-1", url))).toMatchObject({ state: "confirmed", back: true });
+    // The new code may answer with something else, so whether it is private is asked again.
+    expect(only(await it.test("sr-1", url))).toMatchObject({ state: "unconfirmed", back: true });
   });
 
   it("drops a claim whose code isn't in the file, and sets one aside only for code that is", async () => {
@@ -609,7 +610,7 @@ describe("security-review rules", () => {
     const state = (check: string, quote: string, ...log: Finding["log"]) => stand({ ...finding, check, quote, log }).state;
     expect([state("signin", "x", shown), state("origin", "cors()", shown), state("redirect", "x", shown), state("unescaped", "x", shown)]).toEqual(["unconfirmed", "unconfirmed", "confirmed", "confirmed"]);
     const [real, fixed] = (["real", "fixed"] as const).map((is) => ({ do: "decided", at: 2, is, why: "", hash: "b" }) as const);
-    expect(state("signin", "x", shown, real!, fixed!, shown)).toBe("confirmed");
+    expect([state("signin", "x", shown, real!, shown), state("signin", "x", shown, real!, fixed!, shown)]).toEqual(["confirmed", "unconfirmed"]);
   });
 
   it("takes a reading of a later version for a reading, not for the proof it had before", () => {
@@ -677,7 +678,7 @@ describe("security-review rules", () => {
   it("reports a key only when it could be one, and hides no code after a mention of one", () => {
     const names = (text: string) => hideKeys(text).keys.map((key) => key.name);
     const body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
-    for (const none of ['if (text.includes("-----BEGIN PRIVATE KEY-----")) fail();', "-----BEGIN PRIVATE KEY-----\nREPLACE_ME\n-----END PRIVATE KEY-----", `"AKIA${"X".repeat(16)}"`, `"AKIA${"ABCDEFGHIJKLMNOP"}"`, `"AIzaSy${"X".repeat(33)}"`, `"sk_live_${"your_key_goes_here_0"}"`]) expect(names(none), none).toEqual([]);
+    for (const none of ['if (text.includes("-----BEGIN PRIVATE KEY-----")) fail();', "-----BEGIN PRIVATE KEY-----\nREPLACE_ME\n-----END PRIVATE KEY-----", `"AKIA${"X".repeat(16)}"`, `"AKIA${"ABCDEFGHIJKLMNOP"}"`, `"AIzaSy${"X".repeat(33)}"`, `"ghp_${"a1".repeat(18)}"`, `"AKIA${"FAKE".repeat(4)}"`, `"sk_live_${"your_key_goes_here_0"}"`]) expect(names(none), none).toEqual([]);
     for (const [name, real] of [["Private key", `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`], ["Private key", `"-----BEGIN RSA PRIVATE KEY-----\\n${body}\\n"`], ["AWS access key ID", `"AKIA${"Q7RT4NB2XKLM5VZD"}"`]] as const) {
       expect(names(real), real).toEqual([name]);
       expect(hideKeys(real).text).not.toMatch(/MIIEv|Q7RT/);

@@ -152,11 +152,16 @@ export function useSample(first: Shown, project: Project): Held & { readonly sta
   // The screens leave out what would need the server, but for the request, which here is only played.
   const only = () => {};
   const send = (id: string, url: string | null) => {
-    const finding = register.findings.find((one) => one.id === id);
-    if (url === null || finding === undefined) return;
+    if (url === null) return;
+    // On the newest one: the address may have been changed by this same press.
+    setRegister((now) => played(now, id, url));
+  };
+  const played = (now: Register, id: string, url: string): Register => {
+    const finding = now.findings.find((one) => one.id === id);
+    if (finding === undefined) return now;
     const sent = finding.log.findLast((entry) => entry.do === "tested" && entry.sent !== null);
     const answer = sent?.do === "tested" && sent.sent !== null ? { ...sent.sent, request: `GET ${url}` } : { request: `GET ${url}`, answer: `302, sends the browser to ${ELSEWHERE}/, nothing in it`, result: "yes" as const, says: "Your app sent the browser to the address in the request." };
-    setRegister(apply(register, { do: "tested", id, hash: first.seen[id]?.hash ?? "", changed: true, sent: { ...answer, chosen: chosen(finding) }, read: null }, Date.now()));
+    return apply(now, { do: "tested", id, hash: first.seen[id]?.hash ?? "", changed: true, sent: { ...answer, chosen: chosen(finding) }, read: null }, Date.now());
   };
   return {
     ...shown,

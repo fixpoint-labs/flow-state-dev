@@ -238,7 +238,8 @@ export function stand(finding: Finding, seen?: Seen): Standing {
         if (typed !== undefined) showed.add(typed);
         [state, because] = ["confirmed", "You confirmed it."];
       } else {
-        if (entry.is === "not") real = false;
+        // The next version may answer with something else, so it is asked again.
+        if (entry.is !== "accepted") real = false;
         [state, because] = [entry.is, entry.is === "fixed" ? (state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed.") : entry.why === "" ? "You decided." : `You said: ${entry.why}`];
       }
     } else if (entry.do === "again") {
@@ -267,20 +268,20 @@ export function stand(finding: Finding, seen?: Seen): Standing {
           reopen(
             shown
               ? `A live request to ${placeOf(sent)} showed it. ${sent.says}${entry.changed ? " The file has changed since this was last shown, so restart your app if it still runs the older code." : ""}`
-              : `A live request to ${placeOf(sent)} got through. ${sent.says} Only you know whether that should be private. If it should, say it’s real.`,
+              : `A live request to ${placeOf(sent)} got through. ${sent.says} ${liveFor(finding) === "origin" ? "When someone is signed in, does this address show their own data? If it does, say it’s real." : "Only you know whether that should be private."}`,
           );
         }
       } else if (read?.result === "open") {
         shown = exact || (shown && !(sent?.result === "no" && known));
         reopen(sent?.result === "no" ? `The request doesn’t show it, but the code still reads as open. ${read.says}` : read.says);
       } else if (sent?.result === "no" && known) {
-        if (!settled) [state, because] = ["looksFixed", entry.changed ? `The request that got through no longer does. ${sent.says} Look at the change before you mark it fixed.` : `The request no longer gets through, but this file hasn’t changed. The fix may be in another file, or your app may answer differently for another reason. ${sent.says}`];
+        if (!settled) [state, because] = ["looksFixed", entry.changed ? `The request that got through no longer does. ${sent.says} Look at the change before you mark it fixed.` : `The request no longer gets through, though this file is as it was when it last did. The fix may be in another file, your app may have run older code then, or something else may have changed the answer. ${sent.says}`];
       } else if (read?.result === "fixed") {
         // A reading doesn't outweigh a request that got through.
         if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request got through before. Send that request again to see.";
         else if (!settled) [state, because] = ["looksFixed", read.says];
       } else if (sent?.result === "no") because = `This request never showed it, so it can’t show that it’s closed. ${sent.says}`;
-      else because = sent?.says ?? read?.says ?? because;
+      else because = `${sent?.says ?? read?.says ?? because}${shown && !exact ? " This was confirmed earlier, and stays so until a test can tell." : ""}`;
     }
     // Whatever showed it before says nothing about it now.
     if (state === "fixed" || state === "looksFixed" || state === "not") shown = false;

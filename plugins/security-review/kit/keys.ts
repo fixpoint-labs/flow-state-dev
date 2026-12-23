@@ -20,15 +20,12 @@ const KNOWN: readonly { readonly name: string; readonly pattern: RegExp }[] = [
 /** What stands in for a key in documentation and templates, like AWS's own AKIAIOSFODNN7EXAMPLE, or a mere mention of a private key's first line. It opens nothing. */
 function standsIn(name: string, found: string): boolean {
   if (name === PRIVATE) return !/[A-Za-z0-9+/]{60}/.test(found.replace(/\\[nr]|\s|["'`+,]/g, "").replace(/-----[A-Z]*-----/g, "-"));
-  let run = 1;
   let climb = 1;
   for (let at = 1; at < found.length; at += 1) {
-    const step = found.charCodeAt(at) - found.charCodeAt(at - 1);
-    run = step === 0 ? run + 1 : 1;
-    climb = step === 1 ? climb + 1 : 1;
-    if (run >= 5 || climb >= 6) return true;
+    climb = found.charCodeAt(at) - found.charCodeAt(at - 1) === 1 ? climb + 1 : 1;
+    if (climb >= 6) return true;
   }
-  return /EXAMPLE|PLACEHOLDER|REPLACE|CHANGE_?ME|DUMMY|YOUR[_-]/i.test(found);
+  return /(.{1,4})\1{4}/.test(found) || /FAKE|EXAMPLE|PLACEHOLDER|REPLACE|CHANGE_?ME|DUMMY|YOUR[_-]/i.test(found);
 }
 /** A password inside an address, and a value given to a name that says it is secret. These may be harmless, so a model or the user judges them. */
 const IN_ADDRESS = /(\b[a-z][a-z0-9+]*:\/\/[^\s:/@"'`]+:)([^\s@"'`$<{]+)(?=@)/gi;
