@@ -21,7 +21,7 @@ import { scriptedModels } from "../../../../labs/test-support/contract";
 import { openTeammates } from "../../host.mts";
 import { canHandTo, settingsForCoders } from "../../src/lib/coder-ticks";
 
-const CHIEF = "teammates.chief-of-staff";
+const LEAD = "teammates.chief-of-staff";
 const RESEARCHER = "teammates.researcher";
 const CODER = "teammates.coder";
 
@@ -47,7 +47,7 @@ function folder() {
 async function openHost({ data, repo }: ReturnType<typeof folder>) {
   let told = "";
   let answered = "";
-  let asks = 0;
+  let filings = 0;
   const modelResolver = scriptedModels({
     "agent-answer": ({ said }) => {
       const messages = JSON.parse(said) as Array<{ role?: string; content?: unknown }>;
@@ -57,7 +57,7 @@ async function openHost({ data, repo }: ReturnType<typeof folder>) {
         answered = JSON.stringify(messages.at(-1));
         return { text: "Done." };
       }
-      return { call: { name: "createTask", args: { assignee: CODER, title: `Fix typo ${++asks}`, goal: `Fix typo ${asks} in the README.` } } };
+      return { call: { name: "createTask", args: { assignee: CODER, title: `Fix typo ${++filings}`, goal: `Fix typo ${filings} in the README.` } } };
     },
     "memory/observe": () => ({ output: { items: [] } }),
   }) as ModelResolver;
@@ -72,8 +72,8 @@ async function openHost({ data, repo }: ReturnType<typeof folder>) {
   const client = createClient({ userId: "you", baseUrl: "", fetcher: (input, init) => loopback(input, init) });
   const workforce = createWorkforceClient(client);
   const settingsOf = async (worker: string) => (await workforce.roster()).find((entry) => entry.id === worker)!.settings;
-  /** Ask `worker` for a code change: whether the coder's task was filed, what it was told, and what the filing answered. */
-  const ask = async (worker: string) => {
+  /** Tell `worker` to change code: whether the coder's task was filed, what it was told, and what the filing answered. */
+  const fileCoding = async (worker: string) => {
     told = answered = "";
     const session = await workforce.ensureWorkerSession({ worker });
     const turn = await client.flow(session.flowId ?? session.flowKind).send("respond", { message: "Please fix the typo." }, { sessionId: session.id });
@@ -88,26 +88,26 @@ async function openHost({ data, repo }: ReturnType<typeof folder>) {
     await workforce.edit({ id: worker, settingsPatch: Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)) });
   };
   const ticked = async (worker: string) => canHandTo(await settingsOf(worker), CODER);
-  return { ask, tick, ticked, reset: (worker: string) => workforce.reset(worker), close };
+  return { fileCoding, tick, ticked, reset: (worker: string) => workforce.reset(worker), close };
 }
 
 it("a tick decides what the teammate's open conversation can file, and a restart keeps it", async () => {
   const at = folder();
   const lab = await openHost(at);
 
-  // As the team's files have it: Chief of Staff codes, Researcher doesn't.
-  expect(await lab.ticked(CHIEF)).toBe(true);
-  expect(await lab.ask(CHIEF)).toMatchObject({ toldItCan: true, filed: true, refused: false });
+  // As the team's files have it: Lead codes, Researcher doesn't.
+  expect(await lab.ticked(LEAD)).toBe(true);
+  expect(await lab.fileCoding(LEAD)).toMatchObject({ toldItCan: true, filed: true, refused: false });
   expect(await lab.ticked(RESEARCHER)).toBe(false);
-  expect(await lab.ask(RESEARCHER)).toMatchObject({ toldItCan: false, filed: false, refused: true });
+  expect(await lab.fileCoding(RESEARCHER)).toMatchObject({ toldItCan: false, filed: false, refused: true });
 
-  await lab.tick(CHIEF, false);
+  await lab.tick(LEAD, false);
   await lab.tick(RESEARCHER, true);
   const agree = async (host: typeof lab) => {
-    expect(await host.ticked(CHIEF)).toBe(false);
-    expect(await host.ask(CHIEF)).toMatchObject({ toldItCan: false, filed: false, refused: true });
+    expect(await host.ticked(LEAD)).toBe(false);
+    expect(await host.fileCoding(LEAD)).toMatchObject({ toldItCan: false, filed: false, refused: true });
     expect(await host.ticked(RESEARCHER)).toBe(true);
-    expect(await host.ask(RESEARCHER)).toMatchObject({ toldItCan: true, filed: true, refused: false });
+    expect(await host.fileCoding(RESEARCHER)).toMatchObject({ toldItCan: true, filed: true, refused: false });
   };
   await agree(lab);
   await lab.close();
@@ -115,8 +115,8 @@ it("a tick decides what the teammate's open conversation can file, and a restart
   await agree(again);
 
   // Reset puts a teammate back to its file, its ticks with it.
-  await again.reset(CHIEF);
+  await again.reset(LEAD);
   await again.reset(RESEARCHER);
-  expect(await again.ask(CHIEF)).toMatchObject({ toldItCan: true, filed: true, refused: false });
-  expect(await again.ask(RESEARCHER)).toMatchObject({ toldItCan: false, filed: false, refused: true });
+  expect(await again.fileCoding(LEAD)).toMatchObject({ toldItCan: true, filed: true, refused: false });
+  expect(await again.fileCoding(RESEARCHER)).toMatchObject({ toldItCan: false, filed: false, refused: true });
 }, 60_000);

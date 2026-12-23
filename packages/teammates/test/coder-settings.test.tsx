@@ -2,8 +2,8 @@
 // FIX-3295.
 /**
  * *Can hand coding to* is where a user says which coders a teammate can hand
- * work to, so what is ticked must be what the teammate can do: on for Chief of
- * Staff (`delegates: all`), off for Researcher and a new hire until ticked.
+ * work to, so what is ticked must be what the teammate can do: on for Lead
+ * (`delegates: all`), off for Researcher and a new hire until ticked.
  * A save writes only what changed, and never the roster written out: that
  * would drop everyone hired later. Each case fails if a default tick is
  * wrong, an untick writes a list in place of an exception, a tick loses the
@@ -52,7 +52,7 @@ const coderTick = async () => (await screen.findByRole("checkbox", { name: "Code
 const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
 
 describe("Can hand coding to, in Edit teammate", () => {
-  it("is on for Chief of Staff, and unticking saves an exception, not the roster written out", async () => {
+  it("is on for Lead, and unticking saves an exception, not the roster written out", async () => {
     const server = lab();
     await edit("Lead");
     const tick = await coderTick();
