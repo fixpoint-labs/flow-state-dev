@@ -2,9 +2,10 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { type Edit, LONGEST, openGaps } from "../ui/rules";
+import { planSchema, resources } from "./dry-run-resource";
 import { modelFor } from "./models";
 import { READING, reading, REVIEW, review } from "./prompts";
-import { change, planSchema, readPlan, resources } from "./store";
+import { change, readPlan } from "./store";
 
 /** The plan after a change, so the window that made it needn't wait for its next read. */
 const changed = z.object({ plan: planSchema, refused: z.string().optional() });

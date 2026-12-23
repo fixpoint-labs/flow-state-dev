@@ -198,6 +198,45 @@ function after(plan, edit2, now) {
   }
 }
 
+// ../../plugins/dry-run/kit/dry-run-resource.ts
+import { defineResource } from "@flow-state-dev/core";
+import { z } from "zod";
+var id = z.string().max(80);
+var step = z.object({ id, text: z.string(), who: z.string(), change: z.enum(["added", "moved"]).nullable().default(null) });
+var gap = z.object({
+  id,
+  step: id,
+  kind: z.enum(["stops", "confirm"]),
+  who: z.string(),
+  what: z.string(),
+  task: z.string(),
+  why: z.string(),
+  later: id.nullable().default(null),
+  after: id.nullable().default(null),
+  state: z.enum(["open", "planned", "settled", "dismissed"]),
+  turn: z.number()
+});
+var planSchema = z.object({
+  id,
+  title: z.string(),
+  text: z.string(),
+  phase: z.enum(["none", "reading", "checking", "checked", "unread"]),
+  problem: z.string(),
+  model: z.string(),
+  run: z.string(),
+  since: z.number(),
+  background: z.array(z.string()),
+  deadline: z.string(),
+  written: z.array(step),
+  steps: z.array(step),
+  gaps: z.array(gap),
+  changed: z.boolean(),
+  version: z.number()
+});
+var resources = {
+  dryRun: defineResource({ scope: "user", flowIsolation: false, stateSchema: planSchema, default: NO_PLAN })
+};
+
 // ../../plugins/dry-run/kit/models.ts
 import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
 var KNOWN = ["openai/gpt-6-luna", "openai/gpt-6-sol", "anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-6", "google/gemini-3.8-flash"];
@@ -254,44 +293,7 @@ ${plan.steps.map((step2, i) => `${i + 1}. [${quoted(step2.who) || "nobody named"
 }
 
 // ../../plugins/dry-run/kit/store.ts
-import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-import { z } from "zod";
-var id = z.string().max(80);
-var step = z.object({ id, text: z.string(), who: z.string(), change: z.enum(["added", "moved"]).nullable().default(null) });
-var gap = z.object({
-  id,
-  step: id,
-  kind: z.enum(["stops", "confirm"]),
-  who: z.string(),
-  what: z.string(),
-  task: z.string(),
-  why: z.string(),
-  later: id.nullable().default(null),
-  after: id.nullable().default(null),
-  state: z.enum(["open", "planned", "settled", "dismissed"]),
-  turn: z.number()
-});
-var planSchema = z.object({
-  id,
-  title: z.string(),
-  text: z.string(),
-  phase: z.enum(["none", "reading", "checking", "checked", "unread"]),
-  problem: z.string(),
-  model: z.string(),
-  run: z.string(),
-  since: z.number(),
-  background: z.array(z.string()),
-  deadline: z.string(),
-  written: z.array(step),
-  steps: z.array(step),
-  gaps: z.array(gap),
-  changed: z.boolean(),
-  version: z.number()
-});
-var resources = {
-  dryRun: defineResource({ scope: "user", flowIsolation: false, stateSchema: planSchema, default: NO_PLAN })
-};
 var refOf = (ctx) => ctx.resources.dryRun;
 var readPlan = (ctx) => refOf(ctx).state;
 async function change(ctx, edit2, now = Date.now()) {
