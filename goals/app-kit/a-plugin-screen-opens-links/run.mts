@@ -27,7 +27,7 @@ import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../team
 const TASK = "Draft the launch note";
 const FIRST_TEAMMATE: PagePatch[] = [{ file: "src/components/App.tsx", from: "fromPanel(selectWorker)(id);", to: "fromPanel(selectWorker)(landedTalking.current[0]!.id);", why: "a plugin's link opens the first teammate" }];
 const OPEN_CONVERSATION: PagePatch[] = [
-  { file: "src/components/App.tsx", from: 'openTask: (task) => openPopup({ kind: "task", ...task })', to: 'openTask: (task) => openPopup({ kind: "task", ...task, sessionId: conversations.current["teammates.researcher"]! })', why: "a task is looked for in the open conversation" },
+  { file: "src/components/App.tsx", from: 'openPopup({ kind: "task", ...task })', to: 'openPopup({ kind: "task", ...task, sessionId: conversations.current["teammates.researcher"]! })', why: "a task is looked for in the open conversation" },
 ];
 
 await goal("app-kit › what a plugin's screen shows opens", { model: "n/a", issue: "FIX-3398" })

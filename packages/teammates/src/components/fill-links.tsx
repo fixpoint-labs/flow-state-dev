@@ -1,7 +1,7 @@
 /**
  * What a plugin's fills open things with (`TeammatesLinks`): the page provides it once, and each
- * place that draws a fill with props hands it on. The panel puts its own sheet and task calls
- * over it, which close what is already open (`TeammatePanel`).
+ * place that draws a fill with props hands it on. The panel puts its own `openSheet`
+ * over it, which closes the sheet that is already open (`TeammatePanel`).
  */
 import { createContext, useContext } from "react";
 import type { TeammatesLinks } from "./fill-props";

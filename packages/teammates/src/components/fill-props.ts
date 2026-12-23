@@ -12,7 +12,7 @@ import type { ComponentType, ReactNode } from "react";
 export interface TeammatesLinks {
   /** Open a sheet of the `sheets` slot by its key, for one `item` or none. From a sheet, it takes that sheet's place. */
   readonly openSheet: (key: string, item?: string) => void;
-  /** Open a teammate's conversation, closing the sheet that is open. An id the teammates list doesn't show opens nothing. */
+  /** Open a teammate, on the conversation of theirs that Teammates picks, closing the sheet that is open. An id the teammates list doesn't show opens nothing. */
   readonly openTeammate: (workerId: string) => void;
   /** Open a task over the conversation: `sessionId` is the conversation that filed it, `taskId` its id there. From a sheet, it takes that sheet's place. */
   readonly openTask: (task: { readonly sessionId: string; readonly taskId: string }) => void;
@@ -23,7 +23,7 @@ export interface TeammatesLinks {
  * conversation, {@link TeammatesLinks}, and `SheetItem`, a card of Teammates' own that opens one item in the sheet beside the
  * panel as a task's card does: ringed while it is the open one, closing it when clicked again,
  * the sheet docked beside the panel while the card is drawn. Opening the open sheet and item again
- * closes it, and so does opening the open task again.
+ * closes it: `openSheet` does so only here.
  */
 export interface TeammatesPanelTabProps extends TeammatesLinks {
   readonly workerId: string;

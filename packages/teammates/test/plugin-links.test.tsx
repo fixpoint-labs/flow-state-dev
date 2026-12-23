@@ -107,16 +107,28 @@ describe("from a plugin's sheet", () => {
   });
 });
 
-it("opens a teammate from a button under a reply", async () => {
+it("opens a teammate, a task or a sheet from a button under a reply", async () => {
   setUiFills([
+    ...SHEETS,
     {
       slot: "replyButtons",
       key: "hand-on",
-      component: ({ openTeammate, ReplyButton }: TeammatesReplyButtonProps) => <ReplyButton onClick={() => openTeammate(WRITER)}>Ask Writer</ReplyButton>,
+      component: ({ openTeammate, openTask, openSheet, ReplyButton }: TeammatesReplyButtonProps) => (
+        <>
+          <ReplyButton onClick={() => openTask(TASK)}>The plan</ReplyButton>
+          <ReplyButton onClick={() => openSheet("board/detail", "clue-7")}>Clue 7</ReplyButton>
+          <ReplyButton onClick={() => openTeammate(WRITER)}>Ask Writer</ReplyButton>
+        </>
+      ),
     },
   ]);
   await open();
-  fireEvent.click((await screen.findAllByRole("button", { name: "Ask Writer" }))[0]!);
+  const pressFirst = async (name: string) => fireEvent.click((await screen.findAllByRole("button", { name }))[0]!);
+  await pressFirst("The plan");
+  expect(await screen.findByRole("dialog", { name: TASK_NAME }, POPUP_READ)).toBeTruthy();
+  await pressFirst("Clue 7");
+  expect(await screen.findByText("Reading clue-7")).toBeTruthy();
+  await pressFirst("Ask Writer");
   expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
 });
 
@@ -139,13 +151,23 @@ describe("from a plugin's panel tab", () => {
   );
   const tab = async () => fireEvent.click(await screen.findByRole("tab", { name: "Board" }));
 
-  it("opens a task, and closes it when it is the open one, as the panel's own cards do", async () => {
+  it("opens a task, and keeps it open when pressed again, as from any other screen", async () => {
     await open();
     await tab();
     await press("The plan");
     expect(await screen.findByRole("dialog", { name: TASK_NAME }, POPUP_READ)).toBeTruthy();
     await press("The plan");
-    await waitFor(() => expect(sheet(TASK_NAME)).toBeNull());
+    await act(async () => undefined);
+    expect(sheet(TASK_NAME)).toBeTruthy();
+  });
+
+  it("folds a panel that lies over the conversation, so the task it opened shows", async () => {
+    window.matchMedia = ((media: string) => ({ matches: media === PANEL_NARROW_QUERY, media, addEventListener() {}, removeEventListener() {} })) as never;
+    await open();
+    await tab();
+    await press("The plan");
+    expect(await screen.findByRole("dialog", { name: TASK_NAME }, POPUP_READ)).toBeTruthy();
+    expect(document.querySelector("[data-panel-drawer]")).toBeNull();
   });
 
   it("folds a panel that lies over the conversation, so the teammate it opened shows", async () => {

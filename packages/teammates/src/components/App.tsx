@@ -355,7 +355,7 @@ export function App() {
   }, [panelOver, setPanelFolded]);
   // Stable, as the panel's sheet context reads it.
   const openFromPanel = useMemo(() => fromPanel(togglePopup), [fromPanel, togglePopup]);
-  // What a plugin's screens open things with. A teammate opened this way shows: the sheet the click was in closes, and so
+  // What a plugin's screens open things with. What opens shows: the sheet the click was in closes, and so
   // does a panel over the conversation. An id the list doesn't show opens nothing.
   const links = useMemo<TeammatesLinks>(
     () => ({
@@ -365,7 +365,7 @@ export function App() {
         setPopup(undefined);
         fromPanel(selectWorker)(id);
       },
-      openTask: (task) => openPopup({ kind: "task", ...task }),
+      openTask: fromPanel((task) => openPopup({ kind: "task", ...task })),
     }),
     [openPopup, fromPanel, selectWorker],
   );

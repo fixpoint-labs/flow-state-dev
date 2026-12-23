@@ -239,15 +239,15 @@ export function TeammatePanel({
   const pluginTab = pluginTabs.find((fill) => fill.key === panelTab);
   // A kept plugin tab whose fill hasn't been listed yet is named once it is.
   const tabName = (id: string) => (isBuiltIn(id) ? PANEL_NAMES[id] : (pluginTabs.find((fill) => fill.key === id)?.title ?? ""));
-  // What a plugin tab is drawn with: `openSheet` and `openTask` close what they name when it is the open one, as the panel's own cards do; `SheetItem` is a card that does it.
+  // What a plugin tab is drawn with: `openSheet` closes the sheet it names when that is the open one; `SheetItem` is a card that does it.
   const sheets = useMemo<PanelSheets>(
     () => ({ opened: openedSheet, open: (sheet, item) => onOpen({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }) }),
     [openedSheet, onOpen],
   );
-  const { openTeammate } = useFillLinks();
+  const links = useFillLinks();
   const pluginProps = useMemo(
-    () => ({ workerId: worker.id, sessionId, openSheet: sheets.open, openTeammate, openTask: (task) => onOpen({ kind: "task", ...task }), SheetItem }) satisfies TeammatesPanelTabProps,
-    [worker.id, sessionId, sheets.open, openTeammate, onOpen],
+    () => ({ workerId: worker.id, sessionId, ...links, openSheet: sheets.open, SheetItem }) satisfies TeammatesPanelTabProps,
+    [worker.id, sessionId, links, sheets.open],
   );
   // The rail shows once there is more than one tab to pick, or as the way back into a folded panel; with one tab its header folds it.
   const rail = visibleTabs.length > 1 || folded;
