@@ -163,6 +163,17 @@ export async function withRoster(
   return { ...defaults, delegates: roster.map((worker) => worker.id) };
 }
 
+// FIX-3351 D1.
+/**
+ * Who the worker this turn runs as can hand work to now, as the board checks a
+ * filing: what an app's prompt line about them reads. Empty on a turn that
+ * loaded no worker.
+ */
+export async function turnDelegates(installation: WorkerInstallation, ctx: BlockContext): Promise<DelegateRecord[]> {
+  const defaults = await withRoster(installation, ctx, delegateDefaultsOf(turnConfigOf(ctx)));
+  return currentDelegates(ctx.session.state, defaults).delegates;
+}
+
 /**
  * Build a worker's delegates for the flow it runs on.
  *

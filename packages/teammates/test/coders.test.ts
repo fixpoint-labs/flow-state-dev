@@ -1,0 +1,89 @@
+// FIX-3351.
+/**
+ * A teammate's coders: one per coding agent on the team, and what its prompt says of the ones on its
+ * own list (which it can use, which it prefers, and the order it chooses in). Read off the lab's own
+ * host: the roster as the page reads it, and the system text the model was given.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { openHost, scratch } from "./scripted-host.ts";
+
+const LEAD = "teammates.chief-of-staff";
+const CODERS = ["teammates.claude-code", "teammates.codex", "teammates.cursor"];
+
+const coding = () => {
+  const s = scratch(true);
+  return { s, host: openHost(s, { on: true, repository: s.work }, {}, { scriptedHarnessStepMs: 1 }) };
+};
+
+describe("the team's coders", () => {
+  it("are one for each coding agent, each naming its own", async () => {
+    const host = await coding().host;
+    const coders = (await host.workforce.roster()).filter((entry) => entry.flow === "coder");
+    expect(coders.map(({ id, settings }) => [id, settings.harness])).toEqual([
+      ["teammates.claude-code", "claude-code"],
+      ["teammates.codex", "codex"],
+      ["teammates.cursor", "cursor"],
+    ]);
+  });
+});
+
+describe("what a teammate is told of its coders", () => {
+  /** The part of `worker`'s prompt that tells it its coders, or `undefined`. */
+  const told = async (host: Awaited<ReturnType<typeof openHost>>, worker: string) => {
+    await host.say(worker, "Hello");
+    return /Your coders[\s\S]*?(?=\\n\\n|"|$)/.exec(host.systems.at(-1)!)?.[0];
+  };
+
+  it("lists each with its agent and says to ask when nothing settles which", async () => {
+    const said = await told(await coding().host, LEAD);
+    for (const id of CODERS) expect(said).toContain(id);
+    expect(said).toContain("on Codex");
+    expect(said).toContain("ask the user which");
+    expect(said).not.toContain("preferred");
+  });
+
+  it("names the preferred one its settings hold", async () => {
+    const host = await coding().host;
+    await host.workforce.edit({ id: LEAD, settingsPatch: { preferredCoder: "teammates.codex" } });
+    expect(await told(host, LEAD)).toContain("your preferred coder, teammates.codex");
+  });
+
+  it("leaves out a coder taken off its list, and a preference for it counts as none", async () => {
+    const host = await coding().host;
+    await host.workforce.edit({ id: LEAD, settingsPatch: { preferredCoder: "teammates.codex", delegatesExcept: ["teammates.codex"] } });
+    const said = await told(host, LEAD);
+    expect(said).toContain("teammates.cursor");
+    expect(said).not.toContain("teammates.codex");
+    expect(said).not.toContain("preferred");
+  });
+
+  it("says nothing to a teammate with no coder on its list", async () => {
+    expect(await told(await coding().host, "teammates.writer")).toBeUndefined();
+  });
+
+  it("tells a teammate whose saved list names the old coder which ones there are now", async () => {
+    const host = await coding().host;
+    await host.workforce.edit({ id: LEAD, settingsPatch: { delegates: ["teammates.writer", "teammates.coder"] } });
+    await host.say(LEAD, "Hello");
+    const said = host.systems.at(-1)!;
+    expect(said).toContain("teammates.coder is gone");
+    for (const id of CODERS) expect(said).toContain(id);
+  });
+});
+
+it("refuses at start a folder's worker whose list names the old coder, naming the new ones", async () => {
+  const s = scratch(true);
+  const scope = join(s.work, ".flow-state");
+  const file = join(scope, "workforce", "teams", "teammates", "workers", "planner", "WORKER.md");
+  mkdirSync(join(file, ".."), { recursive: true });
+  writeFileSync(file, "---\ndescription: Plans.\ndelegates: [teammates.coder]\n---\n\nYou plan.\n");
+  const folders = { scopes: [{ path: scope, scope: "folder" as const }], trusted: (path: string) => path === scope };
+  const refused = await openHost(s, { on: true, repository: s.work }, {}, { folders, scriptedHarnessStepMs: 1 }).then(
+    () => "started",
+    (error: Error) => error.message,
+  );
+  expect(refused).toContain("workers/planner/WORKER.md");
+  for (const id of CODERS) expect(refused).toContain(id);
+});

@@ -10,6 +10,7 @@ import { listSlots } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { fileLabel, type FolderSources } from "@flow-state-dev/engine/folder";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
+import { BUILT_IN_CODERS, OLD_CODER } from "./coders.ts";
 import type { CodingState } from "./coding-state.ts";
 import { ALL_DELEGATES } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -135,7 +136,7 @@ async function readBuiltInTeam(tree: string, options: BuiltInTeamOptions, coding
 export async function openBuiltInTeam(tree: string, folders: FolderSources, options: BuiltInTeamOptions, coding?: CodingState): Promise<BuiltInTeam> {
   const { names, ...team } = await readBuiltInTeam(tree, options, coding?.on !== false);
   const { claims, coders, delegates } = await reservedClaims(team.roster, names, folders);
-  if (claims.length > 0) throw new Error(`teammates: a worker claims what only the built-in team has:\n${claims.map((line) => `  - ${line}`).join("\n")}`);
+  if (claims.length > 0) throw new Error(`teammates: a worker names what it can't:\n${claims.map((line) => `  - ${line}`).join("\n")}`);
   if (coding?.on === false && coders.length > 0) {
     throw new Error(
       `teammates: coding is off (${coding.reason}), and a worker runs on the coding flow:\n${coders.map((at) => `  - ${at}: names \`flow: ${CODER_FLOW}\`. Remove it, or turn coding on (the \`coding\` setting, teammates.coding): ${coding.remedy}`).join("\n")}`,
@@ -161,6 +162,8 @@ async function reservedClaims(builtIn: WorkforceRoster, names: ReadonlySet<strin
     const at = fileLabel(worker.file, sources.scopes);
     if (onCodingFlow(worker)) coders.push(at);
     if (names.has(worker.id)) problems.push(`${at}: "${worker.id}" is a built-in worker's name, and built-in names are reserved. Give this worker a name of its own.`);
+    if (Array.isArray(worker.declared.delegates) && worker.declared.delegates.includes(OLD_CODER) && !Object.hasOwn(read.workers, OLD_CODER))
+      problems.push(`${at}: its \`delegates:\` names "${OLD_CODER}", which is gone. Each coding agent is its own coder: name ${BUILT_IN_CODERS.join(", ")}, or the ones it may use.`);
     if (Object.hasOwn(worker.declared.mixins ?? {}, "githubReviewers")) problems.push(`${at}: declares \`mixins.githubReviewers\`, which only the built-in team may hold. Remove it.`);
     // Plugin Manager's tools write code that runs with the operator's rights once applied: the built-in team's alone, by its mixin or its flow.
     if (Object.hasOwn(worker.declared.mixins ?? {}, PLUGINS_MIXIN)) problems.push(`${at}: declares \`mixins.${PLUGINS_MIXIN}\`, which only the built-in team may hold. Remove it.`);

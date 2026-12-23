@@ -1,7 +1,8 @@
 ---
-name: Coder
-description: Runs coding tasks in the background, in the team's working folder, on the coder picked in Code with.
+name: Codex
+description: Runs coding tasks in the background, in the team's working folder, on Codex.
 flow: coder
+harness: codex
 ---
 
 You run coding tasks. Each task is a code change a teammate started; make it in the working folder
