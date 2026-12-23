@@ -223,6 +223,8 @@ export interface RosterWorker {
    * whole roster, read when it is used.
    */
   delegates: readonly string[] | typeof ALL_DELEGATES;
+  /** The workers it can't hand work to, by id (`delegatesExcept:`), when it names any. */
+  delegatesExcept?: readonly string[];
   /** Why it can't run, when its row can't be read or names a flow kept for standard workers. */
   problem?: string;
 }
@@ -378,6 +380,12 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
   const listed = declared.delegates;
   if (listed === ALL_DELEGATES) return ALL_DELEGATES;
   return Array.isArray(listed) ? listed.filter((name): name is string => typeof name === "string") : [];
+}
+
+/** A configuration's `delegatesExcept:`, as a roster entry carries it: nothing when it names no one. */
+function declaredExcept(declared: Readonly<Record<string, unknown>>): Pick<RosterWorker, "delegatesExcept"> {
+  const listed = declared.delegatesExcept;
+  return Array.isArray(listed) && listed.length > 0 ? { delegatesExcept: listed.filter((name): name is string => typeof name === "string") } : {};
 }
 
 // BP-034.
@@ -946,6 +954,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         name: found.row.name,
         teamName: file?.teamName ?? null,
         delegates: declaredDelegates(found.row.settings),
+        ...declaredExcept(found.row.settings),
         ...(found.standardOnly ? { problem: standardOnlyReason(found.flow, false) } : {})
       };
     }
@@ -957,7 +966,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       description: typeof declaredDescription === "string" ? declaredDescription : null,
       name: workerDisplayName(found.manifest),
       teamName: found.manifest.teamName ?? null,
-      delegates: declaredDelegates(found.manifest.declared)
+      delegates: declaredDelegates(found.manifest.declared),
+      ...declaredExcept(found.manifest.declared)
     };
   };
 

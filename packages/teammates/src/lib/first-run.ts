@@ -7,14 +7,10 @@ import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { displayName, suggestionsOf, takesTasks } from "./roster";
 
-/** The workers `worker` hands work to, by name: its declared delegates, from the roster as read, the ones plugins added last. */
-export function delegatesOf(worker: RosterEntry, workers: readonly RosterEntry[], context: AppContext | undefined): RosterEntry[] {
-  const declared = context?.delegates[worker.id];
-  if (declared === undefined) return [];
-  const others = workers.filter((w) => w.id !== worker.id);
-  const delegates = declared === "all" ? others : others.filter((w) => declared.includes(w.id));
+/** `workers` with the ones a plugin added last, so a line that names one names the user's own team first. */
+export function ownTeamFirst(workers: readonly RosterEntry[], context: AppContext | undefined): RosterEntry[] {
   const added = (w: RosterEntry) => context?.plugins[w.id] !== undefined;
-  return [...delegates.filter((w) => !added(w)), ...delegates.filter(added)];
+  return [...workers.filter((w) => !added(w)), ...workers.filter(added)];
 }
 
 /** A plugin's folder name as the sidebar says it: "field-crew" as "Field Crew". */
@@ -25,7 +21,7 @@ const titleOf = (plugin: string) => plugin.split("-").map((word) => word.charAt(
  * the plugin's name, whatever it hands on: the user's own team stays as they
  * made it however many plugins are on. The rest are split in two: workers with
  * no delegates of their own under Experts, and the ones with some in the team list. The rule is "declares
- * none", not "a lead names it" (`delegatesOf`): it moves every worker
+ * none", not "a lead names it": it moves every worker
  * that hands nothing on, a new hire included, whatever a lead's list says.
  * Nobody moves until some worker declares delegates, or nobody is read yet.
  */

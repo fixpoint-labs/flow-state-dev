@@ -11,11 +11,12 @@
  * that take one, and for no one else. Every add and every use runs the one check
  * (`./delegate-check`).
  *
- * The list is server-written session state (`./delegate-list`): copied from
- * the worker's `delegates:` the first time it is read or changed, changed
- * only by these actions and tools, and never seeded by a session create.
- * `delegates: all` is the user's roster as it stands, read on every call and
- * never copied by a read (D2).
+ * The list is server-written session state (`./delegate-list`): the worker's
+ * `delegates:` until it is changed, or a coordinator routes its first message,
+ * changed only by these actions and tools, and never seeded by a session
+ * create. A read writes nothing. `delegates: all` is the user's roster as it
+ * stands, read on every call. The worker's `delegatesExcept` comes off every
+ * answer.
  *
  * **Who changes the list**: the user, through the
  * actions. A model gets `listDelegates` on every worker with a board, and
@@ -40,7 +41,6 @@ import {
   delegateRecordSchema,
   delegateSessionStateSchema,
   delegateRefSchema,
-  readDelegates,
   type DelegateChange,
   type DelegateDefaults,
   type DelegateList,
@@ -127,7 +127,7 @@ function listOutput(listed: Listed) {
 
 /**
  * The defaults a worker's configuration names: its `delegates:`, and a
- * coordinator's `fallback:`. `delegates: all` comes back `all: true` with no
+ * coordinator's `fallback:`, and its `delegatesExcept:`. `delegates: all` comes back `all: true` with no
  * names; {@link withRoster} fills them from the roster for one call.
  */
 export function delegateDefaultsOf(config: Readonly<Record<string, unknown>>): DelegateDefaults {
@@ -136,6 +136,7 @@ export function delegateDefaultsOf(config: Readonly<Record<string, unknown>>): D
   return {
     delegates,
     ...(all ? { all: true } : {}),
+    ...(Array.isArray(config.delegatesExcept) && config.delegatesExcept.length > 0 ? { except: config.delegatesExcept as string[] } : {}),
     ...(typeof config.fallback === "string" ? { fallback: config.fallback } : {})
   };
 }
@@ -226,7 +227,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
   };
   const list = async (ctx: BlockContext): Promise<Listed> => {
     const defaults = await ownerDefaults(ctx);
-    return { list: await readDelegates(ctx.session, defaults), filingSessionId: await filingSessionIdOf(ctx.session) };
+    return { list: currentDelegates(ctx.session.state, defaults), filingSessionId: await filingSessionIdOf(ctx.session) };
   };
   /**
    * `listed`, each delegate with what it does and what it takes now, from the
@@ -251,18 +252,8 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
     }
     return { ...listed, delegates };
   };
-  /** The list as `listDelegates` answers it: read, copying the defaults in on a first read. */
+  /** The list as `listDelegates` and the delegates view answer it. */
   const read = async (ctx: BlockContext) => described(ctx, listOutput(await list(ctx)));
-  // FIX-2776 D1.
-  /**
-   * The list as the delegates view answers it: the same records and the same
-   * check as {@link read}, without its first-read write, which a view can't
-   * make. A list never written reads as the defaults it would copy in now.
-   */
-  const peek = async (ctx: BlockContext) => {
-    const list = currentDelegates(ctx.session.state, await ownerDefaults(ctx));
-    return described(ctx, listOutput({ list, filingSessionId: await filingSessionIdOf(ctx.session) }));
-  };
 
   /** Throw a refusal, for the actions. */
   const orRefuse = (changed: Changed) => {
@@ -348,11 +339,9 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
   // FIX-2776 D1.
   /**
    * The session's delegates as a session view, `delegates`: what
-   * `listDelegates` answers, read without writing, so a screen watches it
+   * `listDelegates` answers, so a screen watches it
    * with `useView` and hears every change to the session's list, the
-   * coordinator's own tool's included. A read never pins a list,
-   * `delegates: all`'s or any other: only a change, or the action's or the
-   * tool's read, does.
+   * coordinator's own tool's included.
    */
   const view = defineView({
     scope: "session",
@@ -361,7 +350,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
       inputSchema: z.object({}).strict(),
       outputSchema: delegateReadOutputSchema,
       ...blockBase,
-      execute: async (_input, ctx) => peek(ctx)
+      execute: async (_input, ctx) => read(ctx)
     })
   });
 

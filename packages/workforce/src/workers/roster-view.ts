@@ -46,8 +46,9 @@ const rosterEntrySchema = z.object({
   edited: z.boolean(),
   /**
    * The settings its flow shows (`showSettings` where the app registers the
-   * flow), with the worker's values: a coding worker's `harness`, say. Only
-   * the keys the worker sets; `{}` when its flow shows none.
+   * flow), with the worker's values: a coding worker's `harness`, say. And
+   * any worker's `delegates` and `delegatesExcept`, who it can hand work to.
+   * Only the keys the worker sets.
    */
   settings: z.record(z.unknown())
 });

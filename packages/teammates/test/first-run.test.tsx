@@ -12,7 +12,7 @@ import type { Client } from "@flow-state-dev/client";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/browser";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { App } from "../src/components/App";
-import { delegatesOf, emptyLine, sidebarGroups, starterLines } from "../src/lib/first-run";
+import { emptyLine, sidebarGroups, starterLines } from "../src/lib/first-run";
 import { scriptedServer, ScriptedProvider, rosterEntry } from "./scripted-server";
 
 afterEach(() => {
@@ -25,31 +25,24 @@ const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): Roster
 const coder = { flow: CODER_FLOW };
 const context = (delegates: Record<string, "all" | string[]>, plugins: Record<string, string> = {}) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins });
 
+/** A client whose lab-context and readiness reads are changed by `edit`. */
+const editedReads = (lab: ReturnType<typeof scriptedServer>, edit: (view: string, value: unknown) => unknown) =>
+  ({
+    ...lab.client,
+    view: async (ref: { view: string }, input: unknown, options?: unknown) => {
+      const read = await lab.client.view(ref as never, input as never, options as never);
+      return { ...read, value: edit(ref.view, read.value) };
+    },
+  }) as unknown as Client;
+
 describe("the first run's lines", () => {
-  it("names the delegates the roster and the declared list give, so two rosters read differently", () => {
+  it("names the delegates it is given, so two teams read differently", () => {
     const lead = row("t.lead", "Lead");
-    const one = [lead, row("t.scout", "Scout"), row("t.forge", "Forge", coder)];
-    const two = [lead, row("t.scribe", "Scribe"), row("t.anvil", "Anvil", coder)];
-    const a = emptyLine(lead, delegatesOf(lead, one, context({ "t.lead": "all" })));
-    const b = emptyLine(lead, delegatesOf(lead, two, context({ "t.lead": "all" })));
-    expect(a).toBe("Lead runs the work with you: it asks Scout and starts coding tasks on Forge. This is your one conversation with it.");
-    expect(b).toContain("asks Scribe and starts coding tasks on Anvil");
-    expect(starterLines(lead, delegatesOf(lead, two, context({ "t.lead": "all" })))).toContain("Ask Scribe to look into something for me");
-  });
-
-  it("suggests one of the user's own team before one a plugin added, wherever the roster lists it", () => {
-    const lead = row("t.lead", "Lead");
-    const roster = [row("artifacts-maker", "Maker"), lead, row("t.scout", "Scout")];
-    const from = (delegates: "all" | string[]) => starterLines(lead, delegatesOf(lead, roster, context({ "t.lead": delegates }, { "artifacts-maker": "artifacts" })));
-    expect(from("all")).toContain("Ask Scout to look into something for me");
-    expect(from(["artifacts-maker"])).toContain("Ask Maker to look into something for me");
-  });
-
-  it("names only the listed delegates, and none for a worker that declares none", () => {
-    const lead = row("t.lead", "Lead");
-    const roster = [lead, row("t.scout", "Scout"), row("t.other", "Other")];
-    expect(delegatesOf(lead, roster, context({ "t.lead": ["t.scout"] })).map((w) => w.name)).toEqual(["Scout"]);
-    expect(delegatesOf(row("t.scout", "Scout"), roster, context({ "t.lead": "all" }))).toEqual([]);
+    const one = [row("t.scout", "Scout"), row("t.forge", "Forge", coder)];
+    const two = [row("t.scribe", "Scribe"), row("t.anvil", "Anvil", coder)];
+    expect(emptyLine(lead, one)).toBe("Lead runs the work with you: it asks Scout and starts coding tasks on Forge. This is your one conversation with it.");
+    expect(emptyLine(lead, two)).toContain("asks Scribe and starts coding tasks on Anvil");
+    expect(starterLines(lead, two)).toContain("Ask Scribe to look into something for me");
     expect(emptyLine(row("t.scout", "Scout", { description: "Finds facts." }), [])).toBe("Say hello to Scout. This is your one conversation with it. Finds facts.");
   });
 });
@@ -139,16 +132,6 @@ describe("the context strip", () => {
     fireEvent.pointerDown(document.body);
     await waitFor(() => expect(remedy()).toBeNull());
   });
-
-  /** A client whose lab-context and readiness reads are changed by `edit`. */
-  const editedReads = (lab: ReturnType<typeof scriptedServer>, edit: (view: string, value: unknown) => unknown) =>
-    ({
-      ...lab.client,
-      view: async (ref: { view: string }, input: unknown, options?: unknown) => {
-        const read = await lab.client.view(ref as never, input as never, options as never);
-        return { ...read, value: edit(ref.view, read.value) };
-      },
-    }) as unknown as Client;
 
   it("warns in the composer when the teammate's default harness can't run here, so a coding task isn't sent to one that will fail", async () => {
     const lab = scriptedServer({ speed: 0.05 });
@@ -246,5 +229,16 @@ describe("an empty conversation", () => {
     await waitFor(() => expect((screen.getByLabelText(`Message ${hired.id}`) as HTMLTextAreaElement).value).toBe("What can you help me with?"));
     // Nothing reached the worker flow's door.
     expect(lab.sends).toHaveLength(0);
+  });
+
+  it("suggests one of the user's own team before one a plugin added, wherever the roster lists it", async () => {
+    const lab = scriptedServer({ speed: 0.05, plugins: { "teammates.researcher": "artifacts" } });
+    const { id } = await lab.hire({ name: "scout", role: "Finds facts.", instructions: "Find facts." });
+    // The new hire hands work to both; the roster lists the plugin's Researcher first.
+    const client = editedReads(lab, (view, value) => (view === "delegates" ? { ...(value as object), delegates: ["teammates.researcher", "teammates.writer"].map((worker) => ({ worker })) } : value));
+    render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${id}`) }, { timeout: 3_000 }));
+    const lines = await screen.findByRole("list", { name: "Starter lines" });
+    expect(await within(lines).findByRole("button", { name: "Ask Writer to look into something for me" })).toBeTruthy();
   });
 });

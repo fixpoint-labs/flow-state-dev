@@ -20,9 +20,10 @@ export const teammates: AppInventory = {
    * instructions (`TEAM.md`, `WORKER.md` under `workforce/`) are its own
    * content, not glue: capping them pushes nothing into packages, so they
    * count as content. The code stays capped, so reusable behaviour still
-   * can't settle in the app.
+   * can't settle in the app. Raised from 255 to 275 for the `coder` kit
+   * and its `workerSettings` slot: a kit is declared in `kit.mts`.
    */
-  configLines: 255,
+  configLines: 275,
   instructions: "content",
   /**
    * The `teammates` command's install shell: the command and its bin

@@ -171,8 +171,8 @@ describe("a line the conversation draws as nothing", () => {
     expect(view.container.querySelector("[data-chat-activity]")).toBeNull();
   });
 
-  it("leaves a conversation with nothing drawn empty, with its starter lines", () => {
+  it("leaves a conversation with nothing drawn empty, with its starter lines", async () => {
     const view = shown({ lines: linesOf([waitOnTask]), running: false, stopping: false, backgroundRunning: 0 });
-    expect(view.getByRole("list", { name: "Starter lines" })).toBeTruthy();
+    expect(await view.findByRole("list", { name: "Starter lines" })).toBeTruthy();
   });
 });
