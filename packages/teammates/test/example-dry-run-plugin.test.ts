@@ -3,15 +3,18 @@
  * where a plan stops and how it is put right, and the model calls that act it out. Its screens:
  * `example-dry-run-ui.test.tsx`.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, asText, cast, type Edit, falls, fixed, fromTheDark, judge, known, looksLikePlan, LONGEST, MOST, NO_PLAN, onStage, type Plan, reason, Refused, type Ruling, running, sceneOf, settle, TOO_LONG, unanswered, type Verdict } from "../../../plugins/dry-run/ui/rules";
 import { SAMPLE } from "../../../plugins/dry-run/ui/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
-import { NEED, players, READING, RULING, send, start, stored, TEXT } from "./example-dry-run-model";
+import { MODEL, NEED, players, READING, RULING, send, start, stored, TEXT } from "./example-dry-run-model";
 
 const SLUG = "dry-run";
-afterEach(closePlugins);
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
 
 const FINE: Verdict = { stop: null, note: "", role: null };
 type Line = readonly [who: string, text: string, tells?: string];
@@ -269,7 +272,7 @@ describe("dry-run plugin", () => {
     expect(marketing).toContain("Product hands the terms to Marketing");
     for (const other of ["secret discount table", "draws the price page", "prepares answers", "Legal is"]) expect(marketing).not.toContain(other);
     expect(calls.filter((call) => call.kind === "rule")).toHaveLength(1);
-    expect(new Set(calls.map((call) => call.model))).toEqual(new Set(["maker/one"]));
+    expect(new Set(calls.map((call) => call.model))).toEqual(new Set([MODEL]));
 
     // It is all still there after a restart, for this user only.
     app = await app.restart();
@@ -326,10 +329,28 @@ describe("dry-run plugin", () => {
     expect(falls((await start(app)).plan)).toEqual([]);
   });
 
+  it("runs only a model it allows, whatever a request names", async () => {
+    const { resolver, calls } = players();
+    const app = await openPlugin(SLUG, { model: resolver });
+    const ask = async (model: string) => send(app, "start", { id: `for-${model}`, over: (await stored(app)).id, text: TEXT, model });
+    for (const key of ["AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "OPENAI_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"]) vi.stubEnv(key, undefined);
+    expect((await ask("anthropic/claude-opus-5-6")).refused).toContain("Dry Run can't use anthropic/claude-opus-5-6");
+    expect(calls).toEqual([]);
+    vi.stubEnv("OPENAI_API_KEY", "k");
+    expect((await ask("anthropic/claude-opus-5-6")).plan.model).toBe("openai/gpt-6-luna");
+    // From the same maker, when there is a key for one.
+    vi.stubEnv("ANTHROPIC_API_KEY", "k");
+    expect((await ask("anthropic/claude-opus-5-6")).plan.model).toBe("anthropic/claude-haiku-5-5");
+    expect(new Set(calls.map((call) => call.model))).toEqual(new Set(["openai/gpt-6-luna", "anthropic/claude-haiku-5-5"]));
+    // Unless whoever runs the server chose it.
+    vi.stubEnv("TEAMMATES_MODELS", "openai/gpt-6-luna, anthropic/claude-opus-5-6");
+    expect((await ask("anthropic/claude-opus-5-6")).plan.model).toBe("anthropic/claude-opus-5-6");
+  }, 20_000);
+
   it("gives no teammate a tool, and none can touch the plan by asking for one", async () => {
     const { resolver: plays } = players();
     const script = scriptedModel([callTool("rerun", {}), say("Hello.")]);
-    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (id === "maker/one" ? plays : script.resolver)(id), { resolveId: (id: string) => id }) as typeof plays });
+    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (id === MODEL ? plays : script.resolver)(id), { resolveId: (id: string) => id }) as typeof plays });
     const { plan: before } = await start(app);
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });

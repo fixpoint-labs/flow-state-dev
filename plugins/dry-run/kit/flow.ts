@@ -2,6 +2,7 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { type Edit, HOW, LONGEST, open, type Plan, PROPS, type Ruling, settle } from "../ui/rules";
+import { allowed } from "./models";
 import { playing, READING, reading, RULING, ruling } from "./players";
 import { change, planSchema, readPlan, resources } from "./store";
 
@@ -118,7 +119,9 @@ const put = handler({
   resources,
   execute: async (input, ctx) => {
     const run = crypto.randomUUID();
-    const { refused } = await change(ctx, () => ({ do: "start", ...input, run }));
+    const model = allowed(input.model);
+    if (model === undefined) return { run, steps: [], refused: `Dry Run can't use ${input.model}, and there is no key for a model it can use.` };
+    const { refused } = await change(ctx, () => ({ do: "start", ...input, model, run }));
     return { run, steps: [], ...(refused === undefined ? {} : { refused }) };
   },
 });

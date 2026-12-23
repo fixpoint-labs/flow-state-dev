@@ -65,5 +65,7 @@ export async function send(app: OpenedPlugin, action: string, input: object = {}
   if (done.status !== "completed") throw new Error(`${action}: ${JSON.stringify(done.error)}`);
   return done.output as { plan: Plan; refused?: string };
 }
-export const start = (app: OpenedPlugin, over = "", text = TEXT) => send(app, "start", { id: `plan-${(sessions += 1)}`, over, text, model: "maker/one" });
+/** One the plugin allows, and not the one the teammates use. */
+export const MODEL = "openai/gpt-6-sol";
+export const start = (app: OpenedPlugin, over = "", text = TEXT) => send(app, "start", { id: `plan-${(sessions += 1)}`, over, text, model: MODEL });
 export const stored = async (app: OpenedPlugin, user?: string) => (await app.client(user).view(viewRef("dry-run", "show"), {} as never)).value as Plan;

@@ -182,6 +182,7 @@ function Unread({ held }: { held: Stored }) {
 
 /** The user's plan, from the moment it is being read: one stage throughout, so the curtain opens on step 1. */
 function Own({ held, onWrite }: { held: Stored; onWrite: (text?: string) => void }) {
+  const model = useModel();
   return (
     <>
       <header className="dr-top">
@@ -191,6 +192,7 @@ function Own({ held, onWrite }: { held: Stored; onWrite: (text?: string) => void
         </Button>
       </header>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
+      {model === undefined || model.id === held.plan.model ? null : <p className="dr-hint">Acted out on {held.plan.model}, not on the model your teammates use.</p>}
       <Acted held={held} primary="fix" onEdit={onWrite} />
     </>
   );
