@@ -12,7 +12,7 @@ import {
   apply, begin, cheaperFor, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, LOST_AFTER, modelName, money, MOST_TRIES, percent, pickedSide, pricesOf,
   Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictOf,
 } from "../../../plugins/budget-keeper/ui/rules";
-import { closePlugins, openPlugin, type OpenedPlugin, packExample } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "budget-keeper";
 const WRITER = "teammates.writer";
@@ -249,6 +249,21 @@ describe("budget-keeper plugin", () => {
     const tokens = workers[0]!.bySource[0]!;
     expect(tokens.inputTokens).toBeGreaterThan(0);
     expect(spend.usd).toBeCloseTo((tokens.inputTokens * 0.1 + tokens.outputTokens * 0.5) / 1e6);
+  });
+
+  it("claims no spend for a model that never says what it used", async () => {
+    // This model answers and calls a tool, and reports no tokens.
+    const { resolver, calls } = scriptedModel([callTool("listTasks", {}), say("Hello.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: WRITER });
+    const { requestId } = await workforce.send(session.id, "Hi");
+    await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+    expect(calls).toHaveLength(2);
+    const { workers } = await view<{ workers: Usage[] }>(app, "workforce-roster", "workerUsage", { days: 7 });
+    const spend = spendOf(workers, pricesOf({}, LISTED));
+    expect(spend.tokens).toBe(0);
+    expect(headline(spend, name)).toBe("Nothing spent yet");
   });
 
   it("puts one job to both models, tells nobody which is which before the pick, and keeps it all over a restart", async () => {
