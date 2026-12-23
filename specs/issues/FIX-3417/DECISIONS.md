@@ -32,7 +32,8 @@ What is left: the plugin's short line is still words the model reads. It is limi
 as a quoted description, and comes from a plugin you approved. Its code still runs on your computer, as
 any plugin's does.
 
-**Locks in** the slot's name and the shape `{ title, text, by }`.
+**Locks in** the two fields on a page, `takes` and `receive`, and the shape `{ title, text, by }`. A plugin
+with no page can't take text: **Open** would have nowhere to go.
 
 **What would change my mind:** the second and third plugins to use it need more fields.
 
@@ -64,7 +65,12 @@ Builder's review checks it.
 - **With no plugin that takes text, there is no tool.** The list of plugins is still there.
 - **A text that a teammate wrote as a task's result is copied by the server**, never typed again by a model.
 - **A send that fails says so**, on the line and to the teammate, in Teammates' words.
-- **The same send tried twice keeps one record.** The entry is handed a key for that.
+- **One send that is retried keeps one record.** The entry is handed a key for that. Asking again is a new
+  send, and makes a new record.
+- **A task's result is sent only from the conversation that holds the task.** Any other id is not found,
+  another user's included.
+- **The list names every plugin, not only those that take text**, because Jake asked that Chief of Staff be
+  aware of all of them. It has a length limit.
 
 ## Settled by trying it
 
@@ -78,3 +84,11 @@ Tried on `main` at `2b39f9ab7`, in the real app with a scripted model:
 **Not tried:** a real model. Whether Chief of Staff retypes a long pasted text without changing it is
 open. If it doesn't, the tool also takes the id of a message in the conversation, and the server copies
 that.
+
+## Notes from review
+
+For the implementer to weigh:
+
+- A plugin's address varies, so `dispatcher`'s own docs point to a router over declared dispatchers.
+- Say how the plugin's session is keyed: one for each conversation and plugin, or one for each send.
+- The id of a message as a third input waits for the real-model check to fail without it.

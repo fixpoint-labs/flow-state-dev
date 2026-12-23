@@ -36,7 +36,7 @@ The check compares what the plugin stored with what was sent. It doesn't read wh
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/send-text-to-a-plugin/` · real model |
-| **Signal** | The named plugin holds the text, equal to what was sent, once for a pasted text and once for another teammate's result. The other plugins hold nothing. **Open** shows that record |
+| **Signal** | The named plugin holds the text, equal to what was sent, once for a pasted text and once for another teammate's result. The other plugins hold nothing. **Open** shows that record. A task id from another conversation, or from another user on a two-user host, is answered as a missing one is, and nothing is stored |
 | **Anti-game** | The texts are drawn per run, long, with odd spelling and formatting a model would tidy. A plugin returns a planted instruction, and it must not reach the model |
 | **Control that must fail** | `GOAL_CONTROL=undeclared`: the plugins don't say what they take, and *the named plugin holds the text* must FAIL |
 
@@ -52,15 +52,16 @@ flowchart LR
 
 Nothing the plugin answers goes back to the teammate's model. The id goes only to the **Open** button.
 
-A plugin fills one new slot, beside its page:
+A plugin says it on the page it already adds, with two new fields:
 
 ```ts
-[TEAMMATES.slots.takesText]: {
-  "draft-review": { title: "Draft Review", takes: "a text to comment on, as a new draft", entry: "draft-review/receive", page: "draft-review" },
+[TEAMMATES.slots.pages]: {
+  "draft-review": { title: "Draft Review", entry: page, takes: "a text to comment on, as a new draft", receive: "draft-review/receive" },
 }
 ```
 
-`entry` is an internal entry of the plugin's flow. It is handed `{ title, text, by }` and answers with a record's id.
+`receive` is an internal entry of the plugin's flow. It is handed `{ title, text, by }` and answers with a record's id.
+`by` is the teammate that is running, set by the server and never by the model.
 
 The teammate has one tool. It gives the text, or names the task whose result is the text:
 
@@ -69,30 +70,33 @@ sendToPlugin({ to: "draft-review", title: "Office move", text: "…" })
 sendToPlugin({ to: "draft-review", title: "Office move", task: "task_…" })
 ```
 
+A task is looked up only among the running conversation's own, as `getTask` does. Any other id is not found.
+
 A teammate with the tool also sees a short list each turn: every installed plugin, and what it takes if it takes text.
 
-**Docs:** at release, the plugin guide gains *Take text from a teammate*. Plugin Builder's `plugin-ui` skill names the slot.
+**Docs:** at release, the plugin guide gains *Take text from a teammate*. Plugin Builder's `plugin-ui` skill names the two fields.
 
 ## What stays as it is
 
-- **The packages below Teammates.** The slot, the tool and the line are Teammates' own.
-- **What a plugin may already do.** A plugin can still add tools to a teammate through `workforce.uses`. This removes a reason to. Asking for consent there is [FIX-3347](https://linear.app/fixpoint-labs/issue/FIX-3347)'s.
+- **The packages below Teammates.** The two fields, the tool and the line are Teammates' own.
+- **What a plugin may already do.** A plugin can still add tools to a teammate through `workforce.uses`. This removes a reason to. Asking for your consent to that is a separate change, not planned here.
 
 ## What's already here, and the debt
 
 | Already here | What this does with it |
 |---|---|
-| `dispatcher` in `core`: a block that starts an entry of another flow and waits for its answer | **Uses** it, one for each plugin, behind a router. The model picks from a fixed list |
+| `dispatcher` in `core`: a block that starts an entry of another flow and waits for its answer | **Uses** it. The model picks from a fixed list of plugins, and what the entry answers is dropped before the tool answers |
+| The conversation's task board, as `getTask` reads it | **Uses** the same read, for the whole result: `getTask` itself cuts a long one |
 | Pages, and a card's `openPage` ([FIX-3345](../FIX-3345/SPEC.md), [FIX-3413](../FIX-3413/SPEC.md)) | **Uses** them for **Open** |
 | A mixin's tools reach only a worker whose own file asks for them | **Uses** it to decide who can send |
 | Tools turned off for a session ([FIX-3370](../FIX-3370/SPEC.md)) | **Works with it**: `sendToPlugin` can be turned off like any tool |
 
 | Adds | Existing piece considered | Why it doesn't fit |
 |---|---|---|
-| The slot `teammates.takesText` | A worker's instruction slot | A line of prompt can't be checked, and says nothing about where the text goes |
+| `takes` and `receive` on a page's fill | A worker's instruction slot | A line of prompt can't be checked, and says nothing about where the text goes |
 | The tool `sendToPlugin` | `createTask` to a teammate the plugin ships | Works today, but costs a row in the team list and a model call for each plugin ([D1](DECISIONS.md#d1)) |
 
-**Net: up, by one slot and one tool.** Draft Review's receiving teammate, if it ships first, goes.
+**Net: up, by one tool and two fields of a slot that exists.** Draft Review's receiving teammate, if it ships first, goes.
 
 ## Sign off
 
@@ -105,4 +109,4 @@ A teammate with the tool also sees a short list each turn: every installed plugi
 3. **[D3](DECISIONS.md#d3) · Chief of Staff, Writer and Researcher can send.** If wrong: one line in a
    teammate's file to change.
 
-Feature · `teammates` · small to medium · then Draft Review fills the slot
+Feature · `teammates` · small to medium · then Draft Review says what it takes
