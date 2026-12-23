@@ -6,15 +6,14 @@
  * its posts to them, and any worker files tasks for the ones that take one.
  *
  * A delegate record is a worker, an optional note on what it's good at, and an
- * optional target a caller resolves (the workstream address). Records
- * are told apart by worker and target together, so one worker with two
- * targets is two delegates; uniqueness and the cap go by the record.
+ * optional target. Records are told apart by worker and target together, so
+ * one worker with two targets is two delegates; uniqueness and the cap go by
+ * the record. No delegate action writes a target, and a task that names one
+ * is refused at filing.
  *
  * The list is `null` until the session's delegates are first read or
- * changed, and is then a copy of the worker's defaults, with any records the
- * flow seeds the session with (a project coordinator's: one per workstream
- * its user has open in the project). The defaults are never written back, so
- * a change stays in the session it was made in.
+ * changed, and is then a copy of the worker's defaults. The defaults are
+ * never written back, so a change stays in the session it was made in.
  *
  * Every change is one versioned write that recomputes on retry: two changes
  * arriving together both land, and neither is lost. Only this module writes
@@ -65,7 +64,7 @@ export const delegateSessionStateSchema = z.object(delegateStateShape);
 // FIX-2081 D2.
 /**
  * A worker's defaults: the worker ids its configuration lists, and its
- * fallback; and the records the flow seeds this session with, beside them.
+ * fallback.
  *
  * `all`: the configuration says `delegates: all`, and
  * `delegates` holds the roster as it stands, read for this call. Such a list
@@ -76,7 +75,6 @@ export type DelegateDefaults = {
   delegates: readonly string[];
   all?: boolean;
   fallback?: string;
-  records?: readonly DelegateRecord[];
 };
 
 /** The conversation's delegates and fallback, seeded from the defaults when never set. */
@@ -97,7 +95,7 @@ export function currentDelegates(state: Readonly<Record<string, unknown>>, defau
   const delegates = state[DELEGATES_STATE] as DelegateRecord[] | null;
   if (delegates === null) {
     return {
-      delegates: [...defaults.delegates.map((worker) => ({ worker })), ...(defaults.records ?? []).map((record) => ({ ...record }))],
+      delegates: defaults.delegates.map((worker) => ({ worker })),
       fallback: defaults.fallback === undefined ? null : { worker: defaults.fallback }
     };
   }

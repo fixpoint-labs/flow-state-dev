@@ -20,7 +20,7 @@ import ts from "typescript";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { REPO_ROOT, repoPath } from "../lib/paths.mts";
 import { checkoutFor } from "../lib/checkout.mts";
-import { goal } from "../lib/goal.mts";
+import { controlHeld, goal } from "../lib/goal.mts";
 import { count, describeCount, indexTree, PLANT_ROW_7 } from "./count.mts";
 import { CODER_SHAPE, FILE_TRIES, fileFromLine, occurrencesOf, serveDevteam, waitFor, type Row, type ServedDevteam } from "./devteam.mts";
 
@@ -213,7 +213,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
         const settled = await waitFor(() => {
           const row = devteam.rows().find((r) => r.id === filed.row.id);
           const notice = row === undefined ? undefined : noticeOf(row, "errored");
-          return row?.status === "errored" && notice?.takenBy !== undefined ? { row, notice } : undefined;
+          return row?.status === "failed" && notice?.takenBy !== undefined ? { row, notice } : undefined;
         }, 4 * 60_000);
         if (settled === undefined) {
           missed = `task ${filed.row.id} never ended errored with its notice taken`;
@@ -248,7 +248,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     const settled = await waitFor(() => {
       const row = devteam.rows().find((r) => r.id === filed.row.id);
       const notice = row === undefined ? undefined : noticeOf(row, "completed");
-      return row?.status === "completed" && notice?.takenBy !== undefined ? { row, notice } : undefined;
+      return row?.status === "done" && notice?.takenBy !== undefined ? { row, notice } : undefined;
     }, 4 * 60_000);
     // The claim is about an ending owed while the line's request runs: one that landed after it says nothing.
     const landed = over("endings that landed while the line's request ran", settled?.notice.landedDuring === filed.requestId ? [settled] : []);
@@ -257,7 +257,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     const said = items.some((i) => i.type === "message" && i.data.role === "assistant" && JSON.stringify(i.data.content ?? "").includes(filed.row.id) && /completed/.test(JSON.stringify(i.data.content ?? "")));
     // The getTask read the answer again hands the model is kept in request state, never stored as an item.
     const reads = (devteam.requestState(filed.requestId).taskEndingReads ?? []) as Array<{ taskId?: string; result?: { task?: { status?: string } } }>;
-    const read = reads.some((r) => r.taskId === filed.row.id && r.result?.task?.status === "completed");
+    const read = reads.some((r) => r.taskId === filed.row.id && r.result?.task?.status === "done");
     const taken = settled!.notice.takenBy === filed.requestId;
     if (check("ending-taken", taken && said && read, `notice taken by ${settled!.notice.takenBy} (the line's request is ${filed.requestId}); its line in that request: ${said}; its getTask read in that request's state: ${read}`)) {
       evidence(`the line's request ${filed.requestId} took ${filed.row.id}'s ending: its line is in its items and its getTask read in its state`);
@@ -274,7 +274,7 @@ await goal("closure-hooks › it proves hooks across three apps", { model: "open
     const memory = leg.memory ?? run("memory");
     if (check("memory", memory.status === 0, `the memory goal exited ${memory.status}`)) evidence("memory goal: PASS");
     const main = run("memory", "main");
-    if (check("memory-main", main.status === 1 && failuresTagged(main.output, "c:listed-once").length > 0, `memory main: exit ${main.status}`)) evidence("memory main: c red on the base");
+    if (check("memory-main", controlHeld(main.status, main.output) && failuresTagged(main.output, "c:listed-once").length > 0, `memory main: ${main.output.split("\n").find((l) => l.startsWith("CONTROL")) ?? `exit ${main.status}`}`)) evidence("memory main: c red on the base");
     evidence("the kit-fills goal is legs b and c");
   })
   .leg("sweep", "the seams, the refusals, the docs and every not-done-if state", ({ root, check, over, evidence }) => {

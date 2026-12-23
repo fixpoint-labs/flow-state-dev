@@ -118,6 +118,7 @@ export async function withCascadeNamed(
     // What it cancelled before failing is named below; the rest waits for the next touch.
   }
   const { cancelled: _sent, ...rest } = notice;
+  await board.ref.loadCancelledBy?.(row.id);
   const named = cancelledDependents(row, board.ref.list(), taskFiler);
   return named.length > 0 ? { ...rest, cancelled: named } : rest;
 }

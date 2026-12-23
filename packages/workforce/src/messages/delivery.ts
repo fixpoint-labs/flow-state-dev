@@ -38,25 +38,20 @@ import { decideTake, hasEnded, nextResendAt, NOTICE_DUE_MS } from "@flow-state-d
 import { z } from "zod";
 import { DISPATCH_ENTRY } from "../conversation-board/board-entries";
 import type { WorkerInstallation } from "../workers/installation";
-import { MESSAGE_RECEIVED_ENTRY, SEND_MESSAGE_TOOL, SENDS_MESSAGES_MARK, WORKER_MESSAGES_OWED_STATE, WORKER_REPLIES_OWED_STATE } from "./keys";
+import { MESSAGE_RECEIVED_ENTRY, TELL_TOOL, SENDS_MESSAGES_MARK, WORKER_MESSAGES_OWED_STATE } from "./keys";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
 
 /** The host's debt age when it keeps no wakes to say one: a day. */
 const DEFAULT_DEBT_AGE_MS = 24 * 60 * 60 * 1000;
 
-/** One id a session owes, and the request beside it. Both owed lists use it. */
+/** One id a session owes, and the request beside it. */
 const owedEntrySchema = z.object({ id: z.string().min(1), by: z.string().min(1) });
 
 type OwedEntry = z.infer<typeof owedEntrySchema>;
 
-/** One reply the session owes: the message id, and the request that landed it. */
-export type OwedReply = OwedEntry;
-
-// FIX-2310.
-/** The session state the owed lists are kept in: messages sent and not landed, and reply-requested messages landed and not answered. Server-owned. */
+/** The session state the owed list is kept in: messages sent and not landed. Server-owned. */
 export const messageDeliveryStateShape = {
-  [WORKER_MESSAGES_OWED_STATE]: z.array(owedEntrySchema).default([]),
-  [WORKER_REPLIES_OWED_STATE]: z.array(owedEntrySchema).default([])
+  [WORKER_MESSAGES_OWED_STATE]: z.array(owedEntrySchema).default([])
 } as const;
 
 /** The block name a resend is dispatched from: a resend's request record names it as its sender. */
@@ -77,12 +72,6 @@ function owedOf(state: unknown): OwedEntry[] {
   return readOwed(state, WORKER_MESSAGES_OWED_STATE);
 }
 
-// FIX-2310.
-/** The reply-requested messages a session landed and hasn't answered. */
-export function owedRepliesOf(state: unknown): OwedReply[] {
-  return readOwed(state, WORKER_REPLIES_OWED_STATE);
-}
-
 /** Whether `flowKind`'s flow carries the board's pass, which sends an owed message again. */
 export function carriesPass(installation: WorkerInstallation, flowKind: string): boolean {
   return flowCarriesPass(installation.workerFlows()[flowKind]?.flow);
@@ -97,11 +86,11 @@ type WalkedBlock = { childBlocks?: readonly unknown[]; staticTools?: readonly un
 
 /**
  * Whether a block reachable from `flow`'s entries uses the mixin that
- * offers `sendMessage`: through composition or a generator's static tools,
+ * offers `tell`: through composition or a generator's static tools,
  * read off each block's static `uses`. A mixin a dynamic `uses` resolver
  * returns is known only at request time, and isn't seen.
  */
-function offersSendMessage(flow: unknown): boolean {
+function offersTell(flow: unknown): boolean {
   const sections = flow as { actions?: Record<string, unknown>; internal?: { actions?: Record<string, unknown> }; task?: { actions?: Record<string, unknown> } };
   const queue = [sections.actions, sections.internal?.actions, sections.task?.actions].flatMap((entries) =>
     Object.values(entries ?? {}).map((entry) => (entry as { block?: unknown } | undefined)?.block)
@@ -122,7 +111,7 @@ function offersSendMessage(flow: unknown): boolean {
 // FIX-2271.
 /**
  * Why `name`'s flow can't keep the messages its model sends, or `undefined`
- * when it can: it offers `sendMessage` and carries no pass, so a message
+ * when it can: it offers `tell` and carries no pass, so a message
  * whose own dispatch fails is never sent again. A flow that sends
  * from server code without the tool (a coder's midway question) needs none.
  * The hire's check, beside `messageReceivedProblem`.
@@ -131,9 +120,9 @@ function offersSendMessage(flow: unknown): boolean {
  * @param flow The worker flow's definition.
  */
 export function sendWithoutPassProblem(name: string, flow: unknown): string | undefined {
-  if (flowCarriesPass(flow) || !offersSendMessage(flow)) return undefined;
+  if (flowCarriesPass(flow) || !offersTell(flow)) return undefined;
   return (
-    `worker flow "${name}" offers "${SEND_MESSAGE_TOOL}" but has no "${DISPATCH_ENTRY}" pass, so a message whose own dispatch ` +
+    `worker flow "${name}" offers "${TELL_TOOL}" but has no "${DISPATCH_ENTRY}" pass, so a message whose own dispatch ` +
     "fails would never be sent again. Spread the session factory's `board.entries(turn)` into `internal.actions`, and declare the `manager` role."
   );
 }

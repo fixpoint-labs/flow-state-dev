@@ -26,10 +26,14 @@
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/kitchen-sink-talk/agent-replies-in-the-coordinator/run.mts
  * Controls: GOAL_CONTROL=answers-go-on   (the coordinator read with `rounds: 1`: must FAIL at woken-once, and nothing else)
  *           GOAL_CONTROL=no-author-name  (the page served each line without its writer's name: must FAIL at author, and nothing else)
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags, since they read one conversation in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import {
   buildKitchenSink,
   conversation,
@@ -63,7 +67,8 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before anything reads it. */
+let CONTROL = "";
 
 /** The legs each control must redden, and only those. */
 const EXPECTED: Record<string, string[]> = {
@@ -74,9 +79,6 @@ const EXPECTED: Record<string, string[]> = {
   // without it, the answer is drawn under no specialist's name.
   "no-author-name": ["author"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 /**
  * `no-author-name`, at the page's `fetch`: every session read, action stream
@@ -203,9 +205,12 @@ async function delegateRunsOf(page: Page, origin: string, seat: Seat): Promise<A
 
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-talk › an agent replies in the coordinator", { model: "n/a" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("a specialist's answer lands in the coordinator under its name, and wakes nobody", async (ctx) => {
+  CONTROL = ctx.control;
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  const fail = ctx.fail;
   const run = randomUUID().replace(/-/g, "").slice(0, 10);
   const tokens = [`reply-token-a${run}`, `reply-token-b${run}`];
   const lines = [
@@ -292,15 +297,5 @@ await runGoal(async (failures) => {
   }
 
   // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

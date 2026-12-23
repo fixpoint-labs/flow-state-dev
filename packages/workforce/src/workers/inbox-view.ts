@@ -46,7 +46,7 @@ import { boardEntriesAcrossSessions, CONVERSATION_LEDGER_ID, conversationLedgerR
 import { workerInventoryResource } from "../inventory/collections";
 import { INVENTORY_RESOURCE } from "../inventory/inventory-resource";
 import type { WorkerInstallation } from "./installation";
-import { WORKER_ID_STATE_KEY, WORKSTREAM_STATE_KEY } from "./keys";
+import { WORKER_ID_STATE_KEY } from "./keys";
 import { readRosterEntries, rosterResources } from "./roster-view";
 
 /**
@@ -66,7 +66,7 @@ export type InboxSuspensionDetail = Omit<PendingUserSuspension, "sessionId"> & {
 
 /** One board task of the inbox view: the shared board task, and what its board is called. */
 const inboxBoardTaskSchema = boardTaskSchema.extend({
-  /** What the board is called on a screen: the workstream the conversation leads, else `@<worker>`, else its id. */
+  /** What the board is called on a screen: `@<worker>`, else its id. */
   owner: z.string()
 });
 
@@ -118,10 +118,8 @@ async function everyPendingSuspension(sessions: RequestSessions, flowKinds: read
   return all;
 }
 
-/** What a board is called on a screen: the workstream its conversation leads, else `@<worker>`, else the conversation's id. */
+/** What a board is called on a screen: `@<worker>`, else the conversation's id. */
 function boardOwnerLabel(sessionId: string, session: PeerSessionView): string {
-  const workstream = text(session.state[WORKSTREAM_STATE_KEY]);
-  if (workstream !== null) return workstream;
   const worker = text(session.state[WORKER_ID_STATE_KEY]);
   return worker === null ? sessionId : `@${worker}`;
 }

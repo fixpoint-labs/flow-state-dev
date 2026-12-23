@@ -35,6 +35,7 @@ import { owesTurn, holdActorOf } from "../tasks/collection/holds";
 import type { TaskBoardHandle } from "./index";
 import { createApplyReplan, type TaskContextSupply } from "./apply-replan";
 import { setNextDrainUnseeded } from "./blocks/seed-collection";
+import { readEveryTask } from "../tasks/helpers/every-task";
 
 // ---------------------------------------------------------------------------
 // Public contract
@@ -341,7 +342,7 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
     sequencerStateSchema: goalSeekLoopStateSchema,
     execute: async (_input, ctx) => {
       const ref = await ctx.fns[boardMixinName].tasks();
-      const projection = projectCollection(ref);
+      const projection = await projectCollection(ref);
       await ctx.sequencer!.patchState({ goalSeekLoopDrainResult: projection });
     },
   });
@@ -538,11 +539,12 @@ export function goalSeekLoop(config: GoalSeekLoopConfig): SequencerDefinition<an
 // ---------------------------------------------------------------------------
 
 /** Build the settled-board projection `finalize`/omitted-`finalize` return. */
-function projectCollection(ref: TaskCollectionRef): {
+async function projectCollection(ref: TaskCollectionRef): Promise<{
   tasks: Array<{ id: string; goal: string; status: string; output: unknown; error?: string }>;
   results: unknown[];
-} {
-  const tasks = ref.list();
+}> {
+  // The judge reads every result: on a durable board, every page of its history too.
+  const tasks = await readEveryTask(ref);
   return {
     tasks: tasks.map((t) => ({
       id: t.id,
@@ -552,7 +554,7 @@ function projectCollection(ref: TaskCollectionRef): {
       ...(t.error !== undefined ? { error: t.error } : {}),
     })),
     results: tasks
-      .filter((t) => t.status === "completed")
+      .filter((t) => t.status === "done")
       .map((t) => t.output)
       .filter((o): o is unknown => o !== undefined),
   };

@@ -170,16 +170,16 @@ describe("the coding board view", () => {
     const stored = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key, record] = Object.entries(stored).find(([, value]) => (value.state as { id?: string }).id === task.id)!;
     const ranOn = (harness: string) => ({ requests: [{ requestId: "req_past", settled: [], live: null, harness, harnessModel: null, model: null, writer: "w1", admittedAt: 1, recovered: null }] });
-    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), status: "completed", output: { review: "accepted" }, spend: ranOn("claude") } as never, "any");
+    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), status: "done", output: { review: "accepted" }, spend: ranOn("claude") } as never, "any");
     const [past] = (await board("alice", conversation)).output;
     expect(past).toMatchObject({ harness: "claude", review: "accepted" });
-    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), assignee: "core.gone", status: "completed", output: { review: "deadline" }, spend: ranOn("claude") } as never, "any");
+    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), assignee: "core.gone", status: "done", output: { review: "deadline" }, spend: ranOn("claude") } as never, "any");
     const [gone] = (await board("alice", conversation)).output;
     expect(gone).toMatchObject({ harness: "claude", review: "deadline" });
 
     // A task with a run names the flow its run's session runs on, so a screen reads that run's own
     // stream without looking the session up; a run whose session is gone names none.
-    const runIn = (sessionId: string) => ({ ...(record.state as object), status: "in_progress", run: { sessionId, requestId: "req_now", attempt: 1 } });
+    const runIn = (sessionId: string) => ({ ...(record.state as object), status: "running", run: { sessionId, requestId: "req_now", attempt: 1 } });
     await stores.resourceState.set("session", conversation, key, runIn(conversation) as never, "any");
     expect((await board("alice", conversation)).output[0]).toMatchObject({ runFlow: "agent" });
     await stores.resourceState.set("session", conversation, key, runIn("sess_gone") as never, "any");
@@ -196,7 +196,7 @@ describe("the coding board view", () => {
     }
     const stored = Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/"));
     const [key, record] = stored.find(([, value]) => (value.state as { goal?: string }).goal === "Fix the build")!;
-    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), status: "errored", run: { sessionId: run, requestId: "req_1", attempt: 1 } } as never, "any");
+    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), status: "failed", run: { sessionId: run, requestId: "req_1", attempt: 1 } } as never, "any");
     const recorded = (number: number, state: string | null, title: string | null) => ({ host: "github.com", repository: "acme/app", number, url: `https://github.com/acme/app/pull/${number}`, title, state, branch: null, requestId: "req_1", source: "tool", firstSeenAt: number });
     await stores.resourceState.set("session", run, "observed-pull-requests/github.com/acme/app/7", recorded(7, "open", null) as never, "any");
     // A row a line can't draw (no link) is left out, as the direct read leaves it out.
@@ -247,8 +247,8 @@ describe("the coding board view, for one open task", () => {
     const [long, short] = entries;
     // One answer past getTask's cut, one a coding run's `answer` under it.
     const text = "a".repeat(20_005);
-    await write(long!.key, { ...long!.entry, status: "completed", output: text });
-    await write(short!.key, { ...short!.entry, status: "completed", output: { answer: "Fixed: the lockfile was stale." } });
+    await write(long!.key, { ...long!.entry, status: "done", output: text });
+    await write(short!.key, { ...short!.entry, status: "done", output: { answer: "Fixed: the lockfile was stale." } });
 
     // The board read carries no answer: every entry's detail is null.
     expect((await read()).map((entry) => entry.detail)).toEqual([null, null]);
@@ -268,8 +268,8 @@ describe("the coding board view, for one open task", () => {
     const [coding, other] = entries;
     // Today's stored shape: a coding run's output with its answer, and no report of its own.
     const answer = "Fixed the build.\n\n## What changed\nThe lockfile is fresh.\n\n## Checks\n- passed: pnpm install";
-    await write(coding!.key, { ...coding!.entry, status: "completed", output: { answer, review: "accepted" } });
-    await write(other!.key, { ...other!.entry, status: "completed", output: { answer } });
+    await write(coding!.key, { ...coding!.entry, status: "done", output: { answer, review: "accepted" } });
+    await write(other!.key, { ...other!.entry, status: "done", output: { answer } });
 
     const opened = await read({ taskId: coding!.entry.id });
     expect(opened.find((entry) => entry.id === coding!.entry.id)).toMatchObject({
@@ -279,7 +279,7 @@ describe("the coding board view, for one open task", () => {
     expect(opened.find((entry) => entry.id === other!.entry.id)).toMatchObject({ report: null });
     expect((await read()).map((entry) => (entry as { report?: unknown }).report)).toEqual([null, null]);
     // An answer with none of the report's headings has no report.
-    await write(coding!.key, { ...coding!.entry, status: "completed", output: { answer: "Fixed it." } });
+    await write(coding!.key, { ...coding!.entry, status: "done", output: { answer: "Fixed it." } });
     expect((await read({ taskId: coding!.entry.id })).find((entry) => entry.id === coding!.entry.id)).toMatchObject({ report: null });
   });
 
@@ -289,7 +289,7 @@ describe("the coding board view, for one open task", () => {
     const [first, second] = entries;
     const spent = (requestId: string) => ({ requestId, settled: [], live: null, harness: null, harnessModel: null, model: null, writer: null, admittedAt: null, recovered: null });
     // A retried task: its first attempt's request, its second's (admitted twice), and the run it is on now.
-    await write(first!.key, { ...first!.entry, status: "in_progress", attempts: 2, run: { sessionId: "run_s", requestId: "req_3", attempt: 2, startedAt: 1 }, spend: { requests: [spent("req_1"), spent("req_2"), { ...spent("req_2"), writer: "w2" }] } });
+    await write(first!.key, { ...first!.entry, status: "running", attempts: 2, run: { sessionId: "run_s", requestId: "req_3", attempt: 2, startedAt: 1 }, spend: { requests: [spent("req_1"), spent("req_2"), { ...spent("req_2"), writer: "w2" }] } });
     const requestsOf = (all: Array<{ id: string }>, id: string) => (all.find((entry) => entry.id === id) as { requests?: unknown } | undefined)?.requests;
     const opened = await read({ taskId: first!.entry.id });
     expect(requestsOf(opened, first!.entry.id)).toEqual(["req_1", "req_2", "req_3"]);
@@ -303,33 +303,33 @@ describe("the coding board view, for one open task", () => {
     const { entries, write, read } = await filed(["Fix the build"]);
     const [{ key, entry }] = entries as [(typeof entries)[number]];
     // Answered once, then failed and retried: the board keeps the earlier output on the entry.
-    await write(key, { ...entry, status: "in_progress", attempts: 2, output: { answer: "The first attempt's answer." } });
+    await write(key, { ...entry, status: "running", attempts: 2, output: { answer: "The first attempt's answer." } });
     expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: null, answerCut: false });
-    await write(key, { ...entry, status: "completed", attempts: 2, output: { answer: "The second attempt's answer." } });
+    await write(key, { ...entry, status: "done", attempts: 2, output: { answer: "The second attempt's answer." } });
     expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: "The second attempt's answer.", answerCut: false });
   });
 
-  it("gives each task its title and the state the user sees it in, from one taskView of the row with its asks", async () => {
+  it("gives each task its title and its status as stored, from one taskView of the row with its asks", async () => {
     const { entries, write, read } = await filed(["Fix the build"]);
     const [{ key, entry }] = entries as [(typeof entries)[number]];
-    type Seen = { title: string; state: string; asks: unknown[] };
+    type Seen = { title: string; status: string; asks: unknown[] };
     const seen = async () => (await read())[0] as unknown as Seen;
-    // Filed with no title: the screen's words are its goal. Filed held: it isn't queued.
-    expect(await seen()).toMatchObject({ title: "Fix the build", state: "held" });
+    // Filed with no title: the screen's words are its goal. Filed held: it waits on its release.
+    expect(await seen()).toMatchObject({ title: "Fix the build", status: "waiting" });
     // Its own title wins over the goal.
-    await write(key, { ...entry, title: "Build fix", status: "pending" });
-    expect(await seen()).toMatchObject({ title: "Build fix", state: "queued" });
-    // A question for you on a running task: it waits on you, and its ask says so.
+    await write(key, { ...entry, title: "Build fix", status: "queued", holds: undefined });
+    expect(await seen()).toMatchObject({ title: "Build fix", status: "queued" });
+    // A question for you: it waits, and its ask says it is on you.
     const question = { id: "q1", actor: "user", openedAt: 1, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind: "question", prompt: "EU or US?" } };
-    await write(key, { ...entry, status: "in_progress", holds: [question] });
+    await write(key, { ...entry, status: "waiting", holds: [question] });
     const waiting = await seen();
-    expect(waiting.state).toBe("waiting");
+    expect(waiting.status).toBe("waiting");
     expect(waiting.asks).toHaveLength(1);
-    // Nothing waits on you: running. Ended: done, whatever hold it kept.
-    await write(key, { ...entry, status: "in_progress", holds: [] });
-    expect((await seen()).state).toBe("running");
-    await write(key, { ...entry, status: "completed", holds: [question] });
-    expect((await seen()).state).toBe("done");
+    // Nothing holds it: running. Ended: done, whatever hold it kept.
+    await write(key, { ...entry, status: "running", holds: [] });
+    expect((await seen()).status).toBe("running");
+    await write(key, { ...entry, status: "done", holds: [question] });
+    expect((await seen()).status).toBe("done");
   });
 
   it("names the reason a cancelled task was cancelled with, as it names why a failed one failed", async () => {
@@ -338,8 +338,8 @@ describe("the coding board view, for one open task", () => {
     await write(key, { ...entry, status: "cancelled", error: "Not needed any more" });
     expect((await read())[0]).toMatchObject({ status: "cancelled", error: "Not needed any more" });
     // A completed task's stale error is still none.
-    await write(key, { ...entry, status: "completed", error: "a stale error" });
-    expect((await read())[0]).toMatchObject({ status: "completed", error: null });
+    await write(key, { ...entry, status: "done", error: "a stale error" });
+    expect((await read())[0]).toMatchObject({ status: "done", error: null });
   });
 });
 

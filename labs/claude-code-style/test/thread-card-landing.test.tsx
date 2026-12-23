@@ -25,7 +25,6 @@ const codingTask = (patch: Partial<CodingBoardTask> = {}): CodingBoardTask =>
   codingBoardTask({
     ...underReview(codingBoardTask({ id: "t-1", title: "Add a CHANGELOG line", goal: "Add a line", harness: "claude-code" })),
     ...patch,
-    state: patch.state,
   });
 
 /**

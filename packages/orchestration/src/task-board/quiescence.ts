@@ -11,8 +11,8 @@
  *
  * - `drained` — nothing is left for THIS drain to wait on. Dominates the
  *   others.
- * - `blocked` — no worker is producing state changes and no `pending` task can
- *   be claimed (every remaining one has a non-`completed` dep, or every running
+ * - `blocked` — no worker is producing state changes and no `queued` task can
+ *   be claimed (every remaining one has a non-`done` dep, or every running
  *   one waits on a person), so continuing would spin forever.
  *   `complete-or-blocked` only.
  * - `exit` — `onIdle: "wait"` and the caller's `shouldExit` said to stop.
@@ -21,7 +21,7 @@
  * ## "for this drain"
  *
  * `drained` is not "every task reached a terminal status". A board with a
- * `dispatcher({ type: "task" })` assignee leaves the row `in_progress`, owned
+ * `dispatcher({ type: "task" })` assignee leaves the row `running`, owned
  * by a child session that settles it from its own session, and the launching
  * request has no more work to do on it. Counting it would keep that request
  * parked in `idleWait` until the child finished — the whole point of
@@ -29,7 +29,7 @@
  *
  * So the classifier takes `runsElsewhere` and both of its counting arms
  * honour it. It is supplied by the board from its declared mode,
- * and is `undefined` for a plan board — whose `in_progress` row still holds
+ * and is `undefined` for a plan board — whose `running` row still holds
  * the drain open, unchanged and deliberately so.
  *
  * **The exclusion holds only while the row's lease does.** `runsElsewhere` says

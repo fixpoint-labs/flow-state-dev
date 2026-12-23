@@ -7,6 +7,7 @@
  *
  * - `usage`: a section, an item in it that opens a sheet, and that sheet.
  * - `team-notes`: only an item in the built-in `workers` section, and the sheet it opens.
+ * - `panel-log`: a tab of every teammate's right panel, and the sheet it opens.
  * - `ledger`: a sidebar of its own on the rail (the pins goal, `goals/teammates-lab/pins-a-teammate-to-the-rail`).
  */
 import { mkdirSync } from "node:fs";
@@ -40,6 +41,15 @@ const PLUGINS = {
     contributes: () => ({
       [teammates.slots.sectionItems]: { "workers/notes": { entry: ui("notes-item"), opens: "team-notes/notes" } },
       [teammates.slots.sheets]: { "team-notes/notes": { title: "Team notes", entry: ui("notes-sheet") } },
+    }),
+    install: () => ({ flows: [] }),
+  }),
+  "panel-log": defineKit({
+    name: "panel-log",
+    requires: [teammates],
+    contributes: () => ({
+      [teammates.slots.panelTabs]: { log: { title: "Log", entry: ui("log-tab") } },
+      [teammates.slots.sheets]: { "panel-log/log": { title: "Panel log", entry: ui("log-sheet") } },
     }),
     install: () => ({ flows: [] }),
   }),

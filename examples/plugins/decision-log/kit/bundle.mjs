@@ -218,7 +218,7 @@ function createDecisionLogMixin(config) {
   const defaultAuthor = config.defaultAuthor ?? "Team";
   const recordDecisionTool = handler({
     name: "recordDecision",
-    description: "Record a new architectural or product decision in the team's live Decision Log. Returns the assigned ID (e.g. DEC-001) and updates the Decisions sidebar tab immediately.",
+    description: "Record a new architectural or product decision in the team's live Decision Log. Returns the assigned ID (e.g. DEC-001) and updates the Decisions tab immediately.",
     inputSchema: z2.object({
       title: z2.string().min(1).describe("Short, specific title for the decision."),
       status: decisionStatusSchema.optional().describe("Lifecycle status (default: proposed)."),
@@ -402,8 +402,7 @@ function createDecisionLogFlow(config) {
 var TEAMMATES_KIT = {
   kitName: "teammates",
   slots: {
-    sections: "teammates.sections",
-    sectionItems: "teammates.sectionItems",
+    panelTabs: "teammates.panelTabs",
     sheets: "teammates.sheets"
   }
 };
@@ -422,21 +421,10 @@ var index_default = defineKit({
   requires: [TEAMMATES_KIT, WORKFORCE_KIT],
   contributes: ({ config }) => ({
     [WORKFORCE_KIT.slots.uses]: [createDecisionLogMixin(config)],
-    [TEAMMATES_KIT.slots.sections]: {
+    [TEAMMATES_KIT.slots.panelTabs]: {
       decisions: {
         title: "Decisions",
-        order: 15,
-        entry: uiEntry("decisions-section.tsx")
-      }
-    },
-    [TEAMMATES_KIT.slots.sectionItems]: {
-      "decisions/ledger": {
-        opens: "decision-log/ledger",
-        entry: uiEntry("ledger-item.tsx")
-      },
-      "decisions/proposed": {
-        opens: "decision-log/proposed",
-        entry: uiEntry("proposed-item.tsx")
+        entry: uiEntry("decisions-tab.tsx")
       }
     },
     [TEAMMATES_KIT.slots.sheets]: {
@@ -444,9 +432,9 @@ var index_default = defineKit({
         title: "Decision Log",
         entry: uiEntry("ledger-sheet.tsx")
       },
-      "decision-log/proposed": {
-        title: "Proposed Decisions",
-        entry: uiEntry("proposed-sheet.tsx")
+      "decision-log/decision": {
+        title: "Decision",
+        entry: uiEntry("decision-sheet.tsx")
       }
     }
   }),

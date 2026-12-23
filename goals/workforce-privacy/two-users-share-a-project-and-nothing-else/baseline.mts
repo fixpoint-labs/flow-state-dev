@@ -1,7 +1,7 @@
 /**
  * The pre-epic baseline as a control (PLAN → The pre-epic baseline): its own
  * checkout, build and fresh store, driven the way that commit's app allows.
- * It must fail leg a at a1 or a2, leg b at b1 or b2, each naming what the
+ * It must fail leg a at a1 or a2, leg b at b1, each naming what the
  * baseline lacks, and leg c at c2 on its merits: Alice hires a worker through
  * the Shift Coordinator's screen, and Bob's Roster draws it.
  *
@@ -61,10 +61,6 @@ export async function baselineLegs(o: BaselineOptions): Promise<void> {
     const priv = await attempt(o, A, "projects", "createProject", { id: `p-${randomBytes(2).toString("hex")}`, title: "Private", visibility: "private" });
     if (priv !== undefined) r.fail("b1", `the baseline has no private project: ${priv}`);
     else r.saw("b1", "a private project was created");
-    r.via("b2", "action");
-    const ws = await attempt(o, A, "projects", "openWorkstream", { project: { visibility: "shared", id: "storefront" }, id: `w-${randomBytes(2).toString("hex")}`, title: "Mine", lead: "eng.em", objectives: ["Keep it"] });
-    if (ws !== undefined) r.fail("b2", `the baseline has no workstream an owner holds: ${ws}`);
-    else r.saw("b2", "a workstream was opened");
 
     // ---- leg c: the org-locked hire every member reaches ----
     r.via("c2", "screen");

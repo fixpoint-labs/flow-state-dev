@@ -11,7 +11,8 @@
  * evaluator or generator row and spend no tokens.
  *
  * `checkFoundWithoutAModelCall()` is exported so the assembled goal can run
- * this leg as it is; running this file runs it standalone.
+ * this leg as it is; running this file runs it standalone, on the goal DSL:
+ * each of its `eN: …` lines is recorded under its tag (`e0`, `e1`, `e2`).
  *
  * Run: pnpm tsx goals/index-time-facets/found-without-a-model-call/run.mts
  * Control: GOAL_CONTROL=classify-at-query (must FAIL on e2)
@@ -42,7 +43,8 @@ import {
   type TicketState,
 } from "../../../examples/guides/index-time-facets/src/facets.ts";
 import { ticketsFlow } from "../../../examples/guides/index-time-facets/src/flow.ts";
-import { loadFixture, runGoal, stripIntentOverrides, type GoalResult } from "../../lib/index.mts";
+import { loadFixture, stripIntentOverrides, type GoalResult } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 type Fixture = { tickets: Array<{ key: string; title: string; body: string }> };
 
@@ -181,5 +183,16 @@ export async function checkFoundWithoutAModelCall(
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  await runGoal(() => checkFoundWithoutAModelCall());
+  await goal("index-time-facets › it is found without a model call", { model: evaluationModelId() ?? "typesafe-ai/jev", issue: "FIX-1557" })
+    // The search classifies the query with the same evaluator before filtering: it finds the ticket, and runs a model.
+    .control("classify-at-query", { mustFail: ["e2"] })
+    .it("a facet stored at write is found by a search that runs no model", async ({ control, fail, evidence }) => {
+      const leg = await checkFoundWithoutAModelCall(control === "" ? undefined : control);
+      for (const line of leg.failures) {
+        const tagged = /^(e\d): ([\s\S]*)$/.exec(line);
+        fail(tagged?.[1] ?? "e", tagged?.[2] ?? line);
+      }
+      if (leg.evidence !== "") evidence(leg.evidence);
+    })
+    .run();
 }

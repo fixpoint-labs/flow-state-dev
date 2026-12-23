@@ -14,7 +14,7 @@
 **Anti-game:** The roster is read from the running app, not from a reader. The measure runs on the epic's frozen list, plus `engine/src/flowstate/kits.ts`.
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/kits/one-kit-reads-many-folders/run.mts`
-**Control:** `GOAL_CONTROL=main` runs legs a and b in a fresh checkout of `GOAL_MAIN_REF` (default `origin/main`), with its own install. It must fail `a:roster` (one scope read) and `b:stray` (a refused start).
+**Control:** `GOAL_CONTROL=main` runs legs a and b in a fresh checkout of `GOAL_MAIN_REF` (default `origin/main`), with its own install. It must fail `a:roster` (one scope read) and `b:stray` (a refused start); `a:skills` may go red with them (the user's scout is never read).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

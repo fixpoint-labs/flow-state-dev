@@ -6,7 +6,7 @@
  * `workforce:received` one.
  *
  * Why it matters: an app draws these from the item, by its `dataType`, and
- * never decodes a `sendMessage` or `createTask` call or the board's ending
+ * never decodes a `tell` or `createTask` call or the board's ending
  * line itself. A line written inside a tool call is keyed by that call, which
  * is how React's conversation model reads the call as the line and not as a
  * step, and how a waited send's answer replaces its waiting line. Real engine,
@@ -28,7 +28,7 @@ function workers(): WorkerManifest[] {
   return [...boardWorkers(), { id: "helper-a", declared: { description: "Passes things on." }, body: "You help.", skills: [] }];
 }
 
-/** helper-a calls `sendMessage` once with `args` when its line says `cue`. */
+/** helper-a calls `tell` once with `args` when its line says `cue`. */
 function sends(cue: string, args: Record<string, unknown>, callId = "call-1"): MockGeneratorScriptEntry[] {
   let done = false;
   return [
@@ -38,7 +38,7 @@ function sends(cue: string, args: Record<string, unknown>, callId = "call-1"): M
         done = true;
         return true;
       },
-      then: { toolCalls: [{ toolCallId: callId, toolName: "sendMessage", args }] }
+      then: { toolCalls: [{ toolCallId: callId, toolName: "tell", args }] }
     },
     fallback
   ];
@@ -79,7 +79,7 @@ describe("workforce:sent", () => {
       expect(line.value.messageId).toMatch(/^msg_/);
       expect(line.itemVisibility).toEqual({ client: true, history: false });
       // Keyed by the call that wrote it: the call's own tool and id.
-      expect(callOfKey(line.key)).toMatch(/^tool\[sendMessage\]\[(\d+%3A)?tc_A\]$/);
+      expect(callOfKey(line.key)).toMatch(/^tool\[tell\]\[(\d+%3A)?tc_A\]$/);
       const call = items.find((item) => item.type === "tool_output" && item.toolCall?.callId === "tc_A");
       expect(call?.requestId).toBe(line.requestId);
       // React's model, on the items the engine stored, reads that call as this line and not as a step.

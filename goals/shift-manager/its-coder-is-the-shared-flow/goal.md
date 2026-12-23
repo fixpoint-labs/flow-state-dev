@@ -21,9 +21,9 @@ The spec's signal reads "the run record names that harness". A run record names 
 
 **Run:** `pnpm tsx goals/shift-manager/its-coder-is-the-shared-flow/run.mts`.
 
-**Controls:** a scratch patch applied as the code loads, printed by the run, and refused when it never reached the code.
+**Controls** (`--list` prints them): a scratch patch the goal DSL applies as the code loads, printed by the run, and refused when it never reached the code.
 
-- `GOAL_CONTROL=default-ignored`: the kit runs a worker naming no harness on the first harness filled, whatever `defaultHarness` says (`packages/harness-manager/src/kit/coder-flow.ts`). Must fail **`b:ran-on-default`**.
+- `GOAL_CONTROL=default-ignored`: the kit runs a worker naming no harness on the first harness filled, whatever `defaultHarness` says (`packages/harness-manager/src/kit/coder-flow.ts`). Must fail **`b:ran-on-default`**; `b:coder-flow-run` goes red with it (the run reports the harness it ran on).
 - Today's `main` (Shift Manager's own coding flow) can't be opened in this goal's shape, because its `openLab` takes a slot, not harness values. Its counterpart is `packages/shift-manager/test/devteam-coder-is-the-kit.test.ts` built in main's shape. Run on main's fork, it failed the kit read: `Flow "coder" does not define action "harness"`, the `b:coder-flow-run` signal. Main's readiness view also listed only the harnesses passed as `harnessValues`, separate from the coder's.
 
 ## Verdict log

@@ -15,7 +15,7 @@ import { matchesFilter } from "../../src/tasks/schema/task-init";
 const baseTask = (overrides: Partial<Task> = {}): Task => ({
   id: "t1",
   goal: "do thing",
-  status: "pending",
+  status: "queued",
   attempts: 0,
   createdAt: 100,
   updatedAt: 100,
@@ -31,7 +31,7 @@ describe("task schema", () => {
     });
     const parsed = taskSchema.parse(task);
     expect(parsed.id).toBe("t1");
-    expect(parsed.status).toBe("pending");
+    expect(parsed.status).toBe("queued");
     expect(parsed.attempts).toBe(0);
   });
 
@@ -55,19 +55,23 @@ describe("task schema", () => {
     const values = taskStatusSchema.options;
     expect(new Set(values)).toEqual(
       new Set([
-        "pending",
-        "in_progress",
-        "held",
-        "completed",
-        "errored",
+        "queued",
+        "running",
+        "waiting",
+        "done",
+        "failed",
         "cancelled",
       ])
     );
   });
 
   it("reads a stored task only in the current shape", () => {
-    // A row stored `blocked`, or a hold stored `source.kind: "row"`, is not a current task.
+    // A row stored `blocked` or under a retired word (`pending`, `held`), or a hold stored
+    // `source.kind: "row"`, is not a current task: before 1.0 an old row is not read.
     expect(taskSchema.safeParse({ ...baseTask(), status: "blocked" }).success).toBe(false);
+    for (const retired of ["pending", "in_progress", "held", "completed", "errored"]) {
+      expect(taskSchema.safeParse({ ...baseTask(), status: retired }).success).toBe(false);
+    }
     expect(taskHoldSchema.safeParse({
       id: "q1",
       actor: "user",
@@ -81,48 +85,51 @@ describe("task schema", () => {
 
 describe("state machine validators", () => {
   it("classifies terminal statuses", () => {
-    expect(isTerminalStatus("completed")).toBe(true);
-    expect(isTerminalStatus("errored")).toBe(true);
+    expect(isTerminalStatus("done")).toBe(true);
+    expect(isTerminalStatus("failed")).toBe(true);
     expect(isTerminalStatus("cancelled")).toBe(true);
-    expect(isTerminalStatus("pending")).toBe(false);
-    expect(isTerminalStatus("in_progress")).toBe(false);
+    expect(isTerminalStatus("queued")).toBe(false);
+    expect(isTerminalStatus("running")).toBe(false);
   });
 
-  it("allows pending → in_progress, in_progress → completed/errored/cancelled/pending", () => {
-    expect(isTransitionAllowed("pending", "in_progress")).toBe(true);
-    expect(isTransitionAllowed("in_progress", "completed")).toBe(true);
-    expect(isTransitionAllowed("in_progress", "errored")).toBe(true);
-    expect(isTransitionAllowed("in_progress", "pending")).toBe(true);
-    expect(isTransitionAllowed("in_progress", "cancelled")).toBe(true);
+  it("allows queued → running, running → done/failed/cancelled/queued/waiting", () => {
+    expect(isTransitionAllowed("queued", "running")).toBe(true);
+    expect(isTransitionAllowed("running", "done")).toBe(true);
+    expect(isTransitionAllowed("running", "failed")).toBe(true);
+    expect(isTransitionAllowed("running", "queued")).toBe(true);
+    expect(isTransitionAllowed("running", "cancelled")).toBe(true);
+    expect(isTransitionAllowed("running", "waiting")).toBe(true);
   });
 
   it("rejects illegal transitions out of terminal statuses", () => {
-    expect(isTransitionAllowed("completed", "in_progress")).toBe(false);
-    expect(isTransitionAllowed("errored", "pending")).toBe(false);
-    expect(isTransitionAllowed("cancelled", "pending")).toBe(false);
+    expect(isTransitionAllowed("done", "running")).toBe(false);
+    expect(isTransitionAllowed("failed", "queued")).toBe(false);
+    expect(isTransitionAllowed("cancelled", "queued")).toBe(false);
   });
 
-  it("has no parked status: a task waiting on a person is running (FIX-2131)", () => {
+  it("has no parked status: a task waiting on anything is waiting, with a hold that says on what", () => {
     expect(taskStatusSchema.options).not.toContain("parked");
     expect(taskStatusSchema.safeParse("parked").success).toBe(false);
     expect(taskStatusSchema.safeParse("awaiting_review").success).toBe(false);
   });
 
-  it("permits held → pending and held → cancelled only", () => {
-    expect(isTransitionAllowed("held", "pending")).toBe(true);
-    expect(isTransitionAllowed("held", "cancelled")).toBe(true);
-    expect(isTransitionAllowed("held", "in_progress")).toBe(false);
+  it("permits waiting → queued, running (a resumed turn) and cancelled, never a settle", () => {
+    expect(isTransitionAllowed("waiting", "queued")).toBe(true);
+    expect(isTransitionAllowed("waiting", "cancelled")).toBe(true);
+    expect(isTransitionAllowed("waiting", "running")).toBe(true);
+    expect(isTransitionAllowed("waiting", "done")).toBe(false);
+    expect(isTransitionAllowed("waiting", "failed")).toBe(false);
   });
 
   it("returns reachable statuses for a given source", () => {
-    const fromPending = allowedTransitionsFrom("pending");
+    const fromPending = allowedTransitionsFrom("queued");
     expect(new Set(fromPending)).toEqual(
-      new Set(["in_progress", "held", "cancelled"])
+      new Set(["running", "waiting", "cancelled"])
     );
   });
 
   it("assertTransitionAllowed throws on illegal transition", () => {
-    expect(() => assertTransitionAllowed("completed", "in_progress", "t1")).toThrow(
+    expect(() => assertTransitionAllowed("done", "running", "t1")).toThrow(
       /illegal status transition/
     );
   });
@@ -134,7 +141,7 @@ describe("state machine validators", () => {
     // part of the package's public surface, not an internal detail.
     let caught: unknown;
     try {
-      assertTransitionAllowed("completed", "in_progress", "t1");
+      assertTransitionAllowed("done", "running", "t1");
     } catch (err) {
       caught = err;
     }
@@ -142,17 +149,17 @@ describe("state machine validators", () => {
     expect(caught).toMatchObject({
       name: "IllegalTaskTransitionError",
       taskId: "t1",
-      from: "completed",
-      to: "in_progress",
+      from: "done",
+      to: "running",
     });
     // Message text is deliberately unchanged from the plain Error it replaced.
     expect((caught as Error).message).toBe(
-      '[tasks] illegal status transition for task "t1": completed → in_progress'
+      '[tasks] illegal status transition for task "t1": done → running'
     );
   });
 
   it("assertTransitionAllowed allows same-status no-op", () => {
-    expect(() => assertTransitionAllowed("pending", "pending", "t1")).not.toThrow();
+    expect(() => assertTransitionAllowed("queued", "queued", "t1")).not.toThrow();
   });
 });
 
@@ -162,14 +169,14 @@ describe("matchesFilter", () => {
   });
 
   it("status filter as scalar", () => {
-    expect(matchesFilter(baseTask(), { status: "pending" })).toBe(true);
-    expect(matchesFilter(baseTask({ status: "completed" }), { status: "pending" })).toBe(false);
+    expect(matchesFilter(baseTask(), { status: "queued" })).toBe(true);
+    expect(matchesFilter(baseTask({ status: "done" }), { status: "queued" })).toBe(false);
   });
 
   it("status filter as array", () => {
     expect(
-      matchesFilter(baseTask({ status: "in_progress" }), {
-        status: ["pending", "in_progress"],
+      matchesFilter(baseTask({ status: "running" }), {
+        status: ["queued", "running"],
       })
     ).toBe(true);
   });

@@ -13,20 +13,44 @@ import { useAppClient } from "../app/provider";
 export const displayName = (w: RosterEntry): string => w.name ?? w.id.slice(w.id.lastIndexOf(".") + 1);
 
 /** The short role beside a name: the worker id's last segment, with separators read as words. */
-export const roleWord = (w: RosterEntry): string => w.id.slice(w.id.lastIndexOf(".") + 1).replace(/[-_]+/g, " ");
+const roleWord = (w: RosterEntry): string => w.id.slice(w.id.lastIndexOf(".") + 1).replace(/[-_]+/g, " ");
 
 const labelKey = (s: string) => s.trim().toLowerCase().replace(/[-_\s]+/g, " ");
 
-/** The id-derived role label when it is not the same words as the display name. */
-export const showRoleLabel = (w: RosterEntry): boolean => labelKey(roleWord(w)) !== labelKey(displayName(w));
+/**
+ * The role label beside a name in the list under `heading`: the id-derived role, without the
+ * heading's words when it starts with them (`artifacts-maker` under *Artifacts* is "maker").
+ * `undefined` when what is left is the same words as the display name.
+ */
+export function roleLabel(w: RosterEntry, heading: string): string | undefined {
+  const role = roleWord(w);
+  const under = `${labelKey(heading)} `;
+  const label = labelKey(role).startsWith(under) ? labelKey(role).slice(under.length) : role;
+  return [labelKey(role), labelKey(label)].includes(labelKey(displayName(w))) ? undefined : label;
+}
 
 /** Coding tasks run on it: it is not a teammate, so it is off the list and has no conversation. */
 export const takesTasks = (w: RosterEntry): boolean => w.flow === CODER_FLOW;
+
+/** The lead's worker id on the built-in team: a reserved name, which no folder or plugin can claim. */
+const LEAD_WORKER = "teammates.chief-of-staff";
+
+/** The roster with the lead first and the rest in the order read: the page opens on the first teammate. */
+export const leadFirst = (roster: readonly RosterEntry[]): RosterEntry[] => [
+  ...roster.filter((w) => w.id === LEAD_WORKER),
+  ...roster.filter((w) => w.id !== LEAD_WORKER),
+];
 
 /** A setting its file shows on its row (`icon`, `color`, a coding worker's `harness`), when it is a string. */
 export function settingOf(worker: RosterEntry, key: string): string | undefined {
   const value = worker.settings[key];
   return typeof value === "string" ? value : undefined;
+}
+
+/** The lines its file suggests for an empty conversation (`suggestions`, at most three, checked when the file loads). */
+export function suggestionsOf(worker: RosterEntry): string[] {
+  const value = worker.settings.suggestions;
+  return Array.isArray(value) ? value.filter((line): line is string => typeof line === "string") : [];
 }
 
 /** Workforce's client over the app's one client, the one a conversation sends and stops through: hire, edit, reset and fire, and the roster's own watch. */

@@ -253,3 +253,38 @@ describe("createHostPlace symlink containment", () => {
     rmSync(root, { recursive: true, force: true });
   });
 });
+
+describe("removing a file from a host place", () => {
+  it("removes a file inside it, and says when there was nothing to remove", async () => {
+    const root = scratch();
+    const place = createHostPlace(root);
+    await place.write("artifacts/one.md", "first");
+
+    expect(await place.remove("artifacts/one.md")).toBe(true);
+    expect(existsSync(join(root, "artifacts", "one.md"))).toBe(false);
+    expect(await place.remove("artifacts/one.md"), "already gone").toBe(false);
+
+    discard(root);
+  });
+
+  it("refuses a path outside the root, or a link, and leaves what it names alone", async () => {
+    // A remove that escaped would delete a host file the run was never
+    // given; one through a link would delete wherever the link points.
+    const parent = scratch();
+    const root = join(parent, "place");
+    const place = createHostPlace(root);
+    writeFileSync(join(parent, "outside.md"), "keep");
+    symlinkSync(join(parent, "outside.md"), join(root, "linked.md"));
+    mkdirSync(join(parent, "elsewhere"));
+    writeFileSync(join(parent, "elsewhere", "file.md"), "keep");
+    symlinkSync(join(parent, "elsewhere"), join(root, "dir"));
+
+    await expect(place.remove("../outside.md")).rejects.toThrow(/escapes/);
+    await expect(place.remove("linked.md")).rejects.toThrow(/symlink/);
+    await expect(place.remove("dir/file.md")).rejects.toThrow(/symlink/);
+    expect(readFileSync(join(parent, "outside.md"), "utf-8")).toBe("keep");
+    expect(readFileSync(join(parent, "elsewhere", "file.md"), "utf-8")).toBe("keep");
+
+    discard(parent);
+  });
+});

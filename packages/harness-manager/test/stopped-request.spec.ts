@@ -37,7 +37,7 @@ describe("a task whose request is stopped", () => {
     const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
     // Read as the request ends, two minutes before the claim's lease would lapse: free for the
     // next claim, holding no lease.
-    expect(task.status).toBe("pending");
+    expect(task.status).toBe("queued");
     expect(task.leaseUntil).toBeUndefined();
     expect(task.attempts).toBe(1);
   }, 60_000);

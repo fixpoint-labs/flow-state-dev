@@ -172,7 +172,7 @@ function RunItems({ run }: { run: OpenRun }) {
   // failed run is retryable while its task stands failed: the board runs it again, on Retry.
   const status = task.status;
   const { retryTask } = task;
-  const retryable = retryTask !== undefined && task.row?.status === "errored";
+  const retryable = retryTask !== undefined && task.row?.status === "failed";
   const turns = useMemo(() => (status === undefined ? [] : [{ id: run.requestId, status, retryable }]), [run.requestId, status, retryable]);
   // What a run's lines can do here: name the workers, as the conversation does, and Retry the task.
   const lineActions = useMemo<LineContextValue>(() => ({ nameOf: workerLabel, ...(retryTask === undefined ? {} : { retry: retryTask }) }), [retryTask]);

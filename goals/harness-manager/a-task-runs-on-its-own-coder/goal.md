@@ -58,6 +58,8 @@
 | `accept-legacy-write` | a write sending `harnessFeature` is taken | Legacy write |
 | `unchecked-update` | an edit is written unchecked | Mode update |
 
+Each control's exact assertions, and the co-failures outside its signal it may also turn red (a lock off also lets a mode through, say), are `GRADES` in `./controls.mts`; anything else red breaks the control.
+
 **Not built here:**
 
 - `server-assignee` (the spec's No-pick control, a server rewrite of a no-pick filing's worker): the shipped code has no such rewrite and no seam to add one but a new production hook. Its landing half (the filer's worker, not rewritten) is graded straight.

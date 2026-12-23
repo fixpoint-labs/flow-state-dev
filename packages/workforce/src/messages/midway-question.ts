@@ -2,15 +2,15 @@
 /**
  * A task's midway question, told to its filer: Workforce's fill of
  * `orchestration.midwayQuestionAsked` ({@link midwayQuestionFill}), which the
- * conversation and plan ledgers carry. Orchestration's `askMidway` raises it in
+ * conversation ledger carries. Orchestration's `askMidway` raises it in
  * the asking request, in the task's session, with the row's open midway
  * questions read from the committed row, and again when a durable replay of
  * that turn asks again.
  *
  * Each question is one message from the task's worker to the worker that
- * filed the task, landing in the session that filed it (`sendMessage`'s
- * rule for a task's session; a workstream's session names that session by
- * the row's filer). The message is the server's, so it costs no
+ * filed the task, landing in the session that filed it (`tell`'s
+ * rule for a task's session; a session a row targets by id names that
+ * session by the row's filer). The message is the server's, so it costs no
  * budget, and its id is derived from the task and the question, so a replay
  * writes nothing new: the row's take keeps it one message. The text names
  * the task and the question's id, so the filer can answer it with
@@ -26,7 +26,6 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { midwayQuestionAskedHook } from "@flow-state-dev/orchestration/internal";
 import type { WorkerInstallation } from "../workers/installation";
 import { CONVERSATION_LEDGER_ID } from "../conversation-board/ledger";
-import { PLAN_LEDGER_ID } from "../conversation-board/plan";
 import { messageHearingOf } from "./received-mark";
 import type { OwnHold, Task } from "@flow-state-dev/orchestration/tasks";
 import { FILING_WORKER_STATE_KEY } from "../workers/keys";
@@ -44,7 +43,7 @@ export function midwayQuestionMessageId(taskId: string, questionId: string): str
 }
 
 // FIX-2133 ER-4.
-/** Whether `row` was routed to a workstream: its questions are the user's to answer. */
+/** Whether `row` was routed to a session by id: its questions are the user's to answer. */
 function isRouted(row: Task): boolean {
   return row.target !== undefined || row.targetSessionId !== undefined;
 }
@@ -59,14 +58,14 @@ function clip(text: string, max: number): string {
 
 /**
  * The text the filer's model reads for one question: the task, the question,
- * and how to answer it (a confirm's answer is `done`), or, for a routed task,
+ * and how to answer it (an approval's answer is `done`), or, for a routed task,
  * that the user answers it.
  */
 export function midwayQuestionText(row: Task, hold: OwnHold): string {
   const title = clip(taskTitle(row), TASK_LABEL_CHARS);
   const how = isRouted(row)
     ? "The user answers it from their Inbox; it isn't yours to answer."
-    : `Answer it with updateTask({ id: "${row.id}", answers: "${hold.id}", ${hold.ask.kind === "confirm" ? "done: true or false, " : ""}message }), or leave it to the user, who sees it in their Inbox.`;
+    : `Answer it with updateTask({ id: "${row.id}", answers: "${hold.id}", ${hold.ask.kind === "approval" ? "done: true or false, " : ""}message }), or leave it to the user, who sees it in their Inbox.`;
   const head = `Your task "${title}" (${row.id}) asks: "`;
   const space = MAX_MESSAGE_CHARS - head.length - how.length - 2;
   const prompt = clip(hold.ask.prompt, space);
@@ -75,8 +74,8 @@ export function midwayQuestionText(row: Task, hold: OwnHold): string {
 
 /**
  * Where the question goes: the filing worker, which a task's session names and
- * `sendMessage` lands in the session that filed it; or, in a workstream's
- * session, which names no filer, the conversation the row was filed from.
+ * `tell` lands in the session that filed it; or, in a session a row
+ * targets by id, which names no filer, the conversation the row was filed from.
  */
 function filerOf(ctx: BlockContext, row: Task): MessageTarget | undefined {
   const worker = ctx.session.state[FILING_WORKER_STATE_KEY];
@@ -122,7 +121,7 @@ async function sendQuestionToFiler(
 /**
  * Workforce's fill of `orchestration.midwayQuestionAsked`, on every worker
  * flow of `installation` (`installation.session()`): tells the filer of a task
- * on a conversation's board or plan each open question, as the task's worker,
+ * on a conversation's board each open question, as the task's worker,
  * on the running flow ({@link sendQuestionToFiler}). A flow with no entry
  * `messageReceivedEntry` built hears no messages and so can't send: the
  * question is in the Inbox only.
@@ -132,7 +131,7 @@ export function midwayQuestionFill(installation: WorkerInstallation) {
     name: "workforce-tell-midway-question",
     inputSchema: midwayQuestionAskedHook.inputSchema,
     execute: async ({ boardId, task, holds }, ctx) => {
-      if (boardId !== CONVERSATION_LEDGER_ID && boardId !== PLAN_LEDGER_ID) return {};
+      if (boardId !== CONVERSATION_LEDGER_ID) return {};
       const flow = (ctx as { readonly flow?: unknown }).flow;
       if (messageHearingOf(flow) === undefined) {
         console.warn("[workforce] a task's midway question has no worker to tell: its flow hears no messages, so it is in the Inbox only", { taskId: task.id });

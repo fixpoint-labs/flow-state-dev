@@ -17,7 +17,8 @@
  *
  * The harness runs with cwd = apps/kitchen-sink so `@flow-state-dev/*`,
  * `@thought-fabric/core`, and `@ai-sdk/gateway` resolve (goals/ is not that
- * app). This file owns the assertions and the retry loop.
+ * app). This file owns the assertions and the retry loop, on the goal DSL
+ * (`goals/lib/goal.mts`).
  *
  * Run: pnpm tsx goals/response-auditor/emits-audit-annotation/run.mts
  */
@@ -27,9 +28,9 @@ import {
   goalAttempts,
   goalModel,
   loadFixture,
-  runGoal,
   runHarness,
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{ userInput: string; aiResponse: string }>(import.meta.url);
 
@@ -45,46 +46,45 @@ interface Observation {
   model: string;
 }
 
-await runGoal((failures) => {
-  let last: Observation | undefined;
+await goal("response-auditor › it emits-audit-annotation", { model: MODEL, issue: "FIX-847" })
+  .it("a surfacing audit emits an audit-annotation card with its results", ({ fail, check, say, evidence }) => {
+    let last: Observation | undefined;
 
-  for (let i = 1; i <= MAX_ATTEMPTS; i++) {
-    last = runHarness<Observation>({
-      app: KITCHEN_SINK,
-      harness: new URL("./harness.mts", import.meta.url),
-      env: {
-        GOAL_MODEL: MODEL,
-        GOAL_USER_INPUT: fixture.userInput,
-        GOAL_AI_RESPONSE: fixture.aiResponse,
-      },
-    });
-    if (last.auditorError !== null) {
-      return { failures: [`auditor errored: ${last.auditorError}`], evidence: "" };
+    for (let i = 1; i <= MAX_ATTEMPTS; i++) {
+      last = runHarness<Observation>({
+        app: KITCHEN_SINK,
+        harness: new URL("./harness.mts", import.meta.url),
+        env: {
+          GOAL_MODEL: MODEL,
+          GOAL_USER_INPUT: fixture.userInput,
+          GOAL_AI_RESPONSE: fixture.aiResponse,
+        },
+      });
+      if (last.auditorError !== null) {
+        fail("auditor", `auditor errored: ${last.auditorError}`);
+        return;
+      }
+      if (last.cardEmitted && last.surfaced > 0) break;
+      say(`attempt ${i}/${MAX_ATTEMPTS}: real analyzer scored ${last.overallScore} — did not surface this run; retrying`);
     }
-    if (last.cardEmitted && last.surfaced > 0) break;
-    console.error(
-      `attempt ${i}/${MAX_ATTEMPTS}: real analyzer scored ${last.overallScore} — did not ` +
-        `surface this run; retrying`,
-    );
-  }
 
-  if (last === undefined || !last.cardEmitted) {
-    failures.push(
-      `no audit-annotation data item was emitted after ${MAX_ATTEMPTS} attempts — either ` +
-        "the real analyzer never scored the held-out response above threshold, or the pattern's " +
-        "emit is not wired (the *.spec.ts unit test would catch the latter deterministically)",
-    );
-  } else if (last.surfaced === 0) {
-    failures.push("audit-annotation card was emitted with zero surfacedResults — hollow card");
-  }
-  if (failures.length > 0) failures.push(`last observation: ${JSON.stringify(last)}`);
+    const observed = `last observation: ${JSON.stringify(last)}`;
+    if (last === undefined || !last.cardEmitted) {
+      fail(
+        "card",
+        `no audit-annotation data item was emitted after ${MAX_ATTEMPTS} attempts — either ` +
+          "the real analyzer never scored the held-out response above threshold, or the pattern's " +
+          `emit is not wired (the *.spec.ts unit test would catch the latter deterministically); ${observed}`,
+      );
+      return;
+    }
+    check("card", last.surfaced > 0, `audit-annotation card was emitted with zero surfacedResults — hollow card; ${observed}`);
 
-  return {
-    failures,
-    evidence:
-      `the real biasAnalyzer (model: ${last?.model}) scored the held-out response ` +
-      `${last?.overallScore} and responseAuditor emitted an audit-annotation data item with ` +
-      `${last?.surfaced} surfaced result(s) into the stream. Asserted the emitted data item, ` +
-      `not the auditor block's return value.`,
-  };
-});
+    evidence(
+      `the real biasAnalyzer (model: ${last.model}) scored the held-out response ` +
+        `${last.overallScore} and responseAuditor emitted an audit-annotation data item with ` +
+        `${last.surfaced} surfaced result(s) into the stream. Asserted the emitted data item, ` +
+        `not the auditor block's return value.`,
+    );
+  })
+  .run();

@@ -43,7 +43,7 @@ describe("filing settings on a conversation's board (FIX-2080)", () => {
       const logs = await one(h, "[slow:300] Check the logs");
       const alerts = await one(h, "Then check the alerts");
       const plan = await one(h, "Plan the release");
-      expect([logs.status, alerts.status, plan.status]).toEqual(["completed", "completed", "completed"]);
+      expect([logs.status, alerts.status, plan.status]).toEqual(["done", "done", "done"]);
       expect(logs.session).toBe("ongoing");
       // Both ongoing tasks ran in one session, which is not a task session of
       // either; the plain task got a session of its own.
@@ -144,7 +144,7 @@ describe("filing settings on a conversation's board (FIX-2080)", () => {
       expect(refused).toHaveLength(1);
       expect(refused[0]!.message).toMatch(/^follow_up_of_unrun: task "task_brief" never ran/);
       expect(await h.rowsNamed("alice", "Polish the brief")).toHaveLength(0);
-      expect((await one(h, "Draft the brief")).status).toBe("held");
+      expect((await one(h, "Draft the brief")).status).toBe("waiting");
     } finally {
       await h.dispose();
     }
@@ -193,7 +193,7 @@ describe("filing settings on a conversation's board (FIX-2080)", () => {
       expect(refused).toHaveLength(1);
       expect(refused[0]!.message).toMatch(/^duplicate_task_id: .*"task_brief"/);
       expect(await h.rowsNamed("alice", "Polish the brief")).toHaveLength(0);
-      expect((await one(h, "Draft the brief")).status).toBe("completed");
+      expect((await one(h, "Draft the brief")).status).toBe("done");
     } finally {
       await h.dispose();
     }
@@ -208,7 +208,7 @@ describe("filing settings on a conversation's board (FIX-2080)", () => {
       await h.settled();
 
       const row = await one(h, "[fail] Summarize the conversation");
-      expect(row).toMatchObject({ resultTo: "conversation", maxAttempts: 1, attempts: 1, status: "errored" });
+      expect(row).toMatchObject({ resultTo: "conversation", maxAttempts: 1, attempts: 1, status: "failed" });
       expect(h.runs.filter((run) => run.message === "[fail] Summarize the conversation")).toHaveLength(1);
     } finally {
       await h.dispose();
@@ -228,7 +228,7 @@ describe("the work a task filed goes with it (FIX-2080 D2)", () => {
       await h.settled();
 
       const top = await one(h, "Plan the launch");
-      expect(top).toMatchObject({ status: "errored", attempts: 2 });
+      expect(top).toMatchObject({ status: "failed", attempts: 2 });
       // Each attempt filed the piece again, and each attempt's ending took it.
       const pieces = await h.rowsNamed("alice", "[slow:3000] Book the venue");
       expect(pieces).toHaveLength(2);
@@ -306,7 +306,7 @@ describe("the work a task filed goes with it (FIX-2080 D2)", () => {
         await h.turn("alice", planner);
         await h.settled();
         const root = await one(h, "Plan the offsite");
-        expect(root.status).toBe("completed");
+        expect(root.status).toBe("done");
         h.controls.plans.s1 = piece;
         h.controls.suspendForUserBeforeFiling.add("s1:Add a second hall");
         expect(await h.tool("alice", planner, "createTask", { goal: "Add a second hall", followUpOf: root.id })).toMatchObject({ ok: true });
@@ -349,7 +349,7 @@ describe("the work a task filed goes with it (FIX-2080 D2)", () => {
       // Wait until the piece is filed and the task is still running its turn.
       expect(await h.until(async () => (await h.rowsNamed("alice", "[slow:6000] Book the venue")).length === 1)).toBe(true);
       const top = await one(h, "Plan the launch");
-      expect(top.status).toBe("in_progress");
+      expect(top.status).toBe("running");
 
       expect(await h.tool("alice", planner, "updateTask", { id: top.id, status: "cancelled" })).toEqual({ ok: true });
       const cancelledAt = Date.now();

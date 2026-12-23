@@ -12,7 +12,7 @@
 - `c:escape`: a reader asking for `../../outside.md`, and a link under the folder pointing at it, stop the app naming the path; the outside file's text reaches nothing.
 - `d:fills`: the repo's `hooks/stamp.json` and the enabled plugin's `hooks/plug.json` both fill `noted`, both run, and each fill names its file.
 - `d:report`: a fill for `quiet` (no flow declares it) and for `notd` (the slot doesn't take it) never run, and stderr lists each; the app starts.
-- `d:required`: the plugin's `plugin.json` requires `hooks/plug.json`, which fills only `quiet`: the app does not start, and stderr names the file and the point.
+- `d:required`: the plugin's `package.json` → `flowState` requires `hooks/plug.json`, which fills only `quiet`: the app does not start, and stderr names the file and the point.
 **Anti-game:** Assert on what the running app serves (read from the capture), its exit code and its stderr. Never on the walk's return value or a mocked file system. Every graded list is floored with `tell.over`, so an empty answer is CAN'T TELL. The enabled plugin must fill in the same run the copied one must not, so a gate that refuses every plugin fails `a:fills`.
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/kits/slots-fill-from-files/run.mts`
@@ -20,7 +20,7 @@
 - `GOAL_CONTROL=no-required`: `required` is ignored, on a slot and on a plugin's files. Must fail `b:required-slot`, `b:required-fill` and `d:required`.
 - `GOAL_CONTROL=ignore-gate`: every folder scope is trusted and every plugin enabled. Must fail `c:untrusted`, `c:not-enabled` and `c:no-trust`.
 - `GOAL_CONTROL=unconfined-neighbour`: a neighbour is read wherever the reader points, listed or not. Must fail `c:escape`.
-- `GOAL_CONTROL=no-walk`: the host's folders never reach the kits, as on `main` before this change. Must fail `a:fills`.
+- `GOAL_CONTROL=no-walk`: the host's folders never reach the kits, as on `main` before this change. Must fail `a:fills`; with nothing filled, it also fails `a:report`, `b:required-fill`, `b:reject`, `c:not-enabled`, `c:untrusted`, `c:no-trust`, `c:escape`, `d:fills`, `d:report` and `d:required`.
 - `GOAL_CONTROL=no-hook-files`: a hooks slot is never filled from files, as after #6342. Must fail `d:fills`, `d:report` and `d:required`.
 
 ## Verdict log

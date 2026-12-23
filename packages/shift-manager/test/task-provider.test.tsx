@@ -57,7 +57,7 @@ function Probe() {
   return null;
 }
 const last = () => shown.at(-1)!;
-const task = (run: typeof LINK | undefined) => ({ id: "t1", goal: "Fix it", status: "in_progress", attempts: 1, ...(run === undefined ? {} : { run }) });
+const task = (run: typeof LINK | undefined) => ({ id: "t1", goal: "Fix it", status: "running", attempts: 1, ...(run === undefined ? {} : { run }) });
 const draw = () =>
   render(
     <TaskProvider boardRef={BOARD} taskId="t1">

@@ -121,7 +121,7 @@ describe.each(STORES)("a park ends what a lapsed wait slot holds (%s)", { timeou
       await stepped(seen, 3);
       await until(state, run.requestId!, "suspended", 10_000);
       const parkedAt = Date.now();
-      expect(toolResults(seen[1]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[1]!.messages)).toContain('"status":"queued"');
 
       // Parked on the person: the ending goes out, without waiting for them.
       await eventually(() => heardFor(notices, first).length > 0, HEARD_AFTER_PARK_MS, "T1's ending heard at the park");
@@ -176,7 +176,7 @@ describe.each(STORES)("a park ends what a lapsed wait slot holds (%s)", { timeou
       const run = await act(state, flow, "run");
       await stepped(seen, 5);
       await until(state, run.requestId!, "suspended", 10_000);
-      expect(toolResults(seen[3]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[3]!.messages)).toContain('"status":"queued"');
 
       await eventually(() => heardFor(notices, first).length > 0, HEARD_AFTER_PARK_MS, "T1's ending heard at the park");
       expect(heardFor(notices, first)).toEqual([expect.objectContaining({ ending: "completed", output: "T1 done" })]);
@@ -264,7 +264,7 @@ describe.each(STORES)("a park ends what a lapsed wait slot holds (%s)", { timeou
       // Parked on T2, T1's slot lapsed.
       for (let i = 0; i < 500 && seen.length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
       await until(state, run.requestId!, "suspended", 10_000);
-      expect(toolResults(seen[1]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[1]!.messages)).toContain('"status":"queued"');
 
       // T1 ends while the request is parked: the filer hears it then, not after the resume.
       await act(state, flow, "settle", { outcome: { kind: "complete", output: "T1 done" } });

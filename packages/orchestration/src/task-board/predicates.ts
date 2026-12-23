@@ -21,10 +21,10 @@ import { hasClaimableTask } from "./shared";
  *   task (a worker should re-attempt `claim`) OR has fully drained
  *   (the worker should wake up, observe the drain, and exit via
  *   `checkBoard`). Stays asleep while the only remaining work is
- *   `in_progress` on a sibling.
+ *   `running` on a sibling.
  *
  * - `"complete-or-blocked"`: same as `"complete"` plus wake when no
- *   active worker is in `in_progress` (a row waiting on a person is
+ *   active worker is in `running` (a row waiting on a person is
  *   none) — if there's
  *   no claimable pending in that snapshot either, `checkBoard` exits
  *   with reason `blocked`. The extra wake-up means a dep-blocked board

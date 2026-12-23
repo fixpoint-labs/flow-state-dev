@@ -49,7 +49,7 @@ export const commandCheckResultSchema = z.object({
 export type CommandCheckResult = CheckoutCommandResult;
 
 /**
- * The commands to run: a list, or a resolver the run's context is handed (`projectChecks()`).
+ * The commands to run: a list, or a resolver the run's context is handed (`projectChecks(lookup)`).
  * With `inBrief`, a resolver is also called when the brief is built, where `stopReport`,
  * `answer` and `baseCommit` are `null`: it must not read them to leave a check out.
  */

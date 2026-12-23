@@ -1,9 +1,9 @@
 /**
  * The `decision-log` flow served alongside Teammates' own flows:
- * - `list` view (user-scoped): live read for the Decisions sidebar tab, tab
- *   items, and sheets. Automatically pushes updates when Archivist calls a tool.
+ * - `list` view (user-scoped): live read for the Decisions panel tab and the
+ *   sheets. Automatically pushes updates when Archivist calls a tool.
  * - `record`, `update`, and `remove` actions: mutations called from the custom
- *   Decision Log and Proposed Decisions sheets.
+ *   Decision Log and Decision sheets.
  */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";

@@ -526,6 +526,7 @@ export function createNamedSessionAt(
         upsert: async (key, update, createOnly) => (await via()).upsert(key, update, createOnly),
         list: async (prefix) => (await via()).list(prefix),
         findBy: async (index, value) => (await via()).findBy(index, value),
+        findPage: async (index, value, page) => (await via()).findPage(index, value, page),
         delete: async (key) => (await via()).delete(key),
         count: async () => (await via()).count()
       } satisfies ResourceCollectionRef<JsonObject>;

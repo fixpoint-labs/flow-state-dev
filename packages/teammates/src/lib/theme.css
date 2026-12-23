@@ -185,6 +185,8 @@
 
   --bot-ink: #1b1a15;
   --bot-live: #1f3f8a;
+  /* Claude's mark on a Claude Code task (`HarnessLogo`): the brand's own terracotta, in both themes. */
+  --mark-claude: #d97757;
 
   --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;

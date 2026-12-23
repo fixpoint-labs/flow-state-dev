@@ -51,6 +51,8 @@ export async function packWorkerInput(
 ): Promise<TaskWorkerInput> {
   const deps: Record<string, unknown> = {};
   if (task.deps !== undefined) {
+    // A dependency has finished: a durable board reads it by id.
+    await collection.load?.(task.deps);
     for (const depId of task.deps) {
       const depTask = collection.get(depId);
       if (depTask !== undefined && depTask.output !== undefined) {

@@ -35,7 +35,7 @@ function makeTask(overrides: Partial<Task> & { id: string }): Task {
   return {
     id,
     goal: goal ?? id,
-    status: status ?? "pending",
+    status: status ?? "queued",
     createdAt: createdAt ?? 0,
     updatedAt: updatedAt ?? 0,
     ...rest,
@@ -118,39 +118,38 @@ describe("extractTaskPlanState", () => {
   it("collapses multiple task-change items per task to the latest", () => {
     resetItemCounters();
     const items: OutputItem[] = [
-      makeTaskChange("board-1", makeTask({ id: "t1", status: "pending" }), { kind: "added" }),
-      makeTaskChange("board-1", makeTask({ id: "t1", status: "in_progress" }), {
+      makeTaskChange("board-1", makeTask({ id: "t1", status: "queued" }), { kind: "added" }),
+      makeTaskChange("board-1", makeTask({ id: "t1", status: "running" }), {
         kind: "claimed",
-        prevStatus: "pending",
+        prevStatus: "queued",
       }),
-      makeTaskChange("board-1", makeTask({ id: "t1", status: "completed" }), {
+      makeTaskChange("board-1", makeTask({ id: "t1", status: "done" }), {
         kind: "completed",
-        prevStatus: "in_progress",
+        prevStatus: "running",
       }),
     ];
     const state = extractTaskPlanState(items, "board-1");
     expect(state.tasks).toHaveLength(1);
-    expect(state.tasks[0]!.task.status).toBe("completed");
+    expect(state.tasks[0]!.task.status).toBe("done");
     expect(state.tasks[0]!.kind).toBe("completed");
-    expect(state.tasks[0]!.prevStatus).toBe("in_progress");
+    expect(state.tasks[0]!.prevStatus).toBe("running");
   });
 
   it("captures the latest task-board-meta for the collection", () => {
     resetItemCounters();
     const items: OutputItem[] = [
       makeBoardMeta("board-1", "active"),
-      makeTaskChange("board-1", makeTask({ id: "t1", status: "completed" }), {
+      makeTaskChange("board-1", makeTask({ id: "t1", status: "done" }), {
         kind: "completed",
       }),
       makeBoardMeta("board-1", "completed", {
         total: 1,
-        completed: 1,
-        errored: 0,
+        done: 1,
+        failed: 0,
         cancelled: 0,
-        blocked: 0,
-        parked: 0,
-        in_progress: 0,
-        pending: 0,
+        waiting: 0,
+        running: 0,
+        queued: 0,
       }),
     ];
     const state = extractTaskPlanState(items, "board-1");
@@ -222,44 +221,44 @@ describe("extractTaskPlanState", () => {
 describe("groupTasksByStatus", () => {
   it("emits sections in canonical order, dropping empty ones", () => {
     const entries = [
-      { task: makeTask({ id: "a", status: "completed" }) },
-      { task: makeTask({ id: "b", status: "pending" }) },
-      { task: makeTask({ id: "c", status: "in_progress" }) },
+      { task: makeTask({ id: "a", status: "done" }) },
+      { task: makeTask({ id: "b", status: "queued" }) },
+      { task: makeTask({ id: "c", status: "running" }) },
     ];
     const groups = groupTasksByStatus(entries);
     expect(groups.map((g) => g.status)).toEqual([
-      "pending",
-      "in_progress",
-      "completed",
+      "queued",
+      "running",
+      "done",
     ]);
   });
 
   it("hides cancelled tasks by default", () => {
     const entries = [
       { task: makeTask({ id: "a", status: "cancelled" }) },
-      { task: makeTask({ id: "b", status: "completed" }) },
+      { task: makeTask({ id: "b", status: "done" }) },
     ];
     const groups = groupTasksByStatus(entries);
-    expect(groups.map((g) => g.status)).toEqual(["completed"]);
+    expect(groups.map((g) => g.status)).toEqual(["done"]);
   });
 
   it("respects explicit hiddenStatuses (overrides default)", () => {
     const entries = [
       { task: makeTask({ id: "a", status: "cancelled" }) },
-      { task: makeTask({ id: "b", status: "completed" }) },
+      { task: makeTask({ id: "b", status: "done" }) },
     ];
     const groups = groupTasksByStatus(entries, { hiddenStatuses: [] });
-    expect(groups.map((g) => g.status)).toEqual(["completed", "cancelled"]);
+    expect(groups.map((g) => g.status)).toEqual(["done", "cancelled"]);
   });
 
   it("trails unknown / extended statuses at the end with humanized labels", () => {
     const entries = [
-      { task: makeTask({ id: "a", status: "completed" }) },
+      { task: makeTask({ id: "a", status: "done" }) },
       { task: makeTask({ id: "b", status: "needs-revision" }) },
       { task: makeTask({ id: "c", status: "planning" }) },
     ];
     const groups = groupTasksByStatus(entries);
-    expect(groups[0]!.status).toBe("completed");
+    expect(groups[0]!.status).toBe("done");
     expect(groups.slice(1).map((g) => g.status).sort()).toEqual([
       "needs-revision",
       "planning",

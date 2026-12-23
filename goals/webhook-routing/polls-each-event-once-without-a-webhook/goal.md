@@ -30,19 +30,19 @@ Held-out: the expected set per session is the oracle FIX-2534's run restates, wr
 **Model:** n/a (model-free: no generator or evaluator is on this path)
 **Run:** `pnpm tsx goals/webhook-routing/polls-each-event-once-without-a-webhook/run.mts` (about ten minutes)
 **Controls:**
-- `GOAL_CONTROL=poll-per-subscription` keys a poll by subscription, not by user and thread. Must FAIL **(l)**.
-- `GOAL_CONTROL=mark-moves` moves the mark to the poll's end whatever is owed. Must FAIL **(e)**.
-- `GOAL_CONTROL=walk-all` claims every poll each beat, due or not. Must FAIL **(b)**/**(c)**.
-- `GOAL_CONTROL=under-floor` fires every poll each minute. Must FAIL **(b)**.
-- `GOAL_CONTROL=hold-forever` never gives a delivery up. Must FAIL **(i)**.
-- `GOAL_CONTROL=etag-while-held` sends validators while a delivery is owed. Must FAIL **(e)**.
-- `GOAL_CONTROL=keep-removed` ignores the declared list at a fire. Must FAIL **(j)**.
-- `GOAL_CONTROL=ignore-cadence` polls every subscription at the default. Must FAIL **(k)**: leg 4's 15-minute poll fires 5 minutes apart (reported as leg 4 · c, the cadence check).
-- `GOAL_CONTROL=session-per-fire` the service flow's poll resolver names no session. Must FAIL **(m)**; today's `main` behaves this way.
-- `GOAL_CONTROL=no-reserve` the create route takes a schedule session id from a client. Must FAIL **(n)**, on bob's create.
-- `GOAL_CONTROL=colon-id` the schedule session id joins its parts with `:`. Must FAIL **(n)**, on the split create.
-- `GOAL_CONTROL=reentry-open` retry, continue and resume skip their schedule-session check. Must FAIL **(n)**, on the retry and the listing's `retryable`.
-- `GOAL_CONTROL=overlap-allow` the poll schedule is written with `onOverlap: "allow"`. Must FAIL **(o)**.
+- `GOAL_CONTROL=poll-per-subscription` keys a poll by subscription, not by user and thread. Must FAIL `1:l`; `1:c`, `1:o`, `4:c`, `4:j` and `4:k` go red with it.
+- `GOAL_CONTROL=mark-moves` moves the mark to the poll's end whatever is owed. Must FAIL `2:e`; `1:a` and `2:a` go red with it.
+- `GOAL_CONTROL=walk-all` claims every poll each beat, due or not. Must FAIL `1:b`, `2:b` and `4:b`; `1:c`, `1:l`, `2:c` and `4:c` go red with them.
+- `GOAL_CONTROL=under-floor` fires every poll each minute. Must FAIL `1:b`, `2:b` and `4:b`; `1:c` and `1:l` go red with them.
+- `GOAL_CONTROL=hold-forever` never gives a delivery up. Must FAIL `2:i`.
+- `GOAL_CONTROL=etag-while-held` sends validators while a delivery is owed. Must FAIL `2:e`; `2:a` and `2:i` go red with it.
+- `GOAL_CONTROL=keep-removed` ignores the declared list at a fire. Must FAIL `4:j`.
+- `GOAL_CONTROL=ignore-cadence` polls every subscription at the default. Must FAIL (k): leg 4's 15-minute poll fires 5 minutes apart, reported as `4:c`, the cadence check.
+- `GOAL_CONTROL=session-per-fire` the service flow's poll resolver names no session. Must FAIL `1:m`, `2:m`, `3:m` and `4:m`; today's `main` behaves this way.
+- `GOAL_CONTROL=no-reserve` the create route takes a schedule session id from a client. Must FAIL `1:n`, on bob's create; `1:a` and `1:c` go red with it.
+- `GOAL_CONTROL=colon-id` the schedule session id joins its parts with `:`. Must FAIL `1:n`, on the split create; `1:a` and `1:m` go red with it.
+- `GOAL_CONTROL=reentry-open` retry, continue and resume skip their schedule-session check. Must FAIL `1:n`, on the retry and the listing's `retryable`.
+- `GOAL_CONTROL=overlap-allow` the poll schedule is written with `onOverlap: "allow"`. Must FAIL `1:o`.
 - (n)'s refusal of bob's action to alice's poll session has no isolating red state: the action route's reserved check, the host's reserved-address refusal and the session's owner and flow each refuse it, and with every reserved check off (`isScheduleSessionId` returning `false`) it is still refused. The probed-id check and the state read went red only under a mutation of this run (the probe reads the other troubled poll; the read goes as alice).
 - Today's `main` has none of the API this run imports, so it stops before grading; not run as a control.
 

@@ -167,14 +167,15 @@ describe("how a sent message stands", () => {
   const reply = logEntry({ id: "msg_2", from: out.to, to: out.from, text: "Nov 12", at: 2, inReplyTo: "msg_1" });
 
   it("is replied when a message answers it, a waited send's answer included", () => {
-    expect(answerIn([out], "msg_1")).toBe("working");
     expect(answerIn([out, reply], "msg_1")).toBe("replied");
-    expect(answerIn([{ ...out, replyRequested: true as const }, reply], "msg_1")).toBe("replied");
+    expect(answerIn([{ ...out, deadlineAt: 99 }, reply], "msg_1")).toBe("replied");
   });
 
-  // The framework's "no answer" is a reply too: it must not read as an answer.
-  it("is no answer when the reply is the framework's no answer", () => {
-    expect(answerIn([out, { ...reply, text: "No answer came back: the turn ended without saying anything.", noAnswer: true as const }], "msg_1")).toBe("no answer");
+  // A tell gets no automatic answer: once it lands, "working" would never clear.
+  it("is delivered once a tell lands, and working only while it hasn't or while its sender waits on it", () => {
+    expect(answerIn([out], "msg_1")).toBe("delivered");
+    expect(answerIn([{ ...out, status: "unconfirmed" }], "msg_1")).toBe("working");
+    expect(answerIn([{ ...out, deadlineAt: 99 }], "msg_1")).toBe("working");
   });
 });
 

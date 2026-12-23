@@ -67,7 +67,7 @@ function identity(attempt: number): AttemptIdentity {
 }
 
 /** A board row as a claim leaves it. */
-function claimed(attempts: number, status = "in_progress") {
+function claimed(attempts: number, status = "running") {
   return { id: TASK, status, attempts };
 }
 
@@ -192,7 +192,7 @@ describe("the run record — obligation A", () => {
 
     await board.upsert(TASK, claimed(1));
     await openRunRecord(ctx, identity(1), OPENED);
-    await board.upsert(TASK, claimed(1, "pending"));
+    await board.upsert(TASK, claimed(1, "queued"));
 
     expect(await writeRunRecord(ctx, identity(1), { sessionId: "s" })).toBe("refused");
   });
@@ -411,9 +411,9 @@ describe("a follow-up continuing its root's record", () => {
     const runs = fakeCollection(RUNS);
     const board = fakeCollection(BOARD);
     const ctx = contextWith(runs, board);
-    await board.upsert(ROOT, { id: ROOT, status: "in_progress", attempts: rootAttempt, leaseUntil: Date.now() + 60_000 });
+    await board.upsert(ROOT, { id: ROOT, status: "running", attempts: rootAttempt, leaseUntil: Date.now() + 60_000 });
     expect(await openRunRecord(ctx, as(ROOT, rootAttempt), OPENED)).toBe("applied");
-    await board.upsert(FOLLOW_UP, { id: FOLLOW_UP, status: "in_progress", attempts: 1 });
+    await board.upsert(FOLLOW_UP, { id: FOLLOW_UP, status: "running", attempts: 1 });
     expect(await openRunRecord(ctx, as(FOLLOW_UP, 1), OPENED)).toBe("applied");
     return { runs, board, ctx };
   }
@@ -429,7 +429,7 @@ describe("a follow-up continuing its root's record", () => {
     const { board, ctx } = await followUpOpened(2);
     await board.upsert(ROOT, { attempts: 3 });
     expect(await writeRunRecord(ctx, as(ROOT, 2), { sessionId: "zombie" })).toBe("refused");
-    await board.upsert(ROOT, { attempts: 2, status: "completed" });
+    await board.upsert(ROOT, { attempts: 2, status: "done" });
     expect(await writeRunRecord(ctx, as(ROOT, 2), { sessionId: "zombie" })).toBe("refused");
   });
 
@@ -453,16 +453,16 @@ describe("a stale attempt's write that lands after a follow-up took the record o
     const runs = fakeCollection(RUNS);
     const board = fakeCollection(BOARD);
     const ctx = contextWith(runs, board);
-    await board.upsert(ROOT, { id: ROOT, status: "in_progress", attempts: 1, leaseUntil: Date.now() + 60_000 });
+    await board.upsert(ROOT, { id: ROOT, status: "running", attempts: 1, leaseUntil: Date.now() + 60_000 });
     expect(await openRunRecord(ctx, as(ROOT, 1), OPENED)).toBe("applied");
 
     // The stale attempt's board read answers live; by the time it writes, the root settled and the follow-up opened.
-    const liveRoot = { id: ROOT, status: "in_progress", attempts: 1, leaseUntil: Date.now() + 60_000 };
+    const liveRoot = { id: ROOT, status: "running", attempts: 1, leaseUntil: Date.now() + 60_000 };
     const stale: AttemptIdentity = {
       ...as(ROOT, 1),
       readBoardRow: async () => {
-        await board.upsert(ROOT, { status: "completed" });
-        await board.upsert(FOLLOW_UP, { id: FOLLOW_UP, status: "in_progress", attempts: 1 });
+        await board.upsert(ROOT, { status: "done" });
+        await board.upsert(FOLLOW_UP, { id: FOLLOW_UP, status: "running", attempts: 1 });
         expect(await openRunRecord(ctx, as(FOLLOW_UP, 1), { ...OPENED, childSessionId: "sess_follow_up" })).toBe("applied");
         return liveRoot;
       },
@@ -475,9 +475,9 @@ describe("a stale attempt's write that lands after a follow-up took the record o
     const runs = fakeCollection(RUNS);
     const board = fakeCollection(BOARD);
     const ctx = contextWith(runs, board);
-    await board.upsert(ROOT, { id: ROOT, status: "completed", attempts: 1 });
+    await board.upsert(ROOT, { id: ROOT, status: "done", attempts: 1 });
     await runs.upsert(TOPIC, { taskId: ROOT, attempt: 1, outcome: "succeeded" });
-    await board.upsert(FOLLOW_UP, { id: FOLLOW_UP, status: "in_progress", attempts: 1 });
+    await board.upsert(FOLLOW_UP, { id: FOLLOW_UP, status: "running", attempts: 1 });
     // Only an open takes a record over: the follow-up's other writes wait for its open.
     expect(await writeRunRecord(ctx, as(FOLLOW_UP, 1), { sessionId: "early" })).toBe("refused");
     expect(await openRunRecord(ctx, as(FOLLOW_UP, 1), OPENED)).toBe("applied");

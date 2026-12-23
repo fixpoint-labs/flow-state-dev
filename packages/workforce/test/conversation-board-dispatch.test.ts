@@ -3,7 +3,7 @@
  *
  * A held row is never started by any of the board's start paths: the claim,
  * the drain's exit, a filing's wake, an assign's wake, a touch's wake.
- * `updateTask({ status: "pending" })` releases one, and `createTask` files a
+ * `updateTask({ status: "queued" })` releases one, and `createTask` files a
  * new row ready, starting it at once (FIX-2083). Some rows are
  * seeded held, as the store holds them; every leg reads the store, never the
  * action's own say-so.
@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
+import { newBoardHold } from "@flow-state-dev/orchestration/internal";
 
 const act = async (host: BoardHost, conv: string, action: string, input: Record<string, unknown>, userId = "alice") => {
   const result = await host.act(userId, conv, action, input);
@@ -24,7 +25,8 @@ function recorded(id: string, assignee: string | undefined, goal = "Audit licens
   return {
     id,
     goal,
-    status: "held",
+    status: "waiting",
+    holds: [newBoardHold("release", Date.now())],
     attempts: 0,
     maxAttempts: 2,
     ...(assignee === undefined ? {} : { assignee }),
@@ -56,7 +58,7 @@ describe("a recorded row on a conversation's board (V4)", () => {
       await host.settled();
 
       const row = await host.row("alice", filing, "task_recorded");
-      expect(row).toMatchObject({ status: "held", attempts: 0, assignee: "eng.writer" });
+      expect(row).toMatchObject({ status: "waiting", attempts: 0, assignee: "eng.writer" });
       expect(host.runs.map((run) => run.taskId)).toEqual([other.taskId]);
     } finally {
       await host.dispose();
@@ -68,11 +70,11 @@ describe("a recorded row on a conversation's board (V4)", () => {
     try {
       const conv = await host.conversation("alice", "desk");
       const filing = await host.filingOf("alice", conv);
-      const old = { ...recorded("task_old", "eng.tasker"), status: "pending" };
+      const old = { ...recorded("task_old", "eng.tasker"), status: "queued", holds: undefined };
       await host.writeRow("alice", filing, old as Task);
       await act(host, conv, "listTasks_tasks", {});
       await host.settled();
-      expect(await host.row("alice", filing, "task_old")).toMatchObject({ status: "completed" });
+      expect(await host.row("alice", filing, "task_old")).toMatchObject({ status: "done" });
     } finally {
       await host.dispose();
     }
@@ -86,13 +88,13 @@ describe("createTask held and updateTask on a conversation's board (FIX-1875 S7,
       const conv = await host.conversation("alice", "pm");
       const filing = await host.filingOf("alice", conv);
       const filed = await act(host, conv, "createTask_tasks", { held: true, goal: "Audit licenses", assignee: "eng.tasker" });
-      expect(filed).toMatchObject({ ok: true, status: "held" });
+      expect(filed).toMatchObject({ ok: true, status: "waiting" });
       for (let i = 0; i < 20; i += 1) {
         await act(host, conv, "listTasks_tasks", {});
         await host.settled();
       }
       expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({
-        status: "held",
+        status: "waiting",
         attempts: 0,
         assignee: "eng.tasker"
       });
@@ -110,7 +112,7 @@ describe("createTask held and updateTask on a conversation's board (FIX-1875 S7,
       const filed = await act(host, conv, "createTask_tasks", { held: true, goal: "Audit licenses" });
       await host.settled();
       expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({
-        status: "held",
+        status: "waiting",
         assignee: "eng.tasker"
       });
       expect(host.runs).toEqual([]);
@@ -125,14 +127,14 @@ describe("createTask held and updateTask on a conversation's board (FIX-1875 S7,
       const conv = await host.conversation("alice", "pm");
       const filing = await host.filingOf("alice", conv);
       // Ready (no mark) with nobody to run it: flow code filed it unassigned.
-      const ready = { ...recorded("task_ready", undefined), status: "pending" };
+      const ready = { ...recorded("task_ready", undefined), status: "queued", holds: undefined };
       await host.writeRow("alice", filing, ready as Task);
       await act(host, conv, "listTasks_tasks", {});
       await host.settled();
       expect(host.runs).toEqual([]);
       await act(host, conv, "updateTask_tasks", { id: "task_ready", assignee: "eng.writer" });
       await host.settled();
-      expect(await host.row("alice", filing, "task_ready")).toMatchObject({ status: "completed", assignee: "eng.writer" });
+      expect(await host.row("alice", filing, "task_ready")).toMatchObject({ status: "done", assignee: "eng.writer" });
       expect(host.runs.map((run) => run.worker)).toEqual(["eng.writer"]);
     } finally {
       await host.dispose();
@@ -146,9 +148,9 @@ describe("createTask held and updateTask on a conversation's board (FIX-1875 S7,
       const filing = await host.filingOf("alice", conv);
       const filed = await act(host, conv, "createTask_tasks", { held: true, goal: "Audit licenses", assignee: "eng.tasker" });
       await act(host, conv, "updateTask_tasks", { id: filed.taskId!, assignee: "eng.writer" });
-      await act(host, conv, "updateTask_tasks", { id: filed.taskId!, status: "pending" });
+      await act(host, conv, "updateTask_tasks", { id: filed.taskId!, status: "queued" });
       await host.settled();
-      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "completed", assignee: "eng.writer" });
+      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "done", assignee: "eng.writer" });
       expect(host.runs.map((run) => run.worker)).toEqual(["eng.writer"]);
     } finally {
       await host.dispose();
@@ -179,15 +181,15 @@ describe("starting work on a conversation's board (BR-8 to BR-11, BR-24)", () =>
       const filing = await host.filingOf("alice", conv);
       await host.writeRow("alice", filing, recorded("task_recorded", "eng.tasker"));
 
-      expect(await act(host, conv, "updateTask_tasks", { id: "task_recorded", status: "pending" })).toEqual({ ok: true });
+      expect(await act(host, conv, "updateTask_tasks", { id: "task_recorded", status: "queued" })).toEqual({ ok: true });
       await host.settled();
       const row = await host.row("alice", filing, "task_recorded");
-      expect(row).toMatchObject({ status: "completed", assignee: "eng.tasker" });
+      expect(row).toMatchObject({ status: "done", assignee: "eng.tasker" });
       expect(row?.undispatched).toBeUndefined();
       expect(host.runs.filter((run) => run.taskId === "task_recorded")).toHaveLength(1);
 
       // Again: it has finished, so it is refused, and nothing runs.
-      const again = await act(host, conv, "updateTask_tasks", { id: "task_recorded", status: "pending" });
+      const again = await act(host, conv, "updateTask_tasks", { id: "task_recorded", status: "queued" });
       expect(again).toMatchObject({ ok: false });
       await host.settled();
       expect(host.runs.filter((run) => run.taskId === "task_recorded")).toHaveLength(1);
@@ -202,9 +204,9 @@ describe("starting work on a conversation's board (BR-8 to BR-11, BR-24)", () =>
       const conv = await host.conversation("alice", "desk");
       const filing = await host.filingOf("alice", conv);
       await host.writeRow("alice", filing, recorded("task_recorded", undefined));
-      await act(host, conv, "updateTask_tasks", { id: "task_recorded", assignee: "eng.tasker", status: "pending" });
+      await act(host, conv, "updateTask_tasks", { id: "task_recorded", assignee: "eng.tasker", status: "queued" });
       await host.settled();
-      expect(await host.row("alice", filing, "task_recorded")).toMatchObject({ status: "completed", assignee: "eng.tasker" });
+      expect(await host.row("alice", filing, "task_recorded")).toMatchObject({ status: "done", assignee: "eng.tasker" });
     } finally {
       await host.dispose();
     }
@@ -219,7 +221,7 @@ describe("starting work on a conversation's board (BR-8 to BR-11, BR-24)", () =>
       await host.settled();
       const filing = await host.filingOf("alice", conv);
       const row = await host.row("alice", filing, filed.taskId!);
-      expect(row).toMatchObject({ status: "completed", assignee: "eng.tasker" });
+      expect(row).toMatchObject({ status: "done", assignee: "eng.tasker" });
       expect(row?.undispatched).toBeUndefined();
       expect(host.runs.filter((run) => run.taskId === filed.taskId)).toHaveLength(1);
     } finally {
@@ -236,7 +238,7 @@ describe("starting work on a conversation's board (BR-8 to BR-11, BR-24)", () =>
       await host.writeRow("alice", filing, recorded("task_recorded", "eng.tasker"));
       const before = await host.row("alice", filing, "task_recorded");
 
-      expect(await act(host, other, "updateTask_tasks", { id: "task_recorded", status: "pending" })).toMatchObject({
+      expect(await act(host, other, "updateTask_tasks", { id: "task_recorded", status: "queued" })).toMatchObject({
         ok: false,
         error: expect.stringMatching(/^task_not_found/)
       });
@@ -258,11 +260,11 @@ describe("starting work on a conversation's board (BR-8 to BR-11, BR-24)", () =>
 
       const filed = await act(host, conv, "createTask_tasks", { goal: "Do it" });
       expect(filed).toMatchObject({ ok: true });
-      expect(await act(host, conv, "updateTask_tasks", { id: "task_nobody", status: "pending" })).toEqual({ ok: true });
+      expect(await act(host, conv, "updateTask_tasks", { id: "task_nobody", status: "queued" })).toEqual({ ok: true });
       await host.settled();
       for (const id of [filed.taskId!, "task_nobody"]) {
         const row = await host.row("alice", filing, id);
-        expect(row?.status).toBe("pending");
+        expect(row?.status).toBe("queued");
         expect(row?.assignee).toBeUndefined();
       }
       expect(host.runs).toEqual([]);
@@ -320,7 +322,7 @@ describe("starting work on a conversation's board (BR-8 to BR-11, BR-24)", () =>
       expect(turn.error, messageOf(turn.error)).toBeUndefined();
       await host.settled();
       const rows = await host.rows("alice");
-      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Write the notes", "eng.tasker", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Write the notes", "eng.tasker", "done"]]);
       expect(host.runs).toHaveLength(1);
     } finally {
       await host.dispose();
@@ -342,7 +344,7 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
 
       expect(await act(host, conv, "retryTask_tasks", { id: filed.taskId! })).toEqual({ ok: true });
       await host.settled();
-      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "completed", attempts: 1, assignee: "eng.tasker" });
+      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "done", attempts: 1, assignee: "eng.tasker" });
       expect(host.runs.map((run) => run.taskId)).toEqual([filed.taskId]);
     } finally {
       await host.dispose();
@@ -355,17 +357,17 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
       const conv = await host.conversation("alice", "pm");
       const filing = await host.filingOf("alice", conv);
       const base = (id: string, createdAt: number) =>
-        ({ ...recorded(id, "eng.tasker", id), filer: { sessionId: conv }, status: "pending", session: "ongoing", attempts: 1, startedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
+        ({ ...recorded(id, "eng.tasker", id), holds: undefined, filer: { sessionId: conv }, status: "queued", session: "ongoing", attempts: 1, startedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
       // A runs in the delegate's ongoing session; its worker died, so its lease lapsed.
-      await host.writeRow("alice", filing, { ...base("task_running", 1000), status: "in_progress", claimedBy: "conversation-tasks", leaseUntil: Date.now() - 1_000 } as Task);
+      await host.writeRow("alice", filing, { ...base("task_running", 1000), status: "running", claimedBy: "conversation-tasks", leaseUntil: Date.now() - 1_000 } as Task);
       // B ran once in the same session before, and was cancelled.
       await host.writeRow("alice", filing, { ...base("task_retried", 2000), status: "cancelled", completedAt: 2000 } as Task);
 
       expect(await act(host, conv, "retryTask_tasks", { id: "task_retried" })).toEqual({ ok: true });
       await host.settled();
       expect(host.runs.map((run) => /task_(running|retried)/.exec(run.message)?.[0])).toEqual(["task_running", "task_retried"]);
-      expect(await host.row("alice", filing, "task_running")).toMatchObject({ status: "completed" });
-      expect(await host.row("alice", filing, "task_retried")).toMatchObject({ status: "completed", attempts: 2 });
+      expect(await host.row("alice", filing, "task_running")).toMatchObject({ status: "done" });
+      expect(await host.row("alice", filing, "task_retried")).toMatchObject({ status: "done", attempts: 2 });
     } finally {
       await host.dispose();
     }
@@ -384,16 +386,16 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
         ({ ...recorded(id, "eng.tasker", id), filer: { sessionId: conv }, attempts: 1, startedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
       // A dead run's row: the retry's own touch of the board sends a pass for it, before the retry writes.
       // Its rerun holds, so no ending of it sends another pass.
-      await host.writeRow("alice", filing, { ...base("task_dead", 1000), goal: "[hold:busy] task_dead", session: "ongoing", status: "in_progress", claimedBy: "conversation-tasks", leaseUntil: Date.now() - 1_000 } as Task);
+      await host.writeRow("alice", filing, { ...base("task_dead", 1000), goal: "[hold:busy] task_dead", session: "ongoing", status: "running", claimedBy: "conversation-tasks", leaseUntil: Date.now() - 1_000 } as Task);
       // In a session of its own, so nothing on the board holds it back once retried.
       await host.writeRow("alice", filing, { ...base("task_retried", 2000), session: "new", status: "cancelled", completedAt: 2000 } as Task);
 
       expect(await act(host, conv, "retryTask_tasks", { id: "task_retried" })).toEqual({ ok: true });
       // The retry's trigger is skipped behind that pass, so the pass must read the board after the retry wrote it.
-      for (let i = 0; i < 300 && (await host.row("alice", filing, "task_retried"))?.status !== "completed"; i += 1) {
+      for (let i = 0; i < 300 && (await host.row("alice", filing, "task_retried"))?.status !== "done"; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
-      expect(await host.row("alice", filing, "task_retried")).toMatchObject({ status: "completed", attempts: 2 });
+      expect(await host.row("alice", filing, "task_retried")).toMatchObject({ status: "done", attempts: 2 });
       release();
       await host.settled();
     } finally {
@@ -418,10 +420,10 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
       await host.writeRow("alice", filing, ran("task_second", 2000));
       // A third row holds the session while both are retried.
       const busyTask = await act(host, conv, "createTask_tasks", { goal: "[hold:busy] task_busy", assignee: "eng.tasker", session: "ongoing" });
-      for (let i = 0; i < 200 && (await host.row("alice", filing, busyTask.taskId!))?.status !== "in_progress"; i += 1) {
+      for (let i = 0; i < 200 && (await host.row("alice", filing, busyTask.taskId!))?.status !== "running"; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
-      expect(await host.row("alice", filing, busyTask.taskId!)).toMatchObject({ status: "in_progress" });
+      expect(await host.row("alice", filing, busyTask.taskId!)).toMatchObject({ status: "running" });
 
       expect(await act(host, conv, "retryTask_tasks", { id: "task_second" })).toEqual({ ok: true });
       expect(await act(host, conv, "retryTask_tasks", { id: "task_first" })).toEqual({ ok: true });
@@ -431,8 +433,8 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
       const order = host.runs.map((run) => /task_(busy|first|second)/.exec(run.message)?.[0]);
       expect(order[0]).toBe("task_busy");
       expect([...order.slice(1)].sort()).toEqual(["task_first", "task_second"]);
-      expect(await host.row("alice", filing, "task_first")).toMatchObject({ status: "completed", attempts: 2 });
-      expect(await host.row("alice", filing, "task_second")).toMatchObject({ status: "completed", attempts: 2 });
+      expect(await host.row("alice", filing, "task_first")).toMatchObject({ status: "done", attempts: 2 });
+      expect(await host.row("alice", filing, "task_second")).toMatchObject({ status: "done", attempts: 2 });
     } finally {
       await host.dispose();
     }
@@ -443,23 +445,24 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
     try {
       const conv = await host.conversation("alice", "pm");
       const filing = await host.filingOf("alice", conv);
-      const at = (id: string, status: "completed" | "pending", createdAt: number): Task =>
+      const at = (id: string, status: "done" | "queued", createdAt: number): Task =>
         ({
           ...recorded(id, "eng.tasker", id),
           session: "ongoing",
           status,
+          holds: undefined,
           attempts: 1,
           startedAt: createdAt,
-          ...(status === "completed" ? { completedAt: createdAt } : {}),
+          ...(status === "done" ? { completedAt: createdAt } : {}),
           createdAt,
           updatedAt: createdAt
         }) as Task;
       // Written straight in: no wake is sent. The pending one is the dispatcher's to start
       // once the finished one has released their session, so settled must not return yet.
-      await host.writeRow("alice", filing, at("task_done", "completed", 1000));
-      await host.writeRow("alice", filing, at("task_wait", "pending", 2000));
+      await host.writeRow("alice", filing, at("task_done", "done", 1000));
+      await host.writeRow("alice", filing, at("task_wait", "queued", 2000));
       await expect(host.settled(400)).rejects.toThrow(/never dispatched/);
-      expect(await host.row("alice", filing, "task_wait")).toMatchObject({ status: "pending" });
+      expect(await host.row("alice", filing, "task_wait")).toMatchObject({ status: "queued" });
     } finally {
       await host.dispose();
     }

@@ -25,22 +25,29 @@ import { planAndExecuteStateSchema } from "../schemas";
 /**
  * Translate a substrate `Task` to its legacy P&E status string.
  *
- * The substrate uses `pending | in_progress | completed | errored |
- * cancelled | blocked | parked`. The legacy P&E vocabulary
- * — what external consumers depend on — is `pending | in-progress |
- * completed | failed | skipped`. The mapping:
+ * The substrate uses `queued | running | waiting | done | failed |
+ * cancelled`. The legacy P&E vocabulary — what external consumers depend
+ * on — is `pending | in-progress | completed | failed | skipped`. The mapping:
  *
- *   - `errored`       → `failed`
- *   - `cancelled` w/ `"skipped"` label → `skipped`
- *   - `cancelled` (no skipped label)   → `skipped` (treated as cascade-skip)
- *   - `in_progress`   → `in-progress`
- *   - everything else → pass through (`pending`, `completed`)
+ *   - `queued`, `waiting` → `pending`
+ *   - `running`           → `in-progress`
+ *   - `done`              → `completed`
+ *   - `failed`            → `failed`
+ *   - `cancelled`         → `skipped` (treated as cascade-skip)
  */
 export function normalizeOutputStatus(t: Task): string {
-  if (t.status === "errored") return "failed";
-  if (t.status === "cancelled") return "skipped";
-  if (t.status === "in_progress") return "in-progress";
-  return t.status;
+  switch (t.status) {
+    case "done":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "cancelled":
+      return "skipped";
+    case "running":
+      return "in-progress";
+    default:
+      return "pending";
+  }
 }
 
 /** The legacy plan output shape `buildPlanOutput` returns and the default synthesizer reads. */

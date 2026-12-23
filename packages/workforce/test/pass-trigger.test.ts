@@ -74,7 +74,7 @@ describe("the conversation's pass trigger", () => {
 
   it("sends again for a task's ending while a pass runs: the ending was written in another request, after that pass read the board", async () => {
     const { ctx, sent } = session();
-    const waiting = { id: "task_next", goal: "Next", assignee: "eng.tasker", status: "pending", attempts: 0, deps: [], createdAt: 1, updatedAt: 1 } as unknown as Task;
+    const waiting = { id: "task_next", goal: "Next", assignee: "eng.tasker", status: "queued", attempts: 0, deps: [], createdAt: 1, updatedAt: 1 } as unknown as Task;
     const board = { collectionId: "tasks", now: () => Date.now(), list: () => [waiting], get: (id: string) => (id === waiting.id ? waiting : undefined) } as unknown as TaskCollectionRef;
     await triggerPass(ctx);
     notePassStarted(ctx);

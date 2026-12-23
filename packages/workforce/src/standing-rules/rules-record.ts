@@ -17,7 +17,7 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import { collectionAt } from "../declared-collection";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import {
   EMPTY_RULES,

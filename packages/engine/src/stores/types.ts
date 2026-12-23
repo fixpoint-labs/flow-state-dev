@@ -1443,15 +1443,31 @@ export interface ResourceStateIndexes {
     entries: ResourceIndexBuildEntry[]
   ): Promise<boolean>;
 
-  /** The keys with an entry of `value` for `index`, in this scope, in ascending key order. */
+  /**
+   * The keys with an entry of `value` for `index`, in this scope, in ascending
+   * key order. With `page`: at most `page.limit` keys strictly after
+   * `page.after` in `page.order` (descending: strictly before it), so a long
+   * index is read a page at a time.
+   */
   findKeys(
     scopeType: StorageScopeType,
     scopeId: string,
     collection: string,
     index: string,
-    value: string
+    value: string,
+    page?: ResourceIndexPage
   ): Promise<string[]>;
 }
+
+/** One page of an index lookup ({@link ResourceStateIndexes.findKeys}): keys in byte order. */
+export type ResourceIndexPage = {
+  /** The most keys to answer. */
+  limit: number;
+  /** The last key of the previous page: this page starts past it, in `order`. */
+  after?: string;
+  /** Ascending or descending key order. */
+  order: "asc" | "desc";
+};
 
 // FIX-689.
 /**
@@ -1691,7 +1707,7 @@ export interface ResourceStateStore {
 
   /**
    * The index verbs, when this store keeps index entries. Absent on a store
-   * that does not (memory, filesystem): the engine answers a lookup there by
+   * that does not (filesystem): the engine answers a lookup there by
    * scanning, with the same result.
    */
   indexes?: ResourceStateIndexes;

@@ -183,7 +183,7 @@ describe("the claim gate writes the run link", () => {
     const kinds = h.events.map((e) => e.kind);
     expect(kinds).toEqual(["run_linked", "completed"]);
     // A settled task keeps naming the run that worked it.
-    expect(row?.status).toBe("completed");
+    expect(row?.status).toBe("done");
   });
 
   it("stops as a stale claim when the link write is declined, and the worker never runs", async () => {
@@ -212,7 +212,7 @@ describe("the claim gate writes the run link", () => {
     // The ticket was not yet on state, so the rescue's recorder had nothing to
     // settle: the row stays claimed for the board's lapse path.
     const row = await h.row();
-    expect(row?.status).toBe("in_progress");
+    expect(row?.status).toBe("running");
     expect(row?.error).toBeUndefined();
     expect(row?.run).toBeUndefined();
   });
@@ -230,7 +230,7 @@ describe("the claim gate writes the run link", () => {
     // request reads failed, which is where a reader would look to see why.
     const row = await h.row();
     expect(row?.run).toEqual({ sessionId: "s_run", requestId: result.requestId, attempt: 1, startedAt: expect.any(Number) });
-    expect(row?.status).toBe("in_progress");
+    expect(row?.status).toBe("running");
     const request = await h.stores.request.get(result.requestId!);
     expect(request?.status).toBe("failed");
 
@@ -254,7 +254,7 @@ describe("the claim gate writes the run link", () => {
     // failure it is. With an attempt left the row goes back for retry, and the
     // link still names the run that attempt entered.
     const row = await h.row();
-    expect(row?.status).toBe("pending");
+    expect(row?.status).toBe("queued");
     expect(row?.feedback).toMatch(/claim state could not be saved/);
     expect(row?.run).toEqual({ sessionId: "s_run", requestId: result.requestId, attempt: 1, startedAt: expect.any(Number) });
     const request = await h.stores.request.get(result.requestId!);

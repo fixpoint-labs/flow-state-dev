@@ -20,17 +20,19 @@
  * each turn was handed, as the turn said it, never the prompt: noted, not graded.
  *
  * Run:      pnpm tsx goals/workers/files-and-splits-down-the-chain/run.mts
- * Controls: GOAL_CONTROL=hands-to-a-non-delegate | no-parent-settle (each runs the leg it must fail)
+ * Controls: GOAL_CONTROL=hands-to-a-non-delegate | no-parent-settle (each runs the leg it must fail; the goal
+ *           DSL re-runs this file under the patch, against this checkout, and the Lab inherits it)
  * Before:   GOAL_COMMIT=<sha> serves that commit, from its own tree and install
  * Legs:     GOAL_LEGS=a,b,c,d,e (default: all)
  * Attempts: GOAL_ATTEMPTS=<n> fresh Labs for leg e, until it first passes (default 3; 1 under a control)
  */
-import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing } from "../../lib/index.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { buildShiftManagerPages, devteamShiftCoordinatorModel, startShiftManager } from "../../lib/shift-manager.mts";
 import { ORG, PEOPLE } from "./lab/people.mts";
 import { legE, type LegE } from "./real.mts";
@@ -66,12 +68,12 @@ const CONTROLS: Record<string, Control> = {
     assertions: ["c:reaches-no-delegate"],
     patches: [
       {
-        module: "packages/workforce/src/conversation-board/board.ts",
-        from: String.raw`if \(delegates\.available\.size === 1\) assignee = \[\.\.\.delegates\.available\.keys\(\)\]\[0\]!;`,
-        to: "if (delegates.available.size + delegates.unavailable.size === 1) assignee = [...delegates.available.keys(), ...delegates.unavailable.keys()][0]!;",
+        module: "packages/workforce/src/delegates/worker-delegates.ts",
+        from: String.raw`return delegates\.available\.size === 1 \? \[\.\.\.delegates\.available\.keys\(\)\]\[0\] : undefined;`,
+        to: "const all = [...delegates.available.keys(), ...((delegates as any).unavailable?.keys() ?? [])]; return all.length === 1 ? all[0] : undefined;",
       },
     ],
-    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: desk.router's goes to desk.poster",
+    does: "an unassigned filing goes to the conversation's only delegate even when that delegate takes no task: Alice's router's goes to desk.poster",
   },
   "no-parent-settle": {
     name: "no-parent-settle",
@@ -88,19 +90,9 @@ const CONTROLS: Record<string, Control> = {
   },
 };
 
-const controlName = process.env.GOAL_CONTROL ?? "";
-if (controlName !== "" && CONTROLS[controlName] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${controlName}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = controlName === "" ? undefined : CONTROLS[controlName];
-const legs = new Set(
-  (process.env.GOAL_LEGS ?? (control === undefined ? ALL_LEGS.join(",") : control.legs.join(",")))
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean),
-);
-for (const l of legs) if (!(ALL_LEGS as readonly string[]).includes(l)) throw new Error(`unknown leg "${l}" in GOAL_LEGS`);
+/** The legs this run grades, as the goal DSL picks them (GOAL_LEGS, else the control's), so the scripted Lab serves only those. */
+const legsFor = (control: Control | undefined) =>
+  new Set(process.env.GOAL_LEGS?.split(",").map((s) => s.trim()).filter(Boolean) ?? control?.legs ?? ALL_LEGS);
 
 const asks = JSON.parse(readFileSync(join(HERE, "fixtures", "asks.json"), "utf8")) as { e: string[] };
 
@@ -212,11 +204,11 @@ function gradeA(o: any, store: string): LegResult {
   const answered = isWokenAnswer(top?.output);
   const lastPiece = Math.max(...pieces.map((p) => p.completedAt ?? Infinity));
   if (
-    top?.status !== "completed" ||
+    top?.status !== "done" ||
     top.completedAt === undefined ||
     top.completedAt - A.turn.startedAt > 120_000 ||
     pieces.length !== 2 ||
-    pieces.some((p) => p.status !== "completed") ||
+    pieces.some((p) => p.status !== "done") ||
     !(lastPiece <= top.completedAt) ||
     !answered
   ) {
@@ -242,7 +234,7 @@ function gradeA(o: any, store: string): LegResult {
     bobTried.length !== 1 ||
     !refusedWith(bobTried[0], "unknown_assignee") ||
     bobRows.some((x) => x.assignee === "crew.planner") ||
-    bobOwn?.status !== "completed" ||
+    bobOwn?.status !== "done" ||
     bobOwn.board !== A.bobConv ||
     bobOwnSessions.length !== 1 ||
     bobOwnSessions[0]!.userId !== bob ||
@@ -273,7 +265,7 @@ function gradeB(o: any, store: string): LegResult {
   }
   const ran = all.filter((s) => id !== null && s.state.taskId === id);
   const lines = id === null ? [] : completedLines(store, B.conv, id, "crew.one");
-  if (row?.status !== "completed" || ran.length !== 1 || ran[0]!.parentSessionId !== B.conv || ran[0]!.userId !== alice || ran[0]!.flowKind !== "agent" || lines.length !== 1) {
+  if (row?.status !== "done" || ran.length !== 1 || ran[0]!.parentSessionId !== B.conv || ran[0]!.userId !== alice || ran[0]!.flowKind !== "agent" || lines.length !== 1) {
     r.failures.push(`b:completed — wanted the task completed, in one session of Alice's under the foreman's, and heard there once; it is ${row?.status ?? "missing"}, sessions ${show(ran.map((s) => [s.flowKind, s.parentSessionId === B.conv]))}, lines ${lines.length}`);
   }
   r.notes.push(`foreman filed ${id} → ${row?.status ?? "nothing"}; heard ${lines.length}`);
@@ -303,7 +295,7 @@ function gradeC(o: any, store: string): LegResult {
     const stored = onBoardOf(rows, X.conv);
     const assigned = stored.filter((row) => row.assignee != null);
     const taskSessions = all.filter((s) => s.parentSessionId === X.conv && s.state.taskId !== undefined);
-    if (!tried.some((x) => x?.ok === true) || stored.length === 0 || assigned.length > 0 || taskSessions.length > 0 || stored.some((row) => row.status !== "held")) {
+    if (!tried.some((x) => x?.ok === true) || stored.length === 0 || assigned.length > 0 || taskSessions.length > 0 || stored.some((row) => row.status !== "waiting")) {
       r.failures.push(
         `c:reaches-no-delegate — wanted ${X.worker}, with no task-taking delegate, to keep its filing on its own board as a held step: no row with an assignee and no task session; its turn's createTask answered ${show(tried)}, rows on its board ${show(stored.map((row) => [row.status, row.assignee ?? null]))}, task sessions under it ${taskSessions.length}`,
       );
@@ -382,7 +374,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
       })
       .map((i) => toolOutput(i)?.taskId as string),
   );
-  const unheard = filed.filter((x) => x.status !== "completed" || (waited.has(x.id) ? false : completedLines(store, E.conv, x.id, x.assignee!).length !== 1));
+  const unheard = filed.filter((x) => x.status !== "done" || (waited.has(x.id) ? false : completedLines(store, E.conv, x.id, x.assignee!).length !== 1));
   if (unheard.length > 0) {
     r.failures.push(`e:heard — wanted each piece it filed completed and heard once in its conversation, read after a ${E.graceMs} ms grace; not: ${show(unheard.map((x) => [x.id, x.assignee, x.status, completedLines(store, E.conv, x.id, x.assignee!).length]))}`);
   }
@@ -392,131 +384,129 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
 
 // ---- the run ------------------------------------------------------------------------
 
-await runGoal(async () => {
-  const checkout = checkoutFor(process.env.GOAL_COMMIT, "workers");
-  mkdirSync(join(SCRATCH, "stores"), { recursive: true });
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  const env = control === undefined ? {} : modulePatchEnv(control.patches, checkout.root, mark);
-  say(`serving ${checkout.describe}; legs ${[...legs].join(", ")}${control === undefined ? "" : `; control ${control.name}`}`);
-  if (control !== undefined) say(`control ${control.name}: ${control.does}\n${describePatches(control.patches, checkout.root)}`);
-
-  const results: Record<string, LegResult> = {};
-  const evidence: string[] = [];
-
-  say(`building Shift Manager's pages`);
-  const pages = await buildShiftManagerPages(join(SCRATCH, `pages-${checkout.commit.slice(0, 9)}`), join(checkout.root, "packages", "shift-manager"));
-  const config = labConfigIn(checkout.root);
-  const shipped = await loadShipped(checkout.root);
-  const serve = (label: string, labEnv: Record<string, string>) =>
-    startShiftManager({
-      scratch: SCRATCH,
-      label,
-      config,
-      pages,
-      env: { ...labEnv, ...env },
-      root: join(checkout.root, "packages", "shift-manager"),
-      tsx: join(checkout.root, "node_modules", ".bin", "tsx"),
-      timeoutMs: 180_000,
-    });
-  /** Serve a fresh Lab, run `body` against it, and stop it; what it threw, as a setup failure. */
-  const onLab = async <T,>(label: string, labEnv: Record<string, string>, body: (origin: string) => Promise<T>): Promise<T | { setup: string }> => {
-    try {
-      const served = await serve(label, labEnv);
-      try {
-        return await body(served.origin);
-      } finally {
-        await served.stop();
-      }
-    } catch (error) {
-      return { setup: error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error) };
-    }
-  };
-
-  const scripted = [...legs].filter((l) => SCRIPTED_LEGS.has(l));
-  if (scripted.length > 0) {
-    const store = join(SCRATCH, "stores", `${RUN_STAMP}-scripted.sqlite`);
-    say(`legs ${scripted.join(", ")}: the goal-local Lab, store ${store}`);
-    const o: any = await onLab(`scripted-${control?.name ?? "plain"}`, { GOAL_STORE: store }, (origin) => scriptedLegs({ origin, store, shipped, legs: new Set(scripted) }));
-    let cap: any;
-    const capStore = join(SCRATCH, "stores", `${RUN_STAMP}-cap.sqlite`);
-    if (legs.has("d") && o.setup === undefined) {
-      say(`leg d: a second Lab, its app's chain cap at ${APP_CAP}, store ${capStore}`);
-      cap = await onLab(`cap-${control?.name ?? "plain"}`, { GOAL_STORE: capStore, GOAL_CHAIN_LIMIT: String(APP_CAP) }, (origin) => capLeg({ origin, store: capStore, shipped, cap: APP_CAP }));
-    }
-    if (o.setup !== undefined) {
-      for (const l of scripted) results[l] = { failures: [`${l}:setup — ${o.setup}`], notes: [] };
-    } else {
-      const graders: Record<string, () => LegResult> = {
-        a: () => gradeA(o, store),
-        b: () => gradeB(o, store),
-        c: () => gradeC(o, store),
-        d: () => (cap?.setup !== undefined ? { failures: [`d:setup — the cap Lab: ${cap.setup}`], notes: [] } : gradeD(o, store, cap, capStore)),
-      };
-      for (const l of scripted) {
-        try {
-          results[l] = o[l]?.setup !== undefined ? { failures: [`${l}:setup — ${o[l].setup}`], notes: [] } : graders[l]!();
-        } catch (error) {
-          results[l] = { failures: [`${l}:grade — grading threw: ${errorText(error)}`], notes: [] };
-        }
-      }
-      evidence.push(`the goal-local Lab on Shift Manager as ${o.people.alice.userId} and ${o.people.bob.userId}`);
-    }
+/** Replay one leg's findings (`<leg>:<tag> — <detail>`) as its fails, and say its notes. */
+function replay(leg: string, r: LegResult, { fail }: Pick<LegContext, "fail">): void {
+  for (const note of r.notes) say(`${leg}: ${note}`);
+  for (const failure of r.failures) {
+    const [head, ...detail] = failure.split(" — ");
+    fail(head!.startsWith(`${leg}:`) ? head!.slice(leg.length + 1) : head!, detail.join(" — "));
   }
+}
 
-  if (legs.has("e")) {
+/** A scripted leg's body: replay what its grader found on the shared Lab. */
+const scriptedLeg = (l: string) => (ctx: LegContext & { scripted: Record<string, LegResult> }) => replay(l, ctx.scripted[l]!, ctx);
+
+await goal("workers › files and splits down the chain", { model: "n/a", issue: "FIX-1802" })
+  .control("hands-to-a-non-delegate", { patches: CONTROLS["hands-to-a-non-delegate"]!.patches, mustFail: CONTROLS["hands-to-a-non-delegate"]!.assertions, legs: ["c"] })
+  .control("no-parent-settle", { patches: CONTROLS["no-parent-settle"]!.patches, mustFail: CONTROLS["no-parent-settle"]!.assertions, alsoRed: ["a:one-notice"], legs: ["a"] })
+  .setup(async ({ control: controlName, evidence }) => {
+    const control = controlName === undefined ? undefined : CONTROLS[controlName];
+    const legs = legsFor(control);
+    const checkout = checkoutFor(process.env.GOAL_COMMIT, "workers");
+    mkdirSync(join(SCRATCH, "stores"), { recursive: true });
+    say(`serving ${checkout.describe}; legs ${[...legs].join(", ")}${control === undefined ? "" : `; control ${control.name}`}`);
+    if (control !== undefined) say(`control ${control.name}: ${control.does}`);
+    evidence(`on ${checkout.describe}`);
+
+    say(`building Shift Manager's pages`);
+    const pages = await buildShiftManagerPages(join(SCRATCH, `pages-${checkout.commit.slice(0, 9)}`), join(checkout.root, "packages", "shift-manager"));
+    const config = labConfigIn(checkout.root);
+    const shipped = await loadShipped(checkout.root);
+    const serve = (label: string, labEnv: Record<string, string>) =>
+      startShiftManager({
+        scratch: SCRATCH,
+        label,
+        config,
+        pages,
+        env: labEnv,
+        root: join(checkout.root, "packages", "shift-manager"),
+        tsx: join(checkout.root, "node_modules", ".bin", "tsx"),
+        timeoutMs: 180_000,
+      });
+    /** Serve a fresh Lab, run `body` against it, and stop it; what it threw, as a setup failure. */
+    const onLab = async <T,>(label: string, labEnv: Record<string, string>, body: (origin: string) => Promise<T>): Promise<T | { setup: string }> => {
+      try {
+        const served = await serve(label, labEnv);
+        try {
+          return await body(served.origin);
+        } finally {
+          await served.stop();
+        }
+      } catch (error) {
+        return { setup: error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error) };
+      }
+    };
+
+    // Legs a to d share one Lab (and d a second, its app's cap at APP_CAP), graded leg by leg below.
+    const scripted: Record<string, LegResult> = {};
+    const wanted = [...legs].filter((l) => SCRIPTED_LEGS.has(l));
+    if (wanted.length > 0) {
+      const store = join(SCRATCH, "stores", `${RUN_STAMP}-scripted.sqlite`);
+      say(`legs ${wanted.join(", ")}: the goal-local Lab, store ${store}`);
+      const o: any = await onLab(`scripted-${control?.name ?? "plain"}`, { GOAL_STORE: store }, (origin) => scriptedLegs({ origin, store, shipped, legs: new Set(wanted) }));
+      let cap: any;
+      const capStore = join(SCRATCH, "stores", `${RUN_STAMP}-cap.sqlite`);
+      if (legs.has("d") && o.setup === undefined) {
+        say(`leg d: a second Lab, its app's chain cap at ${APP_CAP}, store ${capStore}`);
+        cap = await onLab(`cap-${control?.name ?? "plain"}`, { GOAL_STORE: capStore, GOAL_CHAIN_LIMIT: String(APP_CAP) }, (origin) => capLeg({ origin, store: capStore, shipped, cap: APP_CAP }));
+      }
+      if (o.setup !== undefined) {
+        for (const l of wanted) scripted[l] = { failures: [`${l}:setup — ${o.setup}`], notes: [] };
+      } else {
+        const graders: Record<string, () => LegResult> = {
+          a: () => gradeA(o, store),
+          b: () => gradeB(o, store),
+          c: () => gradeC(o, store),
+          d: () => (cap?.setup !== undefined ? { failures: [`d:setup — the cap Lab: ${cap.setup}`], notes: [] } : gradeD(o, store, cap, capStore)),
+        };
+        for (const l of wanted) {
+          try {
+            scripted[l] = o[l]?.setup !== undefined ? { failures: [`${l}:setup — ${o[l].setup}`], notes: [] } : graders[l]!();
+          } catch (error) {
+            scripted[l] = { failures: [`${l}:grade — grading threw: ${errorText(error)}`], notes: [] };
+          }
+        }
+        evidence(`the goal-local Lab on Shift Manager as ${o.people.alice.userId} and ${o.people.bob.userId}`);
+      }
+    }
+    return { checkout, control, onLab, shipped, scripted };
+  })
+  .leg("a", "Alice's agent worker files for its delegate, which splits; Bob's worker of the same name stays his", scriptedLeg("a"))
+  .leg("b", "a worker on its own flow files for its delegate, and the task completes in one session of the owner's", scriptedLeg("b"))
+  .leg("c", "a filing reaches only a delegate that takes a task", scriptedLeg("c"))
+  .leg("d", "the chain is bounded: the 101st piece is refused, and an app's own cap holds", scriptedLeg("d"))
+  .leg("e", "real.lead, on the real model, files pieces for its delegates, each completed and heard once", async ({ checkout, control, onLab, shipped, fail, evidence }) => {
     const model = devteamShiftCoordinatorModel(checkout.root);
     const modelKeys = keysServing(model);
     if (!modelKeys.some((k) => (process.env[k] ?? "") !== "")) {
-      results.e = { failures: [`blocked: no key here serves ${model}; none of ${modelKeys.join(", ")} is set`], notes: [] };
-    } else {
-      // Retry until it first passes, over the model's flakiness: each attempt is a fresh store and a fresh Lab.
-      const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === undefined ? 3 : 1));
-      for (let attempt = 1; attempt <= attempts; attempt += 1) {
-        const label = `${control?.name ?? "plain"}-${attempt}`;
-        const store = join(SCRATCH, "stores", `${RUN_STAMP}-real-${label}.sqlite`);
-        say(`leg e attempt ${attempt} of ${attempts}: real.lead on ${model}, store ${store}`);
-        const observed: any = await onLab(`real-${label}`, { GOAL_STORE: store, GOAL_REAL_MODEL: model }, (origin) => legE({ origin, store, shipped, asks: asks.e, say }));
-        let graded: LegResult;
-        if (observed.setup !== undefined) {
-          graded = { failures: [`e:setup — ${observed.setup}`], notes: [] };
-        } else {
-          try {
-            graded = gradeE(observed as LegE, store, PEOPLE.alice.userId, ORG);
-          } catch (error) {
-            graded = { failures: [`e:grade — grading threw: ${errorText(error)}`], notes: [] };
-          }
+      fail("blocked", `no key here serves ${model}; none of ${modelKeys.join(", ")} is set`);
+      return;
+    }
+    // Retry until it first passes, over the model's flakiness: each attempt is a fresh store and a fresh Lab.
+    // Each attempt's findings stay in its own list; only the last attempt's become fails.
+    const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === undefined ? 3 : 1));
+    let last: LegResult | undefined;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const label = `${control?.name ?? "plain"}-${attempt}`;
+      const store = join(SCRATCH, "stores", `${RUN_STAMP}-real-${label}.sqlite`);
+      say(`leg e attempt ${attempt} of ${attempts}: real.lead on ${model}, store ${store}`);
+      const observed: any = await onLab(`real-${label}`, { GOAL_STORE: store, GOAL_REAL_MODEL: model }, (origin) => legE({ origin, store, shipped, asks: asks.e, say }));
+      let graded: LegResult;
+      if (observed.setup !== undefined) {
+        graded = { failures: [`e:setup — ${observed.setup}`], notes: [] };
+      } else {
+        try {
+          graded = gradeE(observed as LegE, store, PEOPLE.alice.userId, ORG);
+        } catch (error) {
+          graded = { failures: [`e:grade — grading threw: ${errorText(error)}`], notes: [] };
         }
-        say(`leg e attempt ${attempt}: ${graded.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(graded.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
-        for (const note of graded.notes) say(`e attempt ${attempt}: ${note}`);
-        for (const failure of graded.failures) say(`e attempt ${attempt}: ${failure}`);
-        results.e = { ...graded, notes: [`attempt ${attempt} of ${attempts}`, ...graded.notes] };
-        if (graded.failures.length === 0) break;
       }
-      evidence.push(`real.lead on ${model}`);
+      say(`leg e attempt ${attempt}: ${graded.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(graded.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
+      for (const failure of graded.failures) say(`e attempt ${attempt}: ${failure}`);
+      last = { ...graded, notes: [`attempt ${attempt} of ${attempts}`, ...graded.notes] };
+      if (graded.failures.length === 0) break;
     }
-  }
-
-  if (control !== undefined) assertPatched(control.patches, checkout.root, mark);
-
-  const failures: string[] = [];
-  for (const l of [...legs].sort()) {
-    const r = results[l];
-    if (r === undefined) continue;
-    for (const note of r.notes) say(`${l}: ${note}`);
-    say(`leg ${l}: ${r.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(r.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
-    failures.push(...r.failures);
-  }
-  if (control !== undefined) {
-    for (const assertion of control.assertions) {
-      if (!legs.has(assertion.split(":")[0]!)) continue;
-      const named = failures.some((f) => f.startsWith(`${assertion} `));
-      failures.unshift(
-        named
-          ? `control ${control.name}: ${assertion} failed, as it must`
-          : `control ${control.name}: ${assertion} did NOT fail, so the check can't see what the control removes`,
-      );
-    }
-  }
-  return { failures, evidence: `legs ${[...legs].sort().join(", ")} PASS on ${checkout.describe}; ${evidence.join("; ")}` };
-});
+    replay("e", last!, { fail });
+    evidence(`real.lead on ${model}`);
+  })
+  .run();

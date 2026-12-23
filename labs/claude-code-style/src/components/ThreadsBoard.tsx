@@ -101,7 +101,7 @@ export function ThreadsBoard({
                                 <TaskTime {...timeSignalOf(task)} now={now} stale={stale} tone={taskSignalTone} />
                               </span>
                             </span>
-                            <span className={cn("mt-0.5 block truncate text-xs", task.status === "errored" ? "text-destructive" : "text-muted-foreground")}>
+                            <span className={cn("mt-0.5 block truncate text-xs", task.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
                               {rowNote(task)}
                             </span>
                             <span className="mt-1 flex items-center gap-1.5">

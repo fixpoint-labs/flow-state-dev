@@ -15,7 +15,7 @@ import { useAppContext } from "./provider";
 import { THREAD_ITEMS, useFeed } from "./feed";
 
 /** A task's status, as the task tools name it. */
-export type TaskStatus = "pending" | "in_progress" | "held" | "completed" | "errored" | "cancelled";
+export type TaskStatus = "queued" | "running" | "waiting" | "done" | "failed" | "cancelled";
 
 /** A board's task changes, as the opened task's action row makes them. */
 export type TaskBoardCalls = Pick<BoardActions, "cancel" | "steer" | "release" | "retry">;
@@ -81,7 +81,7 @@ export const readsRecordedWork = (task: Pick<CodingBoardTask, "harness" | "run">
 export function useTaskWork(task: CodingBoardTask | undefined): TaskWork | undefined {
   const { client, pollIntervalMs } = useAppContext();
   const runSession = task?.run?.sessionId ?? null;
-  const running = task?.status === "in_progress" && task.run !== undefined ? task.run.requestId : null;
+  const running = (task?.status === "running" || task?.status === "waiting") && task.run !== undefined ? task.run.requestId : null;
   const coding = readsRecordedWork(task);
   const feed = useFeed(client, runSession, [...THREAD_ITEMS, "suspension"]);
   const recorded = useView(recordedWorkViewRef(), { requestId: task?.run?.requestId ?? "" }, { client, pollIntervalMs, sessionId: runSession ?? undefined, enabled: coding }).value;

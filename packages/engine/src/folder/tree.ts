@@ -82,6 +82,28 @@ export async function treeHash(root: string): Promise<string> {
   return (await readTree(root)).hash;
 }
 
+/**
+ * What a developer-mode plugin's source folder is hashed and read past: its repository, and the
+ * author's own `npm install`, which runs there with scripts, dev libraries and links. The rest of
+ * the folder is the plugin, held to its hash like any.
+ */
+export const DEVELOPER_SKIP: ReadonlySet<string> = new Set([".git", "node_modules"]);
+
+/**
+ * Why the developer-mode folder at `folder` can't be trusted as this process's user's, or `undefined`.
+ * Its `node_modules` is past the hash, so only its owner may write it: it must be this user's, and
+ * neither world-writable nor group-writable by a group other than this user's own.
+ */
+export async function developerFolderProblem(folder: string): Promise<string | undefined> {
+  if (process.getuid === undefined || process.getgid === undefined) return undefined;
+  const { uid, gid, mode } = await fs.lstat(folder);
+  if (uid !== process.getuid()) return `${folder} isn't yours (its owner is user ${uid}): a plugin in developer mode is trusted as its folder's owner's, so only your own folder is linked. Add a pack of it instead.`;
+  if ((mode & 0o002) !== 0 || ((mode & 0o020) !== 0 && gid !== process.getgid())) {
+    return `others can write it (${folder}, mode ${(mode & 0o777).toString(8)}): its node_modules runs as yours, so a developer folder is one only you can write. Run chmod go-w on it.`;
+  }
+  return undefined;
+}
+
 /** A tree as one pass read it: its {@link treeHash}, its total size, and each file's bytes, the ones hashed. */
 export interface ReadTree {
   readonly hash: string;
@@ -94,6 +116,8 @@ export interface ReadTree {
 export interface TreeCap {
   readonly maxBytes: number;
   readonly tooLarge: () => Error;
+  /** Which files' bytes are handed back in `contents`; every file's when absent. Every file is hashed either way. */
+  readonly retain?: (file: string) => boolean;
 }
 
 /**
@@ -101,11 +125,14 @@ export interface TreeCap {
  * each file read once, and the bytes hashed handed back, so a caller uses
  * exactly the content the hash is of, never a later read.
  *
+ * With `skip`, those top-level names are left out, as {@link listFiles} leaves them
+ * ({@link DEVELOPER_SKIP} for a developer-mode plugin's source folder).
+ *
  * @throws Error as {@link treeHash} does, or `cap.tooLarge()` (see {@link hashFiles}).
  */
-export async function readTree(root: string, cap?: TreeCap): Promise<ReadTree> {
+export async function readTree(root: string, cap?: TreeCap, skip: ReadonlySet<string> = new Set()): Promise<ReadTree> {
   await openRoot(root, "plugin folder");
-  const { files, refused } = await listFiles(root, new Set(), { droppings: true });
+  const { files, refused } = await listFiles(root, skip, { droppings: true });
   if (refused.length > 0) {
     throw new Error(`${refused.map((report) => report.error.message).join("; ")} (${root})`);
   }
@@ -114,7 +141,7 @@ export async function readTree(root: string, cap?: TreeCap): Promise<ReadTree> {
 
 /**
  * The {@link treeHash} of `files` under `root`, as {@link listFiles} listed
- * them, their total size, and the bytes hashed: each file read once. For a
+ * them, their total size, and the bytes hashed (those `cap.retain` keeps): each file read once. For a
  * caller that has the listing already (`add`), so the hash it records is of
  * exactly the files it shows and installs.
  *
@@ -132,7 +159,7 @@ export async function hashFiles(root: string, files: readonly string[], cap?: Tr
     const bytes = await fs.readFile(absolute);
     total += bytes.length;
     if (cap !== undefined && total > cap.maxBytes) throw cap.tooLarge(); // grew between the size check and the read
-    contents.set(file, bytes);
+    if (cap?.retain === undefined || cap.retain(file)) contents.set(file, bytes);
     tree.update(`${file}\0${createHash("sha256").update(bytes).digest("hex")}\n`);
   }
   return { hash: tree.digest("hex"), bytes: total, contents };

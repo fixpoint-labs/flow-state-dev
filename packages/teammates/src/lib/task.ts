@@ -11,11 +11,11 @@ import { leaseLapsed } from "@flow-state-dev/orchestration/tasks";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { durationText } from "@flow-state-dev/ui/components/spend.tsx";
 import type { TaskSignalRun, TaskSignalView } from "@flow-state-dev/ui/components/task-signals.tsx";
-import { harnessName } from "./harness";
+import { harnessName, modelLabel } from "./harness";
 
 /** A task's status in the screen's words: `cancelled` is its own ending, since a task someone withdrew did not fail. */
 export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "done" | "failed" | "cancelled" {
-  return task.status === "completed" ? "done" : task.status === "errored" ? "failed" : task.status === "cancelled" ? "cancelled" : "running";
+  return task.status === "done" || task.status === "failed" || task.status === "cancelled" ? task.status : "running";
 }
 
 /**
@@ -24,7 +24,7 @@ export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "
  * The panel, the card and the popup all read *PR open* from this one fact.
  */
 export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullRequests">): boolean =>
-  task.status === "in_progress" && task.pullRequests.length > 0;
+  task.status === "waiting" && task.pullRequests.length > 0;
 
 /**
  * Open, but doing nothing until its pull request merges or closes. Waiting on
@@ -81,8 +81,8 @@ const pullRequestNames = (numbers: readonly (number | null)[]) =>
  * What an open task is doing now, in one line for its card: what it waits on
  * (your answer or review, its pull request), else what its run last said on
  * the row (`statusNote`: harness-manager's note of the run's latest activity
- * or phase, the same for every harness), else *Queued* before a run claims it
- * and *Starting…* after. Plain text, one line ({@link plainLine}).
+ * or phase, the same for every harness, or a teammate's turn's own note of its
+ * tool calls), else *Queued* before a run claims it and *Starting…* after. Plain text, one line ({@link plainLine}).
  */
 export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote">): string {
   const hold = holdOf(task);
@@ -94,7 +94,7 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
     return prompt === "" ? what : `${what}: ${prompt}`;
   }
   if (waitsOnPullRequest(task)) return `Waiting on ${pullRequestNames(task.pullRequests)}`;
-  if (task.status === "pending") return "Queued";
+  if (task.status === "queued") return "Queued";
   const note = plainLine(task.statusNote ?? "");
   return note === "" ? "Starting…" : note;
 }
@@ -102,8 +102,8 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
 
-/** The model its run reported, when it reported one; never guessed. */
-export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefined => task.spend?.model ?? undefined;
+/** The model its run reported, by its name for a person (`modelLabel`), when it reported one; never guessed. */
+export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefined => (task.spend?.model == null ? undefined : modelLabel(task.spend.model));
 
 /** When this attempt's run started: its run link's start, else the task's own (a retry keeps its first start). */
 export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt">): number | undefined => task.run?.startedAt ?? task.startedAt;
@@ -116,7 +116,7 @@ export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt"
 export const runsNow = (task: Pick<CodingBoardTask, "status" | "leaseUntil">, now: number): boolean =>
   taskStatus(task) === "running" &&
   task.leaseUntil != null &&
-  !leaseLapsed({ status: "in_progress", leaseUntil: task.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
+  !leaseLapsed({ status: "running", leaseUntil: task.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
 
 /**
  * How long a still-active task may run before its card calls it
@@ -144,14 +144,14 @@ export function isLongRunning(task: Pick<CodingBoardTask, "status" | "asks" | "p
 }
 
 /**
- * A coding board row as the registry's `TaskTime` reads it: the view's
- * `state` and the row's times, and this attempt's run start and lease
+ * A coding board row as the registry's `TaskTime` reads it: its stored
+ * status and the row's times, and this attempt's run start and lease
  * deadline. The registry item takes orchestration's `TaskView` shape, which
  * the row doesn't carry whole.
  */
-export function timeSignalOf(task: Pick<CodingBoardTask, "state" | "updatedAt" | "completedAt" | "run" | "leaseUntil">): { view: TaskSignalView; run: TaskSignalRun } {
+export function timeSignalOf(task: Pick<CodingBoardTask, "status" | "updatedAt" | "completedAt" | "run" | "leaseUntil">): { view: TaskSignalView; run: TaskSignalRun } {
   return {
-    view: { state: task.state, times: { updatedAt: task.updatedAt ?? null, completedAt: task.completedAt ?? null } },
+    view: { status: task.status, times: { updatedAt: task.updatedAt ?? null, completedAt: task.completedAt ?? null } },
     run: { startedAt: task.run?.startedAt ?? null, leaseUntil: task.leaseUntil ?? null },
   };
 }

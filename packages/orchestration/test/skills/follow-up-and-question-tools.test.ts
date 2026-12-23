@@ -1,6 +1,6 @@
 /**
  * A finished task takes a follow-up (`createTask`'s `followUpOf`, FIX-1817
- * S4), and a task turn's own question tool (`holdTaskForUser`, FIX-2131) acts only
+ * S4), and a task turn's own question tool (`askUser`, FIX-2131, FIX-3300) acts only
  * on the row its turn holds. How the question holds the task is pinned where
  * the gate runs for real (`task-board/settles-when-its-work-is-over.test.ts`).
  *
@@ -12,7 +12,7 @@ import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
 import {
   buildTaskTools,
-  createHoldTaskForUser,
+  createUserQuestionTool,
   taskToolsForTurn,
 } from "../../src/skills/task-tools-mixin";
 import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
@@ -27,7 +27,7 @@ function toolNamed(tools: readonly unknown[], name: string): GeneratorTool {
 }
 
 const row = (id: string, patch: Partial<Task> = {}): Task =>
-  ({ id, goal: `do ${id}`, status: "pending", attempts: 0, createdAt: 1, updatedAt: 1, ...patch }) as Task;
+  ({ id, goal: `do ${id}`, status: "queued", attempts: 0, createdAt: 1, updatedAt: 1, ...patch }) as Task;
 
 /** A board seeded with `tasks`, its tools, and a reader for its rows. */
 async function board(tasks: Task[]) {
@@ -68,24 +68,24 @@ const turnCtx = (base: object, requestId: string) => ({
 
 describe("createTask's followUpOf (S4)", () => {
   it("files a new row naming the finished task, with its worker (BR-20)", async () => {
-    const b = await board([row("root", { status: "completed", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } })]);
+    const b = await board([row("root", { status: "done", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } })]);
     const out = await b.call("createTask", { goal: "Now open the PR", followUpOf: "root" });
     expect(out).toMatchObject({ ok: true });
     expect(out.taskId).not.toBe("root");
-    expect(b.get(out.taskId)).toMatchObject({ followUpOf: "root", assignee: "researcher", status: "pending" });
-    expect(b.get("root")!.status).toBe("completed");
+    expect(b.get(out.taskId)).toMatchObject({ followUpOf: "root", assignee: "researcher", status: "queued" });
+    expect(b.get("root")!.status).toBe("done");
   });
 
   it("resolves a follow-up of a follow-up to the first task (BR-24)", async () => {
     const b = await board([
-      row("root", { status: "completed", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
-      row("f1", { status: "completed", assignee: "researcher", attempts: 1, followUpOf: "root" })
+      row("root", { status: "done", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
+      row("f1", { status: "done", assignee: "researcher", attempts: 1, followUpOf: "root" })
     ]);
     const out = await b.call("createTask", { goal: "and again", followUpOf: "f1" });
     expect(b.get(out.taskId)).toMatchObject({ followUpOf: "root", assignee: "researcher" });
   });
 
-  it.each(["pending", "held"] as const)(
+  it.each(["queued", "waiting"] as const)(
     "refuses a %s task that never ran: there is no session to follow up in, and nothing is stored (BR-21)",
     async (status) => {
       const b = await board([row("root", { status, assignee: "researcher" })]);
@@ -95,7 +95,7 @@ describe("createTask's followUpOf (S4)", () => {
     }
   );
 
-  it.each(["in_progress"] as const)(
+  it.each(["running"] as const)(
     "files a follow-up of a %s task that runs in its session: it waits for that task to end (FIX-2080)",
     async (status) => {
       const b = await board([
@@ -103,7 +103,7 @@ describe("createTask's followUpOf (S4)", () => {
       ]);
       const out = await b.call("createTask", { goal: "next", followUpOf: "root" });
       expect(out).toMatchObject({ ok: true, taskId: "root-f1" });
-      expect(b.get("root-f1")).toMatchObject({ followUpOf: "root", assignee: "researcher", status: "pending" });
+      expect(b.get("root-f1")).toMatchObject({ followUpOf: "root", assignee: "researcher", status: "queued" });
     }
   );
 
@@ -116,8 +116,8 @@ describe("createTask's followUpOf (S4)", () => {
 
   it("takes the lowest free number when an unrelated row already holds <root>-f1", async () => {
     const b = await board([
-      row("root", { status: "completed", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
-      row("root-f1", { status: "pending" })
+      row("root", { status: "done", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
+      row("root-f1", { status: "queued" })
     ]);
     const out = await b.call("createTask", { goal: "next", followUpOf: "root" });
     expect(out).toMatchObject({ ok: true, taskId: "root-f2" });
@@ -126,8 +126,8 @@ describe("createTask's followUpOf (S4)", () => {
 
   it("declines moving a pending follow-up to another worker by updateTask", async () => {
     const b = await board([
-      row("root", { status: "completed", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
-      row("root-f1", { status: "pending", assignee: "researcher", followUpOf: "root" })
+      row("root", { status: "done", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
+      row("root-f1", { status: "queued", assignee: "researcher", followUpOf: "root" })
     ]);
     const out = await b.call("updateTask", { id: "root-f1", assignee: "writer" });
     expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^follow_up_takes_no_assignee: /) });
@@ -135,7 +135,7 @@ describe("createTask's followUpOf (S4)", () => {
   });
 
   it("refuses an assignee beside followUpOf at input (BR-22)", async () => {
-    const b = await board([row("root", { status: "completed", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } })]);
+    const b = await board([row("root", { status: "done", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } })]);
     const out = await b.call("createTask", { goal: "next", followUpOf: "root", assignee: "writer" });
     expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^follow_up_takes_no_assignee/) });
     expect(b.ref.list()).toHaveLength(1);
@@ -296,32 +296,33 @@ describe("createTask's followUpOf (S4)", () => {
 
   it("files a follow-up while the session has an unfinished task: it waits, never refused (FIX-2080)", async () => {
     const b = await board([
-      row("root", { status: "completed", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
-      row("f1", { status: "in_progress", assignee: "researcher", attempts: 1, followUpOf: "root" })
+      row("root", { status: "done", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),
+      row("f1", { status: "running", assignee: "researcher", attempts: 1, followUpOf: "root" })
     ]);
     const out = await b.call("createTask", { goal: "more", followUpOf: "root" });
     expect(out).toMatchObject({ ok: true, taskId: "root-f1" });
-    expect(b.get("root-f1")).toMatchObject({ followUpOf: "root", status: "pending" });
+    expect(b.get("root-f1")).toMatchObject({ followUpOf: "root", status: "queued" });
     expect(b.ref.list()).toHaveLength(3);
   });
 });
 
-describe("holdTaskForUser off a task turn (FIX-2131)", () => {
-  const ask = createHoldTaskForUser({ resolve: (ctx) => ownStateResolver(ctx) });
+describe("askUser off a task turn (FIX-2131, FIX-3300)", () => {
+  const ask = createUserQuestionTool({ resolve: (ctx) => ownStateResolver(ctx) });
+  const question = { questions: [{ kind: "question", prompt: "Which?" }] };
 
-  it("is not offered, and reaches nothing, on a person's turn in the task session (another request)", async () => {
+  it("is not offered, and reaches nothing, on a person's turn in the task session (another request) on a host that can't stop", async () => {
     const b = await board([row("t", { assignee: "w" })]);
     await claimAsGate(b.ref, "t", b.ctx);
     const person = turnCtx(b.ctx, "r-person");
     expect(await ask.offered(person as never)).toBe(false);
     // A task id on input is not an input the tool reads.
-    const out = (await runForTest(ask.tool, { question: "Which?", taskId: "t" } as never, person as never)) as any;
-    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^not_a_task_turn/) });
-    expect(b.get("t")!.status).toBe("in_progress");
+    const out = (await runForTest(ask.tool, { ...question, taskId: "t" } as never, person as never)) as any;
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^nowhere_to_wait/) });
+    expect(b.get("t")!.status).toBe("running");
     expect(b.get("t")!.holds ?? []).toEqual([]);
   });
 
-  it("is not offered outside a task session at all", async () => {
+  it("is not offered outside a task session at all, on a host that can't stop", async () => {
     const b = await board([row("t", { assignee: "w" })]);
     expect(await ask.offered(b.ctx as never)).toBe(false);
   });
@@ -331,4 +332,21 @@ describe("holdTaskForUser off a task turn (FIX-2131)", () => {
     const turn = await claimAsGate(b.ref, "t", b.ctx);
     expect(await ask.offered(turn as never)).toBe(true);
   });
+
+  // FIX-3300 D2: with no task there is nothing a No could cancel.
+  it("refuses onReject with no task by name, asking nothing", async () => {
+    const b = await board([]);
+    const stopping = { ...(b.ctx as object), suspend: async () => { throw new Error("must not stop"); } };
+    const out = (await runForTest(ask.tool, { questions: [{ kind: "approval", prompt: "Ship?", onReject: "continue" }] } as never, stopping as never)) as any;
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^on_reject_needs_a_task:/) });
+  });
+
+  it("refuses a review by name on a host that can't stop, even on a task turn, writing nothing", async () => {
+    const b = await board([row("t", { assignee: "w" })]);
+    const turn = await claimAsGate(b.ref, "t", b.ctx);
+    const out = (await runForTest(ask.tool, { questions: [{ kind: "review", prompt: "Read it?", data: { draft: "v1" } }] } as never, turn as never)) as any;
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^review_needs_a_stop:/) });
+    expect(b.get("t")!.holds ?? []).toEqual([]);
+  });
+
 });

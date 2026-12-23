@@ -31,21 +31,21 @@ const claimable = (row: Task) => isClaimable(row, () => undefined, NOW);
 
 describe("one claim gate over every kind of hold", () => {
   it("claims a pending row nothing holds (the control)", () => {
-    expect(claimable(task({ status: "pending" }))).toBe(true);
+    expect(claimable(task({ status: "queued" }))).toBe(true);
   });
 
   it("the filer's hold alone blocks the claim", () => {
-    expect(claimable(task({ status: "held" }))).toBe(false);
+    expect(claimable(task({ status: "waiting" }))).toBe(false);
   });
 
   it("a question hold alone blocks the claim, before a start and on a running row whose lease lapsed", () => {
-    expect(claimable(task({ status: "pending", holds: [question] }))).toBe(false);
-    expect(claimable(task({ status: "in_progress", attempts: 1, leaseUntil: NOW - 1, holds: [question] }))).toBe(false);
+    expect(claimable(task({ status: "queued", holds: [question] }))).toBe(false);
+    expect(claimable(task({ status: "running", attempts: 1, leaseUntil: NOW - 1, holds: [question] }))).toBe(false);
     // The same lapsed row with no hold is reclaimed: the hold is what blocks it.
-    expect(claimable(task({ status: "in_progress", attempts: 1, leaseUntil: NOW - 1 }))).toBe(true);
+    expect(claimable(task({ status: "running", attempts: 1, leaseUntil: NOW - 1 }))).toBe(true);
   });
 
   it("a suspension hold, the mirror of a run's suspendForUser stop, blocks the claim too", () => {
-    expect(claimable(task({ status: "in_progress", attempts: 1, leaseUntil: NOW - 1, holds: [stop] }))).toBe(false);
+    expect(claimable(task({ status: "running", attempts: 1, leaseUntil: NOW - 1, holds: [stop] }))).toBe(false);
   });
 });

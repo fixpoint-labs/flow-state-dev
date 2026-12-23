@@ -35,7 +35,7 @@ tool's own output item, the filing on the stored row's `input.project`, and leg 
 names the second project, which appears only in the person's project list. The stranger's project
 has a repository, so a list that leaked it would make leg one ambiguous.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|

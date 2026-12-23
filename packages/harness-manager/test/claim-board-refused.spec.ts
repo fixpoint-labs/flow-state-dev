@@ -32,7 +32,7 @@ describe("a refused run on a board read from the claim", () => {
     await refusing.runAttempt(CONVERSATIONS, "t1", "conv-a");
 
     const row = await refusing.row(CONVERSATIONS, "t1", "conv-a");
-    expect(row).toMatchObject({ status: "errored", attempts: 1 });
+    expect(row).toMatchObject({ status: "failed", attempts: 1 });
     expect(row.error).toContain("the task names no project");
     expect(refusing.seen).toHaveLength(0);
   }, 60_000);
@@ -45,7 +45,7 @@ describe("a refused run on a board read from the claim", () => {
 
     await refusing.runAttempt(CONVERSATIONS, "t1", "conv-a");
 
-    expect(await refusing.row(CONVERSATIONS, "t1", "conv-a")).toMatchObject({ status: "errored", attempts: 1 });
+    expect(await refusing.row(CONVERSATIONS, "t1", "conv-a")).toMatchObject({ status: "failed", attempts: 1 });
     expect((await refusing.row(CONVERSATIONS, "t2", "conv-a")).status).toBe("cancelled");
   }, 60_000);
 });
@@ -71,7 +71,7 @@ describe("a refused run on a fixed board", () => {
     await lab.runAttempt(FIXED_BOARD, "t1");
 
     const row = await lab.row(FIXED_BOARD, "t1");
-    expect(row.status).toBe("pending");
+    expect(row.status).toBe("queued");
     expect(row.feedback).toContain("carries no usable issue/phase payload");
     expect(lab.seen).toHaveLength(0);
   }, 60_000);

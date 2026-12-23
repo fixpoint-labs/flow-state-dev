@@ -145,7 +145,7 @@ export type {
   WorkspacePlace,
   WorktreeRemovalHook,
 } from "./local-host";
-export { SOURCE_READ_LIMITS } from "./source-read";
+export { readFolderSource, SOURCE_READ_LIMITS } from "./source-read";
 export type { GrepDialect, SourceReadAt, SourceReadCut, SourceReadRequest, SourceReadResult } from "./source-read";
 export { listedRepository, sessionRepositorySource, type SessionRepositorySourceOptions } from "./session-repository";
 export type {

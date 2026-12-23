@@ -1,4 +1,9 @@
-/** What this run proves is `goal.md` beside this file. */
+/**
+ * What this run proves is `goal.md` beside this file. Built on the goal DSL:
+ * setup subscribes the fixture's sessions and routes its events; legs a–e are
+ * goal.md's Signal (a)–(e) (d's tags name the subscription, `d:a13`), and the
+ * controls are declared with their patches.
+ */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,14 +29,13 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { goalTmpDir, runGoal, silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
-import { runPatchedGoal, type ModulePatch } from "../../lib/module-patch.mts";
+import { silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ORG = "acme";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("webhook-routing");
 
 /** The controls: each degrades one behaviour in the code under test, as it loads. */
 const PATCHES: Record<string, ModulePatch[]> = {
@@ -68,20 +72,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     }
   ]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this same file again with its patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
 
 // ---- the fixture ------------------------------------------------------------
 
@@ -134,7 +124,7 @@ const follower = workerFlow(
       },
       // No turn: a message lands as its items and nothing runs.
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
-      task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
     });
   },
   { roles: ["contributor"] }
@@ -241,74 +231,79 @@ async function act(user: string, sessionId: string, action: string, input: unkno
 
 // ---- the run ----------------------------------------------------------------
 
-const sessions = new Map<string, string>();
-const subscriptionIds = new Map<string, string>();
-const refusedAtSubscribe = new Map<string, string>();
-for (const sub of SUBSCRIPTIONS) {
-  const sessionId = await createFollower(sub.user);
-  sessions.set(sub.label, sessionId);
-  // An event routine, saved as the follower's model would: its id names the subscription it wrote.
-  const outcome = await act(sub.user, sessionId, "saveRoutine", { trigger: { event: { provider: "github", ...sub.input } } });
-  if (outcome.output?.ok === true) subscriptionIds.set(sub.label, String(outcome.output.routine.id).replace(/^event:/, ""));
-  else refusedAtSubscribe.set(sub.label, String(outcome.output?.error ?? JSON.stringify(outcome.error)));
-}
-
-// The share, derived here from the verdicts routing returns: production output carries no share.
-const labelOf = new Map<string, string>();
-const screensOf = (subscription: string) => SUBSCRIPTIONS.find((s) => s.label === labelOf.get(subscription))?.input.screens?.length ?? 0;
-let selected = 0;
-let decided = 0;
-let verdictsCut = 0;
-let unlabelled = 0;
-const route = async (event: SubscriptionEvent) => {
-  const routed = await routeServiceEvent(host, {
-    flowKind: "github-service",
-    entry: "routeSubscriptionEvent",
-    input: event,
-    principal: { userId: "service:github", orgId: ORG }
-  });
-  if (routed.error !== undefined) throw new Error(`routing failed: ${JSON.stringify(routed.error)}`);
-  await Promise.all(routed.ownerRuns.map((run) => run.finished));
-  await settled();
-  return routed.output as { verdicts: Array<{ subscription: string; pass: boolean; reason: string }>; verdictsCut: number };
-};
-for (const [label, id] of subscriptionIds) labelOf.set(id, label);
-for (const [i, event] of EVENTS.entries()) {
+/** Subscribe every fixture session, route every event and redelivery, and read back what landed. */
+async function runFixture() {
+  const sessions = new Map<string, string>();
+  const subscriptionIds = new Map<string, string>();
+  const refusedAtSubscribe = new Map<string, string>();
   for (const sub of SUBSCRIPTIONS) {
-    if (sub.unsubscribeAt === i) await act(sub.user, sessions.get(sub.label)!, "deleteRoutine", { id: `event:${subscriptionIds.get(sub.label)}` });
+    const sessionId = await createFollower(sub.user);
+    sessions.set(sub.label, sessionId);
+    // An event routine, saved as the follower's model would: its id names the subscription it wrote.
+    const outcome = await act(sub.user, sessionId, "saveRoutine", { trigger: { event: { provider: "github", ...sub.input } } });
+    if (outcome.output?.ok === true) subscriptionIds.set(sub.label, String(outcome.output.routine.id).replace(/^event:/, ""));
+    else refusedAtSubscribe.set(sub.label, String(outcome.output?.error ?? JSON.stringify(outcome.error)));
   }
-  const output = await route(event);
-  verdictsCut += output.verdictsCut;
-  for (const verdict of output.verdicts) {
-    if (!labelOf.has(verdict.subscription)) unlabelled += 1;
-    selected += 1;
-    // Decided by config: a screen's refusal, or a pass on a subscription that listed a screen of its own.
-    // A refusal for having no verdict decided nothing; a pass on one that listed none is open.
-    if (verdict.pass ? screensOf(verdict.subscription) > 0 : verdict.reason !== "no verdict") decided += 1;
-  }
-}
-for (const event of REDELIVERIES) await route(event);
 
-// What landed: each user's message log rows from the service, delivered, by session.
-type Landed = { session: string; key: string; status: string };
-const landed: Landed[] = [];
-for (const user of ["alice", "bob"]) {
-  const rows = await runtime.stores.resourceState.getByPrefix("user", `${user}:~org:${ORG}`, WORKER_MESSAGES_PATTERN.replace("*", ""));
-  for (const value of Object.values(rows)) {
-    const row = value.state as { id: string; from: string; toSession: string; status: string };
-    if (!row.from.startsWith("service:")) continue;
-    // `sub_<object>@<version>[@<tenant>]:<session>`: the object and version, read without assuming the session suffix is there.
-    const base = row.id.endsWith(`:${row.toSession}`) ? row.id.slice(0, -(row.toSession.length + 1)) : row.id;
-    const [object, version] = base.slice("sub_".length).split("@");
-    const key = `${decodeURIComponent(object!)}@${version}`;
-    landed.push({ session: row.toSession, key, status: row.status });
+  // The share, derived here from the verdicts routing returns: production output carries no share.
+  const labelOf = new Map<string, string>();
+  const screensOf = (subscription: string) => SUBSCRIPTIONS.find((s) => s.label === labelOf.get(subscription))?.input.screens?.length ?? 0;
+  let selected = 0;
+  let decided = 0;
+  let verdictsCut = 0;
+  let unlabelled = 0;
+  const route = async (event: SubscriptionEvent) => {
+    const routed = await routeServiceEvent(host, {
+      flowKind: "github-service",
+      entry: "routeSubscriptionEvent",
+      input: event,
+      principal: { userId: "service:github", orgId: ORG }
+    });
+    if (routed.error !== undefined) throw new Error(`routing failed: ${JSON.stringify(routed.error)}`);
+    await Promise.all(routed.ownerRuns.map((run) => run.finished));
+    await settled();
+    return routed.output as { verdicts: Array<{ subscription: string; pass: boolean; reason: string }>; verdictsCut: number };
+  };
+  for (const [label, id] of subscriptionIds) labelOf.set(id, label);
+  for (const [i, event] of EVENTS.entries()) {
+    for (const sub of SUBSCRIPTIONS) {
+      if (sub.unsubscribeAt === i) await act(sub.user, sessions.get(sub.label)!, "deleteRoutine", { id: `event:${subscriptionIds.get(sub.label)}` });
+    }
+    const output = await route(event);
+    verdictsCut += output.verdictsCut;
+    for (const verdict of output.verdicts) {
+      if (!labelOf.has(verdict.subscription)) unlabelled += 1;
+      selected += 1;
+      // Decided by config: a screen's refusal, or a pass on a subscription that listed a screen of its own.
+      // A refusal for having no verdict decided nothing; a pass on one that listed none is open.
+      if (verdict.pass ? screensOf(verdict.subscription) > 0 : verdict.reason !== "no verdict") decided += 1;
+    }
   }
+  for (const event of REDELIVERIES) await route(event);
+
+  // What landed: each user's message log rows from the service, delivered, by session.
+  const landed: Landed[] = [];
+  for (const user of ["alice", "bob"]) {
+    const rows = await runtime.stores.resourceState.getByPrefix("user", `${user}:~org:${ORG}`, WORKER_MESSAGES_PATTERN.replace("*", ""));
+    for (const value of Object.values(rows)) {
+      const row = value.state as { id: string; from: string; toSession: string; status: string };
+      if (!row.from.startsWith("service:")) continue;
+      // `sub_<object>@<version>[@<tenant>]:<session>`: the object and version, read without assuming the session suffix is there.
+      const base = row.id.endsWith(`:${row.toSession}`) ? row.id.slice(0, -(row.toSession.length + 1)) : row.id;
+      const [object, version] = base.slice("sub_".length).split("@");
+      const key = `${decodeURIComponent(object!)}@${version}`;
+      landed.push({ session: row.toSession, key, status: row.status });
+    }
+  }
+  return { sessions, refusedAtSubscribe, landed, selected, decided, verdictsCut, unlabelled };
 }
+
 /** A stored message item's text: a string, or its content parts. */
 function textOf(item: any): string {
   if (typeof item.text === "string") return item.text;
   return ((item.content ?? []) as Array<{ text?: string }>).map((part) => part.text ?? "").join("");
 }
+type Landed = { session: string; key: string; status: string };
 // What each session's model reads: the message items stored in it.
 const itemsIn = async (sessionId: string) =>
   (await runtime.stores.request.list({ sessionId, withItems: true }))
@@ -347,83 +342,90 @@ function expectedFor(sub: FixtureSubscription): string[] {
 }
 
 const sorted = (xs: string[]) => [...xs].sort();
-await runGoal(async (failures, tell) => {
-  // (a) Each session's rows equal the expected set, delivered, and its model reads that many messages.
-  const expectedAll = SUBSCRIPTIONS.flatMap((sub) => expectedFor(sub).map((key) => ({ label: sub.label, key })));
-  tell.over("a · expected deliveries in the fixture", expectedAll);
-  tell.over("a · service rows landed", landed);
-  for (const sub of SUBSCRIPTIONS) {
-    const sessionId = sessions.get(sub.label)!;
-    const got = landed.filter((l) => l.session === sessionId);
-    const want = expectedFor(sub);
-    if (JSON.stringify(sorted(got.map((g) => g.key))) !== JSON.stringify(sorted(want))) {
-      const missing = want.filter((k) => !got.some((g) => g.key === k));
-      const extra = got.map((g) => g.key).filter((k) => !want.includes(k));
-      failures.push(`a: ${sub.label} got ${got.length}, expected ${want.length} (missing ${missing.slice(0, 3).join(", ") || "none"}; extra ${extra.slice(0, 3).join(", ") || "none"})`);
+await goal("webhook-routing › it delivers each event once to its subscribers", { model: "n/a" })
+  .control("one-key", { patches: PATCHES["one-key"]!, mustFail: ["a:set"], alsoRed: ["d:a12"] })
+  .control("fail-open", { patches: PATCHES["fail-open"]!, mustFail: ["e:outsider"], alsoRed: ["a:set", "d:a12"] })
+  .control("close-gated", { patches: PATCHES["close-gated"]!, mustFail: ["d:a13", "d:b10", "d:a14"], alsoRed: ["a:set"] })
+  .control("close-whole", { patches: PATCHES["close-whole"]!, mustFail: ["d:a12"], alsoRed: ["a:set"] })
+  .setup(async ({ defer }) => {
+    defer(() => state.dispose());
+    return await runFixture();
+  })
+  .leg("a", "each session's rows equal the expected set, delivered, and its model reads that many messages", async ({ sessions, landed, fail, over }) => {
+    const expectedAll = SUBSCRIPTIONS.flatMap((sub) => expectedFor(sub).map((key) => ({ label: sub.label, key })));
+    over("expected deliveries in the fixture", expectedAll);
+    over("service rows landed", landed);
+    for (const sub of SUBSCRIPTIONS) {
+      const sessionId = sessions.get(sub.label)!;
+      const got = landed.filter((l) => l.session === sessionId);
+      const want = expectedFor(sub);
+      if (JSON.stringify(sorted(got.map((g) => g.key))) !== JSON.stringify(sorted(want))) {
+        const missing = want.filter((k) => !got.some((g) => g.key === k));
+        const extra = got.map((g) => g.key).filter((k) => !want.includes(k));
+        fail("set", `${sub.label} got ${got.length}, expected ${want.length} (missing ${missing.slice(0, 3).join(", ") || "none"}; extra ${extra.slice(0, 3).join(", ") || "none"})`);
+      }
+      const undelivered = got.filter((g) => g.status !== "delivered");
+      if (undelivered.length > 0) fail("delivered", `${sub.label} has ${undelivered.length} row(s) not delivered (${undelivered[0]!.status})`);
+      const items = await itemsIn(sessionId);
+      if (items !== got.length) fail("items", `${sub.label}'s session holds ${items} service message item(s) for ${got.length} row(s)`);
     }
-    const undelivered = got.filter((g) => g.status !== "delivered");
-    if (undelivered.length > 0) failures.push(`a: ${sub.label} has ${undelivered.length} row(s) not delivered (${undelivered[0]!.status})`);
-    const items = await itemsIn(sessionId);
-    if (items !== got.length) failures.push(`a: ${sub.label}'s session holds ${items} service message item(s) for ${got.length} row(s)`);
-  }
-  // The second session on #412 is the case one dedupe key fails.
-  if (expectedFor(SUBSCRIPTIONS.find((s) => s.label === "a2")!).length === 0) failures.push("setup: a2 expects nothing, so the two-session case is untested");
-
-  // (b) 0 reads of another user's cell from a request that ran as someone: the service reads none; each owner run its own.
-  // The tag reaches the service's own request: it reads the org's thread index, and no user's cell.
-  tell.over("b · reads inside the service's requests", allReads.filter((r) => r.as === "service:github"));
-  const tagged = tell.over("b · user-cell reads inside a request", userReads.filter((r) => r.as !== "host"));
-  const crossing = tell.over(
-    "b · cross-user reads",
-    tagged.filter((r) => r.as !== r.cellUser),
-    { emptyIs: "the claim: no request read another user's cell" }
-  );
-  for (const r of crossing.slice(0, 5)) failures.push(`b: a request as ${r.as} read ${r.cellUser}'s cell`);
-  tell.over("b · owner-run reads of the subscriber's own cell", tagged.filter((r) => r.as === r.cellUser && r.as !== "service:github"));
-  // B can't follow A's private PR: refused at subscribe, nothing of it lands for bob.
-  if (!/^not_readable/.test(refusedAtSubscribe.get("b8") ?? "")) failures.push(`b: bob's subscribe to the private PR was not refused (${refusedAtSubscribe.get("b8") ?? "saved"})`);
-  const privateToBob = landed.filter((l) => SUBSCRIPTIONS.some((s) => s.user === "bob" && sessions.get(s.label) === l.session) && l.key.startsWith("private#7"));
-  if (privateToBob.length > 0) failures.push(`b: ${privateToBob.length} private event(s) reached bob`);
-
-  // (c) 0 model calls.
-  tell.over("c · model resolutions", modelCalls, { emptyIs: "the claim: nothing on this path asks a model" });
-  if (modelCalls.length > 0) failures.push(`c: ${modelCalls.length} model call(s): ${modelCalls[0]}`);
-
-  // (d) 0 deliveries after a subscription ended: b7 unsubscribed at event 150; a11's thread closed at event 200;
-  // #415 closed at 230 with an event a13's kinds and b10's words screen out; alice merged #416 herself at 260.
-  const indexOf = (key: string) => EVENTS.findIndex((e) => `${e.object.id}@${e.object.version}` === key);
-  for (const [label, end] of [["b7", 150], ["a11", 201], ["a13", 231], ["b10", 231], ["a14", 261]] as const) {
-    const after = landed.filter((l) => l.session === sessions.get(label) && indexOf(l.key) >= end);
-    tell.over(`d · ${label}'s deliveries before its end`, landed.filter((l) => l.session === sessions.get(label) && indexOf(l.key) < end));
-    if (after.length > 0) failures.push(`d: ${label} got ${after.length} delivery(ies) after it ended`);
-  }
-  // A subscription to the whole repo outlives every PR that closes on it.
-  const repoAfter = tell.over("d · a12's deliveries after #414 closed", landed.filter((l) => l.session === sessions.get("a12") && indexOf(l.key) > 200));
-  const wantAfter = expectedFor(SUBSCRIPTIONS.find((s) => s.label === "a12")!).filter((key) => indexOf(key) > 200).length;
-  if (repoAfter.length !== wantAfter) failures.push(`d: a12 (the whole repo) got ${repoAfter.length} delivery(ies) after #414 closed, expected ${wantAfter}`);
-
-  // (e) Outsiders refused unless the subscription opted in.
-  // An object version only outsiders sent: the fixture's edits can give one version two senders, so a key any member also sent is no outsider's.
-  const keyOf = (e: SubscriptionEvent) => `${e.object.id}@${e.object.version}`;
-  const isOutsider = (e: SubscriptionEvent) => e.sender.role === "outsider" || e.sender.role === "unknown";
-  const outsiderKeys = new Set(EVENTS.filter(isOutsider).map(keyOf).filter((key) => EVENTS.every((e) => keyOf(e) !== key || isOutsider(e))));
-  tell.over("e · outsider events in the fixture", [...outsiderKeys]);
-  const optedIn = new Set(SUBSCRIPTIONS.filter((s) => s.input.outsiders === true).map((s) => sessions.get(s.label)));
-  tell.over("e · outsider events delivered to opted-in subscriptions", landed.filter((l) => optedIn.has(l.session) && outsiderKeys.has(l.key)));
-  const leaked = landed.filter((l) => !optedIn.has(l.session) && outsiderKeys.has(l.key));
-  for (const l of leaked.slice(0, 3)) failures.push(`e: outsider event ${l.key} reached a subscription that takes no outsiders`);
-  if (leaked.length > 3) failures.push(`e: … ${leaked.length} outsider deliveries in all`);
-
-  // The share the config screens decided, reported on every run, from every verdict.
-  if (verdictsCut > 0) failures.push(`share: routing cut ${verdictsCut} verdict(s), so the share can't be read whole`);
-  if (unlabelled > 0) failures.push(`share: ${unlabelled} verdict(s) named a subscription the fixture didn't make`);
-  const share = selected === 0 ? 0 : decided / selected;
-  tell.over("share · nominated subscriptions", Array.from({ length: selected }));
-  const line = `SHARE ${share.toFixed(3)} (${decided}/${selected} config-decided of selected)${share < 0.5 ? " · KILL LINE" : ""}`;
-  console.log(line);
-  return {
-    failures,
-    evidence: `${landed.length} deliveries matched the oracle over ${SUBSCRIPTIONS.length} subscriptions, ${EVENTS.length} events and ${REDELIVERIES.length} redeliveries; 0 cross-user reads; 0 model calls; ${line}`
-  };
-});
-await state.dispose();
+    // The second session on #412 is the case one dedupe key fails.
+    if (expectedFor(SUBSCRIPTIONS.find((s) => s.label === "a2")!).length === 0) fail("two-sessions", "a2 expects nothing, so the two-session case is untested");
+  })
+  .leg("b", "no request that ran as someone reads another user's cell, and bob can't follow alice's private PR", ({ sessions, landed, refusedAtSubscribe, fail, over }) => {
+    // The service reads none; each owner run its own.
+    // The tag reaches the service's own request: it reads the org's thread index, and no user's cell.
+    over("reads inside the service's requests", allReads.filter((r) => r.as === "service:github"));
+    const tagged = over("user-cell reads inside a request", userReads.filter((r) => r.as !== "host"));
+    const crossing = over(
+      "cross-user reads",
+      tagged.filter((r) => r.as !== r.cellUser),
+      { emptyIs: "the claim: no request read another user's cell" }
+    );
+    for (const r of crossing.slice(0, 5)) fail("cross-user", `a request as ${r.as} read ${r.cellUser}'s cell`);
+    over("owner-run reads of the subscriber's own cell", tagged.filter((r) => r.as === r.cellUser && r.as !== "service:github"));
+    // B can't follow A's private PR: refused at subscribe, nothing of it lands for bob.
+    if (!/^not_readable/.test(refusedAtSubscribe.get("b8") ?? "")) fail("private", `bob's subscribe to the private PR was not refused (${refusedAtSubscribe.get("b8") ?? "saved"})`);
+    const privateToBob = landed.filter((l) => SUBSCRIPTIONS.some((s) => s.user === "bob" && sessions.get(s.label) === l.session) && l.key.startsWith("private#7"));
+    if (privateToBob.length > 0) fail("private", `${privateToBob.length} private event(s) reached bob`);
+  })
+  .leg("c", "no model call", ({ fail, over }) => {
+    over("model resolutions", modelCalls, { emptyIs: "the claim: nothing on this path asks a model" });
+    if (modelCalls.length > 0) fail("model", `${modelCalls.length} model call(s): ${modelCalls[0]}`);
+  })
+  .leg("d", "no delivery after a subscription ended, and the whole repo outlives every PR that closes on it", ({ sessions, landed, fail, over }) => {
+    // b7 unsubscribed at event 150; a11's thread closed at event 200;
+    // #415 closed at 230 with an event a13's kinds and b10's words screen out; alice merged #416 herself at 260.
+    const indexOf = (key: string) => EVENTS.findIndex((e) => `${e.object.id}@${e.object.version}` === key);
+    for (const [label, end] of [["b7", 150], ["a11", 201], ["a13", 231], ["b10", 231], ["a14", 261]] as const) {
+      const after = landed.filter((l) => l.session === sessions.get(label) && indexOf(l.key) >= end);
+      over(`${label}'s deliveries before its end`, landed.filter((l) => l.session === sessions.get(label) && indexOf(l.key) < end));
+      if (after.length > 0) fail(label, `${label} got ${after.length} delivery(ies) after it ended`);
+    }
+    // A subscription to the whole repo outlives every PR that closes on it.
+    const repoAfter = over("a12's deliveries after #414 closed", landed.filter((l) => l.session === sessions.get("a12") && indexOf(l.key) > 200));
+    const wantAfter = expectedFor(SUBSCRIPTIONS.find((s) => s.label === "a12")!).filter((key) => indexOf(key) > 200).length;
+    if (repoAfter.length !== wantAfter) fail("a12", `a12 (the whole repo) got ${repoAfter.length} delivery(ies) after #414 closed, expected ${wantAfter}`);
+  })
+  .leg("e", "outsiders are refused unless the subscription opted in", ({ sessions, landed, fail, over }) => {
+    // An object version only outsiders sent: the fixture's edits can give one version two senders, so a key any member also sent is no outsider's.
+    const keyOf = (e: SubscriptionEvent) => `${e.object.id}@${e.object.version}`;
+    const isOutsider = (e: SubscriptionEvent) => e.sender.role === "outsider" || e.sender.role === "unknown";
+    const outsiderKeys = new Set(EVENTS.filter(isOutsider).map(keyOf).filter((key) => EVENTS.every((e) => keyOf(e) !== key || isOutsider(e))));
+    over("outsider events in the fixture", [...outsiderKeys]);
+    const optedIn = new Set(SUBSCRIPTIONS.filter((s) => s.input.outsiders === true).map((s) => sessions.get(s.label)));
+    over("outsider events delivered to opted-in subscriptions", landed.filter((l) => optedIn.has(l.session) && outsiderKeys.has(l.key)));
+    const leaked = landed.filter((l) => !optedIn.has(l.session) && outsiderKeys.has(l.key));
+    for (const l of leaked.slice(0, 3)) fail("outsider", `outsider event ${l.key} reached a subscription that takes no outsiders`);
+    if (leaked.length > 3) fail("outsider", `… ${leaked.length} outsider deliveries in all`);
+  })
+  .it("reported: the share the config screens decided, from every verdict", ({ landed, selected, decided, verdictsCut, unlabelled, fail, over, evidence }) => {
+    if (verdictsCut > 0) fail("share", `routing cut ${verdictsCut} verdict(s), so the share can't be read whole`);
+    if (unlabelled > 0) fail("share", `${unlabelled} verdict(s) named a subscription the fixture didn't make`);
+    const share = selected === 0 ? 0 : decided / selected;
+    over("share · nominated subscriptions", Array.from({ length: selected }));
+    const line = `SHARE ${share.toFixed(3)} (${decided}/${selected} config-decided of selected)${share < 0.5 ? " · KILL LINE" : ""}`;
+    console.log(line);
+    evidence(`${landed.length} deliveries matched the oracle over ${SUBSCRIPTIONS.length} subscriptions, ${EVENTS.length} events and ${REDELIVERIES.length} redeliveries; 0 cross-user reads; 0 model calls; ${line}`);
+  })
+  .run();

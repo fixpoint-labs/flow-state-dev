@@ -7,7 +7,7 @@
  * gate), which `defineFlow` uses to put the entry behind the gate.
  *
  * **Surviving without being settled.** `recordSuccess` settles nothing when `currentClaim` is
- * empty, so clearing it leaves the row `in_progress`, owned by the child, which re-mints the same
+ * empty, so clearing it leaves the row `running`, owned by the child, which re-mints the same
  * ticket and settles it there.
  *
  * **Release before dispatch.** A clear that failed after an accepted dispatch would reach

@@ -4,7 +4,8 @@
  * account probe and model list, the environment pass-list a run needs, the
  * readiness check, the session-continuity provider, the removal hook that takes a removed
  * worktree's project folder, the two collections
- * the work recorder writes, the workspace mixin, the types of the
+ * the work recorder writes, the line naming what a run loaded, the
+ * workspace mixin, the types of the
  * tools `mcpTools` relays, handle and wire types, and typed errors.
  *
  * Every name here carries the package's name (`ClaudeCode`, `claudeCode`,
@@ -50,8 +51,12 @@ export {
 } from "./auth-preference";
 export {
   listClaudeCodeModels,
+  type ClaudeCodeModelInfo,
+  type ClaudeCodeModelVariant,
   type ListClaudeCodeModelsOptions,
 } from "./model-list";
+// What a run loaded, as it reported it: the keyed line `claudeCodeAgent` writes. Also on `./browser`.
+export { CLAUDE_CODE_LOADED, readClaudeCodeLoaded, type ClaudeCodeLoaded } from "./loaded";
 export {
   createClaudeCodeSessionProvider,
   type ClaudeCodeSession,
@@ -66,6 +71,7 @@ export {
   type ResolvedClaudeCodeAgent,
   type ClaudeCodeQuery,
   type ClaudeCodeQueryOptions,
+  type ClaudeCodeEffort,
   type ClaudeCodeSettingSource,
   type ClaudeCodeSystemPrompt,
   type ClaudeCodeToolApprovalRequest,

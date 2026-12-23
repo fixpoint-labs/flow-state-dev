@@ -1,20 +1,20 @@
 /**
  * Task status enum + state-machine validators.
  *
- * Transitions are enforced by
- * `assertTransitionAllowed` so callers cannot drop a `completed` task
- * back into `in_progress`, etc. The substrate uses these helpers from
- * the lifecycle methods on TaskCollectionRef so both backings share
- * the same rules.
+ * The stored status is what an app shows: `queued` (the claim takes it), `running` (a worker
+ * holds it), `waiting` (an open hold says on what), and the endings `done`, `failed` and
+ * `cancelled`. Transitions are enforced by `assertTransitionAllowed` so callers cannot drop a
+ * `done` task back into `running`, etc. The substrate uses these helpers from the lifecycle
+ * methods on TaskCollectionRef so both backings share the same rules.
  */
 import { z } from "zod";
 
 export const taskStatusSchema = z.enum([
-  "pending",
-  "in_progress",
-  "held",
-  "completed",
-  "errored",
+  "queued",
+  "running",
+  "waiting",
+  "done",
+  "failed",
   "cancelled",
 ]);
 
@@ -27,7 +27,7 @@ export function isTaskStatus(status: string): status is TaskStatus {
   return TASK_STATUSES.has(status);
 }
 
-const TERMINAL_STATUSES = new Set<TaskStatus>(["completed", "errored", "cancelled"]);
+const TERMINAL_STATUSES = new Set<TaskStatus>(["done", "failed", "cancelled"]);
 
 /** True when the status is terminal (no further transitions allowed). */
 export function isTerminalStatus(status: TaskStatus): boolean {
@@ -35,16 +35,18 @@ export function isTerminalStatus(status: TaskStatus): boolean {
 }
 
 /**
- * `held` sits beside `pending`, before any start: a held row
- * starts only once it is released back to `pending`, and may be cancelled.
- * Nothing after a start reaches it.
+ * `waiting` is a row nothing moves until a hold closes: before its start (a filer's hold, a
+ * filing's questions) or between turns (a stop, a midway question, open children). It goes back
+ * to `queued` when an own hold closes with no turn parked, and to `running` when its parked turn
+ * resumes. A started task can go back to `queued` between turns (a retry, a turn owed on its
+ * attempt).
  */
 const ALLOWED_TRANSITIONS: Record<TaskStatus, ReadonlyArray<TaskStatus>> = {
-  pending: ["in_progress", "held", "cancelled"],
-  in_progress: ["completed", "errored", "pending", "cancelled"],
-  held: ["pending", "cancelled"],
-  completed: [],
-  errored: [],
+  queued: ["running", "waiting", "cancelled"],
+  running: ["done", "failed", "queued", "waiting", "cancelled"],
+  waiting: ["queued", "running", "cancelled"],
+  done: [],
+  failed: [],
   cancelled: [],
 };
 

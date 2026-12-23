@@ -109,7 +109,7 @@ describe("openAppFolder", () => {
 
   // FIX-3180: the host mounts the app kit's admin flow over the folder it opened, for the operator the app names.
   it("hands the start hook the admin flow over its folder, answering its operator only", async () => {
-    box.plant(box.root, { ".flow-state/settings.json": "{}\n", ".flow-state/plugins/team/plugin.json": "{}" });
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n", ".flow-state/plugins/team/package.json": "{}" });
     const opened = await openAppFolder({ app: "note-app", kit, workingRoot: box.root, principals: "single", write: () => {} });
     const admin = opened.admin({ operator: "op" });
     const flowState = createFlowState({ flows: [...admin.flows], adapters: [admin.adapter] });

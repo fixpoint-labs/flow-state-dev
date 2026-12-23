@@ -21,7 +21,7 @@ describe("a delegate's failed routed task whose report can't be sent", () => {
     await host.act("alice", id, "respond", { message: "[route:eng.em] [conf:0.9] [fail:eng.em] plan the release" });
     const requests = await host.settled();
     const [row] = await host.routedRows("alice");
-    expect(row).toMatchObject({ status: "errored", assignee: "eng.em" });
+    expect(row).toMatchObject({ status: "failed", assignee: "eng.em" });
     // The conversation's notice entry ran, and stopped on the report: the ending stays owed.
     expect(requests.some((r) => r.flowKind === "coordinator" && r.actionName === "onTaskSettled" && r.status === "failed")).toBe(true);
     expect(row.metadata["noticeOwed:1:errored"]).not.toBeNull();

@@ -6,7 +6,7 @@
  *
  * Any worker whose file lists `delegates:` has them, on any flow that carries
  * this module: the built-in `agent` flow, the coordinator, and an app's own
- * worker flow through `defineSessionBoard`. A coordinator routes its users'
+ * worker flow through `workerFlow`. A coordinator routes its users'
  * messages to them as tasks; any worker files tasks for the ones
  * that take one, and for no one else. Every add and every use runs the one check
  * (`./delegate-check`).
@@ -25,7 +25,7 @@
  */
 import { defineMixin, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { DELEGATES_STATE } from "./delegate-keys";
+import { onMessageBoard } from "../messages/message-board";
 import { z } from "zod";
 import { filingSessionIdOf } from "../conversation-board/filing-session";
 import { turnConfigOf, verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
@@ -53,13 +53,6 @@ export interface TaskDelegates {
   readonly available: ReadonlyMap<string, string>;
   /** Each delegate on the list that can't take a task now, by worker id, with why. */
   readonly unavailable: ReadonlyMap<string, string>;
-  // FIX-2083.
-  /**
-   * The list's records, as read now: a worker with a target on its record
-   * leads that workstream here, and a task for that record names it
-   * (`target`).
-   */
-  readonly records: readonly DelegateRecord[];
 }
 
 /**
@@ -77,13 +70,6 @@ export interface WorkerDelegatesOptions {
   readonly installation: WorkerInstallation;
   /** The worker flow the session runs on: its worker is loaded on it. */
   readonly flowKind: string;
-  /**
-   * The records a session starts with beside its worker's defaults, read the
-   * first time its delegates are read or changed and copied in then, never
-   * after. A project coordinator's are one per workstream its user has open
-   * in its project. Answer `undefined` for a session that takes none.
-   */
-  readonly seed?: (ctx: BlockContext) => Promise<readonly DelegateRecord[] | undefined>;
 }
 
 const delegateListOutputSchema = z.object({
@@ -179,27 +165,17 @@ export async function withRoster(
 /**
  * Build a worker's delegates for the flow it runs on.
  *
- * @param options The installation, the flow's name, and the session's seed.
+ * @param options The installation, and the flow's name.
  */
 export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
-  const { installation, flowKind } = options;
+  // `options.flowKind` is read per call: a builder's flow is named once it is built.
+  const { installation } = options;
   const check = createDelegateCheck(installation);
   const resources = { ...installation.resources };
 
-  /**
-   * `defaults` with the flow's seed beside them, while the session's list
-   * has never been written: once it has, the seed is never read again.
-   */
-  const seeded = async (ctx: BlockContext, defaults: DelegateDefaults): Promise<DelegateDefaults> => {
-    if (options.seed === undefined) return defaults;
-    if (ctx.session.state[DELEGATES_STATE] !== null) return defaults;
-    const records = await options.seed(ctx);
-    return records === undefined ? defaults : { ...defaults, records };
-  };
-
-  /** The session's worker's defaults, loaded now, with the seed. Refuses a session that names no worker. */
+  /** The session's worker's defaults, loaded now. Refuses a session that names no worker. */
   const ownerDefaults = async (ctx: BlockContext): Promise<DelegateDefaults> =>
-    withRoster(installation, ctx, await seeded(ctx, delegateDefaultsOf((await installation.resolveWorker(ctx, flowKind)).config)));
+    withRoster(installation, ctx, delegateDefaultsOf((await installation.resolveWorker(ctx, options.flowKind)).config));
 
   /**
    * The defaults of the worker this turn runs as: the one its request loaded;
@@ -209,7 +185,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
    */
   const turnDefaults = async (ctx: BlockContext): Promise<DelegateDefaults> => {
     if (verifiedWorkerOf(ctx.session) !== undefined) {
-      return withRoster(installation, ctx, await seeded(ctx, delegateDefaultsOf(workerConfigOf(ctx))));
+      return withRoster(installation, ctx, delegateDefaultsOf(workerConfigOf(ctx)));
     }
     const named = ctx.session.state[WORKER_ID_STATE_KEY];
     return typeof named === "string" ? ownerDefaults(ctx) : withRoster(installation, ctx, delegateDefaultsOf(turnConfigOf(ctx)));
@@ -362,7 +338,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
   const listDelegatesTool = handler({
     name: LIST_DELEGATES,
     description:
-      "Read who this conversation's delegates are: every one, with its note, what it does (`description`), what it takes (`tasks`, or `nothing`), the workstream it leads here when its record names one (`target`), and the fallback. Answer who your delegates are from this, never from memory.",
+      "Read who this conversation's delegates are: every one, with its note, what it does (`description`), what it takes (`tasks`, or `nothing`), and the fallback. Answer who your delegates are from this, never from memory.",
     inputSchema: z.object({}).strict(),
     outputSchema: delegateReadOutputSchema,
     ...blockBase,
@@ -392,11 +368,9 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
   // FIX-2083.
   /**
    * The session's delegates as a task sees them, read now: each that takes a
-   * task, with its flow, and why each other one can't, beside the records
-   * themselves. A record with a target is a workstream its worker leads: a
-   * task for it names that target, which the board checks. Read
-   * per call, from the list the session holds now, so an add or a remove
-   * counts on the next one.
+   * task, with its flow, and why each other one can't. Read per call, from
+   * the list the session holds now, so an add or a remove counts on the next
+   * one.
    */
   const taskDelegates = async (ctx: BlockContext): Promise<TaskDelegates> => {
     const listed = currentDelegates(ctx.session.state, await turnDefaults(ctx));
@@ -408,7 +382,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
       if (checked.ok) available.set(record.worker, checked.worker.flow);
       else unavailable.set(record.worker, checked.message);
     }
-    return { available, unavailable, records: listed.delegates };
+    return { available, unavailable };
   };
 
   // FIX-2081, rule 13.
@@ -423,8 +397,11 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
     name: "delegateTools",
     presets: {
       tools: {
+        // A turn on a message board neither reads nor changes delegates (FIX-3318).
         controlTools: async (ctx) =>
-          turnEditsOwn(ctx)
+          onMessageBoard(ctx)
+            ? []
+            : turnEditsOwn(ctx)
             ? [listDelegatesTool, addDelegateTool, removeDelegateTool, setFallbackTool]
             : [listDelegatesTool]
       },
@@ -435,7 +412,7 @@ export function defineWorkerDelegates(options: WorkerDelegatesOptions) {
   return {
     /** The one check, for an add or a task. */
     check,
-    /** The session's worker's defaults, with the flow's seed while its list was never written. */
+    /** The session's worker's defaults. */
     defaults: ownerDefaults,
     /** The session's delegates as a task sees them, read now. */
     taskDelegates,

@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 const open = (anchored: boolean) => {
-  const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_r", title: "Plan it", assignee: "researcher", status: "completed" })] } });
+  const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_r", title: "Plan it", assignee: "researcher", status: "done" })] } });
   render(
     <TestProvider client={server.client}>
       <TaskAnchorsProvider>
@@ -46,7 +46,7 @@ describe("a task popup's placement", () => {
   });
 
   it("stays centred when the panel shows a task of the same id from another conversation", () => {
-    const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_r", title: "Plan it", assignee: "researcher", status: "completed" })] } });
+    const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_r", title: "Plan it", assignee: "researcher", status: "done" })] } });
     render(
       <TestProvider client={server.client}>
         <TaskAnchorsProvider>

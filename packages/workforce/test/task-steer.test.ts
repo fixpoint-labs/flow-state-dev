@@ -9,6 +9,7 @@ import type { GeneratorModel } from "@flow-state-dev/core/types";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 import type { WorkerManifest } from "../src/manifest";
+import { newBoardHold } from "@flow-state-dev/orchestration/internal";
 
 const workers = (): WorkerManifest[] => [
   ...boardWorkers(),
@@ -64,7 +65,7 @@ const heardEndings = async (h: BoardHost, conv: string) =>
 async function running(h: BoardHost, filing: string, taskId: string): Promise<Task> {
   for (let i = 0; i < 500; i += 1) {
     const row = (await h.row("alice", filing, taskId)) as Task | undefined;
-    if (row?.run?.sessionId !== undefined && row.status === "in_progress") return row;
+    if (row?.run?.sessionId !== undefined && row.status === "running") return row;
     await sleep(10);
   }
   throw new Error(`task ${taskId} never started`);
@@ -82,7 +83,7 @@ describe("a line in a finished task's session", () => {
       const filed = await file(h, conv, { goal: "Audit the licences", assignee: "otto" });
       await h.settled();
       const done = (await h.row("alice", filing, filed.taskId!)) as Task;
-      expect(done.status).toBe("completed");
+      expect(done.status).toBe("done");
       const before = JSON.stringify(done);
 
       const said = await h.act("alice", done.run!.sessionId, "respond", { message: "Which licence was the problem?" }, "agent");
@@ -121,7 +122,7 @@ describe("a line in an open task's session", () => {
       await h.settled();
 
       const done = (await h.row("alice", filing, filed.taskId!)) as Task;
-      expect(done).toMatchObject({ status: "completed", attempts: 1 });
+      expect(done).toMatchObject({ status: "done", attempts: 1 });
       expect(done.steers).toEqual([expect.objectContaining({ message: "Mention the new flag too.", from: "user", by: "alice", takenBy: 1 })]);
       // One more turn, on the same attempt, with the steer as its message, before the one ending.
       expect(h.agentAnswer.calls).toHaveLength(2);
@@ -178,7 +179,7 @@ describe("a line in an open task's session", () => {
       expect(steps[0]).not.toContain("Mention the new flag too.");
       expect(steps[1]).toContain("Mention the new flag too.");
       const done = (await h.row("alice", filing, filed.taskId!)) as Task;
-      expect(done).toMatchObject({ status: "completed", attempts: 1, output: "the note, with the flag" });
+      expect(done).toMatchObject({ status: "done", attempts: 1, output: "the note, with the flag" });
       expect(done.steers).toEqual([expect.objectContaining({ takenBy: 1, takenIn: expect.stringMatching(/^step:/) })]);
       expect(await heardEndings(h, conv)).toBe(1);
     } finally {
@@ -220,7 +221,7 @@ describe("a line in an open task's session", () => {
       const conv = await h.conversation("alice", "chief");
       const filing = await h.filingOf("alice", conv);
       const now = Date.now();
-      const parked = { id: "task_parked", goal: "Write the post", assignee: "otto", status: "in_progress", keptOpenBy: "filed", attempts: 1, maxAttempts: 2, createdAt: now, updatedAt: now } as Task;
+      const parked = { id: "task_parked", goal: "Write the post", assignee: "otto", status: "waiting", holds: [newBoardHold("children", now)], attempts: 1, maxAttempts: 2, createdAt: now, updatedAt: now } as Task;
       await h.writeRow("alice", filing, parked);
 
       const steered = await h.act("alice", conv, "updateTask_tasks", { id: "task_parked", message: "Use the word ember." });

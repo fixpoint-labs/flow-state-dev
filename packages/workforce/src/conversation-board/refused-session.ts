@@ -14,7 +14,7 @@
  *   report the intake didn't take stops the refused turn before any notice
  *   is settled, so it goes again.
  * - **Every other debt** is paid by the board's own repair (`payBoardDebts`,
- *   with no notice resend, on the conversation board and the plan board): a
+ *   with no notice resend, on the conversation board): a
  *   cancel owed, a cascade, a resume owed (the resumed turn is refused for
  *   good and ends `failed`), a held question past its deadline, a lapsed wait
  *   slot. Then the reports an older version stored, and the messages the
@@ -45,7 +45,6 @@ import {
 } from "@flow-state-dev/orchestration/internal";
 import { DISPATCH_ENTRY } from "./board-entries";
 import { conversationLedgerAt } from "./ledger";
-import { planLedgerAt } from "./plan";
 import { noteSeen } from "./task-settled";
 
 /** What the refused turn pays beyond its boards: the messages the session owes. When the next falls due, or `undefined` when none is owed. */
@@ -127,10 +126,6 @@ async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: Pay
     const filerOf = taskFiler;
     await settleOwedNotices(ctx, ledger, detail, filerOf);
     owe((await payBoardDebts(ctx, ledger, { filerOf, resend: false, leases: false })).nextDue);
-  }
-  const plan = await planLedgerAt(ctx);
-  if (plan !== undefined) {
-    owe((await payBoardDebts(ctx, plan, { filerOf: taskFiler, resend: false, leases: false })).nextDue);
   }
   if (payMessages !== undefined) owe(await payMessages(ctx));
   return next;

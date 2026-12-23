@@ -117,10 +117,8 @@ describe("a task session with no recorded flow", () => {
   const task = { assignee: "ops.x" };
   const worker = { id: "ops.x", flow: "agent", config: {} };
   // Codex P2: a missing `taskFlow` was read as compatible.
-  it("fails the claim, unless the session is a workstream's", () => {
+  it("fails the claim", () => {
     expect(() => assertClaimAuthority({ runningFlow: "agent", task, worker })).toThrow("names no flow it was handed over for");
-    // A workstream's session is born by its opener, bound by the engine to the flow it runs on.
-    expect(assertClaimAuthority({ runningFlow: "agent", workstream: true, task, worker })).toMatchObject({ flow: "agent" });
   });
 });
 

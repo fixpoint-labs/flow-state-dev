@@ -354,7 +354,7 @@ The filters `ItemsRenderer` always applied run first (latest keyed snapshot, sub
 | `dataType` | Written by | Value |
 |---|---|---|
 | `workforce:received` | the message entry | `ReceivedMessageValue` |
-| `workforce:sent` | `sendMessage`, keyed by its call; refused sends too; a waited send is written again with its answer | `SentMessageValue` |
+| `workforce:sent` | `tell`, keyed by its call; refused tells too | `SentMessageValue` |
 | `workforce:task` | the conversation board's filing, keyed by the `createTask` call | `FiledTaskValue` |
 | `workforce:result` | the board's ending line for a task the conversation filed, keyed by the task | `TaskResultValue` |
 

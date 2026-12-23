@@ -165,7 +165,7 @@ function refusedDeclaration(
  * Throws when either segment breaks the rules, naming the rule: an id that
  * cannot be addressed is worse than a startup failure.
  */
-function mintWorkerId(teamId: string | undefined, workerName: string): string {
+export function mintWorkerId(teamId: string | undefined, workerName: string): string {
   if (teamId !== undefined) validateSegment(teamId, "Team");
   validateSegment(workerName, "Worker");
   return teamId === undefined ? workerName : `${teamId}.${workerName}`;

@@ -67,7 +67,7 @@ const questionHold = (id: string) =>
     unanswerable: null,
   }) as unknown as InboxHold;
 
-const RUNNING = { id: "t1", goal: "Fix the typo", status: "in_progress", attempts: 1, asks: [] };
+const RUNNING = { id: "t1", goal: "Fix the typo", status: "running", attempts: 1, asks: [] };
 
 describe("the lab's task actions", () => {
   it("sends a steer typed in a thread with no open question through the board client's steer", async () => {
@@ -129,7 +129,7 @@ describe("the lab's task actions", () => {
     await actions.steer("t1", "Faster, please.");
     expect(lab.sent.map((s) => [s.flow, s.sessionId, s.action, s.input])).toEqual([
       ["agent", "s1", "updateTask_tasks", { id: "t1", status: "cancelled" }],
-      ["agent", "s1", "updateTask_tasks", { id: "t1", status: "pending" }],
+      ["agent", "s1", "updateTask_tasks", { id: "t1", status: "queued" }],
       ["agent", "s1", "retryTask_tasks", { id: "t1" }],
       ["agent", "s1", "updateTask_tasks", { id: "t1", message: "Faster, please." }],
     ]);

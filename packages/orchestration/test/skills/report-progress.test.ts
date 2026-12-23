@@ -65,7 +65,7 @@ describe("reportProgress on a task turn", () => {
       return "the final answer";
     });
     expect(seen[0]).toEqual({ ok: true, taskId: "mine" });
-    expect(seen[1]).toMatchObject({ status: "in_progress", statusNote: "Drafting the summary", output: "two sections", checkpointed: true });
+    expect(seen[1]).toMatchObject({ status: "running", statusNote: "Drafting the summary", output: "two sections", checkpointed: true });
   });
 
   it("keeps the latest checkpoint as the output: the final result doesn't replace it", async () => {
@@ -75,7 +75,7 @@ describe("reportProgress on a task turn", () => {
       await runForTest(progress.tool, { output: "second draft" }, ctx);
       return "the final answer";
     });
-    expect(collection.get("mine")).toMatchObject({ status: "completed", output: "second draft" });
+    expect(collection.get("mine")).toMatchObject({ status: "done", output: "second draft" });
   });
 
   it("writes the final result as the output when the worker never checkpointed, a status note alone included", async () => {
@@ -84,7 +84,7 @@ describe("reportProgress on a task turn", () => {
       await runForTest(progress.tool, { statusNote: "Halfway" }, ctx);
       return "the final answer";
     });
-    expect(collection.get("mine")).toMatchObject({ status: "completed", output: "the final answer", statusNote: "Halfway" });
+    expect(collection.get("mine")).toMatchObject({ status: "done", output: "the final answer", statusNote: "Halfway" });
   });
 
   it("takes no id: a turn reports only on the row it holds, never a sibling", async () => {
@@ -143,7 +143,7 @@ describe("reportProgress off a task turn, and once the task has finished", () =>
     const claim = ticketForClaim(collection.collectionId, first);
     await collection.reportProgress!("t", { output: "partial" }, { claim });
     await collection.fail("t", "boom", { claim });
-    expect(collection.get("t")).toMatchObject({ status: "pending", output: "partial", checkpointed: true });
+    expect(collection.get("t")).toMatchObject({ status: "queued", output: "partial", checkpointed: true });
   });
 
   it("keeps a failed attempt's checkpoint as the output when a later attempt completes without one (D3)", async () => {
@@ -156,7 +156,7 @@ describe("reportProgress off a task turn, and once the task has finished", () =>
     await collection.fail("t", "boom", { claim: first });
     const second = ticketForClaim(collection.collectionId, (await collection.claim("w"))!);
     await collection.complete("t", "the full answer", { claim: second });
-    expect(collection.get("t")).toMatchObject({ status: "completed", output: "partial", checkpointed: true });
+    expect(collection.get("t")).toMatchObject({ status: "done", output: "partial", checkpointed: true });
   });
 
 });

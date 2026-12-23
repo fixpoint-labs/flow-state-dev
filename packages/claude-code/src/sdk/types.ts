@@ -102,6 +102,8 @@ export type ClaudeCodeSdkMessage =
       mcp_servers?: Array<{ name: string; status?: string }>;
       /** On `init`: the model the run uses, as Claude Code names it. */
       model?: string;
+      /** On `init`: the skills the run can use, by name. */
+      skills?: string[];
       /** On `api_retry`: the failed call's retry attempt, its limit and the wait before it. */
       attempt?: number;
       max_retries?: number;
@@ -309,6 +311,8 @@ export type ClaudeCodeQuery = (args: {
 /** Options forwarded to the SDK `query()` call. Loosely typed by design. */
 export interface ClaudeCodeQueryOptions {
   model?: string;
+  /** How hard the run thinks (see `ClaudeCodeAgentOptions.effort`); omitted, Claude Code's own. */
+  effort?: ClaudeCodeEffort;
   systemPrompt?: ClaudeCodeSystemPrompt;
   /** The SDK's tool ceiling: only these built-in tools are offered. Set on a read-only run alone. */
   tools?: string[];
@@ -328,7 +332,11 @@ export interface ClaudeCodeQueryOptions {
   env?: Record<string, string | undefined>;
   /** The SDK's sandbox settings, forwarded verbatim; untyped because the SDK is an optional peer. */
   sandbox?: unknown;
-  /** The SDK's programmatic hooks, by event. Set only by a level's mapping (`claudeCodeAccessOptions`). */
+  /**
+   * The SDK's programmatic hooks, by event: the block's own report of what the
+   * run loaded, and a level's mapping (`claudeCodeAccessOptions`). Callbacks,
+   * never a settings-file hook; they run with `disableAllHooks` on.
+   */
   hooks?: Record<string, unknown[]>;
   /** MCP servers for the run, set only from `mcpTools` (each `{ type: "sdk", name, instance }`). */
   mcpServers?: Record<string, unknown>;
@@ -362,6 +370,9 @@ export type ClaudeCodeSystemPrompt =
       append?: string;
       [field: string]: unknown;
     };
+
+/** An effort level Claude Code thinks at, as the SDK names them. */
+export type ClaudeCodeEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** A filesystem settings source the run may load from. */
 export type ClaudeCodeSettingSource = "user" | "project" | "local";

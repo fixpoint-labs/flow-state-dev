@@ -49,10 +49,10 @@ describe("taskSpendView", () => {
   it("sums the charges vendors reported, and reads null rather than 0 when only subscription runs ran", () => {
     const source = (costUsd: number | null, billing: "api-key" | "subscription") => ({ source: "claude-code", kind: "harness" as const, billing, inputTokens: 100, outputTokens: 10, costUsd, runs: 1, unreported: 0 });
     const entry = (requestId: string, settled: ReturnType<typeof source>[]) => ({ requestId, settled, live: null, harness: "claude-code", harnessModel: "claude-sonnet-4-5", model: null, writer: null, admittedAt: null, recovered: null });
-    const subscriptionOnly = taskSpendView({ status: "completed", spend: { requests: [entry("q1", [source(null, "subscription")])] } });
+    const subscriptionOnly = taskSpendView({ status: "done", spend: { requests: [entry("q1", [source(null, "subscription")])] } });
     expect(subscriptionOnly?.costUsd).toBeNull();
     expect(subscriptionOnly?.inputTokens).toBe(100);
-    const mixed = taskSpendView({ status: "completed", spend: { requests: [entry("q1", [source(null, "subscription")]), entry("q2", [source(0.25, "api-key")]), entry("q3", [source(0.5, "api-key")])] } });
+    const mixed = taskSpendView({ status: "done", spend: { requests: [entry("q1", [source(null, "subscription")]), entry("q2", [source(0.25, "api-key")]), entry("q3", [source(0.5, "api-key")])] } });
     expect(mixed?.costUsd).toBeCloseTo(0.75);
     expect(mixed?.inputTokens).toBe(300);
   });

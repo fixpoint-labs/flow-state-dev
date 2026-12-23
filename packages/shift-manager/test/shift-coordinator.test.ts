@@ -112,11 +112,11 @@ type AskAt = { suspensionId: string; workerId: string; sessionId?: string; reque
 const ask = (workerId: string, suspensionId: string): AskAt => ({ workerId, suspensionId });
 
 const DESK_AND_SIDE = [
-  row("s_desk", "1", "in_progress"),
-  row("s_desk", "2", "in_progress"),
-  row("s_desk", "3", "pending"),
-  row("s_side", "4", "in_progress"),
-  row("s_side", "5", "completed"),
+  row("s_desk", "1", "running"),
+  row("s_desk", "2", "running"),
+  row("s_desk", "3", "queued"),
+  row("s_side", "4", "running"),
+  row("s_side", "5", "done"),
 ];
 const THREE_ASKS = [ask("ops.a", "x"), ask("ops.c", "y"), ask("ops.a", "z")];
 
@@ -169,7 +169,7 @@ describe("the shift summary (V3; D1, BR-4, BR-7, BR-8)", () => {
 // tasks and the asks side by side (FIX-1972, FIX-2131).
 describe("what needs the user, in the shift summary (FIX-2131)", () => {
   const heldOnQuestion = (holder: string, id: string, extra: Partial<BoardTaskView> = {}): BoardTaskView => ({
-    ...row(holder, id, "in_progress"),
+    ...row(holder, id, "running"),
     assignee: "eng.coder",
     holds: [
       {
@@ -185,7 +185,7 @@ describe("what needs the user, in the shift summary (FIX-2131)", () => {
 
   it("is the Inbox's list: a task held on a question is one item, beside the asks no task holds", () => {
     const waiting = heldOnQuestion("s_side", "6");
-    const view = viewOf([...DESK_AND_SIDE.filter((r) => r.ownerSessionId !== "s_side"), waiting, row("s_side", "7", "completed")]);
+    const view = viewOf([...DESK_AND_SIDE.filter((r) => r.ownerSessionId !== "s_side"), waiting, row("s_side", "7", "done")]);
     expect(view.items.filter((item) => item.task?.taskId === "6")).toHaveLength(1);
     expect(shiftSummary(view).needsYou).toBe(view.items.length);
     expect(shiftSummary(view).needsYou).toBe(THREE_ASKS.length + 1);

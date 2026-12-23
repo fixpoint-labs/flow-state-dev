@@ -220,6 +220,6 @@ describe("goalSeekLoop — refuses a board whose drain can return with a row not
     });
     const result = await testBlock(loop, { input: undefined });
     expect(result.error).toBeNull();
-    expect(seen.sort()).toEqual(["a:completed", "b:completed"]);
+    expect(seen.sort()).toEqual(["a:done", "b:done"]);
   });
 });

@@ -145,7 +145,7 @@ describe("the harness kit", () => {
       () => "started",
       (error: Error) => error.message,
     );
-    expect(refused).toMatch(/task entry "work".*sessionStateSchema/);
+    expect(refused).toMatch(/task entry "onTaskReceived".*sessionStateSchema/);
   });
 
   it("refuses a worker that names a harness nobody filled", async () => {
@@ -217,6 +217,52 @@ describe("the harness kit", () => {
       }
     });
   }
+});
+
+// FIX-3258: an app with coding off installs the kit with no workspace. Every task card reads the
+// coding board, so the board stays; every coding piece the kit adds goes. A plugin can fill the
+// harnesses slot, so a filled slot doesn't bring coding back.
+describe("the harness kit with no workspace", () => {
+  const LEAD_ONLY = { "teams/core/workers/lead/WORKER.md": worker("Lead", "") };
+
+  it("serves the coding board alone: no coding flow, readiness view, readiness context or Code with field", async () => {
+    const kit = harnesses({ logReadiness: true });
+    const { slow, counts } = stopOnlyHarness();
+    const state = start([kit, workforce()], { [harnesses.slots.harnesses]: [slow] }, tree(LEAD_ONLY));
+    await state.ready();
+    expect([...state.meta.flowKeys].sort()).toEqual(["agent", "harnesses", "workforce-roster"]);
+    // What it adds to workforce: the board's flow, nothing else (no `uses`, no session fields, no worker flow).
+    const added = kit.definition.contributes!({ config: kit.config, slots: { harnesses: { [slow.id]: slow } } } as never);
+    expect(Object.keys(added)).toEqual([workforce.slots.flows]);
+
+    const router = await state.getRouter();
+    const post = async (path: string[], body: unknown) => {
+      const res = await router.POST(
+        new Request(`http://localhost/api/flows/${path.join("/")}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        { params: { path } },
+      );
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const created = await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const conversation = created.body.session.id as string;
+    const board = await post(["harnesses", "views", "codingBoard"], { userId: "alice", input: { sessionId: conversation } });
+    expect(board.status, JSON.stringify(board.body)).toBe(200);
+    expect(board.body.output).toEqual([]);
+    expect((await post(["harnesses", "views", "readiness"], { userId: "alice", input: {} })).status).not.toBe(200);
+    const picked = await post(["agent", conversation, "actions", "setSessionFields"], { userId: "alice", input: { fields: { codeWith: { harness: "claude-code" } } } });
+    // No session field at all, so no action to set one.
+    expect(JSON.stringify(picked.body)).toMatch(/does not define action \\"setSessionFields\\"/);
+    // And no readiness check started, logReadiness or not.
+    await state.dispose();
+    expect(counts.started).toBe(0);
+  });
+
+  it("takes an empty harnesses slot", async () => {
+    const state = start([harnesses({}), workforce()], {}, tree(LEAD_ONLY));
+    await state.ready();
+    expect([...state.meta.flowKeys]).toContain("harnesses");
+  });
 });
 
 // FIX-2794.

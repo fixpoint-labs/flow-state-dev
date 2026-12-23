@@ -2,13 +2,13 @@
  * Collection caps: the two bounds a collection enforces on insertion, the cumulative retry
  * budget, and the typed breach.
  *
- * - `maxEnqueuedTasks`: tasks added while others wait in `pending`, checked at creation against
- *   the resulting `pending` count, so a draining task frees a slot. Bounds one fan-out burst.
+ * - `maxEnqueuedTasks`: tasks added while others wait in `queued`, checked at creation against
+ *   the resulting `queued` count, so a draining task frees a slot. Bounds one fan-out burst.
  * - `maxTotalTasks`: the ledger's lifetime size, terminal tasks included. Never refunded, so it
  *   catches a drain-then-re-enqueue runaway.
  * - `maxTotalRetries`: how many times the collection may put a FAILED task back in the queue,
- *   enforced inside `fail()`'s atomic write; at the bound the task settles `errored`. `unblock`
- *   and `reclaim` also re-pend a task but are uncapped and spend no budget, so `pending` can
+ *   enforced inside `fail()`'s atomic write; at the bound the task settles `failed`. `unblock`
+ *   and `reclaim` also re-pend a task but are uncapped and spend no budget, so `queued` can
  *   transiently exceed `maxEnqueuedTasks`.
  *
  * Caps belong to the collection, applied where it is constructed; a board handed a collection it
@@ -16,7 +16,7 @@
  *
  * ## Lifetime (the canonical statement; cite this, don't restate it)
  *
- * No cap is a stored counter: each is derived from the ledger at check time (map size, `pending`
+ * No cap is a stored counter: each is derived from the ledger at check time (map size, `queued`
  * count, and the sum of each task's `retryLedger` grants, written at authorization; not
  * `attempts`, which also moves for re-claims). So the caps persist exactly as far as the ledger:
  *
@@ -82,7 +82,7 @@ export class TaskCapExceededError extends Error {
 export interface TaskCapOptions {
   /** Lifetime task count, terminal tasks included. `null` = unbounded. */
   maxTotalTasks?: number | null;
-  /** Enqueued-at-creation `pending` count. `null` = unbounded. */
+  /** Enqueued-at-creation `queued` count. `null` = unbounded. */
   maxEnqueuedTasks?: number | null;
   /**
    * Cumulative failure retries this collection may authorize, across every task. `null` =

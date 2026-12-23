@@ -111,7 +111,7 @@ function quietAgent(catalog: Record<string, BlockDefinition<any, any>>, installa
     task: {
       actions: {
         // The published entry's gate, so the task is read and claimed as the real flow's is.
-        work: workerTaskEntry({ name: "agent-quiet-task", block: quiet }),
+        onTaskReceived: workerTaskEntry({ name: "agent-quiet-task", block: quiet }),
       },
     },
   } as never);

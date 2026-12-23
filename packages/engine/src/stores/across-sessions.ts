@@ -64,12 +64,15 @@ export function missingSessionStore(factory: string): FlowStateConfigError {
 /**
  * One page of the owner's rows: `rowsOf(sessionKey, prefix)` reads one
  * session's live rows under the collection's prefix. A store without index
- * verbs answers an `index` filter with every row; the engine checks each.
+ * verbs answers an `index` filter with every row; the engine checks each. A
+ * store with them passes `indexed`: the keys with the filter's entry in one
+ * session, or `undefined` where that session's index isn't built.
  */
 export async function listAcrossSessions(
   sessions: AcrossSessionsSessionReads,
   rowsOf: (sessionKey: string, keyPrefix: string) => Promise<Record<string, VersionedResourceState>>,
-  query: AcrossSessionsQuery
+  query: AcrossSessionsQuery,
+  indexed?: (sessionKey: string, index: NonNullable<AcrossSessionsQuery["index"]>) => Promise<ReadonlySet<string> | undefined>
 ): Promise<AcrossSessionsStoredRow[]> {
   if (query.limit <= 0) return [];
   const owned = await sessions.list({
@@ -94,8 +97,10 @@ export async function listAcrossSessions(
     // incarnation, or none, answers none of them.
     const now = await sessions.get(sessionKey);
     if (now === undefined || !sameIncarnation(record, now)) continue;
+    const hits = query.index === undefined || indexed === undefined ? undefined : await indexed(sessionKey, query.index);
     const inSession = Object.keys(stored)
       .filter((key) => key.startsWith(query.keyPrefix))
+      .filter((key) => hits === undefined || hits.has(key))
       .filter((key) => query.key === undefined || key === query.key)
       .filter((key) => after === undefined || sessionKey !== after.sessionKey || compareByCodePoint(key, after.key) > 0)
       .sort(compareByCodePoint);

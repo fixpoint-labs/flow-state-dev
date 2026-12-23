@@ -85,7 +85,7 @@ describe.each([
 
       const outcome = await tasks.steer!("t", { message: "make it shorter", from: "user" });
 
-      expect(outcome).toEqual({ outcome: "declined", reason: "terminal", status: ending });
+      expect(outcome).toEqual({ outcome: "declined", reason: "terminal", status: ending === "completed" ? "done" : ending === "errored" ? "failed" : ending });
       expect(JSON.stringify(tasks.get("t"))).toBe(settled);
       expect(events).toHaveLength(published);
     }
@@ -100,7 +100,7 @@ describe.each([
     expect(await tasks.steer!("t", { message: "one too many", from: "filer" })).toEqual({
       outcome: "declined",
       reason: "steer-limit",
-      status: "pending",
+      status: "queued",
     });
     expect((tasks.get("t") as Task).steers).toHaveLength(MAX_STEERS);
   });
@@ -121,7 +121,7 @@ describe.each([
     await tasks.steer!("t", { message: "the next step", from: "filer" });
 
     const row = tasks.get("t") as Task;
-    expect(row).toMatchObject({ status: "in_progress", attempts: 1, leaseUntil: claimed.leaseUntil });
+    expect(row).toMatchObject({ status: "running", attempts: 1, leaseUntil: claimed.leaseUntil });
     expect(row.claimedBy).toEqual(claimed.claimedBy);
     expect(untakenSteers(row).map((steer) => steer.message)).toEqual(["the next step"]);
   });
@@ -130,11 +130,13 @@ describe.each([
     const { tasks } = await makeBacking();
     await tasks.createTask({ id: "t", goal: "t" });
     const claimed = (await tasks.claim("w", { leaseDurationMs: 10_000 }))!;
-    await tasks.setKeptOpenBy!("t", "filed", { claim: ticketForClaim("tasks", claimed) });
+    await tasks.parkTurn!("t", "children", { claim: ticketForClaim("tasks", claimed) });
 
     await tasks.steer!("t", { message: "and the totals", from: "filer" });
 
-    expect(tasks.get("t")).toMatchObject({ status: "in_progress", keptOpenBy: "steer", attempts: 1 });
+    // Queued for the turn the steer is owed, on its same attempt: the children hold is off.
+    expect(tasks.get("t")).toMatchObject({ status: "queued", turnOwed: true, attempts: 1 });
+    expect((tasks.get("t") as Task).holds).toBeUndefined();
     expect((tasks.get("t") as Task).leaseUntil).toBeUndefined();
   });
 
@@ -142,11 +144,12 @@ describe.each([
     const { tasks } = await makeBacking();
     await tasks.createTask({ id: "t", goal: "t" });
     const claimed = (await tasks.claim("w", { leaseDurationMs: 10_000 }))!;
-    await tasks.setKeptOpenBy!("t", "suspended", { claim: ticketForClaim("tasks", claimed) });
+    await tasks.parkTurn!("t", "suspended", { claim: ticketForClaim("tasks", claimed) });
 
     await tasks.steer!("t", { message: "use the draft", from: "filer" });
 
-    expect(tasks.get("t")).toMatchObject({ keptOpenBy: "suspended" });
+    expect(tasks.get("t")).toMatchObject({ status: "waiting" });
+    expect((tasks.get("t") as Task).holds?.map((hold) => hold.ask.kind)).toEqual(["suspended"]);
   });
 
   it("the claim marks every steer taken by the attempt it starts, so a retry's brief carries them all", async () => {
@@ -198,7 +201,7 @@ describe.each([
       await tasks.steer!("t", { message: "late", from: "user" });
       await tasks.takeSteers!("t", { claim, takenIn, requestId });
 
-      await tasks.setKeptOpenBy!("t", null, { claim, owesTurn: true, untakeSteersOf: requestId });
+      await tasks.parkTurn!("t", null, { claim, owesTurn: true, untakeSteersOf: requestId });
 
       // Untaken again, so the turn after the stopped one reads it.
       const task = tasks.get("t") as Task;

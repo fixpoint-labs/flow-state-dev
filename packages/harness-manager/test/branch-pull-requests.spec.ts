@@ -150,7 +150,7 @@ function host(outcome: "completed" | "throws", onPullRequestRecorded?: PullReque
     for (;;) {
       const rt = await runtime();
       const row = (await rt.stores.resourceState.get("org", ORG_ID, `${BOARD_ID}/${TASK_ID}`))?.state as Task | undefined;
-      if (row !== undefined && row.status !== "in_progress" && row.status !== "pending") return row;
+      if (row !== undefined && row.status !== "running" && row.status !== "queued" && row.status !== "waiting") return row;
       if (Date.now() > deadline) throw new Error(`the row never settled (${row?.status})`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }

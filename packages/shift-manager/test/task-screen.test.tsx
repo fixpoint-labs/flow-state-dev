@@ -285,7 +285,7 @@ function rewriteRows(match: (url: string) => boolean, edit: (rows: Array<Record<
 /** A short row once it has finished, with its run linked. */
 async function finishedRow(opened: Awaited<ReturnType<typeof openLab>>): Promise<BoardTaskView> {
   const short = opened.lab.filed.find((f) => f.kind === "short")!;
-  return eventually(async () => (await opened.rows()).find((r) => r.id === short.taskId && r.status === "completed" && r.run !== null), "a finished row", 20_000);
+  return eventually(async () => (await opened.rows()).find((r) => r.id === short.taskId && r.status === "done" && r.run !== null), "a finished row", 20_000);
 }
 
 describe("following the row as the board moves it", () => {
@@ -668,7 +668,7 @@ async function filedRow(opened: Awaited<ReturnType<typeof openLab>>, kind: "held
   const settling = opened.lab.filed.filter((f) => f.kind === "short" || f.kind === "failing").map((f) => f.taskId);
   await eventually(async () => {
     const tasks = await opened.rows();
-    return settling.every((id) => ["completed", "errored"].includes(tasks.find((r) => r.id === id)?.status ?? "")) ? true : undefined;
+    return settling.every((id) => ["done", "failed"].includes(tasks.find((r) => r.id === id)?.status ?? "")) ? true : undefined;
   }, "the short and failing runs to end");
   const filed = opened.lab.filed.find((f) => f.kind === kind)!;
   return eventually(async () => (await opened.rows()).find((r) => r.id === filed.taskId && ready(r)), `the ${kind} row`);
@@ -679,29 +679,29 @@ const storedStatus = async (opened: Awaited<ReturnType<typeof openLab>>, id: str
 describe("the task's actions, in the frame's header beside Interrupt", () => {
   it("releases a held task: the board's row goes back to pending, and the header follows it", async () => {
     const opened = await openLab({ taskActions: true });
-    const row = await filedRow(opened, "held", (r) => r.status === "held");
+    const row = await filedRow(opened, "held", (r) => r.status === "waiting");
     await renderAt(opened.served.baseUrl, `/tasks/${row.boardRef}/${row.id}/session`);
     const actions = await screen.findByTestId("task-action-row");
-    expect(actions.getAttribute("data-status")).toBe("held");
+    expect(actions.getAttribute("data-status")).toBe("waiting");
     // The frame has a composer, so no Steer box; Interrupt and the gap buttons stay.
     expect(screen.queryByTestId("task-action-steer-input")).toBeNull();
     expect(screen.getByTestId("task-interrupt")).toBeTruthy();
     expect(screen.getAllByTestId("task-disabled-action")).toHaveLength(3);
     fireEvent.click(screen.getByTestId("task-action-release"));
-    await waitFor(async () => expect(["pending", "in_progress"]).toContain(await storedStatus(opened, row.id)), { timeout: 10_000 });
-    await waitFor(() => expect(screen.getByTestId("task-action-row").getAttribute("data-status")).not.toBe("held"), { timeout: 10_000 });
+    await waitFor(async () => expect(["queued", "running"]).toContain(await storedStatus(opened, row.id)), { timeout: 10_000 });
+    await waitFor(() => expect(screen.getByTestId("task-action-row").getAttribute("data-status")).not.toBe("waiting"), { timeout: 10_000 });
     // The board hands the released row to a run on its next dispatch pass, after
     // the press's own reads: the frame keeps reading until it shows that run.
     await eventually(async () => ((await opened.rows()).find((r) => r.id === row.id)?.run != null ? true : undefined), "the released row's run");
-    await waitFor(() => expect(screen.getByTestId("task-action-row").getAttribute("data-status")).toBe("in_progress"), { timeout: 10_000 });
+    await waitFor(() => expect(screen.getByTestId("task-action-row").getAttribute("data-status")).toBe("running"), { timeout: 10_000 });
   }, 30_000);
 
   it("cancels a running task once confirmed, then retries it as the same task", async () => {
     const opened = await openLab({ taskActions: true });
-    const row = await filedRow(opened, "cancellable", (r) => r.status === "in_progress" && r.run !== null);
+    const row = await filedRow(opened, "cancellable", (r) => r.status === "running" && r.run !== null);
     await renderAt(opened.served.baseUrl, `/tasks/${row.boardRef}/${row.id}/session`);
     fireEvent.click(await screen.findByTestId("task-action-cancel"));
-    expect(await storedStatus(opened, row.id)).toBe("in_progress");
+    expect(await storedStatus(opened, row.id)).toBe("running");
     fireEvent.click(screen.getByTestId("task-action-confirm-yes"));
     await waitFor(async () => expect(await storedStatus(opened, row.id)).toBe("cancelled"), { timeout: 10_000 });
     // The board's view brings the cancelled row before Retry acts on it.
@@ -712,7 +712,7 @@ describe("the task's actions, in the frame's header beside Interrupt", () => {
     expect((await screen.findByTestId("task-action-outcome", {}, { timeout: 10_000 })).textContent).toBe("Cancelled.");
     expect(retry.disabled).toBe(false);
     fireEvent.click(retry);
-    await waitFor(async () => expect(["pending", "in_progress"]).toContain(await storedStatus(opened, row.id)), { timeout: 10_000 });
+    await waitFor(async () => expect(["queued", "running"]).toContain(await storedStatus(opened, row.id)), { timeout: 10_000 });
     // The cancelled attempt's run stops on its lease's next renewal (the goal check
     // holds that bound). Stop it now, and the retry runs as the same task, on a run
     // of its own, which the cleanup stops.
@@ -722,14 +722,14 @@ describe("the task's actions, in the frame's header beside Interrupt", () => {
       const now = (await opened.rows()).find((r) => r.id === row.id)!;
       return now.run !== null && now.run.requestId !== row.run!.requestId ? now : undefined;
     }, "the retry's run");
-    expect(again.status).toBe("in_progress");
+    expect(again.status).toBe("running");
   }, 30_000);
 
   it("shows a refusal in the board's own words, and changes nothing", async () => {
     const opened = await openLab({ taskActions: true });
-    const row = await filedRow(opened, "held", (r) => r.status === "held");
+    const row = await filedRow(opened, "held", (r) => r.status === "waiting");
     // The screen's view goes on answering the row as held, so it still offers Release once the row is cancelled.
-    rewriteViewTasks((tasks) => tasks.map((r) => (r.id === row.id ? { ...r, status: "held" } : r)));
+    rewriteViewTasks((tasks) => tasks.map((r) => (r.id === row.id ? { ...r, status: "waiting", holds: row.holds } : r)));
     await renderAt(opened.served.baseUrl, `/tasks/${row.boardRef}/${row.id}/session`);
     await screen.findByTestId("task-action-row");
     // Cancelled behind the screen's back.
@@ -745,7 +745,7 @@ describe("the task's actions, in the frame's header beside Interrupt", () => {
 describe("a failed task's error", () => {
   it("shows as an error in the frame, and as a line on its row in Tasks", async () => {
     const opened = await openLab({ taskActions: true });
-    const row = await filedRow(opened, "failing", (r) => r.status === "errored");
+    const row = await filedRow(opened, "failing", (r) => r.status === "failed");
     expect(row.error).toBe(RUN_LAB_FAILURE);
     await renderAt(opened.served.baseUrl, `/tasks/${row.boardRef}/${row.id}/session`);
     expect((await screen.findByTestId("task-error")).textContent).toContain(RUN_LAB_FAILURE);

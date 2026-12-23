@@ -68,8 +68,8 @@ describe("task caps — maxEnqueuedTasks (the enqueue-burst bound)", () => {
     expect(claimed).not.toBeNull();
 
     const c = await collection.createTask({ goal: "c" });
-    expect(c.status).toBe("pending");
-    expect(collection.count({ status: "pending" })).toBe(2);
+    expect(c.status).toBe("queued");
+    expect(collection.count({ status: "queued" })).toBe(2);
     expect(collection.count()).toBe(3);
   });
 
@@ -100,8 +100,8 @@ describe("task caps — maxEnqueuedTasks (the enqueue-burst bound)", () => {
     await collection.fail(a.id, "transient");
 
     // A re-pended rather than being lost, parked, or refused.
-    expect(collection.get(a.id)?.status).toBe("pending");
-    expect(collection.count({ status: "pending" })).toBe(2);
+    expect(collection.get(a.id)?.status).toBe("queued");
+    expect(collection.count({ status: "queued" })).toBe(2);
   });
 });
 
@@ -119,7 +119,7 @@ describe("task caps — maxTotalTasks (the lifetime bound)", () => {
     await collection.complete(first!.id, "done");
     const second = await collection.claim("w1");
     await collection.fail(second!.id, "boom");
-    expect(collection.count({ status: "pending" })).toBe(1);
+    expect(collection.count({ status: "queued" })).toBe(1);
 
     const err = await capBreach(() => collection.createTask({ goal: "d" }));
     expect(err.cap).toBe("total");

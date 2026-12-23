@@ -30,14 +30,16 @@
  */
 import { defineFlow, handler, sequencer, SuspensionRejectedError } from "@flow-state-dev/core";
 import {
-  defineProjectBlocks,
   defineWorkerInventoryCollection,
   workerConfigSchema,
   workerTaskEntry,
   type WorkerInstallation,
   messageReceivedEntry,
-  workerMessagesResources,
+  workerMessagesResources
 } from "@flow-state-dev/workforce";
+import {
+  defineProjectBlocks
+} from "@flow-state-dev/projects";
 import { z } from "zod";
 
 /** The worker flow a `WORKER.md` names in its `flow:` line. */
@@ -180,7 +182,7 @@ export function defineAskerFlow(
     internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: ASKER_FLOW }) } },
     task: {
       actions: {
-        work: { ...workerTaskEntry({ name: "asker-task", turn: onPost }), durable: true },
+        onTaskReceived: { ...workerTaskEntry({ name: "asker-task", turn: onPost }), durable: true },
       },
     },
   } as never);

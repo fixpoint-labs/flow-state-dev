@@ -11,11 +11,9 @@
  * same tree the same way.
  * What a long-lived server asks of it that a check doesn't:
  *
- * - **The inventory, the projects and their workstreams.** The organization's
- *   worker collection is registered, which Shift Manager's TEAMS reads; the
- *   default projects are created as the Lab's owner; and Storefront's two
- *   workstreams, `feature` and `release`, are opened as the Lab's second user,
- *   each led by the EM.
+ * - **The inventory and the projects.** The organization's worker collection
+ *   is registered, which Shift Manager's TEAMS reads; and the default projects
+ *   are created as the Lab's owner.
  * - **One ask waiting.** The EM worker's approval for {@link ASK_FEATURE} is
  *   raised in its own session (which also turns durable execution on), so
  *   Inbox has something to answer. Approve files the row and starts the coder
@@ -36,7 +34,7 @@
  * kit's one list, which its readiness view reports.
  *
  * - **Each project's own code.** The coder runs on a workspace host whose
- *   source is the project of the workstream a task was filed from: Storefront
+ *   source is the project a task was filed from: Storefront
  *   names a repository (a bare one beside the store, reached over `file://`,
  *   which the host allows), so its runs are branches of it with the project's
  *   files in `project/` beside the checkout; Sandbox names none, so a run there
@@ -89,7 +87,6 @@ import { CHECKOUT } from "./fsd-checkouts.mts";
 import { operatorGitHubToken } from "@flow-state-dev/workforce";
 import { LAB_CROWD, LAB_TREE, LAB_USERS, labCoderWorkerId, openLab, readDevTeamTree } from "./host.mts";
 import { createBareRemote } from "./scratch-repo.mts";
-import { EM_FLOW } from "./workforce/flows/workers/em.mts";
 import { setAsideLegacyOrgStore } from "./legacy-org-store.mts";
 
 /**
@@ -130,8 +127,7 @@ const storefrontRemote = createBareRemote("devteam-storefront", { at: join(dirna
  * the second user as a project member, unless the store already holds them.
  *
  * A project belongs to the organization, not a team: `storefront` names its
- * repository, and its workstreams are opened below. The other two hold none
- * yet; `sandbox` has no repository, so coding work moved onto it runs on its
+ * repository; `sandbox` has none, so coding work moved onto it runs on its
  * files.
  */
 const DEFAULT_PROJECTS = [
@@ -145,7 +141,7 @@ const DEFAULT_PROJECTS = [
   {
     id: "platform",
     title: "Platform",
-    brief: "Shared groundwork no single feature owns. It holds no workstream yet.",
+    brief: "Shared groundwork no single feature owns.",
     members: [LAB_USERS.member.userId, ...LAB_CROWD.map((u) => u.userId)],
   },
   {
@@ -156,25 +152,10 @@ const DEFAULT_PROJECTS = [
   },
 ];
 
-// Read off the tree: the EM, and the coder its doors file for, its first
-// delegate on the coder worker flow.
+// Read off the tree: the coder the EM's doors file for, its first delegate on
+// the coder worker flow.
 const roster = await readDevTeamTree(LAB_TREE);
-const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
-if (em === undefined) throw new Error("the DevTeam tree declares no EM");
 const coderWorkerId = labCoderWorkerId(roster);
-
-/**
- * Storefront's two workstreams, `feature` and `release`, each led by the EM.
- * Opened as the Lab's second user, not its owner: a workstream belongs to the
- * user who opens it, and the owner opens her own from the app.
- */
-const DEFAULT_WORKSTREAMS = [
-  { id: "feature", title: "Feature", objectives: ["Build the storefront feature"] },
-  { id: "release", title: "Release", objectives: ["Ship what engineering finished"] },
-].map((workstream) => ({
-  as: "member" as const,
-  input: { project: { visibility: "shared" as const, id: "storefront" }, lead: em.id, ...workstream },
-}));
 
 // A store from before the lab's org id changed is set aside, loudly, not reused.
 await setAsideLegacyOrgStore(STORE);
@@ -198,7 +179,6 @@ const lab = await openLab({
   ask: ASK_FEATURE,
   devtool: true,
   projects: DEFAULT_PROJECTS,
-  workstreams: DEFAULT_WORKSTREAMS,
   // The shift coordinator records each conversation into its memory only when asked.
   memoryCapture: process.env.DEVTEAM_MEMORY_CAPTURE === "1",
   // A goal that grades a call's default deadline shortens it (DEVTEAM_WAIT_DEFAULT_MS).

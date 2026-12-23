@@ -26,7 +26,9 @@ would still write the token file, so every leg also counts runs or turns: one, n
 **Model:** real Cursor — `composer-2.5`, on a host with `CURSOR_API_KEY`.
 **Run:** `CURSOR_API_KEY=… pnpm tsx goals/cursor-harness/takes-a-steer-mid-turn/run.mts`
 **Controls:** `GOAL_CONTROL=no-live-steer` makes no run offer a steer (Kitchen Sink holds no offer;
-the manager is built without `onSteerable`). **k**, **h** and **w** must all FAIL.
+the manager is built without `onSteerable`). **k**, **h** and **w** must all FAIL: `k:taken`,
+`w:taken` and `h:live` go red. What the queued line's own turn then does is the model's call, so
+`k:one-turn`, `k:recorded`, `w:token`, `h:one-run`, `h:attempts` and `h:token` may go red with them.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

@@ -125,7 +125,7 @@ describe("workforce as a kit", () => {
   it("checks no code against a generated module the app didn't hand over: its code is registered by hand", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD, "flows/workers/helper.mts": "export {};" });
     const state = track(
-      createFlowState({ kits: [workforce()], folders: folders(directory), fill: { [workforce.slots.workerFlows]: { helper: workerFlow(helperFlow) } }, stores }),
+      createFlowState({ kits: [workforce()], folders: folders(directory), fill: { [workforce.slots.workerFlows]: { helper: workerFlow((installation) => helperFlow(installation)) } }, stores }),
     );
     await state.ready();
     expect([...state.meta.flowKeys].sort()).toEqual(["agent", "helper", "workforce-roster"]);
@@ -155,7 +155,7 @@ describe("workforce as a kit", () => {
       requires: [workforce],
       contributes: () => ({
         [workforce.slots.workerFlows]: {
-          helper: workerFlow(helperFlow),
+          helper: workerFlow((installation) => helperFlow(installation)),
         },
         [workforce.slots.uses]: [probe],
       }),

@@ -9,9 +9,8 @@
  * (`watchView`, on `client.live`): the view's answer names the topics it read.
  * A hire, fork, edit, reset or fire is a send addressed to the user's workers
  * collection, which the roster flow writes (`runBy`), and the organization a
- * worker's conversation is derived under is the roster flow's identity read. A
- * workstream's entry is read by scope with no session. No roster session is
- * found or made. A worker's sessions are listed by their readonly `workerId`
+ * worker's conversation is derived under is the roster flow's identity read.
+ * No roster session is found or made. A worker's sessions are listed by their readonly `workerId`
  * and created with it as initial state, which the worker flow's create check
  * confirms.
  *
@@ -31,9 +30,7 @@ import {
   deriveWorkerSessionId,
   type WorkerSessionCriteria
 } from "./derive-session-id";
-import { ownerSegment } from "@flow-state-dev/core/types";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { WORKSTREAMS_PATTERN, workstreamStorageKey, type WorkstreamAddress } from "../projects/workstream-ref";
 import {
   FILING_SESSION_STATE_KEY,
   ROSTER_FLOW,
@@ -52,7 +49,7 @@ import type { WorkerInstructions } from "./worker-instructions";
 import { STANDING_RULES_ACTION } from "../standing-rules/keys";
 import { ADD_DELEGATE, REMOVE_DELEGATE } from "../delegates/delegate-keys";
 import type { StandingRulesActionInput, StandingRulesActionOutput } from "../standing-rules/rules-action";
-import type { SetWorkProjectOutput } from "../projects/work-project";
+import type { SetWorkProjectOutput } from "../project-work/work-project";
 
 /**
  * The slice of the one client a workforce client reads and writes through.
@@ -145,13 +142,12 @@ export interface WorkforceClient {
   watchRoster(onRoster: (entries: RosterEntry[]) => void, options?: { onError?: (error: unknown) => void }): () => void;
   /**
    * The user's session with the worker the criteria name, on the worker's
-   * current flow, or `undefined` when there is none. With `worker` alone, or
-   * with `projectId`, that is the session at the derived address
+   * current flow, or `undefined` when there is none. With `worker` alone,
+   * that is the session at the derived address
    * {@link ensureWorkerSession} creates, where another worker's message
    * lands: a session the user opened at any other id is not returned.
    * Otherwise the most recent match on the criteria's keys: a session that
-   * carries a criteria key the call doesn't name is not returned. With `workstreamId`, the one session the user's
-   * entry for that workstream names, or `undefined` while it names none.
+   * carries a criteria key the call doesn't name is not returned.
    * Throws when the worker isn't on the user's roster.
    */
   findWorkerSession(criteria: WorkerSessionCriteria): Promise<SessionSummary | undefined>;
@@ -159,9 +155,7 @@ export interface WorkforceClient {
    * What {@link findWorkerSession} returns, or a new session with the worker
    * when there is none, created on the worker's flow at an id derived from
    * the user, the organization, the flow and the criteria. Two calls at once
-   * get the same session. With `workstreamId` it never creates one: a
-   * workstream's open starts its lead's session, and until the entry names
-   * it this throws. With `taskId` it never creates one either: a task's
+   * get the same session. With `taskId` it never creates one: a task's
    * session is opened when its conversation's board hands it over, and until
    * then this throws. Nor with `filingSessionId`: a conversation's delegate
    * session is opened when the conversation hands it a post or a task, and
@@ -184,8 +178,8 @@ export interface WorkforceClient {
    * created. A later call replaces the project; tasks already filed keep the
    * one they were filed in. Rejects, storing nothing, for a project the user
    * isn't a member of (a private one: isn't theirs), and for a session that
-   * isn't the user's own conversation: the project coordinator's, a task's,
-   * a delegate's or a workstream lead's, or one running another worker.
+   * isn't the user's own conversation: a task's or a delegate's, or one
+   * running another worker.
    */
   setWorkProject(
     worker: string,
@@ -409,29 +403,14 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     return found.flow;
   };
 
-  // FIX-2624.
-  /**
-   * The session the user's own entry for `workstream` names, or `null` when it
-   * names none or there is no entry. Read by scope with no session: a shared
-   * project's entries are the organization's, a private one's the user's.
-   */
-  const namedLeadSession = async (workstream: WorkstreamAddress): Promise<string | null> => {
-    const { value } = await fsd
-      .resource({ scope: workstream.project.visibility === "private" ? "user" : "org", pattern: WORKSTREAMS_PATTERN })
-      .entry(workstreamStorageKey(workstream, ownerSegment(userId)))
-      .read();
-    const sessionId = (value as { sessionId?: unknown } | null)?.sessionId;
-    return typeof sessionId === "string" ? sessionId : null;
-  };
-
   // FIX-1989.
   /**
    * Whether the criteria name a session the client opens itself: a worker's
-   * own conversation, or a project coordinator's for one project. Those live
-   * at one derived address, the one a worker's message lands in.
+   * own conversation, which lives at one derived address, the one a worker's
+   * message lands in.
    */
   const derivable = (criteria: WorkerSessionCriteria): boolean =>
-    criteria.taskId === undefined && criteria.filingSessionId === undefined && criteria.workstreamId === undefined;
+    criteria.taskId === undefined && criteria.filingSessionId === undefined;
 
   /**
    * The session at the criteria's derived address, or `undefined` while there
@@ -458,8 +437,8 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       flowKind: flow,
       userId,
       state: filter,
-      // A coordinator's delegate session, a workstream's lead and a task's
-      // session are each a dispatch run of the session that opened it. A
+      // A coordinator's delegate session and a task's session are each a
+      // dispatch run of the session that opened it. A
       // lookup naming none of those returned at the derived address above.
       include: "dispatch-runs"
     });
@@ -470,12 +449,7 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       if (Object.hasOwn(state, FILING_SESSION_STATE_KEY) && row.parentSessionId == null) return false;
       return carriesOnly(state, named);
     });
-    if (criteria.workstreamId === undefined) return mostRecent(matching);
-    // A workstream's entry names its lead's session, and is the one source of
-    // it: an open that stalled can leave another session linked to the same
-    // workstream, which is never handed out.
-    const leadSession = await namedLeadSession(criteria.workstreamId);
-    return leadSession === null ? undefined : matching.find((row) => row.id === leadSession);
+    return mostRecent(matching);
   };
 
   /** The turns this client sent, by session, newest last: a stop leaves the ones sent after it began. */
@@ -564,15 +538,6 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
         throw new Error(
           `Conversation "${criteria.filingSessionId}" has no session with "${criteria.worker}" yet: a conversation's ` +
             `delegate session is opened when the conversation hands it a post or a task, never by ensureWorkerSession.`
-        );
-      }
-      if (criteria.workstreamId !== undefined) {
-        // Only a workstream's open starts its lead's session and names it on
-        // the entry; one started here would be a second session nobody names.
-        const { project, id: workstream } = criteria.workstreamId;
-        throw new Error(
-          `Workstream "${workstream}" in project "${project.id}" has no lead session yet for "${criteria.worker}": ` +
-            `openWorkstream starts it.`
         );
       }
       const sessionId = await deriveWorkerSessionId({ userId, orgId, flow, criteria });

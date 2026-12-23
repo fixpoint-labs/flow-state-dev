@@ -160,7 +160,8 @@ import {
   type OwnershipBuckets,
   type StorageReach
 } from "../resources/lineage-scope";
-import type { StorageScopeType } from "../stores/types";
+import type { ResourceIndexPage, StorageScopeType } from "../stores/types";
+import { pageOfKeys } from "../stores/list-order";
 import type { CreateExecutionContextOptions, ExecutionContext } from "./types";
 import { createInitialRequestRecord } from "./initial-request-record";
 import {
@@ -2193,7 +2194,8 @@ export async function createExecutionContext<
     async (
       config: ResourceCollectionConfig,
       index: DeclaredResourceIndex,
-      value: string
+      value: string,
+      page?: ResourceIndexPage
     ): Promise<string[] | undefined> => {
       const indexes = stores.resourceState.indexes;
       if (indexes === undefined) return undefined;
@@ -2214,22 +2216,31 @@ export async function createExecutionContext<
       const rawPrefix = getPatternPrefix(config.pattern);
       const found = await Promise.all(
         [...cells].map(async (scopeId) => {
-          const keys = await findIndexedKeys(
-            {
-              store: stores.resourceState,
-              indexes,
-              scopeType: storageScopeOf(scope, scopeId),
-              scopeId,
-              collection: config.pattern,
-              keyPrefix: rawPrefix === "" ? "" : `${rawPrefix}/`
-            },
-            index,
-            value
-          );
-          return keys.filter((key) => resolveResourceStorageScopeId(scope, key) === scopeId);
+          const target = {
+            store: stores.resourceState,
+            indexes,
+            scopeType: storageScopeOf(scope, scopeId),
+            scopeId,
+            collection: config.pattern,
+            keyPrefix: rawPrefix === "" ? "" : `${rawPrefix}/`
+          };
+          const owned = (keys: string[]) => keys.filter((key) => resolveResourceStorageScopeId(scope, key) === scopeId);
+          if (page === undefined) return owned(await findIndexedKeys(target, index, value));
+          // A cell's page can hold keys another cell owns; read on past them
+          // until the cell fills the page or runs out, so a short page means
+          // the end.
+          const kept: string[] = [];
+          let cursor = page;
+          for (;;) {
+            const keys = await findIndexedKeys(target, index, value, cursor);
+            kept.push(...owned(keys));
+            if (kept.length >= page.limit || keys.length < cursor.limit) return kept;
+            cursor = { ...cursor, after: keys[keys.length - 1]! };
+          }
         })
       );
-      return [...new Set(found.flat())].sort();
+      // Each cell answered at most one page; together they answer one.
+      return pageOfKeys(new Set(found.flat()), page === undefined ? undefined : { ...page, after: undefined });
     };
 
   const sessionLazyLoad = makeLazyLoad(ownCell("session"));

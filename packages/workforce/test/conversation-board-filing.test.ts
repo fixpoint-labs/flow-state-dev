@@ -45,7 +45,7 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
 
       await host.settled();
       const row = await host.row("alice", filing, filed.taskId!);
-      expect(row).toMatchObject({ status: "completed", assignee: "eng.tasker", createdBy: "alice" });
+      expect(row).toMatchObject({ status: "done", assignee: "eng.tasker", createdBy: "alice" });
       // Started by the board's own run, in the conversation, as alice.
       expect(host.runs).toHaveLength(1);
       expect(host.runs[0]).toMatchObject({ worker: "eng.tasker", userId: "alice", taskId: filed.taskId });
@@ -78,7 +78,7 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
       expect(turn.error, messageOf(turn.error)).toBeUndefined();
       await host.settled();
       const rows = await host.rows("alice");
-      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Write the notes", "eng.tasker", "completed"]]);
+      expect(rows.map((row) => [row.goal, row.assignee, row.status])).toEqual([["Write the notes", "eng.tasker", "done"]]);
       // The tool's answer, as the model read it back.
       const answers = JSON.stringify(judgment.calls[1]!.input).replaceAll("\\", "");
       expect(answers).toContain('unknown_assignee: "bobs.worker" is not on this board');
@@ -140,7 +140,7 @@ describe("an assignee this conversation can't hand a task to", () => {
       await host.settled();
       const filing = await host.filingOf("alice", conv);
       expect(await host.row("alice", filing, second.taskId!)).toMatchObject({
-        status: "errored",
+        status: "failed",
         error: expect.stringContaining('wasn\'t handed to "my.tasker"')
       });
       expect(host.runs.map((run) => run.worker)).toEqual(["eng.tasker"]);
@@ -151,14 +151,14 @@ describe("an assignee this conversation can't hand a task to", () => {
     }
   });
 
-  it("names a workstream record by its target, and is refused without one, or with one no record names (BR-4, FIX-2083)", async () => {
+  it("refuses a filing whose target names no workgroup by name, a saved record with that target included, and writes nothing", async () => {
     const host = bootBoardHost();
     try {
       const conv = await host.conversation("alice", "desk");
-      // A record with a target, as FIX-1793's workstreams will write it: no
-      // action writes one yet, so the test writes the conversation's state.
+      // A saved record with a target, as an earlier release could leave in a
+      // conversation's state: written to the store, since no action writes one.
       // Beside it a delegate that takes a task, so the conversation files
-      // (FIX-1802 D1) and the roster is what refuses.
+      // (FIX-1802 D1).
       const stored = await host.session(conv);
       const store = (await host.state.getRuntime()).stores.session;
       await store.set(
@@ -171,17 +171,14 @@ describe("an assignee this conversation can't hand a task to", () => {
         } as never,
         "any"
       );
-      // eng.tasker is only a workstream here: a task for it names that workstream.
-      const untargeted = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker" });
-      expect(untargeted).toMatchObject({ ok: false, error: expect.stringMatching(/^target_required: "eng\.tasker" leads a workstream here \(ws-billing\)/) });
-      const elsewhere = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker", target: "ws-other" });
-      expect(elsewhere).toMatchObject({ ok: false, error: expect.stringMatching(/^target_not_a_delegate: /) });
+      // Only a workgroup resolves a target to a session (FIX-3311), so a task naming anything else would run nowhere its filer meant.
+      const saved = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker", target: "ws-billing" });
+      expect(saved).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unavailable: target "ws-billing" names no workgroup/) });
       const plain = await file(host, "alice", conv, { goal: "do it", assignee: "eng.writer", target: "ws-billing" });
-      expect(plain).toMatchObject({ ok: false, error: expect.stringMatching(/^target_not_a_delegate: /) });
-      // Named right, the workstream's session is resolved at filing: this one has none to run in.
-      const unresolved = await file(host, "alice", conv, { goal: "do it", assignee: "eng.tasker", target: "ws-billing" });
-      expect(unresolved).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unreachable: workstream "ws-billing" can't take it now/) });
+      expect(plain).toMatchObject({ ok: false, error: expect.stringMatching(/^target_unavailable: /) });
       expect(await host.rows("alice")).toEqual([]);
+      // The same filing without a target is an ordinary one.
+      expect((await file(host, "alice", conv, { goal: "do it", assignee: "eng.writer" })).ok).toBe(true);
     } finally {
       await host.dispose();
     }
@@ -211,7 +208,7 @@ describe("a task filed with no assignee", () => {
       await host.settled();
       expect(await host.row("alice", await host.filingOf("alice", conv), filed.taskId!)).toMatchObject({
         assignee: "eng.tasker",
-        status: "completed"
+        status: "done"
       });
     } finally {
       await host.dispose();
@@ -223,10 +220,10 @@ describe("a task filed with no assignee", () => {
     try {
       const conv = await host.conversation("alice", "pm");
       const filed = await record(host, "alice", conv, { goal: "pick someone" });
-      expect(filed).toEqual({ ok: true, taskId: expect.any(String), status: "held" });
+      expect(filed).toEqual({ ok: true, taskId: expect.any(String), status: "waiting" });
       await host.settled();
       expect(await list(host, "alice", conv)).toEqual([
-        expect.objectContaining({ id: filed.taskId, status: "held", goal: "pick someone" })
+        expect.objectContaining({ id: filed.taskId, status: "waiting", goal: "pick someone" })
       ]);
       expect((await list(host, "alice", conv))[0]!.assignee).toBeUndefined();
       expect(host.runs).toEqual([]);
@@ -237,7 +234,7 @@ describe("a task filed with no assignee", () => {
       await host.settled();
       // Assigning a held task names its owner and starts nothing.
       expect(host.runs).toEqual([]);
-      expect((await host.act("alice", conv, "updateTask_tasks", { id: filed.taskId, status: "pending" })).output).toEqual({
+      expect((await host.act("alice", conv, "updateTask_tasks", { id: filed.taskId, status: "queued" })).output).toEqual({
         ok: true
       });
       await host.settled();
@@ -321,7 +318,7 @@ describe("reassign and cancel: the task tools' own contract on this board", () =
       const filed = await file(host, "alice", conv, { goal: "doomed [fail]", assignee: "eng.tasker" });
       await host.settled();
       const filing = await host.filingOf("alice", conv);
-      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("errored");
+      expect((await host.row("alice", filing, filed.taskId!))?.status).toBe("failed");
       const write = async (action: string, input: Record<string, unknown>) => {
         const result = await host.act("alice", conv, `${action}_tasks`, { id: filed.taskId, ...input });
         expect(result.error, messageOf(result.error)).toBeUndefined();
@@ -329,11 +326,11 @@ describe("reassign and cancel: the task tools' own contract on this board", () =
       };
       expect(await write("updateTask", { assignee: "eng.tasker" })).toMatch(/"error":"task_finished/);
       expect(await write("updateTask", { status: "cancelled" })).toMatch(/"error":"task_finished/);
-      expect(await write("updateTask", { status: "held" })).toMatch(/"error":"task_finished/);
+      expect(await write("updateTask", { status: "waiting" })).toMatch(/"error":"task_finished/);
 
       const again = await file(host, "alice", conv, { goal: "doomed, again", assignee: "eng.tasker" });
       await host.settled();
-      expect((await host.row("alice", filing, again.taskId!))?.status).toBe("completed");
+      expect((await host.row("alice", filing, again.taskId!))?.status).toBe("done");
       // A completed task refuses an edit the same way.
       const edited = await host.act("alice", conv, "updateTask_tasks", { id: again.taskId, priority: 2 });
       expect(JSON.stringify(edited.output)).toMatch(/"error":"task_finished/);
@@ -370,18 +367,20 @@ describe("each conversation's board is its own", () => {
     try {
       const one = await host.conversation("alice", "desk");
       const two = await host.conversation("alice", "desk");
-      await file(host, "alice", one, { goal: "in one", assignee: "eng.tasker" });
+      const theirs = await file(host, "alice", one, { goal: "in one", assignee: "eng.tasker" });
+      const own = await file(host, "alice", two, { goal: "in two", assignee: "eng.tasker", held: true });
       await host.settled();
       await list(host, "alice", two);
       expect((await host.act("alice", two, "respond", { message: "anything new?" })).error).toBeUndefined();
       await host.settled();
-      // Its own board is its session's: every load of it is a session-scoped read, never another scope's.
+      // Its own board is its session's: every load of it is a session-scoped read of its own rows,
+      // by the index it keeps, never another conversation's row.
       const loads = (await host.requestsOf(two))
         .flatMap((request) => (request as unknown as { items?: Array<{ resourceLoads?: unknown[] }> }).items ?? [])
         .flatMap((item) => (item.resourceLoads ?? []) as Array<{ storageKey: string; scope: string }>)
         .filter((load) => load.storageKey.startsWith("tasks"));
-      expect(loads.length).toBeGreaterThan(0);
-      expect(loads.filter((load) => load.scope !== "session" || load.storageKey !== "tasks/")).toEqual([]);
+      expect(loads.some((load) => load.storageKey === `tasks/${own.taskId}`)).toBe(true);
+      expect(loads.filter((load) => load.scope !== "session" || load.storageKey.includes(theirs.taskId!))).toEqual([]);
     } finally {
       await host.dispose();
     }

@@ -192,7 +192,7 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
     },
     // The gate lets every task through: what is under test is the child's
     // birth, which happens before any gate runs.
-    task: { actions: { work: { block: work, from: { boardId: "board", gate: (entry) => entry } } } }
+    task: { actions: { onTaskReceived: { block: work, from: { boardId: "board", gate: (entry) => entry } } } }
   });
 }
 
@@ -210,7 +210,7 @@ function filerFlow() {
         block: dispatcher({
           name: "filer-send",
           type: "task",
-          action: "work",
+          action: "onTaskReceived",
           flowKind: FIXTURE,
           session: "per-task",
           state: lookup.state

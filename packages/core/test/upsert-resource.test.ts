@@ -44,6 +44,9 @@ function makeCollectionRef(initial: Record<string, NoteState> = {}): ResourceCol
     findBy: async () => {
       throw new Error("findBy is not used by upsertResource");
     },
+    findPage: async () => {
+      throw new Error("findPage is not used by upsertResource");
+    },
     upsert: async () => {
       throw new Error("not used: upsertResource writes through getOrCreate");
     },

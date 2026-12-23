@@ -389,11 +389,11 @@ describe("the session-mode screen", () => {
     expect(card.dataset.duringTurn).toBe("true");
     expect(within(thread()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/working/);
     await within(thread()).findByText(/Acme's research is in/, undefined, SLOW);
-    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("completed"), SLOW);
+    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("done"), SLOW);
 
     // The turn ends with Globex still running.
     await waitFor(() => expect(within(thread()).queryByRole("status", OUTSIDE_COMPOSER)).toBeNull(), SLOW);
-    expect(row("Research Globex").dataset.taskStatus).toBe("in_progress");
+    expect(row("Research Globex").dataset.taskStatus).toBe("running");
 
     // Stopping is asked of the main session, which cancels its own task.
     await ask("Stop the Globex research.");
@@ -458,7 +458,7 @@ describe("the session-mode screen", () => {
     await renderApp();
     await pick();
     await ask("Compare Acme and Globex for us.");
-    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("completed"), SLOW);
+    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("done"), SLOW);
     fireEvent.click(row("Research Globex"));
     expect(screen.getByRole("dialog", { name: "Work: Research Globex" })).toBeTruthy();
 
@@ -482,7 +482,7 @@ describe("the session-mode screen", () => {
     await renderApp();
     await pick();
     await ask("Compare Acme and Globex for us.");
-    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("completed"), SLOW);
+    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("done"), SLOW);
     // Acme is done and Globex still runs: one card, one done row, and the heading counts each.
     await waitFor(() => expect(within(pane()).getByText(/^Background tasks · 1 running · 1 done$/)).toBeTruthy(), SLOW);
     const done = within(pane()).getByText(/Done · 1/).closest("details")!;
@@ -503,7 +503,7 @@ describe("the session-mode screen", () => {
     await pick();
     await ask("Compare Acme and Globex for us.");
     const result = await within(thread()).findByRole("region", { name: "Background result: Research Acme" }, SLOW);
-    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("completed"), SLOW);
+    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("done"), SLOW);
     const done = within(pane()).getByText(/Done · 1/).closest("details")!;
     expect(done.open).toBe(false);
 
@@ -521,7 +521,7 @@ describe("the session-mode screen", () => {
     await renderApp();
     await pick();
     await ask("Compare Acme and Globex for us.");
-    await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("in_progress"), SLOW);
+    await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("running"), SLOW);
     // Each call that filed a task is that task's line, not a step of the turn's run.
     await waitFor(() => expect(within(thread()).getAllByText(/Start a task: Research Globex/).length).toBeGreaterThan(0), SLOW);
     const start = within(thread())
@@ -641,10 +641,10 @@ describe("the session-mode screen", () => {
     await pick();
     await ask("Compare Acme and Globex for us.");
     await waitFor(() => expect(within(pane()).getByText(/^Background tasks · 2 running$/)).toBeTruthy(), SLOW);
-    expect(row("Research Acme").dataset.taskStatus).toBe("in_progress");
+    expect(row("Research Acme").dataset.taskStatus).toBe("running");
     fireEvent.click(within(thread()).getByRole("button", { name: "Stop" }));
     await within(thread()).findByText(/Interrupted by you · 2 background tasks still running/, undefined, SLOW);
     control.releaseAcme();
-    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("completed"), SLOW);
+    await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("done"), SLOW);
   });
 });

@@ -23,16 +23,21 @@
  * Controls: GOAL_CONTROL=no-resume (must FAIL at c, s and r, and nothing else)
  *           GOAL_CONTROL=no-record (must FAIL at p, and nothing else)
  *           GOAL_CONTROL=plan-per-turn (must FAIL at p2, and nothing else: the panel shows only what the latest turn wrote)
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags (`c`, `r`, …),
+ * since they read one session in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomBytes } from "node:crypto";
 import type { Page } from "playwright";
-import { runGoal } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { boundId, loadedBoundId, startKitchenSinkHarness, stopButton, tokenCount } from "../../lib/kitchen-sink.mts";
 
 const PORT = 3048;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before the server starts. */
+let CONTROL = "";
 /** How long one real Cursor turn may take. */
 const TURN_MS = 240_000;
 
@@ -42,9 +47,6 @@ const EXPECTED: Record<string, string[]> = {
   "no-record": ["p"],
   "plan-per-turn": ["p2"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 
 /** Send a turn and wait for it to end. Returns whether a Cursor item showed while it ran. */
@@ -157,9 +159,12 @@ async function planAcrossTurns(page: Page, fail: (message: string) => void, evid
   evidence.push(`p2 panel ${JSON.stringify(afterThree)}`);
 }
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-harness › Cursor continues its agent", { model: "composer-2.5" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("Cursor mode keeps one agent per session, across a stop and a reload, with its plan", async (ctx) => {
+  CONTROL = ctx.control;
+  const { fail } = ctx;
   const evidence: string[] = [];
-  const fail = (leg: string, message: string) => failures.push(`[${leg}] ${message}`);
   const token = `ks-goal-${randomBytes(6).toString("hex")}`;
 
   const server = await startKitchenSinkHarness(PORT, CONTROL);
@@ -173,7 +178,7 @@ await runGoal(async (failures) => {
     await card.waitFor({ timeout: 60_000 });
     if ((await card.getAttribute("data-available")) !== "true") {
       fail("host", `Cursor mode is unavailable here: ${await card.getByTestId("mode-reason").textContent()}`);
-      return { failures, evidence: "" };
+      return;
     }
 
     await page.goto(`${ORIGIN}/cursor`);
@@ -264,15 +269,5 @@ await runGoal(async (failures) => {
     await browser.close();
   }
 
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

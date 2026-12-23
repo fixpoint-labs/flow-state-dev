@@ -80,11 +80,11 @@ describe("a conversation board's task actions, through the Inbox client", () => 
 
       // Release: a held row leaves `held` and runs.
       const held = await file(host, conv, { goal: "Write the notes", held: true });
-      expect((await stored(host, held))?.status).toBe("held");
+      expect((await stored(host, held))?.status).toBe("waiting");
       await actions.release(held);
       expect((await stored(host, held))?.status).not.toBe("held");
       await host.settled();
-      expect((await stored(host, held))?.status).toBe("completed");
+      expect((await stored(host, held))?.status).toBe("done");
 
       // Steer: an open task carries the words.
       const working = await file(host, conv, {
@@ -94,7 +94,7 @@ describe("a conversation board's task actions, through the Inbox client", () => 
         labels: ["legal"]
       });
       const dependent = await file(host, conv, { goal: "Publish the audit", deps: [working] });
-      expect(await until(async () => (await stored(host, working))?.status === "in_progress")).toBe(true);
+      expect(await until(async () => (await stored(host, working))?.status === "running")).toBe(true);
       await actions.steer(working, "Skip the dev dependencies");
       expect((await stored(host, working))?.steers?.map((steer) => steer.message)).toContain("Skip the dev dependencies");
 
@@ -122,10 +122,10 @@ describe("a conversation board's task actions, through the Inbox client", () => 
       // Retry: an errored task comes back as the same task, and runs again.
       const failing = await file(host, conv, { goal: "Ship it [fail-until:2]", maxAttempts: 1 });
       await host.settled();
-      expect((await stored(host, failing))?.status).toBe("errored");
+      expect((await stored(host, failing))?.status).toBe("failed");
       await actions.retry(failing);
       await host.settled();
-      expect((await stored(host, failing))?.status).toBe("completed");
+      expect((await stored(host, failing))?.status).toBe("done");
       expect(host.runs.filter((run) => run.taskId === failing)).toHaveLength(2);
     } finally {
       open.release();
@@ -141,7 +141,7 @@ describe("a conversation board's task actions, through the Inbox client", () => 
       const done = await file(host, conv, { goal: "Write the notes" });
       await host.settled();
       const before = await stored(host, done);
-      expect(before?.status).toBe("completed");
+      expect(before?.status).toBe("done");
 
       await expect(actions.steer(done, "One more thing")).rejects.toThrow(/task_finished/);
       await expect(actions.cancel(done)).rejects.toThrow(/task_finished/);
@@ -165,7 +165,7 @@ describe("a conversation board's task actions, through the Inbox client", () => 
         ["refile", () => wrong.refile({ goal: "Write the notes" })]
       ];
       for (const [name, leg] of legs) await expect(leg(), name).rejects.toThrow();
-      expect((await stored(host, task))?.status).toBe("held");
+      expect((await stored(host, task))?.status).toBe("waiting");
       expect((await host.rows("alice")).filter((row) => row.goal === "Write the notes")).toHaveLength(1);
     } finally {
       await host.dispose();

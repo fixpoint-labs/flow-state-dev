@@ -66,6 +66,7 @@ export type {
   ResourceStateSetOptions,
   ResourceIndexBuildStatus,
   ResourceIndexBuildEntry,
+  ResourceIndexPage,
   ResourceStateIndexes,
   OrgListOptions,
   OrgRecord,

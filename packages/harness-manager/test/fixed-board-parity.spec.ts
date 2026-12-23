@@ -46,7 +46,7 @@ describe("a fixed board's run, as the manager writes it", () => {
     await lab.seed({ ledgerId: FIXED_BOARD, id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE } });
     const { result } = await lab.runAttempt(FIXED_BOARD, TASK_ID);
     expect(result.error, messageOf(result.error)).toBeUndefined();
-    expect((await lab.row(FIXED_BOARD, TASK_ID)).status).toBe("completed");
+    expect((await lab.row(FIXED_BOARD, TASK_ID)).status).toBe("done");
 
     const record = await lab.record(runTopic(FIXED_BOARD, ISSUE, PHASE));
     expect(record).not.toBeNull();

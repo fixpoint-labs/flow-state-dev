@@ -6,11 +6,11 @@
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
+import { intentFreeEnv, refuseIfAnswering, REPO_ROOT, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
 
 /** The package whose `teammates` command, config and pages the lab serves. */
 export const TEAMMATES_PACKAGE = repoPath("packages", "teammates");
@@ -25,21 +25,67 @@ export type Item = { type: string; role?: string; requestId?: string; blockName?
 /** The store `teammates start` keeps for the folder `workdir`. */
 export const teammatesStore = (workdir: string) => join(workdir, ".flow-state", "data", "teammates", "teammates.sqlite");
 
+/** The `teammates` command of another built checkout at `root`, for a control that serves it in place of this one's. */
+export const teammatesBinAt = (root: string) => join(root, "packages", "teammates", "bin", "teammates.mjs");
+
+/** The `teammates` command of a project that npm-installed `@flow-state-dev/teammates` (`installPackedRelease`). */
+export const installedTeammatesBin = (project: string) => join(project, "node_modules", "@flow-state-dev", "teammates", "bin", "teammates.mjs");
+
 /**
  * Make `workdir` a Teammates folder: a git repository (made empty when there is none), trusted
  * with `teammates init --trust` under `home`. Returns the environment a process serving it runs
  * with: `home` as HOME, and `env` (its `TEAMMATES_*` pin settings, as a launch environment does).
+ * `bin` is the `teammates` command to init with, this checkout's by default.
  */
-export function teammatesFolder(workdir: string, home: string, env: Record<string, string> = {}): Record<string, string> {
+export function teammatesFolder(workdir: string, home: string, env: Record<string, string> = {}, bin = TEAMMATES_BIN): Record<string, string> {
   if (!existsSync(workdir)) {
     mkdirSync(workdir, { recursive: true });
     execFileSync("git", ["init", "-q", workdir]);
   }
   mkdirSync(home, { recursive: true });
   const served = intentFreeEnv(process.env, { GOAL_CONTROL: "", NO_COLOR: "1", ...env, HOME: home });
-  const init = spawnSync(process.execPath, [TEAMMATES_BIN, "init", workdir, "--trust"], { env: served, encoding: "utf8", timeout: 120_000 });
+  const init = spawnSync(process.execPath, [bin, "init", workdir, "--trust"], { env: served, encoding: "utf8", timeout: 120_000 });
   if (init.status !== 0) throw new Error(`setup: teammates init ${workdir} --trust exited ${init.status}: ${`${init.stdout}${init.stderr}`.slice(-1000)}`);
   return served;
+}
+
+/** One edit a control makes to a copy of Teammates' source before its pages are built: the file, by its path in the package, and why. */
+export type PagePatch = { file: string; from: string; to: string; why: string };
+
+/** Teammates' pages, built from a copy of its source under `scratch` with a control's `patches` applied; each patch is printed with `say`. */
+export function buildTeammatesPages(scratch: string, patches: readonly PagePatch[] = [], say: (line: string) => void = () => undefined): string {
+  const root = join(scratch, "source");
+  cpSync(TEAMMATES_PACKAGE, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
+  symlinkSync(join(TEAMMATES_PACKAGE, "node_modules"), join(root, "node_modules"));
+  const tsconfig = join(root, "tsconfig.json");
+  writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
+  // The build config reads its build-inputs plugin, and the repository it records, from two folders up: the checkout's.
+  const viteConfig = join(root, "vite.config.ts");
+  writeFileSync(
+    viteConfig,
+    readFileSync(viteConfig, "utf8")
+      .replace('"../../scripts/build-inputs.mjs"', JSON.stringify(join(REPO_ROOT, "scripts/build-inputs.mjs")))
+      .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
+  );
+  // The stylesheet names the shared components it styles from the checkout's root: without them, dialogs draw with no layout.
+  const styles = join(root, "src", "styles.css");
+  writeFileSync(styles, readFileSync(styles, "utf8").replaceAll('@source "../../../packages/', `@source "${REPO_ROOT}/packages/`));
+  for (const patch of patches) {
+    const path = join(root, patch.file);
+    const before = readFileSync(path, "utf8");
+    const after = before.replace(patch.from, patch.to);
+    if (after === before) throw new Error(`setup: ${patch.why}, but ${patch.file} has nothing to patch (looked for ${patch.from})`);
+    writeFileSync(path, after);
+    say(`control: ${patch.file}: ${patch.why}\n    - ${patch.from}\n    + ${patch.to}`);
+  }
+  const pages = join(scratch, "pages");
+  const built = spawnSync(join(TEAMMATES_PACKAGE, "node_modules", ".bin", "vite"), ["build", "--config", viteConfig, "--outDir", pages, "--emptyOutDir", "--logLevel", "error"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, NODE_ENV: "production" },
+  });
+  if (built.status !== 0) throw new Error(`setup: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
+  return pages;
 }
 
 /** Teammates served over a folder: its process, its address, its log so far, and its exit code if it exited before answering. */
@@ -56,13 +102,14 @@ export interface ServedTeammates {
  * opens the folder as Teammates' own does and adds in-process overrides to `teammatesApp`),
  * `fsdev dev` over that config in the folder. Resolves once it answers, or with `exited` once it
  * has exited (a folder it refuses, say). `cwd` is where it runs, the folder by default: `teammates start` names the folder, so it opens it from anywhere; `fsdev dev` opens the folder it runs in.
+ * `bin` is the `teammates` command `teammates start` runs, this checkout's by default.
  */
-export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string; cwd?: string }): Promise<ServedTeammates> {
+export async function serveTeammatesFolder(o: { workdir: string; env: Record<string, string>; port: number; pages?: string; config?: string; log: string; cwd?: string; bin?: string }): Promise<ServedTeammates> {
   const origin = `http://127.0.0.1:${o.port}`;
   await refuseIfAnswering(origin);
   const own = o.pages === undefined && o.config === undefined;
   const [command, args] = own
-    ? [process.execPath, [TEAMMATES_BIN, "start", o.workdir, "--port", String(o.port), "--no-open"]]
+    ? [process.execPath, [o.bin ?? TEAMMATES_BIN, "start", o.workdir, "--port", String(o.port), "--no-open"]]
     : [TSX, [FSDEV, "dev", "--app", o.pages ?? join(TEAMMATES_PACKAGE, "cli", "index.ts"), "--config", o.config ?? join(TEAMMATES_PACKAGE, "fsdev.config.mts"), "--port", String(o.port), "--no-open"]];
   const cwd = o.cwd ?? o.workdir;
   let log = "";

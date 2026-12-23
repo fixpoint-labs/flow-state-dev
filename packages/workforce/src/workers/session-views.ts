@@ -156,15 +156,15 @@ async function waitingTasksOf(ctx: BlockContext, sessionId: string): Promise<Arr
     }).flatMap((item) => (item.task === null ? [] : [item.task.taskId]))
   );
   return tasks
-    .filter((task) => task.status === "errored" || held.has(task.id))
+    .filter((task) => task.status === "failed" || held.has(task.id))
     .map((task) => ({ taskId: task.id, attempt: task.attempts ?? 0 }));
 }
 
 /**
  * The worker sessions view: the user's top-level conversations with a
  * worker on its flow, the default first and marked, then by latest activity,
- * at most 100. A task's, a delegate's, a workstream lead's and a project
- * coordinator's session are left out (`workerConversations`, the workforce
+ * at most 100. A task's and a delegate's
+ * session are left out (`workerConversations`, the workforce
  * client's own rule), read on page by page so newer ones of those never crowd
  * a conversation out (`conversationCandidates`). Per row: whether a turn runs in it, read in one batched
  * `turns` read across the listed sessions by the turn actions, so a newer

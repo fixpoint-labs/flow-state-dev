@@ -6,7 +6,7 @@ import { APP_PLUGIN_UPLOAD_PATH, type PreviewAnswer } from "@flow-state-dev/app/
 import { ONE_PACK_AT_A_TIME, oneAtATime, stageOpenedPack } from "../src/lib/desktop-packs";
 
 const bytes = new Uint8Array([31, 139, 8]);
-const okPreview: PreviewAnswer = { ok: true, name: "standup", version: "0.1.0", files: ["plugin.json"], hash: "h", source: "standup-0.1.0.fsd-plugin", replaces: {} };
+const okPreview: PreviewAnswer = { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], hash: "h", source: "standup-0.1.0.fsd-plugin", replaces: {}, safeMode: true };
 
 function io(upload: Response | Error, preview: PreviewAnswer | Error = okPreview) {
   const fetcher = vi.fn(async (_input: string, _init?: RequestInit) => {
@@ -47,8 +47,8 @@ describe("a pack the desktop hands the page", () => {
   }
 
   it("shows why a staged pack can't be applied, and opens nothing", async () => {
-    const calls = io(Response.json({ ok: true, source: "x" }), { ok: false, reason: "plugin.json names another FSD" });
-    expect(await stageOpenedPack(calls, "x.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: "plugin.json names another FSD" });
+    const calls = io(Response.json({ ok: true, source: "x" }), { ok: false, reason: "package.json names another FSD" });
+    expect(await stageOpenedPack(calls, "x.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: "package.json names another FSD" });
   });
 
   it("says the pack wasn't sent when the request itself fails, and an answer with no reason by its status", async () => {

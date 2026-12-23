@@ -1,0 +1,11 @@
+# REPO_ROOT=<repo> EFFORT=high node run.mjs teammates "Call the Skill tool once with skill 'no-claudish', then reply with the single word: done."
+# Agent SDK 0.3.316, 2026-12-17. Model id redacted; the skill list is cut after the repository's own.
+INIT {"model":"<model>","cwd":"<repo>","skills":67,"skillNames":["add-docs-page","add-flow", … ,"zoom-out", …],"agents":[…],"plugins":[…],"perm":"acceptEdits"}
+TOOLRESULT "Launching skill: no-claudish"
+TEXT done
+RESULT success done
+HOOKS [{"hook":"InstructionsLoaded","file":"<repo>/CLAUDE.md","reason":"session_start"},{"hook":"PostToolUse","tool":"Skill","skill":"no-claudish","effort":{"level":"high"}}]
+
+# The same prompt with EFFORT unset (Teammates today), same day:
+RESULT success done
+HOOKS [{"hook":"InstructionsLoaded","file":"<repo>/CLAUDE.md","reason":"session_start"},{"hook":"PostToolUse","tool":"Skill","skill":"no-claudish","effort":{"level":"medium"}}]

@@ -58,13 +58,12 @@ export function runsMessageTurn(flow: unknown): boolean | undefined {
   return receivedMarkOf(flow)?.runsTurn;
 }
 
-// FIX-2310; FIX-2300.
+// FIX-2300.
 /**
- * Why a message asking `to` for a reply, waited on or not, can't
- * be answered: its flow runs nothing on a message. The send refuses
- * with it before anything is written where it can tell; where it learns only
- * once the message lands, the answer is the framework's "no answer".
+ * Why a message its sender waits on can't be answered: `to`'s flow runs
+ * nothing on a message. The send refuses with it before anything is written
+ * where it can tell.
  */
 export function noReplyError(to: string): string {
-  return `no_reply: "${to}" takes messages but runs nothing on them, so no reply comes back. Send without replyRequested or wait, or file it a task.`;
+  return `no_reply: "${to}" takes messages but runs nothing on them, so no reply comes back. Tell it without waiting, or file it a task.`;
 }

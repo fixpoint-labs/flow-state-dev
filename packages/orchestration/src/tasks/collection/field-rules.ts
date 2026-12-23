@@ -57,7 +57,7 @@ export type TaskUpdateField = Exclude<TaskEditField, "held" | "cancel" | "messag
 
 /**
  * Whether the row has ever started: claimed at least once. A retry's return
- * to `pending` does not make it unstarted again.
+ * to `queued` does not make it unstarted again.
  */
 export function hasStarted(task: Task): boolean {
   return task.startedAt != null || task.attempts > 0;

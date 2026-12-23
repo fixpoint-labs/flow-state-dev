@@ -2,7 +2,7 @@
  * Guard: `@flow-state-dev/workforce/browser` stays browser-safe.
  *
  * A client component imports that subpath for the names a panel reads with —
- * the roster key, the coordinator's keys, the workstream entry parser. A
+ * the roster key, the coordinator's keys, the session-id helpers. A
  * browser bundler cannot resolve a Node built-in, so one module on that graph
  * importing `node:async_hooks` fails the whole page at compile time, in the
  * consumer's dev server rather than in our tests.
@@ -49,7 +49,6 @@ describe("@flow-state-dev/workforce/browser", () => {
     expect(entry.COORDINATOR_ROUTE).toBe("coordinator-route");
     expect(entry.COORDINATOR_JUDGMENT).toBe("coordinator-judgment");
     expect(entry.ERROR_REPORTER_FLOW).toBe("error-reporter");
-    expect(typeof entry.parseWorkstreamEntry).toBe("function");
     expect(entry.sessionIdOfFiling("sess_1~3f2a")).toBe("sess_1");
   });
 

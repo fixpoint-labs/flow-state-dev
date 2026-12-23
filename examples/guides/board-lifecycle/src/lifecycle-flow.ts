@@ -9,8 +9,8 @@
 //
 // The two actions below seed the SAME collection identically. The only
 // difference is whether `board.drain` runs:
-//   - seedAndInspect: seed, then read without draining → tasks are "pending".
-//   - seedDrainRead:  seed, run board.drain, then read → tasks are "completed".
+//   - seedAndInspect: seed, then read without draining → tasks are "queued".
+//   - seedDrainRead:  seed, run board.drain, then read → tasks are "done".
 //
 // That contrast is the whole lesson: a collection can hold tasks, but nothing
 // processes them until a drain runs over it.
@@ -92,13 +92,13 @@ const board = taskBoard({
   initialTasks: [],
 });
 
-// seedAndInspect — seed, then read. No drain runs, so tasks stay "pending".
+// seedAndInspect — seed, then read. No drain runs, so tasks stay "queued".
 const seedAndInspect = sequencer({ name: "seed-and-inspect", inputSchema })
   .tap(seedTasks)
   .step(readResults);
 
 // seedDrainRead — seed, drain via board.drain, then read. Now tasks are
-// "completed" and carry their worker output.
+// "done" and carry their worker output.
 const seedDrainRead = sequencer({ name: "seed-drain-read", inputSchema })
   .tap(seedTasks)
   .step(board.drain)

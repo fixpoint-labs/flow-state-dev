@@ -53,12 +53,7 @@ export const shiftManager: AppInventory = {
     "src/lib/project.ts": [
       { name: "Project", reason: "a projects row with where it lives, parsed by toProject through Workforce's schema; the collection's client data names no visibility" },
     ],
-    "src/lib/projects.ts": [
-      "ProjectAddress",
-      { name: "WorkstreamEntry", reason: "workforce's ParsedWorkstreamEntry with its storage key and whether it has gone quiet, which the screen works out by projectProgress's clock" },
-      { name: "ProjectWorkstreams", reason: "a project's entries with the progress the screen works out from them (projectProgress): a hook's output, assembled" },
-      { name: "ScreenRead", reason: "UI state: a hook's value, its failure and its refresh, as the project screens draw a read" },
-    ],
+    "src/lib/projects.ts": ["ProjectAddress"],
     "src/lib/roster.ts": ["RosterRead"],
     "src/lib/routes.ts": ["ProjectTab", "TaskTab", "TaskGrouping", "Route"],
     "src/lib/routines.ts": ["RoutineChange"],

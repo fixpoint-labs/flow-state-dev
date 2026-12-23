@@ -99,8 +99,17 @@ function isDirectory(path: string): boolean {
 /** The folder of plugins in a scope's `.flow-state/`, one folder per plugin. */
 export const PLUGINS_DIR = "plugins";
 /** A plugin's manifest, at its root: read by the host, never filled into a slot. */
-export const PLUGIN_MANIFEST = "plugin.json";
+export const PLUGIN_MANIFEST = "package.json";
 /** A plugin's bundled kit, at its root: loaded by the host, never filled into a slot. */
 export const PLUGIN_KIT_DIR = "kit";
 /** The most a plugin's files may total: `add` refuses a larger tree, and the walk's gate reads no further. */
 export const PLUGIN_MAX_BYTES = 20 * 1024 * 1024;
+/** A plugin's lockfile, at its root: what its libraries install from. Read by the host, never filled into a slot. */
+export const PLUGIN_LOCKFILE = "package-lock.json";
+/** A plugin's installed libraries, at its root: what `npm ci` wrote. Loaded by the host, never filled into a slot. */
+export const PLUGIN_LIBRARIES_DIR = "node_modules";
+/**
+ * The most a plugin's installed tree may total, its libraries (`node_modules`) included: `add`
+ * refuses a larger install, and the walk's gate reads no further.
+ */
+export const PLUGIN_INSTALLED_MAX_BYTES = 256 * 1024 * 1024;

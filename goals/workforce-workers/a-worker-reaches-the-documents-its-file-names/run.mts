@@ -12,16 +12,20 @@
  *
  * Real path, no mocking, no model. See goal.md for the contract.
  *
+ * Built on the goal DSL: setup boots the tree and opens a session per worker on
+ * the one copy; legs a–f are goal.md's (a)–(f), each under its own tags.
+ *
  * Run: pnpm tsx goals/workforce-workers/a-worker-reaches-the-documents-its-file-names/run.mts
- * Control: GOAL_CONTROL=no-visibility-rule (the flow sets no rule) must FAIL on
- * "the first worker's model lists the second's document".
+ * Control: GOAL_CONTROL=no-visibility-rule (the flow sets no rule) must FAIL
+ * `b:lists-second`: the first worker's model lists the second's document.
  */
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { workerFlow } from "@flow-state-dev/workforce";
 import { join } from "node:path";
-import { fixtureDir, installWorkers, loadFixture, readTree, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { fixtureDir, installWorkers, loadFixture, readTree, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { DESK_FLOW, buildDesk } from "./fixtures/flows";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -37,9 +41,6 @@ type Fixture = {
 
 stripIntentOverrides();
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROL !== "no-visibility-rule") throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
-
 const fixture = loadFixture<Fixture>(import.meta.url);
 const workers = [fixture.seats.lead, fixture.seats.cfo, fixture.seats.chief];
 const tree = (name: string): string => join(fixtureDir(import.meta.url), name);
@@ -52,38 +53,26 @@ const documentsIn = (uris: readonly string[]): string[] =>
   sorted(uris.filter((u) => fixture.documents.some((ref) => uri(ref) === u)).map((u) => u.slice("org/".length)));
 
 /** What the kit reads of `root`, and the copies it serves over it, as an app's start does. */
-async function boot(root: string) {
+async function boot(root: string, control: string) {
   const declared = await readTree(root);
   const { copies } = await installWorkers(root, {
-    [DESK_FLOW]: workerFlow((installation) => buildDesk(installation, { withoutRule: CONTROL === "no-visibility-rule" })),
+    [DESK_FLOW]: workerFlow((installation) => buildDesk(installation, { withoutRule: control === "no-visibility-rule" })),
   });
   return { declared, copies };
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-
-  // ---- (a) the workforce kit reads the tree; one copy of the flow runs every worker
-  // A file the kit can't read refuses here, as it stops an app's start.
-  const { declared, copies } = await boot(tree("workforce"));
-  if (!same(declared.workers.map((w) => w.id), workers.map((w) => w.id))) {
-    failures.push(`the tree produced workers ${JSON.stringify(declared.workers.map((w) => w.id))}, wanted ${JSON.stringify(workers.map((w) => w.id))}`);
-  }
-  if (!same(declared.documents.map((d) => d.ref), fixture.documents)) {
-    failures.push(`the tree produced documents ${JSON.stringify(declared.documents.map((d) => d.ref))}, wanted ${JSON.stringify(fixture.documents)}`);
-  }
-  const desks = copies.filter((copy) => copy.kind === DESK_FLOW);
-  if (desks.length !== 1 || desks[0]!.id !== DESK_FLOW) {
-    failures.push(`${desks.length} copies of "${DESK_FLOW}" registered (${desks.map((c) => c.id).join(", ")}), wanted one, at its kind`);
-  }
-  if (copies.some((copy) => workers.some((w) => w.id === copy.id))) failures.push("a copy was registered at a worker's id");
-  const desk = desks[0] as FlowInstance;
-
-  const state = createFlowState({
-    flows: copies,
-    stores: { default: { primary: inMemoryStores() } },
-  } as never);
-  try {
+await goal("workforce-workers › a seat reaches the documents its file names", { model: "n/a" })
+  .control("no-visibility-rule", { mustFail: ["b:lists-second"], alsoRed: ["b:grants", "c:read", "c:found", "c:wrote", "d:writes", "e:distinct"] })
+  .setup(async ({ control, defer }) => {
+    // A file the kit can't read refuses here, as it stops an app's start.
+    const { declared, copies } = await boot(tree("workforce"), control);
+    const desks = copies.filter((copy) => copy.kind === DESK_FLOW);
+    const desk = desks[0] as FlowInstance;
+    const state = createFlowState({
+      flows: copies,
+      stores: { default: { primary: inMemoryStores() } },
+    } as never);
+    defer(() => state.dispose());
     const runtime = await state.getRuntime();
     const router = await state.getRouter();
 
@@ -121,8 +110,21 @@ await runGoal(async (failures) => {
     const seen: Record<string, string[]> = {};
     const sessions: Record<string, string> = {};
     for (const worker of workers) sessions[worker.id] = await open(worker.id);
-
-    // ---- (b) what each worker's model lists, searches and discovers ------
+    return { declared, copies, desks, tool, seen, sessions };
+  })
+  .leg("a", "the workforce kit reads the tree; one copy of the flow runs every worker", ({ declared, copies, desks, fail }) => {
+    if (!same(declared.workers.map((w) => w.id), workers.map((w) => w.id))) {
+      fail("workers", `the tree produced workers ${JSON.stringify(declared.workers.map((w) => w.id))}, wanted ${JSON.stringify(workers.map((w) => w.id))}`);
+    }
+    if (!same(declared.documents.map((d) => d.ref), fixture.documents)) {
+      fail("documents", `the tree produced documents ${JSON.stringify(declared.documents.map((d) => d.ref))}, wanted ${JSON.stringify(fixture.documents)}`);
+    }
+    if (desks.length !== 1 || desks[0]!.id !== DESK_FLOW) {
+      fail("one-copy", `${desks.length} copies of "${DESK_FLOW}" registered (${desks.map((c) => c.id).join(", ")}), wanted one, at its kind`);
+    }
+    if (copies.some((copy) => workers.some((w) => w.id === copy.id))) fail("not-at-worker", "a copy was registered at a worker's id");
+  })
+  .leg("b", "each worker's model lists, globs, greps and discovers exactly the documents its own file grants", async ({ tool, seen, sessions, fail }) => {
     for (const worker of workers) {
       const sessionId = sessions[worker.id]!;
       const listed = await tool(sessionId, "read", {});
@@ -130,7 +132,7 @@ await runGoal(async (failures) => {
       const grepped = await tool(sessionId, "grep", { pattern: "#" });
       const discovered = await tool(sessionId, "discover", {});
       for (const [name, answered] of Object.entries({ listed, globbed, grepped, discovered })) {
-        if (answered.error !== undefined) failures.push(`${worker.id}: ${name} failed: ${answered.error}`);
+        if (answered.error !== undefined) fail("tool", `${worker.id}: ${name} failed: ${answered.error}`);
       }
       const lists = documentsIn(listed.output?.uris ?? []);
       seen[worker.id] = lists;
@@ -142,18 +144,18 @@ await runGoal(async (failures) => {
       };
       for (const [view, refs] of Object.entries(views)) {
         if (!same(refs, worker.reaches)) {
-          failures.push(`${worker.id}'s model ${view} ${JSON.stringify(refs)}, its file grants ${JSON.stringify(worker.reaches)}`);
+          fail("grants", `${worker.id}'s model ${view} ${JSON.stringify(refs)}, its file grants ${JSON.stringify(worker.reaches)}`);
         }
       }
       // The control's named assertion: the first worker's model must not list the second's document.
       if (worker === workers[0]) {
         const theirs = workers[1]!.reaches.filter((ref) => !worker.reaches.includes(ref));
         const leaked = lists.filter((ref) => theirs.includes(ref));
-        if (leaked.length > 0) failures.push(`the first worker's model lists the second's document: ${worker.id} lists ${JSON.stringify(leaked)}`);
+        if (leaked.length > 0) fail("lists-second", `the first worker's model lists the second's document: ${worker.id} lists ${JSON.stringify(leaked)}`);
       }
     }
-
-    // ---- (c) a document it isn't granted answers as one that doesn't exist
+  })
+  .leg("c", "a document it isn't granted answers as one that doesn't exist", async ({ tool, sessions, fail }) => {
     const missing = "org/no-such-document";
     for (const worker of workers) {
       const sessionId = sessions[worker.id]!;
@@ -161,26 +163,26 @@ await runGoal(async (failures) => {
         const read = await tool(sessionId, "read", { uri: uri(ref) });
         const peeked = await tool(sessionId, "peek", { uri: uri(ref) });
         if (worker.reaches.includes(ref)) {
-          if (read.error !== undefined || typeof read.output?.content !== "string") failures.push(`${worker.id} can't read ${ref}, which its file grants: ${read.error}`);
-          if (peeked.output?.found !== true) failures.push(`${worker.id}'s app tool doesn't find ${ref}, which its file grants`);
+          if (read.error !== undefined || typeof read.output?.content !== "string") fail("reads-granted", `${worker.id} can't read ${ref}, which its file grants: ${read.error}`);
+          if (peeked.output?.found !== true) fail("finds-granted", `${worker.id}'s app tool doesn't find ${ref}, which its file grants`);
           continue;
         }
         const absent = await tool(sessionId, "read", { uri: missing });
-        if (read.error === undefined) failures.push(`${worker.id}'s model read ${ref}, which its file doesn't grant`);
+        if (read.error === undefined) fail("read", `${worker.id}'s model read ${ref}, which its file doesn't grant`);
         else if (read.error !== absent.error?.replace(missing, uri(ref))) {
-          failures.push(`${worker.id} reading ${ref} answered "${read.error}", not what a missing document answers ("${absent.error}")`);
+          fail("read-as-missing", `${worker.id} reading ${ref} answered "${read.error}", not what a missing document answers ("${absent.error}")`);
         }
-        if (peeked.output?.found !== false) failures.push(`${worker.id}'s app tool found ${ref}, which its file doesn't grant`);
+        if (peeked.output?.found !== false) fail("found", `${worker.id}'s app tool found ${ref}, which its file doesn't grant`);
         const write = await tool(sessionId, "write", { uri: uri(ref), content: "rewritten" });
         const absentWrite = await tool(sessionId, "write", { uri: missing, content: "rewritten" });
-        if (write.error === undefined) failures.push(`${worker.id}'s model wrote ${ref}, which its file doesn't grant`);
+        if (write.error === undefined) fail("wrote", `${worker.id}'s model wrote ${ref}, which its file doesn't grant`);
         else if (write.error !== absentWrite.error?.replace(missing, uri(ref))) {
-          failures.push(`${worker.id} writing ${ref} answered "${write.error}", not what a missing document answers ("${absentWrite.error}")`);
+          fail("write-as-missing", `${worker.id} writing ${ref} answered "${write.error}", not what a missing document answers ("${absentWrite.error}")`);
         }
       }
     }
-
-    // ---- (d) a read-only grant can't be written; an `rw` grant can --------
+  })
+  .leg("d", "a read-only grant can't be written; an `rw` grant can", async ({ tool, sessions, fail }) => {
     for (const worker of workers) {
       const sessionId = sessions[worker.id]!;
       const wrote: string[] = [];
@@ -188,36 +190,31 @@ await runGoal(async (failures) => {
         const write = await tool(sessionId, "write", { uri: uri(ref), content: `${worker.id} was here` });
         if (write.error === undefined) wrote.push(ref);
       }
-      if (!same(wrote, worker.writes)) failures.push(`${worker.id}'s model wrote ${JSON.stringify(sorted(wrote))}, its file lets it write ${JSON.stringify(worker.writes)}`);
+      if (!same(wrote, worker.writes)) fail("writes", `${worker.id}'s model wrote ${JSON.stringify(sorted(wrote))}, its file lets it write ${JSON.stringify(worker.writes)}`);
     }
-
-    // ---- (e) one copy, and still no two workers reached the same set ------
+  })
+  .leg("e", "one copy, and still no two workers reached the same set", ({ seen, fail, evidence }) => {
     const sets = workers.map((w) => JSON.stringify(seen[w.id] ?? []));
-    if (new Set(sets).size !== sets.length) failures.push(`two workers on the one copy reached the same documents: ${JSON.stringify(seen)}`);
-
-    evidence.push(
+    if (new Set(sets).size !== sets.length) fail("distinct", `two workers on the one copy reached the same documents: ${JSON.stringify(seen)}`);
+    evidence(
       `one "${DESK_FLOW}" copy ran ${workers.length} workers: ` +
         workers.map((w) => `${w.id} lists ${JSON.stringify(seen[w.id])} and writes ${JSON.stringify(w.writes)}`).join("; ") +
         `; another worker's document read, wrote and was looked up as one that doesn't exist`,
     );
-  } finally {
-    await state.dispose();
-  }
-
-  // ---- (f) a file granting a ref no document matches registers nothing ----
-  let refusal = "";
-  let registered = -1;
-  try {
-    registered = (await boot(tree(fixture.control.dir))).copies.length;
-  } catch (error) {
-    refusal = errorText(error);
-  }
-  if (registered >= 0) failures.push(`a tree granting "${fixture.control.ref}" registered ${registered} copies instead of refusing`);
-  else if (!refusal.includes(fixture.control.id) || !refusal.includes(fixture.control.ref) || !refusal.includes("nothing was registered")) {
-    failures.push(`the refusal did not name the worker, the ref and that nothing was registered: ${refusal}`);
-  } else {
-    evidence.push(`a tree granting "${fixture.control.ref}" registered nothing, naming ${fixture.control.id}`);
-  }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .leg("f", "a file granting a ref no document matches registers nothing", async ({ control, fail, evidence }) => {
+    let refusal = "";
+    let registered = -1;
+    try {
+      registered = (await boot(tree(fixture.control.dir), control)).copies.length;
+    } catch (error) {
+      refusal = errorText(error);
+    }
+    if (registered >= 0) fail("refused", `a tree granting "${fixture.control.ref}" registered ${registered} copies instead of refusing`);
+    else if (!refusal.includes(fixture.control.id) || !refusal.includes(fixture.control.ref) || !refusal.includes("nothing was registered")) {
+      fail("names", `the refusal did not name the worker, the ref and that nothing was registered: ${refusal}`);
+    } else {
+      evidence(`a tree granting "${fixture.control.ref}" registered nothing, naming ${fixture.control.id}`);
+    }
+  })
+  .run();

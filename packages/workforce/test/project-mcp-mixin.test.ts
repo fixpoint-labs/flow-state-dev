@@ -19,15 +19,8 @@ import type { MockGeneratorInstance } from "@flow-state-dev/testing";
 import { describe, expect, it } from "vitest";
 import { createWorkforceClient } from "../src/browser";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
-import {
-  COORDINATOR_FLOW,
-  defineCoordinatorFlow,
-  defineProjectBlocks,
-  projectMcpMixin,
-  SET_WORK_PROJECT_ACTION,
-  type ProjectMcpMixinOptions,
-  type ProjectMcpServers
-} from "../src/index";
+import { COORDINATOR_FLOW, defineCoordinatorFlow, runProjectLookup, SET_WORK_PROJECT_ACTION } from "../src/index";
+import { defineProjectBlocks, projectMcpMixin, type ProjectMcpMixinOptions, type ProjectMcpServers } from "@flow-state-dev/projects";
 import type { WorkerManifest } from "../src/manifest";
 import { bootProjectsHost, ORG } from "./projects-harness";
 
@@ -86,25 +79,24 @@ function scriptedModel(name: string, answers: unknown[][]): MockGeneratorInstanc
   } as unknown as MockGeneratorInstance;
 }
 
-/** Boot a host with a project coordinator, a plain coordinator and an agent worker, each picking the preset unless `picks` is false. */
+/** Boot a host with two coordinators and an agent worker, each picking the preset unless `picks` is false. */
 async function boot(options: { picks?: boolean; mixin?: ProjectMcpMixinOptions } = {}) {
   const opened: Opened[] = [];
   const answers: unknown[][] = [];
-  const mixin = projectMcpMixin(SERVERS, { env: {}, _createClient: scriptedClients(opened), ...options.mixin });
+  const mixin = projectMcpMixin(runProjectLookup, SERVERS, { env: {}, _createClient: scriptedClients(opened), ...options.mixin });
   const declared = (flow: string) => ({
     flow,
     ...(flow === COORDINATOR_FLOW ? { routing: "judgment" } : {}),
     ...(options.picks === false ? {} : { mixins: PICKS })
   });
   const standardWorkers: WorkerManifest[] = [
-    { id: "pc", declared: declared(COORDINATOR_FLOW), body: "", skills: [] },
+    { id: "planner", declared: declared(COORDINATOR_FLOW), body: "", skills: [] },
     { id: "chief", declared: declared(COORDINATOR_FLOW), body: "", skills: [] },
     { id: "desk.reader", declared: declared(AGENT_FLOW), body: "", skills: [] }
   ];
   const projects = defineProjectBlocks({ mcpServers: Object.keys(SERVERS) });
   const h = await bootProjectsHost({
     standardWorkers,
-    projectCoordinator: "pc",
     lab: () => ({ ...projects.actions }),
     flows: (installation) => ({
       [COORDINATOR_FLOW]: defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev", agent: { uses: [mixin] } }),
@@ -128,9 +120,11 @@ async function boot(options: { picks?: boolean; mixin?: ProjectMcpMixinOptions }
     );
   const createProject = async (user: string, input: Record<string, unknown>) =>
     h.ok(user, "lab", await h.openSession(user, "lab"), "createProject", input);
-  /** `user`'s project coordinator conversation on storefront. */
-  const projectConversation = async (user: string) =>
-    (await client(user).ensureWorkerSession({ worker: "pc", projectId: storefront })).id;
+  /** `user`'s default conversation with the planner, set to work in storefront. */
+  const projectConversation = async (user: string) => {
+    await client(user).setWorkProject("planner", storefront);
+    return (await client(user).ensureWorkerSession({ worker: "planner" })).id;
+  };
   /** One turn: what each tool the message names answered the model. */
   const turn = async (user: string, flow: string, session: string, message: string) => {
     const before = answers.length;
@@ -153,7 +147,7 @@ async function boot(options: { picks?: boolean; mixin?: ProjectMcpMixinOptions }
 const read = (id: string, key: string) => ({ content: [{ type: "text", text: `read ${id} with ${key}` }] });
 
 describe("a worker's project MCP tools", () => {
-  it("reach a project coordinator's model, with the user's own key, and its call reads the tracker", async () => {
+  it("reach the model of a coordinator working in the project, with the user's own key, and its call reads the tracker", async () => {
     const h = await boot();
     await h.createProject("alice", { id: "storefront", title: "Storefront", members: ["bob"], mcpServers: ["linear"] });
     await h.setKey("alice", "alice-key");
@@ -266,14 +260,14 @@ describe("the kept connection", () => {
 
 describe("the mixin", () => {
   it("offers one preset, off until it is picked, so a generator that merely holds it connects to nothing", () => {
-    const mixin = projectMcpMixin(SERVERS);
+    const mixin = projectMcpMixin(runProjectLookup, SERVERS);
     expect(resolveActivePresets(mixin)).toEqual([]);
     expect(resolveActivePresets(mixin.with({ tools: true })).map((preset) => preset.name)).toEqual(["tools"]);
   });
 
   it("refuses a server entry the coding relay refuses, and an idle window that isn't a positive whole number", () => {
-    expect(() => projectMcpMixin({ Linear: { url: LINEAR_URL } })).toThrow(/projectMcpMixin: server "\(invalid name\)"/);
-    expect(() => projectMcpMixin({ linear: { url: "ftp://x" } })).toThrow(/http\(s\) address/);
-    expect(() => projectMcpMixin(SERVERS, { idleMs: 0 })).toThrow(/idleMs/);
+    expect(() => projectMcpMixin(runProjectLookup, { Linear: { url: LINEAR_URL } })).toThrow(/projectMcpMixin: server "\(invalid name\)"/);
+    expect(() => projectMcpMixin(runProjectLookup, { linear: { url: "ftp://x" } })).toThrow(/http\(s\) address/);
+    expect(() => projectMcpMixin(runProjectLookup, SERVERS, { idleMs: 0 })).toThrow(/idleMs/);
   });
 });

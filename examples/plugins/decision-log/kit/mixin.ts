@@ -27,7 +27,7 @@ export function createDecisionLogMixin(config: DecisionLogConfig) {
     name: "recordDecision",
     description:
       "Record a new architectural or product decision in the team's live Decision Log. " +
-      "Returns the assigned ID (e.g. DEC-001) and updates the Decisions sidebar tab immediately.",
+      "Returns the assigned ID (e.g. DEC-001) and updates the Decisions tab immediately.",
     inputSchema: z.object({
       title: z.string().min(1).describe("Short, specific title for the decision."),
       status: decisionStatusSchema.optional().describe("Lifecycle status (default: proposed)."),

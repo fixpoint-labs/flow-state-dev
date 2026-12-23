@@ -38,7 +38,7 @@ import {
   isKnownTimeZone,
   type SchedulesConfig
 } from "@flow-state-dev/core/types";
-import { dispatchThroughSeam, isFiveFieldCron } from "@flow-state-dev/core/internal";
+import { isFiveFieldCron } from "@flow-state-dev/core/internal";
 import {
   createResourceCollectionScheduleResolver,
   defineScheduleCollection,
@@ -47,10 +47,10 @@ import {
   type ScheduleIndex
 } from "@flow-state-dev/scheduled";
 import { z } from "zod";
-import { deriveWorkerSessionId, criteriaState } from "../workers/derive-session-id";
+import { fileOnFilersTaskBoard } from "../conversation-board/file-on-filers-task-board";
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW } from "../workers/keys";
-import { FILE_SCHEDULED_TASK_ENTRY, SCHEDULES_PATTERN, SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER } from "./keys";
+import { SCHEDULES_PATTERN, SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER } from "./keys";
 
 /** The accessor a flow declares the dispatch endpoint's fired records under. */
 const FIRED_RECORDS_RESOURCE = "workforceScheduledFires";
@@ -167,40 +167,7 @@ function scheduledTaskBlock(installation: WorkerInstallation) {
     inputSchema: scheduledTaskInputSchema,
     outputSchema: z.object({ sessionId: z.string() }),
     resources: { ...installation.resources },
-    execute: async (input, ctx) => {
-      const { filer, ...task } = input;
-      // A filing naming the filer itself is a step on its own plan ledger
-      // (FIX-2076), which only that worker's own request drains.
-      if (task.assignee === filer) {
-        throw new Error(`The scheduled task wasn't filed: its assignee is its filer, "${filer}". Name one of "${filer}"'s delegates.`);
-      }
-      const worker = await installation.rosterWorker(ctx, filer);
-      if (worker === undefined) throw new Error(`The scheduled task wasn't filed: no worker "${filer}" on your roster.`);
-      if (worker.problem !== undefined) throw new Error(`The scheduled task wasn't filed: worker "${filer}" can't run: ${worker.problem}.`);
-      const entries = (installation.workerFlows()[worker.flow]?.flow as { internal?: { actions?: Record<string, unknown> } } | undefined)
-        ?.internal?.actions;
-      if (entries === undefined || !Object.hasOwn(entries, FILE_SCHEDULED_TASK_ENTRY)) {
-        throw new Error(`The scheduled task wasn't filed: worker "${filer}" files no tasks (its flow "${worker.flow}" keeps no board).`);
-      }
-      // The user's own conversation with the filer: the address their own
-      // message reaches, derived here from the run's identity, never the row.
-      const identity = ctx.session.identity;
-      if (identity.userId === undefined || identity.orgId === undefined) {
-        throw new Error("The scheduled task wasn't filed: the fire runs as no user in no organization.");
-      }
-      const criteria = { worker: filer };
-      const sessionId = await deriveWorkerSessionId({ userId: identity.userId, orgId: identity.orgId, flow: worker.flow, criteria });
-      const outcome = await dispatchThroughSeam(ctx, {
-        type: "internal",
-        action: FILE_SCHEDULED_TASK_ENTRY,
-        flowKind: worker.flow,
-        session: { id: sessionId, state: criteriaState(criteria) },
-        payload: task,
-        from: "workforce-scheduled-task"
-      });
-      if (!outcome.ok) throw new Error(`The scheduled task wasn't filed: ${outcome.refused}: ${outcome.detail}`);
-      return { sessionId: outcome.sessionId };
-    }
+    execute: (input, ctx) => fileOnFilersTaskBoard(ctx, installation, input, "The scheduled task wasn't filed:")
   });
 }
 

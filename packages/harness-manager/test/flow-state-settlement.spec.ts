@@ -47,7 +47,7 @@ describe("the .flow-state/ settlement check", () => {
       },
     });
     const task = await settle(lab);
-    expect(task.status).not.toBe("completed");
+    expect(task.status).not.toBe("done");
     expect(task.feedback).toContain("changes .flow-state/ (.flow-state/settings.json)");
   }, 60_000);
 
@@ -63,7 +63,7 @@ describe("the .flow-state/ settlement check", () => {
       } }],
     });
     const task = await settle(lab);
-    expect(task.status).not.toBe("completed");
+    expect(task.status).not.toBe("done");
     expect(task.feedback).toContain(question);
   }, 60_000);
 
@@ -81,7 +81,7 @@ describe("the .flow-state/ settlement check", () => {
       } }],
     });
     const task = await settle(lab);
-    expect(task.status).not.toBe("completed");
+    expect(task.status).not.toBe("done");
     expect(task.feedback).toContain(question);
   }, 60_000);
 
@@ -100,7 +100,7 @@ describe("the .flow-state/ settlement check", () => {
       } }],
     });
     const task = await settle(lab);
-    expect(task.status).not.toBe("completed");
+    expect(task.status).not.toBe("done");
     expect(task.feedback).toContain(".flow-state/settings.json");
   }, 60_000);
 
@@ -119,7 +119,7 @@ describe("the .flow-state/ settlement check", () => {
     });
     const task = await settle(lab);
     expect(task.feedback).toBeUndefined();
-    expect(task.status).toBe("completed");
+    expect(task.status).toBe("done");
   }, 60_000);
 
   it("settles a run that touched only source while the base moved on with a .flow-state/ change it never merged", async () => {
@@ -131,7 +131,7 @@ describe("the .flow-state/ settlement check", () => {
     });
     const task = await settle(lab);
     expect(task.feedback).toBeUndefined();
-    expect(task.status).toBe("completed");
+    expect(task.status).toBe("done");
   }, 60_000);
 });
 

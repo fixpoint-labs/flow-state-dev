@@ -5,7 +5,7 @@
  */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ProjectCheckout } from "@flow-state-dev/workforce";
+import type { ProjectCheckout } from "@flow-state-dev/projects";
 import { LAB_ORG_ID } from "./host.mts";
 
 /** This repository's remote: the one both of the profile's projects name. */

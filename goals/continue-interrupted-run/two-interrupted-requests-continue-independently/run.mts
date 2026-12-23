@@ -25,13 +25,13 @@ import {
   approvePending,
   durableStores,
   registryFor,
-  runGoal,
   stripIntentOverrides,
   type DurabilityProvider,
   type FlowRegistry,
   type Stores,
 } from "../../lib/index.mts";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { goal } from "../../lib/goal.mts";
 
 // No generator/model intents declared by these flows (see goal.md's Model
 // field); clear pinned overrides so createModelResolver doesn't throw.
@@ -146,58 +146,54 @@ async function continueAndApprove(
   return { continuation: contItems[0], finalStatus: finalRecord?.status ?? "unknown", failures };
 }
 
-await runGoal(async (failures) => {
-  const counterA = { runs: 0 };
-  const counterB = { runs: 0 };
-  const flowA = buildFlow("goal-continue-two-a", counterA);
-  const flowB = buildFlow("goal-continue-two-b", counterB);
+await goal("continue-interrupted-run › two interrupted requests continue independently", { model: "n/a" })
+  .it("each interrupted request continues under its own id, with no cross-contamination", async ({ fail, check, evidence }) => {
+    const counterA = { runs: 0 };
+    const counterB = { runs: 0 };
+    const flowA = buildFlow("goal-continue-two-a", counterA);
+    const flowB = buildFlow("goal-continue-two-b", counterB);
 
-  const { stores, provider, runtimeConfig } = durableStores();
-  const registry = registryFor(flowA, flowB);
+    const { stores, provider, runtimeConfig } = durableStores();
+    const registry = registryFor(flowA, flowB);
 
-  const a = await runToInterrupted(flowA, stores, runtimeConfig);
-  const b = await runToInterrupted(flowB, stores, runtimeConfig);
-  failures.push(...a.failures, ...b.failures);
-  if (failures.length > 0) return { failures, evidence: "" };
+    const a = await runToInterrupted(flowA, stores, runtimeConfig);
+    const b = await runToInterrupted(flowB, stores, runtimeConfig);
+    for (const failure of [...a.failures, ...b.failures]) fail("suspended", failure);
+    if (a.failures.length + b.failures.length > 0) return;
 
-  if (a.requestId === b.requestId) failures.push("test setup produced the same request id for both flows");
-  if (counterA.runs !== 1 || counterB.runs !== 1) {
-    failures.push(
+    check("distinct-ids", a.requestId !== b.requestId, "test setup produced the same request id for both flows");
+    check(
+      "ran-once-before",
+      counterA.runs === 1 && counterB.runs === 1,
       `expected each flow's step to run exactly once before suspension, got A=${counterA.runs} B=${counterB.runs}`,
     );
-  }
 
-  const resultA = await continueAndApprove(a.requestId, registry, stores, provider, runtimeConfig);
-  const resultB = await continueAndApprove(b.requestId, registry, stores, provider, runtimeConfig);
-  failures.push(...resultA.failures, ...resultB.failures);
+    const resultA = await continueAndApprove(a.requestId, registry, stores, provider, runtimeConfig);
+    const resultB = await continueAndApprove(b.requestId, registry, stores, provider, runtimeConfig);
+    for (const failure of [...resultA.failures, ...resultB.failures]) fail("continued", failure);
 
-  // (a) No cross-wiring: each continuation item is attributed to its own request.
-  if (resultA.continuation !== undefined && resultA.continuation.requestId !== a.requestId) {
-    failures.push(
-      `flowA's continuation item is attributed to "${resultA.continuation.requestId}", expected "${a.requestId}"`,
-    );
-  }
-  if (resultB.continuation !== undefined && resultB.continuation.requestId !== b.requestId) {
-    failures.push(
-      `flowB's continuation item is attributed to "${resultB.continuation.requestId}", expected "${b.requestId}"`,
-    );
-  }
+    // (a) No cross-wiring: each continuation item is attributed to its own request.
+    if (resultA.continuation !== undefined && resultA.continuation.requestId !== a.requestId) {
+      fail("attributed", `flowA's continuation item is attributed to "${resultA.continuation.requestId}", expected "${a.requestId}"`);
+    }
+    if (resultB.continuation !== undefined && resultB.continuation.requestId !== b.requestId) {
+      fail("attributed", `flowB's continuation item is attributed to "${resultB.continuation.requestId}", expected "${b.requestId}"`);
+    }
 
-  // (b) No cross-contaminated side effects: each counter only ever saw its
-  // own flow's step run once, across the whole sequence (suspend + two
-  // continues each, for both flows).
-  if (counterA.runs !== 1) failures.push(`flowA's step counter is ${counterA.runs}, expected 1 — cross-contaminated or re-executed`);
-  if (counterB.runs !== 1) failures.push(`flowB's step counter is ${counterB.runs}, expected 1 — cross-contaminated or re-executed`);
+    // (b) No cross-contaminated side effects: each counter only ever saw its
+    // own flow's step run once, across the whole sequence (suspend + two
+    // continues each, for both flows).
+    check("counters", counterA.runs === 1, `flowA's step counter is ${counterA.runs}, expected 1 — cross-contaminated or re-executed`);
+    check("counters", counterB.runs === 1, `flowB's step counter is ${counterB.runs}, expected 1 — cross-contaminated or re-executed`);
 
-  // (c) Both requests reach "completed" under their own distinct ids.
-  if (resultA.finalStatus !== "completed") failures.push(`flowA's request ${a.requestId} ended as "${resultA.finalStatus}", expected "completed"`);
-  if (resultB.finalStatus !== "completed") failures.push(`flowB's request ${b.requestId} ended as "${resultB.finalStatus}", expected "completed"`);
+    // (c) Both requests reach "completed" under their own distinct ids.
+    check("completed", resultA.finalStatus === "completed", `flowA's request ${a.requestId} ended as "${resultA.finalStatus}", expected "completed"`);
+    check("completed", resultB.finalStatus === "completed", `flowB's request ${b.requestId} ended as "${resultB.finalStatus}", expected "completed"`);
 
-  return {
-    failures,
-    evidence:
+    evidence(
       `two interrupted requests (${a.requestId}, ${b.requestId}) each continued independently: ` +
-      `each got exactly one continuation item attributed to its own id, each flow's step counter stayed ` +
-      `at 1 (no cross-contamination), and both reached "completed" under their own distinct request ids.`,
-  };
-});
+        `each got exactly one continuation item attributed to its own id, each flow's step counter stayed ` +
+        `at 1 (no cross-contamination), and both reached "completed" under their own distinct request ids.`,
+    );
+  })
+  .run();

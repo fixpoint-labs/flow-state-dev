@@ -57,7 +57,7 @@ export interface ObservationLedgerView {
     collection: TaskCollectionRef,
     opts?: { transitive?: boolean },
   ): Observation[];
-  /** Observations from tasks the collection currently marks `"completed"`. */
+  /** Observations from tasks the collection currently marks `"done"`. */
   fromCompleted(collection: TaskCollectionRef): Observation[];
   /** Token-bounded slice of the supplied observations, by a ~4 chars/token heuristic. */
   bounded(observations: Observation[], maxTokens: number): Observation[];
@@ -111,7 +111,7 @@ export function createObservationLedger(opts: {
       },
       fromCompleted(collection) {
         const completedIds = new Set(
-          collection.list({ status: "completed" }).map((t) => t.id),
+          collection.list({ status: "done" }).map((t) => t.id),
         );
         return entries.filter(
           (e) => e.taskId !== undefined && completedIds.has(e.taskId),

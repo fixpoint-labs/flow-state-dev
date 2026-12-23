@@ -11,6 +11,7 @@ import { Line, teammatesRenderers, ToolCallsOf } from "../src/components/lines";
 import { LineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { TestProvider } from "./stub-server";
 import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "@flow-state-dev/workforce/browser";
+import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft";
 
 const provenance = { blockName: "worker", blockInstanceId: "worker", phase: "main" };
 const base = (id: string, requestId: string, status = "completed") => ({ id, requestId, status, itemIndex: 0, ts: 0, provenance });
@@ -48,6 +49,12 @@ export const sent = (id: string, requestId: string, value: Record<string, unknow
 export const received = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, RECEIVED_MESSAGE_DATA_TYPE, value);
 export const filed = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, FILED_TASK_DATA_TYPE, value);
 export const result = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, TASK_RESULT_DATA_TYPE, value);
+
+/** Plugin Manager's draft card, as `offerPluginDraft` writes it. */
+export const pluginDraft = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, PLUGIN_DRAFT_DATA_TYPE, value);
+
+/** Plugin Manager's change card, as `offerPluginChange` writes it. */
+export const pluginChange = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, PLUGIN_CHANGE_DATA_TYPE, value);
 
 /** A board pass's task change: a record, drawn as nothing. */
 export const boardPass = (id: string, requestId: string) => data(id, requestId, "task-change", { task: { id: "t1", status: "pending" } });

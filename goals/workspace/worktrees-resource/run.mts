@@ -8,6 +8,11 @@
  * Rows are read the way a page reads them, through the flow's resource route;
  * every fact about the worktree is checked against git.
  *
+ * Built on the goal DSL: legs a–e are goal.md's, each verdict its own tag; the
+ * controls are declared on the goal, each reddening exactly its tags. They
+ * change the app, which is built as this file loads, so it reads `GOAL_CONTROL`
+ * there.
+ *
  * Run:      pnpm tsx goals/workspace/worktrees-resource/run.mts
  * Controls: GOAL_CONTROL=no-row      (must FAIL every leg that reads a row)
  *           GOAL_CONTROL=no-checkout (must FAIL b:attached and c:snapshot, and nothing else)
@@ -30,11 +35,14 @@ import {
 } from "@flow-state-dev/harness-manager";
 import { localWorkspaceHost, type WorktreeResourceState } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 stripIntentOverrides();
 
+/** The control the app is built under; the goal refuses a name it doesn't declare. */
 const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** Each control must redden exactly these tags. */
 const EXPECTED: Record<string, string[]> = {
   "no-row": ["a:key", "a:row", "b:attached", "c:snapshot", "d:removed", "e:same-user"],
   // no-checkout: b's own last-turn time is written by the same turn-end read.
@@ -43,9 +51,6 @@ const EXPECTED: Record<string, string[]> = {
   // one-org: the principal resolver drops the organization, so every request is the same one.
   "one-org": ["e:other-org"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 const fixture = loadFixture<{ title: string; subject: string }>(import.meta.url);
 const KIND = "goal-worktrees";
@@ -199,100 +204,95 @@ async function rows(sessionId: string, userId = USER, orgId = ORG): Promise<Work
 const stateOf = async (sessionId: string) =>
   ((await stores.session.get(sessionId))?.state ?? {}) as { workspace?: { worktree: string | null } | null };
 
-await runGoal(async (failures, tell) => {
-  const legs: Record<string, boolean> = {};
-  const check = (name: string, ok: boolean, why: string) => {
-    legs[name] = ok;
-    if (!ok) failures.push(`${name}: ${why}`);
-  };
-  const evidence: string[] = [];
+/** What leg a's first turn made, which the later legs read. */
+const first = { sA: "", aPath: "", base: "", row: undefined as WorktreeResourceState | undefined };
 
-  // ---- leg a: the first turn writes the row -------------------------------
-  const sA = await create({ model: "stub" });
-  const aEnded = await act(sA, "turn", { prompt: fixture.title });
-  if (aEnded !== "completed") failures.push(`setup: the first turn ended ${aEnded}`);
-  const aBranch = sessionBranch(sA);
-  const aState = (await stateOf(sA)).workspace;
-  // The session's directory, from the host, not from the row under test.
-  const aPath = workspace.locate({ flowKind: KIND, sessionId: sA });
-  const aRows = tell.over("a:row · the user's rows", await rows(sA));
-  const row = aRows.find((r) => r.key === aState?.worktree && r.path === aPath);
-  const base = git(repo, "merge-base", "main", aBranch);
-  check(
-    "a:row",
-    aRows.length === 1 &&
-      row?.state === "ready" &&
-      row.branch === aBranch &&
-      row.baseCommit === base &&
-      row.owner?.kind === "session" &&
-      row.owner.id === sA &&
-      /^fix-the-export-button-[0-9a-f]{6}$/.test(row.name ?? ""),
-    `rows ${JSON.stringify(aRows)}; expected one ready row on ${aBranch} at base ${base}`,
-  );
-  check("a:key", row?.key != null && aState?.worktree === row.key, `state.workspace ${JSON.stringify(aState)}`);
-  evidence.push(`a: one row "${row?.name}" on ${aBranch}, base ${base.slice(0, 8)}`);
-
-  // ---- leg b: a second session attaches ----------------------------------
-  const sB = await create({ model: "stub", start: { worktreeOf: sA } });
-  await act(sB, "turn", { prompt: "follow-up" });
-  const bRow = (await rows(sA)).find((r) => r.key === row?.key);
-  check(
-    "b:attached",
-    bRow !== undefined &&
-      bRow.attached.length === 1 &&
-      bRow.attached[0]?.kind === "session" &&
-      bRow.attached[0].id === sB &&
-      (bRow.attached[0].lastTurnAt ?? 0) > 0 &&
-      bRow.owner?.id === sA &&
-      (await stateOf(sB)).workspace?.worktree === bRow.key,
-    `row ${JSON.stringify(bRow)}; attached session's state ${JSON.stringify((await stateOf(sB)).workspace)}`,
-  );
-  evidence.push(`b: ${sB} listed as attached`);
-
-  // ---- leg c: the turn-end read ------------------------------------------
-  const before = Date.now();
-  await act(sA, "turn", { prompt: "switch" });
-  const cRow = (await rows(sA)).find((r) => r.key === row?.key);
-  const head = git(aPath, "symbolic-ref", "--short", "HEAD");
-  const counted = Number(git(aPath, "rev-list", "--count", "HEAD", "--not", base));
-  check(
-    "c:snapshot",
-    head === "agent/switched" && cRow?.branch === head && cRow.commits === counted && (cRow.lastTurnAt ?? 0) >= before,
-    `row ${JSON.stringify(cRow)}; git says ${head} with ${counted} commits past ${base.slice(0, 8)}`,
-  );
-  evidence.push(`c: row on ${cRow?.branch} with ${cRow?.commits} commits (git: ${counted})`);
-
-  // ---- leg d: removal keeps the row ---------------------------------------
-  const dEnded = await act(sA, "removeWorktree", {});
-  if (dEnded !== "completed") failures.push(`setup: removeWorktree ended ${dEnded}`);
-  const dRow = (await rows(sA)).find((r) => r.key === row?.key);
-  check("d:removed", dRow?.state === "removed" && dRow.path === aPath, `row ${JSON.stringify(dRow)}`);
-  evidence.push(`d: row kept as ${dRow?.state}`);
-
-  // ---- leg e: who reads it ----------------------------------------------
-  const sC = await create({ model: "stub" });
-  const cRows = await rows(sC);
-  check("e:same-user", cRows.some((r) => r.key === row?.key), `a new session of the same user lists ${JSON.stringify(cRows.map((r) => r.key))}`);
-  const sOther = await create({ model: "stub" }, OTHER);
-  const otherRows = tell.over("e:other-user · another user's rows", await rows(sOther, OTHER), {
-    emptyIs: "another user's session lists no rows",
-  });
-  check("e:other-user", otherRows.length === 0, `another user's session lists ${JSON.stringify(otherRows)}`);
-  // The same person, working in another organization, sees that organization's rows only.
-  const sOtherOrg = await create({ model: "stub" }, USER, OTHER_ORG);
-  const otherOrgRows = tell.over("e:other-org · the same user's rows in another organization", await rows(sOtherOrg, USER, OTHER_ORG), {
-    emptyIs: "the same user's session in another organization lists no rows",
-  });
-  check("e:other-org", otherOrgRows.length === 0, `the same user in another organization lists ${JSON.stringify(otherOrgRows)}`);
-  evidence.push(`e: same user lists ${cRows.length}, another user ${otherRows.length}, same user in another org ${otherOrgRows.length}`);
-
-  if (CONTROL !== "") {
-    const red = Object.entries(legs).filter(([, ok]) => !ok).map(([name]) => name).sort();
-    const want = [...EXPECTED[CONTROL]!].sort();
-    if (JSON.stringify(red) === JSON.stringify(want)) {
-      return { failures: [`control ${CONTROL} reddened exactly ${want.join(", ")}, as it must`], evidence: "" };
-    }
-    return { failures: [`control ${CONTROL} reddened ${JSON.stringify(red)}, expected ${JSON.stringify(want)}`], evidence: "" };
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
+await goal("workspace › every worktree has one row in the user's list, kept current by the host", { model: "n/a" })
+  .control("no-row", { mustFail: EXPECTED["no-row"]! })
+  .control("no-checkout", { mustFail: EXPECTED["no-checkout"]! })
+  .control("keep-ready", { mustFail: EXPECTED["keep-ready"]! })
+  .control("one-org", { mustFail: EXPECTED["one-org"]! })
+  .leg("a", "the first turn writes the row", async ({ check, fail, over, evidence }) => {
+    const sA = (first.sA = await create({ model: "stub" }));
+    const aEnded = await act(sA, "turn", { prompt: fixture.title });
+    if (aEnded !== "completed") fail("ended", `the first turn ended ${aEnded}`);
+    const aBranch = sessionBranch(sA);
+    const aState = (await stateOf(sA)).workspace;
+    // The session's directory, from the host, not from the row under test.
+    const aPath = (first.aPath = workspace.locate({ flowKind: KIND, sessionId: sA }));
+    const aRows = over("row · the user's rows", await rows(sA));
+    const row = (first.row = aRows.find((r) => r.key === aState?.worktree && r.path === aPath));
+    const base = (first.base = git(repo, "merge-base", "main", aBranch));
+    check(
+      "row",
+      aRows.length === 1 &&
+        row?.state === "ready" &&
+        row.branch === aBranch &&
+        row.baseCommit === base &&
+        row.owner?.kind === "session" &&
+        row.owner.id === sA &&
+        /^fix-the-export-button-[0-9a-f]{6}$/.test(row.name ?? ""),
+      `rows ${JSON.stringify(aRows)}; expected one ready row on ${aBranch} at base ${base}`,
+    );
+    check("key", row?.key != null && aState?.worktree === row.key, `state.workspace ${JSON.stringify(aState)}`);
+    evidence(`one row "${row?.name}" on ${aBranch}, base ${base.slice(0, 8)}`);
+  })
+  .leg("b", "a second session attaches", async ({ check, evidence }) => {
+    const { sA, row } = first;
+    const sB = await create({ model: "stub", start: { worktreeOf: sA } });
+    await act(sB, "turn", { prompt: "follow-up" });
+    const bRow = (await rows(sA)).find((r) => r.key === row?.key);
+    check(
+      "attached",
+      bRow !== undefined &&
+        bRow.attached.length === 1 &&
+        bRow.attached[0]?.kind === "session" &&
+        bRow.attached[0].id === sB &&
+        (bRow.attached[0].lastTurnAt ?? 0) > 0 &&
+        bRow.owner?.id === sA &&
+        (await stateOf(sB)).workspace?.worktree === bRow.key,
+      `row ${JSON.stringify(bRow)}; attached session's state ${JSON.stringify((await stateOf(sB)).workspace)}`,
+    );
+    evidence(`${sB} listed as attached`);
+  })
+  .leg("c", "the turn-end read", async ({ check, evidence }) => {
+    const { sA, row, aPath, base } = first;
+    const before = Date.now();
+    await act(sA, "turn", { prompt: "switch" });
+    const cRow = (await rows(sA)).find((r) => r.key === row?.key);
+    const head = git(aPath, "symbolic-ref", "--short", "HEAD");
+    const counted = Number(git(aPath, "rev-list", "--count", "HEAD", "--not", base));
+    check(
+      "snapshot",
+      head === "agent/switched" && cRow?.branch === head && cRow.commits === counted && (cRow.lastTurnAt ?? 0) >= before,
+      `row ${JSON.stringify(cRow)}; git says ${head} with ${counted} commits past ${base.slice(0, 8)}`,
+    );
+    evidence(`row on ${cRow?.branch} with ${cRow?.commits} commits (git: ${counted})`);
+  })
+  .leg("d", "removal keeps the row", async ({ check, fail, evidence }) => {
+    const { sA, row, aPath } = first;
+    const dEnded = await act(sA, "removeWorktree", {});
+    if (dEnded !== "completed") fail("ended", `removeWorktree ended ${dEnded}`);
+    const dRow = (await rows(sA)).find((r) => r.key === row?.key);
+    check("removed", dRow?.state === "removed" && dRow.path === aPath, `row ${JSON.stringify(dRow)}`);
+    evidence(`row kept as ${dRow?.state}`);
+  })
+  .leg("e", "who reads it", async ({ check, over, evidence }) => {
+    const { row } = first;
+    const sC = await create({ model: "stub" });
+    const cRows = await rows(sC);
+    check("same-user", cRows.some((r) => r.key === row?.key), `a new session of the same user lists ${JSON.stringify(cRows.map((r) => r.key))}`);
+    const sOther = await create({ model: "stub" }, OTHER);
+    const otherRows = over("other-user · another user's rows", await rows(sOther, OTHER), {
+      emptyIs: "another user's session lists no rows",
+    });
+    check("other-user", otherRows.length === 0, `another user's session lists ${JSON.stringify(otherRows)}`);
+    // The same person, working in another organization, sees that organization's rows only.
+    const sOtherOrg = await create({ model: "stub" }, USER, OTHER_ORG);
+    const otherOrgRows = over("other-org · the same user's rows in another organization", await rows(sOtherOrg, USER, OTHER_ORG), {
+      emptyIs: "the same user's session in another organization lists no rows",
+    });
+    check("other-org", otherOrgRows.length === 0, `the same user in another organization lists ${JSON.stringify(otherOrgRows)}`);
+    evidence(`same user lists ${cRows.length}, another user ${otherRows.length}, same user in another org ${otherOrgRows.length}`);
+  })
+  .run();

@@ -31,9 +31,14 @@
  * is one event per pull request; one on none is the repository's alone.
  *
  * **The kinds (pinned).** `review` (submitted), `comment` (created or edited, on an
- * issue, a pull request, or a review line), `check` (a completed run), and
+ * issue, a pull request, or a review line), `check` (a completed run),
  * `pull_request` / `issue` (opened, closed, reopened, assigned, review
- * requested). Anything else normalizes to nothing.
+ * requested), and `push` (a pull request's new head: the webhook's `synchronize`, or a
+ * new head a poll reads). Anything else normalizes to nothing.
+ *
+ * **A push** is the object `push:<thread>:<head sha>`, versioned by the pull request's
+ * `updated_at`, its text the line `head: <sha>`: one object per head, so a webhook's push
+ * and a poll's report of the same head are seen once each subscription.
  *
  * **Sender (epic Q1).** From the acting object's `author_association`:
  * `OWNER`/`MEMBER` → `member`, `COLLABORATOR` → `collaborator`, any other →
@@ -425,6 +430,24 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
     case "pull_request":
     case "issues": {
       const isPr = input.eventType === "pull_request";
+      if (isPr && action === "synchronize") {
+        const pr = obj(payload.pull_request);
+        const number = num(pr?.number);
+        // GitHub's own value, checked against its form, so nothing else rides along in the text.
+        const head = str(obj(pr?.head)?.sha) ?? str(payload.after);
+        if (pr === undefined || number === undefined || head === undefined || !/^[0-9a-f]{40}$/.test(head)) return [];
+        return event({
+          number,
+          kind: "push",
+          id: `push:${githubThreadKey(fullName, number)}:${head}`,
+          version: msOf(pr.updated_at),
+          association: undefined,
+          title: `Pull request #${number} pushed: ${str(pr.title) ?? ""}`,
+          text: `head: ${head}`,
+          labels: labelsOf(pr),
+          url: str(pr.html_url) ?? ""
+        });
+      }
       const subject = obj(isPr ? payload.pull_request : payload.issue);
       const number = num(subject?.number);
       if (subject === undefined || number === undefined || !(isPr ? PR_ACTIONS : ISSUE_ACTIONS).has(action)) return [];

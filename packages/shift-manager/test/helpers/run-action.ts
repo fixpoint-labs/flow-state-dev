@@ -2,7 +2,7 @@
 /**
  * One action on a session, and its answer read back: how a view runs an action
  * whose output it reads (a coordinator's delegate actions, a session's task
- * list, a project's workstream writes, a roster write).
+ * list, a roster write).
  *
  * The action is sent on the session's flow, and its answer is read back by
  * the request's id once it ends (`result()`). A refused request rejects

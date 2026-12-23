@@ -26,7 +26,7 @@ const allow = () => true;
 function plugin(files: Record<string, string> = {}): string {
   const dir = join(box.root, "release-notes");
   box.plant(dir, {
-    "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }),
+    "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
     "notes/hello.md": "hello from the plugin\n",
     ...files,
   });
@@ -59,11 +59,11 @@ describe("add, in one pass over the tree", () => {
   it("enables the hash of the files it installs, when the listing passes over an entry the drop left behind", async () => {
     const dir = plugin({ ".GIT/config": "[core]\n" });
     const tgz = join(box.root, "upper-git.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "plugin.json", "notes", ".GIT"]);
+    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", ".GIT"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", principals: "single", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
-    expect(shown!.files).toEqual(["notes/hello.md", "plugin.json"]);
+    expect(shown!.files).toEqual(["notes/hello.md", "package.json"]);
     expect(await folder.treeHash(added.path)).toBe(shown!.hash);
   });
 });
@@ -79,6 +79,6 @@ describe("pack, in one listing", () => {
     expect(listed).toHaveBeenCalledTimes(1);
     const entries: string[] = [];
     await list({ file, onEntry: (entry) => void entries.push(entry.path) });
-    expect(entries.sort()).toEqual(["kit/bundle.mjs", "kit/index.ts", "notes/hello.md", "plugin.json"]);
+    expect(entries.sort()).toEqual(["kit/bundle.mjs", "kit/index.ts", "notes/hello.md", "package.json"]);
   });
 });

@@ -186,7 +186,7 @@ describe("the brief's files are fixed when the task starts", () => {
   it("take context's rule, and no edit sets them", () => {
     expect(TASK_FIELD_RULES.attachments).toBe(TASK_FIELD_RULES.context);
     const base = { id: "t", goal: "g", createdAt: 1, updatedAt: 1 } as const;
-    expect(lockedFields({ ...base, status: "pending", attempts: 0 }, ["attachments"])).toEqual([]);
-    expect(lockedFields({ ...base, status: "pending", attempts: 1 }, ["attachments"])).toEqual(["attachments"]);
+    expect(lockedFields({ ...base, status: "queued", attempts: 0 }, ["attachments"])).toEqual([]);
+    expect(lockedFields({ ...base, status: "queued", attempts: 1 }, ["attachments"])).toEqual(["attachments"]);
   });
 });

@@ -10,7 +10,7 @@
 **Anti-game:** a hollow pass reads the generator's Markdown, TypeDoc's JSON, or the site config, all of which can hold the sentence while no page shows it. The check reads only the built HTML's text (tags, scripts and styles removed), and only each section's root page, so a marker that lands on some other page doesn't count. The marker carries the run's stamp, so a page left over from an earlier build can't carry it. Each read is floored: an empty built site is CAN'T TELL, not PASS.
 **Model:** n/a
 **Run:** `pnpm tsx goals/api-reference/follows-the-doc-comment/run.mts` (commit first: the scratch tree is HEAD)
-**Controls:** `GOAL_CONTROL=main` runs the same check on `origin/main` (`GOAL_BASE` names another ref), which has no generator. It must FAIL `a · carries-the-edited-sentence` on 27 of 27 and `b · fails-naming-the-package`.
+**Controls:** `GOAL_CONTROL=main` runs the same check on `origin/main` (`GOAL_BASE` names another ref), which has no generator. It must FAIL `a:carries-the-edited-sentence` on 27 of 27 and `b:fails-naming-the-package`.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

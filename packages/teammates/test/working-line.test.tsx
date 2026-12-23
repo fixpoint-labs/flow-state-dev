@@ -33,7 +33,7 @@ const RUNNING: CodingBoardTask = codingTask({
   id: "t-1",
   assignee: "coder.claude-code",
   title: "Fix session log ordering",
-  status: "in_progress",
+  status: "running",
   harness: "claude-code",
   runFlow: CODER_FLOW,
   run: { sessionId: "run-1", requestId: "req-1", attempt: 1, startedAt: STARTED },
@@ -54,6 +54,9 @@ function open(task: CodingBoardTask = RUNNING, extra: Omit<StubData, "board"> = 
 
 const line = (popup: HTMLElement) => within(popup).queryByTestId("streaming-indicator");
 
+/** Lets the timer's clock start. Its text is on the page a moment before, and time moved in between is never counted. */
+const clockStarted = () => act(async () => {});
+
 describe("a running task's feed ends in a live working line", () => {
   it("shows the harness plan checklist while the task runs and after it ends", async () => {
     const { popup, setTask } = open(RUNNING, {
@@ -65,7 +68,7 @@ describe("a running task's feed ends in a live working line", () => {
       },
     });
     await waitFor(() => expect(popup.querySelector("[data-plan-checklist]")).not.toBeNull());
-    setTask({ status: "completed", completedAt: STARTED + 120_000, detail: { answer: "Done.", answerCut: false } });
+    setTask({ status: "done", completedAt: STARTED + 120_000, detail: { answer: "Done.", answerCut: false } });
     await waitFor(() => expect(line(popup)).toBeNull());
     await waitFor(() => expect(popup.querySelector("[data-plan-checklist]")).not.toBeNull());
     expect(within(popup).getByText("Fix")).toBeTruthy();
@@ -111,6 +114,7 @@ describe("a running task's feed ends in a live working line", () => {
     vi.setSystemTime(STARTED + 4 * 60_000 + 12_000);
     const { popup } = open();
     await waitFor(() => expect(within(popup).getByTestId("run-timer").textContent).toBe("(4m 12s)"));
+    await clockStarted();
     act(() => vi.advanceTimersByTime(3_000));
     expect(within(popup).getByTestId("run-timer").textContent).toBe("(4m 15s)");
   });
@@ -129,6 +133,7 @@ describe("a running task's feed ends in a live working line", () => {
     expect(within(popup).getByTestId("run-timer").textContent).not.toContain("h");
     expect(popup.querySelector("[data-run-total]")?.textContent).toBe("2d 3h");
     expect(popup.querySelector("[data-run-total]")?.getAttribute("title")).toBe("Time on this attempt, waits included");
+    await clockStarted();
     act(() => vi.advanceTimersByTime(2_000));
     await waitFor(() => expect(within(popup).getByTestId("run-timer").textContent).toBe("(1m 32s)"));
   });
@@ -164,8 +169,8 @@ describe("a running task's feed ends in a live working line", () => {
   });
 
   it.each([
-    ["done", { status: "completed", detail: { answer: "Fixed.", answerCut: false } }],
-    ["failed", { status: "errored", error: "The checks stayed red." }],
+    ["done", { status: "done", detail: { answer: "Fixed.", answerCut: false } }],
+    ["failed", { status: "failed", error: "The checks stayed red." }],
     ["cancelled", { status: "cancelled" }],
   ] as const)("is gone once the task is %s", async (word, ended) => {
     const { popup, setTask } = open();

@@ -37,4 +37,23 @@ describe("claudeCodeHarness and the model feed", () => {
     expect(seen.options[0]!.model).toBeUndefined();
     expect(harness.defaultModel).toBeUndefined();
   });
+
+  // A model selection's effort wins, as Cursor's params do; the option is the effort for a model that names none.
+  it("runs at the fed selection's effort, else the option's, else Claude Code's own", async () => {
+    claudeCodeHarness({ effort: "high" }).agent({ ...feeds, model: () => ({ id: "claude-big-2", params: { effort: "max" } }) });
+    claudeCodeHarness({ effort: "high" }).agent({ ...feeds, model: () => ({ id: "claude-big-2" }) });
+    claudeCodeHarness({ effort: "high" }).agent({ ...feeds, model: () => "claude-mid-5" });
+    claudeCodeHarness({ effort: "high" }).agent(feeds);
+    claudeCodeHarness().agent({ ...feeds, model: () => ({ id: "claude-big-2", params: { effort: "low" } }) });
+    claudeCodeHarness().agent({ ...feeds, model: () => "claude-mid-5" });
+    claudeCodeHarness().agent(feeds);
+    const effort = (options: Record<string, any>) => (typeof options.effort === "function" ? options.effort(ctx) : options.effort);
+    expect(await effort(seen.options[0]!)).toBe("max");
+    expect(await effort(seen.options[1]!)).toBe("high");
+    expect(await effort(seen.options[2]!)).toBe("high");
+    expect(await effort(seen.options[3]!)).toBe("high");
+    expect(await effort(seen.options[4]!)).toBe("low");
+    expect(await effort(seen.options[5]!)).toBeUndefined();
+    expect(seen.options[6]!.effort).toBeUndefined();
+  });
 });

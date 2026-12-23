@@ -23,7 +23,7 @@ afterEach(() => {
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
 const coder = { flow: CODER_FLOW };
-const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, githubProblem: null, model: "m", models: [], harness: "cursor", setup: null, checks: [], delegates });
+const context = (delegates: Record<string, "all" | string[]>, plugins: Record<string, string> = {}) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins });
 
 describe("the first run's lines", () => {
   it("names the delegates the roster and the declared list give, so two rosters read differently", () => {
@@ -35,6 +35,14 @@ describe("the first run's lines", () => {
     expect(a).toBe("Lead runs the work with you: it asks Scout and starts coding tasks on Forge. This is your one conversation with it.");
     expect(b).toContain("asks Scribe and starts coding tasks on Anvil");
     expect(starterLines(lead, delegatesOf(lead, two, context({ "t.lead": "all" })))).toContain("Ask Scribe to look into something for me");
+  });
+
+  it("suggests one of the user's own team before one a plugin added, wherever the roster lists it", () => {
+    const lead = row("t.lead", "Lead");
+    const roster = [row("artifacts-maker", "Maker"), lead, row("t.scout", "Scout")];
+    const from = (delegates: "all" | string[]) => starterLines(lead, delegatesOf(lead, roster, context({ "t.lead": delegates }, { "artifacts-maker": "artifacts" })));
+    expect(from("all")).toContain("Ask Scout to look into something for me");
+    expect(from(["artifacts-maker"])).toContain("Ask Maker to look into something for me");
   });
 
   it("names only the listed delegates, and none for a worker that declares none", () => {
@@ -55,6 +63,14 @@ describe("the sidebar's groups", () => {
     // Other is in no lead's list: it still hands nothing on, so it is a delegate, not a lead.
     expect(ids(sidebarGroups(roster, context({ "t.lead": ["t.scout"] })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
     expect(ids(sidebarGroups(roster, context({ "t.lead": "all" })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
+  });
+
+  it("puts a plugin's workers under that plugin, whatever they hand on, and nowhere else", () => {
+    const from = { "t.scout": "field-crew", "t.lead": "newsroom", "t.gone": "old-plugin" };
+    const groups = sidebarGroups([...roster, row("t.boss", "Boss")], context({ "t.lead": "all", "t.boss": "all" }, from));
+    expect(ids(groups)).toEqual({ delegates: ["t.other"], team: ["t.boss"] });
+    // A plugin with nobody on the roster has no group.
+    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Field Crew", ["t.scout"]], ["Newsroom", ["t.lead"]]]);
   });
 
   it("moves nobody until some worker declares delegates, or before the context is read", () => {
@@ -196,6 +212,22 @@ describe("the context strip", () => {
     } as unknown as Client;
     render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
     expect((await screen.findByTestId("context-folder-problem")).textContent).toContain("does not ignore .flow-state/data/harness-manager/ask");
+  });
+
+  // FIX-3258: with coding off, nothing on screen offers coding, and the strip and the composer say why.
+  it("with coding off and no working folder, says so with the reason, and offers no coder", async () => {
+    const lab = scriptedServer({ speed: 0.05 });
+    const off = { on: false, reason: "git isn't installed", remedy: "Install it and restart." };
+    const client = editedReads(lab, (view, value) => (view === "context" ? { ...(value as object), folder: null, coding: off } : value));
+    render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+    expect((await screen.findByTestId("coding-off", {}, { timeout: 3_000 })).textContent).toBe("Coding is off: git isn't installed. Install it and restart.");
+    expect(screen.queryByRole("button", { name: /^Code with/ })).toBeNull();
+    await openNotch();
+    const strip = await screen.findByRole("region", { name: "Working context" });
+    const folder = await within(strip).findByTestId("context-folder");
+    expect(folder.textContent).toBe("Working folder none · coding off");
+    expect(folder.title).toBe("No working folder. Coding is off: git isn't installed. Install it and restart.");
+    expect(within(strip).queryByTestId("context-harness")).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 // FIX-3180 (epic FIX-3165).
 /**
- * A plugin's settings page, drawn from its `plugin.json` → `config` alone:
+ * A plugin's settings page, drawn from its `package.json` → `flowState.config` alone:
  * the page never loads the plugin's code (the epic's ER-10). It reads through
  * the app kit's admin flow and saves through its action, which writes the
  * plugin's install scope (D2); it never touches a file itself.
@@ -12,9 +12,9 @@
 import { createElement, useCallback, useState, type FormEvent, type ReactNode } from "react";
 import { viewRef, type ViewRef } from "@flow-state-dev/client";
 import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
-import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAction, useView } from "@flow-state-dev/react";
-import { renderSchemaField } from "@flow-state-dev/react/internal";
+import { failureOf, renderSchemaField } from "@flow-state-dev/react/internal";
 import type { z } from "zod";
 import {
   APP_ADMIN_CLEAR_FAILURE,
@@ -104,7 +104,7 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
     try {
       await onRestart!();
     } catch (error) {
-      setProblem(errorText(error));
+      setProblem(failureOf(error).message);
     } finally {
       setRestarting(false);
     }
@@ -200,7 +200,7 @@ function notice(text: string): ReactNode {
 }
 
 /**
- * One plugin's settings page: its fields from `plugin.json` → `config`, its
+ * One plugin's settings page: its fields from `package.json` → `flowState.config`, its
  * scope's saved value, and Save. It reads nothing itself: the screen reads
  * `useAppSettings()` once and hands each plugin in. A plugin in a folder the operator hasn't
  * trusted is shown as untrusted, with no fields.
@@ -259,7 +259,7 @@ function SettingsForm({ listed, fields, onSaved }: { listed: ListedPlugin; field
       if (result.status !== "completed") throw new Error(result.error?.message ?? `The save ended ${result.status}.`);
       onSaved((result.output as z.infer<typeof saveAnswer>).needsInit);
     } catch (error) {
-      setProblem(errorText(error));
+      setProblem(failureOf(error).message);
     } finally {
       setBusy(false);
     }

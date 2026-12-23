@@ -13,20 +13,20 @@ checkout. Neither names a tool or mentions planning; `run.mts` refuses one that 
 job runs once in each arm. Swap in any job of that shape and a correct implementation still
 passes: nothing below reads the jobs' content.
 **Signal:** Every run gets a fresh session and checkout.
-- **Default arm** (no `systemPrompt`, job as written), per job:
-  `run:finished` — the handle reports `outcome: "finished"`;
-  `prompt:preset` — the real SDK `query()` was handed `{ type: "preset", preset: "claude_code" }`.
+- **Default arm**, leg `a` (no `systemPrompt`, job as written), per job:
+  `a:run/<job>` — the handle reports `outcome: "finished"`;
+  `a:preset/<job>` — the real SDK `query()` was handed `{ type: "preset", preset: "claude_code" }`.
   Whether the agent was offered the to-do tools, and how many plan rows it left, is printed and
   not graded.
-- **Planning arm** (`allowedTools: ["TaskCreate", "TaskUpdate"]`, and the job asks for them),
+- **Planning arm**, leg `b` (`allowedTools: ["TaskCreate", "TaskUpdate"]`, and the job asks for them),
   per job, read back through `GET /sessions/:id/resources/observed-plan?topicPrefix=observed-plan/<requestId>/`:
-  `run:finished`; `plan:rows` — at least two rows for that request; `plan:completed` — at least
+  `b:run/<job>`; `b:rows/<job>` — at least two rows for that request; `b:completed/<job>` — at least
   one has status `completed`.
 **Anti-game:** The prompt leg reads what the real SDK was handed, not the block's options, so a
 default set anywhere but on the path to the SDK fails. Plan rows are read from stored state under
 the run's own request prefix, never counted from `tool_use` items in the stream and never parsed
 from the closing message, so a run that called the tools while the recorder wrote nothing fails
-`plan:rows`. Each run has its own session, so no run can borrow another's rows. The planning arm
+`b:rows/<job>`. Each run has its own session, so no run can borrow another's rows. The planning arm
 asks for the plan on purpose: it proves the recorder on a real run, and the default arm is the
 one that never mentions planning. Settings sources are off (`settingSources: []`), so a
 `CLAUDE.md` on the host cannot steer either arm.
@@ -35,9 +35,9 @@ reach a model. The evidence line prints the model the run reported.
 **Run:** `pnpm tsx goals/claude-code-harness/it-keeps-its-own-plan/run.mts`
 **Controls:**
 - `GOAL_CONTROL=empty-prompt` — the default arm passes `systemPrompt: ""`, the blank start every
-  run had before the change. Must fail `prompt:preset` on both jobs.
-- `GOAL_CONTROL=no-record` — the planning arm runs with `recordWork` off. Must fail `plan:rows`
-  and `plan:completed` on both jobs.
+  run had before the change. Must fail `a:preset/<job>` on both jobs.
+- `GOAL_CONTROL=no-record` — the planning arm runs with `recordWork` off. Must fail `b:rows/<job>`
+  and `b:completed/<job>` on both jobs.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

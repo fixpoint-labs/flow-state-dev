@@ -55,7 +55,7 @@ function researchFlow(installation: WorkerInstallation) {
     resources: { ...installation.resources },
     request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { inputSchema, block: researchAnswer, userMessage: (input) => input.message } },
-    task: { actions: { work: workerTaskEntry({ name: "research", turn: researchAnswer }) } },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "research", turn: researchAnswer }) } },
   });
 }
 

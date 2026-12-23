@@ -17,11 +17,11 @@
 **Model:** scripted (`mockEvaluationModel`, behind the `typesafe-ai/jev` model string through `createMockModelResolver({ evaluators })`). The claim is about how many calls routing makes, about what, and what a failed one does, not about a model's judgment, so no real model is needed and none is called.
 **Run:** `pnpm tsx goals/webhook-routing/judges-each-event-once/run.mts`
 **Controls:**
-- `GOAL_CONTROL=per-subscription` makes each judgment ask about only the first subscription that lists `interest`, and repeats it while one is left. Must FAIL **(b)**.
-- `GOAL_CONTROL=judge-first` runs the judgment before the code screens. Must FAIL **(d)**: the model is asked about subscriptions code would refuse.
-- `GOAL_CONTROL=fallback` rescues a failed call with a generator. Must FAIL **(c)** on the model-down run.
-- `GOAL_CONTROL=single-strip` strips the quote's fence tags in one pass, as the first version did. Must FAIL **(g)**: the nested-tag sentence (`s2`) rebuilds `</interest>` and reaches the model holding it.
-- `GOAL_CONTROL=forward-unjudged` counts an `interest: unjudged` refusal as one on content. Must FAIL **(e)**.
+- `GOAL_CONTROL=per-subscription` makes each judgment ask about only the first subscription that lists `interest`, and repeats it while one is left. Must FAIL `b:up` and `b:down`; `d:up` and `d:down` go red with them (each repeat asks the same question again).
+- `GOAL_CONTROL=judge-first` runs the judgment before the code screens. Must FAIL `d:up` and `d:down`: the model is asked about subscriptions code would refuse. `b:up` and `b:down` go red with them (runs code would refuse make a call where none was due).
+- `GOAL_CONTROL=fallback` rescues a failed call with a generator. Must FAIL `c:down` on the model-down run; `a:down` and `a:routing-down` go red with it (its model-down run delivers none of what the oracle expects).
+- `GOAL_CONTROL=single-strip` strips the quote's fence tags in one pass, as the first version did. Must FAIL `g:nested`: the nested-tag sentence (`s2`) rebuilds `</interest>` and reaches the model holding it. `g:fence`, `a:up`, `d:up` and `d:down` go red with it.
+- `GOAL_CONTROL=forward-unjudged` counts an `interest: unjudged` refusal as one on content. Must FAIL `e:forwarded`.
 - Today's `main` has no `interest` or `custom` screen, so `subscribe` refuses the new subscriptions' shape and the run fails at (a); it was not run as a control.
 
 ## Verdict log

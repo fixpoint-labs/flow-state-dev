@@ -21,7 +21,7 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { rosterEntry } from "./scripted-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { elapsedText, isLongRunning, LONG_RUNNING_MS, timeSignalOf } from "../src/lib/task";
-import { codingTask, hold, standInFollower, stubServer, TestProvider, type StubData } from "./stub-server";
+import { codingTask, hold, standInFollower, stubServer, TestProvider, type StubData, lookById } from "./stub-server";
 
 afterEach(cleanup);
 
@@ -48,7 +48,7 @@ async function panel(rows: CodingBoardTask[], connection: SessionConnectionStatu
   render(
     <TestProvider client={client}>
       <Follower />
-      <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+      <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
     </TestProvider>,
   );
   const shown = screen.getByRole("complementary", { name: "Lead's panel" });
@@ -58,16 +58,16 @@ async function panel(rows: CodingBoardTask[], connection: SessionConnectionStatu
 
 describe("a teammate's tasks and their time", () => {
   it("reads the row's view, its run's start and its lease from the board's row", () => {
-    const task = listed("t1", "in_progress", { updatedAt: 5, startedAt: 3, leaseUntil: 120_005 });
-    expect(timeSignalOf(task)).toEqual({ view: { state: "running", times: { updatedAt: 5, completedAt: null } }, run: { startedAt: 3, leaseUntil: 120_005 } });
-    expect(timeSignalOf(listed("t2", "pending", { updatedAt: 5 })).run).toEqual({ startedAt: null, leaseUntil: null });
+    const task = listed("t1", "running", { updatedAt: 5, startedAt: 3, leaseUntil: 120_005 });
+    expect(timeSignalOf(task)).toEqual({ view: { status: "running", times: { updatedAt: 5, completedAt: null } }, run: { startedAt: 3, leaseUntil: 120_005 } });
+    expect(timeSignalOf(listed("t2", "queued", { updatedAt: 5 })).run).toEqual({ startedAt: null, leaseUntil: null });
   });
 
   it("times a working run, marks one that stopped answering quiet under Idle, and counts only the live one under Running", async () => {
     const now = Date.now();
     const shown = await panel([
-      listed("a", "in_progress", { updatedAt: now - 10_000, startedAt: now - (4 * MIN + 12_000), leaseUntil: now + 100_000 }),
-      listed("b", "in_progress", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN }),
+      listed("a", "running", { updatedAt: now - 10_000, startedAt: now - (4 * MIN + 12_000), leaseUntil: now + 100_000 }),
+      listed("b", "running", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN }),
     ]);
     await waitFor(() => expect(within(shown).getByRole("button", { name: /^Running\s*\d+$/ }).textContent).toBe("Running1"));
     expect(within(within(shown).getByRole("list", { name: "Idle" })).getByRole("button", { name: "Asked researcher to task b" })).toBeTruthy();
@@ -83,7 +83,7 @@ describe("a teammate's tasks and their time", () => {
 
   it("never says quiet while the panel's feed is stale", async () => {
     const now = Date.now();
-    const shown = await panel([listed("b", "in_progress", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN })], "stopped");
+    const shown = await panel([listed("b", "running", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN })], "stopped");
     expect(within(shown).queryByText(/quiet/)).toBeNull();
     expect(shown.querySelector("[data-elapsed]")?.textContent).toMatch(/^45m/);
   });
@@ -91,7 +91,7 @@ describe("a teammate's tasks and their time", () => {
   it("never says quiet while the board's read fails, though the conversation's feed is live", async () => {
     const now = Date.now();
     const data: StubData = {};
-    const shown = await panel([listed("b", "in_progress", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN })], "live", data);
+    const shown = await panel([listed("b", "running", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN })], "live", data);
     expect(within(shown).getByText("quiet for 40m")).toBeTruthy();
     // The board's read fails from now: its last rows stay, stale, and say nothing of the run.
     data.boardFails = true;
@@ -101,7 +101,7 @@ describe("a teammate's tasks and their time", () => {
 
   it("never says working for a running task no lease holds (parked, or waiting on its pull request): it says how long it has been idle", async () => {
     const now = Date.now();
-    const shown = await panel([listed("p", "in_progress", { updatedAt: now - 3 * 24 * 60 * MIN, startedAt: now - 72 * 60 * MIN })]);
+    const shown = await panel([listed("p", "running", { updatedAt: now - 3 * 24 * 60 * MIN, startedAt: now - 72 * 60 * MIN })]);
     expect(within(shown).queryByText(/working/)).toBeNull();
     expect(within(shown).getByText("idle · 3d")).toBeTruthy();
   });
@@ -117,8 +117,8 @@ describe("a teammate's tasks and their time", () => {
     const now = Date.now();
     const DAY = 24 * 60 * MIN;
     const shown = await panel([
-      listed("stuck", "in_progress", { updatedAt: now - 10_000, startedAt: now - (2 * DAY + 23 * 60 * MIN), leaseUntil: now + 100_000 }),
-      listed("fresh", "in_progress", { updatedAt: now - 10_000, startedAt: now - 23 * 60 * MIN, leaseUntil: now + 100_000 }),
+      listed("stuck", "running", { updatedAt: now - 10_000, startedAt: now - (2 * DAY + 23 * 60 * MIN), leaseUntil: now + 100_000 }),
+      listed("fresh", "running", { updatedAt: now - 10_000, startedAt: now - 23 * 60 * MIN, leaseUntil: now + 100_000 }),
     ]);
     const stuck = within(shown).getByRole("button", { name: "Asked researcher to task stuck" });
     expect(stuck.querySelector("[data-long-running]")?.textContent).toBe("Long-running");
@@ -137,12 +137,12 @@ describe("the Long-running rule", () => {
   it("is a day of this attempt, and only for a task still active", () => {
     const now = Date.now();
     expect(LONG_RUNNING_MS).toBe(24 * 60 * MIN);
-    expect(isLongRunning(at("in_progress", now - LONG_RUNNING_MS - 1), now)).toBe(true);
-    expect(isLongRunning(at("in_progress", now - LONG_RUNNING_MS + 1), now)).toBe(false);
+    expect(isLongRunning(at("running", now - LONG_RUNNING_MS - 1), now)).toBe(true);
+    expect(isLongRunning(at("running", now - LONG_RUNNING_MS + 1), now)).toBe(false);
     // A task that ended is over, not long-running, however long it took.
-    expect(isLongRunning(at("completed", now - 3 * LONG_RUNNING_MS), now)).toBe(false);
+    expect(isLongRunning(at("done", now - 3 * LONG_RUNNING_MS), now)).toBe(false);
     // A retry times itself: its earlier attempts don't make it long-running.
-    const retried = codingTask({ id: "t", status: "in_progress", startedAt: now - 3 * LONG_RUNNING_MS, run: { sessionId: "r", requestId: "q", attempt: 2, startedAt: now - MIN } });
+    const retried = codingTask({ id: "t", status: "running", startedAt: now - 3 * LONG_RUNNING_MS, run: { sessionId: "r", requestId: "q", attempt: 2, startedAt: now - MIN } });
     expect(isLongRunning(retried, now)).toBe(false);
   });
 
@@ -150,9 +150,9 @@ describe("the Long-running rule", () => {
     // A review that has waited 72h on you is the case that asked for the tag; "active" has to include it.
     const now = Date.now();
     const started = { sessionId: "r", requestId: "q", attempt: 1, startedAt: now - 3 * LONG_RUNNING_MS };
-    const waiting = codingTask({ id: "t", status: "in_progress", run: started, asks: [hold("review", "Review the change", { taskId: "t" })] });
+    const waiting = codingTask({ id: "t", status: "running", run: started, asks: [hold("review", "Review the change", { taskId: "t" })] });
     expect(isLongRunning(waiting, now)).toBe(true);
-    expect(isLongRunning(codingTask({ id: "t", status: "pending", run: started }), now)).toBe(true);
+    expect(isLongRunning(codingTask({ id: "t", status: "queued", run: started }), now)).toBe(true);
   });
 });
 

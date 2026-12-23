@@ -3,13 +3,10 @@
  * The roster flow: a flow that runs no worker, which answers a user's roster
  * and changes it. Its `roster` view joins the user's own workers and the
  * standard ones at user scope, with no session (`roster-view.ts`), and its
- * `workerUsage` view reads what each of them spent (`worker-usage.ts`), and its
- * `workstreamReport` view a workstream entry's report; its roster
+ * `workerUsage` view reads what each of them spent (`worker-usage.ts`); its roster
  * actions (hire, fork, edit, fire, reset) run in a session of it, and it adds
- * no endpoint. It declares the projects at both scopes and
- * the workstream entries too, so a client reads the projects its user may,
- * private ones included, and a project's entries by its prefix, by scope with
- * no session. It
+ * no endpoint. It declares the projects at both scopes, so a client reads the
+ * projects its user may, private ones included, by scope with no session. It
  * declares the organization's worker inventory (`inventory/workers/*`), so the
  * same session reads who the organization's workers are without a coordinator
  * session to read it through. It declares the user's worker message log
@@ -29,11 +26,12 @@ import type { ViewDefinition } from "@flow-state-dev/core";
 import type { ActionEntry, BlockDefinition, SchedulesConfig } from "@flow-state-dev/core/types";
 import { ROUTINES_VIEW } from "../routines/keys";
 import { workerMessagesResources } from "../messages/message-log";
+import { OPEN_WORKGROUP_ENTRY } from "../messages/keys";
+import { openWorkgroupEntry } from "../messages/workgroup";
 import { defineWorkerMessagesView } from "../messages/worker-messages-view";
-import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
+import { PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
 import type { WorkerInstallation } from "./installation";
-import { defineWorkstreamReportView } from "../projects/workstream-report-view";
-import { CONVERSATION_BOARD_VIEW, INBOX_VIEW, ROSTER_FLOW, ROSTER_VIEW, SESSION_TURNS_VIEW, WORKER_INSTRUCTIONS_VIEW, WORKER_MESSAGES_VIEW, WORKER_SESSIONS_VIEW, WORKER_USAGE_VIEW, WORKSTREAM_REPORT_VIEW } from "./keys";
+import { CONVERSATION_BOARD_VIEW, INBOX_VIEW, ROSTER_FLOW, ROSTER_VIEW, SESSION_TURNS_VIEW, WORKER_INSTRUCTIONS_VIEW, WORKER_MESSAGES_VIEW, WORKER_SESSIONS_VIEW, WORKER_USAGE_VIEW } from "./keys";
 import { defineWorkerInstructionsView } from "./worker-instructions-view";
 import { defineSessionTurnsView, defineWorkerSessionsView } from "./session-views";
 import { defineRosterView } from "./roster-view";
@@ -70,6 +68,8 @@ export function defineWorkerRosterFlow(
     ...(routines === undefined ? {} : { schedules: routines.schedules }),
     ...(routines?.seed === undefined ? {} : { request: { hooks: { requestStarted: [routines.seed] } } }),
     actions,
+    // FIX-3311: a workgroup's open, from a workstream's act, which reads the roster here.
+    internal: { actions: { [OPEN_WORKGROUP_ENTRY]: openWorkgroupEntry(installation) } },
     // FIX-2623: the roster, answered at user scope with no session. FIX-2624:
     // and what each of the user's workers spent, the same way.
     views: {
@@ -86,8 +86,6 @@ export function defineWorkerRosterFlow(
       [INBOX_VIEW]: defineInboxView(installation),
       // FIX-2946: one conversation's board, read across the user's sessions.
       [CONVERSATION_BOARD_VIEW]: defineConversationBoardView(),
-      // FIX-2624: a workstream entry's report, which a direct read doesn't serve (it is content).
-      [WORKSTREAM_REPORT_VIEW]: defineWorkstreamReportView(),
       // FIX-2624: the user's routines, the app's declared ones joined in.
       ...(routines?.view === undefined ? {} : { [ROUTINES_VIEW]: routines.view })
     }

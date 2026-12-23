@@ -5,15 +5,17 @@
  * Each run gets only Claude Code's environment, records its work, may read,
  * write, edit and run commands in `acceptEdits`, and reads the folder's own
  * settings with every hook off: a turn could write a hook that runs itself on
- * the next. `plan: true` gives `claude-code-plan`, in `plan` mode, whose own
+ * the next. `userSettings: true` adds the operator's own `~/.claude` settings,
+ * hooks still off. `plan: true` gives `claude-code-plan`, in `plan` mode, whose own
  * level is `read-only`.
  */
-import { harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessModel } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
 import { claudeCodeAgent } from "./agent";
 import type { ClaudeCodeAuthPreference } from "./auth-preference";
 import { CLAUDE_CODE_PASS } from "./env-pass";
 import { listClaudeCodeModels } from "./model-list";
+import type { ClaudeCodeEffort } from "./types";
 import { readClaudeCodeUsage } from "./usage";
 
 const DEFAULT_ALLOWED_TOOLS = ["Read", "Write", "Edit", "Bash"] as const;
@@ -61,6 +63,25 @@ export interface ClaudeCodeHarnessOptions {
    * Ignored with `plan`, whose level is always `read-only`.
    */
   access?: HarnessAccess;
+  /**
+   * How hard a run thinks when the model it is fed names no effort: a
+   * selection's `params.effort` (`{ id, params: { effort: "max" } }`, one of
+   * the variants the model list reports) wins. Absent: Claude Code's own.
+   */
+  effort?: ClaudeCodeEffort;
+  /**
+   * When true, a run also loads the operator's own Claude Code settings
+   * (`~/.claude`: their `CLAUDE.md`, skills, agents, plugins, MCP servers and
+   * `settings.json`), as the `claude` CLI does, under the folder's. Their hooks
+   * stay off. Default false: a run is the same whoever operates the machine.
+   */
+  userSettings?: boolean;
+}
+
+/** The effort a fed selection names in its params, if any. */
+function effortOf(model: HarnessModel | null | undefined): ClaudeCodeEffort | undefined {
+  const effort = typeof model === "object" && model !== null ? model.params?.effort : undefined;
+  return typeof effort === "string" && effort !== "" ? (effort as ClaudeCodeEffort) : undefined;
 }
 
 /**
@@ -90,6 +111,12 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         ...feeds,
         // The fed model's id (a task's frozen one); with none fed, Claude Code's own default.
         ...(model === undefined ? {} : { model: async (ctx) => harnessModelId(await model(ctx)) }),
+        // The fed selection's effort, else the option's; with neither, Claude Code's own.
+        ...(model === undefined
+          ? options.effort === undefined
+            ? {}
+            : { effort: options.effort }
+          : { effort: async (ctx) => effortOf(await model(ctx)) ?? options.effort }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
         ...ownLevelAccess(feeds.access, own),
         env: env(),
@@ -98,7 +125,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         recordWork: true,
         allowedTools,
         permissionMode: plan ? "plan" : "acceptEdits",
-        settingSources: ["project"],
+        settingSources: options.userSettings === true ? ["user", "project"] : ["project"],
         settings: {
           disableAllHooks: true,
           ...(options.disableSkillShellExecution === true ? { disableSkillShellExecution: true } : {}),

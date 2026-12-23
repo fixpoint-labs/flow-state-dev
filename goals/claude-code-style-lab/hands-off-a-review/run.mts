@@ -12,6 +12,8 @@
  * *Resolve*; a question that isn't about a region is answered in the thread's
  * view, as a person would.
  *
+ * A failure's tag is its signal's number (`1` to `5`).
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command). Each plants a change in a
  * worker file for the run and puts it back after:
  *   - `region-line`: the thread worker told to ask which region matters before it starts. Must FAIL 2.
@@ -24,16 +26,17 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
-import { goalAttempts, goalTmpDir, loadFixture, REPO_ROOT, runGoal, stopProcessGroup, type Tell } from "../../lib/index.mts";
+import { goalAttempts, goalTmpDir, loadFixture, REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { LAB, makeRepository, sleep, startLab } from "../lab.mts";
+import { failEach, LAB, makeRepository, sleep, startLab } from "../lab.mts";
 
 const fixture = loadFixture<{ project: string; ask: string; ids: string[]; detail: string; done: string; goAhead: string }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 const THREAD = "desk.thread";
 const WORKERS = join(LAB, "workforce", "teams", "desk", "workers");
-const OPEN = new Set(["pending", "in_progress", "held"]);
+const OPEN = new Set(["queued", "running", "waiting"]);
 /** A run this many words long, written again, counts as repeated. */
 const RUN_WORDS = 8;
 /**
@@ -49,7 +52,7 @@ const LONGEST_ANSWER = 300;
  * replaces the line this change added with its opposite, so the check sees the lab without it.
  */
 const PLANTS: Record<string, { file: string; from: string; to: string }> = {
-  "region-line": { file: "thread/WORKER.md", from: "and start on it at once.", to: "and before you start, ask which region matters (holdTaskForUser)." },
+  "region-line": { file: "thread/WORKER.md", from: "and start on it at once.", to: "and before you start, ask which region matters (askUser)." },
   "thin-handoff": {
     file: "lead/WORKER.md",
     from: "A thread sees only its goal, so write each goal so it can be done with nothing else",
@@ -88,7 +91,7 @@ function repeatedShare(source: string, text: string): number {
 }
 
 /** One attempt: a fresh lab and project, the ask, its threads to the end, and the lead's words after. */
-async function attempt(n: number, failures: string[], notes: string[], tell: Tell): Promise<"retry" | "graded"> {
+async function attempt(n: number, failures: string[], notes: string[], over: LegContext["over"]): Promise<"retry" | "graded"> {
   const scratch = goalTmpDir(`claude-code-style-review-${n}`);
   const repo = makeRepository(join(scratch, "repo"));
   const lab = await startLab(join(scratch, "data"), USER, { CLAUDE_CODE_STYLE_REPOSITORIES: repo });
@@ -146,7 +149,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     }
     // Let the turn finish filing before the goals are read.
     await main.locator('[role="status"]').waitFor({ state: "detached", timeout: 5 * 60_000 }).catch(() => undefined);
-    filed = tell.over("1 · threads filed for the ask", await rowsOf(sessionId));
+    filed = over("1 · threads filed for the ask", await rowsOf(sessionId));
     for (const task of filed) {
       const missing = fixture.ids.filter((id) => !String(task.goal).includes(id));
       if (missing.length > 0) failures.push(`1: "${task.title ?? task.goal}"'s goal doesn't carry ${missing.join(", ")}: ${JSON.stringify(task.goal)}`);
@@ -164,7 +167,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
         if (!filed.some((f) => f.id === task.id) || resolved.has(task.id)) continue;
         if (!OPEN.has(task.status)) {
           resolved.add(task.id);
-          if (task.status !== "completed") failures.push(`3: "${task.title ?? task.goal}" ended ${task.status}: ${task.statusNote ?? ""}`);
+          if (task.status !== "done") failures.push(`3: "${task.title ?? task.goal}" ended ${task.status}: ${task.statusNote ?? ""}`);
           continue;
         }
         const question = (task.holds ?? []).find((h: any) => h.ask?.kind === "question");
@@ -224,7 +227,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       replies.push(reply);
       await button.click();
     }
-    tell.over("4 · result replies read from opened lines", replies);
+    over("4 · result replies read from opened lines", replies);
     // A task's work view says what happened in words: no tool names, task ids or null.
     const toolLines: string[] = [];
     for (const task of filed) {
@@ -234,7 +237,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       toolLines.push(...(await threadView().locator('[data-line="steps"]').allTextContents()));
       await back();
     }
-    tell.over("4 · tool lines in the task views", toolLines);
+    over("4 · tool lines in the task views", toolLines);
     const raw = toolLines.filter((text) => /\b[a-z]+[A-Z]\w*\b|task_|\bnull\b/.test(text));
     if (raw.length > 0) failures.push(`4: task views show raw tool lines: ${raw.slice(0, 3).join(" | ")}`);
 
@@ -253,8 +256,8 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       notes.push(`attempt ${n}: every thread answered into the conversation, so no result reached the lead; retrying`);
       return "retry";
     }
-    tell.over("5 · threads whose result the lead took in a turn", taken);
-    tell.over("5 · the lead's words after the results", after, { emptyIs: "the claim: the lead adds nothing the result line already holds" });
+    over("5 · threads whose result the lead took in a turn", taken);
+    over("5 · the lead's words after the results", after, { emptyIs: "the claim: the lead adds nothing the result line already holds" });
     for (const reply of replies) {
       const share = repeatedShare(reply, after.join("\n"));
       notes.push(`5: the lead wrote ${Math.round(share * 100)}% of a reply again`);
@@ -264,7 +267,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     const said = after.join("\n");
     if (listItems > 0) failures.push(`5: the lead listed the result again, in ${listItems} list item(s)`);
     else if (said.length > LONGEST_ANSWER * taken.length) failures.push(`5: the lead wrote ${said.length} characters after ${taken.length} result(s), more than a short answer`);
-    if (errors.length > 0) failures.push(`page errors: ${errors.join(" | ")}`);
+    if (errors.length > 0) failures.push(`page-errors: ${errors.join(" | ")}`);
     notes.push(`${filed.length} thread(s): ${filed.map((t) => JSON.stringify(t.goal).slice(0, 160)).join(" / ")}; lead after: ${after.join(" ").length} chars`);
     return "graded";
   } finally {
@@ -273,23 +276,26 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
   }
 }
 
-await runGoal(async (failures, tell) => {
-  // The pages `--app` serves are the lab's built ones.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
-  const unplant = plant(CONTROL);
-  try {
+await goal("claude-code-style-lab › it hands off a review", { model: "the lab's default" })
+  .control("region-line", { mustFail: ["2"] })
+  .control("thin-handoff", { mustFail: ["1"] })
+  .control("restate", { mustFail: ["5"] })
+  .it("a review goes to a thread with what it needs, and comes back as one line the lead does not repeat", async ({ control, fail, over, evidence, defer }) => {
+    // The pages `--app` serves are the lab's built ones.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
+    defer(plant(control));
     const notes: string[] = [];
     const attempts = goalAttempts(3);
     for (let n = 1; n <= attempts; n += 1) {
-      if ((await attempt(n, failures, notes, tell)) === "graded") {
+      const failures: string[] = [];
+      if ((await attempt(n, failures, notes, over)) === "graded") {
         // A failing run prints its notes too: they are what a reader needs to see why.
         if (failures.length > 0) console.error(`notes: ${notes.join("; ")}`);
-        return { failures, evidence: `attempt ${n} of ${attempts}: ${notes.join("; ")}` };
+        failEach(failures, fail);
+        evidence(`attempt ${n} of ${attempts}: ${notes.join("; ")}`);
+        return;
       }
     }
-    failures.push(`the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
-    return { failures, evidence: "" };
-  } finally {
-    unplant();
-  }
-});
+    fail("attempts", `the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
+  })
+  .run();

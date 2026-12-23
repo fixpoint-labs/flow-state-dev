@@ -19,6 +19,7 @@ export default defineConfig({
       "@flow-state-dev/core/attachments": resolve(root, "packages/core/src/attachments.ts"),
       "@flow-state-dev/core/flow-state-dir": resolve(root, "packages/core/src/flow-state-dir.ts"),
       "@flow-state-dev/core": resolve(root, "packages/core/src/index.ts"),
+      "@flow-state-dev/testing/bundle": resolve(root, "packages/testing/src/bundle.ts"),
       "@flow-state-dev/testing": resolve(root, "packages/testing/src/index.ts"),
     },
   },

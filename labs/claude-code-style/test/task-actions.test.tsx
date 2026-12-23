@@ -56,8 +56,8 @@ async function vendorSession(): Promise<VendorControl> {
   const picker = await screen.findByRole("region", { name: "Choose a project" });
   fireEvent.click(await within(picker).findByRole("button", { name: "vendor-notes" }, SLOW));
   await ask("Compare Acme and Globex for us.");
-  await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("completed"), SLOW);
-  await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("in_progress"), SLOW);
+  await waitFor(() => expect(row("Research Acme").dataset.taskStatus).toBe("done"), SLOW);
+  await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("running"), SLOW);
   return control;
 }
 
@@ -67,7 +67,7 @@ describe("the tasks pane's sheet", () => {
     fireEvent.click(row("Research Globex"));
     const work = sheet("Research Globex");
     const actions = within(work).getByTestId("task-action-row");
-    expect(actions.dataset.status).toBe("in_progress");
+    expect(actions.dataset.status).toBe("running");
     expect(within(actions).getByRole("button", { name: "Cancel" })).toBeTruthy();
     expect(within(actions).getByRole("textbox", { name: "Steer this task" })).toBeTruthy();
     expect(within(actions).queryByRole("button", { name: "Retry" })).toBeNull();
@@ -87,7 +87,7 @@ describe("the tasks pane's sheet", () => {
     const control = await vendorSession();
     fireEvent.click(row("Research Globex"));
     fireEvent.click(within(sheet("Research Globex")).getByRole("button", { name: "Cancel" }));
-    expect(row("Research Globex").dataset.taskStatus).toBe("in_progress");
+    expect(row("Research Globex").dataset.taskStatus).toBe("running");
     fireEvent.click(within(sheet("Research Globex")).getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("cancelled"), SLOW);
     const retry = await within(sheet("Research Globex")).findByRole("button", { name: "Retry" }, SLOW);
@@ -162,7 +162,7 @@ describe("a thread's view", () => {
     control.fixExports();
     fireEvent.click(within(view).getByRole("button", { name: "Retry" }));
     // Run again, and this time it works.
-    await waitFor(() => expect(within(view).queryByTestId("task-action-row")?.dataset.status ?? "completed").not.toBe("errored"), SLOW);
+    await waitFor(() => expect(within(view).queryByTestId("task-action-row")?.dataset.status ?? "done").not.toBe("failed"), SLOW);
   });
 });
 
@@ -171,7 +171,7 @@ describe("a failed task's sheet", () => {
     // Globex's research fails while it runs.
     const control = await vendorSession();
     control.failGlobex("The pricing page answered 503.");
-    await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("errored"), SLOW);
+    await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("failed"), SLOW);
     const done = within(pane()).getByText(/Done · /).closest("details")!;
     done.open = true;
     fireEvent.click(row("Research Globex"));

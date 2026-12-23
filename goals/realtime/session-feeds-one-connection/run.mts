@@ -41,6 +41,10 @@
  *   GOAL_CONTROL=page-on-wake        the client reads one page and leaves the cursor: k must FAIL.
  * The session-stream control (feeds on a held stream) is this file run on the
  * parent of the change, `main`: see goal.md.
+ *
+ * Built on the goal DSL as one `.it`: the legs run in turn on shared hosts, and
+ * each assertion keeps its tag (`a:within-1s`, …); a control must redden exactly
+ * its own. `--list` prints the controls.
  */
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
@@ -51,10 +55,9 @@ import { createFlowApiRouter, createFlowRegistry, type StoreRegistry } from "@fl
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { crossingBus } from "../../lib/crossing-bus.mts";
-import { runPatchedGoal, goalTmpDir, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-session-feeds");
 /** A browser's HTTP/1.1 connections per origin. */
 const POOL = 6;
 /** The runs one changes read answers at most (`SESSION_RUNS_PAGE`). */
@@ -80,13 +83,17 @@ const PATCHES: Record<string, ModulePatch[]> = {
   "page-on-wake": [{ module: "packages/client/src/session-client/follow-session.ts", from: String.raw`while \(cursor !== undefined\) \{`, to: "while (cursor !== undefined && restarts < 0) {" }]
 };
 
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({ patches: PATCHES[CONTROL]!, scratch: SCRATCH, label: `control ${CONTROL}:`, env: { GOAL_SCRATCH: SCRATCH } }).status);
-}
+/** The assertions each control must redden, and the co-failures it may also turn red. */
+const CONTROLS: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
+  "floor-only-runs": { mustFail: ["g:run-ends"] },
+  // With nothing read at the acknowledgement, the reconnect's replies are lost too.
+  "read-before-ack": { mustFail: ["e:handover"], alsoRed: ["f:reconnect"] },
+  "no-push-as-lost": { mustFail: ["h:no-push-live"] },
+  "unpaged-open": { mustFail: ["i:no-widening"] },
+  "truncate-on-expiry": { mustFail: ["j:resync-after-expiry"] },
+  // The expiry leg follows the same cursor, so it is left on one page too.
+  "page-on-wake": { mustFail: ["k:quiet-paging"], alsoRed: ["j:resync-after-expiry"] }
+};
 
 // ---------------------------------------------------------------------------
 // Observing the sockets and the host (taps only: nothing here changes what a client does)
@@ -405,7 +412,10 @@ async function timed<T>(read: Promise<T>, withinMs: number): Promise<number | un
 // The legs
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
+const declared = goal("realtime › session feeds share one connection per client", { model: "n/a" });
+for (const [name, grade] of Object.entries(CONTROLS)) declared.control(name, { patches: PATCHES[name]!, ...grade });
+await declared.it("a client's session feeds share one connection", async (ctx) => {
+  const { fail, over } = ctx;
   const evidence: string[] = [];
   const hosts: Host[] = [];
   const feeds: Watched[] = [];
@@ -423,12 +433,12 @@ await runGoal(async (failures, tell) => {
       feeds.push(...watched);
       const allLive = await until(() => watched.every((w) => w.feed.getSnapshot().state === "live"), 15_000);
       const live = watched.filter((w) => w.feed.getSnapshot().state === "live").length;
-      tell.over(`a:read-answers · ${count} feeds live before the read`, watched.filter((w) => w.feed.getSnapshot().state === "live"));
-      if (!allLive) failures.push(`a:read-answers: only ${live} of ${count} feeds were live within 15 s`);
+      over(`a:read-answers · ${count} feeds live before the read`, watched.filter((w) => w.feed.getSnapshot().state === "live"));
+      if (!allLive) fail("a:read-answers", `only ${live} of ${count} feeds were live within 15 s`);
 
       const answered = await timed(tab2.sessions.get(sessions[0]!), 5_000);
-      if (answered === undefined) failures.push(`a:read-answers: with ${count} feeds open, a view read never answered within 5 s`);
-      else if (answered >= 1_000) failures.push(`a:read-answers: with ${count} feeds open, a view read answered in ${answered} ms (bound 1000)`);
+      if (answered === undefined) fail("a:read-answers", `with ${count} feeds open, a view read never answered within 5 s`);
+      else if (answered >= 1_000) fail("a:read-answers", `with ${count} feeds open, a view read answered in ${answered} ms (bound 1000)`);
       else evidence.push(`a(${count}): view read answered in ${answered} ms`);
 
       const latencies: number[] = [];
@@ -443,17 +453,17 @@ await runGoal(async (failures, tell) => {
           else latencies.push(Math.max(0, shown - saved));
         })
       );
-      const graded = tell.over(`b:replies-live · ${count} replies shown`, latencies);
-      if (missing.length > 0) failures.push(`b:replies-live: ${missing.length} of ${count} replies never showed within 4 s`);
+      const graded = over(`b:replies-live · ${count} replies shown`, latencies);
+      if (missing.length > 0) fail("b:replies-live", `${missing.length} of ${count} replies never showed within 4 s`);
       const slow = graded.filter((ms) => ms >= 2_000);
-      if (slow.length > 0) failures.push(`b:replies-live: ${slow.length} of ${count} replies showed after 2000 ms (slowest ${Math.max(...slow)} ms)`);
+      if (slow.length > 0) fail("b:replies-live", `${slow.length} of ${count} replies showed after 2000 ms (slowest ${Math.max(...slow)} ms)`);
       else if (graded.length === count) evidence.push(`b(${count}): replies shown in at most ${Math.max(...graded)} ms`);
 
       await delay(1_500);
       const holding = held(on);
       const total = holding.requests.length + holding.sockets;
-      tell.over(`c:held · connections the host holds for the tab`, [...holding.requests, ...Array.from({ length: holding.sockets }, () => "socket")], { emptyIs: "nothing held, not even the socket" });
-      if (total > 1) failures.push(`c:held: the host holds ${total} long-lived connections with ${count} feeds (${holding.sockets} sockets, ${holding.requests.length} requests: ${holding.requests.slice(0, 3).join(", ")})`);
+      over(`c:held · connections the host holds for the tab`, [...holding.requests, ...Array.from({ length: holding.sockets }, () => "socket")], { emptyIs: "nothing held, not even the socket" });
+      if (total > 1) fail("c:held", `the host holds ${total} long-lived connections with ${count} feeds (${holding.sockets} sockets, ${holding.requests.length} requests: ${holding.requests.slice(0, 3).join(", ")})`);
       else evidence.push(`c(${count}): ${total} held (${holding.sockets} socket)`);
       closeAll();
     }
@@ -472,17 +482,17 @@ await runGoal(async (failures, tell) => {
       await until(() => all.feed.getSnapshot().state === "live" && stops.feed.getSnapshot().state === "live", 10_000);
       const newest = await until(() => stops.feed.getSnapshot().items.some((item) => (item as { value?: { n?: number } }).value?.n === 50), 5_000);
       const stopItems = stops.feed.getSnapshot().items;
-      tell.over("d:shared · the filtered feed's items", stopItems);
-      if (!newest) failures.push(`d:shared: the filtered feed never showed its newest match (it shows ${stopItems.length} items)`);
+      over("d:shared · the filtered feed's items", stopItems);
+      if (!newest) fail("d:shared", `the filtered feed never showed its newest match (it shows ${stopItems.length} items)`);
       await delay(1_200);
       const before = on.served.length;
       await act(tab1, on, id, "say", { text: "one write" });
       await until(() => all.shown("one write") !== undefined, 3_000);
       await delay(1_500);
       const reads = on.served.slice(before).filter((url) => url.includes(`/sessions/${encodeURIComponent(id)}/`) && /\/(changes|stream)/.test(url));
-      tell.over("d:shared · follow reads after one write", reads, { emptyIs: "no read woke: the write never reached the session" });
+      over("d:shared · follow reads after one write", reads, { emptyIs: "no read woke: the write never reached the session" });
       const holding = held(on, encodeURIComponent(id)).requests;
-      if (reads.length !== 1 || holding.length > 0) failures.push(`d:shared: one write made ${reads.length} follow reads and the host holds ${holding.length} for the session (want 1 and 0)`);
+      if (reads.length !== 1 || holding.length > 0) fail("d:shared", `one write made ${reads.length} follow reads and the host holds ${holding.length} for the session (want 1 and 0)`);
       else if (newest) evidence.push("d: one follow read per write for two feeds, none held; filtered feed shows its newest match");
       closeAll();
     }
@@ -508,9 +518,9 @@ await runGoal(async (failures, tell) => {
       feeds.push(w);
       await until(() => w.shown("handover") !== undefined, 8_000);
       const copies = w.feed.getSnapshot().items.filter((item) => textOf(item) === "handover");
-      tell.over("e:handover · copies of the reply shown", copies);
-      if (wrote === undefined) failures.push("e:handover: the socket never minted, so the leg can't time its write");
-      else if (copies.length !== 1) failures.push(`e:handover: the reply saved before the acknowledgement shows ${copies.length} times (want exactly 1)`);
+      over("e:handover · copies of the reply shown", copies);
+      if (wrote === undefined) fail("e:handover", "the socket never minted, so the leg can't time its write");
+      else if (copies.length !== 1) fail("e:handover", `the reply saved before the acknowledgement shows ${copies.length} times (want exactly 1)`);
       else evidence.push("e: the handover reply shows once");
       closeAll();
     }
@@ -542,11 +552,11 @@ await runGoal(async (failures, tell) => {
       const states = w.states.slice(statesBefore);
       const items = w.feed.getSnapshot().items;
       const copies = ["while it is dropped", "while it re-mints"].map((text) => items.filter((item) => textOf(item) === text).length);
-      tell.over("f:reconnect · states after the drop", states);
-      if (copies.some((n) => n !== 1)) failures.push(`f:reconnect: the replies show ${copies.join(" and ")} times (want 1 and 1)`);
-      if (!states.includes("reconnecting")) failures.push(`f:reconnect: the feed never said reconnecting after the drop (${states.join(" → ")})`);
-      if (states.includes("lapsed")) failures.push(`f:reconnect: the feed said lapsed while its reads landed (${states.join(" → ")})`);
-      if (mints < 2) failures.push("f:reconnect: the socket never re-minted, so the leg can't tell");
+      over("f:reconnect · states after the drop", states);
+      if (copies.some((n) => n !== 1)) fail("f:reconnect", `the replies show ${copies.join(" and ")} times (want 1 and 1)`);
+      if (!states.includes("reconnecting")) fail("f:reconnect", `the feed never said reconnecting after the drop (${states.join(" → ")})`);
+      if (states.includes("lapsed")) fail("f:reconnect", `the feed said lapsed while its reads landed (${states.join(" → ")})`);
+      if (mints < 2) fail("f:reconnect", "the socket never re-minted, so the leg can't tell");
       if (copies.every((n) => n === 1) && states.includes("reconnecting") && !states.includes("lapsed")) evidence.push(`f: ${states.join(" → ")}; each reply once`);
       closeAll();
     }
@@ -563,13 +573,13 @@ await runGoal(async (failures, tell) => {
       await until(() => w.feed.getSnapshot().state === "live", 10_000);
       const [key] = await spawnRuns(tab1, on, id, "g", 1);
       const listed = await until(() => (w.feed.getSnapshot().runs?.length ?? 0) === 1, 5_000);
-      if (!listed) failures.push("g:run-ends: the run never showed in runs");
+      if (!listed) fail("g:run-ends", "the run never showed in runs");
       // A write in the session wakes a read while the run runs: the run must still be there after it.
       await act(tab1, on, id, "say", { text: "still running" });
       await until(() => w.shown("still running") !== undefined, 4_000);
       await delay(1_200);
       const stillThere = w.feed.getSnapshot().runs?.length ?? 0;
-      if (stillThere !== 1) failures.push(`g:run-ends: a read while the run runs left ${stillThere} runs (want 1)`);
+      if (stillThere !== 1) fail("g:run-ends", `a read while the run runs left ${stillThere} runs (want 1)`);
       // A write in the session touches its runs' records too. Past the read's overlap (5 s), a read with no
       // write (a reconnect's) moves the floor past the run's record, so the read after it finds the run only
       // by the ids handed back.
@@ -581,13 +591,13 @@ await runGoal(async (failures, tell) => {
         await delay(1_200);
       }
       const pastFloor = w.feed.getSnapshot().runs?.length ?? 0;
-      if (pastFloor !== 1) failures.push(`g:run-ends: a read past the run's last change left ${pastFloor} runs while it runs (want 1)`);
+      if (pastFloor !== 1) fail("g:run-ends", `a read past the run's last change left ${pastFloor} runs while it runs (want 1)`);
       const ended = Date.now();
       releases.get(key!)!();
       const left = await until(() => w.feed.getSnapshot().runs?.length === 0, 4_000);
       const took = Date.now() - ended;
-      tell.over("g:run-ends · runs counts the feed showed", w.runs);
-      if (!left || took >= 2_000) failures.push(`g:run-ends: the ended run ${left ? `left runs after ${took} ms` : "never left runs within 4 s"} (bound 2000)`);
+      over("g:run-ends · runs counts the feed showed", w.runs);
+      if (!left || took >= 2_000) fail("g:run-ends", `the ended run ${left ? `left runs after ${took} ms` : "never left runs within 4 s"} (bound 2000)`);
       else if (listed && stillThere === 1 && pastFloor === 1) evidence.push(`g: the run stayed through a read past its last change, and left ${took} ms after it ended`);
       closeAll();
     }
@@ -606,10 +616,10 @@ await runGoal(async (failures, tell) => {
       await until(() => w.shown("no push") !== undefined, 5_000);
       const shown = w.shown("no push");
       const afterLive = w.states.slice(w.states.indexOf("live") + 1);
-      tell.over("h:no-push-live · states", w.states);
-      if (!live) failures.push(`h:no-push-live: the feed never reached live (${w.states.join(" → ")})`);
-      if (shown === undefined || shown - saved >= 3_000) failures.push(`h:no-push-live: the reply ${shown === undefined ? "never showed" : `showed ${shown - saved} ms after saved`} (bound 3000)`);
-      if (live && afterLive.includes("connecting")) failures.push(`h:no-push-live: the feed said connecting after live (${w.states.join(" → ")})`);
+      over("h:no-push-live · states", w.states);
+      if (!live) fail("h:no-push-live", `the feed never reached live (${w.states.join(" → ")})`);
+      if (shown === undefined || shown - saved >= 3_000) fail("h:no-push-live", `the reply ${shown === undefined ? "never showed" : `showed ${shown - saved} ms after saved`} (bound 3000)`);
+      if (live && afterLive.includes("connecting")) fail("h:no-push-live", `the feed said connecting after live (${w.states.join(" → ")})`);
       if (live && shown !== undefined && shown - saved < 3_000 && !afterLive.includes("connecting")) evidence.push(`h: live at the first read; reply ${shown - saved} ms`);
       closeAll();
     }
@@ -649,10 +659,10 @@ await runGoal(async (failures, tell) => {
           ["five pages of run ids", fivePages.rows],
           ...(replayed ?? []).map((r, n) => [`replayed cursor ${n + 1}`, r.rows] as const)
         ] as Array<readonly [string, number]>;
-        tell.over("i:no-widening · rows read per request", counted);
-        if (cursor === undefined) failures.push("i:no-widening: a read with no floor over three pages of runs handed back no cursor");
+        over("i:no-widening · rows read per request", counted);
+        if (cursor === undefined) fail("i:no-widening", "a read with no floor over three pages of runs handed back no cursor");
         const wide = counted.filter(([, rows]) => rows > bound);
-        if (wide.length > 0) failures.push(`i:no-widening: ${wide.map(([what, rows]) => `${what} read ${rows} rows`).join(", ")} (bound ${bound})`);
+        if (wide.length > 0) fail("i:no-widening", `${wide.map(([what, rows]) => `${what} read ${rows} rows`).join(", ")} (bound ${bound})`);
         else if (cursor !== undefined) evidence.push(`i: rows per request ${counted.map(([what, rows]) => `${what} ${rows}`).join(", ")} (bound ${bound})`);
       }
 
@@ -667,9 +677,9 @@ await runGoal(async (failures, tell) => {
         const whole = await until(() => w.feed.getSnapshot().runs?.length === keys.length, 4_000);
         const took = Date.now() - first;
         const partial = w.runs.filter((n) => n !== null && n !== keys.length);
-        tell.over("k:quiet-paging · runs counts the feed showed", w.runs);
-        if (!whole || took >= 2_000) failures.push(`k:quiet-paging: runs ${whole ? `was whole after ${took} ms` : `never whole within 4 s (shown: ${w.runs.join(", ")})`} (bound 2000)`);
-        if (partial.length > 0) failures.push(`k:quiet-paging: the feed showed a partial run set (${partial.join(", ")} of ${keys.length})`);
+        over("k:quiet-paging · runs counts the feed showed", w.runs);
+        if (!whole || took >= 2_000) fail("k:quiet-paging", `runs ${whole ? `was whole after ${took} ms` : `never whole within 4 s (shown: ${w.runs.join(", ")})`} (bound 2000)`);
+        if (partial.length > 0) fail("k:quiet-paging", `the feed showed a partial run set (${partial.join(", ")} of ${keys.length})`);
         if (whole && took < 2_000 && partial.length === 0) evidence.push(`k: ${keys.length} runs whole ${took} ms after the first read`);
         closeAll();
       }
@@ -677,7 +687,7 @@ await runGoal(async (failures, tell) => {
       // j · the walk's cursor expires before its next page: the feed walks again, and never shows a partial set.
       // The cursor's lifetime is shortened in the host's own module (the same instance `serve()` runs).
       const changesRoute = await import("../../../packages/engine/src/routes/session-changes-routes.ts").catch(() => undefined);
-      if (changesRoute === undefined) failures.push("j:resync-after-expiry: this tree has no changes read to shorten a cursor on");
+      if (changesRoute === undefined) fail("j:resync-after-expiry", "this tree has no changes read to shorten a cursor on");
       else {
         const limits = changesRoute.SESSION_CHANGES_LIMITS;
         const ttl = limits.cursorTtlMs;
@@ -694,10 +704,10 @@ await runGoal(async (failures, tell) => {
           const whole = await until(() => w.feed.getSnapshot().runs?.length === keys.length, 8_000);
           await delay(500);
           const partial = w.runs.filter((n) => n !== null && n !== keys.length);
-          tell.over("j:resync-after-expiry · runs counts the feed showed", w.runs);
-          if (!delayed) failures.push("j:resync-after-expiry: the feed never followed a cursor, so the leg can't tell");
-          if (!whole) failures.push(`j:resync-after-expiry: runs never held all ${keys.length} open runs (shown: ${w.runs.join(", ")})`);
-          if (partial.length > 0) failures.push(`j:resync-after-expiry: the feed showed a partial run set (${partial.join(", ")} of ${keys.length})`);
+          over("j:resync-after-expiry · runs counts the feed showed", w.runs);
+          if (!delayed) fail("j:resync-after-expiry", "the feed never followed a cursor, so the leg can't tell");
+          if (!whole) fail("j:resync-after-expiry", `runs never held all ${keys.length} open runs (shown: ${w.runs.join(", ")})`);
+          if (partial.length > 0) fail("j:resync-after-expiry", `the feed showed a partial run set (${partial.join(", ")} of ${keys.length})`);
           if (delayed && whole && partial.length === 0) evidence.push(`j: after an expired cursor, runs whole (${keys.length}), never partial`);
           closeAll();
         } finally {
@@ -711,5 +721,5 @@ await runGoal(async (failures, tell) => {
     for (const release of releases.values()) release();
     await Promise.all(hosts.map((h) => h.handle.close()));
   }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  ctx.evidence(evidence.join(" · "));
+}).run();

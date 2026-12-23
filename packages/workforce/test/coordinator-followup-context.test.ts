@@ -336,7 +336,7 @@ describe("a follow-up keeps its conversation's context", () => {
     const first = "My laptop won't join the office wifi. [route:devices]";
     const answered = await desk.post(first, 1);
     expect(answered.agentName).toBe("devices");
-    expect((await desk.postRows()).map((row) => [row.assignee, row.status])).toEqual([["devices", "completed"]]);
+    expect((await desk.postRows()).map((row) => [row.assignee, row.status])).toEqual([["devices", "done"]]);
     expect(await desk.requests()).toContainEqual(["onTaskSettled", "in_progress", true]);
 
     // Routed while that request is still open. Its answer is released once the follow-up has been routed.

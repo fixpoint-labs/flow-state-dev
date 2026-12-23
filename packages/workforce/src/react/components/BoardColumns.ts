@@ -47,11 +47,11 @@ import { taskTitle } from "@flow-state-dev/orchestration/tasks";
  * column's position and never a hidden row.
  */
 export const BOARD_STATUS_COLUMNS = [
-  "pending",
-  "in_progress",
-  "held",
-  "completed",
-  "errored",
+  "queued",
+  "running",
+  "waiting",
+  "done",
+  "failed",
   "cancelled"
 ] as const;
 

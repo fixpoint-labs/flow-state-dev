@@ -10,6 +10,9 @@
  * part of it — the flash, the address a control uses, the retired read landing
  * late — lives in the composition rather than in any one hook.
  *
+ * Built on the goal DSL: setup builds the bundle, starts the server and opens
+ * the page; the legs follow goal.md's Signal, (e) graded inside the switch leg.
+ *
  * Run: pnpm tsx goals/flow-instances/devtool-shows-the-selected-copy/run.mts
  */
 import { execFileSync } from "node:child_process";
@@ -17,15 +20,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchChromium } from "../../lib/playwright.mts";
-import type { Browser, Page, Request as PwRequest } from "playwright";
-import {
-  REPO_ROOT,
-  goalTmpDir,
-  loadFixture,
-  runGoal,
-  startHost,
-  type Host,
-} from "../../lib/index.mts";
+import type { Page, Request as PwRequest } from "playwright";
+import { REPO_ROOT, goalTmpDir, loadFixture } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 type Copy = { id: string; marker: string };
 type Fixture = { copies: Copy[]; singleton: Copy; userId: string };
@@ -38,13 +35,8 @@ const PORT = 4288;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const SHOTS = goalTmpDir("devtool-instances");
 
-const failures: string[] = [];
 /** Every API URL the page requested, so an address can be graded, not assumed. */
 const apiCalls: string[] = [];
-
-function check(condition: boolean, failure: string): void {
-  if (!condition) failures.push(failure);
-}
 
 /** API calls addressed to a specific instance, newest last. */
 function addressedTo(id: string): string[] {
@@ -157,6 +149,7 @@ function misaddressedSince(from: number, to: string, other: string): string[] {
  * to the settled state, so a retired read landing late is caught too.
  */
 async function switchTo(
+  { check }: Pick<LegContext, "check">,
   page: Page,
   to: Copy,
   toSession: string,
@@ -167,6 +160,7 @@ async function switchTo(
   await sessionRow(page, to.id, toSession).click();
   const midSwitch = await page.locator("main").innerText();
   check(
+    "flash",
     !midSwitch.includes(from.marker),
     `${from.id}'s result was still on screen under ${to.id} during the switch (read: ${midSwitch.slice(0, 400)})`,
   );
@@ -174,16 +168,19 @@ async function switchTo(
   await page.waitForTimeout(2500);
   const misaddressed = misaddressedSince(callsBeforeSwitch, to.id, from.id);
   check(
+    "misaddressed",
     misaddressed.length === 0,
     `the switch addressed ${from.id}'s request to ${to.id}: ${misaddressed.join(", ")}`,
   );
   const opened = await openSessionId(page);
   check(
+    "opened",
     opened === toSession,
     `picking ${to.id}'s session did not open it (badge: ${opened}, expected ${toSession})`,
   );
   const settled = await page.locator("main").innerText();
   check(
+    "alone",
     settled.includes(to.marker) && !settled.includes(from.marker),
     `switching to ${to.id} did not show its work alone (read: ${settled.slice(0, 400)})`,
   );
@@ -196,24 +193,24 @@ async function dispatch(page: Page, action: string): Promise<void> {
   await page.waitForTimeout(2000);
 }
 
-async function main() {
-  // The bundle the shell serves. Built here rather than assumed, so the goal
-  // cannot pass against a stale artifact from a previous branch.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], {
-    cwd: REPO_ROOT,
-    stdio: "inherit",
-  });
 
-  let server: Host | undefined;
-  let browser: Browser | undefined;
-  try {
+await goal("flow-instances › the DevTool shows the copy you selected", { model: "n/a", issue: "FIX-1324" })
+  .setup(async ({ host, defer, check }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    // The bundle the shell serves. Built here rather than assumed, so the goal
+    // cannot pass against a stale artifact from a previous branch.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+    });
+
     // Run from a scratch cwd: `fsdev dev` puts its SQLite file under
     // `.flow-state/data/app` relative to where it was started, and a goal that reuses
     // the repo's dev database would grade sessions left by the previous run
     // (or by whoever last ran `fsdev dev` here). Each run starts empty.
     const workDir = join(SHOTS, "server");
     mkdirSync(workDir, { recursive: true });
-    server = await startHost({
+    await host({
       name: "the dev server",
       command: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
       args: [
@@ -240,170 +237,149 @@ async function main() {
     };
     const ids = catalog.flows.map((f) => f.id).sort();
     check(
+      "catalog",
       ids.join(",") === [copyA.id, copyB.id, fixture.singleton.id].sort().join(","),
       `the server did not register both copies and the singleton (got: ${ids.join(", ")})`,
     );
 
-    browser = await launchChromium();
+    const browser = await launchChromium();
+    defer(() => browser.close().catch(() => {}));
+    defer(() => writeFileSync(join(SHOTS, "api-calls.txt"), apiCalls.join("\n"), "utf8"));
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     page.on("request", (req: PwRequest) => {
       if (req.url().includes("/api/flows")) apiCalls.push(req.url());
     });
     await page.goto(ORIGIN, { waitUntil: "networkidle" });
-
-    // ---- 1. Both copies are distinguishable, and the singleton is unchanged.
     // The copies are listed under their kind's row, read off the catalog so a
     // swapped fixture still names the right row.
     const kind = catalog.flows.find((f) => f.id === copyA.id)?.kind ?? copyA.id;
+    return { page, kind, sessions: { a: "", b: "" } };
+  })
+  .leg("a", "both copies are distinguishable by exact id, beside the unchanged singleton", async ({ page, kind, check }) => {
     await openKind(page, kind);
     const navText = await page.locator("aside").first().innerText();
     check(
+      "listed",
       navText.includes(copyA.id) && navText.includes(copyB.id),
       `the navigator did not show both copies by id (nav read: ${navText.replace(/\s+/g, " ")})`,
     );
-    check(
-      navText.includes(fixture.singleton.id),
-      "the navigator did not show the singleton alongside the two copies",
-    );
+    check("singleton", navText.includes(fixture.singleton.id), "the navigator did not show the singleton alongside the two copies");
     // One row per copy, each NAMED by its exact id: a row whose accessible name
     // matched both, or neither, would read as zero or two here.
     for (const copy of [copyA, copyB]) {
       const rows = await instanceRow(page, copy.id).count();
-      check(rows === 1, `copy ${copy.id} was not exactly one row by accessible name (found ${rows})`);
+      check("one-row", rows === 1, `copy ${copy.id} was not exactly one row by accessible name (found ${rows})`);
     }
     // The visible label is truncated to fit the rail, so the full id has to be
     // recoverable from the row itself: its copy control carries it.
     const rowTitle = await rowFrame(page, copyB.id)
       .getByRole("button", { name: `Copy instance ID ${copyB.id}`, exact: true })
       .getAttribute("title");
-    check(
-      (rowTitle ?? "").includes(copyB.id),
-      `the full instance id was not discoverable from the row (title: ${rowTitle})`,
-    );
+    check("full-id", (rowTitle ?? "").includes(copyB.id), `the full instance id was not discoverable from the row (title: ${rowTitle})`);
     await shot(page, "01-navigator");
-
-    // ---- 2. A: its own session, its own request, its own result.
-    const sessionA = await openWithNewSession(page, copyA.id);
+  })
+  .leg("b", "copy A gets its own session, its own request and its own result", async ({ page, sessions, check }) => {
+    sessions.a = await openWithNewSession(page, copyA.id);
     await dispatch(page, "inspect");
     const streamA = await page.locator("main").innerText();
+    check("marker", streamA.includes(copyA.marker), `copy A's stream did not show A's marker "${copyA.marker}" (read: ${streamA.slice(0, 400)})`);
+    check("marker", !streamA.includes(copyB.marker), `copy A's stream showed copy B's marker "${copyB.marker}"`);
     check(
-      streamA.includes(copyA.marker),
-      `copy A's stream did not show A's marker "${copyA.marker}" (read: ${streamA.slice(0, 400)})`,
-    );
-    check(
-      !streamA.includes(copyB.marker),
-      `copy A's stream showed copy B's marker "${copyB.marker}"`,
-    );
-    check(
+      "address",
       addressedTo(copyA.id).some((url) => url.includes("/actions/inspect")),
       "the dispatch was not addressed to copy A's exact id",
     );
     await shot(page, "02-copy-a");
-
-    // ---- 3. B, opened while A's work is on screen, gets its own session.
+  })
+  .leg("d", "copy B, opened while A's work is on screen, gets its own session, request and marker, with none of A's requests addressed to it", async ({ page, sessions, check }) => {
     // Opening B's row selects nothing; starting a session under it is what
     // moves the workspace, so that is graded for A's requests leaking across.
     const callsBeforeB = apiCalls.length;
-    const sessionB = await openWithNewSession(page, copyB.id);
-    check(sessionB !== sessionA, "the two copies were handed the same session");
+    sessions.b = await openWithNewSession(page, copyB.id);
+    check("session", sessions.b !== sessions.a, "the two copies were handed the same session");
     // The badge renders before the stream connects: that runs in a passive
     // effect after the commit, and a retired read can land later still. Let the
     // network settle before grading it, as `switchTo` does.
     await page.waitForTimeout(2500);
     const leakedIntoB = misaddressedSince(callsBeforeB, copyB.id, copyA.id);
-    check(
-      leakedIntoB.length === 0,
-      `opening B addressed copy A's request to copy B: ${leakedIntoB.join(", ")}`,
-    );
+    check("misaddressed", leakedIntoB.length === 0, `opening B addressed copy A's request to copy B: ${leakedIntoB.join(", ")}`);
     await shot(page, "03-copy-b-session");
     await dispatch(page, "inspect");
     const streamB = await page.locator("main").innerText();
+    check("marker", streamB.includes(copyB.marker), `copy B's stream did not show B's marker "${copyB.marker}" (read: ${streamB.slice(0, 400)})`);
+    check("marker", !streamB.includes(copyA.marker), `copy B's stream showed copy A's marker "${copyA.marker}"`);
     check(
-      streamB.includes(copyB.marker),
-      `copy B's stream did not show B's marker "${copyB.marker}" (read: ${streamB.slice(0, 400)})`,
-    );
-    check(
-      !streamB.includes(copyA.marker),
-      `copy B's stream showed copy A's marker "${copyA.marker}"`,
-    );
-    check(
+      "address",
       addressedTo(copyB.id).some((url) => url.includes("/actions/inspect")),
       "the dispatch was not addressed to copy B's exact id",
     );
     await shot(page, "04-copy-b");
-
-    // ---- 4. Switch straight between the two, in both directions. Picking the
-    // peer's session row while the other copy's work is on screen IS the switch
-    // an operator makes; both copies have a request installed by now, so each
-    // direction can leak. Back to A first: A's session is offered under A, and
-    // it restores A's work alone.
-    await switchTo(page, copyA, sessionA, copyB, "05-switch-to-a-no-flash");
-    await switchTo(page, copyB, sessionB, copyA, "05b-switch-to-b-no-flash");
-
-    // ---- 5. Per-instance session state, read through the panel's own surface.
+  })
+  .leg("c", "switching straight between the copies, both ways, shows no frame of the other's work and re-addresses none of its requests; back on A, A's work shows alone (e)", async ({ page, sessions, check }) => {
+    // Picking the peer's session row while the other copy's work is on screen
+    // IS the switch an operator makes; both copies have a request installed by
+    // now, so each direction can leak. Back to A first: A's session is offered
+    // under A, and it restores A's work alone.
+    await switchTo({ check }, page, copyA, sessions.a, copyB, "05-switch-to-a-no-flash");
+    await switchTo({ check }, page, copyB, sessions.b, copyA, "05b-switch-to-b-no-flash");
+  })
+  .leg("f", "each session's client state holds its own copy's marker", async ({ sessions, check }) => {
     const stateA = (await (
-      await fetch(`${ORIGIN}/api/flows/sessions/${sessionA}/state`)
+      await fetch(`${ORIGIN}/api/flows/sessions/${sessions.a}/state`)
     ).json()) as { clientData?: { session?: { marker?: string } } };
     const stateB = (await (
-      await fetch(`${ORIGIN}/api/flows/sessions/${sessionB}/state`)
+      await fetch(`${ORIGIN}/api/flows/sessions/${sessions.b}/state`)
     ).json()) as { clientData?: { session?: { marker?: string } } };
     check(
+      "state",
       stateA.clientData?.session?.marker === copyA.marker,
       `copy A's session state did not hold A's marker (got: ${JSON.stringify(stateA.clientData?.session)})`,
     );
     check(
+      "state",
       stateB.clientData?.session?.marker === copyB.marker,
       `copy B's session state did not hold B's marker (got: ${JSON.stringify(stateB.clientData?.session)})`,
     );
-
-    // ---- 6. The singleton's experience is unchanged.
+  })
+  .leg("g", "the singleton runs on its unchanged address and lists by kind, while a collection member lists by flowId", async ({ page, check }) => {
     await openWithNewSession(page, fixture.singleton.id);
     await dispatch(page, "summarize");
     const streamReports = await page.locator("main").innerText();
+    check("runs", streamReports.includes(fixture.singleton.marker), `the singleton did not run its own action (read: ${streamReports.slice(0, 400)})`);
     check(
-      streamReports.includes(fixture.singleton.marker),
-      `the singleton did not run its own action (read: ${streamReports.slice(0, 400)})`,
-    );
-    check(
+      "address",
       addressedTo(fixture.singleton.id).some((url) => url.includes("/actions/summarize")),
       "the singleton's dispatch was not addressed on its unchanged address",
     );
     // Its sessions are still listed by kind, so rows saved before owners were
     // recorded keep showing for a one-copy app.
     check(
-      apiCalls.some(
-        (url) => url.includes("/sessions?") && url.includes(`flowKind=${fixture.singleton.id}`),
-      ),
+      "by-kind",
+      apiCalls.some((url) => url.includes("/sessions?") && url.includes(`flowKind=${fixture.singleton.id}`)),
       "the singleton's session list was not read on the kind filter",
     );
     check(
+      "by-id",
       apiCalls.some((url) => url.includes("/sessions?") && url.includes(`flowId=${copyB.id}`)),
       "a collection member's session list was not read on its exact owner",
     );
     await shot(page, "06-singleton");
-
-    // ---- 7. A reload must not hand one copy's saved session to its peer.
+  })
+  .leg("h", "after a reload, each copy is offered back its own saved session and never its peer's", async ({ page, kind, sessions, check, evidence }) => {
     await page.reload({ waitUntil: "networkidle" });
     await openKind(page, kind);
     await expand(page, copyB.id);
     await page.waitForTimeout(2500);
     const reloadBadge = await openSessionId(page);
+    check("peer", !(reloadBadge ?? "").includes(sessions.a), `after a reload, copy B was handed copy A's session (badge: ${reloadBadge})`);
     check(
-      !(reloadBadge ?? "").includes(sessionA),
-      `after a reload, copy B was handed copy A's session (badge: ${reloadBadge})`,
-    );
-    check(
-      (reloadBadge ?? "").includes(sessionB),
-      `after a reload, copy B did not get its own saved session back (badge: ${reloadBadge}, expected ${sessionB})`,
+      "own",
+      (reloadBadge ?? "").includes(sessions.b),
+      `after a reload, copy B did not get its own saved session back (badge: ${reloadBadge}, expected ${sessions.b})`,
     );
     await shot(page, "07-after-reload");
-
-    writeFileSync(join(SHOTS, "api-calls.txt"), apiCalls.join("\n"), "utf8");
-
-    return {
-      failures,
-      evidence:
-        `the shipped DevTool bundle under \`fsdev dev\` on ${ORIGIN}, driven in Chromium: ` +
+    evidence(
+      `the shipped DevTool bundle under \`fsdev dev\` on ${ORIGIN}, driven in Chromium: ` +
         `both copies of \`${copyA.id.split("-")[0]}\` listed by exact id beside the \`${fixture.singleton.id}\` singleton; ` +
         `A → B → A → B each showed its own session and request with no marker from the other, ` +
         `including during the frame each session pick produced; dispatches were addressed to \`${copyA.id}\`, \`${copyB.id}\` ` +
@@ -411,12 +387,6 @@ async function main() {
         `the singleton listed by kind while the collection members listed by \`flowId\`; ` +
         `a reload restored each copy's own saved session and never the peer's. ` +
         `Screenshots and the full API call log: ${SHOTS}`,
-    };
-  } finally {
-    await browser?.close().catch(() => {});
-    server?.stop();
-  }
-}
-
-mkdirSync(SHOTS, { recursive: true });
-void runGoal(main);
+    );
+  })
+  .run();

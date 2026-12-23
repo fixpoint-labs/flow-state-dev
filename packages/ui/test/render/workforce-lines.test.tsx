@@ -33,18 +33,18 @@ afterEach(cleanup);
 
 const base = (id: string) => ({ id, requestId: "r1", itemIndex: 0, ts: 0, status: "completed" as const, provenance: { blockName: "gen", blockInstanceId: "r1:root:0", phase: "main" as const } });
 
-/** A data item written inside the `sendMessage` call `callId`, keyed by that call, as the tool writes it. */
+/** A data item written inside the `tell` call `callId`, keyed by that call, as the tool writes it. */
 function sentIn(id: string, callId: string, value: SentMessageValue): DataItem {
-  const path = `root/step[0]/tool[sendMessage][${callId}]`;
-  return { ...base(id), type: "data", dataType: SENT_MESSAGE_DATA_TYPE, value, key: `r1:${path}`, provenance: { blockName: "sendMessage", blockInstanceId: `r1:${path}:0`, phase: "main" } } as DataItem;
+  const path = `root/step[0]/tool[tell][${callId}]`;
+  return { ...base(id), type: "data", dataType: SENT_MESSAGE_DATA_TYPE, value, key: `r1:${path}`, provenance: { blockName: "tell", blockInstanceId: `r1:${path}:0`, phase: "main" } } as DataItem;
 }
 const line = (id: string, dataType: string, value: unknown): DataItem => ({ ...base(id), type: "data", dataType, value }) as DataItem;
-/** The `sendMessage` call `callId`, as its generator (at `root/step[0]`) records it. */
+/** The `tell` call `callId`, as its generator (at `root/step[0]`) records it. */
 const sendCall = (id: string, callId: string): ToolOutputItem =>
-  ({ ...base(id), provenance: { blockName: "gen", blockInstanceId: "r1:root/step[0]:0", phase: "main" as const }, type: "tool_output", blockName: "gen", output: { sent: "msg_1" }, toolCall: { callId, name: "sendMessage", arguments: "{}", generatorBlock: "gen" } }) as ToolOutputItem;
+  ({ ...base(id), provenance: { blockName: "gen", blockInstanceId: "r1:root/step[0]:0", phase: "main" as const }, type: "tool_output", blockName: "gen", output: { sent: "msg_1" }, toolCall: { callId, name: "tell", arguments: "{}", generatorBlock: "gen" } }) as ToolOutputItem;
 
 const items: OutputItem[] = [
-  line("in", RECEIVED_MESSAGE_DATA_TYPE, { id: "msg_0", from: "ada", text: "Can you check the build?", budget: 3, replyRequested: true } satisfies ReceivedMessageValue),
+  line("in", RECEIVED_MESSAGE_DATA_TYPE, { id: "msg_0", from: "ada", text: "Can you check the build?", budget: 3 } satisfies ReceivedMessageValue),
   sendCall("c1", "tc_A"),
   sentIn("out", "tc_A", { to: "ada", text: "On it.", messageId: "msg_1" }),
   sendCall("c2", "tc_B"),
@@ -71,7 +71,8 @@ describe("workforce's lines", () => {
     const { container } = draw(items, { nameOf: (id) => id.toUpperCase() });
     expect(linesOf(container)).toEqual(["received", "sent", "sent", "sent", "task", "result"]);
     expect(screen.getByRole("region", { name: "From ADA" }).textContent).toContain("Can you check the build?");
-    expect(container.querySelector('[data-line="received"]')!.textContent).toContain("asks for a reply");
+    // A tell wants no reply, so the received line asks nothing of its reader.
+    expect(container.querySelector('[data-line="received"]')!.textContent).not.toContain("reply");
     expect(container.querySelector('[data-message-id="msg_1"]')!.textContent).toContain("Messaged ADA");
     const asked = container.querySelector('[data-message-id="msg_2"]')!;
     expect(asked.textContent).toContain("Asked BO");
@@ -109,14 +110,6 @@ describe("workforce's lines", () => {
     draw([sentIn("t", "tc_T", { to: { task: "task_42" }, text: "Done yet?", messageId: "msg_9" })], { openMessage: () => undefined });
     onlyFolds();
     expect(document.querySelector('[data-line="sent"]')!.textContent).toContain("Messaged task task_42: Done yet?");
-  });
-
-  // Only a waited send is asked here: a reply asked for comes later as a message of its own, so nothing is drawn under the line.
-  it("say a send that asks for a reply messaged, with no answer under it", () => {
-    draw([sentIn("q", "tc_Q", { to: "pm", text: "The plan?", messageId: "msg_8", replyRequested: true })]);
-    const line = document.querySelector('[data-line="sent"]')!;
-    expect(line.textContent).toContain("Messaged pm: The plan?");
-    expect(line.querySelector("[data-part=answer]")).toBeNull();
   });
 
   it("draw a waited send whose delivery failed as failed, with why, not as sent", () => {

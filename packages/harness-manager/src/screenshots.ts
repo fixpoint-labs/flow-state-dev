@@ -29,7 +29,6 @@ import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { discardAttachmentsForUser, keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
 import { isolatedArchive, readRegularFileBounded } from "@flow-state-dev/workspace/internal";
-import type { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CompletionRunContext } from "./manager";
@@ -41,10 +40,17 @@ export const FSD_SCREENSHOTS_DIR = "FSD_SCREENSHOTS_DIR";
 /** The most screens a capture keeps; past it, the capture says how many were left out. @internal */
 export const MAX_SCREENSHOTS = 12;
 
-/** One screenshot command: the command, and the paths (globs, from the repository's root) whose change runs it. Read from workforce's `screenshotCommandSchema`. */
+/**
+ * One screenshot command: the command, and the paths (globs, from the
+ * repository's root) whose change runs it. The one declaration of the shape:
+ * the harness kit takes it `.strict()`. @internal
+ */
+export const screenshotCommandSchema = z.object({ command: z.string(), paths: z.array(z.string()) });
+
+/** One screenshot command. @see screenshotCommandSchema */
 export type ScreenshotCommand = z.infer<typeof screenshotCommandSchema>;
 
-/** The screenshot commands: a list, or a resolver the run's context is handed (`projectScreenshots()`). */
+/** The screenshot commands: a list, or a resolver the run's context is handed. */
 export type ScreenshotCommands<TContext> =
   | readonly ScreenshotCommand[]
   | ((context: TContext) => readonly ScreenshotCommand[] | Promise<readonly ScreenshotCommand[]>);

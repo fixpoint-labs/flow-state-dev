@@ -53,7 +53,7 @@ rule and nothing else.
 
 **Controls:**
 - `GOAL_CONTROL=no-visibility-rule` builds the same flow with no `resourceVisibility`. Must FAIL —
-  `the first worker's model lists the second's document`, with (b), (c), (d) and (e) red beside it.
+  `b:lists-second` (the first worker's model lists the second's document), with `b:grants`, `c:read`, `c:found`, `c:wrote`, `d:writes` and `e:distinct` red beside it.
 
 ## Verdict log
 

@@ -111,7 +111,7 @@ const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType
  * `workerFlow(...)` builder the installation builds on itself.
  *
  * `roles` is what the flow does beside taking a user's message on `respond`:
- * `contributor` (takes tasks on `work`), `manager` (runs its delegation board
+ * `contributor` (takes tasks on `onTaskReceived`), `manager` (runs its delegation board
  * on `dispatch`), `coordinator` (routes messages; the built-in coordinator's).
  * The hire checks each declared role's entries, and refuses a role's piece on
  * a flow that doesn't declare it. Omitted, a flow has no role beyond every
@@ -129,7 +129,7 @@ const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType
  * it writes them as given.
  *
  * Whether the flow's tasks need a project, and what else they take, is the
- * flow's own: its `work` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
+ * flow's own: its `onTaskReceived` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
  */
 export type WorkerFlowEntry =
   | AnyFlowType

@@ -17,6 +17,11 @@
  * fixture mutation. Do not report this as the epic's headline claim having been
  * met. `goal.md` → "Coverage this does not have" is the full list.
  *
+ * Built on the goal DSL: setup checks the fixture (S0) and assembles the
+ * eight passes and issue B; legs a–d grade them (S1–S4), legs e and f are the
+ * two anti-game variants (A1/A2, A3/A4). No `GOAL_CONTROL`: the variants run
+ * on every run, as legs.
+ *
  * Run: pnpm tsx goals/context-supply/assembles-the-same-brief-every-pass/run.mts
  */
 import { defineFlow, generator } from "@flow-state-dev/core";
@@ -24,7 +29,8 @@ import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { GeneratorModel, GeneratorModelCallOptions } from "@flow-state-dev/core";
 import { runAction } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
-import { goalSessionId, loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
+import { goalSessionId, loadFixture, silentLogger } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 // --- the fixture world -----------------------------------------------------
 
@@ -454,196 +460,197 @@ function localize(captures: Capture[]): Attribution {
 const PASSES = 8;
 const [ISSUE_A, ISSUE_B] = WORLD.issues.map((i) => i.id) as [string, string];
 
-await runGoal(async (failures) => {
-  // S0 — setup honesty guard. The two issues must be distinguishable, or the
-  // leak check could pass (or fail) on an overlap rather than on a real leak.
-  const overlaps = identifyingFacts(ISSUE_A).flatMap((x) =>
-    identifyingFacts(ISSUE_B).filter((y) => collides(x, y)).map((y) => `${x} ~ ${y}`),
-  );
-  if (overlaps.length > 0) {
-    return {
-      failures: [
+await goal("context-supply › it assembles the same brief every pass", { model: "n/a", issue: "LAB-136" })
+  .setup(async () => {
+    // S0 — setup honesty guard. The two issues must be distinguishable, or the
+    // leak check could pass (or fail) on an overlap rather than on a real leak.
+    const overlaps = identifyingFacts(ISSUE_A).flatMap((x) =>
+      identifyingFacts(ISSUE_B).filter((y) => collides(x, y)).map((y) => `${x} ~ ${y}`),
+    );
+    if (overlaps.length > 0) {
+      throw new Error(
         `setup invalid: the two fixture issues have overlapping identifying facts, so the ` +
           `leak check cannot distinguish them: ${overlaps.join("; ")}`,
-      ],
-      evidence: "",
-    };
-  }
+      );
+    }
 
-  // NOT guarded here, deliberately: a fixture whose CONTENT contains one of the
-  // region labels. Two attempts at that guard over-rejected valid worlds in
-  // opposite directions, and it was never protecting anything — the collision it
-  // describes is one instance of a broader limit (see `goal.md` → coverage): this
-  // check grades by substring over rendered text, and every guard bolted onto
-  // that is a patch on the approach rather than a fix. Tracked as its own issue.
+    // NOT guarded here, deliberately: a fixture whose CONTENT contains one of the
+    // region labels. Two attempts at that guard over-rejected valid worlds in
+    // opposite directions, and it was never protecting anything — the collision it
+    // describes is one instance of a broader limit (see `goal.md` → coverage): this
+    // check grades by substring over rendered text, and every guard bolted onto
+    // that is a patch on the approach rather than a fix. Tracked as its own issue.
 
-  // S1 — eight passes over the same issue, each on a fresh copy of the world.
-  const eight: Capture[] = [];
-  for (let i = 0; i < PASSES; i += 1) {
-    eight.push(await assemble(freshWorld(), ISSUE_A, reviewGrounding, `pass-${i}`));
-  }
-  if (!briefsAgree(eight)) {
-    const where = localize(eight);
-    failures.push(
-      `the ${PASSES} passes were NOT byte-identical. Localized to the ${where.verdict}: ${where.detail}. ` +
-        (where.verdict === "recipe"
-          ? "That is this recipe's own formatter drifting — ours to fix here, NOT a framework finding."
-          : "Slot outputs were stable across the same runs, so the drift is in the assembly seam — " +
-            "report and stop (decision 3); do not repair it here."),
+    // Eight passes over the same issue, each on a fresh copy of the world; then issue B.
+    const eight: Capture[] = [];
+    for (let i = 0; i < PASSES; i += 1) {
+      eight.push(await assemble(freshWorld(), ISSUE_A, reviewGrounding, `pass-${i}`));
+    }
+    const a = eight[0]!;
+    const b = await assemble(freshWorld(), ISSUE_B, reviewGrounding, "issue-b");
+
+    // The brief itself is the product of this issue. Put it in front of the human.
+    console.log(`\n===== the brief, issue ${ISSUE_A} =====\n${textOf(a.messages)}\n`);
+    console.log(`===== the brief, issue ${ISSUE_B} (standing half elided) =====\n${changingText(b)}\n`);
+    return { eight, a, b, preFail: preconditionFailure(a.messages) };
+  })
+  .leg("a", "eight passes over one issue hand the model a byte-identical brief (S1)", ({ eight, a, check, evidence }) => {
+    if (!briefsAgree(eight)) {
+      const where = localize(eight);
+      check(
+        "identical",
+        false,
+        `the ${PASSES} passes were NOT byte-identical. Localized to the ${where.verdict}: ${where.detail}. ` +
+          (where.verdict === "recipe"
+            ? "That is this recipe's own formatter drifting — ours to fix here, NOT a framework finding."
+            : "Slot outputs were stable across the same runs, so the drift is in the assembly seam — " +
+              "report and stop (decision 3); do not repair it here."),
+      );
+    }
+    evidence(
+      `${PASSES} passes of the review recipe, each over a fresh copy of the fixture world, handed the ` +
+        `model a byte-identical brief (${renderBrief(a.messages).length} bytes, standing half ` +
+        `${standingHalf(a).length}); each pass called the model exactly once, so no handoff was overwritten`,
     );
-  }
-
-  // S2 — the precondition the standing/changing derivation depends on.
-  const preFail = preconditionFailure(eight[0]!.messages);
-  if (preFail !== undefined) {
-    failures.push(`standing/changing boundary is not derivable: ${preFail}`);
-  }
-
-  const a = eight[0]!;
-  const b = await assemble(freshWorld(), ISSUE_B, reviewGrounding, "issue-b");
-
-  // S3 — the brief carries every contribution it claims to. Without this the
-  // shape can stay perfectly stable while the content drains away.
-  const standingMissing = missingFrom(standingContributions(), (l) =>
-    standingRegion(standingText(a), l.path),
-  );
-  if (standingMissing.length > 0) {
-    failures.push(
+  })
+  .leg("b", "the standing/changing boundary is derivable: exactly one leading system message (S2)", ({ preFail, check, evidence }) => {
+    check("boundary", preFail === undefined, `standing/changing boundary is not derivable: ${preFail}`);
+    evidence("the boundary precondition held (exactly one leading system message)");
+  })
+  .leg("c", "the brief carries every contribution it claims to, each in its place (S3)", ({ a, b, check, evidence }) => {
+    // Without this the shape can stay perfectly stable while the content drains away.
+    const standingMissing = missingFrom(standingContributions(), (l) =>
+      standingRegion(standingText(a), l.path),
+    );
+    check(
+      "standing",
+      standingMissing.length === 0,
       `the standing half is missing contributions it claims to carry, or carries them under the ` +
         `wrong heading: ${standingMissing.join(", ")}`,
     );
-  }
-  for (const [id, capture] of [
-    [ISSUE_A, a],
-    [ISSUE_B, b],
-  ] as const) {
-    const tailMissing = missingFrom(changingContributions(id), (l) =>
-      tailRegion(changingText(capture), tailRegionIndex(l.path)),
-    );
-    if (tailMissing.length > 0) {
-      failures.push(
+    for (const [id, capture] of [
+      [ISSUE_A, a],
+      [ISSUE_B, b],
+    ] as const) {
+      const tailMissing = missingFrom(changingContributions(id), (l) =>
+        tailRegion(changingText(capture), tailRegionIndex(l.path)),
+      );
+      check(
+        "changing",
+        tailMissing.length === 0,
         `${id}'s changing half is missing contributions it claims to carry, or carries them ` +
           `under the wrong label: ${tailMissing.join(", ")}`,
       );
     }
-  }
-
-  // S4 — two DIFFERENT issues. Standing half holds; the changing half actually
-  // changes and carries its own identity, not the other's. Without the last two,
-  // a recipe that silently assembled issue A twice passes every other signal.
-  if (preFail !== undefined) {
-    failures.push("the two-issue signals were not evaluated — the boundary precondition failed above");
-  } else {
-    if (standingHalf(a) !== standingHalf(b)) {
-      failures.push("the standing half changed between two different issues — the split does not hold");
+    const graded = standingContributions().length + changingContributions(ISSUE_A).length;
+    evidence(
+      `all ${graded} contributions the brief claims to carry were present, derived by walking the ` +
+        `fixture rather than hand-listed and graded on their rendered placement, not bare presence, ` +
+        `so a value under the wrong label fails`,
+    );
+  })
+  .leg("d", "a different issue keeps the standing half and changes only its own (S4)", ({ a, b, preFail, fail, check, evidence }) => {
+    // Standing half holds; the changing half actually changes and carries its own identity,
+    // not the other's. Without the last two, a recipe that silently assembled issue A twice
+    // passes every other signal.
+    if (preFail !== undefined) {
+      fail("boundary", "the two-issue signals were not evaluated — the boundary precondition failed (b:boundary)");
+      return;
     }
-    if (changingHalf(a) === changingHalf(b)) {
-      failures.push(
-        "the changing half is IDENTICAL for two different issues — issue B was never really assembled, " +
-          "so the standing-half comparison above compared a brief with itself",
-      );
-    }
+    check("standing", standingHalf(a) === standingHalf(b), "the standing half changed between two different issues — the split does not hold");
+    check(
+      "changing",
+      changingHalf(a) !== changingHalf(b),
+      "the changing half is IDENTICAL for two different issues — issue B was never really assembled, " +
+        "so the standing-half comparison above compared a brief with itself",
+    );
     for (const [id, capture, other] of [
       [ISSUE_A, a, ISSUE_B],
       [ISSUE_B, b, ISSUE_A],
     ] as const) {
       const leaked = identifyingFacts(other).filter((f) => changingText(capture).includes(f));
-      if (leaked.length > 0) {
-        failures.push(`${id}'s changing half carries ${other}'s facts: ${leaked.join(", ")}`);
-      }
+      check("own-facts", leaked.length === 0, `${id}'s changing half carries ${other}'s facts: ${leaked.join(", ")}`);
     }
-  }
-
-  // A1/A2 — anti-game: a per-call COUNTER in the grounding (never the clock —
-  // in-process assemblies can share a tick). The same named comparator must
-  // return false, and localization must attribute it to the recipe. Two
-  // assemblies suffice: a per-call counter differs on the second. The primary
-  // loop runs eight because that is the claim's language; the canary has no such
-  // obligation.
-  let calls = 0;
-  const countingGrounding = (w: World): unknown => ({
-    ...(reviewGrounding(w) as Record<string, unknown>),
-    drift: `call ${(calls += 1)}`,
-  });
-  const canary: Capture[] = [];
-  for (let i = 0; i < 2; i += 1) {
-    canary.push(await assemble(freshWorld(), ISSUE_A, countingGrounding, `canary-${i}`));
-  }
-  if (briefsAgree(canary)) {
-    failures.push(
+    evidence(
+      `assembling ${ISSUE_B} instead left the standing half unchanged while the changing half differed, ` +
+        `carried its own contributions and none of ${ISSUE_A}'s identity`,
+    );
+  })
+  .leg("e", "the comparator fires on a per-call counter, and localization blames the recipe (A1/A2)", async ({ check, evidence }) => {
+    // A per-call COUNTER in the grounding (never the clock — in-process assemblies
+    // can share a tick). The same named comparator must return false, and
+    // localization must attribute it to the recipe. Two assemblies suffice: a
+    // per-call counter differs on the second. The primary loop runs eight because
+    // that is the claim's language; the canary has no such obligation.
+    let calls = 0;
+    const countingGrounding = (w: World): unknown => ({
+      ...(reviewGrounding(w) as Record<string, unknown>),
+      drift: `call ${(calls += 1)}`,
+    });
+    const canary: Capture[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      canary.push(await assemble(freshWorld(), ISSUE_A, countingGrounding, `canary-${i}`));
+    }
+    check(
+      "fires",
+      !briefsAgree(canary),
       "the drift canary went GREEN: the comparator could not detect a per-call counter in the " +
         "grounding, so every other signal above is decoration",
     );
-  }
-  const canaryWhere = localize(canary);
-  if (canaryWhere.verdict !== "recipe") {
-    failures.push(
+    const canaryWhere = localize(canary);
+    check(
+      "localized",
+      canaryWhere.verdict === "recipe",
       `localization misattributed the drift canary to the ${canaryWhere.verdict} (${canaryWhere.detail}). ` +
         `The canary's drift is a recipe formatter; calling it a framework finding is the expensive ` +
         `direction of decision 3's failure mode.`,
     );
-  }
-
-  // A3/A4 — the constraint's own anti-game. A nested context function drifts the
-  // brief while its top-level slot value looks unchanged: the raw slot signal
-  // says "stable" (the hazard), the guard sees the unresolved function, and
-  // localization therefore refuses to blame the seam.
-  let nested = 0;
-  const nestedGrounding = (w: World): unknown => ({
-    ...(reviewGrounding(w) as Record<string, unknown>),
-    drift: () => `call ${(nested += 1)}`,
-  });
-  const nestedRuns = [
-    await assemble(freshWorld(), ISSUE_A, nestedGrounding, "nested-0"),
-    await assemble(freshWorld(), ISSUE_A, nestedGrounding, "nested-1"),
-  ];
-  if (briefsAgree(nestedRuns)) {
-    failures.push("setup invalid: the nested-drift variant did not actually drift the brief");
-  }
-  if (!slotOutputsAgree(nestedRuns).agree) {
-    failures.push(
+    evidence(
+      `the same named comparator over a grounding that appends a per-call counter returned false, and ` +
+        `localization attributed it to the recipe (${canaryWhere.detail}) rather than the assembly seam`,
+    );
+  })
+  .leg("f", "a nested context formatter trips the recipe constraint, so localization refuses to blame the seam (A3/A4)", async ({ check, evidence }) => {
+    // A nested context function drifts the brief while its top-level slot value
+    // looks unchanged: the raw slot signal says "stable" (the hazard), the guard
+    // sees the unresolved function, and localization therefore refuses to blame
+    // the seam.
+    let nested = 0;
+    const nestedGrounding = (w: World): unknown => ({
+      ...(reviewGrounding(w) as Record<string, unknown>),
+      drift: () => `call ${(nested += 1)}`,
+    });
+    const nestedRuns = [
+      await assemble(freshWorld(), ISSUE_A, nestedGrounding, "nested-0"),
+      await assemble(freshWorld(), ISSUE_A, nestedGrounding, "nested-1"),
+    ];
+    check("drifts", !briefsAgree(nestedRuns), "setup invalid: the nested-drift variant did not actually drift the brief");
+    check(
+      "raw-stable",
+      slotOutputsAgree(nestedRuns).agree,
       "characterization drifted: the RAW slot signal was expected to look stable for a nested " +
         "formatter (that is the hazard the constraint exists for), but it detected the drift. " +
         "If the capture now sees nested values, the constraint may be relaxable — re-derive it.",
     );
-  }
-  if (nestedRuns.flatMap(unresolvedSlots).length === 0) {
-    failures.push(
+    check(
+      "guard",
+      nestedRuns.flatMap(unresolvedSlots).length !== 0,
       "the recipe constraint guard did NOT fire on a nested context function — the guard is " +
         "decoration, and nothing stands between localization and a false framework finding",
     );
-  }
-  const nestedWhere = localize(nestedRuns);
-  if (nestedWhere.verdict !== "recipe") {
-    failures.push(
+    const nestedWhere = localize(nestedRuns);
+    check(
+      "localized",
+      nestedWhere.verdict === "recipe",
       `localization blamed the ${nestedWhere.verdict} for a nested RECIPE formatter — the false ` +
         `framework finding decision 3 must never emit. The constraint check has come loose from the ` +
         `attribution; it has to run inside localize(), not beside it.`,
     );
-  }
-
-  // The brief itself is the product of this issue. Put it in front of the human.
-  console.log(`\n===== the brief, issue ${ISSUE_A} =====\n${textOf(a.messages)}\n`);
-  console.log(`===== the brief, issue ${ISSUE_B} (standing half elided) =====\n${changingText(b)}\n`);
-
-  const graded = standingContributions().length + changingContributions(ISSUE_A).length;
-  return {
-    failures,
-    evidence:
-      `${PASSES} passes of the review recipe, each over a fresh copy of the fixture world, handed the ` +
-      `model a byte-identical brief (${renderBrief(a.messages).length} bytes, standing half ` +
-      `${standingHalf(a).length}); the boundary precondition held (exactly one leading system ` +
-      `message); each pass called the model exactly once, so no handoff was overwritten; all ` +
-      `${graded} contributions the brief claims to carry were present, derived by walking the ` +
-      `fixture rather than hand-listed and graded on their rendered placement, not bare presence, ` +
-      `so a value under the wrong label fails; assembling ${ISSUE_B} instead left the standing ` +
-      `half unchanged while the changing half differed, carried its own contributions and none of ` +
-      `${ISSUE_A}'s identity. The comparator is proved able to fire: the same named comparator over ` +
-      `a grounding that appends a per-call counter returned false, and localization attributed ` +
-      `it to the recipe (${canaryWhere.detail}) rather than the assembly seam. The recipe constraint ` +
-      `is proved able to fire too: for a nested context formatter the raw slot signal looks stable — ` +
-      `the hazard — the guard sees the unresolved function, and localization consequently refuses to ` +
-      `blame the seam. Model n/a throughout — the stub records what it was handed and its legacy ` +
-      `generate() throws, so the assembly measured is the framework's own.`,
-  };
-});
+    evidence(
+      `for a nested context formatter the raw slot signal looks stable — the hazard — the guard sees the ` +
+        `unresolved function, and localization consequently refuses to blame the seam. Model n/a ` +
+        `throughout — the stub records what it was handed and its legacy generate() throws, so the ` +
+        `assembly measured is the framework's own.`,
+    );
+  })
+  .run();

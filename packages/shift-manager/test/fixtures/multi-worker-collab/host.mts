@@ -214,7 +214,7 @@ export function hireLab(options: HireLabOptions): HiredLab {
             }),
           { roles: ["contributor"] },
         ),
-        [PLANNER_FLOW]: workerFlow((on) => definePlannerFlow({ installation: on }), { roles: ["manager"] }),
+        [PLANNER_FLOW]: workerFlow((on) => definePlannerFlow({ installation: on })),
       },
       // Kept for the boot's inventory, which lists the standard workers.
       // Builds no flow: the entry only keeps the installation the kit hands it.

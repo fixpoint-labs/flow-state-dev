@@ -10,7 +10,8 @@
 import { useMemo, useRef } from "react";
 import type { SessionSummary } from "@flow-state-dev/client";
 import { useResource, useSessionList } from "@flow-state-dev/react";
-import { privateProjectsResource, projectsResource, workerInventoryResource } from "@flow-state-dev/workforce/browser";
+import { workerInventoryResource } from "@flow-state-dev/workforce/browser";
+import { privateProjectsResource, projectsResource } from "@flow-state-dev/projects/browser";
 import { useLab } from "./lab-data";
 import type { ViewReadFailure } from "./failure";
 import { toProject, type Project } from "./project";

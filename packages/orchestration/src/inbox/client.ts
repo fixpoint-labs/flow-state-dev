@@ -2,7 +2,7 @@
  * The Inbox's browser client: its one answer call, routed by each hold's
  * source. A suspension goes to the engine's answer
  * route, with the answer its ask takes mapped to the engine's
- * resume action there; an own hold, a question or a confirm, goes to the
+ * resume action there; an own hold, a question or an approval, goes to the
  * board's `updateTask` action on the session that holds the board, as the
  * signed-in user. The routing lives here and nowhere else.
  *
@@ -26,12 +26,12 @@ function resumeOf(kind: InboxAskKind, answer: InboxAnswer): { action: ResumeActi
   throw new Error(`An answer to ${kind === "approval" ? "an approval" : `a ${kind}`} question doesn't take ${JSON.stringify(answer)}`);
 }
 
-/** The board's `updateTask` input for an own hold's answer: a question's words, or a confirm's go with its note. */
+/** The board's `updateTask` input for an own hold's answer: a question's words, or an approval's yes or no with its note. */
 function updateOf(kind: InboxAskKind, answer: InboxAnswer): { message?: string; done?: boolean } {
   const a = answer as Record<string, unknown>;
   if (kind === "question" && typeof a.text === "string" && a.text.trim().length > 0) return { message: a.text };
-  if (kind === "confirm" && typeof a.done === "boolean") {
-    return { done: a.done, ...(typeof a.note === "string" && a.note.trim().length > 0 ? { message: a.note } : {}) };
+  if (kind === "approval" && typeof a.approved === "boolean") {
+    return { done: a.approved, ...(typeof a.note === "string" && a.note.trim().length > 0 ? { message: a.note } : {}) };
   }
   throw new Error(`An answer to a ${kind} question doesn't take ${JSON.stringify(answer)}`);
 }
@@ -179,7 +179,7 @@ export type BoardActions = {
    * told; to `undefined` otherwise.
    */
   steer(id: string, message: string): Promise<string | undefined>;
-  /** Release a held task: it goes back to pending. */
+  /** Release a held task: it goes back to queued. */
   release(id: string): Promise<void>;
   /** Retry a failed or cancelled task as the same task: its id, history and spend kept, one more try counted. */
   retry(id: string): Promise<void>;
@@ -265,7 +265,7 @@ export function createInboxClient(client: Client): InboxClient {
           return typeof output.note === "string" ? output.note : undefined;
         },
         async release(id) {
-          await send("updateTask", { id, status: "pending" }, "release");
+          await send("updateTask", { id, status: "queued" }, "release");
         },
         async retry(id) {
           await send("retryTask", { id }, "retry");

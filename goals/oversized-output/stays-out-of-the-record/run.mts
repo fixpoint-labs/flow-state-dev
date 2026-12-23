@@ -11,6 +11,10 @@
  * and a third flow that passes the same 1 MB through a middle `.map`, which
  * must save none of it and resume to the full payload's digest.
  *
+ * Built on the goal DSL: one leg per flow (`step`, `tool`, `seam`), each tag
+ * named by the flow it grades (`step:marker`). The controls are switches this
+ * file reads, not patches.
+ *
  * Controls:
  *   GOAL_CONTROL=no-limit            the limit set past the payload: the marker reaches the store
  *   GOAL_CONTROL=replay-placeholder  the saved placeholders rewritten as plain values before
@@ -33,7 +37,8 @@ import {
 } from "@flow-state-dev/engine";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
 import { z } from "zod";
-import { loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
+import { loadFixture, silentLogger } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{ bodyBytes: number; limitBytes: number }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -191,51 +196,59 @@ const largestBytes = (items: unknown[]) => Math.max(0, ...items.map((i) => Buffe
 
 // ---- the check -----------------------------------------------------------
 
-await runGoal(async (failures) => {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-oversized-output-"));
-  const stores = createSQLiteStores({ filename: join(dir, "goal.db") }) as unknown as StoreRegistry;
-  const { router, provider } = host(stores);
-  const evidence: string[] = [];
+/** A misuse leg: `flowId` returns the whole payload from `stepName`, pauses, and is resumed. */
+async function misuse(
+  { router, stores, provider, check, fail, evidence }: Pick<LegContext, "check" | "fail" | "evidence"> & { router: Router; stores: StoreRegistry; provider: Provider },
+  flowId: string,
+  stepName: string
+): Promise<void> {
+  const r = await pauseThenResume(router, stores, provider, flowId);
+  check("paused", r.pausedStatus === "suspended", `${flowId}: expected a pause, got ${r.pausedStatus}`);
 
-  // ---- the misuse legs: a step, and a tool --------------------------------
-  for (const [flowId, stepName] of [["oversized-step", "readAll"], ["oversized-tool", "readAll"]] as const) {
-    const r = await pauseThenResume(router, stores, provider, flowId);
-    if (r.pausedStatus !== "suspended") failures.push(`${flowId}: expected a pause, got ${r.pausedStatus}`);
+  const holding = holdingMarker(r.saved);
+  check(
+    "marker",
+    holding.length === 0,
+    `${flowId}: no saved item contains the marker — ${holding.length} do (${holding.map((i) => (i as { type: string }).type).join(", ")})`
+  );
+  const largest = largestBytes(r.saved);
+  check("size", largest <= 300 * 1024, `${flowId}: no saved item is over 300 KiB — the largest is ${largest} bytes`);
 
-    const holding = holdingMarker(r.saved);
-    if (holding.length > 0) {
-      failures.push(
-        `${flowId}: no saved item contains the marker — ${holding.length} do (${holding.map((i) => (i as { type: string }).type).join(", ")})`
-      );
-    }
-    const largest = largestBytes(r.saved);
-    if (largest > 300 * 1024) failures.push(`${flowId}: no saved item is over 300 KiB — the largest is ${largest} bytes`);
-
-    const error = (r.end?.result as { error?: { code?: string; message?: string } } | undefined)?.error;
-    if (r.end?.status !== "failed" || error?.code !== "RECORDED_VALUE_OMITTED") {
-      failures.push(
-        `${flowId}: the resumed request ends failed with RECORDED_VALUE_OMITTED — it ended ${r.end?.status} ` +
-          `(${error?.code ?? "no error code"}; resume HTTP ${r.resumeHttp})`
-      );
-    } else if (!String(error.message).includes(stepName)) {
-      failures.push(`${flowId}: the resume error names the step — ${error.message}`);
-    }
-    evidence.push(
-      `${flowId}: paused with ${r.saved.length} saved items, none holding the marker, largest ${largest} B; ` +
-        `resume (HTTP ${r.resumeHttp}) ended ${r.end?.status} with ${error?.code}`
+  const error = (r.end?.result as { error?: { code?: string; message?: string } } | undefined)?.error;
+  if (r.end?.status !== "failed" || error?.code !== "RECORDED_VALUE_OMITTED") {
+    fail(
+      "resumed",
+      `${flowId}: the resumed request ends failed with RECORDED_VALUE_OMITTED — it ended ${r.end?.status} ` +
+        `(${error?.code ?? "no error code"}; resume HTTP ${r.resumeHttp})`
     );
+  } else if (!String(error.message).includes(stepName)) {
+    fail("names-step", `${flowId}: the resume error names the step — ${error.message}`);
   }
+  evidence(
+    `${flowId}: paused with ${r.saved.length} saved items, none holding the marker, largest ${largest} B; ` +
+      `resume (HTTP ${r.resumeHttp}) ended ${r.end?.status} with ${error?.code}`
+  );
+}
 
-  // ---- the sanctioned seam ------------------------------------------------
-  const seam = await pauseThenResume(router, stores, provider, "oversized-seam");
-  const expected = digestOf(bulk(fixture.bodyBytes));
-  const got = (seam.end?.result as { output?: { digest?: string } } | undefined)?.output?.digest;
-  if (seam.end?.status !== "completed" || got !== expected) {
-    failures.push(`oversized-seam: the resumed request completes with the full payload's digest — ${seam.end?.status}, ${got}`);
-  }
-  if (holdingMarker(seam.after).length > 0) failures.push("oversized-seam: a middle .map's payload was saved");
-  evidence.push(`oversized-seam: resumed to the full payload's digest and saved none of it (${seam.after.length} items)`);
-
-  (stores as unknown as { close?: () => void }).close?.();
-  return { failures, evidence: evidence.join("; ") };
-});
+await goal("oversized-output › it stays out of the record", { model: "n/a" })
+  // The limit set past the payload: the marker reaches the store, and with the whole value saved the resume computes from it.
+  .control("no-limit", { mustFail: ["step:marker", "step:size", "tool:marker", "tool:size"], alsoRed: ["step:resumed", "tool:resumed"] })
+  // The saved placeholders rewritten as plain values before resume: both flows complete on them.
+  .control("replay-placeholder", { mustFail: ["step:resumed", "tool:resumed"] })
+  .setup(({ defer }) => {
+    const dir = mkdtempSync(join(tmpdir(), "fsd-oversized-output-"));
+    const stores = createSQLiteStores({ filename: join(dir, "goal.db") }) as unknown as StoreRegistry;
+    defer(() => (stores as unknown as { close?: () => void }).close?.());
+    return { stores, ...host(stores) };
+  })
+  .leg("step", "a step returns 1 MB: none of it is saved, and the resume fails naming the step", (ctx) => misuse(ctx, "oversized-step", "readAll"))
+  .leg("tool", "a tool returns 1 MB: none of it is saved, and the resume fails naming the step", (ctx) => misuse(ctx, "oversized-tool", "readAll"))
+  .leg("seam", "a middle .map's payload is saved nowhere, and the resume reaches its full digest", async ({ router, stores, provider, check, evidence }) => {
+    const seam = await pauseThenResume(router, stores, provider, "oversized-seam");
+    const expected = digestOf(bulk(fixture.bodyBytes));
+    const got = (seam.end?.result as { output?: { digest?: string } } | undefined)?.output?.digest;
+    check("digest", seam.end?.status === "completed" && got === expected, `oversized-seam: the resumed request completes with the full payload's digest — ${seam.end?.status}, ${got}`);
+    check("unsaved", holdingMarker(seam.after).length === 0, "oversized-seam: a middle .map's payload was saved");
+    evidence(`oversized-seam: resumed to the full payload's digest and saved none of it (${seam.after.length} items)`);
+  })
+  .run();

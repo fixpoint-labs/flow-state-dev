@@ -160,7 +160,7 @@ describe("the installation a task's input check resolves", { timeout: 60_000 }, 
         resources: { ...installation.resources, ...workerMessagesResources },
         actions: { respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message } },
         internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: flowName, hears: "task-sessions" }) } },
-        task: { actions: { work: shared } }
+        task: { actions: { onTaskReceived: shared } }
       } as never);
     let flows: Record<string, unknown> = {};
     installation = createWorkerInstallation({ standardWorkers: [], workerFlows: () => flows as never });

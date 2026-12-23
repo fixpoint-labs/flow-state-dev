@@ -10,7 +10,8 @@
  * session names it. Graded on what boot refuses and what the store holds
  * after each run, never on what the contract check returns.
  *
- * See goal.md for the contract and the source-revert controls.
+ * Built on the goal DSL as one `.it`, each failure tagged by its leg (`a`, `b`,
+ * `c`). See goal.md for the contract and the source-revert controls.
  *
  * Run: pnpm tsx goals/worker-contract/runs-workers-only-on-registered-flows/run.mts
  */
@@ -21,7 +22,8 @@ import { ensureSessionRecord } from "@flow-state-dev/engine/host";
 import { createMockModelResolver, mockGenerator } from "@flow-state-dev/testing";
 import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import { workerFlow, type WorkerInstallation } from "@flow-state-dev/workforce";
-import { fixtureDir, installWorkers, loadFixture, readTree, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { fixtureDir, installWorkers, loadFixture, readTree, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { defineFlows } from "./fixtures/flows.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -46,10 +48,8 @@ const fixture = loadFixture<Fixture>(import.meta.url);
 
 type Access = { user: string; op: string; scopeType: string; scopeId: string; key: string };
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
-
+await goal("worker-contract › it runs workers only on registered flows", { model: "n/a" })
+  .it("boot refuses unregistered worker flows, the agent's drawer stays the user's, and a kept flow runs only declared workers", async ({ fail, evidence }) => {
   const root = join(fixtureDir(import.meta.url), "workforce");
   // The kit's reader: a file it can't load refuses here, as it stops an app's start.
   const { workers } = await readTree(root);
@@ -96,7 +96,7 @@ await runGoal(async (failures) => {
       if (named(good)) fail("a", `the boot error refuses "${good}", which meets the contract`);
     }
     if (!bootError.includes("nothing was hired")) fail("a", `the boot error does not say nothing was hired: ${bootError}`);
-    evidence.push(`a: one boot error named doorless, numbered and loose-attribution and hired nothing`);
+    evidence(`a: one boot error named doorless, numbered and loose-attribution and hired nothing`);
   }
 
   // ---- boot the app that meets the contract ------------------------
@@ -109,7 +109,7 @@ await runGoal(async (failures) => {
     if (found === undefined) throw new Error(`no copy of "${kind}" was registered; registered: ${[...copyById.keys()].join(", ")}`);
     return found;
   };
-  evidence.push(`booted ${workers.length} workers on ${copies.length - 1} flows, one copy each`);
+  evidence(`booted ${workers.length} workers on ${copies.length - 1} flows, one copy each`);
 
   const state = createFlowState({
     flows: copies,
@@ -219,7 +219,7 @@ await runGoal(async (failures) => {
       fail("b", `bob's run touched alice's drawer: ${[...new Set(bobIntoAlice.map((a) => `${a.op} ${a.scopeType}/${a.scopeId}`))].join(", ")}`);
     }
     if (orgRows.length === 0 && aliceWrites.length > 0) {
-      evidence.push(`b: alice's ${aliceWrites.length} drawer write(s) landed in ${[...aliceCells].map((c) => c.split("/")[0]).join(", ")} scope, none in the org's cells, and bob's run touched none of them`);
+      evidence(`b: alice's ${aliceWrites.length} drawer write(s) landed in ${[...aliceCells].map((c) => c.split("/")[0]).join(", ")} scope, none in the org's cells, and bob's run touched none of them`);
     }
 
     // Her shared note names her, and her worker: the one her session was
@@ -231,7 +231,7 @@ await runGoal(async (failures) => {
     if (JSON.stringify(stored?.state) !== JSON.stringify(want)) {
       fail("b", `the shared note is ${JSON.stringify(stored?.state)}, not ${JSON.stringify(want)}`);
     } else {
-      evidence.push(`the shared note is stored naming ${fixture.alice} and ${fixture.scout}`);
+      evidence(`the shared note is stored naming ${fixture.alice} and ${fixture.scout}`);
     }
 
     // A flow its author built to keep org data registered, and every member reads what it wrote (Q2).
@@ -286,11 +286,10 @@ await runGoal(async (failures) => {
     const standardRun = await run(fixture.coordinator, "respond", fixture.alice, { message: "who takes this?" });
     if (standardRun.error !== undefined) fail("c", `the declared worker on "${fixture.keptFlow}" did not run: ${JSON.stringify(standardRun.error)}`);
     if (refusal !== "" && standardRun.error === undefined) {
-      evidence.push(`c: a session naming bob's own worker on "${fixture.keptFlow}" was refused and his row left as stored; ${fixture.coordinator} ran on it`);
+      evidence(`c: a session naming bob's own worker on "${fixture.keptFlow}" was refused and his row left as stored; ${fixture.coordinator} ran on it`);
     }
   } finally {
     await state.dispose();
   }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

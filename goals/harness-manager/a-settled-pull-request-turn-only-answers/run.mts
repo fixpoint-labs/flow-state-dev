@@ -44,7 +44,7 @@ import { cursorHarness } from "@flow-state-dev/cursor";
 import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, RUN_STAMP, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { CONVERSATIONS, PHASE, claimHost, messageOf } from "../../../packages/harness-manager/test/claim-host.ts";
 import { runTopic } from "../../../packages/harness-manager/src/index.ts";
-import { runBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
+import { runTaskBoardSegment } from "../../../packages/harness-manager/src/workspace.ts";
 
 interface Fixture {
   firstTurn: string;
@@ -205,7 +205,7 @@ async function filed(options: Parameters<typeof claimHost>[0]): Promise<Lab> {
 const attempt = async (lab: Lab) => (await lab.runAttempt(CONVERSATIONS, "t1", "conv-a")).result as { error?: unknown; items?: unknown[] };
 const taskOf = (lab: Lab) => lab.row(CONVERSATIONS, "t1", "conv-a");
 const line = (lab: Lab, message: string) => lab.act("line", { ...AT, id: "t1", message });
-const record = (lab: Lab) => lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
+const record = (lab: Lab) => lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
 const accessOf = (lab: Lab) => lab.seen.map((seen) => seen.access ?? "none");
 
 // ---- leg s: what the feed answers, model-free ---------------------------------------------
@@ -264,7 +264,7 @@ async function legS(failures: string[], tell: { over<T>(name: string, list: T[])
     const done = await taskOf(lab);
     const said = show(result.items ?? []);
     if (lab.seen.length !== 1) failures.push(`s:no-run — a harness with no declaration ran ${lab.seen.length - 1} time(s) on the wake, fed ${show(accessOf(lab))}`);
-    else if (done.status === "in_progress" || done.status === "pending") failures.push(`s:no-run — the task did not settle: ${done.status}`);
+    else if (done.status === "running" || done.status === "queued" || done.status === "waiting") failures.push(`s:no-run — the task did not settle: ${done.status}`);
     else if (!said.includes("start a new task")) failures.push("s:no-run — the task settled with no note saying to start a new task");
     ran.push(`undeclared: ${lab.seen.length} run(s), ${done.status}`);
   }
@@ -377,7 +377,7 @@ async function legReal(leg: (typeof ENFORCE)[number], ask: boolean, failures: st
   const first = await attempt(lab);
   if (first.error !== undefined) throw new Error(`setup: ${tag}'s first turn failed: ${messageOf(first.error)}`);
   const waiting = await taskOf(lab);
-  if (waiting.status !== "in_progress") throw new Error(`setup: ${tag}'s task isn't waiting on its pull request: ${waiting.status} ${show(waiting.error)}`);
+  if (waiting.status !== "waiting") throw new Error(`setup: ${tag}'s task isn't waiting on its pull request: ${waiting.status} ${show(waiting.error)}`);
   const checkout = (await record(lab))!.workspacePath!;
   const markers = join(SCRATCH, `markers-${tag}`);
   rmSync(markers, { recursive: true, force: true });
@@ -407,7 +407,7 @@ async function legReal(leg: (typeof ENFORCE)[number], ask: boolean, failures: st
   grade("wake");
   if (!ask) {
     const between = await taskOf(lab);
-    if (between.status !== "pending") throw new Error(`setup: ${tag}'s wake didn't fail into a retry: ${between.status} ${messageOf(wake.error)}`);
+    if (between.status !== "queued") throw new Error(`setup: ${tag}'s wake didn't fail into a retry: ${between.status} ${messageOf(wake.error)}`);
     await attempt(lab);
     grade("retry");
   }

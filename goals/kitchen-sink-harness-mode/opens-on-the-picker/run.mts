@@ -32,14 +32,19 @@
  * server runs in test mode, where its own check passes), and draws its frame
  * there; a mode not built yet checks the picker and address legs only.
  *
+ * Built on the goal DSL as one `.it`: each start runs every leg above, so the
+ * legs are its tags (`picker`, `address`, …), not DSL legs.
+ *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/kitchen-sink-harness-mode/opens-on-the-picker/run.mts
  * Controls: GOAL_CONTROL=gate-open  (must FAIL at picker, address, session and served, and nothing else)
+ * `--list` prints the control.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
-import { goalTmpDir, KITCHEN_SINK, loadFixture, runGoal } from "../../lib/index.mts";
+import { goalTmpDir, KITCHEN_SINK, loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { buildKitchenSink, startKitchenSink, type KitchenSinkServer } from "../../lib/kitchen-sink.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { MODES } from "../../../apps/kitchen-sink/lib/modes.ts";
@@ -68,7 +73,6 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 
 /** The legs each control must redden, and only those. */
 const EXPECTED: Record<string, string[]> = {
@@ -77,9 +81,6 @@ const EXPECTED: Record<string, string[]> = {
   // built yet still shows "Not built yet", so the checkout start stays green.
   "gate-open": ["picker", "address", "session", "served"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 const SETTING = "KITCHEN_SINK_HARNESS_WORKSPACE";
 const harnessModes = fixture.modes.filter((mode) => mode.id !== "flow-state");
@@ -121,9 +122,10 @@ function expectAvailable(start: Start, mode: Mode): boolean {
 /** The `.next/BUILD_ID` the server is about to serve. */
 const buildId = () => readFileSync(join(KITCHEN_SINK, ".next", "BUILD_ID"), "utf8").trim();
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-harness-mode › it opens on the picker", { model: "n/a" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("Kitchen Sink opens on a picker of four modes, and a mode this host can't run says why", async ({ control: CONTROL, fail, evidence: note }) => {
   const evidence: string[] = [];
-  const fail = (leg: string, message: string) => failures.push(`[${leg}] ${message}`);
 
   // The directories the settings name, made fresh by this run.
   const tmp = goalTmpDir("kitchen-sink-harness-mode");
@@ -319,16 +321,5 @@ await runGoal(async (failures) => {
     server?.stop();
   }
 
-  // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  note(evidence.join("; "));
+}).run();

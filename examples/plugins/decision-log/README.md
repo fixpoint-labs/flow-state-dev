@@ -11,10 +11,9 @@ A self-contained Teammates plugin that adds a live architectural & product decis
   - `listDecisions` — filters/searches decisions by status, tag, or query
   - `brief` context preset — injects open proposals and recent accepted decisions into Archivist's turn context
 - **Custom UI slots (`kit/index.ts` + `ui/`)**:
-  - `teammates.sections` → **Decisions** (`order: 15`, between Team and Contributors in the default sidebar): live status counts and latest decisions
-  - `teammates.sectionItems` → **Open decision log** and **Review proposed** (with live highlighter badge when proposals await sign-off)
-  - `teammates.sheets` → **Decision Log** (search, status/tag filters, inline "+ New decision" form, Accept/Reject/Reopen/Delete, Copy ADR Markdown) and **Proposed Decisions** (focused sign-off queue)
-- **Settings (`plugin.json` → `config`)**: configurable `idPrefix` (default `DEC`) and `defaultAuthor` (default `Team`).
+  - `teammates.panelTabs` → **Decisions**, a tab on every teammate's right panel that lists every decision as the Tasks tab lists tasks: by status (*Proposed* and *Accepted* open, *Superseded* and *Rejected* folded), each a card that opens it in the sheet beside the panel
+  - `teammates.sheets` → **Decision Log** (search, status/tag filters, inline "+ New decision" form, Accept/Reject/Reopen/Delete, Copy ADR Markdown) and **Decision** (one decision, opened from its card in the tab, with the same actions)
+- **Settings (`package.json` → `flowState.config`)**: configurable `idPrefix` (default `DEC`) and `defaultAuthor` (default `Team`).
 
 ## Pack & import into Teammates
 

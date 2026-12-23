@@ -1,7 +1,6 @@
 /**
  * What Shift Manager's screens draw for one person, read in their own browser
- * context with their own bearer, and the one screen the final run types into
- * (a project's Stream). Every read here is compared by the caller, by id, with
+ * context with their own bearer. Every read here is compared by the caller, by id, with
  * what the store returns through the install's routes; nothing here grades.
  */
 import type { Browser, Page } from "playwright";
@@ -12,9 +11,8 @@ import { sleep } from "../../lib/time.mts";
 
 const OWN_WORKERS_READ = /\/sessions\/[^/]+\/resources\/workforceWorkers$/;
 
-/** A project's address, as a path segment pair. */
+/** A project's address. */
 export type ProjectAt = { visibility: "shared" | "private"; id: string };
-export const projectPath = (p: ProjectAt, tab: string) => `/p/${p.visibility === "private" ? "private/" : ""}${encodeURIComponent(p.id)}/${tab}`;
 
 /** Open a page as `person`, run `read` on it, screenshot it, and close it. */
 export async function onPage<T>(browser: Browser, origin: string, person: Person, owner: boolean, record: RunRecord, shot: string, read: (page: Page) => Promise<T>): Promise<{ value?: T; errors: string[] }> {
@@ -58,42 +56,6 @@ export async function projectGroups(browser: Browser, origin: string, person: Pe
     await page.getByTestId("project-group").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     await sleep(1_000);
     return page.getByTestId("project-group").evaluateAll((els) => els.map((g) => `${g.getAttribute("data-visibility") ?? ""}:${g.getAttribute("data-project-id") ?? ""}`));
-  });
-}
-
-/** A project's Workstreams tab: the progress count, and each entry drawn by owner and id, with its status text. */
-export async function projectWorkstreams(browser: Browser, origin: string, person: Person, owner: boolean, record: RunRecord, shot: string, project: ProjectAt) {
-  return onPage(browser, origin, person, owner, record, shot, async (page) => {
-    await openShiftManager(page, origin, projectPath(project, "workstreams"));
-    await page.getByTestId("project-progress").waitFor({ timeout: 15_000 });
-    await page.getByTestId("project-entry").first().waitFor({ timeout: 10_000 }).catch(() => undefined);
-    const count = Number(await page.getByTestId("project-progress").getAttribute("data-workstreams"));
-    const objectives = ((await page.getByTestId("project-objectives").textContent().catch(() => "")) ?? "").trim();
-    const entries = await page.locator("[data-testid=project-entry]").evaluateAll((els) =>
-      els.map((e) => ({ owner: e.getAttribute("data-owner") ?? "", id: e.getAttribute("data-workstream-id") ?? "", text: (e.textContent ?? "").replace(/\s+/g, " ").trim() })),
-    );
-    return { count, objectives, entries };
-  });
-}
-
-/**
- * Ask in a project's Stream, as a person does: type in its composer and send.
- * Returns the conversation session the Stream draws, read off the page.
- */
-export async function askInStream(browser: Browser, origin: string, person: Person, owner: boolean, record: RunRecord, shot: string, project: ProjectAt, words: string) {
-  return onPage(browser, origin, person, owner, record, shot, async (page) => {
-    await openShiftManager(page, origin, projectPath(project, "stream"));
-    const sessionId = await page
-      .waitForFunction(() => document.querySelector("[data-testid=project-stream-conversation]")?.getAttribute("data-session-id") || null, undefined, { timeout: 30_000 })
-      .then((h) => h.jsonValue() as Promise<string>);
-    const input = page.getByTestId("project-stream-composer-input");
-    await input.waitFor({ timeout: 15_000 });
-    await input.fill(words);
-    await page.getByTestId("project-stream-composer-send").click();
-    // The composer clears once the post is sent; the turn runs on the server.
-    await page.waitForFunction(() => ((document.querySelector("[data-testid=project-stream-composer-input]") as HTMLTextAreaElement | null)?.value ?? "x") === "", undefined, { timeout: 30_000 });
-    await sleep(2_000);
-    return { sessionId };
   });
 }
 

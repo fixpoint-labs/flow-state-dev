@@ -1,0 +1,98 @@
+<svg viewBox="0 0 940 360" role="img" aria-label="What changes in FIX-3302, four rows from today to after. filedByTask and two metadata marks, pieceOf and filedFrom, become one parent field. With no tree read today, listTasks gains under, which returns a task&#x27;s tree. The plan ledger, which refuses dependencies across ledgers, becomes tasks for self on the same board. A parent&#x27;s children, found today by filedByTask, are found by parent, for the children hold FIX-3301 defines and writes."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; --gone-soft:#F4E3E1; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; --gone-soft:#3A1F1D; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .today  { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .arrow  { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="360"/>
+
+  <g id="heading">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">FIX-3302 · WHAT CHANGES</text>
+    <text class="t-q" x="32" y="52">Three links and a second ledger become one parent field</text>
+  </g>
+
+  <g id="columns">
+    <text class="t-tag c-gone" x="212" y="94">TODAY</text>
+    <text class="t-tag c-code" x="588" y="94">AFTER</text>
+  </g>
+
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="130">A SUB-TASK&#x27;S</text>
+    <text class="t-lbl" x="32" y="143">LINK</text>
+    <rect class="today" x="212" y="106" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="126">filedByTask, pieceOf, filedFrom</text>
+    <text class="t-s" x="226" y="143">three ways, by who filed it</text>
+    <path class="arrow" d="M552 130 L584 130 M578 125 L584 130 L578 135"/>
+    <rect class="chosen" x="588" y="106" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="126">parent</text>
+    <text class="t-s" x="602" y="143">one field, indexed</text>
+  </g>
+
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="190">READING</text>
+    <text class="t-lbl" x="32" y="203">THE TREE</text>
+    <rect class="today" x="212" y="166" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="186">No tree read</text>
+    <text class="t-s" x="226" y="203">a filter on one link, one level</text>
+    <path class="arrow" d="M552 190 L584 190 M578 185 L584 190 L578 195"/>
+    <rect class="chosen" x="588" y="166" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="186">listTasks under</text>
+    <text class="t-s" x="602" y="203">the whole tree, at any allowed depth</text>
+  </g>
+
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="250">A WORKER&#x27;S</text>
+    <text class="t-lbl" x="32" y="263">OWN STEPS</text>
+    <rect class="today" x="212" y="226" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="246">The plan ledger</text>
+    <text class="t-s" x="226" y="263">refuses deps across ledgers</text>
+    <path class="arrow" d="M552 250 L584 250 M578 245 L584 250 L578 255"/>
+    <rect class="chosen" x="588" y="226" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="246">Tasks for self, on the same board</text>
+    <text class="t-s" x="602" y="263">one dispatcher runs them</text>
+  </g>
+
+  <g id="row-4">
+    <text class="t-lbl" x="32" y="310">A PARENT&#x27;S</text>
+    <text class="t-lbl" x="32" y="323">CHILDREN</text>
+    <rect class="today" x="212" y="286" width="336" height="48" rx="5"/>
+    <text class="t-b" x="226" y="306">Found by filedByTask</text>
+    <text class="t-s" x="226" y="323">for the filed mark</text>
+    <path class="arrow" d="M552 310 L584 310 M578 305 L584 310 L578 315"/>
+    <rect class="chosen" x="588" y="286" width="336" height="48" rx="5"/>
+    <text class="t-b" x="602" y="306">Found by parent</text>
+    <text class="t-s" x="602" y="323">for FIX-3301&#x27;s children hold</text>
+  </g>
+
+</svg>

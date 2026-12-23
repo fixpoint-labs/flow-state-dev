@@ -88,8 +88,8 @@ describe("sequencer-state integration", () => {
 
     const lastSnapshot = snapshotItems.at(-1);
     const tasksMap = lastSnapshot?.state?.tasks ?? {};
-    expect(tasksMap.a?.status).toBe("completed");
-    expect(tasksMap.b?.status).toBe("completed");
+    expect(tasksMap.a?.status).toBe("done");
+    expect(tasksMap.b?.status).toBe("done");
     expect(tasksMap.a?.output).toBe("done:alpha");
     expect(tasksMap.b?.output).toBe("done:beta");
   });

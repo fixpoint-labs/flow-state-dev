@@ -55,7 +55,7 @@ export const taskWorkerInputSchema = z.object({
   /**
    * Dep outputs keyed by dep task id, materialized from the collection
    * at claim time. Always populated when the task declares
-   * `task.deps[]` and those deps have produced output (`completed`
+   * `task.deps[]` and those deps have produced output (`done`
    * status). Workers read upstream results from `input.deps[depId]`
    * without re-querying the collection.
    *

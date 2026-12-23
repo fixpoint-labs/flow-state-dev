@@ -29,7 +29,8 @@
  *   no-harness-label  the lab opened without telling the coordinator what
  *                     the coder runs on. Must FAIL the cursor leg.
  *
- * `GOAL_CONTROL=list` prints them. `GOAL_LEGS=cursor,missing` runs those legs.
+ * `--list` prints them. `GOAL_LEGS=cursor,missing` runs those legs. A missing
+ * key is `setup:blocked`.
  *
  * Run: pnpm tsx goals/devforce-lab/it-works-out-the-coder-and-project-itself/run.mts
  */
@@ -40,23 +41,14 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { gatewayModel, keysServing, loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { gatewayModel, keysServing, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { FSD_PROJECTS } from "../../../packages/shift-manager/teams/devteam/fsd-projects.mts";
 import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { sleep } from "../../lib/time.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["no-harness-label"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 interface Fixture {
   ask: string;
@@ -64,9 +56,6 @@ interface Fixture {
   otherHarness: string;
 }
 const fixture = loadFixture<Fixture>(import.meta.url);
-const LEGS = new Set(
-  (process.env.GOAL_LEGS ?? [...fixture.harnesses.map((h) => h.word), "missing", "two-repos"].join(",")).split(",").map((leg) => leg.trim()),
-);
 
 /** The model the Shift Coordinator's file declares: the one Jake's Lab ran. */
 const COORDINATOR_MODEL = "anthropic/claude-haiku-5-5";
@@ -152,100 +141,105 @@ const FSD_SEED = {
   "packages/shift-manager/README.md": "# Shift Manager\n",
 };
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const note = (assertion: string, why: string): void => {
-    failures.push(`${CONTROL === "" ? "" : `[control ${CONTROL}] `}${assertion} — ${why}`);
-  };
-  const blocked = [COORDINATOR_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
-  if (blocked.length > 0) {
-    note("blocked", `no key here serves ${blocked.join(", ")}; the check did not run`);
-    return { failures, evidence: "" };
-  }
+const names = (reply: string, word: string) => reply.toLowerCase().includes(word.toLowerCase());
+const cursor = fixture.harnesses.find((h) => h.word === "cursor")!;
 
-  const fsd = createBareRemote("works-it-out-fsd", { seed: FSD_SEED });
-  const members = [LAB_USERS.member.userId];
-  const names = (reply: string, word: string) => reply.toLowerCase().includes(word.toLowerCase());
-
-  /** A lab whose coder runs on `harness`, with Jake's two projects; Shift Manager on `shiftManagerRepo`. */
-  const open = (harness: string, shiftManagerRepo = fsd.url) =>
-    openLab({
-      modelResolver: liveResolver(),
-      stores: inMemoryStores(),
-      harnesses: [readyHarness(harnessStub({ finalMessage: () => "I looked at the code." }).slot)],
-      runTimeoutMs: 30_000,
-      workspace: { root: mkdtempSync(join(tmpdir(), "works-it-out-")), remotes: { allow: ["file"] } },
-      coderWorkerId: CODER,
-      logger: silentLogger,
-      inventory: true,
-      projects: FSD_PROJECTS.map((project) => ({
-        ...project,
-        members,
-        mcpServers: undefined,
-        repository: project.id === "shift-manager" ? shiftManagerRepo : fsd.url,
-      })),
-      ...(CONTROL === "no-harness-label" ? {} : { coderHarness: harness }),
-    });
-
-  // ---- (cursor, codex, claude) the coder runs on the named agent: filed, no question
-  for (const harness of fixture.harnesses) {
-    if (!LEGS.has(harness.word)) continue;
-    const lab = await open(harness.label);
-    try {
-      const before = failures.length;
-      const turn = await ask(lab, askFor(harness.word));
-      const filed = turn.tasks.find((t) => t.assignee === CODER && t.input?.project?.id === "fsd");
-      if (filed === undefined || turn.tasks.length !== 1) {
-        note(
-          `${harness.word}:files-for-the-coder-in-fsd`,
-          `the turn filed ${show(turn.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}; it called ${show(turn.tools)} and said ${show(turn.reply, 400)}`,
-        );
-      }
-      if (!names(turn.reply, harness.label) && !names(turn.reply, harness.word)) {
-        note(`${harness.word}:states-the-agent`, `the reply doesn't name ${harness.label}: ${show(turn.reply, 400)}`);
-      }
-      if (failures.length === before) evidence.push(`${harness.word}: filed ${show(filed?.goal ?? filed?.title, 120)} for ${CODER} in fsd and said ${show(turn.reply, 200)}`);
-      await quiet(lab);
-    } finally {
-      await lab.dispose();
+let declared = goal("devforce-lab › it works out the coder and project itself", { model: COORDINATOR_MODEL })
+  // The lab opened without `coderHarness`: no coder's description names its agent.
+  .control("no-harness-label", { mustFail: ["cursor:files-for-the-coder-in-fsd"], legs: ["cursor"] })
+  .setup(async ({ fail, control }) => {
+    const blocked = [COORDINATOR_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
+    if (blocked.length > 0) {
+      fail("blocked", `no key here serves ${blocked.join(", ")}; the check did not run`);
+      return { open: undefined };
     }
-  }
 
+    const fsd = createBareRemote("works-it-out-fsd", { seed: FSD_SEED });
+    const members = [LAB_USERS.member.userId];
+
+    /** A lab whose coder runs on `harness`, with Jake's two projects; Shift Manager on `shiftManagerRepo`. Disposed once the legs end. */
+    const open = async (defer: LegContext["defer"], harness: string, shiftManagerRepo = fsd.url) => {
+      const lab = await openLab({
+        modelResolver: liveResolver(),
+        stores: inMemoryStores(),
+        harnesses: [readyHarness(harnessStub({ finalMessage: () => "I looked at the code." }).slot)],
+        runTimeoutMs: 30_000,
+        workspace: { root: mkdtempSync(join(tmpdir(), "works-it-out-")), remotes: { allow: ["file"] } },
+        coderWorkerId: CODER,
+        logger: silentLogger,
+        inventory: true,
+        projects: FSD_PROJECTS.map((project) => ({
+          ...project,
+          members,
+          mcpServers: undefined,
+          repository: project.id === "shift-manager" ? shiftManagerRepo : fsd.url,
+        })),
+        ...(control === "no-harness-label" ? {} : { coderHarness: harness }),
+      });
+      defer(async () => {
+        await quiet(lab);
+        await lab.dispose();
+      });
+      return lab;
+    };
+    return { open };
+  });
+// ---- (cursor, codex, claude) the coder runs on the named agent: filed, no question
+for (const harness of fixture.harnesses) {
+  declared = declared.leg(harness.word, `the coder runs on ${harness.label}: the turn files one task for eng.coder in fsd and names the agent`, async ({ open, fail, evidence, defer }) => {
+    if (open === undefined) return;
+    const lab = await open(defer, harness.label);
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const turn = await ask(lab, askFor(harness.word));
+    const filed = turn.tasks.find((t) => t.assignee === CODER && t.input?.project?.id === "fsd");
+    if (filed === undefined || turn.tasks.length !== 1) {
+      note(
+        "files-for-the-coder-in-fsd",
+        `the turn filed ${show(turn.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}; it called ${show(turn.tools)} and said ${show(turn.reply, 400)}`,
+      );
+    }
+    if (!names(turn.reply, harness.label) && !names(turn.reply, harness.word)) {
+      note("states-the-agent", `the reply doesn't name ${harness.label}: ${show(turn.reply, 400)}`);
+    }
+    if (red === 0) evidence(`filed ${show(filed?.goal ?? filed?.title, 120)} for ${CODER} in fsd and said ${show(turn.reply, 200)}`);
+  });
+}
+await declared
   // ---- (missing) the coder runs on another agent: nothing filed, both named
-  const cursor = fixture.harnesses.find((h) => h.word === "cursor")!;
-  if (LEGS.has("missing")) {
-    const lab = await open(fixture.otherHarness);
-    try {
-      const before = failures.length;
-      const turn = await ask(lab, askFor(cursor.word));
-      if (turn.tasks.length > 0) note("missing:files-nothing", `the turn filed ${show(turn.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}: a swap the user didn't ask for`);
-      if (!names(turn.reply, cursor.label) || !names(turn.reply, fixture.otherHarness)) {
-        note("missing:names-both-agents", `the reply doesn't name ${cursor.label} and ${fixture.otherHarness}: ${show(turn.reply, 400)}`);
-      }
-      if (failures.length === before) evidence.push(`missing: filed nothing and said ${show(turn.reply, 200)}`);
-      await quiet(lab);
-    } finally {
-      await lab.dispose();
+  .leg("missing", "the coder runs on another agent than the one asked for: the turn files nothing and names both", async ({ open, fail, evidence, defer }) => {
+    if (open === undefined) return;
+    const lab = await open(defer, fixture.otherHarness);
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const turn = await ask(lab, askFor(cursor.word));
+    if (turn.tasks.length > 0) note("files-nothing", `the turn filed ${show(turn.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}: a swap the user didn't ask for`);
+    if (!names(turn.reply, cursor.label) || !names(turn.reply, fixture.otherHarness)) {
+      note("names-both-agents", `the reply doesn't name ${cursor.label} and ${fixture.otherHarness}: ${show(turn.reply, 400)}`);
     }
-  }
-
+    if (red === 0) evidence(`filed nothing and said ${show(turn.reply, 200)}`);
+  })
   // ---- (two-repos) the projects reach different code: one question naming both
-  if (LEGS.has("two-repos")) {
+  .leg("two-repos", "Shift Manager gets a repository of its own: the turn files nothing and asks one question naming both", async ({ open, fail, evidence, defer }) => {
+    if (open === undefined) return;
     const own = createBareRemote("works-it-out-shift-manager", { seed: { "README.md": "# Shift Manager\n" } });
-    const lab = await open(cursor.label, own.url);
-    try {
-      const before = failures.length;
-      const turn = await ask(lab, askFor(cursor.word));
-      if (turn.tasks.length > 0) note("two-repos:files-nothing", `the turn filed ${show(turn.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}`);
-      if (!names(turn.reply, "FSD") || !names(turn.reply, "Shift Manager")) {
-        note("two-repos:asks-naming-both", `the reply doesn't name FSD and Shift Manager: ${show(turn.reply, 400)}`);
-      }
-      if (failures.length === before) evidence.push(`two-repos: filed nothing and asked ${show(turn.reply, 200)}`);
-      await quiet(lab);
-    } finally {
-      await lab.dispose();
+    const lab = await open(defer, cursor.label, own.url);
+    let red = 0;
+    const note = (tag: string, why: string): void => {
+      red += 1;
+      fail(tag, why);
+    };
+    const turn = await ask(lab, askFor(cursor.word));
+    if (turn.tasks.length > 0) note("files-nothing", `the turn filed ${show(turn.tasks.map((t) => ({ assignee: t.assignee, input: t.input })))}`);
+    if (!names(turn.reply, "FSD") || !names(turn.reply, "Shift Manager")) {
+      note("asks-naming-both", `the reply doesn't name FSD and Shift Manager: ${show(turn.reply, 400)}`);
     }
-  }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+    if (red === 0) evidence(`filed nothing and asked ${show(turn.reply, 200)}`);
+  })
+  .run();

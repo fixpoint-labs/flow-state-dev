@@ -7,8 +7,8 @@
  * An allowlist, set on each worker flow's door (`respond`) by Workforce's
  * `requestStarted` fill ({@link markUserTurnFill}). Every
  * other entry point (a task turn, a coordinator's post to a delegate, a
- * delegate's answer reaching a coordinator, a task-ended notice, a
- * workstream's open) never sets it, so an entry point added later is safe by
+ * delegate's answer reaching a coordinator, a task-ended notice) never
+ * sets it, so an entry point added later is safe by
  * default. Kept in request state, which only the server writes and a resumed
  * request keeps.
  */

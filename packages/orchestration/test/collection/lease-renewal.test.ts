@@ -297,7 +297,7 @@ describe("startLeaseRenewal — cadence, phase and the floor", () => {
     // would have expired — and the row is still this worker's.
     expect(h.now() - task.leaseUntil!).toBeGreaterThan(4 * 60_000);
     expect(driver.signal.aborted).toBe(false);
-    expect(h.collection.get("t")?.status).toBe("in_progress");
+    expect(h.collection.get("t")?.status).toBe("running");
     // And a fresh drain cannot take it.
     expect(await h.collection.claim("w2")).toBeNull();
     driver.stop();

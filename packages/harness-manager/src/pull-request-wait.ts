@@ -131,7 +131,7 @@ function keyOfRecord(row: PullRequestRecordResourceState): string | undefined {
  * ```
  */
 export function pullRequestWait(row: PullRequestWaitInput, records: readonly PullRequestRecordResourceState[] = []): PullRequestWait | null {
-  if (row.status !== "in_progress") return null;
+  if (row.status !== "waiting") return null;
   const answered = new Set((row.steers ?? []).map((steer) => steer.answers).filter((id): id is string => id !== undefined));
   const hold = (row.holds ?? []).find(
     (h) =>

@@ -18,6 +18,7 @@ import type { Task, TaskClaimIdentity } from "../schema/task";
 import { toEmittedTask, type TaskChangeEvent } from "./change-event";
 import { createStateBackedTaskCollection } from "./state-backed";
 import { createResourceBackedTaskCollection } from "./resource-backed";
+import { tasksUnderAcrossSessions } from "../helpers/task-tree";
 import { isDefinedTaskCollection, keepsBoardPerSession } from "./define-task-collection";
 
 import { TASK_CHANGE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
@@ -69,7 +70,7 @@ export interface ResourceBackingSpec extends CommonOptions {
   /** The parameterized resource collection ref. Pattern: `someTopic/{id}`. */
   collection: ResourceCollectionRef<JsonObject>;
   /**
-   * Refuse `setAssignee` on an `in_progress` task. Set by a task board with dispatcher assignees,
+   * Refuse `setAssignee` on a `running` task. Set by a task board with dispatcher assignees,
    * whose child's routing key is derived from the assignee.
    */
   immutableAssignee?: boolean;
@@ -221,6 +222,8 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
     filing,
     immutableAssignee: options.immutableAssignee,
     ...(session !== undefined ? { session } : {}),
+    // A board kept per session reads a tree across the boards its tasks' sessions filed on.
+    ...(session !== undefined ? { readTree: (id: string) => tasksUnderAcrossSessions(ctx, options.collectionId, id) } : {}),
     ...(recordEnding !== undefined ? { recordEnding } : {}),
     ...(settings !== undefined ? { settings } : {}),
     ...(filed !== undefined ? { cascadeFiled: { owes: filed.owes, pay: (row: Task) => filed.pay(ctx, row) } } : {}),

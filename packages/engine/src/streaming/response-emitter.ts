@@ -426,7 +426,7 @@ export class ResponseEmitter implements ResponseEmitterHandle {
    * Emits an item-added event and tracks the item for later item views.
    */
   async emitItemAdded(item: RuntimeItem): Promise<RequestStreamEventWithId> {
-    const recordedItem = this.limitRecordedItem(item);
+    const recordedItem = this.limitRecordedItem(this.inPlace(item));
     this.itemsById.set(recordedItem.id, recordedItem);
     this.emissionTokens.set(recordedItem.id, ++this.nextEmissionToken);
     // A re-added item (keyed replace-on-emit) is in progress again.
@@ -455,7 +455,7 @@ export class ResponseEmitter implements ResponseEmitterHandle {
    * Emits an item-done event and updates tracked item state.
    */
   async emitItemDone(item: RuntimeItem): Promise<RequestStreamEventWithId> {
-    const recordedItem = this.limitRecordedItem(item);
+    const recordedItem = this.limitRecordedItem(this.inPlace(item));
     this.itemsById.set(recordedItem.id, recordedItem);
     const token = ++this.nextEmissionToken;
     this.emissionTokens.set(recordedItem.id, token);
@@ -901,6 +901,18 @@ export class ResponseEmitter implements ResponseEmitterHandle {
    * caller's object: producers keep references to the items they emit, and the
    * run must keep the real value.
    */
+  /**
+   * A keyed `data` snapshot updates in place: it keeps the `ts` and
+   * `itemIndex` of the copy this emitter already holds under its id, so a
+   * later snapshot does not sort below what was emitted after the first one.
+   */
+  private inPlace(item: RuntimeItem): RuntimeItem {
+    if (item.type !== "data" || (item as { key?: string }).key === undefined) return item;
+    const held = this.itemsById.get(item.id);
+    if (held === undefined) return item;
+    return { ...item, ts: held.ts, itemIndex: held.itemIndex };
+  }
+
   private limitRecordedItem<TItem extends RuntimeItem>(item: TItem): TItem {
     if (!carriesRecordedValue(item)) return item;
     return this.limitRecordedFields(item, item as unknown as Record<string, unknown>) as unknown as TItem;

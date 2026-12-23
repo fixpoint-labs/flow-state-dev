@@ -23,6 +23,10 @@
  * minutes through the zone's wall clock (`Intl`), not with the library the
  * implementation uses.
  *
+ * Built on the goal DSL: legs a, b and c in order, each reading what the one
+ * before it left in the shared store; a control re-runs this file under its
+ * patch, which reaches every host process.
+ *
  * Run:      pnpm tsx goals/scheduled-work/recurring-work-files-a-task/run.mts
  * Control:  GOAL_CONTROL=memory-dedupe (must FAIL b:exactly-one-task)
  */
@@ -33,12 +37,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   RUN_STAMP,
-  runPatchedGoal,
   goalTmpDir,
   loadFixture,
-  runGoal,
   type ModulePatch
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 type Schedule = { key: string; cron: string; timezone: string; goal: string };
 type Fixture = { org: string; user: string; filer: string; assignee: string; start: string; weekly: Schedule; listed: Schedule[] };
@@ -68,19 +71,6 @@ const CONTROLS: Record<string, { does: string; patches: ModulePatch[] }> = {
     ]
   }
 };
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this file again with the patch applied as each process loads.
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: CONTROLS[CONTROL]!.patches,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}: ${CONTROLS[CONTROL]!.does}`
-  }).status);
-}
 
 // ---- scheduled times, from the zone's wall clock --------------------------------
 /** Whether `value` is in one cron field (`*`, `n`, `a-b`, `*\/s`, `a-b/s`, lists). */
@@ -156,95 +146,103 @@ const save = (s: Schedule) => ({
 const fire = (key: string, at?: number) => ({ op: "fire", key, ...(at === undefined ? {} : { at: iso(at) }) });
 const of = (results: any[], op: string) => results.filter((r) => r.op === op);
 
-await runGoal(async (failures, tell) => {
-  rmSync(DB, { force: true });
-  const notes: string[] = [];
-  const { weekly } = fixture;
-  // Four weekly times from the fixture's start, worked out from the wall clock.
-  const slots: number[] = [];
-  for (let at = Date.parse(fixture.start); slots.length < 4; ) slots.push((at = nextAfter(weekly.cron, weekly.timezone, at)));
-  say(`times: ${slots.map(iso).join(", ")}`);
-  const setup = (r: { setup?: string }) => {
-    if (r.setup !== undefined) throw new Error(r.setup);
-  };
+/** A host's setup failure ends the run, naming the step. */
+const setup = (r: { setup?: string }) => {
+  if (r.setup !== undefined) throw new Error(r.setup);
+};
+const { weekly } = fixture;
 
-  // ---- leg a: a fire files one ordinary task, which runs and is heard once ----
-  const a1 = await host(slots[0]! + 2_000, [save(weekly), fire(weekly.key, slots[0]), { op: "settle" }, { op: "tasks" }, { op: "endings" }], "a1");
-  setup(a1);
-  const [a1Fire] = of(a1.results, "fire");
-  const a1Tasks = tell.over("a · Alice's tasks after the first fire", of(a1.results, "tasks")[0]?.out as Task[]);
-  if (a1Fire?.status !== 202) failures.push(`a:accepted — the first fire answered ${a1Fire?.status} ${JSON.stringify(a1Fire?.body)}`);
-  if (a1Tasks.length !== 1) failures.push(`a:one-task-on-launch's-board — wanted one task in Alice's list with launch, it holds ${JSON.stringify(a1Tasks)}`);
-  const first = a1Tasks[0];
-  if (first !== undefined) {
-    if (first.goal !== weekly.goal || first.assignee !== fixture.assignee) failures.push(`a:the-schedule's-task — wanted "${weekly.goal}" for ${fixture.assignee}, got ${JSON.stringify(first)}`);
-    if (first.status !== "completed") failures.push(`a:it-runs — the task ended ${first.status}`);
-    const endings = tell.over("a · launch's ending requests", of(a1.results, "endings")[0]?.out as Array<{ taskId: string; ending: string }>);
-    const heard = endings.filter((e) => e.taskId === first.id);
-    if (heard.length !== 1) failures.push(`a:ending-heard-once — launch's conversation ran ${heard.length} ending requests for ${first.id}: ${JSON.stringify(endings)}`);
-    else notes.push(`a: one task, ${first.assignee}, ${first.status}, heard once (${heard[0]!.ending})`);
-  }
-
-  const a2 = await host(slots[1]! + 2_000, [fire(weekly.key, slots[1]), { op: "cancel-newest", count: 2, before: a1Tasks.map((t) => t.id) }, { op: "settle" }, { op: "tasks" }], "a2");
-  setup(a2);
-  const cancelled = of(a2.results, "cancel-newest")[0];
-  const a2Tasks = tell.over("a · Alice's tasks after the second week", of(a2.results, "tasks")[0]?.out as Task[]);
-  const second = a2Tasks.find((t) => t.id === cancelled?.taskId);
-  if (a2Tasks.length !== 2 || second === undefined) failures.push(`a:second-week's-task — wanted two tasks, the second cancelled by Alice; got ${JSON.stringify(a2Tasks)}`);
-  else if (second.status !== "cancelled") failures.push(`a:cancelled-like-any-task — Alice cancelled ${second.id} (${JSON.stringify(cancelled.out)}) and it ended ${second.status}`);
-  else notes.push(`a: the next week's task, cancelled while ${cancelled.statusBefore}, ended cancelled`);
-
-  // ---- leg b: one scheduled time, two hosts, a restart, a late retry ------------
-  const before = a2Tasks.length;
-  const [b1, b2] = await Promise.all([
-    host(slots[2]! + 2_000, [fire(weekly.key, slots[2]), { op: "settle" }], "b1 host one"),
-    host(slots[2]! + 2_000, [fire(weekly.key, slots[2]), { op: "settle" }], "b1 host two")
-  ]);
-  setup(b1);
-  setup(b2);
-  const restart = await host(slots[2]! + 5_000, [fire(weekly.key, slots[2]), { op: "settle" }, { op: "tasks" }], "b restart");
-  setup(restart);
-  const late = await host(slots[2]! + 20_000, [fire(weekly.key, slots[2]), { op: "settle" }, { op: "tasks" }], "b late");
-  setup(late);
-  const afterSlot = tell.over("b · Alice's tasks after one time from two hosts, a restart and a late retry", of(late.results, "tasks")[0]?.out as Task[]);
-  const answers = [b1, b2, restart, late].map((r) => of(r.results, "fire")[0]?.status);
-  if (afterSlot.length !== before + 1) {
-    failures.push(`b:exactly-one-task — one scheduled time filed ${afterSlot.length - before} tasks (fires answered ${answers.join(", ")})`);
-  } else notes.push(`b: one time from two hosts, a restart and 20 s late filed one task (answers ${answers.join(", ")})`);
-
-  const early = await host(slots[3]! - 60_000, [fire(weekly.key), { op: "settle" }, { op: "tasks" }], "b untimed early");
-  setup(early);
-  const afterEarly = tell.over("b · Alice's tasks after an untimed fire a minute early", of(early.results, "tasks")[0]?.out as Task[]);
-  if (afterEarly.length !== afterSlot.length) {
-    failures.push(`b:early-files-nothing — an untimed POST a minute before the next time filed ${afterEarly.length - afterSlot.length} task(s) (${JSON.stringify(of(early.results, "fire")[0])})`);
-  }
-  const onTime = await host(slots[3]! + 2_000, [fire(weekly.key, slots[3]), { op: "settle" }, { op: "tasks" }], "b on time");
-  setup(onTime);
-  const afterOnTime = tell.over("b · Alice's tasks after the next time's own fire", of(onTime.results, "tasks")[0]?.out as Task[]);
-  if (afterOnTime.length !== afterEarly.length + 1) failures.push(`b:its-own-fire-still-files — the next time's fire filed ${afterOnTime.length - afterEarly.length} task(s)`);
-  else notes.push("b: an untimed POST a minute early filed nothing, and the time's own fire filed");
-
-  // ---- leg c: her list, its next runs, and a change on the next read -----------
-  const [kept, added] = fixture.listed as [Schedule, Schedule];
-  const at = slots[3]! + 3_600_000;
-  const c = await host(at, [save(kept), { op: "list" }, { op: "delete", key: kept.key }, save(added), { op: "list" }], "c");
-  setup(c);
-  const [firstRead, secondRead] = of(c.results, "list");
-  const checkRead = (read: any, expected: Schedule[], name: string) => {
-    const listed = tell.over(`c · Alice's schedules, ${name}`, (read?.out?.schedules ?? []) as Array<{ key: string; nextRunAt: string | null }>);
-    const keys = listed.map((s) => s.key).sort();
-    const wanted = expected.map((s) => s.key).sort();
-    if (keys.join(",") !== wanted.join(",")) failures.push(`c:shows-the-change — ${name}: wanted ${wanted.join(", ")}, the list shows ${keys.join(", ")}`);
-    const now = Date.parse(read?.now);
-    for (const s of expected) {
-      const row = listed.find((l) => l.key === s.key);
-      const next = iso(nextAfter(s.cron, s.timezone, now));
-      if (row !== undefined && row.nextRunAt !== next) failures.push(`c:next-run — ${name}: ${s.key} ("${s.cron}" in ${s.timezone}) shows ${row.nextRunAt}, its cron says ${next}`);
+await goal("scheduled-work › a clock routine files a task", { model: "n/a", issue: "FIX-2085" })
+  // Today's per-process dedupe: a fresh process doesn't know the time already fired, so the early POST files too.
+  .control("memory-dedupe", { patches: CONTROLS["memory-dedupe"]!.patches, mustFail: ["b:exactly-one-task"], alsoRed: ["b:early-files-nothing"] })
+  .setup(() => {
+    rmSync(DB, { force: true });
+    // Four weekly times from the fixture's start, worked out from the wall clock.
+    const slots: number[] = [];
+    for (let at = Date.parse(fixture.start); slots.length < 4; ) slots.push((at = nextAfter(weekly.cron, weekly.timezone, at)));
+    say(`times: ${slots.map(iso).join(", ")}`);
+    /** Alice's task count after leg a, for leg b. */
+    return { slots, after: { a: 0 } };
+  })
+  .leg("a", "a fire files one ordinary task on launch's board; it runs, is heard once, and next week's is cancelled like any task", async ({ slots, after, fail, over, evidence }) => {
+    const a1 = await host(slots[0]! + 2_000, [save(weekly), fire(weekly.key, slots[0]), { op: "settle" }, { op: "tasks" }, { op: "endings" }], "a1");
+    setup(a1);
+    const [a1Fire] = of(a1.results, "fire");
+    const a1Tasks = over("Alice's tasks after the first fire", of(a1.results, "tasks")[0]?.out as Task[]);
+    if (a1Fire?.status !== 202) fail("accepted", `the first fire answered ${a1Fire?.status} ${JSON.stringify(a1Fire?.body)}`);
+    if (a1Tasks.length !== 1) fail("one-task-on-launch's-board", `wanted one task in Alice's list with launch, it holds ${JSON.stringify(a1Tasks)}`);
+    const first = a1Tasks[0];
+    if (first !== undefined) {
+      if (first.goal !== weekly.goal || first.assignee !== fixture.assignee) fail("the-schedule's-task", `wanted "${weekly.goal}" for ${fixture.assignee}, got ${JSON.stringify(first)}`);
+      if (first.status !== "done") fail("it-runs", `the task ended ${first.status}`);
+      const endings = over("launch's ending requests", of(a1.results, "endings")[0]?.out as Array<{ taskId: string; ending: string }>);
+      const heard = endings.filter((e) => e.taskId === first.id);
+      if (heard.length !== 1) fail("ending-heard-once", `launch's conversation ran ${heard.length} ending requests for ${first.id}: ${JSON.stringify(endings)}`);
+      else evidence(`one task, ${first.assignee}, ${first.status}, heard once (${heard[0]!.ending})`);
     }
-  };
-  checkRead(firstRead, [weekly, kept], "first read");
-  checkRead(secondRead, [weekly, added], "after one removed and one added");
-  notes.push(`c: next runs match each cron in its zone, before and after a remove and an add`);
 
-  return { failures, evidence: notes.join("; ") };
-});
+    const a2 = await host(slots[1]! + 2_000, [fire(weekly.key, slots[1]), { op: "cancel-newest", count: 2, before: a1Tasks.map((t) => t.id) }, { op: "settle" }, { op: "tasks" }], "a2");
+    setup(a2);
+    const cancelled = of(a2.results, "cancel-newest")[0];
+    const a2Tasks = over("Alice's tasks after the second week", of(a2.results, "tasks")[0]?.out as Task[]);
+    const second = a2Tasks.find((t) => t.id === cancelled?.taskId);
+    if (a2Tasks.length !== 2 || second === undefined) fail("second-week's-task", `wanted two tasks, the second cancelled by Alice; got ${JSON.stringify(a2Tasks)}`);
+    else if (second.status !== "cancelled") fail("cancelled-like-any-task", `Alice cancelled ${second.id} (${JSON.stringify(cancelled.out)}) and it ended ${second.status}`);
+    else evidence(`the next week's task, cancelled while ${cancelled.statusBefore}, ended cancelled`);
+
+    after.a = a2Tasks.length;
+  })
+  .leg("b", "one scheduled time from two hosts, a restart and a late retry files one task; an untimed early POST files nothing", async ({ slots, after, fail, over, evidence }) => {
+    const before = after.a;
+    const [b1, b2] = await Promise.all([
+      host(slots[2]! + 2_000, [fire(weekly.key, slots[2]), { op: "settle" }], "b1 host one"),
+      host(slots[2]! + 2_000, [fire(weekly.key, slots[2]), { op: "settle" }], "b1 host two")
+    ]);
+    setup(b1);
+    setup(b2);
+    const restart = await host(slots[2]! + 5_000, [fire(weekly.key, slots[2]), { op: "settle" }, { op: "tasks" }], "b restart");
+    setup(restart);
+    const late = await host(slots[2]! + 20_000, [fire(weekly.key, slots[2]), { op: "settle" }, { op: "tasks" }], "b late");
+    setup(late);
+    const afterSlot = over("Alice's tasks after one time from two hosts, a restart and a late retry", of(late.results, "tasks")[0]?.out as Task[]);
+    const answers = [b1, b2, restart, late].map((r) => of(r.results, "fire")[0]?.status);
+    if (afterSlot.length !== before + 1) {
+      fail("exactly-one-task", `one scheduled time filed ${afterSlot.length - before} tasks (fires answered ${answers.join(", ")})`);
+    } else evidence(`one time from two hosts, a restart and 20 s late filed one task (answers ${answers.join(", ")})`);
+
+    const early = await host(slots[3]! - 60_000, [fire(weekly.key), { op: "settle" }, { op: "tasks" }], "b untimed early");
+    setup(early);
+    const afterEarly = over("Alice's tasks after an untimed fire a minute early", of(early.results, "tasks")[0]?.out as Task[]);
+    if (afterEarly.length !== afterSlot.length) {
+      fail("early-files-nothing", `an untimed POST a minute before the next time filed ${afterEarly.length - afterSlot.length} task(s) (${JSON.stringify(of(early.results, "fire")[0])})`);
+    }
+    const onTime = await host(slots[3]! + 2_000, [fire(weekly.key, slots[3]), { op: "settle" }, { op: "tasks" }], "b on time");
+    setup(onTime);
+    const afterOnTime = over("Alice's tasks after the next time's own fire", of(onTime.results, "tasks")[0]?.out as Task[]);
+    if (afterOnTime.length !== afterEarly.length + 1) fail("its-own-fire-still-files", `the next time's fire filed ${afterOnTime.length - afterEarly.length} task(s)`);
+    else evidence("an untimed POST a minute early filed nothing, and the time's own fire filed");
+
+  })
+  .leg("c", "her list shows each schedule's next run, and a remove and an add on the next read", async ({ slots, fail, over, evidence }) => {
+    const [kept, added] = fixture.listed as [Schedule, Schedule];
+    const at = slots[3]! + 3_600_000;
+    const c = await host(at, [save(kept), { op: "list" }, { op: "delete", key: kept.key }, save(added), { op: "list" }], "c");
+    setup(c);
+    const [firstRead, secondRead] = of(c.results, "list");
+    const checkRead = (read: any, expected: Schedule[], name: string) => {
+      const listed = over(`c · Alice's schedules, ${name}`, (read?.out?.schedules ?? []) as Array<{ key: string; nextRunAt: string | null }>);
+      const keys = listed.map((s) => s.key).sort();
+      const wanted = expected.map((s) => s.key).sort();
+      if (keys.join(",") !== wanted.join(",")) fail("shows-the-change", `${name}: wanted ${wanted.join(", ")}, the list shows ${keys.join(", ")}`);
+      const now = Date.parse(read?.now);
+      for (const s of expected) {
+        const row = listed.find((l) => l.key === s.key);
+        const next = iso(nextAfter(s.cron, s.timezone, now));
+        if (row !== undefined && row.nextRunAt !== next) fail("next-run", `${name}: ${s.key} ("${s.cron}" in ${s.timezone}) shows ${row.nextRunAt}, its cron says ${next}`);
+      }
+    };
+    checkRead(firstRead, [weekly, kept], "first read");
+    checkRead(secondRead, [weekly, added], "after one removed and one added");
+    evidence(`next runs match each cron in its zone, before and after a remove and an add`);
+  })
+  .run();

@@ -64,32 +64,13 @@ import {
   workerTaskEntry,
   type WorkerInstallation
 } from "@flow-state-dev/workforce";
-import { gatewayModel, readTree, runGoal, stripIntentOverrides, workforceTree } from "../../lib/index.mts";
+import { gatewayModel, readTree, stripIntentOverrides, workforceTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import type { HostSeams, RoutedHost } from "./host.mts";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const HOST_SOURCE = fileURLToPath(new URL("./host.mts", import.meta.url));
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const LIVE = process.env.GOAL_LIVE === "1";
-
-/** The legs each control must redden, and only those. Set from the runs logged in goal.md. */
-const EXPECTED: Record<string, string[]> = {
-  // Every delegate hears every post, and each answers it: every best-fit leg.
-  "no-route": ["one", "lands", "followup", "held", "context", "fallback"],
-  // No answer ever lands: lands, the fallback's context answer and the answers on everyone.
-  // Its turn fails, so the task ends with nothing open, and no hold keeps the next post:
-  // held, whose post is routed by a fresh evaluation instead.
-  "no-landing": ["lands", "held", "context", "everyone"],
-  // No resolver names the org: every session lands in the development default.
-  "no-org": ["org"],
-  // The evaluation cannot see the account answer, so the follow-up falls back.
-  "no-recent": ["followup"],
-  // The delegate's turn is shown no lines, so "it" has no referent.
-  "no-context": ["context"]
-};
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 /** A routed task's brief, as much of it as a delegate's turn reads. */
 const briefSchema = z.object({ body: z.string(), from: z.string(), coordinator: z.string() }).passthrough();
@@ -138,7 +119,7 @@ function quietAgentFlow(installation: WorkerInstallation) {
     internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "agent" }) } },
     request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: run, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "quiet-agent-task", block: quiet }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "quiet-agent-task", block: quiet }) } }
   } as never);
 }
 
@@ -172,13 +153,13 @@ function linelessAgentFlow(installation: WorkerInstallation) {
     internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "agent" }) } },
     request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: run, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "lineless-agent-task", turn: run }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "lineless-agent-task", turn: run }) } }
   } as never);
 }
 
 /** The control's seams on the host, or none. */
-function controlSeams(): HostSeams {
-  switch (CONTROL) {
+function controlSeams(control: string | undefined): HostSeams {
+  switch (control) {
     case "no-route":
       // The routed coordinator read as `routing: everyone`: the host gets a copy of the tree saying so.
       return {};
@@ -293,14 +274,14 @@ async function coordinatorsOf(tree: string) {
 }
 
 /** The scripted legs. */
-async function scriptedLegs(fail: (leg: string, line: string) => void, evidence: string[]): Promise<void> {
+async function scriptedLegs(fail: (leg: string, line: string) => void, evidence: string[], control: string | undefined): Promise<void> {
   const { help, lounge, delegates, fallback } = await coordinatorsOf(TREE);
   const [s1, s2, s3] = delegates.filter((m) => m !== fallback);
   if (s3 === undefined) throw new Error(`the routed coordinator needs three specialists beside its fallback; read ${delegates.join(", ")}`);
 
   const { startRoutedHost, OWNER, ORG, REPLY_MARKER } = await import("./host.mts");
   const tree =
-    CONTROL === "no-route"
+    control === "no-route"
       ? workforceTree(
           (await readTree(TREE)).workers.map((w) =>
             w.declared.routing === "best-fit" ? { ...w, declared: { ...w.declared, routing: "everyone" } } : w
@@ -309,7 +290,7 @@ async function scriptedLegs(fail: (leg: string, line: string) => void, evidence:
           [TREE]
         )
       : TREE;
-  const app = await startRoutedHost(tree, controlSeams());
+  const app = await startRoutedHost(tree, controlSeams(control));
   const io = reader(app, OWNER);
   const run = randomUUID().replace(/-/g, "").slice(0, 10);
   const tok = (n: number) => `tok-${run}p${n}`;
@@ -522,45 +503,51 @@ async function liveLeg(fail: (leg: string, line: string) => void, evidence: stri
   }
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
-
-  // ---- import: the flow is there to register -------------------------------
-  const workforce = (await import("@flow-state-dev/workforce")) as Record<string, unknown>;
-  if (typeof workforce.defineCoordinatorFlow !== "function") {
-    fail("import", "@flow-state-dev/workforce exports no defineCoordinatorFlow");
-    return { failures, evidence: "" };
-  }
-  evidence.push("defineCoordinatorFlow resolves from @flow-state-dev/workforce");
-
-  // ---- source: what the host writes ----------------------------------------
-  const builds = /\b(dispatcher|keyedRouter|router)\s*\(/;
-  const host = readFileSync(HOST_SOURCE, "utf8");
-  const imports = [...host.matchAll(/^import[^;]*?from\s+"([^"]+)"/gms)].map((m) => m[1]!);
-  const foreign = imports.filter((spec) => !spec.startsWith("@flow-state-dev/"));
-  if (foreign.length > 0) fail("source", `host.mts imports from outside @flow-state-dev/*: ${foreign.join(", ")}`);
-  if (builds.test(host)) fail("source", `host.mts builds its own ${builds.exec(host)![1]}`);
-  if (!/defineCoordinatorFlow\s*\(/.test(host)) fail("source", "host.mts never registers defineCoordinatorFlow");
-  const routed = (await readTree(TREE)).workers.filter((w) => w.declared.flow === "coordinator" && w.declared.routing === "best-fit");
-  if (routed.length !== 1) fail("source", `the tree declares routing: best-fit on ${routed.length} coordinators (want 1)`);
-  if (!failures.some((f) => f.startsWith("[source]"))) {
-    evidence.push(`host.mts imports only ${[...new Set(imports)].join(", ")}, registers defineCoordinatorFlow, and builds no dispatcher or router`);
-  }
-
-  await scriptedLegs(fail, evidence);
-  if (LIVE) await liveLeg(fail, evidence);
-
-  // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
+/** The legs each control must redden, and only those (the goal DSL refuses any other red). Set from the runs logged in goal.md. */
+await goal("workforce-coordinators › a routed post gets one answer", { model: "n/a (scripted)" })
+  // Every delegate hears every post, and each answers it: every best-fit leg.
+  .control("no-route", { mustFail: ["one", "lands", "followup", "held", "context", "fallback"] })
+  // No answer ever lands: lands, the fallback's context answer and the answers on everyone.
+  // Its turn fails, so the task ends with nothing open, and no hold keeps the next post:
+  // held, whose post is routed by a fresh evaluation instead.
+  .control("no-landing", { mustFail: ["lands", "held", "context", "everyone"] })
+  // No resolver names the org: every session lands in the development default.
+  .control("no-org", { mustFail: ["org"] })
+  // The evaluation cannot see the account answer, so the follow-up falls back.
+  .control("no-recent", { mustFail: ["followup"] })
+  // The delegate's turn is shown no lines, so "it" has no referent.
+  .control("no-context", { mustFail: ["context"] })
+  .it("a routed coordinator hands each post to one delegate, whose one answer lands in the person's conversation", async ({ control, fail: failTag, evidence }) => {
+    const notes: string[] = [];
+    const red = new Set<string>();
+    const fail = (leg: string, line: string) => {
+      red.add(leg);
+      failTag(leg, line);
+    };
+    // ---- import: the flow is there to register -------------------------------
+    const workforce = (await import("@flow-state-dev/workforce")) as Record<string, unknown>;
+    if (typeof workforce.defineCoordinatorFlow !== "function") {
+      fail("import", "@flow-state-dev/workforce exports no defineCoordinatorFlow");
+      return;
     }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
+    notes.push("defineCoordinatorFlow resolves from @flow-state-dev/workforce");
+
+    // ---- source: what the host writes ----------------------------------------
+    const builds = /\b(dispatcher|keyedRouter|router)\s*\(/;
+    const host = readFileSync(HOST_SOURCE, "utf8");
+    const imports = [...host.matchAll(/^import[^;]*?from\s+"([^"]+)"/gms)].map((m) => m[1]!);
+    const foreign = imports.filter((spec) => !spec.startsWith("@flow-state-dev/"));
+    if (foreign.length > 0) fail("source", `host.mts imports from outside @flow-state-dev/*: ${foreign.join(", ")}`);
+    if (builds.test(host)) fail("source", `host.mts builds its own ${builds.exec(host)![1]}`);
+    if (!/defineCoordinatorFlow\s*\(/.test(host)) fail("source", "host.mts never registers defineCoordinatorFlow");
+    const routed = (await readTree(TREE)).workers.filter((w) => w.declared.flow === "coordinator" && w.declared.routing === "best-fit");
+    if (routed.length !== 1) fail("source", `the tree declares routing: best-fit on ${routed.length} coordinators (want 1)`);
+    if (!red.has("source")) {
+      notes.push(`host.mts imports only ${[...new Set(imports)].join(", ")}, registers defineCoordinatorFlow, and builds no dispatcher or router`);
     }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+
+    await scriptedLegs(fail, notes, control);
+    if (LIVE) await liveLeg(fail, notes);
+    evidence(notes.join("; "));
+  })
+  .run();

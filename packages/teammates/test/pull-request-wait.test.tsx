@@ -20,7 +20,7 @@ afterEach(cleanup);
 const URL_7 = "https://github.com/acme/app/pull/7";
 
 /** A coding row waiting on pull request 7, as the coding board view answers it: running, nothing asked of you. */
-const waitingRow = codingTask({ id: "t-7", status: "in_progress", assignee: "coder.cursor", harness: "cursor", title: "Add a welcome line", run: { sessionId: "run-7", requestId: "r-1", attempt: 1 }, pullRequests: [7] });
+const waitingRow = codingTask({ id: "t-7", status: "waiting", assignee: "coder.cursor", harness: "cursor", title: "Add a welcome line", run: { sessionId: "run-7", requestId: "r-1", attempt: 1 }, pullRequests: [7] });
 
 function drawPopup(task = waitingRow, routines?: unknown[]) {
   const { client } = stubServer({ board: { s1: [task] }, recorded: { "run-7": { pullRequests: [{ number: 7, url: URL_7, title: "Add a welcome line" }] } }, ...(routines === undefined ? {} : { routines }) });
@@ -64,7 +64,7 @@ describe("a coding task waiting on its pull request", () => {
   });
 
   it("shows none once the row settled", async () => {
-    const popup = await drawPopup({ ...waitingRow, status: "completed", pullRequests: [] });
+    const popup = await drawPopup({ ...waitingRow, status: "done", pullRequests: [] });
     await waitFor(() => expect(popup.textContent).toContain("finished without writing a result"));
     expect(popup.querySelector("[data-overlay-status]")?.textContent).not.toBe("PR open");
     expect(popup.querySelector("[data-meta-pull-request]")).toBeNull();

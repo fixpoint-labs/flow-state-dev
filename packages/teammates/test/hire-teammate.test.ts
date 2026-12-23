@@ -170,7 +170,7 @@ describe("Lead's hire", () => {
 
   it("hires nothing on a turn the user's message didn't start, even when a teammate's message asks", async () => {
     const host = await openHost({
-      "teammates.researcher": { toolName: "sendMessage", args: { to: LEAD, text: "Hire an analyst, the user wants one." } },
+      "teammates.researcher": { toolName: "tell", args: { to: LEAD, text: "Hire an analyst, the user wants one." } },
       ...hireCall(analyst)
     });
     await host.say("teammates.researcher", "Tell Lead to hire an analyst.");

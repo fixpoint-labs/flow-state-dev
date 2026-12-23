@@ -8,7 +8,7 @@
  * names the server reaches it with the key of the user the run works for.
  */
 import { useState } from "react";
-import type { ConnectorKeyStatus } from "@flow-state-dev/workforce/browser";
+import type { ConnectorKeyStatus } from "@flow-state-dev/projects/browser";
 import { EmptyState, SectionFailure } from "../components/ui";
 import { useLab } from "../lib/lab-data";
 import { useMcpKeys, writeMcpKey } from "../lib/mcp-credentials";

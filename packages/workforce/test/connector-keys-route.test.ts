@@ -14,8 +14,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { defineFlow } from "@flow-state-dev/core";
 import { createFlowState, createInProcessFetch, inMemoryStores, PrincipalResolutionError, resolveUserStorageKey, type FlowState } from "@flow-state-dev/engine";
-import { defineProjectBlocks, MCP_CREDENTIALS_PREFIX, PROJECTS_FLOW } from "../src/index";
-import { CONNECTOR_KEYS_PATH, type ConnectorKeyStatus } from "../src/browser";
+import { defineProjectBlocks, MCP_CREDENTIALS_PREFIX, PROJECTS_FLOW } from "@flow-state-dev/projects";
+import { CONNECTOR_KEYS_PATH, type ConnectorKeyStatus } from "@flow-state-dev/projects/browser";
 
 const ORG = "acme";
 const SENTINEL = `lin_api_SENTINEL${Math.random().toString(36).slice(2)}`;

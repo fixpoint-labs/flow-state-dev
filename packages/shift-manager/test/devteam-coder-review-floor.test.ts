@@ -93,7 +93,7 @@ async function act(lab: Lab, sessionId: string, actionName: string, input: unkno
 
 /** The task's open review, as the Inbox reads it: a hold of the run's own stop asking for a review. */
 const reviewOf = (task: Record<string, any>) =>
-  task.status === "in_progress" ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "review") : undefined;
+  task.status === "waiting" ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "review") : undefined;
 
 /**
  * Open a Lab with the Lab's review set as given, hire a coder with its own `review` setting, file one task
@@ -135,7 +135,7 @@ async function run(labReview: boolean, workerReview: boolean | undefined) {
   expect((await act(lab, sessionId, "respond", { message: MESSAGE })).error).toBeUndefined();
   const task = await eventually(async () => {
     const filed = (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((stored) => stored.filer?.sessionId === sessionId);
-    return filed !== undefined && (reviewOf(filed) !== undefined || ["completed", "errored", "cancelled", "failed"].includes(filed.status)) ? filed : undefined;
+    return filed !== undefined && (reviewOf(filed) !== undefined || ["done", "failed", "cancelled"].includes(filed.status)) ? filed : undefined;
   }, "the task to wait on a review or end", 30_000);
   return { task, runs: stub.runs.length };
 }
@@ -154,7 +154,7 @@ describe("the Lab's review is a floor a coder can raise, not lower", () => {
 
   it("completes it with no review when neither asks for one", async () => {
     const { task } = await run(false, undefined);
-    expect(task.status, JSON.stringify(task.lastError ?? null)).toBe("completed");
+    expect(task.status, JSON.stringify(task.lastError ?? null)).toBe("done");
     expect(reviewOf(task)).toBeUndefined();
   }, 120_000);
 });

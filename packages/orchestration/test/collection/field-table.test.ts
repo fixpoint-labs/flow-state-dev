@@ -42,15 +42,15 @@ describe("the field table", () => {
 
   it("takes a message on a started task, and none on a finished one (FIX-2086)", () => {
     const base = { id: "t", goal: "g", createdAt: 1, updatedAt: 1 } as const;
-    expect(lockedFields({ ...base, status: "in_progress", attempts: 1 }, ["message"])).toEqual([]);
-    expect(lockedFields({ ...base, status: "completed", attempts: 1 }, ["message"])).toEqual(["message"]);
+    expect(lockedFields({ ...base, status: "running", attempts: 1 }, ["message"])).toEqual([]);
+    expect(lockedFields({ ...base, status: "done", attempts: 1 }, ["message"])).toEqual(["message"]);
   });
 
   it("locks every field on a finished task, and the until-start ones on a started task", () => {
     const base = { id: "t", goal: "g", attempts: 0, createdAt: 1, updatedAt: 1 } as const;
-    expect(lockedFields({ ...base, status: "pending" }, ["goal", "cancel"])).toEqual([]);
-    expect(lockedFields({ ...base, status: "pending", attempts: 1 }, ["goal", "cancel"])).toEqual(["goal"]);
-    expect(lockedFields({ ...base, status: "completed", attempts: 1 }, ["goal", "cancel"])).toEqual(["goal", "cancel"]);
+    expect(lockedFields({ ...base, status: "queued" }, ["goal", "cancel"])).toEqual([]);
+    expect(lockedFields({ ...base, status: "queued", attempts: 1 }, ["goal", "cancel"])).toEqual(["goal"]);
+    expect(lockedFields({ ...base, status: "done", attempts: 1 }, ["goal", "cancel"])).toEqual(["goal", "cancel"]);
   });
 });
 
@@ -101,7 +101,7 @@ describe.each(BACKINGS)("the guarded edit, %s", (_name, make) => {
     await tasks.createTask({ id: "t", goal: "g", maxAttempts: 2 });
     const claimed = (await tasks.claim("w"))!;
     await tasks.fail("t", "boom", { claim: ticketForClaim("tasks", claimed) });
-    expect(tasks.get("t")?.status).toBe("pending");
+    expect(tasks.get("t")?.status).toBe("queued");
     expect(await tasks.patchSettings("t", { priority: 5 })).toMatchObject({ outcome: "declined", reason: "started" });
   });
 
@@ -141,8 +141,8 @@ describe.each(BACKINGS)("the guarded edit, %s", (_name, make) => {
     await tasks.complete("cp", "final", { claim: firstClaim });
     const second = (await tasks.claim("w", { eligibility: (t) => t.id === "plain" }))!;
     await tasks.complete("plain", "final", { claim: ticketForClaim("tasks", second) });
-    expect(tasks.get("cp")).toMatchObject({ status: "completed", output: "checkpoint", statusNote: "note" });
-    expect(tasks.get("plain")).toMatchObject({ status: "completed", output: "final" });
+    expect(tasks.get("cp")).toMatchObject({ status: "done", output: "checkpoint", statusNote: "note" });
+    expect(tasks.get("plain")).toMatchObject({ status: "done", output: "final" });
   });
 
   it("refuses a progress report from a claim the row no longer honours", async () => {

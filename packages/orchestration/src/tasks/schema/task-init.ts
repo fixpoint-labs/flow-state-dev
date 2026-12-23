@@ -41,7 +41,7 @@ export type TaskInit<TInput = unknown> = {
    * Optional retry budget. When set and `attempts < maxAttempts`,
    * `collection.fail(id, ...)` re-pends the task (with the error
    * captured as `feedback`) instead of transitioning to terminal
-   * `errored`. Unset is single-attempt — `fail` goes terminal.
+   * `failed`. Unset is single-attempt — `fail` goes terminal.
    */
   maxAttempts?: number;
   input?: TInput;
@@ -54,25 +54,27 @@ export type TaskInit<TInput = unknown> = {
    */
   followUpOf?: string;
   /**
-   * The task whose request filed this one (see `Task.filedByTask`). Set by the
-   * filing path from the filer's claim or session, never from model input.
+   * The task this one is under (see `Task.parent`). The filing path sets it from the filer's
+   * claim or session; a filing may name another task on the same board, which the tool checks.
    */
-  filedByTask?: string;
+  parent?: string;
   /**
-   * File the row held (the start setting): status `held`, so it
+   * File the row held (the start setting): status `waiting`, so it
    * doesn't start until something releases it (`release`, or `dispatch` on a
    * board that dispatches). Omitted, it starts once its `deps` have finished.
    */
   held?: boolean;
   /**
-   * Questions the task waits on before it starts: each an own hold
-   * (`Task.holds`) the user answers, a plain question or a `confirm` (a yes or
-   * a no). The task stays `pending` and starts no attempt until every one is
-   * answered, or a deadline the host set passes; every answer joins its
-   * brief. Composes with `held`: both must clear. Refused by name past
-   * `MAX_STEERS` questions or `MAX_QUESTION_PROMPT` characters.
+   * What to ask the user before the task starts, as the `askUser` tool's
+   * filing field asks it: each an own hold (`Task.holds`) the user answers, a
+   * plain question or an approval (a yes or a no). The task is filed `waiting`
+   * and starts no attempt until every one is answered, or a deadline the host
+   * set passes; every answer joins its brief. Composes with `held`: both must
+   * clear. Refused by name past `MAX_STEERS` questions or
+   * `MAX_QUESTION_PROMPT` characters. A filing that names `questions`, its
+   * former name, is refused by name.
    */
-  questions?: QuestionInit[];
+  askUser?: QuestionInit[];
   /**
    * Where the task runs (see `Task.session`). Omitted is `"new"`. A board that
    * can't honour a value refuses the filing, naming the setting
@@ -86,9 +88,9 @@ export type TaskInit<TInput = unknown> = {
    */
   resultTo?: TaskResultSetting;
   /**
-   * The workstream record the task goes to, by its target (see `Task.target`):
-   * a filing setting, for an assignee that is a workstream's lead. A board
-   * whose filer has no such record refuses it.
+   * Where the task runs, by a name the board resolves (see `Task.target`): a
+   * filing setting. A board that resolves none refuses it; Workforce's
+   * resolves a workgroup the assignee is in.
    */
   target?: string;
   /**
@@ -117,7 +119,7 @@ export type TaskInit<TInput = unknown> = {
 
 /**
  * Filter predicate used by `list` / `count`. All conditions are AND'd.
- * Pass `{ status: ['pending', 'in_progress'] }` to match either status.
+ * Pass `{ status: ['queued', 'running'] }` to match either status.
  */
 export type TaskFilter = {
   status?: TaskStatus | TaskStatus[];
@@ -131,8 +133,8 @@ export type TaskFilter = {
   cancelOwed?: true;
   /** Match only tasks whose ending still owes its cascade (`Task.cascadeOwed`). */
   cascadeOwed?: true;
-  /** Match only tasks a given task's request filed (`Task.filedByTask`). */
-  filedByTask?: string;
+  /** Match only the tasks directly under a given task (`Task.parent`): one level. */
+  parent?: string;
   /**
    * Match only tasks whose `sealed` payload holds each of these keys at this
    * plain value (compared with `===`).
@@ -171,7 +173,7 @@ export function matchesFilter(task: Task, filter?: TaskFilter): boolean {
 
   if (filter.cascadeOwed === true && task.cascadeOwed == null) return false;
 
-  if (filter.filedByTask !== undefined && task.filedByTask !== filter.filedByTask) return false;
+  if (filter.parent !== undefined && task.parent !== filter.parent) return false;
 
   if (filter.sealed !== undefined) {
     for (const [key, value] of Object.entries(filter.sealed)) {

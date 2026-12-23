@@ -107,7 +107,7 @@ function drawsIn(file: string): Array<{ session: string; item: string | undefine
 type Acted = { status: string; requestId: string | null; output: any; error: string | undefined };
 const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "interrupted"]);
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
-const ENDED = new Set(["completed", "errored", "cancelled"]);
+const ENDED = new Set(["done", "failed", "cancelled"]);
 
 async function connect(origin: string) {
   const shipped = await loadScriptedClients(REPO_ROOT);
@@ -254,7 +254,7 @@ function grade(o: Awaited<ReturnType<typeof attempt>>, region: string): { failur
   const store = o.storeAfter;
   const task = o.finished;
   const parkedSession = parkedRow?.run?.sessionId;
-  if (task?.status !== "completed" || o.endedIn > 90_000) failures.push(`j:completed — wanted completed within 90 s of the answer; it is ${task?.status} after ${o.endedIn} ms`);
+  if (task?.status !== "done" || o.endedIn > 90_000) failures.push(`j:completed — wanted completed within 90 s of the answer; it is ${task?.status} after ${o.endedIn} ms`);
   if (parkedSession === undefined || task?.run?.sessionId !== parkedSession) {
     failures.push(`j:same-session — wanted it to complete in the session that asked (${parkedSession}); it ran in ${task?.run?.sessionId}`);
   }

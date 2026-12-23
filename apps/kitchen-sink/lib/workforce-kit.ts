@@ -27,14 +27,13 @@
  * evaluator call on `ROUTE_MODEL`), and that specialist's answer lands in the
  * user's conversation with the coordinator under its name.
  */
-import { defineAgentWorkerFlow, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { KitInstance } from "@flow-state-dev/core";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { agentFlowUnderControl, workforceFolderUnderControl } from "./coordinator-control";
+import { workforceFolderUnderControl } from "./coordinator-control";
 import { landingControl } from "./landing-control";
 import { ROUTE_MODEL } from "./models";
 import * as generated from "../workforce/workforce.gen";
@@ -44,15 +43,14 @@ export const workforceRoot = join(dirname(fileURLToPath(import.meta.url)), "..",
 
 /**
  * The workforce kit, as the app installs it. Under a goal check's control
- * (test mode only), the folder is a changed copy or the `agent` flow is
- * swapped; otherwise the kit builds the built-in `agent`, carrying the tool
+ * (test mode only), the folder is a changed copy or, under `no-landing`, the
+ * `agent` flow is swapped; otherwise the kit builds the built-in `agent`, carrying the tool
  * catalog, and the coordinator, which routes on `ROUTE_MODEL` and judges on
  * the same catalog.
  */
 export function kitchenSinkWorkforce(): KitInstance {
   const { blocks } = generated;
-  const agent =
-    landingControl(blocks) ?? agentFlowUnderControl((installation: WorkerInstallation) => defineAgentWorkerFlow({ installation, catalog: blocks }));
+  const agent = landingControl(blocks);
   return workforce({
     generated: { ...generated, workerFlows: { ...generated.workerFlows, ...(agent === undefined ? {} : { agent }) } },
     ...(agent === undefined ? { agent: { catalog: blocks } } : {}),

@@ -2,8 +2,8 @@
 /**
  * The worker's steer context. The row is the conversation ledger
  * on the board of the session its birth state names (`./birth-state-board`): the one
- * it was born for, or the routing conversation in a workstream's session. An
- * inline plan step reads its task's steers; a step takes none of its own.
+ * it was born for, or the routing conversation in a session a task targets by id. A
+ * worker's step for itself is a task like any other, and reads its own steers.
  */
 import { defineMixin } from "@flow-state-dev/core";
 import { createSteerContext } from "@flow-state-dev/orchestration/internal";

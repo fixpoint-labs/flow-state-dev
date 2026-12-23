@@ -147,7 +147,7 @@ export function taskSpendView(task: Pick<Task, "spend"> & Partial<Pick<Task, "st
 export function requestSpendView(spend: RequestSpend, requestId: string): TaskSpendView | null {
   // A row that ran only this request, which then settled: the write and the fold a task gets.
   const settled = spendAfterWrite({ spend: null }, { requestId, part: "settle", spend });
-  return settled === undefined ? null : taskSpendView({ status: "completed", spend: settled });
+  return settled === undefined ? null : taskSpendView({ status: "done", spend: settled });
 }
 
 /**

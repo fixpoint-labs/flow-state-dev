@@ -45,6 +45,8 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { harnessModelSchema } from "@flow-state-dev/core/harness";
 import { readCommitted, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
+import { attemptOpen } from "@flow-state-dev/orchestration/internal";
+import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { commandCheckResultSchema } from "./command-check";
 
 /** Accessor key and storage prefix for the run record. */
@@ -431,13 +433,6 @@ interface ClaimView {
   incarnationId?: string;
 }
 
-/**
- * The statuses in which an attempt still owns its task. The counter alone is
- * not ownership: `reclaim()` returns a task to `pending` without touching
- * `attempts`. Mirrors the substrate's `ATTEMPT_OWNED_STATUSES`.
- */
-const ATTEMPT_OWNED_STATUSES = new Set(["in_progress"]);
-
 /** The board row as the fence reads it. */
 function readClaim(state: unknown): ClaimView | undefined {
   if (state === undefined) return undefined;
@@ -456,7 +451,7 @@ function readClaim(state: unknown): ClaimView | undefined {
  * comparison breaks.
  */
 function leaseHasLapsed(claim: ClaimView, now: number): boolean {
-  if (claim.status !== "in_progress") return false;
+  if (claim.status !== "running") return false;
   return claim.leaseUntil != null && claim.leaseUntil <= now;
 }
 
@@ -501,7 +496,8 @@ export async function writeRunRecord(
   if (claim === undefined) return "refused";
   if (claim.attempts !== identity.attempt) return "refused";
   if (identity.turn !== undefined && (claim.turn ?? 0) !== identity.turn) return "refused";
-  if (!ATTEMPT_OWNED_STATUSES.has(String(claim.status))) return "refused";
+  // The counter alone is not ownership: `reclaim()` re-queues a task without touching `attempts`.
+  if (!attemptOpen(claim as unknown as Task)) return "refused";
   if (leaseHasLapsed(claim, Date.now())) return "refused";
   if (
     identity.incarnationId !== undefined &&

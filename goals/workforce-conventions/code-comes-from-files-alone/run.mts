@@ -46,7 +46,8 @@ import { randomBytes } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, type Plugin } from "esbuild";
-import { REPO_ROOT, loadFixture, readTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, loadFixture, readTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import type { WorkerManifest } from "@flow-state-dev/workforce";
 import { answerSeats } from "./bundled-host.mts";
 
@@ -60,26 +61,17 @@ interface Fixture {
 }
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-
 /**
- * The named assertions each control must fail. A control may fail other
- * assertions of the same leg (a kind that never bundled also answers nothing),
- * but no assertion of any other leg.
+ * Each leg's assertions. A control may fail other assertions of the same leg
+ * (a kind that never bundled also answers nothing), but no assertion of any other leg.
  */
-const EXPECTED: Record<string, string[]> = {
-  // Read by this runner: both fixture workers are hired on the first worker's settings.
-  "shared-settings": ["d:answers", "d:differ"],
-  // Read by this runner: the bundle's host finds its kinds by scanning a folder at run time
-  // instead of through the generated module's static imports.
-  "runtime-scan": ["e:bundled", "e:answers"],
-  // Read by this runner: after `fsdev gen` writes the planted block onto kitchen-sink's generated
-  // module, its import and entry are stripped before `next build` runs.
-  "stripped-import": ["a:chunks"],
+const LEG_TAGS: Record<string, string[]> = {
+  a: ["gen", "probe", "chunks", "build"],
+  d: ["check", "self-import", "tree", "registered", "flow", "session", "answers", "differ"],
+  e: ["build", "bundled", "exit", "output", "answers", "differ"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
+/** The rest of `leg`'s assertions, beside the ones a control must fail. */
+const restOf = (leg: string, mustFail: string[]) => LEG_TAGS[leg]!.map((tag) => `${leg}:${tag}`).filter((id) => !mustFail.includes(id));
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const TREE_KIND_MODULE = join(TREE, "flows", "workers", `${fixture.host.kind}.ts`);
@@ -176,240 +168,235 @@ function chunksNaming(token: string): number {
 
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+/** The fixture tree as leg d read it, which leg e hands the bundle. */
+const memo: { roster?: { workers: readonly WorkerManifest[] } } = {};
 
-  // ---- (a) the app's own production build -----------------------------------
-  // A block file is dropped into kitchen-sink's `workforce/blocks/` and the
-  // app's own build runs: `fsdev gen` puts it on the generated module, and
-  // `next build` bundles the app from its real entry points. The block's
-  // fresh name must then be in compiled chunks, which it can only be if the
-  // app's entry points reach `workforce.gen.ts` and its imports were bundled.
-  // Everything the leg writes is restored when it ends, pass or fail.
-  const token = `code-from-files-probe-${randomBytes(4).toString("hex")}`;
-  // The file, the map key and the block's own name must agree (the tool catalog refuses otherwise).
-  const plant = join(APP_BLOCKS, `${token}.ts`);
-  const hadBlocksDir = existsSync(APP_BLOCKS);
-  const savedGen = readFileSync(APP_GEN);
-  const restoreApp = () => {
-    rmSync(plant, { force: true });
-    if (!hadBlocksDir) rmSync(APP_BLOCKS, { recursive: true, force: true });
-    writeFileSync(APP_GEN, savedGen);
-  };
-  process.once("SIGINT", () => {
-    restoreApp();
-    process.exit(130);
-  });
-  try {
-    mkdirSync(APP_BLOCKS, { recursive: true });
-    writeFileSync(
-      plant,
-      [
-        `// Planted by the code-comes-from-files-alone goal check for one build; removed when it ends.`,
-        `import { handler } from "@flow-state-dev/core";`,
-        `import { z } from "zod";`,
-        ``,
-        `export default handler({`,
-        `  name: ${JSON.stringify(token)},`,
-        `  inputSchema: z.object({}),`,
-        `  outputSchema: z.object({ probe: z.string() }),`,
-        `  execute: () => ({ probe: ${JSON.stringify(token)} }),`,
-        `});`,
-        ``,
-      ].join("\n"),
-    );
-    execFileSync("pnpm", ["fsdev", "gen"], { cwd: KITCHEN_SINK, stdio: "pipe" });
-    if (!readFileSync(APP_GEN, "utf8").includes(`./blocks/${token}`)) {
-      fail("a:gen", `fsdev gen did not put the planted block on kitchen-sink's workforce.gen.ts`);
-    }
-    if (CONTROL === "stripped-import") {
-      const gen = readFileSync(APP_GEN, "utf8")
-        .split("\n")
-        .filter((line) => !line.includes(token) && !line.includes(token.replaceAll("-", "_")))
-        .join("\n");
-      writeFileSync(APP_GEN, gen);
-    }
-    // The packages first, as the app's own deploy build and CI do. Next's
-    // TypeScript pass reads each package's types from its `dist`, and where a
-    // `dist` is missing it falls through to the package's source and checks it
-    // under the app's stricter config, which fails in code this leg never
-    // touched. Turbo's cache makes this a no-op when the builds are current.
-    execFileSync("pnpm", ["packages:build"], { cwd: REPO_ROOT, stdio: "pipe" });
-    // Built here rather than assumed, so the leg cannot pass against a `.next`
-    // left by an earlier build.
-    execFileSync("pnpm", ["exec", "next", "build"], { cwd: KITCHEN_SINK, stdio: "pipe" });
-    const control = HAND_WIRED.map((flow) => [flow, chunksNaming(flow)] as const);
-    const blind = control.filter(([, count]) => count === 0).map(([flow]) => flow);
-    if (blind.length > 0) {
-      fail("a:probe", `the build-output probe is blind: the hand-wired ${blind.join(", ")} appear in 0 compiled chunks, so a 0 for the block would not mean it was left out`);
-    } else {
-      const count = chunksNaming(token);
-      if (count === 0) {
-        fail("a:chunks", `the planted block's name "${token}" appears in 0 compiled chunks under .next: the generated module's imports never reached the app's bundle`);
-      }
-      evidence.push(`kitchen-sink's own build, compiled chunks naming each: ${[...control, ["planted block", count] as const].map(([name, n]) => `${name}=${n}`).join(", ")}`);
-    }
-  } catch (err) {
-    const e = err as { stdout?: Buffer; stderr?: Buffer; message?: string };
-    // Both streams, and enough of them to carry the failing file's path: Next
-    // prints it above the code frame, and turbo prints its errors on stdout.
-    const output = `${e.stdout ?? ""}${e.stderr ?? ""}`.trim() || String(e.message ?? err);
-    fail("a:build", `the app's build did not complete: ${output.slice(-2000)}`);
-  } finally {
-    restoreApp();
-  }
-
-  // ---- (d) the kind, on the fixture host ------------------------------------
-  // The generated module is the command's output for this tree, not a file
-  // written to pass: `--check` fails when the two disagree. Run from this
-  // folder, so the generator resolves from the goals package's dependencies,
-  // as an app's would from its own.
-  try {
-    execFileSync("pnpm", ["-s", "tsx", CLI, "gen", "--check", "--root", TREE], {
-      cwd: dirname(fileURLToPath(import.meta.url)),
-      stdio: "pipe",
+await goal("workforce-conventions › code comes from files alone", { model: "n/a" })
+  // Read by this runner: after `fsdev gen` writes the planted block onto kitchen-sink's generated
+  // module, its import and entry are stripped before `next build` runs.
+  .control("stripped-import", { mustFail: ["a:chunks"], alsoRed: restOf("a", ["a:chunks"]) })
+  // Read by this runner: both fixture workers are hired on the first worker's settings.
+  .control("shared-settings", { mustFail: ["d:answers", "d:differ"], alsoRed: restOf("d", ["d:answers", "d:differ"]) })
+  // Read by this runner: the bundle's host finds its kinds by scanning a folder at run time
+  // instead of through the generated module's static imports.
+  .control("runtime-scan", { mustFail: ["e:bundled", "e:answers"], alsoRed: restOf("e", ["e:bundled", "e:answers"]) })
+  .leg("a", "a block planted in kitchen-sink's workforce/blocks/ is in compiled chunks of the app's own build", async ({ control: controlName, fail, evidence }) => {
+    // A block file is dropped into kitchen-sink's `workforce/blocks/` and the
+    // app's own build runs: `fsdev gen` puts it on the generated module, and
+    // `next build` bundles the app from its real entry points. The block's
+    // fresh name must then be in compiled chunks, which it can only be if the
+    // app's entry points reach `workforce.gen.ts` and its imports were bundled.
+    // Everything the leg writes is restored when it ends, pass or fail.
+    const token = `code-from-files-probe-${randomBytes(4).toString("hex")}`;
+    // The file, the map key and the block's own name must agree (the tool catalog refuses otherwise).
+    const plant = join(APP_BLOCKS, `${token}.ts`);
+    const hadBlocksDir = existsSync(APP_BLOCKS);
+    const savedGen = readFileSync(APP_GEN);
+    const restoreApp = () => {
+      rmSync(plant, { force: true });
+      if (!hadBlocksDir) rmSync(APP_BLOCKS, { recursive: true, force: true });
+      writeFileSync(APP_GEN, savedGen);
+    };
+    process.once("SIGINT", () => {
+      restoreApp();
+      process.exit(130);
     });
-  } catch (err) {
-    const e = err as { stdout?: Buffer; stderr?: Buffer };
-    fail("d:check", `fsdev gen --check says the fixture's workforce.gen.ts is not what its tree generates: ${String(e.stderr ?? e.stdout ?? "")}`);
-  }
-  // This runner reaches the kind through the generated module alone.
-  const self = readFileSync(fileURLToPath(import.meta.url), "utf8");
-  if (importsModule(fileURLToPath(import.meta.url), self, TREE_KIND_MODULE)) {
-    fail("d:self-import", `this runner imports the fixture's kind module directly, bypassing the generated module`);
-  }
-
-  const generated = (await import(pathToFileURL(join(TREE, "workforce.gen.ts")).href)) as {
-    workerFlows: Record<string, unknown>;
-  };
-  // The kit's reader: a file it can't load is a start refusal, named.
-  const roster = await readTree(TREE).catch((error: Error) => {
-    fail("d:tree", `the fixture tree did not load: ${error.message}`);
-    return { workers: [] as WorkerManifest[] };
-  });
-  let workers: readonly WorkerManifest[] = roster.workers;
-  if (CONTROL === "shared-settings") {
-    // One configuration for every seat: the first seat's declared keys, each
-    // seat keeping only its own id.
-    const first = workers[0]!.declared;
-    workers = workers.map((worker) => ({ ...worker, declared: { ...first } }));
-  }
-  const hired = await answerSeats({
-    kinds: generated.workerFlows,
-    workers,
-    userId: fixture.host.userId,
-    note: fixture.host.note,
-    kind: fixture.host.kind,
-    seats: fixture.host.seats,
-  });
-  const seen: Record<string, string> = {};
-  if (!hired.found) fail("d:registered", `no copy of the tree's custom flow "${fixture.host.kind}" was registered (registered: ${hired.registered.join(", ")})`);
-  for (const workerId of fixture.host.seats) {
-    const row = hired.answers[workerId];
-    if (row === undefined) continue;
-    if (row.declaredFlow !== fixture.host.kind) {
-      fail("d:flow", `${workerId} runs on "${String(row.declaredFlow)}", not the tree's custom flow "${fixture.host.kind}"`);
-    }
-    if (row.status !== 201) {
-      fail("d:session", `${workerId}: its session was not created (${row.status}): ${String(row.error ?? "")}`);
-      continue;
-    }
-    const said = row.said;
-    seen[workerId] = said;
-    const desk = declaredDesk(workerId);
-    if (said === "") {
-      fail("d:answers", `${workerId}: answered nothing${row.error === undefined ? "" : `: ${String(row.error)}`}`);
-    } else if (!said.includes(`[${desk} desk]`)) {
-      fail("d:answers", `${workerId}: its WORKER.md declares desk "${desk}", but it answered ${JSON.stringify(said)}`);
-    }
-  }
-  // Two seats, one kind. Equal answers would pass every check above while
-  // meaning the configuration came from somewhere other than their files.
-  const answers = fixture.host.seats.map((workerId) => seen[workerId] ?? "");
-  if (answers.length > 1 && new Set(answers).size === 1) {
-    fail(
-      "d:differ",
-      `both seats answered ${JSON.stringify(answers[0])} — they sit on one kind, so an identical answer means ` +
-        `they are running one shared configuration rather than their own files`
-    );
-  }
-  evidence.push(
-    `on the fixture host, hired from its generated module: ` +
-      fixture.host.seats.map((workerId) => `${workerId} said ${JSON.stringify(seen[workerId] ?? "")}`).join(", ")
-  );
-
-  // ---- (e) the kind, through a production bundle ----------------------------
-  const out = mkdtempSync(join(tmpdir(), "goal-code-from-files-"));
-  try {
-    const bundle = join(out, "host.mjs");
-    const built = await build({
-      entryPoints: [join(HERE, "bundled-host.mts")],
-      bundle: true,
-      minify: true,
-      platform: "node",
-      format: "esm",
-      outfile: bundle,
-      logLevel: "silent",
-      plugins: CONTROL === "runtime-scan" ? [runtimeScan] : [],
-      // Some dependencies are CommonJS and call require; an ESM bundle has none.
-      banner: { js: `import { createRequire as __goalRequire } from "node:module"; const require = __goalRequire(import.meta.url);` },
-    });
-    if (built.errors.length > 0) fail("e:build", `the bundle did not build: ${built.errors.map((e) => e.text).join("; ")}`);
-    const text = readFileSync(bundle, "utf8");
-    if (!text.includes(KIND_MARK)) fail("e:bundled", `the bundle carries no "${KIND_MARK}", so the kind's module was not bundled`);
-    const input = join(out, "workers.json");
-    writeFileSync(input, JSON.stringify({ ...fixture.host, workers: roster.workers }));
-    let printed = "";
     try {
-      printed = execFileSync(process.execPath, [bundle, input], { cwd: out, stdio: "pipe", env: { PATH: process.env.PATH ?? "" } }).toString();
+      mkdirSync(APP_BLOCKS, { recursive: true });
+      writeFileSync(
+        plant,
+        [
+          `// Planted by the code-comes-from-files-alone goal check for one build; removed when it ends.`,
+          `import { handler } from "@flow-state-dev/core";`,
+          `import { z } from "zod";`,
+          ``,
+          `export default handler({`,
+          `  name: ${JSON.stringify(token)},`,
+          `  inputSchema: z.object({}),`,
+          `  outputSchema: z.object({ probe: z.string() }),`,
+          `  execute: () => ({ probe: ${JSON.stringify(token)} }),`,
+          `});`,
+          ``,
+        ].join("\n"),
+      );
+      execFileSync("pnpm", ["fsdev", "gen"], { cwd: KITCHEN_SINK, stdio: "pipe" });
+      if (!readFileSync(APP_GEN, "utf8").includes(`./blocks/${token}`)) {
+        fail("gen", `fsdev gen did not put the planted block on kitchen-sink's workforce.gen.ts`);
+      }
+      if (controlName === "stripped-import") {
+        const gen = readFileSync(APP_GEN, "utf8")
+          .split("\n")
+          .filter((line) => !line.includes(token) && !line.includes(token.replaceAll("-", "_")))
+          .join("\n");
+        writeFileSync(APP_GEN, gen);
+      }
+      // The packages first, as the app's own deploy build and CI do. Next's
+      // TypeScript pass reads each package's types from its `dist`, and where a
+      // `dist` is missing it falls through to the package's source and checks it
+      // under the app's stricter config, which fails in code this leg never
+      // touched. Turbo's cache makes this a no-op when the builds are current.
+      execFileSync("pnpm", ["packages:build"], { cwd: REPO_ROOT, stdio: "pipe" });
+      // Built here rather than assumed, so the leg cannot pass against a `.next`
+      // left by an earlier build.
+      execFileSync("pnpm", ["exec", "next", "build"], { cwd: KITCHEN_SINK, stdio: "pipe" });
+      const control = HAND_WIRED.map((flow) => [flow, chunksNaming(flow)] as const);
+      const blind = control.filter(([, count]) => count === 0).map(([flow]) => flow);
+      if (blind.length > 0) {
+        fail("probe", `the build-output probe is blind: the hand-wired ${blind.join(", ")} appear in 0 compiled chunks, so a 0 for the block would not mean it was left out`);
+      } else {
+        const count = chunksNaming(token);
+        if (count === 0) {
+          fail("chunks", `the planted block's name "${token}" appears in 0 compiled chunks under .next: the generated module's imports never reached the app's bundle`);
+        }
+        evidence(`kitchen-sink's own build, compiled chunks naming each: ${[...control, ["planted block", count] as const].map(([name, n]) => `${name}=${n}`).join(", ")}`);
+      }
     } catch (err) {
-      const e = err as { stderr?: Buffer };
-      const lines = String(e.stderr ?? "").split("\n");
-      // The bundle is minified, so the stack's first lines are code; the error's own line names the cause.
-      const cause = lines.find((l) => /^\w*Error\b/.test(l)) ?? lines[0] ?? "";
-      fail("e:exit", `the bundled host exited non-zero: ${cause.slice(0, 300)}`);
+      const e = err as { stdout?: Buffer; stderr?: Buffer; message?: string };
+      // Both streams, and enough of them to carry the failing file's path: Next
+      // prints it above the code frame, and turbo prints its errors on stdout.
+      const output = `${e.stdout ?? ""}${e.stderr ?? ""}`.trim() || String(e.message ?? err);
+      fail("build", `the app's build did not complete: ${output.slice(-2000)}`);
+    } finally {
+      restoreApp();
     }
-    const line = printed.trim().split("\n").pop() ?? "";
-    let result: { kinds: string[]; answers: Record<string, string> } = { kinds: [], answers: {} };
-    if (printed !== "") {
-      try {
-        result = JSON.parse(line) as typeof result;
-      } catch {
-        fail("e:output", `the bundled host's last line is not JSON: ${JSON.stringify(line.slice(0, 200))}`);
-      }
+  })
+  .leg("d", "two workers on one custom kind, hired from the generated module, each answer with the desk their own file declares", async ({ control, fail, evidence }) => {
+    // The generated module is the command's output for this tree, not a file
+    // written to pass: `--check` fails when the two disagree. Run from this
+    // folder, so the generator resolves from the goals package's dependencies,
+    // as an app's would from its own.
+    try {
+      execFileSync("pnpm", ["-s", "tsx", CLI, "gen", "--check", "--root", TREE], {
+        cwd: dirname(fileURLToPath(import.meta.url)),
+        stdio: "pipe",
+      });
+    } catch (err) {
+      const e = err as { stdout?: Buffer; stderr?: Buffer };
+      fail("check", `fsdev gen --check says the fixture's workforce.gen.ts is not what its tree generates: ${String(e.stderr ?? e.stdout ?? "")}`);
     }
-    for (const seatId of fixture.host.seats) {
-      const said = result.answers[seatId] ?? "";
-      const desk = declaredDesk(seatId);
-      if (!said.includes(`[${desk} desk]`)) {
-        fail("e:answers", `${seatId}, run from the bundle: its WORKER.md declares desk "${desk}", but it answered ${JSON.stringify(said)}`);
-      }
+    // This runner reaches the kind through the generated module alone.
+    const self = readFileSync(fileURLToPath(import.meta.url), "utf8");
+    if (importsModule(fileURLToPath(import.meta.url), self, TREE_KIND_MODULE)) {
+      fail("self-import", `this runner imports the fixture's kind module directly, bypassing the generated module`);
     }
-    // The same anti-game as (d): one kind, two workers, so equal answers mean one shared configuration.
-    const bundled = fixture.host.seats.map((seatId) => result.answers[seatId] ?? "");
-    if (bundled.length > 1 && bundled[0] !== "" && new Set(bundled).size === 1) {
-      fail("e:differ", `both workers answered ${JSON.stringify(bundled[0])} from the bundle, so they ran one shared configuration rather than their own files`);
-    }
-    evidence.push(
-      `from a ${Math.round(text.length / 1024)} KB minified bundle run outside the repository (kinds: ${result.kinds.join(", ") || "none"}): ` +
-        fixture.host.seats.map((seatId) => `${seatId} said ${JSON.stringify(result.answers[seatId] ?? "")}`).join(", ")
-    );
-  } finally {
-    rmSync(out, { recursive: true, force: true });
-  }
 
-  // A control must fail each assertion it names, and nothing outside that leg.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const wantLegs = new Set(want.map((id) => id.split(":")[0]));
-    const failed = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const id of want) {
-      if (!failed.has(id)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left ${id} green, so that assertion cannot fail`);
+    const generated = (await import(pathToFileURL(join(TREE, "workforce.gen.ts")).href)) as {
+      workerFlows: Record<string, unknown>;
+    };
+    // The kit's reader: a file it can't load is a start refusal, named.
+    const roster = (memo.roster = await readTree(TREE).catch((error: Error) => {
+      fail("tree", `the fixture tree did not load: ${error.message}`);
+      return { workers: [] as WorkerManifest[] };
+    }));
+    let workers: readonly WorkerManifest[] = roster.workers;
+    if (control === "shared-settings") {
+      // One configuration for every seat: the first seat's declared keys, each
+      // seat keeping only its own id.
+      const first = workers[0]!.declared;
+      workers = workers.map((worker) => ({ ...worker, declared: { ...first } }));
     }
-    for (const id of failed) {
-      if (id !== "control" && !wantLegs.has(id.split(":")[0]!)) failures.push(`[control] GOAL_CONTROL=${CONTROL} also failed ${id}`);
+    const hired = await answerSeats({
+      kinds: generated.workerFlows,
+      workers,
+      userId: fixture.host.userId,
+      note: fixture.host.note,
+      kind: fixture.host.kind,
+      seats: fixture.host.seats,
+    });
+    const seen: Record<string, string> = {};
+    if (!hired.found) fail("registered", `no copy of the tree's custom flow "${fixture.host.kind}" was registered (registered: ${hired.registered.join(", ")})`);
+    for (const workerId of fixture.host.seats) {
+      const row = hired.answers[workerId];
+      if (row === undefined) continue;
+      if (row.declaredFlow !== fixture.host.kind) {
+        fail("flow", `${workerId} runs on "${String(row.declaredFlow)}", not the tree's custom flow "${fixture.host.kind}"`);
+      }
+      if (row.status !== 201) {
+        fail("session", `${workerId}: its session was not created (${row.status}): ${String(row.error ?? "")}`);
+        continue;
+      }
+      const said = row.said;
+      seen[workerId] = said;
+      const desk = declaredDesk(workerId);
+      if (said === "") {
+        fail("answers", `${workerId}: answered nothing${row.error === undefined ? "" : `: ${String(row.error)}`}`);
+      } else if (!said.includes(`[${desk} desk]`)) {
+        fail("answers", `${workerId}: its WORKER.md declares desk "${desk}", but it answered ${JSON.stringify(said)}`);
+      }
     }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+    // Two seats, one kind. Equal answers would pass every check above while
+    // meaning the configuration came from somewhere other than their files.
+    const answers = fixture.host.seats.map((workerId) => seen[workerId] ?? "");
+    if (answers.length > 1 && new Set(answers).size === 1) {
+      fail(
+        "differ",
+        `both seats answered ${JSON.stringify(answers[0])} — they sit on one kind, so an identical answer means ` +
+          `they are running one shared configuration rather than their own files`
+      );
+    }
+    evidence(
+      `on the fixture host, hired from its generated module: ` +
+        fixture.host.seats.map((workerId) => `${workerId} said ${JSON.stringify(seen[workerId] ?? "")}`).join(", ")
+    );
+  })
+  .leg("e", "the same kind, reached only through the generated module, still answers per file from a minified bundle run outside the repository", async ({ control, fail, evidence }) => {
+    const out = mkdtempSync(join(tmpdir(), "goal-code-from-files-"));
+    try {
+      const bundle = join(out, "host.mjs");
+      const built = await build({
+        entryPoints: [join(HERE, "bundled-host.mts")],
+        bundle: true,
+        minify: true,
+        platform: "node",
+        format: "esm",
+        outfile: bundle,
+        logLevel: "silent",
+        plugins: control === "runtime-scan" ? [runtimeScan] : [],
+        // Some dependencies are CommonJS and call require; an ESM bundle has none.
+        banner: { js: `import { createRequire as __goalRequire } from "node:module"; const require = __goalRequire(import.meta.url);` },
+      });
+      if (built.errors.length > 0) fail("build", `the bundle did not build: ${built.errors.map((e) => e.text).join("; ")}`);
+      const text = readFileSync(bundle, "utf8");
+      if (!text.includes(KIND_MARK)) fail("bundled", `the bundle carries no "${KIND_MARK}", so the kind's module was not bundled`);
+      const input = join(out, "workers.json");
+      writeFileSync(input, JSON.stringify({ ...fixture.host, workers: memo.roster?.workers ?? [] }));
+      let printed = "";
+      try {
+        printed = execFileSync(process.execPath, [bundle, input], { cwd: out, stdio: "pipe", env: { PATH: process.env.PATH ?? "" } }).toString();
+      } catch (err) {
+        const e = err as { stderr?: Buffer };
+        const lines = String(e.stderr ?? "").split("\n");
+        // The bundle is minified, so the stack's first lines are code; the error's own line names the cause.
+        const cause = lines.find((l) => /^\w*Error\b/.test(l)) ?? lines[0] ?? "";
+        fail("exit", `the bundled host exited non-zero: ${cause.slice(0, 300)}`);
+      }
+      const line = printed.trim().split("\n").pop() ?? "";
+      let result: { kinds: string[]; answers: Record<string, string> } = { kinds: [], answers: {} };
+      if (printed !== "") {
+        try {
+          result = JSON.parse(line) as typeof result;
+        } catch {
+          fail("output", `the bundled host's last line is not JSON: ${JSON.stringify(line.slice(0, 200))}`);
+        }
+      }
+      for (const seatId of fixture.host.seats) {
+        const said = result.answers[seatId] ?? "";
+        const desk = declaredDesk(seatId);
+        if (!said.includes(`[${desk} desk]`)) {
+          fail("answers", `${seatId}, run from the bundle: its WORKER.md declares desk "${desk}", but it answered ${JSON.stringify(said)}`);
+        }
+      }
+      // The same anti-game as (d): one kind, two workers, so equal answers mean one shared configuration.
+      const bundled = fixture.host.seats.map((seatId) => result.answers[seatId] ?? "");
+      if (bundled.length > 1 && bundled[0] !== "" && new Set(bundled).size === 1) {
+        fail("differ", `both workers answered ${JSON.stringify(bundled[0])} from the bundle, so they ran one shared configuration rather than their own files`);
+      }
+      evidence(
+        `from a ${Math.round(text.length / 1024)} KB minified bundle run outside the repository (kinds: ${result.kinds.join(", ") || "none"}): ` +
+          fixture.host.seats.map((seatId) => `${seatId} said ${JSON.stringify(result.answers[seatId] ?? "")}`).join(", ")
+      );
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  })
+  .run();

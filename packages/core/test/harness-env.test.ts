@@ -6,7 +6,7 @@
  * that was not named must never reach it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appendGitConfigEnv, HARNESS_BASE_PASS, harnessEnv } from "../src/harness";
+import { appendGitConfigEnv, HARNESS_BASE_PASS, harnessEnv, parseHarnessPass } from "../src/harness";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -147,5 +147,24 @@ describe("appendGitConfigEnv", () => {
       GIT_CONFIG_VALUE_0: "0",
     });
     expect(appendGitConfigEnv({ GIT_CONFIG_COUNT: "x" }, [["gc.auto", "0"]]).GIT_CONFIG_KEY_0).toBe("gc.auto");
+  });
+});
+
+describe("parseHarnessPass", () => {
+  it("reads a comma list into names: trimmed, blanks dropped, each once", () => {
+    expect(parseHarnessPass(" LINEAR_API_KEY, GH_TOKEN,,LINEAR_API_KEY ")).toEqual({ names: ["LINEAR_API_KEY", "GH_TOKEN"], invalid: [] });
+  });
+
+  it("takes a list as given in a settings file, read the same way", () => {
+    expect(parseHarnessPass([" A_KEY", "", "A_KEY", "_B"])).toEqual({ names: ["A_KEY", "_B"], invalid: [] });
+  });
+
+  it("names what is not a variable name, so a host can refuse it by its own setting's name", () => {
+    expect(parseHarnessPass("GOOD,$(id),1BAD")).toEqual({ names: ["GOOD"], invalid: ["$(id)", "1BAD"] });
+  });
+
+  it("reads nothing as no names", () => {
+    expect(parseHarnessPass(undefined)).toEqual({ names: [], invalid: [] });
+    expect(parseHarnessPass("  ")).toEqual({ names: [], invalid: [] });
   });
 });

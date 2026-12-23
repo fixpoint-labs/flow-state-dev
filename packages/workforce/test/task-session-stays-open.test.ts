@@ -3,8 +3,10 @@
  *
  * - V1 (S5): the task as filed is the task turn's user message, so a later
  *   turn in that session is handed what it was asked.
- * - V2, V5 (FIX-2131): a task turn on `agent` is offered `holdTaskForUser`, a
- *   user's turn is not, and a coordinator turn carries one set of task tools.
+ * - V2, V5 (FIX-2131, FIX-3300): a task turn is offered `askUser` once (its
+ *   question holds its task); any other turn is offered it once on a durable
+ *   host (it stops the turn) and not at all on one without durable execution;
+ *   a coordinator turn carries one set of task tools.
  * - V3 (FIX-2131): an answer to the question, `updateTask_tasks` naming it,
  *   owes the task one more turn in the same session, on the same attempt,
  *   whose brief holds the answer; the task is heard once when it ends.
@@ -76,13 +78,13 @@ describe("V1 · the task session keeps its prompt (S5)", () => {
       const filed = await file(h, conv, { goal: "GOAL-audit the licences", assignee: "otto" });
       await h.settled();
       const row = (await h.row("alice", filing, filed.taskId!)) as Task;
-      expect(row.status).toBe("completed");
+      expect(row.status).toBe("done");
 
       const later = await h.act("alice", row.run!.sessionId, "respond", { message: "Which licence was the problem?" }, "agent");
       expect(later.error, messageOf(later.error)).toBeUndefined();
       await h.settled();
       // Talk: the task, its output and its attempts are as they were.
-      expect(await h.row("alice", filing, filed.taskId!)).toMatchObject({ status: "completed", attempts: 1, output: row.output });
+      expect(await h.row("alice", filing, filed.taskId!)).toMatchObject({ status: "done", attempts: 1, output: row.output });
       const messages = sent(h.agentAnswer.calls.at(-1)!.input);
       // The task as filed, the worker's answer, then the user's message, in that order.
       const ask = messages.findIndex((m) => m.role === "user" && m.text.includes("GOAL-audit"));
@@ -121,9 +123,9 @@ describe("V4 · a follow-up runs in its task's session (S4, S6)", () => {
       const rows = await h.rows("alice");
       expect(rows.map((r) => [r.id, r.status, r.followUpOf]).sort()).toEqual(
         [
-          [root.taskId, "completed", undefined],
-          [first.taskId, "completed", root.taskId],
-          [second.taskId, "completed", root.taskId]
+          [root.taskId, "done", undefined],
+          [first.taskId, "done", root.taskId],
+          [second.taskId, "done", root.taskId]
         ].sort()
       );
       // Reached by the root task's id; the follow-ups add no key of their own.
@@ -147,17 +149,17 @@ describe("V4 · a follow-up runs in its task's session (S4, S6)", () => {
       const recorded = await h.act("alice", conv, "createTask_tasks", { held: true, goal: "Now open the PR", followUpOf: root.taskId });
       expect(recorded.error, messageOf(recorded.error)).toBeUndefined();
       const followUp = recorded.output as { ok: boolean; taskId?: string; status?: string };
-      expect(followUp).toMatchObject({ ok: true, status: "held" });
+      expect(followUp).toMatchObject({ ok: true, status: "waiting" });
       await h.settled();
       // Held: nothing ran.
       expect(h.runs.map((run) => run.message)).toEqual(["Draft the plan"]);
 
-      expect((await h.act("alice", conv, "updateTask_tasks", { id: followUp.taskId, status: "pending" })).output).toEqual({ ok: true });
+      expect((await h.act("alice", conv, "updateTask_tasks", { id: followUp.taskId, status: "queued" })).output).toEqual({ ok: true });
       await h.settled();
       expect(h.runs.map((run) => run.message)).toEqual(["Draft the plan", "Now open the PR"]);
       expect(new Set(h.runs.map((run) => run.sessionId)).size).toBe(1);
       const row = (await h.rows("alice")).find((r) => r.id === followUp.taskId)!;
-      expect(row).toMatchObject({ status: "completed", followUpOf: root.taskId, assignee: "eng.tasker" });
+      expect(row).toMatchObject({ status: "done", followUpOf: root.taskId, assignee: "eng.tasker" });
     } finally {
       await h.dispose();
     }
@@ -175,14 +177,14 @@ describe("V4 · a follow-up runs in its task's session (S4, S6)", () => {
       const followUp = await file(h, conv, { goal: "A shorter version", followUpOf: root.taskId });
       expect(followUp).toMatchObject({ ok: true });
       const early = (await h.rows("alice")).find((r) => r.id === followUp.taskId)!;
-      expect(early).toMatchObject({ status: "pending", attempts: 0 });
+      expect(early).toMatchObject({ status: "queued", attempts: 0 });
       await h.settled();
       // The follow-up ran where the post was drafted, with its history, after
       // the task that held the session.
       expect(h.runs.map((run) => run.message)).toEqual(["Draft the post", "[slow:400] Check the alerts", "A shorter version"]);
       expect(new Set(h.runs.map((run) => run.sessionId)).size).toBe(1);
       const rows = await h.rows("alice");
-      expect(rows.find((r) => r.id === followUp.taskId)).toMatchObject({ status: "completed", followUpOf: root.taskId, session: "ongoing" });
+      expect(rows.find((r) => r.id === followUp.taskId)).toMatchObject({ status: "done", followUpOf: root.taskId, session: "ongoing" });
       const alerts = rows.find((r) => r.goal === "[slow:400] Check the alerts")!;
       expect(rows.find((r) => r.id === followUp.taskId)!.startedAt!).toBeGreaterThanOrEqual(alerts.completedAt!);
     } finally {
@@ -202,7 +204,7 @@ describe("V4 · a follow-up runs in its task's session (S4, S6)", () => {
       // Each answer is a line of its own under the delegate's name: no notice about a task.
       expect(lines.map((m) => m.text)).toEqual(["eng.tasker did: Draft the post", "eng.tasker did: A shorter version"]);
       const row = (await h.rows("alice")).find((r) => r.id === followUp.taskId)!;
-      expect(row).toMatchObject({ status: "completed", resultTo: "conversation", maxAttempts: 1 });
+      expect(row).toMatchObject({ status: "done", resultTo: "conversation", maxAttempts: 1 });
     } finally {
       await h.dispose();
     }
@@ -222,7 +224,7 @@ describe("V4 · a follow-up runs in its task's session (S4, S6)", () => {
         const before = judgment.calls.length;
         const followUp = await file(h, conv, { goal: "[fail] A shorter version", followUpOf: root.taskId });
         await h.settled();
-        expect((await h.rows("alice")).find((r) => r.id === followUp.taskId)).toMatchObject({ status: "errored" });
+        expect((await h.rows("alice")).find((r) => r.id === followUp.taskId)).toMatchObject({ status: "failed" });
         // The line lands either way.
         const lines = (await h.messages(conv)).filter((m) => m.text.includes(followUp.taskId!) && m.text.includes("failed for good"));
         expect(lines, coordinator).toHaveLength(1);
@@ -285,14 +287,14 @@ describe("V4 · a follow-up runs in its task's session (S4, S6)", () => {
       expect(waiting).toMatchObject({ ok: true });
       // Filed while the session works another task: it doesn't start yet.
       const early = (await h.rows("alice")).find((r) => r.id === waiting.taskId)!;
-      expect(early).toMatchObject({ status: "pending", attempts: 0 });
+      expect(early).toMatchObject({ status: "queued", attempts: 0 });
       await h.settled();
       // Then it runs, after the one before it, in the root task's session.
       expect(h.runs.map((run) => run.message)).toEqual(["Draft the plan", "[slow:400] Now open the PR", "And tag it"]);
       expect(new Set(h.runs.map((run) => run.sessionId)).size).toBe(1);
       const rows = await h.rows("alice");
-      expect(rows.find((r) => r.id === slow.taskId)?.status).toBe("completed");
-      expect(rows.find((r) => r.id === waiting.taskId)?.status).toBe("completed");
+      expect(rows.find((r) => r.id === slow.taskId)?.status).toBe("done");
+      expect(rows.find((r) => r.id === waiting.taskId)?.status).toBe("done");
     } finally {
       await h.dispose();
     }
@@ -300,7 +302,7 @@ describe("V4 · a follow-up runs in its task's session (S4, S6)", () => {
 });
 
 /**
- * A model that calls `holdTaskForUser` once per question on a task whose goal
+ * A model that calls `askUser` once per question on a task whose goal
  * carries `marker`: the first on the task's own turn, each next one on the
  * turn an answer owed; after the last answer it finishes with `finish`. An
  * answer reaches the turn in its brief, as a steer naming its question.
@@ -320,7 +322,7 @@ function questioner(marker: string, questions: string[], answers: string[], fini
         asked += 1;
         return true;
       },
-      then: { toolCalls: [{ toolCallId: `ask-${i}`, toolName: "holdTaskForUser", args: { question } }] }
+      then: { toolCalls: [{ toolCallId: `ask-${i}`, toolName: "askUser", args: { questions: [{ kind: "question", prompt: question }] } }] }
     })),
     { when: (input) => answersIn(input) >= questions.length, then: { text: finish } },
     { when: () => true, then: { text: "OK." } }
@@ -346,28 +348,26 @@ describe("V2, V5 · a task turn's question (FIX-2131)", () => {
       const filed = await file(h, conv, { goal: "DEPLOY-it to production", assignee: "otto" });
       await h.settled();
       const row = (await h.row("alice", filing, filed.taskId!))!;
-      expect(row).toMatchObject({ status: "in_progress", attempts: 1 });
+      expect(row).toMatchObject({ status: "waiting", attempts: 1 });
       expect(row.leaseUntil).toBeUndefined();
       expect(openQuestion(row).ask).toMatchObject({ kind: "question", prompt: "Which region?" });
       expect(row.output).toBeUndefined();
       // Nothing ended, so the filer is told nothing yet (until FIX-2070).
       const notices = ((await h.session(conv)).state.taskNotices ?? []) as string[];
       expect(notices.filter((k) => k.startsWith(`${filed.taskId}:`))).toEqual([]);
-      // The task turn was offered the tool exactly once; the coordinator's turns never.
+      // The task turn was offered the tool exactly once.
       const agentTurns = seen.filter((s) => s.block?.startsWith("agent-answer"));
       expect(agentTurns.length).toBeGreaterThan(0);
-      for (const turn of agentTurns) expect(turn.names.filter((n) => n === "holdTaskForUser")).toHaveLength(1);
-      for (const turn of seen.filter((s) => s.block?.startsWith("coordinator-judgment"))) {
-        expect(turn.names).not.toContain("holdTaskForUser");
-      }
+      for (const turn of agentTurns) expect(turn.names.filter((n) => n === "askUser")).toHaveLength(1);
     } finally {
       await h.dispose();
     }
   });
 
-  it("a user's line in a finished task's session is talk, not a task turn: no holdTaskForUser", async () => {
+  it("a user's line in a finished task's session is talk, not a task turn: no task tool reaches the task", async () => {
     const seen: Array<{ block?: string; names: string[]; input: string }> = [];
     const h = host([{ when: () => true, then: { text: "OK." } }], {
+      durable: true,
       observeTools: (block, names, input) => seen.push({ block, names, input: textOf(input) })
     });
     try {
@@ -377,18 +377,44 @@ describe("V2, V5 · a task turn's question (FIX-2131)", () => {
       await h.settled();
       const done = (await h.row("alice", filing, filed.taskId!))!;
       const sessionId = done.run!.sessionId;
-      expect(done.status).toBe("completed");
+      expect(done.status).toBe("done");
       seen.length = 0;
       await h.act("alice", sessionId, "respond", { message: "USER-asks what you did" }, "agent");
       const turn = seen.filter((s) => s.input.includes("USER-asks"));
       expect(turn.length).toBeGreaterThan(0);
-      for (const t of turn) expect(t.names).not.toContain("holdTaskForUser");
+      // askUser there stops the turn for the user: no task is running to hold.
+      for (const t of turn) expect(t.names.filter((n) => n === "askUser")).toHaveLength(1);
+      expect((await h.row("alice", filing, filed.taskId!))!.status).toBe("done");
     } finally {
       await h.dispose();
     }
   });
 
-  it("a coordinator turn carries one set of the filer's four task tools, and no holdTaskForUser (V5)", async () => {
+  it("a coordinator turn carries one set of the filer's four task tools, and askUser once (V5)", async () => {
+    const seen: Array<{ block?: string; names: string[]; input: string }> = [];
+    const h = host([{ when: () => true, then: { text: "OK." } }], {
+      durable: true,
+      judgment: mockGenerator({ script: [{ when: () => true, then: { text: "OK." } }] }),
+      observeTools: (block, names, input) => seen.push({ block, names, input: textOf(input) })
+    });
+    try {
+      const conv = await h.conversation("alice", "chief");
+      await h.act("alice", conv, "respond", { message: "TOOLS-check" });
+      const turn = seen.filter((s) => s.input.includes("TOOLS-check"));
+      expect(turn.length).toBeGreaterThan(0);
+      for (const t of turn) {
+        for (const name of ["createTask", "getTask", "listTasks", "updateTask"]) expect(t.names.filter((n) => n === name), name).toHaveLength(1);
+        expect(t.names.filter((n) => n === "askUser")).toHaveLength(1);
+        expect(t.names).not.toContain("answerTask"); // retired-name-refusal: refusal test
+      }
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  // FIX-3300: `ctx.suspend` is on every host and refuses without durable execution, so a turn
+  // with no task to hold is offered askUser only where it could really stop.
+  it("on a host with no durable execution, a coordinator turn is not offered askUser: it has no task to hold and can't stop", async () => {
     const seen: Array<{ block?: string; names: string[]; input: string }> = [];
     const h = host([{ when: () => true, then: { text: "OK." } }], {
       judgment: mockGenerator({ script: [{ when: () => true, then: { text: "OK." } }] }),
@@ -400,9 +426,8 @@ describe("V2, V5 · a task turn's question (FIX-2131)", () => {
       const turn = seen.filter((s) => s.input.includes("TOOLS-check"));
       expect(turn.length).toBeGreaterThan(0);
       for (const t of turn) {
-        for (const name of ["createTask", "getTask", "listTasks", "updateTask"]) expect(t.names.filter((n) => n === name), name).toHaveLength(1);
-        expect(t.names).not.toContain("holdTaskForUser");
-        expect(t.names).not.toContain("answerTask"); // retired-name-refusal: refusal test
+        expect(t.names).toContain("createTask");
+        expect(t.names).not.toContain("askUser");
       }
     } finally {
       await h.dispose();
@@ -428,7 +453,7 @@ describe("V1 R1, V3 · the answer owes one more turn, in the same session, on th
       // It asked again: a second question, the same session, the same attempt.
       const second = (await h.row("alice", filing, filed.taskId!))!;
       expect(openQuestion(second).ask.prompt).toBe("Which account?");
-      expect(second).toMatchObject({ status: "in_progress", attempts: 1 });
+      expect(second).toMatchObject({ status: "waiting", attempts: 1 });
       expect(second.run!.sessionId).toBe(first.run!.sessionId);
       const next = sent(h.agentAnswer.calls.find((c) => textOf(c.input).includes("eu-west"))!.input);
       // The turn starts from the task as filed and its work so far, and takes the answer as the user's, naming the question.
@@ -438,7 +463,7 @@ describe("V1 R1, V3 · the answer owes one more turn, in the same session, on th
       await h.act("alice", conv, "updateTask_tasks", { id: filed.taskId, answers: openQuestion(second).id, message: "the ops account" });
       await h.settled();
       const done = (await h.row("alice", filing, filed.taskId!))!;
-      expect(done).toMatchObject({ status: "completed", attempts: 1, output: "Shipped KESTREL to the answered place." });
+      expect(done).toMatchObject({ status: "done", attempts: 1, output: "Shipped KESTREL to the answered place." });
       expect(done.run!.sessionId).toBe(first.run!.sessionId);
       const notices = (await h.session(conv)).state.taskNotices as string[];
       const mine = notices.filter((k) => k.startsWith(`${filed.taskId}:`));

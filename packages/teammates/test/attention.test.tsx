@@ -27,9 +27,9 @@ const NOW = 1_000_000_000;
 const coder = (id: string) => id === "cursor";
 const named = (id: string) => id;
 /** A coding board row, running on `cursor` unless `over` says otherwise. */
-const task = (id: string, over: Partial<CodingBoardTask>): CodingBoardTask => codingTask({ id, assignee: "cursor", title: `Task ${id}`, goal: "g", status: "in_progress", ...over });
+const task = (id: string, over: Partial<CodingBoardTask>): CodingBoardTask => codingTask({ id, assignee: "cursor", title: `Task ${id}`, goal: "g", status: "running", ...over });
 const approval = (resolution?: string) => linesOf([approvalItem("ap", "q", "s", "Publish the draft?"), ...(resolution ? [answered("ar", "q", "s", resolution)] : [])])[0]!;
-const inputs = (over: Partial<StatusInputs>): StatusInputs => ({ activity: { running: false, lastActiveAt: 0 } as StatusInputs["activity"], lines: [], talk: [], tasks: [], now: NOW, ...over });
+const inputs = (over: Partial<StatusInputs>): StatusInputs => ({ activity: { running: false, lastActiveAt: 0 } as StatusInputs["activity"], lines: [], tasks: [], now: NOW, ...over });
 const status = (over: Partial<StatusInputs>) => statusOf("writer", inputs(over), named, coder);
 
 describe("the status line puts what needs you first", () => {
@@ -57,16 +57,16 @@ describe("the status line puts what needs you first", () => {
 
   it("says a coding task is running only while a run holds its lease: one parked on its pull request says so, and one nothing runs claims nothing", () => {
     // Its run ended and its work is pull request 7: no lease, it waits on the merge.
-    expect(status({ tasks: [task("t1", { pullRequests: [7] })] }).text).toBe("Waiting on its pull request: Task t1");
+    expect(status({ tasks: [task("t1", { status: "waiting", pullRequests: [7] })] }).text).toBe("Waiting on its pull request: Task t1");
     // Open, but nothing moves until the pull request does: the bot is queued, not idle and not running.
-    expect(status({ tasks: [task("t1", { pullRequests: [7] })] }).state).toBe("queued");
+    expect(status({ tasks: [task("t1", { status: "waiting", pullRequests: [7] })] }).state).toBe("queued");
     // Kept open with no run on it (a steer no turn took), or a run that stopped renewing: never "Running".
     expect(status({ tasks: [task("t1", {})] }).text).toBe("Idle");
     expect(status({ tasks: [task("t1", { leaseUntil: NOW - 1 })] }).text).toBe("Idle");
     // At its deadline the lease has lapsed, as the board and the row's time signal read it.
     expect(status({ tasks: [task("t1", { leaseUntil: NOW })] }).text).toBe("Idle");
     // A live run outranks a parked task.
-    expect(status({ tasks: [task("t1", { pullRequests: [7] }), task("t2", { leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Task t2");
+    expect(status({ tasks: [task("t1", { status: "waiting", pullRequests: [7] }), task("t2", { leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Task t2");
   });
 
   it("several running tasks: the newest names the line, so a task left running for days can't hide the one you just started", () => {
@@ -82,26 +82,26 @@ describe("the status line puts what needs you first", () => {
   });
 
   it("doesn't count a task waiting on its pull request as running: three PRs open is idle, not 'Running 3 tasks'", () => {
-    const open = (id: string) => task(id, { pullRequests: [Number(id.slice(2))], startedAt: NOW - 3_600_000 });
+    const open = (id: string) => task(id, { status: "waiting", pullRequests: [Number(id.slice(2))], startedAt: NOW - 3_600_000 });
     expect(status({ tasks: [open("pr5451"), open("pr5452"), open("pr5512")] }).text).not.toMatch(/^Running/);
     expect(status({ tasks: [open("pr5451"), task("new", { title: "Add day dividers", startedAt: NOW - 60_000, leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Add day dividers");
   });
 
   it("still reports a task that was idle on its pull request when the merge completes it", () => {
-    const idle = task("pr", { title: "Add day dividers", pullRequests: [5512], startedAt: NOW - 3_600_000 });
+    const idle = task("pr", { status: "waiting", title: "Add day dividers", pullRequests: [5512], startedAt: NOW - 3_600_000 });
     expect(freshEndings([idle], NOW, coder)).toEqual([]);
-    const merged = { ...idle, status: "completed" as const, pullRequests: [], completedAt: NOW - 30_000 };
+    const merged = { ...idle, status: "done" as const, pullRequests: [], completedAt: NOW - 30_000 };
     expect(freshEndings([merged], NOW, coder)).toEqual([merged]);
     expect(status({ tasks: [merged] }).text).toBe("Coding task finished: Add day dividers");
   });
 
   it("a coding task that just ended, for two minutes, a failure in red", () => {
-    const failed = task("t2", { status: "errored", completedAt: NOW - 30_000 });
+    const failed = task("t2", { status: "failed", completedAt: NOW - 30_000 });
     expect(status({ tasks: [failed] })).toEqual({ text: "Coding task failed: Task t2", tone: "text-destructive", needsYou: false, state: "idle" });
-    expect(status({ tasks: [task("t3", { status: "completed", completedAt: NOW - 1_000 })] })).toEqual({ text: "Coding task finished: Task t3", tone: "text-success-text", needsYou: false, state: "done" });
-    expect(status({ tasks: [task("t3", { status: "completed", completedAt: NOW - ENDING_SHOWN_MS })] }).text).toBe("Idle");
+    expect(status({ tasks: [task("t3", { status: "done", completedAt: NOW - 1_000 })] })).toEqual({ text: "Coding task finished: Task t3", tone: "text-success-text", needsYou: false, state: "done" });
+    expect(status({ tasks: [task("t3", { status: "done", completedAt: NOW - ENDING_SHOWN_MS })] }).text).toBe("Idle");
     // A teammate's job isn't a coding task, and a withdrawn task doesn't flash.
-    expect(status({ tasks: [task("t4", { assignee: "researcher", status: "completed", completedAt: NOW })] }).text).toBe("Idle");
+    expect(status({ tasks: [task("t4", { assignee: "researcher", status: "done", completedAt: NOW })] }).text).toBe("Idle");
     expect(status({ tasks: [task("t5", { status: "cancelled", completedAt: NOW })] }).text).toBe("Idle");
   });
 });

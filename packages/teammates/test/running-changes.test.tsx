@@ -24,7 +24,7 @@ import { codingTask } from "./stub-server";
 
 afterEach(cleanup);
 
-const task = codingTask({ id: "t1", title: "Fix it", status: "in_progress", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
+const task = codingTask({ id: "t1", title: "Fix it", status: "running", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
 
 const FILES = [
   { path: "packages/teammates/host.mts", added: 100, removed: 7 },
@@ -118,7 +118,7 @@ describe("a running task's changes so far", () => {
 
   it("draws nothing for a task that hasn't started a run", () => {
     const h = host({ output: { taskId: "t1", diff: DIFF, commits: COMMITS, patch: null } });
-    const queued = codingTask({ id: "t2", title: "Later", status: "pending", harness: "claude-code", runFlow: CODER_FLOW });
+    const queued = codingTask({ id: "t2", title: "Later", status: "queued", harness: "claude-code", runFlow: CODER_FLOW });
     const { container } = render(<RunningChanges task={queued} open={false} onOpenChange={() => {}} />, { wrapper: h.wrapper });
     expect(container.textContent).toBe("");
     expect(h.calls).toEqual([]);

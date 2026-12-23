@@ -95,7 +95,7 @@ describe("the text a question is told in", () => {
   });
 
   it("tells how to answer a confirm with done: the answer tool refuses a confirm answered with a message alone", () => {
-    const yesNo = { kind: "confirm" as const, prompt: "Ship it?" };
+    const yesNo = { kind: "approval" as const, prompt: "Ship it?" };
     const confirm = { id: "hold_1", ask: yesNo } as unknown as OwnHold;
     expect(midwayQuestionText(row(), confirm)).toContain('updateTask({ id: "task_1", answers: "hold_1", done: true or false, message })');
     expect(midwayQuestionText(row(), hold("Which region?"))).not.toContain("done:");

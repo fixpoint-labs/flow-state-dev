@@ -27,6 +27,9 @@
  * Control:  GOAL_CONTROL=no-approval (the mode leaves `approveTools` off): must FAIL every leg, since nothing waits.
  *           By hand: take `SuspensionResolverProvider` off the harness page and c fails (the page stays on waiting);
  *           show Stop only while streaming and s fails.
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags (`a`, `b`, …),
+ * since they read the same sessions across restarts. `--list` prints the control.
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -35,7 +38,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { createClient } from "@flow-state-dev/client";
-import { runGoal } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { startKitchenSinkDev } from "../../lib/kitchen-sink.mts";
 import { setTimeout as delay } from "node:timers/promises";
@@ -45,16 +48,14 @@ import { KITCHEN_SINK_USER_ID } from "../../../apps/kitchen-sink/lib/kitchen-sin
 const PORT = 3053;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const FLOW_KIND = "claude-code-session";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before the server starts. */
+let CONTROL = "";
 const LEGS = ["a", "b", "c", "f", "d", "e", "s"];
 /** How long a resumed turn may take to start after a restart: the stopped server's worktree hold goes stale first. */
 const RESUME_MS = 150_000;
 
 /** The legs each control must redden. */
 const EXPECTED: Record<string, string[]> = { "no-approval": LEGS };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 
 /** A scratch repository for the sessions' worktrees, and a state home for them. */
 function scratch(): { repo: string; stateHome: string; root: string } {
@@ -169,9 +170,12 @@ async function checkHeld(page: Page, leg: string, sessionId: string, prompt: str
   if (after !== before) fail(leg, `the held message was sent anyway (${after - before} new request)`);
 }
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-harness › Claude Code waits for approval", { model: "n/a (scripted Claude Code)" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("a turn waits at a tool call nobody allowed, and the answer reaches the same conversation", async (ctx) => {
+  CONTROL = ctx.control;
   const evidence: string[] = [];
-  failLeg = (leg, message) => void failures.push(`[${leg}] ${message}`);
+  failLeg = ctx.fail;
   const { repo, stateHome, root } = scratch();
   // So this process finds the sessions' worktrees where the server makes them.
   process.env.XDG_STATE_HOME = stateHome;
@@ -363,12 +367,5 @@ await runGoal(async (failures) => {
     rmSync(root, { recursive: true, force: true });
   }
 
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

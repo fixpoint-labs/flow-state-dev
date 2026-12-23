@@ -6,7 +6,8 @@
  * stub. A run that commits waits for a person's review; the review is
  * answered as the Inbox answers it.
  *
- * Legs (`GOAL_LEGS=a,b,c,cprime,d,e,f,g,h`; unset runs all):
+ * Built on the goal DSL. Legs (`GOAL_LEGS=a,b,c,cprime,d,e,f,g,h`; unset runs all;
+ * a and b share one host, which either opens):
  *
  *   a       a run commits: the task waits on a review naming the commits;
  *           attempt 1; the checkout free; one run
@@ -26,7 +27,7 @@
  * Controls (`GOAL_CONTROL`): `no-review` (the manager ignores the option) must
  * FAIL `a:waits`; `fail-on-revise` (a revision fails the try) must FAIL
  * `c:attempt-1`. Each is a scratch patch applied as the code loads, printed by
- * the run, and refused when it never reached the code.
+ * the run, and refused when it never reached the code. `--list` prints them.
  *
  * Run: pnpm tsx goals/harness-manager/a-runs-changes-wait-for-review/run.mts
  */
@@ -44,7 +45,8 @@ import { runAction } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { createInboxClient, taskActionName, type InboxItem } from "@flow-state-dev/orchestration/inbox";
-import { RUN_STAMP, runPatchedGoal, goalTmpDir, loadFixture, runGoal, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
@@ -68,46 +70,8 @@ const fixture = loadFixture<Fixture>(import.meta.url);
 const CODER = "eng.coder";
 const SHIFT_COORDINATOR = "shift-coordinator";
 const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
-const ALL_LEGS = ["a", "b", "c", "cprime", "d", "e", "f", "g", "h"] as const;
-const LEGS = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((leg) => leg.trim()).filter(Boolean));
 const SCRATCH = goalTmpDir("runs-changes-review");
 const MANAGER = "packages/harness-manager/src/manager.ts";
-
-// ---- controls: scratch patches, applied in a child that loads them ----------------
-
-const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[]; legs: string }> = {
-  "no-review": {
-    must: ["a:waits"],
-    legs: "a",
-    patches: [{ module: MANAGER, from: String.raw`if \(!reviewChanges \|\| decision\?\.settle !== "complete"\) return input;`, to: "if (true) return input;" }],
-  },
-  "fail-on-revise": {
-    must: ["c:attempt-1"],
-    legs: "c",
-    patches: [{ module: MANAGER, from: String.raw`if \(\(await readConfirmedSession\(ctx, state\.topic!, state\.attempt!\)\) === null\) \{`, to: "if (true) {" }],
-  },
-};
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const { patches, must, legs } = CONTROLS[CONTROL]!;
-  const { output: out } = runPatchedGoal({
-    patches,
-    scratch: SCRATCH,
-    env: { GOAL_LEGS: process.env.GOAL_LEGS ?? legs },
-    capture: {}
-  });
-  const failedOn = must.filter((assertion) => /^FAIL/m.test(out) && out.includes(`${assertion} —`));
-  console.log(
-    failedOn.length > 0
-      ? `control ${CONTROL}: failed on ${failedOn.join(", ")}, as it must`
-      : `control ${CONTROL}: did NOT fail on any of ${must.join(", ")}, so the check can't see what the control removes`,
-  );
-  process.exit(failedOn.length > 0 ? 0 : 1);
-}
 
 const show = (value: unknown) => JSON.stringify(value);
 
@@ -300,6 +264,7 @@ async function open(setup: Setup, reopen?: { conversation: string; taskId: strin
       return (error as Error).message;
     }
   };
+  let closed: Promise<void> | undefined;
   return {
     lab,
     conversation,
@@ -310,20 +275,22 @@ async function open(setup: Setup, reopen?: { conversation: string; taskId: strin
     act,
     review,
     until,
-    close: async () => {
-      await handle.close?.();
-      await lab.dispose();
-    },
+    // Once: a leg closes a host it is done with, and its deferred close then finds it closed.
+    close: () =>
+      (closed ??= (async () => {
+        await handle.close?.();
+        await lab.dispose();
+      })()),
   };
 }
 const remotes = new Map<string, { url: string }>();
 
 /** The task's open review: a hold of the run's own stop, asking for a review. */
 const reviewOf = (task: Record<string, any> | undefined) =>
-  task?.status === "in_progress" ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "review") : undefined;
+  (task?.status === "running" || task?.status === "waiting") ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "suspension" && hold.ask?.kind === "review") : undefined;
 const questionOf = (task: Record<string, any> | undefined) =>
-  task?.status === "in_progress" ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "task" && hold.ask?.kind === "question") : undefined;
-const isSettled = (task: Record<string, any> | undefined) => ["completed", "errored", "cancelled", "pending"].includes(task?.status);
+  (task?.status === "running" || task?.status === "waiting") ? (task.holds ?? []).find((hold: any) => hold.source?.kind === "task" && hold.ask?.kind === "question") : undefined;
+const isSettled = (task: Record<string, any> | undefined) => ["done", "failed", "cancelled", "queued"].includes(task?.status);
 const isWaiting = (task: Record<string, any> | undefined) => reviewOf(task) !== undefined || questionOf(task) !== undefined || isSettled(task);
 const lockFree = (cwd: string | undefined) => cwd !== undefined && !existsSync(`${cwd}.lock`);
 const lastSubject = (cwd: string | undefined) =>
@@ -354,161 +321,144 @@ const fresh = (): Seen => ({ prompts: [], resumes: [], cwds: [], confirmed: new 
 
 // ---- the legs -----------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const fail = (tag: string, what: string) => failures.push(`${tag} — ${what}`);
-
-  // ---- a, b: a run commits, and is accepted ---------------------------------------
-  if (LEGS.has("a") || LEGS.has("b")) {
-    const seen = fresh();
-    const host = await open({ label: "ab", slot: recorded(stub([commits(fixture.subjects[0])]).slot as never, seen) });
-    try {
-      const waiting = await host.until(host.task, isWaiting, 30_000);
-      await sleep(500);
-      const hold = reviewOf(waiting);
-      const item = await host.itemOf();
-      tell.over("a · the runs", seen.prompts);
-      if (hold === undefined) fail("a:waits", `the task is ${waiting?.status} with questions ${show(waiting?.holds ?? [])}, output ${show(waiting?.output ?? null)}; not waiting on a review`);
-      else {
-        const prompt = String(hold.ask.prompt);
-        if (!prompt.includes("1 commit") || !prompt.includes(fixture.subjects[0])) {
-          fail("a:prompt", `the review's prompt ${show(prompt)} doesn't name the commit count and its subject`);
-        }
-        if (item?.holds.length !== 1 || item.holds[0]!.ask.kind !== "review") fail("a:inbox", `the Inbox's item for it has questions ${show(item?.holds.map((h) => h.ask.kind) ?? null)}`);
-      }
-      if (waiting?.attempts !== 1 || waiting?.leaseUntil != null) fail("a:attempt-1-no-lease", `attempts ${waiting?.attempts}, lease ${show(waiting?.leaseUntil)}`);
-      if (!lockFree(seen.cwds[0])) fail("a:checkout-free", `the checkout's lock ${seen.cwds[0]}.lock is still there`);
-      if (seen.prompts.length !== 1) fail("a:one-run", `${seen.prompts.length} harness runs`);
-      if (!failures.some((f) => f.startsWith("a:"))) evidence.push(`a: waiting on a review "${String(hold.ask.prompt).split("\n").slice(0, 2).join(" ")}…", attempt 1, the checkout free, one run`);
-
-      if (LEGS.has("b") && hold !== undefined) {
-        const sent = await host.review({ verdict: "accepted" });
-        if (sent !== "ok") fail("b:answered", `the Inbox's accept was refused: ${sent}`);
-        const done = await host.until(host.task, isSettled, 30_000);
-        if (done?.status !== "completed" || done.output?.review !== "accepted") fail("b:accepted", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
-        if (seen.prompts.length !== 1) fail("b:no-run", `${seen.prompts.length} harness runs; an accept starts none`);
-        if ((await host.itemOf()) !== undefined) fail("b:item-closed", "the task's Inbox item is still listed");
-        if (!failures.some((f) => f.startsWith("b:"))) evidence.push(`b: accepted in the Inbox, completed with review "accepted", one run`);
-      }
-    } finally {
-      await host.close();
+await goal("harness-manager › a run's changes wait for review", { model: "n/a" })
+  // The review step passes every run through: the option ignored.
+  .control("no-review", {
+    legs: ["a"],
+    mustFail: ["a:waits"],
+    patches: [{ module: MANAGER, from: String.raw`if \(!reviewChanges \|\| decision\?\.settle !== "complete"\) return input;`, to: "if (true) return input;" }],
+  })
+  // A revision always fails the try, as if no session were confirmed.
+  .control("fail-on-revise", {
+    legs: ["c"],
+    mustFail: ["c:attempt-1"],
+    patches: [{ module: MANAGER, from: String.raw`if \(\(await readConfirmedSession\(ctx, state\.topic!, state\.attempt!\)\) === null\) \{`, to: "if (true) {" }],
+  })
+  .setup(({ defer }) => {
+    defer(() => rmSync(SCRATCH, { recursive: true, force: true }));
+    // Legs a and b read one host: a run that commits, waiting on its review.
+    let ab: Promise<{ host: Host; seen: Seen; waiting: Record<string, any> | undefined }> | undefined;
+    const opened = () =>
+      (ab ??= (async () => {
+        const seen = fresh();
+        const host = await open({ label: "ab", slot: recorded(stub([commits(fixture.subjects[0])]).slot as never, seen) });
+        defer(() => host.close());
+        const waiting = await host.until(host.task, isWaiting, 30_000);
+        await sleep(500);
+        return { host, seen, waiting };
+      })());
+    return { opened };
+  })
+  .leg("a", "a run commits: the task waits on a review naming the commits, attempt 1, the checkout free, one run", async ({ opened, fail, check, over, evidence }) => {
+    const { host, seen, waiting } = await opened();
+    const hold = reviewOf(waiting);
+    const item = await host.itemOf();
+    over("the runs", seen.prompts);
+    if (hold === undefined) fail("waits", `the task is ${waiting?.status} with questions ${show(waiting?.holds ?? [])}, output ${show(waiting?.output ?? null)}; not waiting on a review`);
+    else {
+      const prompt = String(hold.ask.prompt);
+      check("prompt", prompt.includes("1 commit") && prompt.includes(fixture.subjects[0]), `the review's prompt ${show(prompt)} doesn't name the commit count and its subject`);
+      check("inbox", item?.holds.length === 1 && item.holds[0]!.ask.kind === "review", `the Inbox's item for it has questions ${show(item?.holds.map((h) => h.ask.kind) ?? null)}`);
     }
-  }
-
-  // ---- c: changes requested, after a restart --------------------------------------
-  if (LEGS.has("c")) {
+    check("attempt-1-no-lease", waiting?.attempts === 1 && waiting?.leaseUntil == null, `attempts ${waiting?.attempts}, lease ${show(waiting?.leaseUntil)}`);
+    check("checkout-free", lockFree(seen.cwds[0]), `the checkout's lock ${seen.cwds[0]}.lock is still there`);
+    check("one-run", seen.prompts.length === 1, `${seen.prompts.length} harness runs`);
+    evidence(`waiting on a review "${String(hold?.ask.prompt).split("\n").slice(0, 2).join(" ")}…", attempt 1, the checkout free, one run`);
+  })
+  .leg("b", "accepted in the Inbox: completed, review accepted, one run", async ({ opened, check, evidence }) => {
+    const { host, seen, waiting } = await opened();
+    // With no review to answer there is nothing to accept: leg a names why.
+    if (reviewOf(waiting) === undefined) return;
+    const sent = await host.review({ verdict: "accepted" });
+    check("answered", sent === "ok", `the Inbox's accept was refused: ${sent}`);
+    const done = await host.until(host.task, isSettled, 30_000);
+    check("accepted", done?.status === "done" && done.output?.review === "accepted", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
+    check("no-run", seen.prompts.length === 1, `${seen.prompts.length} harness runs; an accept starts none`);
+    check("item-closed", (await host.itemOf()) === undefined, "the task's Inbox item is still listed");
+    evidence(`accepted in the Inbox, completed with review "accepted", one run`);
+  })
+  .leg("c", "changes requested after a host restart: one more run on attempt 1 resuming the session with the words; accepted", async ({ fail, check, over, evidence, defer }) => {
     const seen = fresh();
     const slot = recorded(stub([commits(fixture.subjects[0]), commits(fixture.subjects[1])]).slot as never, seen);
     const first = await open({ label: "c", slot });
     let host: Host = first;
-    try {
-      const waiting = await first.until(first.task, isWaiting, 30_000);
-      if (reviewOf(waiting) === undefined) fail("c:waits", `the task is ${waiting?.status}, not waiting on a review`);
-      else {
-        // The host restarts between the stop and the revision.
-        await first.close();
-        host = await open({ label: "c", slot }, { conversation: first.conversation, taskId: first.taskId });
-        const sent = await host.review({ verdict: "revise", words: fixture.words });
-        if (sent !== "ok") fail("c:answered", `the Inbox's request for changes was refused: ${sent}`);
-        const again = await host.until(host.task, (t) => (reviewOf(t) !== undefined && seen.prompts.length >= 2) || isSettled(t), 30_000);
-        const hold = reviewOf(again);
-        if (hold === undefined || !String(hold.ask.prompt).includes("2 commits") || !String(hold.ask.prompt).includes(fixture.subjects[1])) {
-          fail("c:reviewed-again", `after the revision the task is ${again?.status}, questions ${show(again?.holds ?? [])}`);
-        } else {
-          const accepted = await host.review({ verdict: "accepted" });
-          if (accepted !== "ok") fail("c:answered", `the second accept was refused: ${accepted}`);
-        }
-        const done = await host.until(host.task, isSettled, 30_000);
-        tell.over("c · the runs", seen.prompts);
-        if (done?.attempts !== 1) fail("c:attempt-1", `the task is on attempt ${done?.attempts}; a revision spends no try`);
-        if (done?.status !== "completed" || done.output?.review !== "accepted") fail("c:completed", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
-        if (seen.prompts.length !== 2) fail("c:two-runs", `${seen.prompts.length} harness runs`);
-        if (seen.resumes[1] !== seen.confirmed.get(1) || seen.resumes[1] == null) fail("c:same-session", `the revision's run resumed ${show(seen.resumes[1])}; the first confirmed ${show(seen.confirmed.get(1))}`);
-        if (!(seen.prompts[1] ?? "").includes(fixture.words)) fail("c:the-words", "the revision's run's prompt doesn't carry the words");
-        if (!failures.some((f) => f.startsWith("c:"))) evidence.push(`c: across a restart, the words reached run 2 on attempt 1, resuming ${seen.resumes[1]}; reviewed again on 2 commits; accepted`);
-      }
-    } finally {
-      await host.close();
+    defer(() => host.close());
+    const waiting = await first.until(first.task, isWaiting, 30_000);
+    if (reviewOf(waiting) === undefined) return void fail("waits", `the task is ${waiting?.status}, not waiting on a review`);
+    // The host restarts between the stop and the revision.
+    await first.close();
+    host = await open({ label: "c", slot }, { conversation: first.conversation, taskId: first.taskId });
+    const sent = await host.review({ verdict: "revise", words: fixture.words });
+    check("answered", sent === "ok", `the Inbox's request for changes was refused: ${sent}`);
+    const again = await host.until(host.task, (t) => (reviewOf(t) !== undefined && seen.prompts.length >= 2) || isSettled(t), 30_000);
+    const hold = reviewOf(again);
+    if (hold === undefined || !String(hold.ask.prompt).includes("2 commits") || !String(hold.ask.prompt).includes(fixture.subjects[1])) {
+      fail("reviewed-again", `after the revision the task is ${again?.status}, questions ${show(again?.holds ?? [])}`);
+    } else {
+      const accepted = await host.review({ verdict: "accepted" });
+      check("answered", accepted === "ok", `the second accept was refused: ${accepted}`);
     }
-  }
-
-  // ---- c′: changes requested where no session was confirmed -----------------------
-  if (LEGS.has("cprime")) {
+    const done = await host.until(host.task, isSettled, 30_000);
+    over("the runs", seen.prompts);
+    check("attempt-1", done?.attempts === 1, `the task is on attempt ${done?.attempts}; a revision spends no try`);
+    check("completed", done?.status === "done" && done.output?.review === "accepted", `the task ended ${done?.status}, output ${show(done?.output ?? null)}`);
+    check("two-runs", seen.prompts.length === 2, `${seen.prompts.length} harness runs`);
+    check("same-session", seen.resumes[1] === seen.confirmed.get(1) && seen.resumes[1] != null, `the revision's run resumed ${show(seen.resumes[1])}; the first confirmed ${show(seen.confirmed.get(1))}`);
+    check("the-words", (seen.prompts[1] ?? "").includes(fixture.words), "the revision's run's prompt doesn't carry the words");
+    evidence(`across a restart, the words reached run 2 on attempt 1, resuming ${seen.resumes[1]}; reviewed again on 2 commits; accepted`);
+  })
+  .leg("cprime", "changes requested where no session was confirmed: try 1 fails, try 2's brief has the words", async ({ fail, check, over, evidence, defer }) => {
     const seen = fresh();
     const host = await open({ label: "cprime", slot: recorded(stub([commits(fixture.subjects[0]), commits(fixture.subjects[1])]).slot as never, seen, new Set([1])) });
-    try {
-      const waiting = await host.until(host.task, isWaiting, 30_000);
-      if (reviewOf(waiting) === undefined) fail("cprime:waits", `the task is ${waiting?.status}, not waiting on a review`);
-      else {
-        const sent = await host.review({ verdict: "revise", words: fixture.words });
-        if (sent !== "ok") fail("cprime:answered", `the request for changes was refused: ${sent}`);
-        const second = await host.until(host.task, (t) => (t?.attempts ?? 0) >= 2 && isWaiting(t), 30_000);
-        tell.over("cprime · the runs", seen.prompts);
-        if (second?.attempts !== 2) fail("cprime:try-failed", `the task is on attempt ${second?.attempts}; with no session to continue, the revision fails try 1`);
-        if (!(seen.prompts[1] ?? "").includes(fixture.words)) fail("cprime:next-brief", "try 2's brief doesn't carry the words");
-        if (!failures.some((f) => f.startsWith("cprime:"))) evidence.push("cprime: no session confirmed, try 1 failed, try 2's brief had the words");
-      }
-    } finally {
-      await host.close();
-    }
-  }
-
-  // ---- d: no commits ---------------------------------------------------------------
-  if (LEGS.has("d")) {
+    defer(() => host.close());
+    const waiting = await host.until(host.task, isWaiting, 30_000);
+    if (reviewOf(waiting) === undefined) return void fail("waits", `the task is ${waiting?.status}, not waiting on a review`);
+    const sent = await host.review({ verdict: "revise", words: fixture.words });
+    check("answered", sent === "ok", `the request for changes was refused: ${sent}`);
+    const second = await host.until(host.task, (t) => (t?.attempts ?? 0) >= 2 && isWaiting(t), 30_000);
+    over("the runs", seen.prompts);
+    check("try-failed", second?.attempts === 2, `the task is on attempt ${second?.attempts}; with no session to continue, the revision fails try 1`);
+    check("next-brief", (seen.prompts[1] ?? "").includes(fixture.words), "try 2's brief doesn't carry the words");
+    evidence("no session confirmed, try 1 failed, try 2's brief had the words");
+  })
+  .leg("d", "a run with no commits completes with no review", async ({ check, over, evidence, defer }) => {
     const seen = fresh();
     const host = await open({ label: "d", slot: recorded(stub([undefined]).slot as never, seen) });
-    try {
-      const done = await host.until(host.task, isWaiting, 30_000);
-      tell.over("d · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.output?.review !== null || reviewOf(done) !== undefined) fail("d:no-review", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
-      if (!failures.some((f) => f.startsWith("d:"))) evidence.push("d: no commits, completed with review null");
-    } finally {
-      await host.close();
-    }
-  }
-
-  // ---- e: a failed run ----------------------------------------------------------------
-  if (LEGS.has("e")) {
+    defer(() => host.close());
+    const done = await host.until(host.task, isWaiting, 30_000);
+    over("the runs", seen.prompts);
+    check("no-review", done?.status === "done" && done.output?.review === null && reviewOf(done) === undefined, `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
+    evidence("no commits, completed with review null");
+  })
+  .leg("e", "a failed run fails its try with no review", async ({ check, over, evidence, defer }) => {
     const seen = fresh();
     const host = await open({ label: "e", slot: recorded(stub([commits(fixture.subjects[0])], new Set([1])).slot as never, seen) });
-    try {
-      const failed = await host.until(host.task, (t) => isSettled(t) || reviewOf(t) !== undefined || (t?.attempts ?? 0) >= 2, 30_000);
-      tell.over("e · the runs", seen.prompts);
-      if (reviewOf(failed) !== undefined) fail("e:no-review", "a failed run waits on a review");
-      if (!(failed?.status === "pending" || failed?.status === "errored" || (failed?.attempts ?? 0) >= 2)) fail("e:try-failed", `the task is ${failed?.status} on attempt ${failed?.attempts}`);
-      if (!failures.some((f) => f.startsWith("e:"))) evidence.push(`e: the failed run failed its try (${failed?.status}, attempt ${failed?.attempts}), no review`);
-    } finally {
-      await host.close();
-    }
-  }
-
-  // ---- f: the host's deadline, and none ---------------------------------------------
-  if (LEGS.has("f")) {
+    defer(() => host.close());
+    const failed = await host.until(host.task, (t) => isSettled(t) || reviewOf(t) !== undefined || (t?.attempts ?? 0) >= 2, 30_000);
+    over("the runs", seen.prompts);
+    check("no-review", reviewOf(failed) === undefined, "a failed run waits on a review");
+    check("try-failed", failed?.status === "pending" || failed?.status === "errored" || (failed?.attempts ?? 0) >= 2, `the task is ${failed?.status} on attempt ${failed?.attempts}`);
+    evidence(`the failed run failed its try (${failed?.status}, attempt ${failed?.attempts}), no review`);
+  })
+  .leg("f", "at the host's deadline: completes with review deadline, no run; unset, it still waits past the sweeper's interval", async ({ check, over, evidence, defer }) => {
     const seen = fresh();
     const host = await open({ label: "f", userDeadlineMs: 1_500, slot: recorded(stub([commits(fixture.subjects[0])]).slot as never, seen) });
-    try {
-      const done = await host.until(host.task, isSettled, 30_000);
-      tell.over("f · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.output?.review !== "deadline") fail("f:deadline", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
-      if (seen.prompts.length !== 1) fail("f:no-run", `${seen.prompts.length} harness runs`);
-    } finally {
-      await host.close();
-    }
+    defer(() => host.close());
+    const done = await host.until(host.task, isSettled, 30_000);
+    over("the runs", seen.prompts);
+    check("deadline", done?.status === "done" && done.output?.review === "deadline", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
+    check("no-run", seen.prompts.length === 1, `${seen.prompts.length} harness runs`);
+    await host.close();
     const unset = fresh();
     const open2 = await open({ label: "f-unset", slot: recorded(stub([commits(fixture.subjects[0])]).slot as never, unset) });
-    try {
-      await open2.until(open2.task, isWaiting, 30_000);
-      await sleep(2_000);
-      const still = await open2.task();
-      if (reviewOf(still) === undefined || unset.prompts.length !== 1) fail("f:no-deadline", `with no deadline set, the task is ${still?.status} after ten sweeps, ${unset.prompts.length} runs`);
-    } finally {
-      await open2.close();
-    }
-    if (!failures.some((f) => f.startsWith("f:"))) evidence.push(`f: at the host's deadline, completed with review "deadline", no run; with none, still waiting after ten sweeps`);
-  }
-
-  // ---- g: cancelled while it waits --------------------------------------------------
-  if (LEGS.has("g")) {
+    defer(() => open2.close());
+    await open2.until(open2.task, isWaiting, 30_000);
+    await sleep(2_000);
+    const still = await open2.task();
+    check("no-deadline", reviewOf(still) !== undefined && unset.prompts.length === 1, `with no deadline set, the task is ${still?.status} after ten sweeps, ${unset.prompts.length} runs`);
+    evidence(`at the host's deadline, completed with review "deadline", no run; with none, still waiting after ten sweeps`);
+  })
+  .leg("g", "cancelled while it waits: no run, the commit and the kept file stay", async ({ check, over, evidence, defer }) => {
     const seen = fresh();
     const kept = `kept ${RUN_STAMP}\n`;
     const host = await open({
@@ -524,40 +474,29 @@ await runGoal(async (failures, tell) => {
         seen,
       ),
     });
-    try {
-      const waiting = await host.until(host.task, isWaiting, 30_000);
-      if (reviewOf(waiting) === undefined) fail("g:waits", `the task is ${waiting?.status}`);
-      const cancelled = await host.act(taskActionName("updateTask", CONVERSATION_BOARD_COLLECTION), { id: host.taskId, status: "cancelled" });
-      if (cancelled.output?.ok !== true) fail("g:cancelled", `the cancel was refused: ${show(cancelled.output ?? cancelled.error)}`);
-      const done = await host.until(host.task, (t) => t?.status === "cancelled" && (t.holds ?? []).length === 0, 10_000);
-      await sleep(1_000);
-      tell.over("g · the runs", seen.prompts);
-      if (done?.status !== "cancelled" || (done.holds ?? []).length !== 0) fail("g:closed", `the task is ${done?.status} with questions ${show(done?.holds ?? [])}`);
-      if (seen.prompts.length !== 1) fail("g:no-run", `${seen.prompts.length} runs after the cancel`);
-      if (lastSubject(seen.cwds[0]) !== fixture.subjects[0]) fail("g:branch-commit", `the checkout's last commit is ${show(lastSubject(seen.cwds[0]))}`);
-      const stored = Object.entries(await host.lab.stored("org")).filter(([key]) => key.includes("project-files/") && key.endsWith("notes.md"));
-      if (seen.cwds[0] !== undefined && existsSync(join(dirname(seen.cwds[0]), "project")) && stored.length === 0) fail("g:kept-files", "the run's kept file is not saved");
-      if ((await host.itemOf()) !== undefined) fail("g:item-closed", "the cancelled task's Inbox item is still listed");
-      if (!failures.some((f) => f.startsWith("g:"))) evidence.push(`g: cancelled while it waited; the review closed, no run, the commit on its branch, ${stored.length} kept file(s) saved`);
-    } finally {
-      await host.close();
-    }
-  }
-
-  // ---- h: the option off ------------------------------------------------------------
-  if (LEGS.has("h")) {
+    defer(() => host.close());
+    const waiting = await host.until(host.task, isWaiting, 30_000);
+    check("waits", reviewOf(waiting) !== undefined, `the task is ${waiting?.status}`);
+    const cancelled = await host.act(taskActionName("updateTask", CONVERSATION_BOARD_COLLECTION), { id: host.taskId, status: "cancelled" });
+    check("cancelled", cancelled.output?.ok === true, `the cancel was refused: ${show(cancelled.output ?? cancelled.error)}`);
+    const done = await host.until(host.task, (t) => t?.status === "cancelled" && (t.holds ?? []).length === 0, 10_000);
+    await sleep(1_000);
+    over("the runs", seen.prompts);
+    check("closed", done?.status === "cancelled" && (done.holds ?? []).length === 0, `the task is ${done?.status} with questions ${show(done?.holds ?? [])}`);
+    check("no-run", seen.prompts.length === 1, `${seen.prompts.length} runs after the cancel`);
+    check("branch-commit", lastSubject(seen.cwds[0]) === fixture.subjects[0], `the checkout's last commit is ${show(lastSubject(seen.cwds[0]))}`);
+    const stored = Object.entries(await host.lab.stored("org")).filter(([key]) => key.includes("project-files/") && key.endsWith("notes.md"));
+    if (seen.cwds[0] !== undefined && existsSync(join(dirname(seen.cwds[0]), "project"))) check("kept-files", stored.length > 0, "the run's kept file is not saved");
+    check("item-closed", (await host.itemOf()) === undefined, "the cancelled task's Inbox item is still listed");
+    evidence(`cancelled while it waited; the review closed, no run, the commit on its branch, ${stored.length} kept file(s) saved`);
+  })
+  .leg("h", "the option off: completes with no review, as before", async ({ check, over, evidence, defer }) => {
     const seen = fresh();
     const host = await open({ label: "h", reviewChanges: false, slot: recorded(stub([commits(fixture.subjects[0])]).slot as never, seen) });
-    try {
-      const done = await host.until(host.task, isWaiting, 30_000);
-      tell.over("h · the runs", seen.prompts);
-      if (done?.status !== "completed" || done.output?.review !== null) fail("h:as-before", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
-      if (!failures.some((f) => f.startsWith("h:"))) evidence.push("h: without the option, completed with review null");
-    } finally {
-      await host.close();
-    }
-  }
-
-  rmSync(SCRATCH, { recursive: true, force: true });
-  return { failures, evidence: evidence.join("; ") };
-});
+    defer(() => host.close());
+    const done = await host.until(host.task, isWaiting, 30_000);
+    over("the runs", seen.prompts);
+    check("as-before", done?.status === "done" && done.output?.review === null, `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
+    evidence("without the option, completed with review null");
+  })
+  .run();

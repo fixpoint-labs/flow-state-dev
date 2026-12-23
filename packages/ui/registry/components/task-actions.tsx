@@ -6,7 +6,7 @@ import { useState } from "react";
  * A task's action row, drawn in the opened task: **Cancel**, **Steer** and
  * **Release** while it is open, **Retry** and **Re-run on ‹harness›** once it
  * failed or was cancelled. Which buttons show follows the row's board
- * `status`, and only that: the row never pre-checks what the board would
+ * `status` (and `held`, for Release), and only that: the row never pre-checks what the board would
  * refuse. Each press holds the row busy, then shows its outcome in place, or
  * the board's own words when it refused.
  *
@@ -29,7 +29,7 @@ export interface TaskActionCalls {
    * started for them; to `undefined` otherwise.
    */
   steer(id: string, message: string): Promise<string | undefined>;
-  /** Release a held task: it goes back to pending. */
+  /** Release a held task: its release hold comes off and it is queued. */
   release(id: string): Promise<void>;
   /** Run a failed or cancelled task again as the same task. */
   retry(id: string): Promise<void>;
@@ -43,9 +43,9 @@ export interface TaskRerunOption {
   run(): Promise<unknown>;
 }
 
-/** The board statuses the row draws buttons for. Any other word, `completed` included, draws nothing. */
-const OPEN = new Set(["pending", "held", "in_progress"]);
-const ENDED = new Set(["errored", "cancelled"]);
+/** The board statuses the row draws buttons for. Any other word, `done` included, draws nothing. */
+const OPEN = new Set(["queued", "running", "waiting"]);
+const ENDED = new Set(["failed", "cancelled"]);
 
 /** What the confirm says in place of Cancel. */
 export const CANCEL_CONFIRM = "Cancel? Tasks waiting on it go too";
@@ -72,6 +72,7 @@ const BUTTON =
 export function TaskActions({
   id,
   status,
+  held = false,
   actions,
   steer = false,
   cancel = true,
@@ -80,8 +81,10 @@ export function TaskActions({
 }: {
   /** The task's id on its board. */
   id: string;
-  /** The row's board status: `pending`, `held`, `in_progress`, `completed`, `errored` or `cancelled`. */
+  /** The row's board status: `queued`, `running`, `waiting`, `done`, `failed` or `cancelled`. */
   status: string;
+  /** The row waits on its release (a `release` hold): draws Release. */
+  held?: boolean;
   actions: TaskActionCalls;
   steer?: boolean;
   cancel?: boolean;
@@ -100,7 +103,7 @@ export function TaskActions({
   if (!open && !ended) return null;
   // Each part the row draws below; with none of them, it draws nothing.
   const drawsCancel = open && cancel;
-  const drawsRelease = status === "held";
+  const drawsRelease = status === "waiting" && held;
   const drawsSteer = open && steer;
   if (!drawsCancel && !drawsRelease && !ended && !drawsSteer && shown === null) return null;
 

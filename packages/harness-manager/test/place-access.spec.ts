@@ -61,7 +61,7 @@ describe("the level a coding run is fed", () => {
     const result = await attempt(lab);
     expect(lab.seen).toHaveLength(0);
     const settled = await taskOf(lab);
-    expect(settled.status).not.toBe("pending");
+    expect(settled.status).not.toBe("queued");
     const why = `${messageOf(result.error)} ${said(result)} ${JSON.stringify(settled)}`;
     expect(why).toContain("contained");
     expect(why).toContain("Stub");
@@ -81,7 +81,7 @@ describe("a contained coding run's turn", () => {
     expect(gitIn(cwd, "log", "-1", "--format=%B")).toContain("t1");
     expect(gitIn(cwd, "status", "--porcelain")).toBe("");
     const settled = await taskOf(lab);
-    expect(settled.status).toBe("completed");
+    expect(settled.status).toBe("done");
     expect(settled.output).toMatchObject({ commits: 1 });
   }, 60_000);
 
@@ -110,7 +110,7 @@ describe("a contained coding run's turn", () => {
     const result = await attempt(lab);
     expect(() => gitIn(other, "rev-parse", "HEAD")).toThrow();
     const settled = await taskOf(lab);
-    expect(settled.status).not.toBe("completed");
+    expect(settled.status).not.toBe("done");
     expect(`${messageOf(result.error)} ${said(result)} ${JSON.stringify(settled)}`).toMatch(/git directory/);
   }, 60_000);
 
@@ -134,7 +134,7 @@ describe("a contained coding run's turn", () => {
     const cwd = lab.seen[0]!.cwd;
     expect(gitIn(cwd, "status", "--porcelain")).toContain("inside.txt");
     const settled = await taskOf(lab);
-    expect(settled.status).not.toBe("completed");
+    expect(settled.status).not.toBe("done");
     expect(`${messageOf(result.error)} ${said(result)} ${JSON.stringify(settled)}`).toMatch(/names no git directory/);
   }, 60_000);
 

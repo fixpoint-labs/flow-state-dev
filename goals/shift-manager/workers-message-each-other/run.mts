@@ -5,7 +5,7 @@
  * Controls: GOAL_CONTROL=<name> (controls.mts names each)
  *           (each runs the legs it needs, unless GOAL_LEGS says otherwise)
  * Before:   GOAL_COMMIT=<sha> serves that commit, from its own tree and install
- * Legs:     GOAL_LEGS=1,1b,2,3b,3,4,6,7,8,9,10,10b,10c,5 (default: all, in that order)
+ * Legs:     GOAL_LEGS=1,1b,2,3b,3,4,6,7,8,9,10,10c,5 (default: all, in that order)
  *           GOAL_LEG9=<sub-leg,...> runs only those of leg 9 (legs-delivery.mts names them)
  */
 import { spawnSync } from "node:child_process";
@@ -38,14 +38,14 @@ import {
   type Person,
   type World,
 } from "./legs.mts";
-import { leg10, leg10b, leg10c, WAIT_DEFAULT_MS } from "./legs-calls.mts";
+import { leg10, leg10c, WAIT_DEFAULT_MS } from "./legs-calls.mts";
 import { leg6, leg7, leg8, setupTargets, type Targets } from "./legs-targets.mts";
 import { leg9, SUB_LEGS, type Servers, type SubLeg } from "./legs-delivery.mts";
 import { faultPatches, type FaultName } from "./faults.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
 
 const SCRATCH = goalTmpDir("workers-message");
-const ORDER = ["1", "1b", "2", "3b", "3", "4", "6", "7", "8", "9", "10", "10b", "10c", "5"] as const;
+const ORDER = ["1", "1b", "2", "3b", "3", "4", "6", "7", "8", "9", "10", "10c", "5"] as const;
 const say = (s: string) => console.error(`[messages ${new Date().toISOString().slice(11, 19)}] ${s}`);
 
 const controlName = process.env.GOAL_CONTROL ?? "";
@@ -300,7 +300,6 @@ await runGoal(async () => {
       }
     });
     await runLeg("10", () => leg10(world));
-    await runLeg("10b", () => leg10b(world));
     await runLeg("10c", () => leg10c(world));
     for (const t of world.turns) {
       say(`turn (${t.leg}) ${t.worker} ${t.status}: calls ${t.calls.map((c) => `${typeof c.args.to === "string" ? c.args.to : JSON.stringify(c.args.to)}→${c.output?.sent ?? String(c.output?.error ?? "").slice(0, 40)}`).join(", ") || "none"}; reply: ${t.reply.slice(0, 200).replace(/\n/g, " ")}`);

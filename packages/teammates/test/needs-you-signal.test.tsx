@@ -22,7 +22,7 @@ import { TeammatePanel } from "../src/components/TeammatePanel";
 import { lookOf } from "../src/lib/looks";
 import { statusOf, type StatusInputs } from "../src/lib/status";
 import { rosterEntry } from "./scripted-server";
-import { codingTask, hold, POPUP_READ, stubServer, TestProvider } from "./stub-server";
+import { codingTask, hold, POPUP_READ, stubServer, TestProvider, lookById } from "./stub-server";
 
 afterEach(() => {
   cleanup();
@@ -34,10 +34,10 @@ const MIN = 60_000;
 /** What a review hold asks: the brief and the run's summary, far longer than a line. */
 const PROMPT = "The run's work is already on pull request #5999. Nothing is left to push: accept to settle the task. Asked: Add a small UI change…";
 const waiting = (id: string, startedAgo: number): CodingBoardTask =>
-  codingTask({ id, assignee: "chief", title: `Task ${id}`, status: "in_progress", asks: [hold("review", PROMPT, { id: `review-${id}`, taskId: id })], startedAt: NOW - startedAgo * MIN });
+  codingTask({ id, assignee: "chief", title: `Task ${id}`, status: "running", asks: [hold("review", PROMPT, { id: `review-${id}`, taskId: id })], startedAt: NOW - startedAgo * MIN });
 const TWO_WAITING = [waiting("w1", 1), waiting("w2", 2)];
 
-const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, lines: [], talk: [], tasks: TWO_WAITING, now: NOW, ...over });
+const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, lines: [], tasks: TWO_WAITING, now: NOW, ...over });
 const status = (over?: Partial<StatusInputs>) => statusOf("chief", inputs(over), (id) => id, () => false);
 
 describe("the status line with two tasks waiting on you", () => {
@@ -77,7 +77,7 @@ describe("the task panel with two tasks waiting on you", () => {
     const { client } = stubServer({ board: { s1: TWO_WAITING } });
     render(
       <TestProvider client={client}>
-        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
       </TestProvider>,
     );
     return screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);

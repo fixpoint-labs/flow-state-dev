@@ -40,13 +40,16 @@ function deferred<T>() {
 
 describe("the buttons follow the board status", () => {
   it("an open task offers Cancel; a held one Release too; the Steer box only when asked for", () => {
-    const { rerender } = render(<TaskActions id="t1" status="pending" actions={calls()} />);
+    const { rerender } = render(<TaskActions id="t1" status="queued" actions={calls()} />);
     expect(buttons()).toEqual(["task-action-cancel"]);
-    rerender(<TaskActions id="t1" status="in_progress" actions={calls()} />);
+    rerender(<TaskActions id="t1" status="running" actions={calls()} />);
     expect(buttons()).toEqual(["task-action-cancel"]);
-    rerender(<TaskActions id="t1" status="held" actions={calls()} />);
+    rerender(<TaskActions id="t1" status="waiting" held actions={calls()} />);
     expect(buttons()).toEqual(["task-action-cancel", "task-action-release"]);
-    rerender(<TaskActions id="t1" status="in_progress" actions={calls()} steer />);
+    // Waiting on anything else (a question, its pull request): nothing for Release to take off.
+    rerender(<TaskActions id="t1" status="waiting" actions={calls()} />);
+    expect(buttons()).toEqual(["task-action-cancel"]);
+    rerender(<TaskActions id="t1" status="running" actions={calls()} steer />);
     expect(buttons()).toEqual(["task-action-cancel", "task-action-steer"]);
     expect(screen.getByTestId("task-action-steer-input")).toBeTruthy();
   });
@@ -56,7 +59,7 @@ describe("the buttons follow the board status", () => {
       { label: "Claude Code", run: async () => "t9" },
       { label: "Codex", run: async () => "t10" },
     ];
-    const { rerender } = render(<TaskActions id="t1" status="errored" actions={calls()} steer rerun={rerun} />);
+    const { rerender } = render(<TaskActions id="t1" status="failed" actions={calls()} steer rerun={rerun} />);
     expect(buttons()).toEqual(["task-action-retry", "task-action-rerun", "task-action-rerun"]);
     expect(screen.getAllByTestId("task-action-rerun").map((b) => b.textContent)).toEqual(["Re-run on Claude Code", "Re-run on Codex"]);
     expect(screen.queryByTestId("task-action-steer-input")).toBeNull();
@@ -67,16 +70,16 @@ describe("the buttons follow the board status", () => {
   // A view that offers cancelling elsewhere (Teammates' header menu) draws the row without it, and nothing at all for
   // a running task with no other button, so no empty row sits in its foot.
   it("leaves Cancel off with cancel={false}: a held task keeps Release, a running one draws nothing", () => {
-    const { rerender, container } = render(<TaskActions id="t1" status="held" actions={calls()} cancel={false} />);
+    const { rerender, container } = render(<TaskActions id="t1" status="waiting" held actions={calls()} cancel={false} />);
     expect(buttons()).toEqual(["task-action-release"]);
-    rerender(<TaskActions id="t1" status="in_progress" actions={calls()} cancel={false} />);
+    rerender(<TaskActions id="t1" status="running" actions={calls()} cancel={false} />);
     expect(container.innerHTML).toBe("");
-    rerender(<TaskActions id="t1" status="in_progress" actions={calls()} cancel={false} steer />);
+    rerender(<TaskActions id="t1" status="running" actions={calls()} cancel={false} steer />);
     expect(buttons()).toEqual(["task-action-steer"]);
   });
 
   it("a completed task, or a status it doesn't know, draws nothing", () => {
-    expect(render(<TaskActions id="t1" status="completed" actions={calls()} rerun={[{ label: "Codex", run: async () => "t" }]} />).container.innerHTML).toBe("");
+    expect(render(<TaskActions id="t1" status="done" actions={calls()} rerun={[{ label: "Codex", run: async () => "t" }]} />).container.innerHTML).toBe("");
     cleanup();
     expect(render(<TaskActions id="t1" status="paused" actions={calls()} />).container.innerHTML).toBe("");
   });
@@ -85,7 +88,7 @@ describe("the buttons follow the board status", () => {
 describe("Cancel asks once", () => {
   it("swaps the button for the confirm; No cancels nothing; Yes cancels this task", async () => {
     const actions = calls();
-    render(<TaskActions id="t1" status="in_progress" actions={actions} />);
+    render(<TaskActions id="t1" status="running" actions={actions} />);
     fireEvent.click(screen.getByTestId("task-action-cancel"));
     expect(screen.getByTestId("task-action-confirm").textContent).toContain(CANCEL_CONFIRM);
     expect(screen.queryByTestId("task-action-cancel")).toBeNull();
@@ -100,7 +103,7 @@ describe("Cancel asks once", () => {
   });
 
   it("names the waiting tasks the board cancelled with it", async () => {
-    render(<TaskActions id="t1" status="pending" actions={calls({ cancel: vi.fn(async () => ["t2", "t3"]) })} />);
+    render(<TaskActions id="t1" status="queued" actions={calls({ cancel: vi.fn(async () => ["t2", "t3"]) })} />);
     fireEvent.click(screen.getByTestId("task-action-cancel"));
     fireEvent.click(screen.getByTestId("task-action-confirm-yes"));
     const outcome = await screen.findByTestId("task-action-outcome");
@@ -112,7 +115,7 @@ describe("each press", () => {
   it("holds every button busy while its call runs, then shows the outcome and lets the app read the row again", async () => {
     const release = deferred<void>();
     const onSettled = vi.fn();
-    render(<TaskActions id="t1" status="held" actions={calls({ release: vi.fn(() => release.promise) })} onSettled={onSettled} />);
+    render(<TaskActions id="t1" status="waiting" held actions={calls({ release: vi.fn(() => release.promise) })} onSettled={onSettled} />);
     fireEvent.click(screen.getByTestId("task-action-release"));
     await waitFor(() => expect((screen.getByTestId("task-action-release") as HTMLButtonElement).disabled).toBe(true));
     expect((screen.getByTestId("task-action-cancel") as HTMLButtonElement).disabled).toBe(true);
@@ -128,7 +131,7 @@ describe("each press", () => {
     const onSettled = vi.fn();
     const refusal = 'Task "t1" is already open, so it can\'t be filed again (already_open).';
     render(
-      <TaskActions id="t1" status="errored" actions={calls()} rerun={[{ label: "Codex", run: () => Promise.reject(new Error(refusal)) }]} onSettled={onSettled} />,
+      <TaskActions id="t1" status="failed" actions={calls()} rerun={[{ label: "Codex", run: () => Promise.reject(new Error(refusal)) }]} onSettled={onSettled} />,
     );
     fireEvent.click(screen.getByTestId("task-action-rerun"));
     expect((await screen.findByTestId("task-action-refusal")).textContent).toBe(refusal);
@@ -138,7 +141,7 @@ describe("each press", () => {
 
   it("sends a steer's words, trimmed, and clears the box once the board took them", async () => {
     const actions = calls();
-    render(<TaskActions id="t1" status="in_progress" actions={actions} steer />);
+    render(<TaskActions id="t1" status="running" actions={actions} steer />);
     const input = screen.getByTestId("task-action-steer-input") as HTMLInputElement;
     expect((screen.getByTestId("task-action-steer") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(input, { target: { value: "  use the v2 endpoint " } });
@@ -151,7 +154,7 @@ describe("each press", () => {
   it("shows the board's note when it kept a steer but no turn started for it, instead of saying it was sent", async () => {
     // Otherwise the person assumes the task acts on words nothing is running on.
     const note = "The message was recorded on the task, but no turn could be started for it.";
-    render(<TaskActions id="t1" status="in_progress" actions={calls({ steer: vi.fn(async () => note) })} steer />);
+    render(<TaskActions id="t1" status="running" actions={calls({ steer: vi.fn(async () => note) })} steer />);
     fireEvent.change(screen.getByTestId("task-action-steer-input"), { target: { value: "use the v2 endpoint" } });
     fireEvent.click(screen.getByTestId("task-action-steer"));
     expect((await screen.findByTestId("task-action-outcome")).textContent).toBe(note);

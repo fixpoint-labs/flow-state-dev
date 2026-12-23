@@ -1534,7 +1534,7 @@ async function executeOwnedStepToolCalls(
  *
  * Assistant turn — live-fidelity first: when the step result carries RAW
  * `responseMessages` (the AI SDK adapter populates them from the step's
- * `response.messages`), their assistant portion is appended VERBATIM. That
+ * `response.messages`), their assistant messages are appended as-is. That
  * preserves reasoning/thinking parts and provider-specific payloads (e.g.
  * Anthropic thinking signatures, which MUST round-trip in the assistant
  * turn of a tool loop) that the normalized step fields cannot carry; the
@@ -1543,15 +1543,22 @@ async function executeOwnedStepToolCalls(
  * non-AI-SDK models, mocks), falls back to ONE constructed assistant
  * message carrying ALL of the step's tool-call parts plus the step's text.
  *
- * FRAMEWORK tool results are ALWAYS FSD-constructed — FSD ran those tools,
- * and the raw response contains no results for the execute-less framework
- * tools — one tool-result message per settled framework call in call order,
- * payloads mirroring what the AI SDK feeds the model (`mapModelOutput`
- * applied in memory, errors as `error-text`). PROVIDER-executed tool results
- * (role:"tool" messages the SDK put in the raw response) are carried forward
- * verbatim as part of the raw turn, so the model keeps its search results.
- * Ordering stays provider-valid: assistant turn (all tool-call parts) →
- * provider results (from raw) → framework results (FSD).
+ * Raw `role:"tool"` messages are not carried verbatim. Their result parts
+ * for FRAMEWORK calls are stripped: the SDK writes one for a framework call
+ * whose input fails the tool's schema, and FSD builds its own result for
+ * every settled framework call, so keeping both would send two results for
+ * one call. Results for calls FSD has no tool for stay (a `providerTools`
+ * entry with its own `execute`, or a tool name that doesn't exist), and FSD
+ * skips its "unknown tool" result for them.
+ * Server-executed provider results (e.g. a hosted web search) arrive in the
+ * raw assistant message, not a tool message, and ride along with it.
+ *
+ * FRAMEWORK tool results are FSD-constructed: one tool-result message per
+ * settled framework call in call order, payloads mirroring what the AI SDK
+ * feeds the model (`mapModelOutput` applied in memory, errors as
+ * `error-text`). Ordering stays provider-valid: assistant turn (all
+ * tool-call parts) → SDK-run tool results (from raw) → framework results
+ * (FSD).
  */
 async function buildOwnedStepMessages(
   step: { text?: string; responseMessages?: unknown[] } | undefined,
@@ -1561,13 +1568,35 @@ async function buildOwnedStepMessages(
   const aliasFor = (s: SettledToolCall): string =>
     s.entry?.alias ?? sanitizeToolName(s.call.toolName);
 
-  // Carry the raw turn forward verbatim (assistant + provider tool-result
-  // messages, preserving the SDK's own ordering) when present. This keeps
+  // Carry the raw turn forward (assistant messages as-is, tool messages minus
+  // framework results, in the SDK's own ordering) when present. This keeps
   // reasoning/thinking parts and provider-executed tool results intact.
-  const rawTurn = (step?.responseMessages ?? []).filter((m) => {
-    if (typeof m !== "object" || m === null) return false;
-    const role = (m as { role?: unknown }).role;
-    return role === "assistant" || role === "tool";
+  //
+  // One result per call: two results for one call is a request providers
+  // refuse. A raw result for a framework tool FSD knows is dropped, since FSD
+  // builds that result below (the SDK writes one when a framework call's input
+  // fails the tool's schema). A call FSD knows no tool for keeps the SDK's
+  // result when there is one: a `providerTools` entry with its own `execute`
+  // is run by the SDK, not FSD, so FSD's "unknown tool" result is skipped.
+  const frameworkIds = new Set(
+    settled.filter((s) => s.entry !== undefined).map((s) => s.call.toolCallId)
+  );
+  const rawResultIds = new Set<string>();
+  const rawTurn = (step?.responseMessages ?? []).flatMap((m) => {
+    if (typeof m !== "object" || m === null) return [];
+    const message = m as { role?: unknown; content?: unknown };
+    if (message.role === "assistant") return [m];
+    if (message.role !== "tool" || !Array.isArray(message.content)) return [];
+    const content = message.content.filter((part) => {
+      const id = (part as { toolCallId?: unknown }).toolCallId;
+      return !(typeof id === "string" && frameworkIds.has(id));
+    });
+    for (const part of content) {
+      const id = (part as { toolCallId?: unknown }).toolCallId;
+      if (typeof id === "string") rawResultIds.add(id);
+    }
+    if (content.length === 0) return [];
+    return content.length === message.content.length ? [m] : [{ ...message, content }];
   });
 
   const messages: unknown[] = rawTurn.length > 0
@@ -1584,6 +1613,7 @@ async function buildOwnedStepMessages(
       ];
 
   for (const s of settled) {
+    if (s.entry === undefined && rawResultIds.has(s.call.toolCallId)) continue;
     let output: LLMToolResultOutput;
     if (!s.ok) {
       output = { type: "error-text", value: s.error?.message ?? "unknown error" };

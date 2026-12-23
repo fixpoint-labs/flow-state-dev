@@ -18,7 +18,7 @@ const URL_7 = "https://github.com/acme/app/pull/7";
 const WAITING: ConversationTask = {
   id: "t-7",
   goal: "Add a welcome line",
-  status: "in_progress",
+  status: "waiting",
   assignee: "dev.coder",
   attempts: 1,
   run: { sessionId: "run-7", requestId: "r-1", attempt: 1 },
@@ -70,7 +70,7 @@ afterEach(() => {
 describe("a conversation's task waiting on its pull request", () => {
   it("is read off the row's open external hold, by number, with its run session", () => {
     expect(pullRequestsWaitedOn(WAITING)).toEqual({ numbers: [7], runSessionId: "run-7" });
-    expect(pullRequestsWaitedOn({ ...WAITING, status: "completed" })).toBeUndefined();
+    expect(pullRequestsWaitedOn({ ...WAITING, status: "done" })).toBeUndefined();
     expect(pullRequestsWaitedOn({ ...WAITING, holds: undefined })).toBeUndefined();
   });
 

@@ -25,6 +25,9 @@
  *                         from llms.txt): must FAIL no-jsx, prose-matches and listed, each on
  *                         exactly its one page.
  *
+ * Built on the goal DSL: one `.it` with bare tags named as above; both controls are switches
+ * the goal reads (`control`), graded by the tags they must turn red.
+ *
  * The commit under test is HEAD: commit before running it.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -32,12 +35,9 @@ import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, st
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { workspaceManifests } from "../../../scripts/workspace-members.mjs";
-import { goalTmpDir, REPO_ROOT, runGoal } from "../../lib/index.mts";
+import { goalTmpDir, REPO_ROOT } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { article, drift, htmlText, jsxLeft, markdownPathOf, markdownText, words } from "./grade.mts";
-
-const control = process.env.GOAL_CONTROL ?? "";
-if (!["", "main", "tampered"].includes(control)) throw new Error(`unknown GOAL_CONTROL "${control}"; this goal knows "main" and "tampered"`);
-const ref = control === "main" ? (process.env.GOAL_BASE ?? "origin/main") : "HEAD";
 
 const scratch = goalTmpDir("docs-for-agents");
 const tree = join(scratch, "tree");
@@ -46,7 +46,7 @@ const HELD_OUT_URL = "/docs/goal-held-out/held-out";
 const TOLERANCE = 0.02;
 
 /** A scratch tree of `ref` that resolves dependencies the way this checkout does. */
-function scratchTree(): void {
+function scratchTree(ref: string): void {
   execFileSync("git", ["worktree", "add", "--detach", tree, ref], { cwd: REPO_ROOT, stdio: "ignore" });
   symlinkSync(join(REPO_ROOT, "node_modules"), join(tree, "node_modules"));
   for (const folder of workspaceManifests(REPO_ROOT).map(dirname)) {
@@ -100,15 +100,24 @@ function tamper(pages: string[]): string[] {
   return [jsx, prose, unlisted];
 }
 
-await runGoal((failures, tell) => {
-  scratchTree();
-  try {
+await goal("docs-for-agents › it serves every page as Markdown", { model: "n/a", issue: "FIX-2700" })
+  // origin/main (or GOAL_BASE) serves no Markdown: every page misses its twin, and so does the held-out one.
+  .control("main", { mustFail: ["markdown-exists", "held-out-passes"] })
+  // Three pages' output spoiled after the build, one per assertion.
+  .control("tampered", { mustFail: ["no-jsx", "prose-matches", "listed"] })
+  .setup(({ control, defer }) => {
+    const ref = control === "main" ? (process.env.GOAL_BASE ?? "origin/main") : "HEAD";
+    scratchTree(ref);
+    defer(() => execFileSync("git", ["worktree", "remove", "--force", tree], { cwd: REPO_ROOT, stdio: "ignore" }));
+    return { ref };
+  })
+  .it("every built docs page has a clean Markdown twin that llms.txt lists", ({ ref, control, fail, over, say, evidence }) => {
     const built = buildSite();
     if (built.code !== 0) {
-      failures.push(`site-builds: the build exited ${built.code}; its output is ${built.log}`);
-      return { failures, evidence: "" };
+      fail("site-builds", `the build exited ${built.code}; its output is ${built.log}`);
+      return;
     }
-    const all = tell.over("built HTML files", htmlFiles(site));
+    const all = over("built HTML files", htmlFiles(site));
     const pages: { url: string; html: string }[] = [];
     for (const file of all) {
       const html = readFileSync(file, "utf8");
@@ -116,13 +125,14 @@ await runGoal((failures, tell) => {
       if (body === undefined) continue;
       const canonical = /<link[^>]*rel="canonical"[^>]*href="([^"]+)"/.exec(html)?.[1];
       if (canonical === undefined) {
-        failures.push(`page-url: ${relative(site, file)} has a docs article but no canonical link`);
+        fail("page-url", `${relative(site, file)} has a docs article but no canonical link`);
         continue;
       }
       pages.push({ url: new URL(canonical).pathname, html: body });
     }
-    tell.over("docs pages (HTML files with a docs article)", pages);
+    over("docs pages (HTML files with a docs article)", pages);
     const tampered = control === "tampered" ? tamper(pages.map((p) => p.url)) : [];
+    if (tampered.length > 0) say(`control tampered: ${tampered.join(", ")}`);
 
     const index = existsSync(join(site, "llms.txt")) ? readFileSync(join(site, "llms.txt"), "utf8") : "";
     const listed = new Set([...index.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => new URL(m[1]).pathname));
@@ -149,21 +159,16 @@ await runGoal((failures, tell) => {
     for (const [name, urls] of Object.entries(failed)) {
       if (urls.length === 0) continue;
       const pct = ((urls.length / n) * 100).toFixed(0);
-      failures.push(`${name}: ${urls.length} of ${n} pages (${pct}%) fail, e.g. ${urls.slice(0, 5).join(", ")}`);
+      fail(name, `${urls.length} of ${n} pages (${pct}%) fail, e.g. ${urls.slice(0, 5).join(", ")}`);
     }
     const heldOut = pages.some((p) => p.url === HELD_OUT_URL);
     const heldOutFailed = Object.entries(failed).filter(([, urls]) => urls.some((u) => u.split(" ")[0] === HELD_OUT_URL));
-    if (!heldOut) failures.push(`held-out-passes: the added page ${HELD_OUT_URL} is not among the docs pages built`);
-    else if (heldOutFailed.length > 0) failures.push(`held-out-passes: the added page fails ${heldOutFailed.map(([k]) => k).join(", ")}`);
-    if (tampered.length > 0) failures.push(`(control tampered: ${tampered.join(", ")})`);
+    if (!heldOut) fail("held-out-passes", `the added page ${HELD_OUT_URL} is not among the docs pages built`);
+    else if (heldOutFailed.length > 0) fail("held-out-passes", `the added page fails ${heldOutFailed.map(([k]) => k).join(", ")}`);
 
-    return {
-      failures,
-      evidence:
-        `${ref}: ${n} docs pages of ${all.length} HTML files each have a Markdown twin with no JSX, listed in llms.txt; ` +
+    evidence(
+      `${ref}: ${n} docs pages of ${all.length} HTML files each have a Markdown twin with no JSX, listed in llms.txt; ` +
         `worst prose drift ${(worst * 100).toFixed(2)}% (limit ${TOLERANCE * 100}%); the held-out page (figure, table, admonition, code tabs) passes`,
-    };
-  } finally {
-    execFileSync("git", ["worktree", "remove", "--force", tree], { cwd: REPO_ROOT, stdio: "ignore" });
-  }
-});
+    );
+  })
+  .run();

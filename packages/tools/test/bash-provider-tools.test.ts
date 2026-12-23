@@ -132,5 +132,11 @@ describe("bash tools through providerTools/streamText (AI SDK 7)", () => {
     const toolMessage = secondPrompt.find((m) => m.role === "tool");
     expect(toolMessage).toBeDefined();
     expect(JSON.stringify(toolMessage)).toContain("hi from sandbox");
+    // Exactly one result for the call: providers refuse a second one.
+    const results = secondPrompt
+      .filter((m) => m.role === "tool")
+      .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+      .filter((part) => (part as { toolCallId?: string }).toolCallId === "call_bash_1");
+    expect(results).toHaveLength(1);
   });
 });

@@ -8,8 +8,7 @@
  * Every count is drawn from the read its screen draws, so a count and the
  * screen it opens always agree; every status and status count from its one
  * `workerStates` result over the directory and the Inbox view, so they agree
- * with Roster. PROJECTS lists each project,
- * its workstreams beneath it while it is open, read as its view reads them;
+ * with Roster. PROJECTS lists each project;
  * TEAMS is one row per
  * team with a status square per worker, the user's own workers included,
  * opening Roster for that team. A failed
@@ -19,7 +18,7 @@
  * the page; square; labels, counts and the footer in mono (v2:26-113). Shift
  * Coordinator is v2's bordered entry; Inbox, Tasks and Roster carry v2's icons;
  * Inbox's count wears the highlighter only while an ask waits, and Tasks' is
- * blue; the current row is v2's blue tint at 700; each workstream has its `#`;
+ * blue; the current row is v2's blue tint at 700;
  * TEAMS says what its counts are; and the
  * footer ends its counts with the user's initials (v2:52-113, 1173-1188).
  *
@@ -35,7 +34,6 @@ import { useLab } from "../lib/lab-data";
 import { useProjects, useWorkers } from "../lib/directory";
 import { workerLabel, workerStates, shiftCounts, teamsOf } from "../lib/shift";
 import { openBoardTasks, useInbox } from "../lib/inbox";
-import { useProjectWorkstreams, type WorkstreamEntry } from "../lib/projects";
 import type { Project } from "../lib/project";
 import { initialsOf } from "../lib/shell";
 import { useShiftCoordinatorWorking } from "../lib/working";
@@ -273,111 +271,22 @@ function SidebarRail({
   );
 }
 
-// BR-18.
-/**
- * One project under PROJECTS, its workstreams beneath it while it is open. A
- * project opens with its toggle, and is open while it is the current screen.
- * Only an open project's entries are read, by its one prefix, as its view
- * reads them; a closed one costs nothing.
- */
+/** One project under PROJECTS, current while it is the screen. */
 function ProjectGroup({ project, route }: { project: Project; route: Route }) {
-  // `null` follows the route; a toggle overrides it.
-  const [toggled, setToggled] = useState<boolean | null>(null);
   const { id, title, visibility } = project;
   // A project's address is its visibility and its id: a private project and a shared one can share an id.
   const here = route.level === "project" && route.projectId === id && (route.visibility ?? "shared") === visibility;
-  const open = toggled ?? here;
   const testId = visibility === "private" ? `nav-project-private-${id}` : `nav-project-${id}`;
-  const to = (entry?: { owner: string; id: string }): Route => ({
-    level: "project",
-    projectId: id,
-    tab: entry === undefined ? "stream" : "workstreams",
-    ...(visibility === "private" ? { visibility } : {}),
-    ...(entry === undefined ? {} : { entry }),
-  });
+  const to: Route = { level: "project", projectId: id, tab: "brief", ...(visibility === "private" ? { visibility } : {}) };
   return (
-    <div data-testid="project-group" data-project-id={id} data-visibility={visibility} data-open={open}>
-      <div className="flex items-center">
-        <button
-          type="button"
-          onClick={() => setToggled(!open)}
-          aria-expanded={open}
-          aria-label={open ? `Hide ${title}'s workstreams` : `Show ${title}'s workstreams`}
-          data-testid={`${testId}-toggle`}
-          className="flex size-6 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
-        >
-          <Meta className={`inline-flex size-3 items-center justify-center text-xs transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}>▸</Meta>
-        </button>
-        <div className="min-w-0 flex-1">
-          <NavItem
-            label={visibility === "private" ? `${title} · private` : title}
-            active={here && route.entry === undefined}
-            to={to()}
-            testId={testId}
-          />
-        </div>
-      </div>
-      {!open ? null : <ProjectWorkstreams project={project} route={route} to={to} />}
+    <div data-testid="project-group" data-project-id={id} data-visibility={visibility}>
+      <NavItem label={visibility === "private" ? `${title} · private` : title} active={here} to={to} testId={testId} />
     </div>
-  );
-}
-
-/** An open project's workstreams in the sidebar: read only while it is open, so a closed one costs nothing. */
-function ProjectWorkstreams({ project, route, to }: { project: Project; route: Route; to: (entry?: { owner: string; id: string }) => Route }) {
-  const { value, failure, refresh: reread } = useProjectWorkstreams({ visibility: project.visibility, id: project.id });
-  const entries = value?.entries;
-  const here = route.level === "project" && route.projectId === project.id && (route.visibility ?? "shared") === project.visibility;
-  return (
-    <div className="pl-6" data-testid="nav-project-workstreams">
-      {entries === undefined && failure !== undefined ? (
-        <p className="px-1.5 py-[5px] text-xs text-muted-foreground" data-testid="nav-workstreams-failure">
-          Workstreams didn't load.{" "}
-          <button type="button" className="underline" onClick={reread}>
-            Retry
-          </button>
-        </p>
-      ) : entries === undefined ? null : entries.length === 0 ? (
-        <p className="px-1.5 py-[5px] text-xs text-muted-foreground" data-testid="nav-workstreams-none">
-          No workstreams
-        </p>
-      ) : (
-        entries.map((entry) => (
-          <StreamItem
-            key={`${entry.owner}/${entry.id}`}
-            entry={entry}
-            active={here && route.entry?.owner === entry.owner && route.entry.id === entry.id}
-            to={to({ owner: entry.owner, id: entry.id })}
-          />
-        ))
-      )}
-    </div>
-  );
-}
-
-/** A workstream under its project (v2:88): a mono `#` and its title, opening on its own view. */
-function StreamItem({ entry, active, to }: { entry: WorkstreamEntry; active: boolean; to: Route }) {
-  return (
-    <RouteLink
-      to={to}
-      aria-current={active ? "page" : undefined}
-      title={`${entry.title} · ${entry.owner} · ${entry.status}`}
-      data-testid="nav-workstream"
-      data-owner={entry.owner}
-      data-workstream-id={entry.id}
-      className={`flex w-full items-center gap-[7px] px-1.5 py-[5px] text-left text-sm ${
-        active ? "bg-accent font-semibold text-accent-foreground" : "hover:bg-foreground/6"
-      }`}
-    >
-      <Meta className="text-xs text-muted-foreground">#</Meta>
-      <span className="min-w-0 flex-1 truncate" data-look="nav-label">
-        {entry.title}
-      </span>
-    </RouteLink>
   );
 }
 
 // BR-22.
-/** PROJECTS: each project by title, with its workstreams beneath it while it is open. */
+/** PROJECTS: each project by title. */
 function ProjectsSection({ route }: { route: Route }) {
   const { section, refresh } = useProjects();
   if (section === undefined) return null;

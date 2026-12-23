@@ -11,11 +11,14 @@
  * Pure: no `node:fs`.
  */
 
+import type { AuthoredEntry } from "@flow-state-dev/core";
 import type { InitialSkill, SkillFile } from "@flow-state-dev/core/types";
 import { skillFromFiles } from "@flow-state-dev/orchestration/internal";
 import { duplicateSkillNameMessage, type ResourceDoc, type TeamManifest, type WorkerManifest } from "../manifest";
 import { parseDeclaredWorkerId } from "../worker-references";
+import { withInstructionSlots } from "./instruction-slots";
 import type { DocumentEntry } from "./read-document";
+import type { InstructionFill } from "./read-instruction-fill";
 import type { PackageEntry } from "./read-package";
 import { teamKey, type TeamEntry } from "./read-team";
 import type { SkillFileEntry } from "./read-skill";
@@ -30,6 +33,8 @@ export interface WorkforceFills {
   readonly packages: readonly PackageEntry[];
   readonly resources: Readonly<Record<string, DocumentEntry>>;
   readonly references: Readonly<Record<string, DocumentEntry>>;
+  /** Lines kits and plugins add to workers' instruction slots, with who gave each. Absent from a read that holds none. */
+  readonly instructionFills?: readonly AuthoredEntry<InstructionFill>[];
 }
 
 /** The whole declared roster. */
@@ -135,12 +140,15 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
     );
   }
 
+  // Kits' and plugins' lines, drawn after each worker's own instructions under the slot it declares.
+  const slotted = withInstructionSlots(workers, fills.instructionFills ?? [], problems);
+
   if (problems.length > 0) {
     throw new Error(`the workforce folder did not load:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
   }
   const record = ({ root: _root, at: _at, ...doc }: DocumentEntry): ResourceDoc => doc;
   return {
-    workers,
+    workers: slotted,
     teams: Object.values(fills.teams).map(({ root: _root, ...team }) => team),
     documents: Object.values(fills.resources).map(record),
     references: Object.values(fills.references).map(record),

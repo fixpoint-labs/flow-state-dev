@@ -1,0 +1,9 @@
+{
+  "name": "bundled",
+  "version": "1.0.0",
+  "description": "A server-side kit that takes zod from the host.",
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

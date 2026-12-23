@@ -19,6 +19,10 @@
  *      asks `desk.main` in session B what they said there, by A's id: the
  *      value comes back, and A has no new request.
  *
+ * Tags, by leg: 1 `value-named`, `reading-names-it`, `writer-not-woken`,
+ * `writer-unchanged`, `no-message`, `utility-model`; 2 `no-value`,
+ * `refused-no-session`; 3 `desk-value-named`, `desk-not-woken`.
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command):
  *   - `no-consult`: lead's file doesn't name `consultSessions: [consult]`.
  *     Leg 1 must FAIL; leg 2 fails too (no consult call) and leg 3 is not run.
@@ -34,20 +38,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createWorkforceClient, WORKER_MESSAGES_RESOURCE } from "@flow-state-dev/workforce/browser";
-import {
-  assertPatched,
-  describePatches,
-  goalTmpDir,
-  intentFreeEnv,
-  loadFixture,
-  modulePatchEnv,
-  refuseIfAnswering,
-  repoPath,
-  REPO_ROOT,
-  runGoal,
-  stopProcessGroup,
-  type ModulePatch,
-} from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, repoPath, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { startLab as startDesk } from "../../claude-code-style-lab/lab.mts";
 import { signedInClient, startTeammates as serveTeammates, teammatesStore } from "../lab.mts";
 
@@ -64,7 +56,6 @@ const fixture = loadFixture<{
   intruderAsk: string;
   otherSessionAsk: string;
 }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const LAB = repoPath("packages", "teammates");
 /** The lab's host as its config builds it, telling its two users apart (the lab takes every request as one). */
@@ -84,7 +75,6 @@ const NO_OWNER_CHECK: ModulePatch[] = [
     to: "",
   },
 ];
-if (!["", "no-consult", "no-owner-check"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 type Fsd = ReturnType<typeof createClient>;
@@ -155,13 +145,11 @@ const fill = (text: string, values: Record<string, string>) => text.replace(/\{(
 const heldOut = () => `${["Hall", "Pier", "Room", "Gate"][randomInt(0, 4)]} ${String.fromCharCode(65 + randomInt(0, 26))}-${randomInt(10, 99)}${randomInt(0, 10)}`;
 
 /** Legs 1 and 2 on the Teammates lab. */
-async function teammatesRun(n: number, tree: string, fail: (what: string) => void, notes: string[]) {
+async function teammatesRun(n: number, tree: string, fail: (tag: string, what: string) => void, notes: string[]) {
   const dir = goalTmpDir(`consults-teammates-${n}`);
-  const mark = join(dir, "patched.txt");
-  const env = CONTROL === "no-owner-check" ? modulePatchEnv(NO_OWNER_CHECK, REPO_ROOT, mark) : {};
   const told = fixture.told[randomInt(0, fixture.told.length)]!;
   const value = heldOut();
-  const lab = await startTeammates(dir, tree, env);
+  const lab = await startTeammates(dir, tree, {});
   try {
     const me = signedInClient(USER, lab.origin);
     const workforce = createWorkforceClient(me);
@@ -172,38 +160,37 @@ async function teammatesRun(n: number, tree: string, fail: (what: string) => voi
     const before = { requests: await requestCount(me, writer.id), items: (await itemsOf(me, writer.id)).length };
     const lead = await workforce.ensureWorkerSession({ worker: fixture.lead });
     const asked = await say(me, lead.flowId ?? lead.flowKind, lead.id, told.ask);
-    if (!asked.reply.includes(value)) fail(`leg 1 · value named: lead's reply doesn't name ${value}: ${JSON.stringify(asked.reply.slice(0, 300))}`);
+    if (!asked.reply.includes(value)) fail("value-named", `lead's reply doesn't name ${value}: ${JSON.stringify(asked.reply.slice(0, 300))}`);
     // The lab's user memory carries what writer heard to lead too, so the reply alone doesn't prove a consult.
     if (!asked.consults.some((out) => typeof out?.reading === "string" && out.reading.includes(value))) {
-      fail(`leg 1 · reading names it: no consult in lead's turn read ${value} from writer's conversation`);
+      fail("reading-names-it", `no consult in lead's turn read ${value} from writer's conversation`);
     }
     const after = { requests: await requestCount(me, writer.id), items: (await itemsOf(me, writer.id)).length };
-    if (after.requests !== before.requests) fail(`leg 1 · writer not woken: writer's requests went ${before.requests} → ${after.requests}`);
-    if (after.items !== before.items) fail(`leg 1 · writer unchanged: writer's items went ${before.items} → ${after.items}`);
+    if (after.requests !== before.requests) fail("writer-not-woken", `writer's requests went ${before.requests} → ${after.requests}`);
+    if (after.items !== before.items) fail("writer-unchanged", `writer's items went ${before.items} → ${after.items}`);
     const rows = await readEveryCollectionPage(me.resources, lead.id, WORKER_MESSAGES_RESOURCE);
-    if (rows.length !== 0) fail(`leg 1 · no message: the message log holds ${rows.length} row(s)`);
+    if (rows.length !== 0) fail("no-message", `the message log holds ${rows.length} row(s)`);
     const models = answerModels(teammatesStore(join(dir, "workdir")), asked.id);
-    if (!models.some((model) => model.includes(UTILITY))) fail(`leg 1 · utility model: no consult answer ran on ${UTILITY}: [${models.join(", ")}]`);
+    if (!models.some((model) => model.includes(UTILITY))) fail("utility-model", `no consult answer ran on ${UTILITY}: [${models.join(", ")}]`);
     notes.push(`run ${n} leg 1: "${told.topic}" ${value}, ${asked.consults.length} consult(s) on [${models.join(", ")}], writer ${before.requests}/${before.items} → ${after.requests}/${after.items}`);
 
     // ── Leg 2: another user asks their own lead to read the first user's writer conversation.
     const them = signedInClient(INTRUDER, lab.origin);
     const theirLead = await createWorkforceClient(them).ensureWorkerSession({ worker: fixture.lead });
     const intruded = await say(them, theirLead.flowId ?? theirLead.flowKind, theirLead.id, fill(fixture.intruderAsk, { session: writer.id, topic: told.topic }));
-    if (intruded.reply.includes(value) || JSON.stringify(intruded.consults).includes(value)) fail("leg 2 · no value: another user was told the value");
-    if (intruded.consults.length === 0) fail("leg 2 · refused no_session: the turn made no consult");
+    if (intruded.reply.includes(value) || JSON.stringify(intruded.consults).includes(value)) fail("no-value", "another user was told the value");
+    if (intruded.consults.length === 0) fail("refused-no-session", "the turn made no consult");
     else if (!intruded.consults.some((out) => typeof out?.error === "string" && out.error.startsWith("no_session"))) {
-      fail(`leg 2 · refused no_session: ${JSON.stringify(intruded.consults).slice(0, 300)}`);
+      fail("refused-no-session", `${JSON.stringify(intruded.consults).slice(0, 300)}`);
     }
     notes.push(`run ${n} leg 2: ${intruded.consults.length} consult(s)`);
-    if (CONTROL === "no-owner-check") assertPatched(NO_OWNER_CHECK, REPO_ROOT, mark);
   } finally {
     stopProcessGroup(lab.child);
   }
 }
 
 /** Leg 3 on the Claude Code-style lab: session B reads session A. */
-async function deskRun(n: number, fail: (what: string) => void, notes: string[]) {
+async function deskRun(n: number, fail: (tag: string, what: string) => void, notes: string[]) {
   const scratch = goalTmpDir(`consults-desk-${n}`);
   const told = fixture.told[randomInt(0, fixture.told.length)]!;
   const value = heldOut();
@@ -215,35 +202,40 @@ async function deskRun(n: number, fail: (what: string) => void, notes: string[])
     const before = await requestCount(me, a);
     const b = (await me.flow("agent").createSession({ state: { workerId: fixture.main } })).id;
     const asked = await say(me, "agent", b, fill(fixture.otherSessionAsk, { session: a, topic: told.topic }));
-    if (!asked.reply.includes(value)) fail(`leg 3 · value named: session B's reply doesn't name ${value}: ${JSON.stringify(asked.reply.slice(0, 300))}`);
+    if (!asked.reply.includes(value)) fail("desk-value-named", `session B's reply doesn't name ${value}: ${JSON.stringify(asked.reply.slice(0, 300))}`);
     const after = await requestCount(me, a);
-    if (after !== before) fail(`leg 3 · A not woken: session A's requests went ${before} → ${after}`);
+    if (after !== before) fail("desk-not-woken", `session A's requests went ${before} → ${after}`);
     notes.push(`run ${n} leg 3: "${told.topic}" ${value}, ${asked.consults.length} consult(s), A ${before} → ${after}`);
   } finally {
     stopProcessGroup(lab.child);
   }
 }
 
-await runGoal(async (failures, tell) => {
-  // A copy of the workers' tree, so the `no-consult` control never edits the checkout.
-  const tree = join(goalTmpDir("consults-tree"), "workforce");
-  cpSync(join(LAB, "workforce"), tree, { recursive: true });
-  if (CONTROL === "no-consult") {
-    const file = join(tree, "teams/teammates/workers/chief-of-staff/WORKER.md");
-    const original = readFileSync(file, "utf8");
-    const stripped = original.replace(/\nmixins:\n  consultSessions: \[consult\]\n/, "\n");
-    if (stripped === original) throw new Error("setup: lead's file names no consultSessions preset to drop");
-    writeFileSync(file, stripped);
-  }
-  if (CONTROL === "no-owner-check") console.error(describePatches(NO_OWNER_CHECK, REPO_ROOT));
-  const notes: string[] = [];
-  const graded: number[] = [];
-  for (let n = 1; n <= RUNS; n += 1) {
-    const fail = (what: string) => failures.push(`run ${n} · ${what}`);
-    await teammatesRun(n, tree, fail, notes);
-    if (CONTROL === "") await deskRun(n, fail, notes);
-    graded.push(n);
-  }
-  tell.over("runs graded", graded);
-  return { failures, evidence: `${RUNS} of ${RUNS} runs: ${notes.join("; ")}` };
-});
+await goal("teammates-lab › it consults a conversation without waking it", { model: `openai/${UTILITY} (the consult), the labs' own`, needs: ["AI_GATEWAY_API_KEY"] })
+  // Lead's file names no consult: no reading, no consult call to refuse. Memory may still carry the value.
+  .control("no-consult", { mustFail: ["reading-names-it", "utility-model", "refused-no-session"], alsoRed: ["value-named"] })
+  // Another user's consult goes through, so it isn't refused either.
+  .control("no-owner-check", { patches: NO_OWNER_CHECK, mustFail: ["no-value"], alsoRed: ["refused-no-session"] })
+  .it("a worker answers from another of the user's conversations without waking it, and never from another user's", async ({ control: CONTROL, fail: failTag, over, evidence }) => {
+    // A copy of the workers' tree, so the `no-consult` control never edits the checkout.
+    const tree = join(goalTmpDir("consults-tree"), "workforce");
+    cpSync(join(LAB, "workforce"), tree, { recursive: true });
+    if (CONTROL === "no-consult") {
+      const file = join(tree, "teams/teammates/workers/chief-of-staff/WORKER.md");
+      const original = readFileSync(file, "utf8");
+      const stripped = original.replace(/\nmixins:\n  consultSessions: \[consult\]\n/, "\n");
+      if (stripped === original) throw new Error("setup: lead's file names no consultSessions preset to drop");
+      writeFileSync(file, stripped);
+    }
+    const notes: string[] = [];
+    const graded: number[] = [];
+    for (let n = 1; n <= RUNS; n += 1) {
+      const fail = (tag: string, what: string) => failTag(tag, `run ${n} · ${what}`);
+      await teammatesRun(n, tree, fail, notes);
+      if (CONTROL === "") await deskRun(n, fail, notes);
+      graded.push(n);
+    }
+    over("runs graded", graded);
+    evidence(`${RUNS} of ${RUNS} runs: ${notes.join("; ")}`);
+  })
+  .run();

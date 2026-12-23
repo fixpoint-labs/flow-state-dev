@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// FIX-3180: a plugin's page is drawn from its plugin.json config alone, and what it saves is what was
+// FIX-3180: a plugin's page is drawn from its package.json → flowState.config alone, and what it saves is what was
 // saved plus what was typed: a nested field typed in lands nested, and a key the page doesn't draw is
 // sent back as it was, never dropped. The admin flow's reads and saves are stood in here; the real
 // flow is admin.test.ts's, and a real browser's is the goal check's.

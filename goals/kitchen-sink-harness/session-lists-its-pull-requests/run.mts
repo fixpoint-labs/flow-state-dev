@@ -17,18 +17,23 @@
  *             pnpm tsx goals/kitchen-sink-harness/session-lists-its-pull-requests/run.mts
  * Controls: GOAL_CONTROL=no-pr-record (must FAIL at r1, and may FAIL at r2; nothing else)
  *           GOAL_CONTROL=no-backstop  (must FAIL at b, and nothing else)
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags (`r1`, `b`, …),
+ * since the modes are read in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { Page } from "playwright";
-import { runGoal } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { startKitchenSinkHarness, stopButton } from "../../lib/kitchen-sink.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 const PORT = 3052;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before the server starts. */
+let CONTROL = "";
 const REPO = process.env.GOAL_PR_REPO ?? "";
 const CHECKOUT = process.env.GOAL_PR_CHECKOUT ?? "";
 /** How long one real turn may take. */
@@ -44,12 +49,6 @@ const EXPECTED: Record<string, { must: string[]; may: string[] }> = {
   "no-pr-record": { must: ["r1"], may: ["r2"] },
   "no-backstop": { must: ["b"], may: [] },
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
-if (!/^[^/\s]+\/[^/\s]+$/.test(REPO) || CHECKOUT === "") {
-  throw new Error("set GOAL_PR_REPO=<owner/name> (a scratch repository with a main branch) and GOAL_PR_CHECKOUT=<a local clone of it>");
-}
 
 function gh(args: string[]): string {
   return execFileSync("gh", args, { encoding: "utf8", env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
@@ -204,16 +203,22 @@ async function grade(page: Page, mode: Mode, token: string, fail: (leg: string, 
   }
 }
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-harness › a session lists its pull requests", { model: "each mode's default" });
+for (const [name, { must, may }] of Object.entries(EXPECTED)) declared.control(name, { mustFail: must, alsoRed: may });
+await declared.it("a session lists the pull requests its turns opened", async (ctx) => {
+  CONTROL = ctx.control;
+  const { fail } = ctx;
+  if (!/^[^/\s]+\/[^/\s]+$/.test(REPO) || CHECKOUT === "") {
+    throw new Error("set GOAL_PR_REPO=<owner/name> (a scratch repository with a main branch) and GOAL_PR_CHECKOUT=<a local clone of it>");
+  }
   const evidence: string[] = [];
-  const fail = (leg: string, message: string) => failures.push(`[${leg}] ${message}`);
   const token = randomBytes(4).toString("hex");
 
   try {
     gh(["repo", "view", REPO, "--json", "name"]);
   } catch (err) {
     fail("host", `gh can't reach ${REPO}: ${errorText(err)}`);
-    return { failures, evidence: "" };
+    return;
   }
 
   const server = await startKitchenSinkHarness(PORT, CONTROL, CHECKOUT);
@@ -229,15 +234,5 @@ await runGoal(async (failures) => {
     await browser.close();
   }
 
-  if (CONTROL !== "") {
-    const { must, may } = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of must) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!must.includes(leg) && !may.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

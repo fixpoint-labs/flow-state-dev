@@ -1,0 +1,5 @@
+---
+"@flow-state-dev/teammates": minor
+---
+
+A plugin can add a tab to every teammate's right panel: the `teammates` kit's new `panelTabs` slot, keyed, each fill `{ title, order?, worker?, entry }`; with `worker`, the tab shows on that teammate's panel only. Plugin tabs follow *Tasks*, *Pull requests* and *Routines* on the panel's rail, by `order` and then install order, with the title's first letter as the icon and no count. The fill is drawn with `TeammatesPanelTabProps`: `{ workerId, sessionId, openSheet, SheetItem }`, the open teammate, its conversation, `openSheet(key, item?)`, which opens a sheet of the `sheets` slot, and `SheetItem`, the card the Tasks tab draws for a task: given `sheet` and `item`, it opens that sheet on that item beside the panel, marked as the open one, and a second click closes it. A sheet opened on an item gets it as `item` (`TeammatesSheetProps`). The open tab is remembered per teammate, a plugin's included. A fill keyed `tasks`, `pull-requests` or `routines` isn't drawn (FIX-3319).

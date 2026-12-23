@@ -11,23 +11,27 @@
  * rendered page or the server's own records (the board's `listTasks`, the
  * session's title); never the lab's hooks or React state.
  *
+ * Built on the goal DSL: `setup` plants the control, serves the lab and opens
+ * the project; each signal is an `.it` whose tag is its number (`1`–`4`), plus
+ * `page-errors` and `lab-checkout`.
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command). Each plants its change for
  * the run and puts it back:
  *   - `files-everything`: the lead's instructions go back to splitting every
- *     message into threads. Must FAIL signal 1.
- *   - `no-title`: the threads-mode flow runs no title generator. Must FAIL signal 3.
+ *     message into threads. Must FAIL `1`.
+ *   - `no-title`: the threads-mode flow runs no title generator. Must FAIL `3`.
  *
  * Run: pnpm tsx goals/claude-code-style-lab/answers-a-focus-line/run.mts
  */
 import { join } from "node:path";
 import { ClientHttpError, createClient } from "@flow-state-dev/client";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
-import { goalTmpDir, loadFixture, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { loadFixture, stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { goal } from "../../lib/goal.mts";
 import { LAB, labCheckout, makeRepository, plant, sleep, startLab, until, type Plant } from "../lab.mts";
 
 const fixture = loadFixture<{ project: string; focus: string; ask: string }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 const FLOW = "coordinator";
 const THREAD = "desk.thread";
@@ -78,16 +82,17 @@ async function mainThread(page: import("playwright").Page) {
   });
 }
 
-await runGoal(async (failures, tell) => {
-  const labBefore = labCheckout();
-  const unplant = plant(PLANTS, CONTROL);
-  const scratch = goalTmpDir("claude-code-style-focus-line");
-  const notes: string[] = [];
-  let lab: Awaited<ReturnType<typeof startLab>> | undefined;
-  let browser: Awaited<ReturnType<typeof launchChromium>> | undefined;
-  try {
+await goal("claude-code-style-lab › threads mode answers a focus line instead of filing it", { model: "openai/gpt-5.4", issue: "FIX-2584" })
+  .control("files-everything", { mustFail: ["1"] })
+  .control("no-title", { mustFail: ["3"] })
+  .setup(async ({ scratch, control, check, defer }) => {
+    const labBefore = labCheckout();
+    defer(() => check("lab-checkout", labCheckout() === labBefore, "the lab's own checkout changed"));
+    defer(plant(PLANTS, control));
+
     const repo = makeRepository(join(scratch, "repo"));
-    lab = await startLab(join(scratch, "data"), USER, { CLAUDE_CODE_STYLE_REPOSITORIES: repo });
+    const lab = await startLab(join(scratch, "data"), USER, { CLAUDE_CODE_STYLE_REPOSITORIES: repo });
+    defer(() => stopProcessGroup(lab.child));
     const fsd = createClient({ userId: USER, baseUrl: lab.origin });
     // The board's task-list view; a board it refuses (none yet) has no rows.
     const rowsOf = async (sessionId: string): Promise<any[]> => {
@@ -101,7 +106,8 @@ await runGoal(async (failures, tell) => {
     /** Whether a turn of the session is still running. */
     const busy = async (sessionId: string) => (await fsd.sessions.requests(sessionId, { status: "in_progress", limit: 20 })).length > 0;
 
-    browser = await launchChromium();
+    const browser = await launchChromium();
+    defer(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
     page.setDefaultTimeout(30_000);
     const errors: string[] = [];
@@ -125,50 +131,43 @@ await runGoal(async (failures, tell) => {
     await until(async () => ((await busy(sessionId)) ? undefined : true), 5 * 60_000, 2_000);
     // A thread filed on the turn shows on the board within moments of its end.
     await sleep(5_000);
-    const afterFocus = await mainThread(page);
-    const filed = await rowsOf(sessionId);
-    tell.over("tasks filed on the focus line", filed.map((t) => `${t.assignee}: ${t.title}`), { emptyIs: "signal 1's claim" });
-
-    // ── Signal 1: no thread for a line that asks for nothing.
+    return { fsd, page, box, errors, sessionId, rowsOf, replied, afterFocus: await mainThread(page), filed: await rowsOf(sessionId) };
+  })
+  .it("no thread for a line that asks for nothing", ({ afterFocus, filed, over, check, evidence }) => {
+    over("tasks filed on the focus line", filed.map((t) => `${t.assignee}: ${t.title}`), { emptyIs: "signal 1's claim" });
     const marked = afterFocus.user.some((line) => line.includes("Sent to a task"));
-    if (filed.length > 0 || afterFocus.cards > 0 || afterFocus.rows > 0 || marked) {
-      failures.push(
-        `1: the focus line started work: ${filed.length} task(s) on the board (${filed.map((t) => `${t.assignee} "${t.title}"`).join("; ")}), ` +
-          `${afterFocus.cards} thread card(s), ${afterFocus.rows} board row(s), line ${marked ? "" : "not "}marked Sent to a task`,
-      );
-    } else notes.push("1: no task, no card, no row");
-
-    // ── Signal 2: a short reply of the lead's own under it.
-    const reply = tell.over("the reply to the focus line", afterFocus.replies)[0] ?? "";
-    if (replied === undefined || reply === "") failures.push("2: no reply showed under the focus line");
-    else if (reply.length > SHORT_REPLY_CHARS) failures.push(`2: the reply is ${reply.length} characters, a piece of work rather than an answer: ${JSON.stringify(reply.slice(0, 160))}`);
-    else notes.push(`2: replied ${JSON.stringify(reply.slice(0, 120))}`);
-
-    // ── Signal 3: the session is titled, and its row shows the title (not the line's first 60 characters).
+    const ok = check(
+      "1",
+      !(filed.length > 0 || afterFocus.cards > 0 || afterFocus.rows > 0 || marked),
+      `the focus line started work: ${filed.length} task(s) on the board (${filed.map((t) => `${t.assignee} "${t.title}"`).join("; ")}), ` +
+        `${afterFocus.cards} thread card(s), ${afterFocus.rows} board row(s), line ${marked ? "" : "not "}marked Sent to a task`,
+    );
+    if (ok) evidence("1: no task, no card, no row");
+  })
+  .it("a short reply of the lead's own under it", ({ afterFocus, replied, over, fail, evidence }) => {
+    const reply = over("the reply to the focus line", afterFocus.replies)[0] ?? "";
+    if (replied === undefined || reply === "") fail("2", "no reply showed under the focus line");
+    else if (reply.length > SHORT_REPLY_CHARS) fail("2", `the reply is ${reply.length} characters, a piece of work rather than an answer: ${JSON.stringify(reply.slice(0, 160))}`);
+    else evidence(`2: replied ${JSON.stringify(reply.slice(0, 120))}`);
+  })
+  .it("the session is titled, and its row shows the title", async ({ fsd, page, sessionId, fail, evidence }) => {
+    // Not the line's first 60 characters: a title of its own.
     const titled = await until(async () => {
       const title = (await fsd.sessions.get(sessionId)).title?.trim() ?? "";
       return title !== "" ? title : undefined;
     }, 90_000, 2_000);
-    if (titled === undefined) failures.push("3: the session got no title of its own");
+    if (titled === undefined) fail("3", "the session got no title of its own");
     else {
       const shows = await until(async () => ((await mainThread(page)).selectedRow.includes(titled.value) ? true : undefined), 30_000, 1_000);
-      if (shows === undefined) failures.push(`3: the session is titled ${JSON.stringify(titled.value)}, but its row reads ${JSON.stringify((await mainThread(page)).selectedRow)}`);
-      else notes.push(`3: titled ${JSON.stringify(titled.value)}`);
+      if (shows === undefined) fail("3", `the session is titled ${JSON.stringify(titled.value)}, but its row reads ${JSON.stringify((await mainThread(page)).selectedRow)}`);
+      else evidence(`3: titled ${JSON.stringify(titled.value)}`);
     }
-
-    // ── Signal 4: an ask for work still starts a thread.
+  })
+  .it("an ask for work still starts a thread", async ({ box, sessionId, rowsOf, errors, check, evidence }) => {
     await box.fill(fixture.ask);
     await box.press("Enter");
     const thread = await until(async () => (await rowsOf(sessionId)).find((t) => t.assignee === THREAD), 5 * 60_000, 3_000);
-    if (thread === undefined) failures.push(`4: the ask for work started no thread for ${THREAD}`);
-    else notes.push(`4: filed "${thread.value.title}" for ${THREAD}`);
-
-    if (errors.length > 0) failures.push(`page errors: ${errors.join(" | ")}`);
-    return { failures, evidence: notes.join("; ") };
-  } finally {
-    await browser?.close();
-    if (lab !== undefined) stopProcessGroup(lab.child);
-    unplant();
-    if (labCheckout() !== labBefore) failures.push("the lab's own checkout changed");
-  }
-});
+    if (check("4", thread !== undefined, `the ask for work started no thread for ${THREAD}`)) evidence(`4: filed "${thread!.value.title}" for ${THREAD}`);
+    check("page-errors", errors.length === 0, errors.join(" | "));
+  })
+  .run();

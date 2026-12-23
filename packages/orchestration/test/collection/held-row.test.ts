@@ -50,19 +50,27 @@ describe.each(BACKINGS)("a held row (%s)", (_name, makeBacking) => {
     const { tasks } = await makeBacking();
     await tasks.createTask({ id: "ready", goal: "g", assignee: "ops" });
     await tasks.createTask({ id: "held", goal: "g", assignee: "ops", held: true });
-    expect(tasks.get("ready")!.status).toBe("pending");
-    expect(tasks.get("held")!.status).toBe("held");
+    expect(tasks.get("ready")!.status).toBe("queued");
+    expect(tasks.get("held")!.status).toBe("waiting");
+  });
+
+  // A waiting row is released only by closing its last hold: filed waiting with none, nothing
+  // would ever start it, so the filing is refused and nothing is written.
+  it("refuses a filing that asks to wait on nothing", async () => {
+    const { tasks } = await makeBacking();
+    await expect(tasks.createTask({ id: "stuck", goal: "g", assignee: "ops", status: "waiting" })).rejects.toThrow(/can't be waiting with no open hold/);
+    expect(tasks.get("stuck")).toBeUndefined();
   });
 
   it("keeps the status out of reach of every caller-patchable write", async () => {
     const { tasks } = await makeBacking();
     await tasks.createTask({ id: "t", goal: "g", assignee: "ops", held: true });
-    await tasks.patchMetadata("t", { status: "pending" });
+    await tasks.patchMetadata("t", { status: "queued" });
     await tasks.setAssignee("t", "writer");
     const row = tasks.get("t") as Task;
-    expect(row.status).toBe("held");
+    expect(row.status).toBe("waiting");
     expect(row.assignee).toBe("writer");
-    expect(row.metadata).toEqual({ status: "pending" });
+    expect(row.metadata).toEqual({ status: "queued" });
   });
 });
 
@@ -74,7 +82,7 @@ describe.each(BACKINGS)("a claimer with no start test of its own (%s)", (_name, 
     const { tasks } = await makeBacking();
     await tasks.createTask({ id: "t", goal: "g", assignee: "ops", held: true });
     expect(await tasks.claim("w", { leaseDurationMs: 10_000 })).toBeNull();
-    expect(tasks.get("t")!.status).toBe("held");
+    expect(tasks.get("t")!.status).toBe("waiting");
 
     expect(await tasks.release("t")).toEqual({ outcome: "recorded" });
     expect((await tasks.claim("w", { leaseDurationMs: 10_000 }))?.id).toBe("t");

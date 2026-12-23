@@ -89,6 +89,8 @@ describe("readKeys on a trusted folder", () => {
     ...["LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES"],
     ...["GIT_WORK_TREE", "GIT_DIR", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT"],
     ...["npm_config_node_options", "npm_config_userconfig", "NPM_CONFIG_USERCONFIG", "NPM_CONFIG_SCRIPT_SHELL", "COREPACK_NPM_REGISTRY"],
+    // A test's own loopback opt-in: a cloned folder must not point plugin installs at loopback.
+    ...["FSD_TEST_ONLY_LOOPBACK_PLUGIN_REGISTRY", "FSD_TEST_ONLY_LOOPBACK_PLUGIN_GIT"],
   ];
   const ALLOWED = ["NODE_ENV", "GITHUB_TOKEN", "LDAP_URL", "PYTHONUNBUFFERED", "OPENAI_API_KEY"];
 

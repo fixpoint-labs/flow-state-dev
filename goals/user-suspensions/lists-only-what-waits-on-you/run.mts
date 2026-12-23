@@ -24,14 +24,15 @@
  *   d:projection  every row's keys are inside the projection's declared set;
  *                 `stepInput`, `resumeData` and `data` are on none.
  *
+ * Built on the goal DSL as one `.it` body, each check a tag above.
+ *
  * Controls (each runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=owns-request  the SQL org match also takes a request with no
  *                              organization, as a request owner check that tolerates a missing organization would: a:scope must FAIL.
  *   GOAL_CONTROL=hear-run      the read hears `run` on the user topic instead
  *                              of `suspension`: c:quiet must FAIL.
  */
-import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, defineView, handler, sequencer } from "@flow-state-dev/core";
@@ -42,11 +43,11 @@ import { watchView } from "@flow-state-dev/client/internal";
 import { createFlowState } from "@flow-state-dev/engine";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("user-suspensions-scope");
+const SCRATCH = goalTmpDir("user-suspensions-scope");
 const BOUND_MS = 3_000;
 
 const PATCHES: Record<string, ModulePatch[]> = {
@@ -55,23 +56,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
   ],
   "hear-run": [{ module: "packages/engine/src/context/view-reads.ts", from: String.raw`suspensions: \["suspension"\]`, to: 'suspensions: ["run"]' }]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  mkdirSync(SCRATCH, { recursive: true });
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 /** Every key a pending row may carry. */
 const PROJECTION = new Set(["suspensionId", "requestId", "flowKind", "flowId", "sessionId", "kind", "shape", "title", "message", "allow", "resumeSchema", "render", "createdAt", "expiresAt"]);
@@ -136,8 +120,10 @@ const headersOf = (who: Who) => ({ "x-user": who.user, "x-org": who.org, "x-tena
 
 type Row = Record<string, unknown> & { suspensionId: string; requestId: string; flowKind: string; sessionId?: string };
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
+await goal("user-suspensions › it lists only what waits on you", { model: "n/a", issue: "FIX-2770" })
+  .control("owns-request", { patches: PATCHES["owns-request"]!, mustFail: ["a:scope"] })
+  .control("hear-run", { patches: PATCHES["hear-run"]!, mustFail: ["c:quiet"] })
+  .it("the view lists only alice's asks, drops an answered one by push, stays quiet on a reply, and projects its rows", async ({ fail, over, evidence }) => {
   mkdirSync(SCRATCH, { recursive: true });
   process.chdir(SCRATCH);
   const state = createFlowState({
@@ -199,21 +185,22 @@ await runGoal(async (failures, tell) => {
     const first = await viewBody(ALICE);
     const listed = first.output.map((row) => row.requestId).sort();
     const want = [mine, answerable].sort();
-    tell.over("a:scope · rows listed", listed);
+    over("a:scope · rows listed", listed);
     if (JSON.stringify(listed) !== JSON.stringify(want)) {
-      failures.push(`a:scope: listed requests ${JSON.stringify(listed)}, want exactly ${JSON.stringify(want)} (null-org ${nullOrg}, missing ${missing})`);
-    } else evidence.push(`a: the view listed exactly alice's 2 asks of 11 rows written`);
+      fail("a:scope", `listed requests ${JSON.stringify(listed)}, want exactly ${JSON.stringify(want)} (null-org ${nullOrg}, missing ${missing})`);
+    } else evidence(`a: the view listed exactly alice's 2 asks of 11 rows written`);
 
     // ---------------------------------------------------------------- d
     const extra = first.output.flatMap((row) => Object.keys(row).filter((key) => !PROJECTION.has(key)).map((key) => `${row.suspensionId}.${key}`));
-    tell.over("d:projection · rows checked", first.output.map((row) => row.suspensionId));
-    if (extra.length > 0) failures.push(`d:projection: keys outside the projection: ${extra.join(", ")}`);
-    else if (JSON.stringify(first.output).includes("author data")) failures.push("d:projection: the author's data reached a row");
-    else evidence.push(`d: ${first.output.length} rows carry only projection keys, no stepInput, resumeData or data`);
+    over("d:projection · rows checked", first.output.map((row) => row.suspensionId));
+    if (extra.length > 0) fail("d:projection", `keys outside the projection: ${extra.join(", ")}`);
+    else if (JSON.stringify(first.output).includes("author data")) fail("d:projection", "the author's data reached a row");
+    else evidence(`d: ${first.output.length} rows carry only projection keys, no stepInput, resumeData or data`);
 
     // ---------------------------------------------------------------- c (the hearing)
     const hears = JSON.stringify(first.hears);
-    if (hears !== JSON.stringify([{ topic: { scope: "user" }, kinds: ["suspension"] }])) failures.push(`c:quiet: the view's recorded hearing is ${hears}, not the user topic's suspension alone`);
+    const hearsSuspension = hears === JSON.stringify([{ topic: { scope: "user" }, kinds: ["suspension"] }]);
+    if (!hearsSuspension) fail("c:quiet", `the view's recorded hearing is ${hears}, not the user topic's suspension alone`);
 
     // A watching client: push, poll off, counting every view call.
     const calls: number[] = [];
@@ -247,33 +234,32 @@ await runGoal(async (failures, tell) => {
     await sleep(1_500);
     unhear();
     const woke = calls.length - before;
-    tell.over("c:quiet · notices on alice's user topic during the reply", notices);
-    if (woke > 0) failures.push(`c:quiet: a 20-chunk reply and a turn in another session made ${woke} view calls (user topic heard: ${notices.join(",")})`);
-    else if (!failures.some((f) => f.startsWith("c:quiet"))) {
-      evidence.push(`c: a 20-chunk reply and its turn published ${notices.length} notices on alice's user topic (${[...new Set(notices)].join(",")}) and made 0 view calls; the view hears suspension alone`);
+    over("c:quiet · notices on alice's user topic during the reply", notices);
+    if (woke > 0) fail("c:quiet", `a 20-chunk reply and a turn in another session made ${woke} view calls (user topic heard: ${notices.join(",")})`);
+    else if (hearsSuspension) {
+      evidence(`c: a 20-chunk reply and its turn published ${notices.length} notices on alice's user topic (${[...new Set(notices)].join(",")}) and made 0 view calls; the view hears suspension alone`);
     }
 
     // ---------------------------------------------------------------- b
     const row = first.output.find((candidate) => candidate.requestId === answerable);
-    if (row === undefined) failures.push("b:gone: the ask to answer was never listed");
+    if (row === undefined) fail("b:gone", "the ask to answer was never listed");
     else {
       const from = Date.now();
       const answered = await post(ALICE, `worker/requests/${answerable}/resume`, { suspensionId: row.suspensionId, action: "approve" });
-      if (answered.status >= 300) failures.push(`b:gone: the answer was refused: ${answered.status} ${JSON.stringify(answered.body)}`);
+      if (answered.status >= 300) fail("b:gone", `the answer was refused: ${answered.status} ${JSON.stringify(answered.body)}`);
       let gone: number | undefined;
       for (let waited = 0; gone === undefined && waited < BOUND_MS; waited += 20) {
         const hit = values.find((value) => value.at >= from && !value.ids.includes(answerable));
         if (hit !== undefined) gone = hit.at - from;
         else await sleep(20);
       }
-      if (gone === undefined) failures.push(`b:gone: the answered ask stayed on the watching client for ${BOUND_MS} ms`);
-      else evidence.push(`b: the answered ask left the watching client's view ${gone} ms after the answer, poll off`);
+      if (gone === undefined) fail("b:gone", `the answered ask stayed on the watching client for ${BOUND_MS} ms`);
+      else evidence(`b: the answered ask left the watching client's view ${gone} ms after the answer, poll off`);
     }
   } finally {
     for (const stop of stops) stop();
     await handle?.close();
     await state.dispose();
   }
-  console.error(`evidence: ${evidence.join(" · ")}`);
-  return { failures, evidence: evidence.join(" · ") };
-});
+  })
+  .run();

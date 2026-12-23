@@ -69,11 +69,11 @@ describe.each([
     return { ...made, ticket, outcome };
   }
 
-  it("holds the row as a midway question does: running, no lease, unclaimable, unsettleable by its turn", async () => {
+  it("holds the row as a midway question does: waiting, no lease, unclaimable, unsettleable by its turn", async () => {
     const { board, ticket, outcome } = await waiting();
     expect(outcome).toMatchObject({ outcome: "recorded" });
     const row = board.get("t")!;
-    expect(row).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(row).toMatchObject({ status: "waiting", attempts: 1 });
     expect(row.leaseUntil).toBeUndefined();
     expect(openHolds(row)).toEqual([
       {
@@ -90,7 +90,7 @@ describe.each([
     expect(await board.reclaim()).toBe(0);
     // The waiting turn can't complete the task over its own wait.
     expect(await board.complete("t", { done: true }, { claim: ticket })).toMatchObject({ outcome: "declined" });
-    expect(board.get("t")!.status).toBe("in_progress");
+    expect(board.get("t")!.status).toBe("waiting");
   });
 
   it("is the system's: the readers that say 'waiting on a user' don't say it, and the Inbox does not list it", async () => {
@@ -119,7 +119,7 @@ describe.each([
     expect(await board.steer!("t", { message: "fix the lint", from: "user", by: "alice" })).toMatchObject({ outcome: "recorded" });
     const row = board.get("t")!;
     expect(openHolds(row)).toEqual([]);
-    expect(row).toMatchObject({ status: "in_progress", turnOwed: true });
+    expect(row).toMatchObject({ status: "queued", turnOwed: true });
     expect(row.steers).toEqual([expect.objectContaining({ message: "fix the lint", from: "user", by: "alice", answers: outcome.questions![0] })]);
     expect(await board.claim("w", { leaseDurationMs: 10_000 })).toMatchObject({ id: "t", attempts: 1, turn: 2 });
   });
@@ -135,7 +135,7 @@ describe.each([
     const row = made.board.get("t")!;
     // Never stranded behind a wait only an event would end.
     expect(openHolds(row)).toEqual([]);
-    expect(row).toMatchObject({ status: "in_progress", turnOwed: true });
+    expect(row).toMatchObject({ status: "queued", turnOwed: true });
     expect(row.leaseUntil).toBeUndefined();
     expect(row.steers).toEqual([expect.objectContaining({ message: "fix the lint", answers: outcome.questions![0] })]);
     expect(await made.board.claim("w", { leaseDurationMs: 10_000 })).toMatchObject({ id: "t", attempts: 1, turn: 2 });
@@ -153,6 +153,38 @@ describe.each([
     const line = renderSteers([shownSteer(row, steer)], "Messages:");
     expect(line).toContain('From octo-reviewer (outside this app), quoted: "Requested changes: rename foo"');
     expect(line).not.toContain("the user");
+  });
+
+  // FIX-2994. A CI run is a message per check: a place each would use up the task's 20, and past that it can't wait again.
+  it("a delivery's later words join that answer until a turn takes it, in order, each once; another sender's don't", async () => {
+    const { board } = await waiting();
+    const holdId = externalHoldOf(board.get("t")!)!.id;
+    const by = (sender: string, key: string, message: string) => board.steer!("t", { message, from: "service", by: sender, key, joins: true });
+    await board.answer!("t", { questionId: holdId, message: "check lint failed", from: "service", by: "github", key: "m1" });
+    await by("github", "m2", "check build failed");
+    await by("github", "m3", "rename foo");
+    // Sent again, joined or not: nothing is added.
+    expect(await by("github", "m2", "check build failed")).toMatchObject({ outcome: "unchanged" });
+    expect(await board.answer!("t", { questionId: holdId, message: "check lint failed", from: "service", by: "github", key: "m1" })).toMatchObject({ outcome: "unchanged" });
+    expect(board.get("t")).toMatchObject({ status: "queued", turnOwed: true, steers: [{ id: "m1", answers: holdId, message: "check lint failed\n\ncheck build failed\n\nrename foo" }] });
+
+    await by("linear", "m4", "moved to review");
+    // Never past another sender's words: the order they arrived in is the order they are read in.
+    await by("github", "m5", "check test failed");
+    expect(board.get("t")!.steers!.map((steer) => steer.id)).toEqual(["m1", "m4", "m5"]);
+
+    await board.claim("w", { leaseDurationMs: 10_000 });
+    const taken = board.get("t")!.steers!.length;
+    await by("github", "m6", "after the turn took them");
+    expect(board.get("t")!.steers).toHaveLength(taken + 1);
+  });
+
+  it("words that would grow a joined answer past its bound take a place of their own", async () => {
+    const { board } = await waiting();
+    const holdId = externalHoldOf(board.get("t")!)!.id;
+    await board.answer!("t", { questionId: holdId, message: "a".repeat(5_000), from: "service", by: "github", key: "m1" });
+    await board.steer!("t", { message: "b".repeat(5_000), from: "service", by: "github", key: "m2", joins: true });
+    expect(board.get("t")!.steers!.map((steer) => steer.message.length)).toEqual([5_000, 5_000]);
   });
 
   it("survives a restart: a new ref over the same store reads the wait back, and it still holds", async () => {

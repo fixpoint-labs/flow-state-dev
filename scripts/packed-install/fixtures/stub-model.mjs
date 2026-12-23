@@ -11,7 +11,9 @@
  *
  * `handle` takes an `answer(model)` for a caller that grades which model a turn
  * asked for (the Teammates install goal), and hands `onServed` each call's
- * `{ path, model, key, stream }`, `key` the bearer key it carried.
+ * `{ path, model, key, stream }`, `key` the bearer key it carried. A caller that
+ * drives a tool takes `toolCall(body)` too: when it answers `{ name, arguments }`
+ * for a Responses API request, that step calls the tool instead of answering text.
  *
  * Run as a process: `node stub-model.mjs <port-file>` listens on a free port
  * on 127.0.0.1, writes `http://127.0.0.1:<port>/v1` to `<port-file>`, and
@@ -27,8 +29,11 @@ export const STUB_ANSWER = "Hello from the stub model.";
 
 const usage = { input_tokens: 5, output_tokens: 6, total_tokens: 11 };
 
-/** Serve one request: every turn answers `answer(model)`. */
-export function handle(req, res, onServed = () => {}, answer = () => STUB_ANSWER) {
+/**
+ * Serve one request: every turn answers `answer(model)`, unless `toolCall(body)` names a tool for
+ * this Responses API step (`{ name, arguments }`, the arguments as an object), which it then calls.
+ */
+export function handle(req, res, onServed = () => {}, answer = () => STUB_ANSWER, toolCall = () => undefined) {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
@@ -43,6 +48,11 @@ export function handle(req, res, onServed = () => {}, answer = () => STUB_ANSWER
     const text = answer(model);
     if (req.method === "POST" && path.endsWith("/responses")) {
       onServed({ path, model, key, stream });
+      const call = toolCall(parsed);
+      if (call !== undefined) {
+        const item = { type: "function_call", id: "fc_stub", call_id: "call_stub", name: call.name, arguments: JSON.stringify(call.arguments), status: "completed" };
+        return stream ? responsesCallStream(res, model, item) : json(res, { ...responsesBody(model, text), output: [item] });
+      }
       return stream ? responsesStream(res, model, text) : json(res, responsesBody(model, text));
     }
     if (req.method === "POST" && path.endsWith("/chat/completions")) {
@@ -99,6 +109,18 @@ function responsesStream(res, model, text) {
       output_index: 0,
       item: { ...item, status: "completed", content: [{ type: "output_text", text, annotations: [] }] },
     },
+    { type: "response.completed", response: { ...response, status: "completed", usage } },
+  ]);
+}
+
+function responsesCallStream(res, model, item) {
+  const response = { id: "resp_stub", created_at: now(), model };
+  sse(res, [
+    { type: "response.created", response },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, arguments: "", status: "in_progress" } },
+    { type: "response.function_call_arguments.delta", item_id: item.id, output_index: 0, delta: item.arguments },
+    { type: "response.function_call_arguments.done", item_id: item.id, output_index: 0, arguments: item.arguments },
+    { type: "response.output_item.done", output_index: 0, item },
     { type: "response.completed", response: { ...response, status: "completed", usage } },
   ]);
 }

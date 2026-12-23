@@ -34,7 +34,7 @@ export const ROWS: Row[] = [
   { target: "A failure is an ending delivered to the filer", owners: "FIX-2078", checks: ["task-board/every-ending-reaches-its-filer d", "closure c:one-failure-notice"], carved: "the Error Reporter's intake half is (f)'s: errorCapture stays the request route" },
   { target: "Every debt a row owes carries a due time", owners: "FIX-2078", checks: ["task-board/every-ending-reaches-its-filer b, e (control no-sweeper-payment)", "closure b:hears-in-due-time"] },
   { target: "A plan board and a delegation board", owners: "FIX-2076", checks: ["task-board/refuses-a-board-built-wrong", "task-board/a-worker-plans-its-own-steps"] },
-  { target: "A plan board waits on a row it dispatched", owners: "FIX-2082", checks: ["task-board/waits-on-a-task-it-filed d (control drain-moves-on)", "closure a:drain-waits, a:answers-after-steps"] },
+  { target: "A plan board waits on a row it dispatched", owners: "FIX-2082", checks: ["task-board/a-worker-plans-its-own-steps a (control deps-across)", "closure a:drain-waits, a:answers-after-steps"] },
   { target: "A goal-seek loop needs a plan board", owners: "FIX-2076", checks: ["task-board/refuses-a-board-built-wrong b", "goal-seek-loop/replans-until-done (j3)"] },
   { target: "An ending that makes a row startable runs `dispatch`", owners: "FIX-2078", checks: ["task-board/every-ending-reaches-its-filer c"] },
   { target: "`respond`; `dispatch`", owners: "FIX-2084", checks: ["workers/roles-checked-at-hire", "sweep: the door matcher"] },

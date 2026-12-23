@@ -61,7 +61,7 @@ describe("wait on a task: take the slot, park, and resume on the row's ending", 
       expect(await statusOf(state, parked.requestId!)).toBe("suspended");
 
       const [row] = await storedTasks(state, flow);
-      expect(row).toMatchObject({ status: "pending", resumeOwed: false });
+      expect(row).toMatchObject({ status: "queued", resumeOwed: false });
       expect(row!.wait?.gateId.startsWith(`${waitGateId(BOARD, row!.id)}#`)).toBe(true);
       // Server-written: the waiting request, never input.
       expect(row!.wait?.requestId).toBe(parked.requestId);
@@ -73,7 +73,7 @@ describe("wait on a task: take the slot, park, and resume on the row's ending", 
       await act(state, flow, "settle", { outcome: { kind: "complete", output: "Yes, renewed 2026-08" } });
       // The ending owes the waiting request its resume, not a notice.
       const ended = (await storedTasks(state, flow))[0]!;
-      expect(ended).toMatchObject({ status: "completed", resumeOwed: true });
+      expect(ended).toMatchObject({ status: "done", resumeOwed: true });
       expect(owedMarkers(ended)).toEqual([]);
 
       const touched = await act(state, flow, "touch");
@@ -81,7 +81,7 @@ describe("wait on a task: take the slot, park, and resume on the row's ending", 
       await until(state, parked.requestId!, "completed");
 
       const sent = toolResults(seen[1]!.messages);
-      expect(sent).toContain('"status":"completed"');
+      expect(sent).toContain('"status":"done"');
       expect(sent).toContain("Yes, renewed 2026-08");
       expect((await storedTasks(state, flow))[0]).toMatchObject({ resumeOwed: false });
     } finally {
@@ -90,7 +90,7 @@ describe("wait on a task: take the slot, park, and resume on the row's ending", 
   });
 
   for (const [ending, settle, status] of [
-    ["fails for good", { kind: "fail", error: "the source was unreachable" }, "errored"],
+    ["fails for good", { kind: "fail", error: "the source was unreachable" }, "failed"],
     ["is cancelled", { kind: "cancel" }, "cancelled"]
   ] as const) {
     it(`a waited-on row that ${ending} resumes the request with the row, ${status}`, async () => {
@@ -118,7 +118,7 @@ describe("wait on a task: take the slot, park, and resume on the row's ending", 
 
       await act(state, flow, "settle", { outcome: { kind: "fail", error: "flaky" } });
       // A retried failure is not an ending: nothing is owed, the request stays parked.
-      expect((await storedTasks(state, flow))[0]).toMatchObject({ status: "pending", resumeOwed: false });
+      expect((await storedTasks(state, flow))[0]).toMatchObject({ status: "queued", resumeOwed: false });
       expect((await act(state, flow, "touch")).output).toMatchObject({ resumed: [] });
       expect(await statusOf(state, parked.requestId!)).toBe("suspended");
 
@@ -217,7 +217,7 @@ describe("wait on a task: each check refuses before anything is written", () => 
       await until(state, parked.requestId!, "completed");
       const sent = toolResults(seen[1]!.messages);
       expect(sent).toContain("wait_already_pending");
-      expect((await storedTasks(state, flow)).find((row) => row.id === waited.id)).toMatchObject({ status: "completed" });
+      expect((await storedTasks(state, flow)).find((row) => row.id === waited.id)).toMatchObject({ status: "done" });
     } finally {
       await state.dispose();
     }
@@ -326,7 +326,7 @@ describe("wait on a task: an ending first, and the deadline that cancels nothing
       const suspensions = await (await state.getRuntime()).stores.suspensions.list({ sessionId: SESSION });
       expect(suspensions).toHaveLength(0);
       expect(toolResults(seen[1]!.messages)).toContain("already done");
-      expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "completed", resumeOwed: false })]);
+      expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "done", resumeOwed: false })]);
     } finally {
       await state.dispose();
     }
@@ -375,9 +375,9 @@ describe("wait on a task: an ending first, and the deadline that cancels nothing
       // Nothing touches the board. At the deadline, the sweep resumes the request.
       await until(state, parked.requestId!, "completed");
       const sent = toolResults(seen[1]!.messages);
-      expect(sent).toContain('"status":"completed"');
+      expect(sent).toContain('"status":"done"');
       expect(sent).toContain("Yes, renewed 2026-08");
-      expect((await storedTasks(state, flow))[0]).toMatchObject({ status: "completed", resumeOwed: false });
+      expect((await storedTasks(state, flow))[0]).toMatchObject({ status: "done", resumeOwed: false });
     } finally {
       await state.dispose();
     }
@@ -410,11 +410,11 @@ describe("wait on a task: an ending first, and the deadline that cancels nothing
       for (let i = 0; i < 300 && seen.length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
       expect(seen.length).toBeGreaterThanOrEqual(2);
       const first = toolResults(seen[1]!.messages);
-      expect(first).toContain('"status":"pending"');
+      expect(first).toContain('"status":"queued"');
       await until(state, parked.requestId!, "suspended");
       const [row] = await storedTasks(state, flow);
       // Nothing cancelled; the second wait holds the slot.
-      expect(row).toMatchObject({ status: "pending" });
+      expect(row).toMatchObject({ status: "queued" });
       expect(row!.wait?.lapsed).toBeUndefined();
 
       await act(state, flow, "settle", { outcome: { kind: "complete", output: "found it" } });
@@ -451,9 +451,9 @@ describe("wait on a task: an ending first, and the deadline that cancels nothing
       const parked = await act(state, flow, "run");
       await until(state, parked.requestId!, "completed", 10_000);
 
-      expect(toolResults(seen[1]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[1]!.messages)).toContain('"status":"queued"');
       const read = toolResults(seen[2]!.messages);
-      expect(read).toContain('"status":"completed"');
+      expect(read).toContain('"status":"done"');
       expect(read).toContain("late but kept");
       // Delivered by the read: nothing owed, the slot released, and no notice past its due time either.
       await new Promise((r) => setTimeout(r, 2_500));
@@ -474,7 +474,7 @@ describe("wait on a task: an ending first, and the deadline that cancels nothing
     try {
       const parked = await act(state, flow, "run");
       await until(state, parked.requestId!, "completed", 10_000);
-      expect(toolResults(seen[1]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[1]!.messages)).toContain('"status":"queued"');
       // The request ended: its slot was released, and a later ending owes the notice.
       expect((await storedTasks(state, flow))[0]!.wait).toBeUndefined();
 
@@ -519,8 +519,8 @@ describe.each(STORES)("wait on a task: a deadline that passes while the request 
       // The park took longer than the deadline: it passed while the request parked.
       expect(await statusOf(state, parked.requestId!)).toBe("suspended");
       await until(state, parked.requestId!, "completed", 2_000);
-      expect(toolResults(seen[1]!.messages)).toContain('"status":"pending"');
-      expect((await storedTasks(state, flow))[0]).toMatchObject({ status: "pending" });
+      expect(toolResults(seen[1]!.messages)).toContain('"status":"queued"');
+      expect((await storedTasks(state, flow))[0]).toMatchObject({ status: "queued" });
     } finally {
       await state.dispose();
     }
@@ -544,7 +544,7 @@ describe.each(STORES)("wait on a task: a deadline that passes while the request 
       const parked = await act(state, flow, "run");
       await until(state, parked.requestId!, "completed", 3_000);
       expect(seen).toHaveLength(3);
-      expect(toolResults(seen[2]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[2]!.messages)).toContain('"status":"queued"');
     } finally {
       await state.dispose();
     }

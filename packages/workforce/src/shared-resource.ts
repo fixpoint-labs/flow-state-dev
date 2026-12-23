@@ -172,23 +172,6 @@ export async function writeShared(
   });
 }
 
-/**
- * `data` with `writtenBy` stamped from the session, as {@link writeShared}
- * stamps it: the session's user and, when a worker is running, the worker. A
- * `writtenBy` in `data` is dropped. For a writer that needs its own write,
- * such as a compare-and-swap update that recomputes on retry.
- *
- * @param ctx The block's context.
- * @param data The entry's own fields.
- * @throws When the session has no user, so nothing could be named.
- */
-export function withWrittenBy<T extends Record<string, unknown>>(
-  ctx: Pick<SharedWriteContext, "session">,
-  data: T
-): T & { [WRITTEN_BY_KEY]: WrittenBy } {
-  return signedAs(ctx, data, "A shared entry can't be written") as T & { [WRITTEN_BY_KEY]: WrittenBy };
-}
-
 function signedAs(ctx: Pick<SharedWriteContext, "session">, data: Record<string, unknown>, refusing: string) {
   const userId = ctx.session.identity.userId;
   if (typeof userId !== "string" || userId.length === 0) {

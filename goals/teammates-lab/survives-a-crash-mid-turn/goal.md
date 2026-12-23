@@ -22,7 +22,7 @@
 
 **Controls:** on the same command:
 
-- `GOAL_CONTROL=fresh-store`: the folder's `.flow-state/data/teammates/` is moved aside before the second serve, so it starts on a new store. `conversation` must FAIL.
+- `GOAL_CONTROL=fresh-store`: the folder's `.flow-state/data/teammates/` is moved aside before the second serve, so it starts on a new store. `conversation` must FAIL; `cut-turn` and `task` may go red with it (they read the conversation the fresh store lost).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

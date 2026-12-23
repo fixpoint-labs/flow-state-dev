@@ -103,7 +103,7 @@ describe("a review with something between it and its task", () => {
 
 describe("where each card goes", () => {
   const task = (id: string, asks: ReturnType<typeof hold>[]) =>
-    codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: id, status: "in_progress", run: { sessionId: `run-${id}`, requestId: "q1", attempt: 1 }, asks });
+    codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: id, status: "running", run: { sessionId: `run-${id}`, requestId: "q1", attempt: 1 }, asks });
   /** A message after every hold, so each card is placed before a line. */
   const later = at(300, message("m9", "q1", "user", "Thanks"));
   const filedFor = (id: string, ts: number) => at(ts, filed(`k-${id}`, "q0", { taskId: id, title: id, assignee: "teammates.coder" }));

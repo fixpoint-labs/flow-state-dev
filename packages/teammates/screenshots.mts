@@ -14,6 +14,8 @@
  *   `delegates:`), with the review waiting in it.
  * - `review-card`: that review's card.
  * - `open-review`: the review Open review opens.
+ * - `teammate-conversation`: the conversation of a worker that hands nothing to a coder (Researcher), whose
+ *   composer has no *Code with*.
  *
  * The page's clock is fixed and its motion reduced, and what the server writes fresh on every boot (the
  * run's branch, which carries its id, and the run's time) is masked, so a screen a run didn't touch comes
@@ -96,7 +98,13 @@ try {
   const dialog = page.locator('[role="dialog"]').first();
   await dialog.locator("[data-review-body]").waitFor();
   await dialog.screenshot({ ...shot, path: join(OUT, "open-review.png") });
-  console.log(`screenshots: wrote sidebar, conversation, review-card and open-review to ${OUT}`);
+
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await sidebar.locator('button[data-worker="Researcher"]').click();
+  await page.getByLabel("Message Researcher").waitFor();
+  await page.screenshot({ ...shot, path: join(OUT, "teammate-conversation.png") });
+  console.log(`screenshots: wrote sidebar, conversation, review-card, open-review and teammate-conversation to ${OUT}`);
 } finally {
   await browser.close().catch(() => undefined);
   // The lab logs into the scratch folder until it exits: stop listening first, then remove the folder.

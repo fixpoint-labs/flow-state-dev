@@ -1,10 +1,10 @@
 // FIX-2083.
 /**
- * Which routed task a session by id works now: a workstream's
- * session, the one session several of its user's conversations can route to.
+ * Which routed task a session by id works now: a session a row targets by
+ * id (`targetSessionId`), which several of its user's conversations can route to.
  *
  * Rule 5 (one open task per session) is each board's own check, and a
- * workstream's session is no one board's: two conversations route to it from
+ * session targeted by id is no one board's: two conversations route to it from
  * two boards. So the session has one record, in the user's scope, naming the
  * routed task that holds it and the board that task is on. A board takes the
  * record before it claims a routed task for the session, in one
@@ -17,9 +17,9 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { isTerminalStatus, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
-import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
+import { boardHoldOf, readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
-import { collectionAt } from "../declared-collection";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { conversationLedgerAt } from "./ledger";
 
 /** The resource key the records are declared under. */
@@ -69,7 +69,7 @@ const keyOf = (sessionId: string): string => encodeURIComponent(sessionId);
 async function holds(ctx: BlockContext, holder: RoutedSessionHolder, sessionId: string): Promise<boolean> {
   const ledger = await conversationLedgerAt(ctx, holder.session);
   const row = ledger === undefined ? undefined : await readCommittedTask(ledger, holder.taskId);
-  return row !== undefined && row.targetSessionId === sessionId && !isTerminalStatus(row.status) && row.status !== "held";
+  return row !== undefined && row.targetSessionId === sessionId && !isTerminalStatus(row.status) && boardHoldOf(row, "release") === undefined;
 }
 
 /**
@@ -103,7 +103,7 @@ export async function holdRoutedSession(
 }
 
 /**
- * Record, from the `work` entry, the routed task it just let into
+ * Record, from the `onTaskReceived` entry, the routed task it just let into
  * `sessionId`, when the record names no task that holds it: none yet, or one
  * that has ended or was held (a task claimed by a host before claims took the
  * record, as in a rolling deploy). A record naming a task still open there is

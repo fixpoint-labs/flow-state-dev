@@ -71,7 +71,7 @@ describe("a browser reading its user's conversation boards", () => {
       await host.settled();
 
       const [item] = (await readTasks(host, "alice", conv)).items;
-      expect(item?.clientData).toMatchObject({ goal: "Audit the licenses", status: "completed", assignee: "eng.tasker" });
+      expect(item?.clientData).toMatchObject({ goal: "Audit the licenses", status: "done", assignee: "eng.tasker" });
       expect(item?.clientData.run).toMatchObject({ sessionId: expect.any(String) });
       for (const kept of ["input", "output", "metadata", "writeLog", "createdBy"]) {
         expect(item?.clientData, kept).not.toHaveProperty(kept);

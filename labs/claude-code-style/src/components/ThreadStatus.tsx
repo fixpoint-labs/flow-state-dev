@@ -18,7 +18,7 @@ export function harnessLabelOf(task: CodingBoardTask, labels: Readonly<Record<st
 export const statusColumn = (task: CodingBoardTask) => columnOf(task, false);
 
 /** Whether a thread's task waits on its pull request to merge or close: its run is done, its work isn't. */
-export const waitsOnPullRequest = (task: CodingBoardTask) => task.status === "in_progress" && task.pullRequests.length > 0;
+export const waitsOnPullRequest = (task: CodingBoardTask) => task.status === "waiting" && task.pullRequests.length > 0;
 
 /** What a pull-request wait reads: "PR open · #7", or "PR open" when no number is known. */
 export function pullRequestOpenLine(task: CodingBoardTask): string {
@@ -63,7 +63,7 @@ export function PullRequestOpen({ pullRequests: prs, className }: { pullRequests
  */
 export function ThreadIcon({ task }: { task: CodingBoardTask }) {
   const column = statusColumn(task);
-  if (task.status === "errored") return <span aria-hidden className="mt-0.5 w-3 shrink-0 text-center text-xs leading-none text-destructive">✕</span>;
+  if (task.status === "failed") return <span aria-hidden className="mt-0.5 w-3 shrink-0 text-center text-xs leading-none text-destructive">✕</span>;
   if (column === "resolved") return <span aria-hidden className="mt-0.5 w-3 shrink-0 text-center text-xs leading-none text-muted-foreground">✓</span>;
   if (waitsOnPullRequest(task)) return <span aria-hidden data-icon="pull-request-wait" className="mt-1 size-3 shrink-0 rounded-full border-2 border-dashed border-info" />;
   return (
@@ -80,7 +80,7 @@ export function ThreadIcon({ task }: { task: CodingBoardTask }) {
 }
 
 /** A run that completed at the review deadline: resolved, but never approved. */
-const notReviewed = (task: CodingBoardTask) => task.status === "completed" && task.review === "deadline";
+const notReviewed = (task: CodingBoardTask) => task.status === "done" && task.review === "deadline";
 
 /** A note's first non-empty line, whitespace collapsed; `undefined` when it has none. A status line is one line, and a note can be a whole command or a paragraph. */
 const firstLine = (text: string | null | undefined) => text?.split("\n").find((line) => line.trim() !== "")?.replace(/\s+/g, " ").trim();
@@ -95,8 +95,8 @@ export function statusLine(task: CodingBoardTask): string {
   if (waitsOnPullRequest(task)) return pullRequestOpenLine(task);
   const column = statusColumn(task);
   const label =
-    task.status === "errored" ? "Failed" : task.status === "cancelled" ? "Cancelled" : COLUMNS.find((c) => c.id === column)!.label;
-  const note = task.status === "errored" ? firstLine(task.error) : FINISHED.has(task.status) ? undefined : firstLine(task.asks[0]?.ask.prompt ?? task.statusNote);
+    task.status === "failed" ? "Failed" : task.status === "cancelled" ? "Cancelled" : COLUMNS.find((c) => c.id === column)!.label;
+  const note = task.status === "failed" ? firstLine(task.error) : FINISHED.has(task.status) ? undefined : firstLine(task.asks[0]?.ask.prompt ?? task.statusNote);
   return note ? `${label} · ${note}` : label;
 }
 
@@ -104,7 +104,7 @@ export function statusLine(task: CodingBoardTask): string {
 export function rowNote(task: CodingBoardTask): string {
   if (waitsOnPullRequest(task)) return pullRequestOpenLine(task);
   // `statusLine` already says how a failed or cancelled task ended, never its progress note.
-  if (task.status === "errored" || task.status === "cancelled") return statusLine(task);
+  if (task.status === "failed" || task.status === "cancelled") return statusLine(task);
   return FINISHED.has(task.status) ? "" : (task.asks[0]?.ask.prompt ?? task.statusNote ?? "");
 }
 

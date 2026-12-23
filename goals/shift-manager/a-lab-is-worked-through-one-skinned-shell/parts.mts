@@ -262,13 +262,11 @@ export async function j4(scratch: string, pages: string, browser: Browser, repor
       { path: "/shift-coordinator", surface: "shift-coordinator", owner: "Shift Coordinator (FIX-1719's seat; FIX-1722's view)" },
       { path: "/roster", surface: "roster", owner: "TEAMS, workers, shift status (Workforce; FIX-1723)" },
       { path: `/roster?team=${tree.teams[0]}`, surface: "roster", owner: "a team's workers (Workforce; FIX-1723)" },
-      // A project's four tabs: its Stream is the person's project coordinator; its Board, Workstreams and Brief draw the store's or say there is none.
+      // A project's two tabs: its Stream is the person's project coordinator; its Brief draws the store's or says there is none.
       ...(project === undefined
         ? []
         : [
             { path: `/p/${encodeURIComponent(project)}/stream`, surface: "project-stream-conversation", owner: "a project's Stream: the person's project coordinator (FIX-1793)" },
-            { path: `/p/${encodeURIComponent(project)}/board`, surface: ["project-board", "project-board-none"], owner: "a project's board (FIX-1718, FIX-1793)" },
-            { path: `/p/${encodeURIComponent(project)}/workstreams`, surface: "project-progress", owner: "a project's workstreams (FIX-1718, FIX-1793)" },
             { path: `/p/${encodeURIComponent(project)}/brief`, surface: ["project-brief", "project-brief-none"], owner: "a project's brief (FIX-1718)" },
           ]),
       { path: "/inbox", surface: "inbox", owner: "Inbox (FIX-1652)" },
@@ -350,7 +348,7 @@ export function part4(base: string, report: Report): void {
     ["project", /if \(head === "p" && a !== undefined\) return \{ level: "project", projectId: a, tab: oneOf\(PROJECT_TABS/],
   ];
   for (const [name, re] of pinned) if (!re.test(routes)) report.fail("P4:routes", `the ${name} route is not FIX-1662's pinned shape`);
-  const tabs = { TASK_TABS: "session, diff, checks, brief", PROJECT_TABS: "stream, board, workstreams, brief" };
+  const tabs = { TASK_TABS: "session, diff, checks, brief", PROJECT_TABS: "stream, brief" };
   for (const [name, want] of Object.entries(tabs)) {
     const got = new RegExp(`${name} = \\[([^\\]]*)\\]`).exec(routes)?.[1]?.replace(/"/g, "").split(",").map((s) => s.trim()).join(", ");
     if (got !== want) report.fail("P4:routes", `${name} is [${got}], pinned [${want}]`);

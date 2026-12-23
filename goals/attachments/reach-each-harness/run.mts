@@ -14,18 +14,19 @@
  *           Codex turn, the checkout's `git status` is clean and no per-turn
  *           folder is left under Codex's private temp root.
  *
- * A harness not signed in here is named in the verdict, never skipped.
+ * A harness not signed in here is named in the verdict at `blocked`, never
+ * skipped. One goal-DSL leg; its tags are bare.
  *
  * Control (same command): `GOAL_CONTROL=strip-attachments` patches the session
  * flow's turn to drop the files before `HarnessRunInput`. `names-both` must
- * FAIL for every harness that runs.
+ * FAIL for every harness that runs (also red: `blocked`, for one that can't).
  *
  * Run: pnpm tsx goals/attachments/reach-each-harness/run.mts
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { harnessEnv, harnessModelId, type HarnessBlock, type HarnessReadiness } from "@flow-state-dev/core/harness";
@@ -35,18 +36,8 @@ import { checkCodexReadiness, codexAgent } from "@flow-state-dev/codex";
 import { checkCursorReadiness, cursorAgent } from "@flow-state-dev/cursor";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { harnessSessionFlow } from "@flow-state-dev/harness-manager";
-import {
-  REPO_ROOT,
-  RUN_STAMP,
-  actingAs,
-  assertPatched,
-  describePatches,
-  goalTmpDir,
-  modulePatchEnv,
-  runGoal,
-  silentLogger,
-  type ModulePatch,
-} from "../../lib/index.mts";
+import { actingAs, goalTmpDir, silentLogger } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { wordPng } from "../reach-the-model/png.mts";
 
 const SCRATCH = goalTmpDir("reach-each-harness");
@@ -61,35 +52,6 @@ const WORDS = [
   "CANYON", "HARBOR", "VELVET", "JUNGLE", "PEPPER", "QUARTZ", "SUMMIT", "TULIP", "ZEBRA", "KETTLE",
 ];
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS: Record<string, ModulePatch[]> = {
-  // The turn hands the harness the prompt alone, as before this change.
-  "strip-attachments": [
-    {
-      module: "packages/harness-manager/src/session-flow.ts",
-      from: String.raw`return \{ prompt: input\.prompt, attachments: \[\.\.\.attachments\] \};`,
-      to: "return { prompt: input.prompt };",
-    },
-  ],
-};
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const patches = CONTROLS[CONTROL]!;
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(patches, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, ...modulePatchEnv(patches, REPO_ROOT, mark) },
-  });
-  assertPatched(patches, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
-
-const say = (s: string) => console.error(`[reach-each-harness ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 
 /** A fresh git repository with one commit: the session's checkout. */
@@ -169,75 +131,89 @@ const HARNESSES: Harness[] = [
   },
 ];
 
-await runGoal(async (failures, tell) => {
-  const first = WORDS[randomInt(WORDS.length)]!;
-  let second = first;
-  while (second === first) second = WORDS[randomInt(WORDS.length)]!;
-  say(`words ${first}, ${second}${CONTROL ? `; control ${CONTROL}` : ""}`);
+await goal("attachments › reach each harness", { model: "each harness's own", issue: "FIX-2519" })
+  .control("strip-attachments", {
+    // The turn hands the harness the prompt alone, as before this change.
+    patches: [
+      {
+        module: "packages/harness-manager/src/session-flow.ts",
+        from: String.raw`return \{ prompt: input\.prompt, attachments: \[\.\.\.attachments\] \};`,
+        to: "return { prompt: input.prompt };",
+      },
+    ],
+    mustFail: ["names-both"],
+    alsoRed: ["blocked"],
+  })
+  .it("each signed-in harness names a turn's two images, and Codex leaves nothing behind", async ({ control, fail, check, over, say, evidence: line }) => {
+    const first = WORDS[randomInt(WORDS.length)]!;
+    let second = first;
+    while (second === first) second = WORDS[randomInt(WORDS.length)]!;
+    say(`words ${first}, ${second}${control ? `; control ${control}` : ""}`);
 
-  const evidence: string[] = [];
-  const running: Harness[] = [];
-  for (const harness of HARNESSES) {
-    const readiness = await harness.ready();
-    if (readiness.ready) running.push(harness);
-    else failures.push(`blocked: ${harness.name} is not signed in here: ${readiness.reason}${readiness.remedy ? ` (${readiness.remedy})` : ""}`);
-  }
-  if (running.length === 0) return { failures, evidence: "" };
-
-  const flows = Object.fromEntries(
-    running.map((harness) => [
-      harness.kind,
-      harnessSessionFlow({
-        kind: harness.kind,
-        workspace: { provision: async (place) => checkout(place.sessionId), locate: (place) => checkout(place.sessionId), branch: () => null },
-        agent: harness.agent,
-      }),
-    ]),
-  );
-  const host = createFlowState({
-    flows: Object.values(flows),
-    stores: { goal: { primary: inMemoryStores() } },
-    defaultProfile: "goal",
-    logger: silentLogger,
-    resolvePrincipal: (context: { request?: Request }) => {
-      const user = context.request?.headers.get("x-user");
-      return typeof user === "string" ? { userId: user, orgId: ORG_ID } : null;
-    },
-  } as never);
-  const { client } = actingAs(host as never, USER_ID);
-
-  for (const harness of running) {
-    const flow = client.flow(harness.kind);
-    const shots: FileContent[] = [];
-    for (const [i, word] of [first, second].entries()) {
-      shots.push(await flow.upload({ data: wordPng(word), mediaType: "image/png", filename: `image-${i + 1}.png` }));
+    const evidence: string[] = [];
+    const running: Harness[] = [];
+    for (const harness of HARNESSES) {
+      const readiness = await harness.ready();
+      if (readiness.ready) running.push(harness);
+      else fail("blocked", `${harness.name} is not signed in here: ${readiness.reason}${readiness.remedy ? ` (${readiness.remedy})` : ""}`);
     }
-    const sessionId = (await flow.createSession({ state: { model: harness.model } } as never)).id;
-    const foldersBefore = new Set(codexTurnFolders());
-    const sent = await flow.send("turn", { prompt: PROMPT }, { sessionId, attachments: shots });
-    const { status } = await sent.wait({ pollMs: 250, timeoutMs: TURN_TIMEOUT_MS });
-    const listed = await client.sessions.requests(sessionId, { includeResultOutput: true, limit: 10 });
-    const output = (listed.find((request) => request.id === sent.id)?.result as { output?: { finalMessage?: string | null } } | undefined)?.output;
-    const reply = output?.finalMessage ?? "";
-    say(`${harness.name}: ${status}; reply "${reply.slice(0, 160)}"`);
-    evidence.push(`${harness.name} ${status} "${reply.slice(0, 80)}"`);
-    if (status !== "completed") failures.push(`${harness.name}: the turn ended ${status}`);
+    if (running.length === 0) return;
 
-    // names-both: the harness read both images.
-    for (const word of tell.over(`names-both · ${harness.name}'s two words`, [first, second])) {
-      if (!reply.toUpperCase().includes(word)) failures.push(`names-both: ${harness.name}'s reply does not name ${word}: "${reply.slice(0, 200)}"`);
+    const flows = Object.fromEntries(
+      running.map((harness) => [
+        harness.kind,
+        harnessSessionFlow({
+          kind: harness.kind,
+          workspace: { provision: async (place) => checkout(place.sessionId), locate: (place) => checkout(place.sessionId), branch: () => null },
+          agent: harness.agent,
+        }),
+      ]),
+    );
+    const host = createFlowState({
+      flows: Object.values(flows),
+      stores: { goal: { primary: inMemoryStores() } },
+      defaultProfile: "goal",
+      logger: silentLogger,
+      resolvePrincipal: (context: { request?: Request }) => {
+        const user = context.request?.headers.get("x-user");
+        return typeof user === "string" ? { userId: user, orgId: ORG_ID } : null;
+      },
+    } as never);
+    const { client } = actingAs(host as never, USER_ID);
+
+    for (const harness of running) {
+      const flow = client.flow(harness.kind);
+      const shots: FileContent[] = [];
+      for (const [i, word] of [first, second].entries()) {
+        shots.push(await flow.upload({ data: wordPng(word), mediaType: "image/png", filename: `image-${i + 1}.png` }));
+      }
+      const sessionId = (await flow.createSession({ state: { model: harness.model } } as never)).id;
+      const foldersBefore = new Set(codexTurnFolders());
+      const sent = await flow.send("turn", { prompt: PROMPT }, { sessionId, attachments: shots });
+      const { status } = await sent.wait({ pollMs: 250, timeoutMs: TURN_TIMEOUT_MS });
+      const listed = await client.sessions.requests(sessionId, { includeResultOutput: true, limit: 10 });
+      const output = (listed.find((request) => request.id === sent.id)?.result as { output?: { finalMessage?: string | null } } | undefined)?.output;
+      const reply = output?.finalMessage ?? "";
+      say(`${harness.name}: ${status}; reply "${reply.slice(0, 160)}"`);
+      evidence.push(`${harness.name} ${status} "${reply.slice(0, 80)}"`);
+      check("turn", status === "completed", `${harness.name}'s turn ended ${status}`);
+
+      // names-both: the harness read both images.
+      for (const word of over(`names-both · ${harness.name}'s two words`, [first, second])) {
+        check("names-both", reply.toUpperCase().includes(word), `${harness.name}'s reply does not name ${word}: "${reply.slice(0, 200)}"`);
+      }
+
+      if (harness.name === "Codex") {
+        // checkout-clean: the images never landed in the checkout.
+        const porcelain = execFileSync("git", ["-C", checkout(sessionId), "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" }).trim();
+        check("checkout-clean", porcelain === "", `Codex's checkout is not clean after the turn:\n${porcelain}`);
+        // folder-gone: no per-turn folder outlived the turn.
+        const left = codexTurnFolders().filter((name) => !foldersBefore.has(name));
+        check("folder-gone", left.length === 0, `the turn's folder is still there: ${left.join(", ")}`);
+        evidence.push(`Codex checkout ${porcelain === "" ? "clean" : "dirty"}, ${left.length} folder(s) left`);
+      }
     }
 
-    if (harness.name === "Codex") {
-      // checkout-clean: the images never landed in the checkout.
-      const porcelain = execFileSync("git", ["-C", checkout(sessionId), "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" }).trim();
-      if (porcelain !== "") failures.push(`checkout-clean: Codex's checkout is not clean after the turn:\n${porcelain}`);
-      // folder-gone: no per-turn folder outlived the turn.
-      const left = codexTurnFolders().filter((name) => !foldersBefore.has(name));
-      if (left.length > 0) failures.push(`folder-gone: the turn's folder is still there: ${left.join(", ")}`);
-      evidence.push(`Codex checkout ${porcelain === "" ? "clean" : "dirty"}, ${left.length} folder(s) left`);
-    }
-  }
-
-  return { failures, evidence: `words ${first}/${second}; ${evidence.join("; ")}` };
-});
+    line(`words ${first}/${second}; ${evidence.join("; ")}`);
+  })
+  .run();

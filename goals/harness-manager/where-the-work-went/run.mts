@@ -1,11 +1,14 @@
 /**
  * Goal check for `goal.md` beside this file: wherever a coding run worked, a
  * person sees its branch and commit count, and the commands they copy reach
- * the work. Model-free: the harness is a script that commits.
+ * the work. Model-free: the harness is a script that commits. Built on the
+ * goal DSL: each control is a scratch patch applied as the code loads, and runs
+ * only its own leg.
  *
  * Run:      pnpm tsx goals/harness-manager/where-the-work-went/run.mts
  * Controls: GOAL_CONTROL=no-record (must FAIL a:recorded) · GOAL_CONTROL=no-base (must FAIL b:log)
  *           GOAL_CONTROL=no-viewer (must FAIL a:attached)
+ * `--list` prints the legs and controls.
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import { execFileSync } from "node:child_process";
@@ -17,28 +20,19 @@ import type { HarnessBlock, HarnessCallbackContext } from "@flow-state-dev/core/
 import { harnessSessionFlow, harnessStub, workPlace, type ModeSpec } from "@flow-state-dev/harness-manager";
 import { localRepoWorkspaceHost, type WorktreeResourceState } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import {
-  actingAs,
-  goalTmpDir,
-  runPatchedGoal,
-  loadFixture,
-  runGoal,
-  silentLogger,
-  untilIdle,
-  type ModulePatch,
-} from "../../lib/index.mts";
+import { actingAs, loadFixture, silentLogger, untilIdle, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { harnessGoalFlow } from "../host.mts";
 
 const fixture = loadFixture<{ sessionSubjects: string[]; taskSubject: string; issue: string; phase: string; epic: string }>(
   import.meta.url,
   "input.json",
 );
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "where-the-work-went-user";
 const SESSION_KIND = "where-session";
 
-/** Each control: its patch to the code under test, and the leg it runs. */
-const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
+/** Each control: its patch to the code under test, the leg it runs, and the tag it must fail. */
+const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; mustFail: string[] }> = {
   // The session flow never points at its worktree's row.
   "no-record": {
     patches: [
@@ -49,6 +43,7 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
       },
     ],
     legs: ["a"],
+    mustFail: ["a:recorded"],
   },
   // workPlace ignores who is looking, so an attached session reads as the owner.
   "no-viewer": {
@@ -60,6 +55,7 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
       },
     ],
     legs: ["a"],
+    mustFail: ["a:attached"],
   },
   // The manager's output names no base.
   "no-base": {
@@ -71,26 +67,9 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[] }> = {
       },
     ],
     legs: ["b"],
+    mustFail: ["b:log"],
   },
 };
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-
-// A control re-runs this file with its patch applied as the code loads.
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const patches = CONTROLS[CONTROL]!.patches;
-  process.exit(runPatchedGoal({
-    patches,
-    scratch: goalTmpDir("where-the-work-went-mark"),
-    label: `control ${CONTROL}:`,
-    env: { GOAL_LEGS: CONTROLS[CONTROL]!.legs.join(",") },
-    verify: "unless-usage-error"
-  }).status);
-}
-const legs = new Set((process.env.GOAL_LEGS ?? "a,b").split(",").map((s) => s.trim()));
-
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.email=goal@example.com", "-c", "user.name=goal", ...args], { cwd, encoding: "utf8" }).trim();
 /** A command as a person pastes it into a shell, from `cwd`. */
@@ -122,13 +101,13 @@ function neverResolvesAModel(): never {
 }
 const modelResolver = Object.assign(neverResolvesAModel, { resolveId: neverResolvesAModel }) as never;
 
-await runGoal(async (failures) => {
-  const { createFlowState, inMemoryStores, runAction } = await import("@flow-state-dev/engine");
-  const evidence: string[] = [];
-
-  // ── a · harness sessions, read through the client as a page reads them ──
-  if (legs.has("a")) {
+const declared = goal("harness-manager › where the work went", { model: "n/a" });
+for (const [name, control] of Object.entries(CONTROLS)) declared.control(name, control);
+await declared
+  .leg("a", "a harness session's row names its branch, base and commit count, and the copied commands reach the work", async ({ fail, evidence, defer }) => {
+    const { createFlowState, inMemoryStores } = await import("@flow-state-dev/engine");
     const { root, repo } = scratchRepo();
+    defer(() => rmSync(root, { recursive: true, force: true }));
     const base = git(repo, "rev-parse", "HEAD");
     const host = localRepoWorkspaceHost({ root: join(root, "worktrees"), repo, baseRef: "HEAD" });
     const source = { kind: "repo" as const, repo, baseRef: "HEAD" };
@@ -183,31 +162,34 @@ await runGoal(async (failures) => {
       return items.map((item) => item.clientData).find((row) => row?.key === key);
     };
 
+    let recorded = true;
     for (const [turn, expected] of [[1, 1], [2, 2]] as const) {
       await http.act(SESSION_KIND, sessionId, "turn", { prompt: `turn ${turn}` });
       const row = await rowOf(sessionId);
       if (row === undefined) {
-        failures.push(`a:recorded — after turn ${turn} the session points at no worktree row`);
+        recorded = false;
+        fail("recorded", `after turn ${turn} the session points at no worktree row`);
         break;
       }
       if (row.branch !== branchOf(sessionId) || row.baseCommit !== base || !existsSync(row.path ?? "")) {
-        failures.push(`a:recorded — after turn ${turn}: ${JSON.stringify(row)}; wanted branch ${branchOf(sessionId)}, base ${base}, an existing path`);
+        recorded = false;
+        fail("recorded", `after turn ${turn}: ${JSON.stringify(row)}; wanted branch ${branchOf(sessionId)}, base ${base}, an existing path`);
       }
-      if (row.commits !== expected) failures.push(`a:count — after turn ${turn} the row's count is ${row.commits}, wanted ${expected}`);
+      if (row.commits !== expected) fail("count", `after turn ${turn} the row's count is ${row.commits}, wanted ${expected}`);
     }
     const ownerRow = await rowOf(sessionId);
     const place = workPlace(ownerRow, { session: sessionId });
     if (place !== null && place.commands.cd !== null && place.commands.log !== null) {
       const onBranch = shell(root, `${place.commands.cd} && git rev-parse --abbrev-ref HEAD`);
-      if (onBranch !== branchOf(sessionId)) failures.push(`a:cd — the copied cd lands on ${onBranch}`);
+      if (onBranch !== branchOf(sessionId)) fail("cd", `the copied cd lands on ${onBranch}`);
       const logged = shell(root, `${place.commands.cd} && ${place.commands.log} --format=%s`).split("\n").reverse();
       if (JSON.stringify(logged) !== JSON.stringify(fixture.sessionSubjects)) {
-        failures.push(`a:log — the copied git log lists ${JSON.stringify(logged)}, wanted ${JSON.stringify(fixture.sessionSubjects)}`);
+        fail("log", `the copied git log lists ${JSON.stringify(logged)}, wanted ${JSON.stringify(fixture.sessionSubjects)}`);
       }
-      if (place.attachedTo !== null) failures.push(`a:attached — the owner's own view says attached to ${place.attachedTo}`);
-      evidence.push(`a: ${place.commits} commits on ${place.branch} ("${place.name}"); \`${place.commands.log}\` lists the session's subjects`);
-    } else if (!failures.some((f) => f.startsWith("a:recorded"))) {
-      failures.push(`a:commands — workPlace gave ${JSON.stringify(place)}`);
+      if (place.attachedTo !== null) fail("attached", `the owner's own view says attached to ${place.attachedTo}`);
+      evidence(`${place.commits} commits on ${place.branch} ("${place.name}"); \`${place.commands.log}\` lists the session's subjects`);
+    } else if (recorded) {
+      fail("commands", `workPlace gave ${JSON.stringify(place)}`);
     }
     // A second session attached to the same worktree reads the same row, and says whose it is.
     if (ownerRow !== undefined) {
@@ -216,17 +198,16 @@ await runGoal(async (failures) => {
       const guestRow = await rowOf(guest);
       const guestPlace = workPlace(guestRow, { session: guest });
       if (guestRow?.key !== ownerRow.key || guestPlace?.attachedTo !== sessionId || guestPlace.commits !== 2) {
-        failures.push(`a:attached — the attached session reads ${JSON.stringify(guestPlace)} from ${JSON.stringify(guestRow)}`);
+        fail("attached", `the attached session reads ${JSON.stringify(guestPlace)} from ${JSON.stringify(guestRow)}`);
       } else {
-        evidence.push(`a: an attached session reads the same row, attached to ${sessionId}`);
+        evidence(`an attached session reads the same row, attached to ${sessionId}`);
       }
     }
-    rmSync(root, { recursive: true, force: true });
-  }
-
-  // ── b · a board task, its output read as a row carries it ──────────────────
-  if (legs.has("b")) {
+  })
+  .leg("b", "a board task's output names its branch and base, and the copied commands reach the work", async ({ fail, evidence, defer }) => {
+    const { createFlowState, inMemoryStores, runAction } = await import("@flow-state-dev/engine");
     const { root, repo } = scratchRepo();
+    defer(() => rmSync(root, { recursive: true, force: true }));
     const stub = harnessStub({ duringRun: (run) => commit(run.cwd, fixture.taskSubject) });
     const mode: ModeSpec = { name: fixture.phase, instructions: () => "make the change", doneWhen: { check: () => true } };
     const built = harnessGoalFlow({
@@ -265,24 +246,21 @@ await runGoal(async (failures) => {
     await untilIdle(runtime.stores);
     const { rows } = await call<{ rows: Array<{ status: string; output: unknown }> }>("status", { issue: fixture.issue });
     const row = rows[0];
-    if (row?.status !== "completed") {
-      failures.push(`b:completed — the task is ${row?.status ?? "missing"}: ${JSON.stringify(row)}`);
+    if (row?.status !== "done") {
+      fail("completed", `the task is ${row?.status ?? "missing"}: ${JSON.stringify(row)}`);
     } else {
       const place = workPlace(row.output);
       if (place === null || place.commits !== 1 || place.path === null) {
-        failures.push(`b:output — the output reads as ${JSON.stringify(place)} from ${JSON.stringify(row.output)}`);
+        fail("output", `the output reads as ${JSON.stringify(place)} from ${JSON.stringify(row.output)}`);
       } else if (place.commands.log === null) {
-        failures.push(`b:log — the output names no base, so there is no git log to copy: ${JSON.stringify(row.output)}`);
+        fail("log", `the output names no base, so there is no git log to copy: ${JSON.stringify(row.output)}`);
       } else {
         const logged = shell(root, `${place.commands.cd} && ${place.commands.log} --format=%s`);
-        if (logged !== fixture.taskSubject) failures.push(`b:log — the copied git log lists ${JSON.stringify(logged)}`);
+        if (logged !== fixture.taskSubject) fail("log", `the copied git log lists ${JSON.stringify(logged)}`);
         const onBranch = shell(root, `${place.commands.cd} && git rev-parse --abbrev-ref HEAD`);
-        if (onBranch !== place.branch) failures.push(`b:cd — the copied cd lands on ${onBranch}, not ${place.branch}`);
-        evidence.push(`b: ${place.commits} commit on ${place.branch}; \`${place.commands.log}\` lists "${logged}"`);
+        if (onBranch !== place.branch) fail("cd", `the copied cd lands on ${onBranch}, not ${place.branch}`);
+        evidence(`${place.commits} commit on ${place.branch}; \`${place.commands.log}\` lists "${logged}"`);
       }
     }
-    rmSync(root, { recursive: true, force: true });
-  }
-
-  return { failures, evidence: evidence.join("\n") };
-});
+  })
+  .run();

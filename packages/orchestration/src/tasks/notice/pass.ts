@@ -152,7 +152,9 @@ export async function payBoardDebts(
   for (const row of rows) {
     const due = noticeDueAt(row);
     if (due === undefined || options.resend === false) continue;
-    const owed = owedNotices(row, ref.collectionId, rows, options.filerOf);
+    // A failure's or a cancel's notice names what it cancelled: read them before it is built.
+    if (row.status === "failed" || row.status === "cancelled") await ref.loadCancelledBy?.(row.id);
+    const owed = owedNotices(row, ref.collectionId, ref.list(), options.filerOf);
     const sendsNow = (notice: TaskNotice): boolean => {
       const heldFor = heldWhileRunning(row, notice);
       return heldFor !== undefined && released.has(heldFor);
@@ -215,7 +217,7 @@ export async function payBoardDebts(
     if (held !== undefined) owe(Math.max(held, now + NOTICE_DUE_MS));
     // A claimed row's lease: if its worker died, the lease lapses, and the
     // pass at its end reclaims the row.
-    if (options.leases !== false && row.status === "in_progress" && row.leaseUntil != null && !isTerminalStatus(row.status)) owe(row.leaseUntil);
+    if (options.leases !== false && row.status === "running" && row.leaseUntil != null && !isTerminalStatus(row.status)) owe(row.leaseUntil);
   }
   return { nextDue };
 }

@@ -85,7 +85,7 @@ const startedAt = Date.UTC(2026, 10, 4, 9, 0);
 /** One running task on eng's board. */
 function lab(): { directory: DirectoryFixture; view: InboxViewValue } {
   const workers = [toWorker({ id: "eng.coder", kind: "coder" })!];
-  const running = boardTaskOf("s_eng.tasks", "s_eng", "E-1", { id: "E-1", title: "E-1 title", status: "in_progress", assignee: "coder", startedAt });
+  const running = boardTaskOf("s_eng.tasks", "s_eng", "E-1", { id: "E-1", title: "E-1 title", status: "running", assignee: "coder", startedAt });
   return { directory: { sessions: [], inventory: { ok: true, value: { workers } } }, view: inboxViewOf([running]) };
 }
 

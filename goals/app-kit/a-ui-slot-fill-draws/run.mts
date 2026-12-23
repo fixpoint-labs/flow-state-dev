@@ -35,14 +35,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build, type Plugin } from "esbuild";
 import type { Page } from "playwright";
-import { fixturePath, freePort, goalTmpDir, REPO_ROOT, runGoal, startHost, type Host } from "../../lib/index.mts";
+import { fixturePath, freePort, goalTmpDir, REPO_ROOT, type Host, type StartHostOptions } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROL !== "no-import" && CONTROL !== "no-stylesheet") {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: no-import, no-stylesheet`);
-  process.exit(2);
-}
 
 const scratch = goalTmpDir("a-ui-slot-fill-draws");
 const staticDir = join(scratch, "static");
@@ -65,8 +60,8 @@ const CONTROLS: Record<string, Plugin> = {
   ),
 };
 
-/** Build the app's page once, and return its bundle's hash. */
-async function buildPage(): Promise<string> {
+/** Build the app's page once, under `control`'s loader when one is named, and return its bundle's hash. */
+async function buildPage(control: string): Promise<string> {
   await build({
     entryPoints: [fixture("page.tsx")],
     bundle: true,
@@ -76,7 +71,7 @@ async function buildPage(): Promise<string> {
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
     logLevel: "silent",
-    plugins: CONTROL === "" ? [] : [CONTROLS[CONTROL]!],
+    plugins: control === "" ? [] : [CONTROLS[control]!],
   });
   writeFileSync(join(staticDir, "index.html"), `<!doctype html><html><head><meta charset="utf-8"><title>goal app</title></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
   return pageHash();
@@ -84,8 +79,8 @@ async function buildPage(): Promise<string> {
 
 const pageHash = () => createHash("sha256").update(readFileSync(join(staticDir, "app.js"))).digest("hex");
 
-async function startGoalHost(fills: string, port: number): Promise<Host> {
-  return startHost({
+function startGoalHost(host: (options: StartHostOptions) => Promise<Host>, fills: string, port: number): Promise<Host> {
+  return host({
     name: `the goal host (${fills})`,
     command: "pnpm",
     args: ["exec", "tsx", fixture("server.mts")],
@@ -115,47 +110,47 @@ async function read(page: Page, origin: string, waitFor: string): Promise<{ text
   };
 }
 
-await runGoal(async (failures, tell) => {
-  const builtHash = await buildPage();
-  const browser = await launchChromium();
-  const port = await freePort();
-  let host = await startGoalHost("good,bad", port);
-  try {
+await goal("app-kit › a ui slot fill draws", { model: "n/a" })
+  .control("no-import", { mustFail: ["a:good"], alsoRed: ["a:one-react", "a:bundled", "a:styled", "a:in-place", "b:late"] })
+  .control("no-stylesheet", { mustFail: ["a:styled"] })
+  .setup(async ({ control, defer, host }) => {
+    const builtHash = await buildPage(control);
+    const browser = await launchChromium();
+    defer(() => browser.close());
+    const port = await freePort();
+    const first = await startGoalHost(host, "good,bad", port);
     // The page's sign-in: the host reads this cookie on the view and on every fill's import.
     const signedIn = await browser.newContext();
-    await signedIn.addCookies([{ name: "goal-session", value: "goal-user", url: host.origin }]);
+    await signedIn.addCookies([{ name: "goal-session", value: "goal-user", url: first.origin }]);
     const page = await signedIn.newPage();
     const consoleErrors: string[] = [];
     page.on("console", (message) => {
       if (message.type() === "error") consoleErrors.push(message.text());
     });
-
+    return { builtHash, port, first, page, consoleErrors };
+  })
+  .leg("a", "the page draws the good fill with the page's React, its library and stylesheet, and the bad one's error in its place", async ({ page, first: host, consoleErrors, check, fail, over, evidence }) => {
     const first = await read(page, host.origin, "good fill drawn");
-    tell.over("a · the page's text", first.text.split("\n").filter((line) => line.trim() !== ""));
-    if (!first.text.includes("good fill drawn, 2 times over")) failures.push(`a:good: the good fill's text isn't on the page; it shows: ${JSON.stringify(first.text)}`);
-    if (!first.text.includes("page user: goal-user")) failures.push(`a:one-react: the good fill didn't read the page's user through a hook; the page shows: ${JSON.stringify(first.text)}`);
+    over("the page's text", first.text.split("\n").filter((line) => line.trim() !== ""));
+    check("good", first.text.includes("good fill drawn, 2 times over"), `the good fill's text isn't on the page; it shows: ${JSON.stringify(first.text)}`);
+    check("one-react", first.text.includes("page user: goal-user"), `the good fill didn't read the page's user through a hook; the page shows: ${JSON.stringify(first.text)}`);
     const secondReact = consoleErrors.filter((line) => /Invalid hook call|more than one copy of React/i.test(line));
-    if (secondReact.length > 0) failures.push(`a:one-react: the browser reported a second React: ${secondReact.join(" | ")}`);
-    if (!first.text.includes("library bundled")) failures.push(`a:bundled: the good fill's clsx output isn't on the page`);
+    check("one-react", secondReact.length === 0, `the browser reported a second React: ${secondReact.join(" | ")}`);
+    check("bundled", first.text.includes("library bundled"), `the good fill's clsx output isn't on the page`);
     // `fixtures/ui/good.css` colours the line rgb(12, 34, 56); the page's own colour is the browser's default.
-    if (first.goodColor !== "rgb(12, 34, 56)") failures.push(`a:styled: the good fill's line isn't drawn in its stylesheet's colour; it is ${JSON.stringify(first.goodColor)}`);
+    check("styled", first.goodColor === "rgb(12, 34, 56)", `the good fill's line isn't drawn in its stylesheet's colour; it is ${JSON.stringify(first.goodColor)}`);
     const badAlert = first.alerts.find((alert) => alert.includes("the bad fill threw on purpose"));
-    if (badAlert === undefined) failures.push(`a:in-place: no error for the bad fill is drawn; alerts: ${JSON.stringify(first.alerts)}`);
-    else if (!badAlert.includes("The bad panel")) failures.push(`a:in-place: the error doesn't name the bad fill's place: ${JSON.stringify(badAlert)}`);
-
-    host.stop();
-    await host.exited;
-    host = await startGoalHost("good,bad,late", port);
-    const second = await read(page, host.origin, "late fill drawn");
-    if (!second.text.includes("late fill drawn after a restart")) failures.push(`b:late: the fill added after the restart isn't on the page; it shows: ${JSON.stringify(second.text)}`);
-    if (pageHash() !== builtHash) failures.push("b:no-rebuild: the page's bundle changed");
-
-    return {
-      failures,
-      evidence: `first page: ${JSON.stringify(first.text)}; good fill's colour: ${first.goodColor}; alerts: ${JSON.stringify(first.alerts)}; after restart: ${JSON.stringify(second.text)}; page bundle ${builtHash.slice(0, 12)} unchanged`,
-    };
-  } finally {
-    host.stop();
-    await browser.close();
-  }
-});
+    if (badAlert === undefined) fail("in-place", `no error for the bad fill is drawn; alerts: ${JSON.stringify(first.alerts)}`);
+    else check("in-place", badAlert.includes("The bad panel"), `the error doesn't name the bad fill's place: ${JSON.stringify(badAlert)}`);
+    evidence(`first page: ${JSON.stringify(first.text)}; good fill's colour: ${first.goodColor}; alerts: ${JSON.stringify(first.alerts)}`);
+  })
+  .leg("b", "after a restart with one more plugin, its fill draws and the page is not rebuilt", async ({ page, port, first: firstHost, builtHash, host, check, evidence }) => {
+    firstHost.stop();
+    await firstHost.exited;
+    const restarted = await startGoalHost(host, "good,bad,late", port);
+    const second = await read(page, restarted.origin, "late fill drawn");
+    check("late", second.text.includes("late fill drawn after a restart"), `the fill added after the restart isn't on the page; it shows: ${JSON.stringify(second.text)}`);
+    check("no-rebuild", pageHash() === builtHash, "the page's bundle changed");
+    evidence(`after restart: ${JSON.stringify(second.text)}; page bundle ${builtHash.slice(0, 12)} unchanged`);
+  })
+  .run();

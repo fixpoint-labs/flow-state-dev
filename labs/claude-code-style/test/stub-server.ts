@@ -64,7 +64,6 @@ export const underReview = (task: CodingBoardTask, stop = "stop-1"): CodingBoard
   codingBoardTask({
     ...task,
     asks: [reviewHold(stop)],
-    state: undefined,
     run: { ...RUN, attempt: 1 },
   });
 

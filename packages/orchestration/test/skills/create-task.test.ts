@@ -58,7 +58,7 @@ describe("createTask starts a task as its start setting says", () => {
       const collection = await board();
       const result = await run(tool(toolsOf(collection, dispatches), "createTask"), { goal: "Draft", assignee: "writer" });
       expect(result).toEqual({ ok: true, taskId: result.taskId });
-      expect(collection.get(result.taskId!)!.status).toBe("pending");
+      expect(collection.get(result.taskId!)!.status).toBe("queued");
       expect((await collection.claim("writer-worker"))?.id).toBe(result.taskId);
     });
 
@@ -66,9 +66,9 @@ describe("createTask starts a task as its start setting says", () => {
       const collection = await board();
       const tools = toolsOf(collection, dispatches);
       const result = await run(tool(tools, "createTask"), { goal: "Draft", assignee: "writer", held: true });
-      expect(result).toMatchObject({ ok: true, status: "held" });
+      expect(result).toMatchObject({ ok: true, status: "waiting" });
       for (let touch = 0; touch < 5; touch++) expect(await collection.claim("writer-worker")).toBeNull();
-      expect((await run(tool(tools, "updateTask"), { id: result.taskId!, status: "pending" })).ok).toBe(true);
+      expect((await run(tool(tools, "updateTask"), { id: result.taskId!, status: "queued" })).ok).toBe(true);
       expect((await collection.claim("writer-worker"))?.id).toBe(result.taskId);
     });
   }
@@ -77,16 +77,16 @@ describe("createTask starts a task as its start setting says", () => {
     const collection = await board();
     const actions = taskToolActions("desk", async () => collection, roster, { dispatches: true });
     const result = (await runForTest(actions["createTask_desk"]!.block as never, { goal: "Draft", assignee: "ops", held: true } as never, boardCtx())) as Result;
-    expect(result).toMatchObject({ ok: true, status: "held" });
-    expect(collection.get(result.taskId!)!.status).toBe("held");
+    expect(result).toMatchObject({ ok: true, status: "waiting" });
+    expect(collection.get(result.taskId!)!.status).toBe("waiting");
   });
 
   it("updateTask({ status: \"pending\" }) releases a held row while it stands (D1)", async () => {
     const collection = await board();
     const tools = toolsOf(collection, true);
     const added = await run(tool(tools, "createTask"), { goal: "Draft", assignee: "writer", held: true });
-    expect((await run(tool(tools, "updateTask"), { id: added.taskId!, status: "pending" })).ok).toBe(true);
-    expect(collection.get(added.taskId!)!.status).toBe("pending");
+    expect((await run(tool(tools, "updateTask"), { id: added.taskId!, status: "queued" })).ok).toBe(true);
+    expect(collection.get(added.taskId!)!.status).toBe("queued");
   });
 
   it("offers no dispatchTask on any board: createTask starts a task (FIX-2083)", async () => { // retired-name-refusal: refusal test

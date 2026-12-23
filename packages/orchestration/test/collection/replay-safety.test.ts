@@ -128,7 +128,7 @@ describe.each(backings)("%s — a replayed write reports only what committed", (
       async (c) => {
         await c.createTask({ id: "t1", goal: "t1", input: {} });
       },
-      (task) => ({ ...task, status: "in_progress", leaseUntil: 10_000_000 })
+      (task) => ({ ...task, status: "running", leaseUntil: 10_000_000 })
     );
 
     const claimed = await collection.claim("worker-2");

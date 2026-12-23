@@ -23,7 +23,7 @@ describe("a task's brief files", () => {
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "say what the screenshot shows", attachments: [shot] });
 
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("pending");
+    expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("queued");
     const second = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
     expect(second.result.error, messageOf(second.result.error)).toBeUndefined();
 

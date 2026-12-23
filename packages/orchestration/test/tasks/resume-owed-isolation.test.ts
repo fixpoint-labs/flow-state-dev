@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { TaskCollectionRef } from "../../src/tasks";
 import { payOwedResumes } from "../../src/tasks/helpers/wait-on-task";
 
-const row = (id: string) => ({ id, status: "completed", output: id, wait: { gateId: `wait:b:${id}`, deadline: 1 }, resumeOwed: true });
+const row = (id: string) => ({ id, status: "done", output: id, wait: { gateId: `wait:b:${id}`, deadline: 1 }, resumeOwed: true });
 
 function board(clearFails: ReadonlySet<string>) {
   const cleared: string[] = [];

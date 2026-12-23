@@ -18,6 +18,10 @@
  * review offers a plain Accept that lands nothing. A failed read says why, with
  * Retry. A coding run's changed files open into their patches in place, read
  * from the run's session as each is opened (`usePatchReader`).
+ *
+ * Any other review (a model's `askUser` review) has no verdict schema, so the
+ * registry draws it as a free-text question that shows only the prompt; the
+ * card draws the stop's data above it, so the user sees the work they judge.
  */
 import { useMemo } from "react";
 import type { OutputItem } from "@flow-state-dev/core/items";
@@ -64,7 +68,14 @@ export function AskCard({ hold, titled = false }: { hold: InboxHold<InboxAsk>; t
       {item.kind === "review" && takesReviewVerdict(item.resumeSchema) ? (
         <ReviewSuspension item={item} review={reviewDetail(item.data)} {...(loadPatch !== undefined ? { loadPatch } : {})} />
       ) : (
-        <SuspensionCard item={item} />
+        <>
+          {item.kind === "review" && item.data !== undefined && (
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs" data-testid="ask-review-data">
+              {JSON.stringify(item.data, null, 2)}
+            </pre>
+          )}
+          <SuspensionCard item={item} />
+        </>
       )}
     </SessionItemsProvider>
   );

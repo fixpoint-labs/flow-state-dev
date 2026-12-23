@@ -12,5 +12,12 @@ export default defineConfig({
       "@flow-state-dev/teammates/sidebar": fileURLToPath(new URL("./src/components/sidebar-bodies.tsx", import.meta.url)),
     },
   },
-  test: { include: ["test/**/*.test.{ts,tsx}"], environment: "node", setupFiles: ["test/setup.ts"] },
+  test: {
+    include: ["test/**/*.test.{ts,tsx}"],
+    environment: "node",
+    setupFiles: ["test/setup.ts"],
+    // A desktop window, wide enough for every pane: happy-dom's own 1024px is a narrow window to the teammate's
+    // panel (`lib/rail.ts`), which a test of a phone or a tablet sets on purpose.
+    environmentOptions: { happyDOM: { width: 1440, height: 900 } },
+  },
 });

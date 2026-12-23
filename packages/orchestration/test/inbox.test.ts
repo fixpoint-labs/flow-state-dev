@@ -31,7 +31,7 @@ const stopped = (id: string, suspensionId: string, over: Partial<InboxTaskInput>
   id,
   title: `do ${id}`,
   assignee: "ops.helper",
-  status: "in_progress",
+  status: "running",
   updatedAt: 100,
   run: { sessionId: `run_${id}`, requestId: `req_${id}` },
   holds: [mirror(`req_${id}`, suspensionId, "approval", `Approve ${id}?`)],
@@ -94,9 +94,9 @@ describe("inboxItems: one item type", () => {
     expect(held.answerable).toBe(true);
   });
 
-  it("keeps listing a stop while a notice or steer turn runs: admission clears keptOpenBy, keeps the mirror", () => {
-    // `admitClaimedTask` for a turn that is not the task's own: `keptOpenBy` cleared, the mirror kept, still running.
-    const turning = { ...stopped("t1", "sp1"), keptOpenBy: null };
+  it("keeps listing a stop while a notice or steer turn runs: admission takes the turn up, keeps the mirror", () => {
+    // `admitClaimedTask` for a turn that is not the task's own: running again, the mirror kept.
+    const turning = { ...stopped("t1", "sp1"), status: "running" as const };
     const items = inboxItems({ rows: [turning], suspensions: [found("sp1", { sessionId: "run_t1", requestId: "req_t1" })], flowOf: flows });
     expect(items.map((i) => [i.id, i.answerable])).toEqual([[taskItemId(BOARD, "t1"), true]]);
     expect(taskTruthOf([turning])).toEqual([{ board: BOARD, taskId: "t1", suspensionHolds: [holdId("req_t1", "sp1")], ownHolds: [] }]);
@@ -125,9 +125,9 @@ describe("inboxItems: one item type", () => {
   it("lists nothing for a row that holds nothing, or a finished one whose kept mirror only addresses its owed resume", () => {
     const rows = [
       stopped("idle", "x", { holds: null }),
-      stopped("done", "y", { status: "completed" }),
+      stopped("done", "y", { status: "done" }),
       stopped("cancelled", "c", { status: "cancelled" }),
-      stopped("queued", "z", { status: "pending", holds: null }),
+      stopped("queued", "z", { status: "queued", holds: null }),
     ];
     expect(inboxItems({ rows, suspensions: [], flowOf: flows })).toEqual([]);
   });
@@ -344,7 +344,7 @@ describe("reconcileInbox", () => {
 });
 
 describe("a task held on questions (row holds, FIX-2133)", () => {
-  const question = (id: string, prompt: string, openedAt: number, kind: "question" | "confirm" = "question"): TaskHold => ({
+  const question = (id: string, prompt: string, openedAt: number, kind: "question" | "approval" = "question"): TaskHold => ({
     id,
     actor: "user",
     openedAt,
@@ -357,7 +357,7 @@ describe("a task held on questions (row holds, FIX-2133)", () => {
     id,
     title: `do ${id}`,
     assignee: "ops.helper",
-    status: "pending",
+    status: "queued",
     holds: questions,
     steers: [],
     holder: { sessionId: "s_desk", action: "updateTask_tasks" },
@@ -387,7 +387,7 @@ describe("a task held on questions (row holds, FIX-2133)", () => {
   });
 
   it("a midway question lists on its running row; a finished row lists nothing, its questions closed with it", () => {
-    expect(inboxItems({ rows: [held("t4", [column], { status: "in_progress" })], suspensions: [], flowOf: desk })).toHaveLength(1);
+    expect(inboxItems({ rows: [held("t4", [column], { status: "running" })], suspensions: [], flowOf: desk })).toHaveLength(1);
     expect(inboxItems({ rows: [held("t3", [csv], { status: "cancelled" })], suspensions: [], flowOf: desk })).toEqual([]);
   });
 
@@ -412,13 +412,13 @@ describe("a task held on questions (row holds, FIX-2133)", () => {
       expect(send.mock.calls).toEqual([["updateTask_tasks", { id: "t1", answers: "q1", message: "The March export, exports/2026-03.csv" }, { sessionId: "s_desk" }]]);
     });
 
-    it("a confirm's yes or no goes as done, with its note as the message", async () => {
+    it("an approval's yes or no goes as done, with its note as the message", async () => {
       const { send, inbox } = board({ ok: true });
-      const go = question("c1", "Ship v2 once it builds?", 5, "confirm");
+      const go = question("c1", "Ship v2 once it builds?", 5, "approval");
       const [item] = inboxItems({ rows: [held("t10", [go])], suspensions: [], flowOf: desk });
-      expect(item!.holds[0]!.ask.kind).toBe("confirm");
-      await inbox.answer(item!, { done: true });
-      await inbox.answer(item!, { done: false, note: "not this week" });
+      expect(item!.holds[0]!.ask.kind).toBe("approval");
+      await inbox.answer(item!, { approved: true });
+      await inbox.answer(item!, { approved: false, note: "not this week" });
       expect(send.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
         { id: "t10", answers: "c1", done: true },
         { id: "t10", answers: "c1", done: false, message: "not this week" },
@@ -429,7 +429,7 @@ describe("a task held on questions (row holds, FIX-2133)", () => {
       const { inbox, send } = board({ ok: false, error: 'question_answered: "q1" on task "t1" was already answered. Nothing was written.' });
       const [item] = inboxItems({ rows: [held("t1", [csv])], suspensions: [], flowOf: desk });
       await expect(inbox.answer(item!, { text: "again" })).rejects.toThrow(/question_answered/);
-      await expect(inbox.answer(item!, { done: true })).rejects.toThrow(/question/);
+      await expect(inbox.answer(item!, { approved: true })).rejects.toThrow(/question/);
       const [unplaced] = inboxItems({ rows: [held("t2", [csv], { holder: null })], suspensions: [], flowOf: desk });
       await expect(inbox.answer(unplaced!, { text: "x" })).rejects.toThrow(NO_BOARD_UNANSWERABLE);
       expect(send).toHaveBeenCalledTimes(1);
@@ -522,7 +522,7 @@ describe("a board's task actions: inbox.board(at)", () => {
     expect(flow).toHaveBeenCalledWith("desk");
     expect(send.mock.calls).toEqual([
       ["updateTask_eng_work", { id: "t1", message: "Use the March export" }, { sessionId: "s_desk" }],
-      ["updateTask_eng_work", { id: "t2", status: "pending" }, { sessionId: "s_desk" }],
+      ["updateTask_eng_work", { id: "t2", status: "queued" }, { sessionId: "s_desk" }],
       ["retryTask_eng_work", { id: "t3" }, { sessionId: "s_desk" }],
     ]);
     expect(taskActionName("updateTask", "eng.work")).toBe("updateTask_eng_work");
@@ -561,7 +561,7 @@ describe("a board's task actions: inbox.board(at)", () => {
   it("get reads one task whole through the board's getTask, its brief uncut", async () => {
     // A re-run copies the brief from this read: a cut brief would drop a long brief's instructions.
     const context = "Keep the npm ones. ".repeat(2_000);
-    const task = { id: "t1", goal: "Audit the licenses", status: "errored", context, labels: ["legal"], priority: 2, attempts: 1 };
+    const task = { id: "t1", goal: "Audit the licenses", status: "failed", context, labels: ["legal"], priority: 2, attempts: 1 };
     const { send, actions } = boardClient({ ok: true, task });
     expect(await actions.get("t1")).toEqual(task);
     expect(send.mock.calls[0]).toEqual(["getTask_eng_work", { id: "t1" }, { sessionId: "s_desk" }]);

@@ -22,7 +22,7 @@
  * its next read delivers it ({@link droppedHeldNotices}), or its end releases it
  * ({@link releasedHeldNotices}).
  *
- * {@link decideNotice} is the one choice of what an ending does; {@link noticeKey} is the dedupe key.
+ * {@link noticeKey} is the dedupe key a notice is acted on once by.
  */
 import type { Task } from "../schema/task";
 import type { TaskEnding } from "../collection/ending";
@@ -185,10 +185,11 @@ export function takenNoticePatch(
  * by a taker that still runs or is parked); once cleared and its taker ended, it answers with the row.
  */
 export function noticeTakenByAnother(row: Task, requestId: string): { readonly by: string; readonly owed: boolean } | undefined {
-  if (row.status !== "completed" && row.status !== "errored" && row.status !== "cancelled") return undefined;
-  const by = takerOf(row, row.attempts, row.status);
+  const ending = noticeEndingOf(row);
+  if (ending === undefined) return undefined;
+  const by = takerOf(row, row.attempts, ending);
   if (by === undefined || by === requestId) return undefined;
-  const key = markerKey(row.attempts, row.status);
+  const key = markerKey(row.attempts, ending);
   return { by, owed: isMarker(key, (row.metadata ?? {})[key]) };
 }
 
@@ -214,9 +215,24 @@ export function droppedHeldNotices(row: Task): Record<string, null> {
  * answer delivered it). Leaves held markers ({@link droppedHeldNotices}) and taken ones.
  */
 export function deliveredByWait(row: Task): Record<string, null> {
-  if (row.status !== "completed" && row.status !== "errored" && row.status !== "cancelled") return {};
-  const key = markerKey(row.attempts, row.status);
-  return isSendable(key, (row.metadata ?? {})[key]) && takerOf(row, row.attempts, row.status) === undefined ? { [key]: null } : {};
+  const ending = noticeEndingOf(row);
+  if (ending === undefined) return {};
+  const key = markerKey(row.attempts, ending);
+  return isSendable(key, (row.metadata ?? {})[key]) && takerOf(row, row.attempts, ending) === undefined ? { [key]: null } : {};
+}
+
+/** The notice ending an ended row's status names: the words an ending's notice is kept under. */
+function noticeEndingOf(task: Pick<Task, "status">): NoticeEnding | undefined {
+  switch (task.status) {
+    case "done":
+      return "completed";
+    case "failed":
+      return "errored";
+    case "cancelled":
+      return "cancelled";
+    default:
+      return undefined;
+  }
 }
 
 /** The patch releasing every held marker, due `dueAt`: its request ended without reading the row. */
@@ -422,27 +438,6 @@ export function clearNotice(notice: Pick<TaskNotice, "attempt" | "ending">): Rec
 /** The dedupe key a notice is acted on once by: task, attempt, ending. */
 export function noticeKey(notice: Pick<TaskNotice, "taskId" | "attempt" | "ending">): string {
   return `${notice.taskId}:${notice.attempt}:${notice.ending}`;
-}
-
-/** How the conversation routes: by its coordinator's judgment, or by a fixed policy. */
-export type NoticePolicy = "judgment" | "fixed";
-
-/** What an ending does in the conversation that filed the task. */
-export type NoticeDecision =
-  /** A retried attempt: run the board again, so the next attempt starts. No turn. */
-  | { readonly act: "run-board" }
-  /** An ending: the coordinator's judgment turn reads it and decides. */
-  | { readonly act: "wake-turn" }
-  /** An ending, under a fixed policy: a line in the conversation. */
-  | { readonly act: "line" }
-  /** A waited-on row's ending from an old marker: resume the parked turn in the filer's pass. */
-  | { readonly act: "resume-wait" };
-
-/** The one choice of what a notice does. */
-export function decideNotice(notice: Pick<TaskNotice, "ending" | "waitedOn">, policy: NoticePolicy): NoticeDecision {
-  if (notice.ending === "retried") return { act: "run-board" };
-  if (notice.waitedOn === true) return { act: "resume-wait" };
-  return policy === "judgment" ? { act: "wake-turn" } : { act: "line" };
 }
 
 /** The longest output summary a notice's text carries. */

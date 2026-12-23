@@ -294,7 +294,8 @@ runResourceStateStoreTests("FilesystemResourceStateStore", async () => {
 // a memory-only regression had nothing cross-adapter holding it.
 createResourceStateStoreConformanceTests({
   name: "InMemoryResourceStateStore",
-  createStore: () => createInMemoryResourceStateStore()
+  createStore: () => createInMemoryResourceStateStore(),
+  indexes: true
 });
 
 const conformanceDirs: string[] = [];

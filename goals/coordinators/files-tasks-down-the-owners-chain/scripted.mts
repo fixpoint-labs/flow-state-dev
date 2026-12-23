@@ -188,11 +188,11 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
     await quiet();
     // Assign, then release: an assign only records (FIX-1875).
     const reach = await act(alice, "coordinator", c1, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", assignee: "desk.alpha" });
-    const reachRun = await act(alice, "coordinator", c1, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "pending" });
+    const reachRun = await act(alice, "coordinator", c1, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "queued" });
     await quiet();
     // The second assigns its own task and releases it, and it runs for a while.
     const assign = await act(alice, "coordinator", c2, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", assignee: "desk.beta" });
-    await act(alice, "coordinator", c2, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "pending" });
+    await act(alice, "coordinator", c2, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "queued" });
     await sleep(1_000);
     // While it runs, the first conversation files another.
     const t3 = await act(alice, "coordinator", c1, "createTask_tasks", { goal: `Check the ${words.t3} links`, assignee: "desk.alpha" });

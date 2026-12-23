@@ -195,7 +195,7 @@ describe("getTask waits on a task this session filed", () => {
       await until(state as never, parked.requestId!, "completed");
       const read = toolResults(seen[3]!.messages);
       expect(read).toContain(`"id":"${row!.id}"`);
-      expect(read).toContain('"status":"completed"');
+      expect(read).toContain('"status":"done"');
       expect(read).toContain("Yes, renewed 2026-08");
     } finally {
       await state.dispose();
@@ -289,10 +289,10 @@ describe("getTask waits on a task this session filed", () => {
 
       at(5 * 60_000 + 10_000);
       await until(state as never, parked.requestId!, "completed");
-      expect(toolResults(seen[2]!.messages)).toContain('"status":"pending"');
+      expect(toolResults(seen[2]!.messages)).toContain('"status":"queued"');
       // Nothing cancelled, and the slot lapsed; released when the request ended.
       const [row] = await listRows(state, flow);
-      expect(row).toMatchObject({ status: "pending" });
+      expect(row).toMatchObject({ status: "queued" });
       expect(row!.wait).toBeUndefined();
     } finally {
       await state.dispose();

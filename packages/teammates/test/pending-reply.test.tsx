@@ -28,7 +28,7 @@ afterEach(() => {
 const logEntry = (fields: Partial<WorkerMessageResourceState> & Pick<WorkerMessageResourceState, "id" | "from" | "to" | "text" | "at">): WorkerMessageResourceState => ({
   exchange: fields.id, fromSession: "wks_from", fromFlow: "teammates", toSession: "wks_to", toFlow: "teammates", hop: 1, status: "unconfirmed", ...fields,
 });
-const ask = logEntry({ id: "msg_question", from: LEAD, to: RESEARCHER, text: "Launch date?", replyRequested: true, at: 1 });
+const ask = logEntry({ id: "msg_question", from: LEAD, to: RESEARCHER, text: "Launch date?", deadlineAt: 99, at: 1 });
 const reply = logEntry({ id: "msg_reply", from: RESEARCHER, to: LEAD, text: "Nov 12.", inReplyTo: "msg_question", exchange: "msg_question", at: 2 });
 
 describe("which messages to a worker are still pending", () => {

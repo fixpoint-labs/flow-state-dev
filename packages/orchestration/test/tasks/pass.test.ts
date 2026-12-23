@@ -51,7 +51,7 @@ const ended = (at: number): Task =>
   ({
     id: "t1",
     goal: "g",
-    status: "completed",
+    status: "done",
     attempts: 1,
     createdAt: 0,
     updatedAt: at,

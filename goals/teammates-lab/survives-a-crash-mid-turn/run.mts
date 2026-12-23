@@ -7,22 +7,22 @@
  * `.flow-state/data/teammates/`), its coding workers on the lab's scripted harness
  * (`GOAL_HARNESS=stub`) paced slow enough that the run is still going when
  * the host is killed. The person's turn before it is on the lab's own model.
+ * Setup crashes and restarts the lab; the three checks read what the second
+ * serve shows.
  *
  * Run:      pnpm tsx goals/teammates-lab/survives-a-crash-mid-turn/run.mts
  * Controls: GOAL_CONTROL=fresh-store (the folder's data is moved aside before the second serve; `conversation` must FAIL)
  */
-import { execFileSync, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
-import { crashAndRestart, goalTmpDir, runGoal, sleep, stopProcessGroup } from "../../lib/index.mts";
+import { crashAndRestart, sleep, stopProcessGroup } from "../../lib/index.mts";
 import { readConversation, readCutTurn, readTaskAfterCrash, type CrashedRow } from "../../lib/crash-reads.mts";
+import { goal } from "../../lib/goal.mts";
 import { startTeammates, type Fsd } from "../lab.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "fresh-store"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: fresh-store`);
 
 const USER = "u_goal";
 const FILER = "teammates.chief-of-staff";
@@ -33,25 +33,26 @@ const STEP_MS = 30_000;
 const CUT_TURN_MS = 150_000;
 /** The task's lease (the board's two minutes) plus one sweep, and then some. */
 const TASK_MS = 240_000;
-const say = (s: string) => console.error(`[tm-crash ${new Date().toISOString().slice(11, 19)}] ${s}`);
 
-await runGoal(async (failures) => {
-  if (process.env.AI_GATEWAY_API_KEY === undefined) throw new Error("setup: needs AI_GATEWAY_API_KEY (the person's turn)");
-  const dir = goalTmpDir("tm-survives-a-crash");
-  // A checkout with one commit, so a run has a HEAD to cut its worktree from.
-  const workdir = join(dir, "workdir");
-  mkdirSync(workdir, { recursive: true });
-  writeFileSync(join(workdir, "README.md"), "# Team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
-  git("init", "-q", "-b", "main");
-  git("add", ".");
-  git("commit", "-q", "-m", "Start the README");
-  const env = { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS) };
-  const serve = (): Promise<{ child: ChildProcess; origin: string }> => startTeammates(dir, USER, env, workdir);
+await goal("teammates-lab › it survives a crash mid-turn", { model: "openai/gpt-6-luna (the turn), scripted harness", issue: "FIX-2407", needs: ["AI_GATEWAY_API_KEY"] })
+  // On a fresh store the conversation is gone, so the cut turn and the task read nothing either.
+  .control("fresh-store", { mustFail: ["conversation"], alsoRed: ["cut-turn", "task"] })
+  .setup(async ({ scratch, control, say, defer }) => {
+    // A checkout with one commit, so a run has a HEAD to cut its worktree from.
+    const workdir = join(scratch, "workdir");
+    mkdirSync(workdir, { recursive: true });
+    writeFileSync(join(workdir, "README.md"), "# Team\n");
+    writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
+    git("init", "-q", "-b", "main");
+    git("add", ".");
+    git("commit", "-q", "-m", "Start the README");
+    const env = { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS) };
+    const serve = () => startTeammates(scratch, USER, env, workdir);
 
-  let lab = await serve();
-  try {
+    let lab = await serve();
+    // Graded: nothing is left to keep. A graceful stop would wait out the re-claimed run's drain.
+    defer(() => stopProcessGroup(lab.child, "SIGKILL"));
     let me: Fsd = createClient({ userId: USER, baseUrl: lab.origin });
     const conversation = await createWorkforceClient(me).ensureWorkerSession({ worker: FILER });
     const flow = conversation.flowId ?? conversation.flowKind;
@@ -81,7 +82,7 @@ await runGoal(async (failures) => {
     for (const until = Date.now() + 120_000; cut === undefined && Date.now() < until; await sleep(1_000)) {
       before = await readRow();
       const runSession = before?.run?.sessionId;
-      if (before?.status !== "in_progress" || runSession == null) continue;
+      if (before?.status !== "running" || runSession == null) continue;
       const running = (await me.sessions.requests(runSession, { limit: 20 })).find((r) => r.status === "in_progress");
       cut = running?.id;
       cutSession = runSession;
@@ -90,7 +91,7 @@ await runGoal(async (failures) => {
     const attempts = before!.attempts ?? 1;
     say(`before the kill: ${JSON.stringify({ conversation: conversation.id, ended: first.id, cut, taskId, attempts })}`);
 
-    const fresh = CONTROL === "fresh-store";
+    const fresh = control === "fresh-store";
     const data = join(workdir, ".flow-state", "data", "teammates");
     lab = await crashAndRestart(lab.child, () => {
       // The control: the store the first serve kept is moved aside, so the second starts on a new one.
@@ -99,17 +100,19 @@ await runGoal(async (failures) => {
     });
     me = createClient({ userId: USER, baseUrl: lab.origin });
     say(`served again on ${fresh ? "a fresh store" : "the same store"}`);
-
-    const lost = await readConversation(me, conversation.id, said, [first.id, filed.id]);
-    if (lost !== undefined) failures.push(`conversation — ${lost}`);
-    const cutTurn = await readCutTurn(me, cutSession!, cut, CUT_TURN_MS);
-    if (cutTurn !== undefined) failures.push(`cut-turn — ${cutTurn}`);
+    return { me, conversation: conversation.id, said, ended: [first.id, filed.id], cut, cutSession: cutSession!, taskId, attempts, readRow };
+  })
+  .it("the conversation still shows the person's turn and the filing", async ({ me, conversation, said, ended, check, evidence }) => {
+    const lost = await readConversation(me, conversation, said, ended);
+    if (check("conversation", lost === undefined, lost ?? "")) evidence(`crashed mid-run, served again; conversation ${conversation} kept`);
+  })
+  .it("the cut turn is listed interrupted, not running", async ({ me, cutSession, cut, check, evidence }) => {
+    const cutTurn = await readCutTurn(me, cutSession, cut, CUT_TURN_MS);
+    if (check("cut-turn", cutTurn === undefined, cutTurn ?? "")) evidence(`${cut} listed interrupted`);
+  })
+  .it("the coding task moves to its next state", async ({ readRow, attempts, taskId, check, evidence, say }) => {
     const task = await readTaskAfterCrash(readRow, attempts, TASK_MS);
-    if (task.failure !== undefined) failures.push(`task — ${task.failure}`);
     say(`after the restart: ${JSON.stringify({ status: task.row?.status, attempts: task.row?.attempts, error: task.row?.error })}`);
-    return { failures, evidence: `crashed mid-run, served again; conversation ${conversation.id} kept, ${cut} listed interrupted, task ${taskId} read ${task.row?.status} on attempt ${task.row?.attempts}` };
-  } finally {
-    // Graded: nothing is left to keep. A graceful stop would wait out the re-claimed run's drain.
-    stopProcessGroup(lab.child, "SIGKILL");
-  }
-});
+    if (check("task", task.failure === undefined, task.failure ?? "")) evidence(`task ${taskId} read ${task.row?.status} on attempt ${task.row?.attempts}`);
+  })
+  .run();

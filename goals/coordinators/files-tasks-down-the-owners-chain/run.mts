@@ -84,16 +84,16 @@ const CONTROLS: Record<string, Control> = {
     assertions: ["a:one-notice", "e:one-notice"],
     patches: [
       {
-        module: "packages/orchestration/src/tasks/notice/task-notice.ts",
-        from: String.raw`return policy === "judgment" \? \{ act: "wake-turn" \} : \{ act: "line" \};`,
-        to: 'return { act: "none" };',
+        // What an ending wakes is the board's: the turn the flow's onTaskSettled names, or a line
+        // without one. Both say nothing here, so an ending is heard by no turn and no line.
+        module: "packages/workforce/src/conversation-board/task-settled.ts",
+        from: String.raw`const heard = \(ctx: BlockContext\): "wake-turn" \| "line" => \(options.turn === undefined \|\| options.wakes\?\.\(ctx\) === false \? "line" : "wake-turn"\);`,
+        to: 'const heard = (_ctx: BlockContext) => "none" as "wake-turn" | "line";',
       },
       {
-        // Workforce's conversation board maps the decision to a turn or a line itself for a
-        // turn-filed failure (FIX-2115) and an unrouted one (FIX-2122), so `none` there read as a
-        // line, and leg e's failure was still said: both maps say nothing too.
+        // An unrouted failure or cancel (FIX-2122) is mapped to a line itself: that map says nothing too.
         module: "packages/workforce/src/conversation-board/task-settled.ts",
-        from: String.raw`const act = (unrouted && )?decideNotice\(notice, options\.policy\(ctx\)\)\.act === "wake-turn" \? "wake-turn" : "line";`,
+        from: String.raw`const act = unrouted \? heard\(ctx\) : "line";`,
         to: 'const act = "none" as const;',
       },
     ],
@@ -167,7 +167,7 @@ function gradeA(o: any, store: string): LegResult {
       `a:filed — wanted the coordinator's own createTask to store a task for desk.alpha on this conversation's board (filing ${show(A.filingSessionId)}); its turn ${A.filing.status}, tools ${show(A.filed)}, row ${show(row)}`,
     );
   }
-  if (row === undefined || row.status !== "completed" || row.completedAt === undefined || row.completedAt - A.filing.startedAt > 60_000) {
+  if (row === undefined || row.status !== "done" || row.completedAt === undefined || row.completedAt - A.filing.startedAt > 60_000) {
     r.failures.push(`a:completed-60s — wanted the task completed within 60 s of the filing; it is ${row?.status ?? "missing"}${row?.completedAt === undefined ? "" : `, ${row.completedAt - A.filing.startedAt} ms after`}`);
   }
   const ts = all.filter((s) => s.state.taskId === A.taskId);
@@ -193,7 +193,7 @@ function gradeA(o: any, store: string): LegResult {
     r.failures.push(`a:one-notice — wanted one completed notice, read after a ${o.graceMs} ms grace; the conversation holds ${lines.length} line(s) ${show(lines.map(textOf))} and acted on ${show(keys)}`);
   }
   const filingReq = reqs.find((q) => q.id === A.filing.requestId);
-  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === "work");
+  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === taskEntry);
   const firstWork = work[0];
   if (filingReq === undefined || firstWork === undefined || !(filingReq.updatedAt < firstWork.updatedAt) || firstWork.updatedAt - firstWork.createdAt < o.holdMs * 0.9) {
     r.failures.push(
@@ -218,11 +218,11 @@ function gradeA(o: any, store: string): LegResult {
   const listsPieces = (subRow?.output as { pieces?: unknown } | null | undefined)?.pieces !== undefined;
   const heardSub = ((conv?.state.taskNotices as string[] | undefined) ?? []).filter((k) => k.startsWith(`${S.taskId}:`) && k.endsWith(":completed"));
   if (
-    subRow?.status !== "completed" ||
+    subRow?.status !== "done" ||
     subSessions.length !== 1 ||
     subTool.length !== 1 ||
     subTool[0]?.ok !== true ||
-    toolPiece?.status !== "completed" ||
+    toolPiece?.status !== "done" ||
     toolPiece.assignee !== "desk.alpha" ||
     pieceRun?.parentSessionId !== sub?.id ||
     listsPieces ||
@@ -268,7 +268,7 @@ function gradeC(o: any, store: string): LegResult {
     r.failures.push(`c:lists-its-own — wanted c1 to list [t1, t3] and c2 [t2]; c1 lists ${show(list1)}, c2 ${show(list2)} (t1 ${t1}, t2 ${t2}, t3 ${t3})`);
   }
   const t2Row = rows.find((x) => x.id === t2);
-  const t2Run = reqs.filter((q) => q.actionName === "work" && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
+  const t2Run = reqs.filter((q) => q.actionName === taskEntry && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
   const t3FiledAt = C.filed.t3.startedAt as number;
   const runs1 = reqs.filter((q) => q.sessionId === C.c1 && q.actionName === "dispatch" && q.createdAt >= t3FiledAt);
   const t2Running = t2Run !== undefined && t2Run.createdAt <= t3FiledAt && t2Row?.completedAt !== undefined && t2Row.completedAt > t3FiledAt;
@@ -314,7 +314,7 @@ function gradeD(o: any, store: string): LegResult {
   const touched = aliceRows.filter((x) => (x.updatedAt ?? 0) >= D.bobStartedAt);
   const bobNamesHers = bobRows.filter((x) => x.assignee === D.hers);
   const bobSessionsOfHers = all.filter((s) => s.userId === bob && s.state.workerId === D.hers);
-  if (herTask?.status !== "completed" || touched.length > 0 || bobNamesHers.length > 0 || bobSessionsOfHers.length > 0) {
+  if (herTask?.status !== "done" || touched.length > 0 || bobNamesHers.length > 0 || bobSessionsOfHers.length > 0) {
     r.failures.push(
       `d:her-rows-untouched — wanted none of Bob's runs to touch Alice's rows or her worker; her own task ${herTask?.status ?? "missing"}, her rows written after Bob began ${show(touched.map((x) => x.id))}, Bob's rows naming her worker ${bobNamesHers.length}, Bob's sessions with it ${bobSessionsOfHers.length}`,
     );
@@ -322,7 +322,7 @@ function gradeD(o: any, store: string): LegResult {
   const bobsTaskId = okTaskId(D.bobsOwn);
   const bobsTask = bobRows.find((x) => x.id === bobsTaskId);
   const bobsSessions = all.filter((s) => bobsTaskId !== null && s.state.taskId === bobsTaskId);
-  if (bobsTask?.status !== "completed" || bobsTask.board !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
+  if (bobsTask?.status !== "done" || bobsTask.board !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
     r.failures.push(`d:bobs-own-runs — wanted Bob's own filing to run in a session of his, a child of his conversation; filed ${show(D.bobsOwn.output ?? D.bobsOwn.status)}, row ${show(bobsTask)}, sessions ${show(bobsSessions)}`);
   }
   const aliceConvs = new Set([o.a?.conv, o.c?.c1, o.c?.c2, D.dA].filter((x): x is string => typeof x === "string"));
@@ -364,7 +364,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
     return r;
   }
   const maxAttempts = (task as StoredTask & { maxAttempts?: number }).maxAttempts ?? 2;
-  if (task.status !== "errored" || task.attempts !== maxAttempts) {
+  if (task.status !== "failed" || task.attempts !== maxAttempts) {
     r.failures.push(`e:errored — wanted the task to fail both its attempts; it is ${task.status} after ${task.attempts} of ${maxAttempts}: ${task.error ?? ""}`);
   }
   // The notice is a line under the delegate's name; the coordinator's reply may quote it, and isn't one.
@@ -406,8 +406,20 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
 
 // ---- the run ------------------------------------------------------------------------
 
+/**
+ * The task entry's name in the checkout being graded: its requests are recorded under it, and
+ * a commit before the entry points were named records `work`.
+ */
+let taskEntry = "onTaskReceived";
+function taskEntryIn(root: string): string {
+  const declared = /export const WORKER_TASK_ENTRY = "(\w+)"/.exec(readFileSync(join(root, "packages/workforce/src/worker-task-entry.ts"), "utf8"));
+  if (declared === null) throw new Error(`no WORKER_TASK_ENTRY in ${root}'s packages/workforce/src/worker-task-entry.ts`);
+  return declared[1]!;
+}
+
 await runGoal(async () => {
   const checkout = checkoutFor(process.env.GOAL_COMMIT, "coordinators");
+  taskEntry = taskEntryIn(checkout.root);
   mkdirSync(join(SCRATCH, "stores"), { recursive: true });
   const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
   rmSync(mark, { force: true });

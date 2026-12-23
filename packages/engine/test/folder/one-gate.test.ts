@@ -32,7 +32,7 @@ async function twoPlugins(): Promise<FolderSources> {
   const folder = join(tmp, ".flow-state");
   for (const name of ["alpha", "beta"]) {
     mkdirSync(join(folder, "plugins", name, "notes"), { recursive: true });
-    writeFileSync(join(folder, "plugins", name, "plugin.json"), "{}");
+    writeFileSync(join(folder, "plugins", name, "package.json"), "{}");
     writeFileSync(join(folder, "plugins", name, "notes", `${name}.md`), name);
   }
   const enables = {

@@ -63,7 +63,7 @@ describe("taskTitle", () => {
 });
 
 describe("a task's view, as Teammates and Inbox show it", () => {
-  const viewed = (over: Partial<TaskViewInput>): TaskViewInput => ({ board: "b", id: "t1", goal: BRIEF, status: "pending", ...over });
+  const viewed = (over: Partial<TaskViewInput>): TaskViewInput => ({ board: "b", id: "t1", goal: BRIEF, status: "queued", ...over });
 
   it("heads an untitled task with its derived title, including one stored before the rule", () => {
     expect(taskView(viewed({})).title).toBe("Draft the reply to the customer about the refund.");

@@ -33,9 +33,9 @@ describe("static research board", () => {
       }
     }
 
-    expect(statusByTask.get("market")).toBe("completed");
-    expect(statusByTask.get("financial")).toBe("completed");
-    expect(statusByTask.get("synth")).toBe("completed");
+    expect(statusByTask.get("market")).toBe("done");
+    expect(statusByTask.get("financial")).toBe("done");
+    expect(statusByTask.get("synth")).toBe("done");
     // The synthesizer stitched both analysts' findings, read off input.deps.
     expect(synthReport).toContain("market: ACME Corp");
     expect(synthReport).toContain("financial: ACME Corp");

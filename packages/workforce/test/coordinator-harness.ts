@@ -127,7 +127,7 @@ function helperFlow(installation: WorkerInstallation, heard: Heard[], hangs: Map
     session: installation.session(),
     resources: { ...installation.resources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "helper-task", turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "helper-task", turn: door }) } }
   });
 }
 
@@ -152,7 +152,7 @@ function taskingFlow(installation: WorkerInstallation, flow: "tasker" | "allroun
     resources: { ...installation.resources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
     // Takes a conversation's tasks, as the delegate check requires (FIX-1842).
-    task: { actions: { work: workerTaskEntry({ name: `${flow}-task`, turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: `${flow}-task`, turn: door }) } }
   });
 }
 
@@ -341,7 +341,7 @@ export function bootHost(options: HostOptions = {}) {
       const running = (await runtime.stores.request.list({})).find(
         (request) =>
           request.status === "in_progress" &&
-          request.actionName === "work" &&
+          request.actionName === "onTaskReceived" &&
           heard.some((h) => h.worker === worker && h.sessionId === request.sessionId)
       );
       if (running !== undefined) {

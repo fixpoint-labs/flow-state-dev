@@ -18,7 +18,7 @@
 - Colours are graded by computed value, never by class name. Class names and source text are CI's job (`packages/ui/test/palette-census.test.ts`).
 
 **Controls:**
-- `GOAL_CONTROL=hardcoded-accent` puts `text-red-600` on a failed call's line in the host's copy of the tool component, in place of `text-destructive`. b:themed must FAIL naming `tool:error` and `tool:group-error`, the two failed calls on the page.
+- `GOAL_CONTROL=hardcoded-accent` puts `text-red-600` on a failed call's line in the host's copy of the tool component, in place of `text-destructive`. Must fail `b:themed`, naming `tool:error` and `tool:group-error`, the two failed calls on the page, and nothing else; it prints `CONTROL HELD`.
 - `GOAL_BASELINE=<ref>` swaps the host's copies of the 12 fixed files for that ref's versions. This is one-time evidence, not a recurring run: `origin/main` before this issue must FAIL b:themed.
 
 **Three calls the check makes, and why:**

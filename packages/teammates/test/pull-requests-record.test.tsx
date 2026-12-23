@@ -16,7 +16,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { rosterEntry } from "./scripted-server";
-import { codingTask, POPUP_READ, stubServer, TestProvider, type StubData } from "./stub-server";
+import { codingTask, POPUP_READ, stubServer, TestProvider, type StubData, lookById } from "./stub-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 
 afterEach(() => {
@@ -31,7 +31,7 @@ function renderPanel(data: StubData) {
   const server = stubServer(data);
   render(
     <TestProvider client={server.client}>
-      <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={() => {}} />
+      <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => true} onOpen={() => {}} />
     </TestProvider>,
   );
   return server;

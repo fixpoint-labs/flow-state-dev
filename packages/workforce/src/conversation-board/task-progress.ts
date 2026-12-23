@@ -5,41 +5,43 @@
  *
  * Orchestration owns the tool and the rule for offering it
  * (`createReportProgress`): a task turn holding a running row. This module
- * answers the one thing orchestration can't: where the held row lives. An
- * inline plan step's row is on the session's plan board, the session its
- * drain's claim names; a dispatched task is on the board of the
+ * answers the one thing orchestration can't: where the held row lives. A
+ * dispatched task, a worker's own step among them, is on the board of the
  * conversation the task session was born for, its readonly
- * `filingSessionId`. Both are read from server-set state, never from input.
+ * `filingSessionId`: server-set state, never input.
  */
 import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createReportProgress } from "@flow-state-dev/orchestration";
-import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
-import { PLAN_LEDGER_ID, planLedgerAt, planLedgerResources } from "./plan";
 
 const progress = createReportProgress({
-  resolve: async (ctx: BlockContext) => {
-    // An inline step: the plan drain's claim names its ledger and its board's session.
-    const claim = currentWorkerClaim(ctx);
-    if (claim?.collectionId === PLAN_LEDGER_ID && claim.session !== undefined) {
-      return planLedgerAt(ctx, claim.session);
-    }
-    // A dispatched task: the board this session's task is on (`./birth-state-board`).
-    return ledgerFromBirthState(ctx);
-  }
+  // The board this session's task is on (`./birth-state-board`).
+  resolve: (ctx: BlockContext) => ledgerFromBirthState(ctx)
 });
 
 /**
  * `reportProgress`, on a turn only while it is offered, read before each
  * model call. One instance per turn: compose it once, beside the task tools.
  * `controlTools`, so a worker's `tools:` line doesn't fence it out.
+ *
+ * The same read starts the turn's activity notes (`notesActivity`), so the
+ * task's card says what the turn is doing whether or not the model reports
+ * progress. Before each model call rather than once as the turn starts: a turn
+ * that suspends stops hearing, and the call after it resumes starts again.
  */
 export const taskProgress = defineMixin({
   name: "taskProgress",
-  resources: { ...conversationLedgerResources, ...planLedgerResources },
+  resources: { ...conversationLedgerResources },
   presets: {
-    tools: { controlTools: async (ctx) => ((await progress.offered(ctx)) ? [progress.tool] : []) },
+    tools: {
+      controlTools: async (ctx) => {
+        if (!(await progress.offered(ctx))) return [];
+        await progress.notesActivity(ctx);
+        return [progress.tool];
+      }
+    },
     default: ["tools"]
   }
 });
+

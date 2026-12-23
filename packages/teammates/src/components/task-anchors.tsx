@@ -1,13 +1,14 @@
 /**
- * Which tasks the panel shows something for right now: a card in an open
- * section of its Tasks tab, or a row on its Pull Requests tab. Each such card
- * or row draws a `TaskAnchor`, there while it is drawn, so a collapsed
- * section, another tab, or a card past a section's first few counts for
- * nothing. A task popup docks beside the panel while its task is shown there
+ * Which tasks, and which items of a plugin's sheet, the panel shows something
+ * for right now: a card in an open section of its Tasks tab, a row on its Pull
+ * Requests tab, or a plugin tab's `SheetItem`. Each such card or row draws a
+ * `TaskAnchor` (`SheetAnchor`), there while it is drawn, so a collapsed
+ * section, another tab, a folded panel, or a card past a section's first few
+ * counts for nothing. A task popup docks beside the panel while its task is shown there
  * (`useTaskAnchored`) and centres over the conversation otherwise, whatever
- * opened it, and moves as the panel changes under it. A task is known by its
- * conversation and its id together: another teammate's panel can show a task
- * of the same id.
+ * opened it, and moves as the panel changes under it; a sheet opened for an item
+ * does the same (`useSheetAnchored`). A task is known by its conversation and
+ * its id together: another teammate's panel can show a task of the same id.
  */
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
@@ -39,6 +40,16 @@ export function TaskAnchorsProvider({ children }: { children: ReactNode }) {
   return <Anchors.Provider value={value}>{children}</Anchors.Provider>;
 }
 
+/** Nothing shown, for a provider's `show` while its cards are out of sight. */
+const NOT_SHOWN = () => () => undefined;
+
+/** Around the panel's body: while `off` (the panel folded to its rail), the cards kept under it show no task, so a popup centres. */
+export function AnchorsOff({ off, children }: { off: boolean; children: ReactNode }) {
+  const outer = useContext(Anchors);
+  const value = useMemo(() => (off ? { shown: outer.shown, show: NOT_SHOWN } : outer), [off, outer]);
+  return <Anchors.Provider value={value}>{children}</Anchors.Provider>;
+}
+
 /** Drawn inside a panel card or row: the panel shows the task while it is drawn. */
 export function TaskAnchor({ sessionId, taskId }: { sessionId: string; taskId: string }) {
   const { show } = useContext(Anchors);
@@ -50,4 +61,20 @@ export function TaskAnchor({ sessionId, taskId }: { sessionId: string; taskId: s
 /** Whether the panel shows a card or row for the task now. */
 export function useTaskAnchored(sessionId: string, taskId: string): boolean {
   return useContext(Anchors).shown.has(keyOf(sessionId, taskId));
+}
+
+/** One shown sheet item's key: the sheet's key and the item, apart from any task's. */
+const sheetKeyOf = (sheet: string, item: string) => JSON.stringify(["sheet", sheet, item]);
+
+/** Drawn inside a plugin tab's `SheetItem`: the panel shows that item of the sheet while it is drawn. */
+export function SheetAnchor({ sheet, item }: { sheet: string; item: string }) {
+  const { show } = useContext(Anchors);
+  useLayoutEffect(() => show(sheetKeyOf(sheet, item)), [show, sheet, item]);
+  return null;
+}
+
+/** Whether the panel shows a `SheetItem` for `item` of `sheet` now; never for a sheet opened with no item. */
+export function useSheetAnchored(sheet: string, item: string | undefined): boolean {
+  const { shown } = useContext(Anchors);
+  return item !== undefined && shown.has(sheetKeyOf(sheet, item));
 }

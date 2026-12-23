@@ -2,7 +2,7 @@
  * Atomic claim block.
  *
  * Calls the configured claim order's `claim` to flip the next eligible
- * task to `in_progress` against the calling worker. Outputs a typed
+ * task to `running` against the calling worker. Outputs a typed
  * `ClaimResult` describing whether something was claimed and (if so)
  * the claimed task. Side-channels the claim outcome onto the worker's
  * sequencer state (`lastClaimed`) so downstream `checkBoard` can read
@@ -110,5 +110,5 @@ async function claimedOnce(
   await collection.refresh?.(kept.claimedId);
   const row = collection.get(kept.claimedId);
   // A row gone since the claim has nothing left to work.
-  return row === undefined ? null : ({ ...row, status: "in_progress", attempts: kept.attempts } as Task);
+  return row === undefined ? null : ({ ...row, status: "running", attempts: kept.attempts } as Task);
 }

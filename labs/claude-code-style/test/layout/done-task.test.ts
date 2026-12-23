@@ -44,7 +44,7 @@ describe("a finished task's line in the tasks pane", () => {
       try {
         await page.goto(`${origin}/index.html?width=${width}`);
         await page.getByText(/Done · 3/).click();
-        const done = page.locator('[data-task-status="completed"]');
+        const done = page.locator('[data-task-status="done"]');
         await expect.poll(() => done.count()).toBe(3);
 
         const list = page.locator('aside[aria-label="Background tasks"] .overflow-y-auto');

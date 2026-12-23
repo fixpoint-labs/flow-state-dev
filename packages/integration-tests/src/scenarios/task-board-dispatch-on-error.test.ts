@@ -148,7 +148,7 @@ describe("a dispatching board's configured onError decides the child session's o
     // The row is still settled either way: the recorder writes the failure
     // before the policy decides whether to rethrow.
     expect(await durableRow(stores, "dispatch-onerror-fail", "t1")).toMatchObject({
-      status: "errored",
+      status: "failed",
     });
   });
 
@@ -160,7 +160,7 @@ describe("a dispatching board's configured onError decides the child session's o
 
     expect(child.error).toBeUndefined();
     expect(await durableRow(stores, "dispatch-onerror-skip", "t1")).toMatchObject({
-      status: "errored",
+      status: "failed",
     });
   });
 });

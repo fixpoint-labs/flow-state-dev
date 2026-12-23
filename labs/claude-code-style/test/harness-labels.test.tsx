@@ -20,7 +20,7 @@ const planTask = codingBoardTask({
   id: "t-1",
   title: "Plan the vendor switch",
   goal: "Plan it",
-  status: "completed",
+  status: "done",
   harness: "claude-code-plan",
   assignee: "desk.thread-coder-plan",
   spend: { harness: "claude-code-plan", model: null, inputTokens: null, outputTokens: null, costUsd: null, unreported: true, live: false },

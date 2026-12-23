@@ -126,7 +126,7 @@ async function postToOtto(answer: MockGeneratorInstance, message: string, desk: 
     (((await runtime.stores.session.get(sessionId))?.state ?? {}) as { openRounds?: any[] }).openRounds ?? [];
   /** Cancel otto's routed task from the board, as Alice, through the public task action. */
   const cancelOtto = async () => {
-    const [row] = await until(postRows, (found) => found.some((r) => r.status === "in_progress"));
+    const [row] = await until(postRows, (found) => found.some((r) => r.status === "running"));
     const cancelled = await runAction({
       flow: copies.find((copy) => copy.id === "coordinator")!,
       actionName: "updateTask_tasks",
@@ -164,13 +164,13 @@ describe("the agent flow as a delegate (S9)", () => {
     const answer = mockGenerator({
       name: "agent-answer",
       script: [
-        { toolCalls: [{ toolCallId: "q1", toolName: "holdTaskForUser", args: { question: "Which policy?" } }] },
+        { toolCalls: [{ toolCallId: "q1", toolName: "askUser", args: { questions: [{ kind: "question", prompt: "Which policy?" }] } }] },
         { text: "Waiting on your answer." }
       ]
     });
     const conversation = await postToOtto(answer, "what's our refund policy?");
     const [row] = await conversation.until(conversation.postRows, (found) => (found[0]?.holds ?? []).length > 0);
-    expect(row).toMatchObject({ status: "in_progress", holds: [expect.objectContaining({ ask: expect.objectContaining({ kind: "question", prompt: "Which policy?" }) })] });
+    expect(row).toMatchObject({ status: "waiting", holds: [expect.objectContaining({ ask: expect.objectContaining({ kind: "question", prompt: "Which policy?" }) })] });
     const question = row!.holds![0]!.id;
     expect(await conversation.until(conversation.lines, (found) => found.length > 0)).toEqual([
       { agentName: "otto", text: expect.stringMatching(new RegExp(`^From otto: Your task .* asks: "Which policy\\?"\n.*answers: "${question}"`)) }
@@ -181,9 +181,9 @@ describe("the agent flow as a delegate (S9)", () => {
     // No script: the agent's turn fails.
     const answer = mockGenerator({ name: "agent-answer", script: [] });
     const conversation = await postToOtto(answer, "what's our refund policy?", { rounds: 1 });
-    const rows = await conversation.until(conversation.postRows, (found) => found.some((row) => row.status === "errored"));
+    const rows = await conversation.until(conversation.postRows, (found) => found.some((row) => row.status === "failed"));
     expect(rows).toEqual([
-      expect.objectContaining({ assignee: "otto", status: "errored", sealed: expect.objectContaining({ round: 0, delegate: { worker: "otto" } }) })
+      expect.objectContaining({ assignee: "otto", status: "failed", sealed: expect.objectContaining({ round: 0, delegate: { worker: "otto" } }) })
     ]);
     // The round closed on it rather than waiting out its deadline.
     expect(await conversation.until(conversation.rounds, (open) => open.length === 0)).toEqual([]);

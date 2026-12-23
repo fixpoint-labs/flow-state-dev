@@ -46,7 +46,7 @@ describe("a fired worker's conversation, owed a notice", () => {
       for (let i = 0; i < 100 && host.runs.length === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
       const firedAt = Date.now();
       expect((await host.fire("alice", "my.desk")).error).toBeUndefined();
-      expect(await until(async () => (await host.row("alice", filing, filed.taskId!))?.status === "completed")).toBe(true);
+      expect(await until(async () => (await host.row("alice", filing, filed.taskId!))?.status === "done")).toBe(true);
 
       const { stores } = await host.state.getRuntime();
       const wakeOf = () => stores.wakes!.get({ sessionId: conv, entry: "dispatch" });

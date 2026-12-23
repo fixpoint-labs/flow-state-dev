@@ -282,7 +282,7 @@ describe("a requested restart that fails, put back by start's own hooks", () => 
 
   /** Plant and enable a folder plugin. */
   const install = async (name: string) => {
-    box.plant(flowState(), { [`plugins/${name}/plugin.json`]: `{"name":"${name}"}` });
+    box.plant(flowState(), { [`plugins/${name}/package.json`]: `{"name":"${name}"}` });
     await enablePlugin(trusted(), "folder", name, await treeHash(join(flowState(), "plugins", name)));
   };
 

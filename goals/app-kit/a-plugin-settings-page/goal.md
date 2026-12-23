@@ -1,8 +1,8 @@
-# app-kit › a plugin's settings page, drawn from its plugin.json, saved by the operator alone
+# app-kit › a plugin's settings page, drawn from its package.json, saved by the operator alone
 
 **Issue:** FIX-3180
-**Outcome:** A plugin gets a working settings page in any app on the kit from its `plugin.json` alone, a value the operator saves there is the value the plugin reads, and nobody else can save one.
-**Input:** A folder with a hand-written `plugin.json` (with the `host` range FIX-3173 requires) in `.flow-state/plugins/team-plugin/` whose `config` holds a string, an enum, a number, a nested object, an array of strings and a field marked `"x-fsd-trustedOnly": true`; the same plugin in the user scope as `my-plugin`; both enabled, the folder trusted. A second folder nobody trusted, with the plugin not enabled. A host (`fixtures/server.mts`) serving the app kit's admin flow and keys route, signing callers in by a cookie; a page (`fixtures/page.tsx`) that lists one `PluginSettingsPage` per plugin and knows none.
+**Outcome:** A plugin gets a working settings page in any app on the kit from its `package.json` → `flowState.config` alone, a value the operator saves there is the value the plugin reads, and nobody else can save one.
+**Input:** A folder with a hand-written `package.json` (with the host range in `peerDependencies["@flow-state-dev/core"]`) in `.flow-state/plugins/team-plugin/` whose `flowState.config` holds a string, an enum, a number, a nested object, an array of strings and a field marked `"x-fsd-trustedOnly": true`; the same plugin in the user scope as `my-plugin`; both enabled, the folder trusted. A second folder nobody trusted, with the plugin not enabled. A host (`fixtures/server.mts`) serving the app kit's admin flow and keys route, signing callers in by a cookie; a page (`fixtures/page.tsx`) that lists one `PluginSettingsPage` per plugin and knows none.
 **Signal:**
 - `a:folder-file`: as the operator, after typing and saving in a real browser, the folder `settings.json` → `plugins.team-plugin` holds the typed values, nested ones included.
 - `a:read`: `kitSettings(plugin kit, { key: "plugins.team-plugin" }).read` returns them; the `trustedOnly` field only once the folder's trust confirms it (`grantTrust` with the plugin's kit), the epic's A1 (b).

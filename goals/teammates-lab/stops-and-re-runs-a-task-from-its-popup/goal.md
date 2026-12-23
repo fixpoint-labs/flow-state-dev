@@ -11,7 +11,7 @@
 - `steer`: within 10 s of the press, the row's steers hold the words typed.
 - `cancel`: Cancel, then Yes. Within 10 s the row reads `cancelled`. The run session's request leaves `in_progress` within one steer poll plus slack (`STEER_POLL_MS` + 5 s) of the press, and the run says no further step over the next two step intervals.
 - `re-run`: *Re-run on Claude Code*. Exactly one new row across the boards of both conversations with Lead, for `teammates.coder`, its stored harness `claude-code` (the server's fill: the press moved the conversation's *Code with* there first, and the conversation reads it), with the old goal, and its context the old context, a blank line, and a line naming the old task by title. The old row's status, brief, attempts and steers are unchanged.
-- `re-run again`: the same button again. The action row shows the board's refusal, starting `already_open: `, and no board gains a row.
+- `re-run-again`: the same button again. The action row shows the board's refusal, starting `already_open: `, and no board gains a row.
 - `result`: the re-run waits for its review (the scripted run commits), is accepted through the Inbox client as the popup's Accept would, completes, and Lead's conversation holds the ending's result line (a `workforce:result` data item naming the task).
 - `cos-files-nothing` (E8): once Lead's woken turns have ended, its board holds the old task and the re-run, and no other row.
 
@@ -25,8 +25,8 @@
 
 **Controls:** on the same command; each patch lands in the scratch copy the pages are built from, and is printed.
 
-- `GOAL_CONTROL=wrong-board`: the adapter's task actions are bound to board `"plan"` instead of the conversation's `"tasks"`. Every leg must FAIL: `steer`, `cancel`, `re-run`, `re-run again`, `result` and `cos-files-nothing` (nothing was re-run, so the board doesn't hold one).
-- `GOAL_CONTROL=other-session`: Re-run is bound to a second conversation with Lead (opened in every run, so it has a board of its own) instead of the one that filed the task. `result` must FAIL (its notice lands in the second conversation), and so do `cos-files-nothing` (the filing conversation's board doesn't hold the re-run) and `re-run` (the task is filled from the second conversation's pick, which nothing moved). `steer`, `cancel` and `re-run again` pass.
+- `GOAL_CONTROL=wrong-board`: the adapter's task actions are bound to board `"plan"` instead of the conversation's `"tasks"`. Every leg must FAIL: `steer`, `cancel`, `re-run`, `re-run-again`, `result` and `cos-files-nothing` (nothing was re-run, so the board doesn't hold one).
+- `GOAL_CONTROL=other-session`: Re-run is bound to a second conversation with Lead (opened in every run, so it has a board of its own) instead of the one that filed the task. `result` must FAIL (its notice lands in the second conversation), and so do `cos-files-nothing` (the filing conversation's board doesn't hold the re-run) and `re-run` (the task is filled from the second conversation's pick, which nothing moved). `steer`, `cancel` and `re-run-again` pass.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

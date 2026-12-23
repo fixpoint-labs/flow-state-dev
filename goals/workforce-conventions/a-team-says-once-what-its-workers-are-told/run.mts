@@ -23,12 +23,12 @@ import {
   installWorkers,
   readTree,
   loadFixture,
-  runGoal,
   waitForRequestStatus,
   silentLogger,
   stripIntentOverrides
 } from "../../lib/index.mts";
 import { workerFlow } from "@flow-state-dev/workforce";
+import { goal } from "../../lib/goal.mts";
 import { TRIAGE_KIND, defineTriageFlow } from "./fixtures/flows";
 
 type SeatFixture = { id: string; desk: string; own: string };
@@ -107,72 +107,81 @@ async function ranOn(router: Router, sessionId: string) {
 
 const sessionOf = (id: string): string => `s_${id.replace(".", "_")}`;
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const dir = mkdtempSync(join(tmpdir(), "fsd-team-instructions-"));
-  const dbFile = join(dir, "goal.db");
+/** What leg a hired, which the later legs run. */
+const memo: { seats?: FlowInstance[] } = {};
 
-  // ---- (a) the real loader reads the tree, and the real factory hires it ---
-  // The kit's own reader: a file it can't load is refused here, as it stops an app's start.
-  const { workers, teams } = await readTree(tree("workforce"));
-  if (workers.length !== allSeats.length) {
-    failures.push(`the tree produced ${workers.length} record(s), wanted ${allSeats.length}`);
-  }
-
-  // The team with a file produces a record; the one without produces none —
-  // absent from the list, not present-and-empty.
-  if (JSON.stringify(teams.map((team) => team.id)) !== JSON.stringify([fixture.withLayer.team])) {
-    failures.push(
-      `teams came back as ${JSON.stringify(teams.map((t) => t.id))}, wanted only "${fixture.withLayer.team}"`
-    );
-  }
-  // The description is read rather than validated and dropped. Nothing else
-  // consumes it yet, so if it is not asserted here it is not asserted anywhere.
-  if (teams[0]?.description !== fixture.teamDescription) {
-    failures.push(
-      `the team's description came back as ${JSON.stringify(teams[0]?.description)}, wanted ${JSON.stringify(fixture.teamDescription)}`
-    );
-  }
-
-  const { copies: seats } = await installWorkers(tree("workforce"), { [TRIAGE_KIND]: workerFlow((installation) => defineTriageFlow(installation)) });
-  if (seats.filter((copy) => copy.kind === TRIAGE_KIND).length !== 1) {
-    failures.push(`registered ${seats.filter((copy) => copy.kind === TRIAGE_KIND).length} copies of "${TRIAGE_KIND}", wanted one`);
-  }
-  evidence.push(
-    "the real loader read a tree of two teams — one with a TEAM.md, one without — and one copy of a flow with no model in it runs all three workers"
-  );
-
-  // ---- (b) each seat RUNS, and its nested block reads both layers ----------
-  let stores: StoreRegistry = createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry;
-  {
-    const router = host(stores, seats);
-    for (const seat of allSeats) {
-      const res = await act(router, seat.id, sessionOf(seat.id));
-      const body = (await res.json()) as { request?: { id: string } };
-
-      // One failure per thing that actually went wrong. A rejected action has
-      // no request to wait on, so polling anyway would report a second,
-      // invented failure beside the real one.
-      if (res.status !== 202) {
-        failures.push(`${seat.id}: expected 202 from "${TRIAGE_KIND}", got ${res.status}: ${await res.clone().text()}`);
-        continue;
-      }
-      const requestId = body.request?.id;
-      if (requestId === undefined) {
-        failures.push(`${seat.id}: accepted with 202 but the response carried no request id`);
-        continue;
-      }
-
-      const status = await waitForRequestStatus(stores, requestId);
-      if (status !== "completed") failures.push(`${seat.id}: request ended ${String(status)}`);
+await goal("workforce-conventions › a team says once what its workers are told", { model: "n/a" })
+  .setup(({ defer }) => {
+    const dir = mkdtempSync(join(tmpdir(), "fsd-team-instructions-"));
+    const dbFile = join(dir, "goal.db");
+    // The store the legs read: leg b closes it and opens it afresh, so c and d read a rebuilt host.
+    const stores = { now: createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry };
+    defer(() => (stores.now as unknown as { close(): void }).close());
+    return { dbFile, stores, rebuilt: {} as { router?: ReturnType<typeof host> } };
+  })
+  .leg("a", "the real loader reads a tree of two teams, one with a TEAM.md, and the real factory hires it", async ({ fail, evidence }) => {
+    // The kit's own reader: a file it can't load is refused here, as it stops an app's start.
+    const { workers, teams } = await readTree(tree("workforce"));
+    if (workers.length !== allSeats.length) {
+      fail("records", `the tree produced ${workers.length} record(s), wanted ${allSeats.length}`);
     }
-    evidence.push("all three seats ran an action to completion through the real HTTP route, with no model call");
-  }
 
-  (stores as unknown as { close(): void }).close();
-  stores = createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry;
-  {
-    const router = host(stores, seats);
+    // The team with a file produces a record; the one without produces none —
+    // absent from the list, not present-and-empty.
+    if (JSON.stringify(teams.map((team) => team.id)) !== JSON.stringify([fixture.withLayer.team])) {
+      fail(
+        "teams",
+        `teams came back as ${JSON.stringify(teams.map((t) => t.id))}, wanted only "${fixture.withLayer.team}"`
+      );
+    }
+    // The description is read rather than validated and dropped. Nothing else
+    // consumes it yet, so if it is not asserted here it is not asserted anywhere.
+    if (teams[0]?.description !== fixture.teamDescription) {
+      fail(
+        "description",
+        `the team's description came back as ${JSON.stringify(teams[0]?.description)}, wanted ${JSON.stringify(fixture.teamDescription)}`
+      );
+    }
+
+    const { copies: seats } = await installWorkers(tree("workforce"), { [TRIAGE_KIND]: workerFlow((installation) => defineTriageFlow(installation)) });
+    memo.seats = seats;
+    if (seats.filter((copy) => copy.kind === TRIAGE_KIND).length !== 1) {
+      fail("one-copy", `registered ${seats.filter((copy) => copy.kind === TRIAGE_KIND).length} copies of "${TRIAGE_KIND}", wanted one`);
+    }
+    evidence(
+      "the real loader read a tree of two teams — one with a TEAM.md, one without — and one copy of a flow with no model in it runs all three workers"
+    );
+  })
+  .leg("b", "each seat runs, and after the host is rebuilt its nested block read both layers, apart", async ({ dbFile, stores, rebuilt, fail, evidence }) => {
+    const seats = memo.seats ?? [];
+    {
+      const router = host(stores.now, seats);
+      for (const seat of allSeats) {
+        const res = await act(router, seat.id, sessionOf(seat.id));
+        const body = (await res.json()) as { request?: { id: string } };
+
+        // One failure per thing that actually went wrong. A rejected action has
+        // no request to wait on, so polling anyway would report a second,
+        // invented failure beside the real one.
+        if (res.status !== 202) {
+          fail("accepted", `${seat.id}: expected 202 from "${TRIAGE_KIND}", got ${res.status}: ${await res.clone().text()}`);
+          continue;
+        }
+        const requestId = body.request?.id;
+        if (requestId === undefined) {
+          fail("request-id", `${seat.id}: accepted with 202 but the response carried no request id`);
+          continue;
+        }
+
+        const status = await waitForRequestStatus(stores.now, requestId);
+        if (status !== "completed") fail("completed", `${seat.id}: request ended ${String(status)}`);
+      }
+      evidence("all three seats ran an action to completion through the real HTTP route, with no model call");
+    }
+
+    (stores.now as unknown as { close(): void }).close();
+    stores.now = createSQLiteStores({ filename: dbFile }) as unknown as StoreRegistry;
+    const router = (rebuilt.router = host(stores.now, seats));
 
     // Graded from what the RUNNING BLOCK saw, never off the returned instance:
     // a bag read off `seat.config` is green for a value that never reached a
@@ -180,36 +189,38 @@ await runGoal(async (failures) => {
     // proves nothing about the context spread that carries it down.
     for (const seat of fixture.withLayer.seats) {
       const ran = await ranOn(router, sessionOf(seat.id));
-      if (ran.status !== 200) failures.push(`${seat.id}: /state returned ${ran.status}`);
+      if (ran.status !== 200) fail("state", `${seat.id}: /state returned ${ran.status}`);
 
       // Two values, both present, neither merged. Compared to the file's exact
       // bytes, so a layer that arrived trimmed, reflowed or concatenated fails.
       if (ran.team !== fixture.teamLayer) {
-        failures.push(
+        fail(
+          "team",
           `${seat.id}: its nested block saw team instructions ${JSON.stringify(ran.team)}, its team's TEAM.md wrote ${JSON.stringify(fixture.teamLayer)}`
         );
       }
       if (ran.own !== seat.own) {
-        failures.push(
+        fail(
+          "own",
           `${seat.id}: its nested block saw its own instructions ${JSON.stringify(ran.own)}, its WORKER.md wrote ${JSON.stringify(seat.own)}`
         );
       }
       // Merged-into-one is the failure a two-field check would otherwise miss
       // if both fields happened to carry the same joined string.
       if (ran.own !== null && ran.team !== null && ran.own === ran.team) {
-        failures.push(`${seat.id}: both settings carried the same value — one merged layer, not two`);
+        fail("two-layers", `${seat.id}: both settings carried the same value — one merged layer, not two`);
       }
       if (ran.desk !== seat.desk) {
-        failures.push(`${seat.id}: its nested block saw desk ${String(ran.desk)}, wanted ${seat.desk}`);
+        fail("desk", `${seat.id}: its nested block saw desk ${String(ran.desk)}, wanted ${seat.desk}`);
       }
-      if (ran.runs !== 1) failures.push(`${seat.id}: ran ${String(ran.runs)} times`);
+      if (ran.runs !== 1) fail("runs", `${seat.id}: ran ${String(ran.runs)} times`);
     }
-    evidence.push(
+    evidence(
       "after closing the store and rebuilding the host, both seats on the team with a TEAM.md show their team's instructions AND their own, as two separate values read off the turn's worker inside a nested block"
     );
-
-    // ---- (c) the sibling team's seat carries NO layer, and none of theirs --
-    //
+  })
+  .leg("c", "the sibling team's seat carries no team layer, absent rather than empty, and its own instructions unchanged", async ({ rebuilt, fail, evidence }) => {
+    const router = rebuilt.router!;
     // One shared bag is always right for somebody, so the sibling's value is
     // asserted ABSENT as well as the others' present. Absence is checked on the
     // KEY, not on the value: a `teamInstructions: ""` would read back as a
@@ -217,48 +228,49 @@ await runGoal(async (failures) => {
     // precisely what this feature promises never to do.
     for (const seat of fixture.withoutLayer.seats) {
       const ran = await ranOn(router, sessionOf(seat.id));
-      if (ran.status !== 200) failures.push(`${seat.id}: /state returned ${ran.status}`);
+      if (ran.status !== 200) fail("state", `${seat.id}: /state returned ${ran.status}`);
 
       if (ran.teamKeyPresent !== false) {
-        failures.push(
+        fail(
+          "key-absent",
           `${seat.id}: its team wrote no TEAM.md, but the key was present in its bag (saw ${JSON.stringify(ran.team)})`
         );
       }
       if (ran.team !== null) {
-        failures.push(
+        fail(
+          "no-team",
           `${seat.id}: holds team instructions ${JSON.stringify(ran.team)} from a team that wrote none`
         );
       }
       // Its own instructions are untouched — the off-state adds no layer and
       // takes nothing away.
       if (ran.own !== seat.own) {
-        failures.push(
+        fail(
+          "own",
           `${seat.id}: its nested block saw its own instructions ${JSON.stringify(ran.own)}, its WORKER.md wrote ${JSON.stringify(seat.own)}`
         );
       }
     }
-    evidence.push(
+    evidence(
       "the seat on the team with no TEAM.md carries no teamInstructions key at all — absent, not empty — and its own instructions are unchanged"
     );
-
-    // ---- (d) control: the key is present for the seats that should have it -
-    //
+  })
+  .leg("d", "the key is present for the seats whose team wrote one", async ({ rebuilt, fail, evidence }) => {
+    const router = rebuilt.router!;
     // (c) on its own is equally consistent with the key never being imposed for
     // anybody, which would pass every absence check in this file. So the
     // positive half of the same property is asserted explicitly.
     for (const seat of fixture.withLayer.seats) {
       const ran = await ranOn(router, sessionOf(seat.id));
       if (ran.teamKeyPresent !== true) {
-        failures.push(
+        fail(
+          "key-present",
           `${seat.id}: its team wrote a TEAM.md, but the key was absent from its bag`
         );
       }
     }
-    evidence.push(
+    evidence(
       "and the same key IS present for the seats whose team wrote one, so the absence above is about that team and not about a key nobody ever receives"
     );
-  }
-
-  (stores as unknown as { close(): void }).close();
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

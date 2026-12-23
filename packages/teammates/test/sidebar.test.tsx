@@ -150,7 +150,7 @@ describe("the sidebar", () => {
     };
     // No browser title alongside it.
     expect(pin("Writer").getAttribute("title")).toBeNull();
-    expect(await tipOn(pin("Writer"))).toBe("WriterDrafts and tightens copy when you or another worker asks.⌥0");
+    expect(await tipOn(pin("Writer"))).toBe("WriterDrafts and tightens copy. File it a task for a draft.⌥0");
     expect(await tipOn(within(rail()).getByRole("button", { name: "Team" }))).toBe("TeamYour teammates and what each is doing⌥1");
     expect(await tipOn(within(rail()).getByRole("button", { name: "Settings" }))).toBe("Settings");
   });

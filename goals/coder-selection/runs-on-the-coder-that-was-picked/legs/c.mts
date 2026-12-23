@@ -32,7 +32,7 @@ import type { Leg } from "../rows.mts";
 const OWNER = LAB_USERS.owner;
 const PROJECT = { visibility: "shared", id: "storefront" } as const;
 const IDS = ["alpha", "beta"] as const;
-const ENDED = ["completed", "errored", "cancelled", "failed"];
+const ENDED = ["done", "failed", "cancelled"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
 
 /** The Shift Coordinator's judgment: a message holding a queued marker files that marker's task, once; every other step stops. */
@@ -213,7 +213,7 @@ export const legC: Leg = async ({ check, tell, evidence }) => {
     const run = implementRan[0];
     check(
       "c3",
-      implemented?.status === "completed" && implementRan.length === 1 && run!.after !== run!.before && /eng-142/i.test(run!.branch) && !run!.cwd.startsWith(join(root, "answers")),
+      implemented?.status === "done" && implementRan.length === 1 && run!.after !== run!.before && /eng-142/i.test(run!.branch) && !run!.cwd.startsWith(join(root, "answers")),
       `an implement task on ENG-142 leaves a commit its base lacks, on the issue's branch, outside the answers host (${implemented?.status}, branch ${run?.branch}, ${run?.before.slice(0, 8)} → ${run?.after.slice(0, 8)}, in ${run?.cwd})`,
     );
     evidence.push(`c3 answer in ${answerRan[0]?.cwd.slice(root.length)}; implement on ${run?.branch}`);

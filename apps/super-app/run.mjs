@@ -2,7 +2,7 @@
 /**
  * Bring up every hosted app and the proxy in front of them.
  *
- *     node apps/super-app/run.mjs dev     # root `pnpm dev`: Kitchen Sink on `next dev`, the labs' pages rebuilt first
+ *     node apps/super-app/run.mjs dev     # root `pnpm super-app:dev`: Kitchen Sink on `next dev`, the labs' pages rebuilt first
  *     node apps/super-app/run.mjs serve   # root `pnpm serve`: what `pnpm build` built
  *
  * Settings, from the environment:

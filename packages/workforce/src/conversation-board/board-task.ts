@@ -51,11 +51,11 @@ export const boardTaskSchema = z.object({
 export type BoardTask = z.infer<typeof boardTaskSchema>;
 
 /**
- * Whether a task is finished: completed or cancelled. An errored task is not;
+ * Whether a task is finished: done or cancelled. A failed task is not;
  * it still needs someone. Shift Manager's DONE column is the same set.
  */
 export function isFinished(status: string): boolean {
-  return status === "completed" || status === "cancelled";
+  return status === "done" || status === "cancelled";
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -104,7 +104,7 @@ function filesOf(value: unknown): FileContent[] {
 function spendOf(boardRef: string, data: unknown): TaskSpendView | null {
   const spend = field(data, "spend") as TaskViewInput["spend"];
   if (spend == null) return null;
-  return taskView({ board: boardRef, id: text(field(data, "id")) ?? "", status: text(field(data, "status")) ?? "pending", spend }).spend;
+  return taskView({ board: boardRef, id: text(field(data, "id")) ?? "", status: text(field(data, "status")) ?? "queued", spend }).spend;
 }
 
 /**
@@ -120,7 +120,7 @@ export function boardTaskOf(boardRef: string, ownerSessionId: string, fallbackId
     goal: text(field(stored, "goal")),
     context: text(field(stored, "context")),
     attachments: filesOf(field(stored, "attachments")),
-    status: text(field(stored, "status")) ?? "pending",
+    status: text(field(stored, "status")) ?? "queued",
     assignee: text(field(stored, "assignee")),
     priority: field(stored, "priority") == null ? null : String(field(stored, "priority")),
     labels: strings(field(stored, "labels")),

@@ -12,7 +12,8 @@
  * `result` from the session request list, which is what a server that does
  * not record results sends.
  *
- * Legs (every failure line is tagged with its leg):
+ * Legs, run as one goal-DSL leg since they interleave on one page (every
+ * failure is tagged with its leg's name):
  *
  *   handover   a transient action refuses; another row's dispatch then takes
  *              the one live stream; the first row still shows the refusal
@@ -24,7 +25,7 @@
  *              only with include_result_output
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/devtool-workforce-visibility/reads-a-row-actions-result/run.mts
- * Controls: GOAL_CONTROL=no-result (must FAIL every leg)
+ * Controls: GOAL_CONTROL=no-result (must FAIL every leg; the goal DSL grades it)
  */
 import { execFileSync } from "node:child_process";
 import { createServer, request as httpRequest, type Server } from "node:http";
@@ -32,14 +33,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Locator, Page } from "playwright";
-import {
-  REPO_ROOT,
-  goalTmpDir,
-  intentFreeEnv,
-  loadFixture,
-  runGoal,
-  startHost,
-} from "../../lib/index.mts";
+import { REPO_ROOT, intentFreeEnv, loadFixture, type Host, type StartHostOptions } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 
 type Answers = {
@@ -55,8 +50,6 @@ type Fixture = {
 };
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SHOTS = goalTmpDir("reads-a-row-actions-result");
 const CONFIG = fileURLToPath(new URL("./fixtures/fsdev.config.mts", import.meta.url));
 const KIND = "row-results";
 const BOARD = "rows";
@@ -67,29 +60,21 @@ const SESSION = `s_row_results_${Date.now()}`;
 const LEGS = ["handover", "hook", "ref", "suspend", "hook-fails", "api"] as const;
 type Leg = (typeof LEGS)[number];
 
-/** The legs each control must redden: all of them. */
-const EXPECTED: Record<string, readonly Leg[]> = {
-  "no-result": LEGS,
-};
-
 const NO_RESULT = "No result recorded for this request.";
 /** How long an answer gets to reach the row. The row poll re-reads every 2s. */
 const SETTLE_MS = 20_000;
 
-const failures: string[] = [];
-const evidence: string[] = [];
-function fail(leg: Leg, line: string): void {
-  failures.push(`[${leg}] ${line}`);
-}
+/** What a leg records with: its failure under the leg's name, and a line of evidence. */
+type Recorder = Pick<LegContext, "fail" | "evidence">;
 
 // ---------------------------------------------------------------------------
 // The server, and the proxy the page reads it through
 // ---------------------------------------------------------------------------
 
-async function serve(port: number): Promise<{ origin: string; stop: () => void }> {
-  const workDir = join(SHOTS, "server");
+function serve(host: (options: StartHostOptions) => Promise<Host>, scratch: string, port: number): Promise<Host> {
+  const workDir = join(scratch, "server");
   mkdirSync(workDir, { recursive: true });
-  const host = await startHost({
+  return host({
     name: "the dev server",
     command: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
     args: [join(REPO_ROOT, "packages", "fsdev", "bin", "fsdev.ts"), "dev", "--config", CONFIG, "--no-open", "--port", String(port)],
@@ -102,7 +87,6 @@ async function serve(port: number): Promise<{ origin: string; stop: () => void }
     ready: "/healthz",
     timeoutMs: 60_000,
   });
-  return { origin: host.origin, stop: () => host.stop() };
 }
 
 /** The session request list, which the `no-result` control rewrites. */
@@ -113,10 +97,10 @@ const LIST_PATH = /^\/api\/flows\/sessions\/[^/]+\/requests(\?|$)/;
  * untouched, except that under `no-result` the session request list loses
  * every `result`: what a server that does not record results sends.
  */
-function proxy(target: string, port: number): Promise<{ origin: string; server: Server }> {
+function proxy(target: string, port: number, control: string): Promise<{ origin: string; server: Server }> {
   const upstream = new URL(target);
   const server = createServer((req, res) => {
-    const rewrite = CONTROL === "no-result" && req.method === "GET" && LIST_PATH.test(req.url ?? "");
+    const rewrite = control === "no-result" && req.method === "GET" && LIST_PATH.test(req.url ?? "");
     const out = httpRequest(
       { host: upstream.hostname, port: upstream.port, method: req.method, path: req.url, headers: req.headers },
       (answer) => {
@@ -284,7 +268,7 @@ async function readOutcome(
 const settled = (shown: Shown) => shown.state !== "pending";
 
 /** Grade one row's settled answer against the one the fixture fixed. */
-function grade(leg: Leg, shown: Shown | undefined, want: { state: string; contains: string[] }): void {
+function grade({ fail, evidence }: Recorder, leg: Leg, shown: Shown | undefined, want: { state: string; contains: string[] }): void {
   if (shown === undefined) {
     fail(leg, "the row never showed an outcome");
     return;
@@ -302,31 +286,37 @@ function grade(leg: Leg, shown: Shown | undefined, want: { state: string; contai
     fail(leg, `the row reads "${shown.text}"`);
     return;
   }
-  evidence.push(`${leg}: ${shown.state} "${shown.text}"`);
+  evidence(`${leg}: ${shown.state} "${shown.text}"`);
 }
 
 // ---------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------
 
-async function main(): Promise<{ failures: string[]; evidence: string }> {
-  if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) throw new Error(`unknown control "${CONTROL}"`);
-  // The bundle the shell serves, built here so a stale one cannot be graded.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], { cwd: REPO_ROOT, stdio: "inherit" });
-
-  const base = 4300 + Math.floor(Math.random() * 600);
-  const server = await serve(base);
-  const front = await proxy(server.origin, base + 1);
-  let browser: Browser | undefined;
-  const answers = fixture.answers;
-  try {
+await goal("devtool-workforce-visibility › it reads a row action's result", { model: "n/a" })
+  // The proxy strips `result` from the session request list: what a server that does not record results sends.
+  .control("no-result", { mustFail: [...LEGS] })
+  .setup(async ({ scratch, control, host, defer }) => {
+    // The bundle the shell serves, built here so a stale one cannot be graded.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], { cwd: REPO_ROOT, stdio: "inherit" });
+    const base = 4300 + Math.floor(Math.random() * 600);
+    const server = await serve(host, scratch, base);
+    const front = await proxy(server.origin, base + 1, control);
+    defer(() => front.server.close());
+    const browser: Browser = await launchChromium();
+    defer(() => browser.close());
+    return { server, front, browser };
+  })
+  .it("every row shows what its action came to, read from what the engine recorded", async ({ scratch, server, front, browser, fail: record, evidence }) => {
+    const fail = (leg: Leg, line: string) => record(leg, line);
+    const graded: Recorder = { fail: record, evidence };
+    const answers = fixture.answers;
     // ---- the subject: five rows on the board, one per leg --------------------
     const ids: Record<keyof Fixture["rows"], string> = {} as never;
     for (const [leg, goal] of Object.entries(fixture.rows) as Array<[keyof Fixture["rows"], string]>) {
       ids[leg] = await fileRow(server.origin, goal);
     }
 
-    browser = await launchChromium();
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     let navigations = 0;
     page.on("framenavigated", (frame) => {
@@ -348,14 +338,14 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
       if (handoverFirst !== undefined && handoverShown !== undefined && handoverFirst.text !== handoverShown.text) {
         fail("handover", `the row read "${handoverFirst.text}", then "${handoverShown.text}" once the stream moved on`);
       }
-      grade("handover", handoverShown, { state: "refused", contains: [answers.handover] });
+      grade(graded, "handover", handoverShown, { state: "refused", contains: [answers.handover] });
     }
-    if (hookProblem === undefined) grade("hook", hookShown, { state: "refused", contains: [answers.hook] });
+    if (hookProblem === undefined) grade(graded, "hook", hookShown, { state: "refused", contains: [answers.hook] });
 
     // ---- ref: a success held by reference -----------------------------------
     const refProblem = await startFromRow(page, ids.ref, "ref");
     if (refProblem !== undefined) fail("ref", refProblem);
-    else grade("ref", await readOutcome(page, ids.ref, "ref", settled), { state: "ok", contains: [JSON.stringify(answers.ref)] });
+    else grade(graded, "ref", await readOutcome(page, ids.ref, "ref", settled), { state: "ok", contains: [JSON.stringify(answers.ref)] });
 
     // ---- suspend: pending while suspended, then the resume's answer ----------
     const suspendProblem = await startFromRow(page, ids.suspend, "suspend");
@@ -387,7 +377,7 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
         if (resumed.status >= 300) {
           fail("suspend", `the resume answered ${resumed.status}: ${JSON.stringify(resumed.body)}`);
         } else if (whileSuspended?.state === "pending") {
-          grade("suspend", await readOutcome(page, ids.suspend, "suspend", settled), {
+          grade(graded, "suspend", await readOutcome(page, ids.suspend, "suspend", settled), {
             state: "ok",
             contains: [answers.suspend],
           });
@@ -401,12 +391,12 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
     const failsProblem = await startFromRow(page, ids.hookFails, "hookFails");
     if (failsProblem !== undefined) fail("hook-fails", failsProblem);
     else {
-      grade("hook-fails", await readOutcome(page, ids.hookFails, "hookFails", settled), {
+      grade(graded, "hook-fails", await readOutcome(page, ids.hookFails, "hookFails", settled), {
         state: "refused",
         contains: [answers.hookFails.refusal],
       });
     }
-    await page.screenshot({ path: join(SHOTS, "rows.png"), fullPage: true });
+    await page.screenshot({ path: join(scratch, "rows.png"), fullPage: true });
 
     // ---- api: the list the DevTool reads, through the same proxy -------------
     const expected: Record<string, { output: unknown; error?: string; status: string }> = {
@@ -416,55 +406,43 @@ async function main(): Promise<{ failures: string[]; evidence: string }> {
       suspend: { output: { ok: true, answer: answers.suspend }, status: "completed" },
       hookFails: { output: { ok: false, error: answers.hookFails.refusal }, status: "completed" },
     };
+    let apiRed = false;
+    const failApi = (line: string): void => {
+      apiRed = true;
+      fail("api", line);
+    };
     const withOutput = await listRequests(front.origin, "?include_result_output=true");
     const summaries = await listRequests(front.origin, "");
     for (const [action, want] of Object.entries(expected)) {
       const full = withOutput.find((request) => request.actionName === action);
       const summary = summaries.find((request) => request.actionName === action);
       if (full === undefined || summary === undefined) {
-        fail("api", `the list has no ${action} request`);
+        failApi(`the list has no ${action} request`);
         continue;
       }
       const result = full.result as { output?: unknown; error?: { message?: string }; hasOutput?: boolean } | undefined;
-      if (full.status !== want.status) fail("api", `${action} lists ${full.status}, not ${want.status}`);
+      if (full.status !== want.status) failApi(`${action} lists ${full.status}, not ${want.status}`);
       if (result == null) {
-        fail("api", `${action} lists no result`);
+        failApi(`${action} lists no result`);
         continue;
       }
       if (JSON.stringify(result.output) !== JSON.stringify(want.output)) {
-        fail("api", `${action} lists output ${JSON.stringify(result.output)}, not ${JSON.stringify(want.output)}`);
+        failApi(`${action} lists output ${JSON.stringify(result.output)}, not ${JSON.stringify(want.output)}`);
       }
       if (want.error !== undefined && !String(result.error?.message ?? "").includes(want.error)) {
-        fail("api", `${action} lists error ${JSON.stringify(result.error)}, not "${want.error}"`);
+        failApi(`${action} lists error ${JSON.stringify(result.error)}, not "${want.error}"`);
       }
       const brief = summary.result as { output?: unknown; error?: { message?: string }; hasOutput?: boolean } | undefined;
       if (brief == null || "output" in brief || brief.hasOutput !== true) {
-        fail("api", `without the flag, ${action} lists ${JSON.stringify(brief)}: want hasOutput and no output`);
+        failApi(`without the flag, ${action} lists ${JSON.stringify(brief)}: want hasOutput and no output`);
       } else if (want.error !== undefined && !String(brief.error?.message ?? "").includes(want.error)) {
-        fail("api", `without the flag, ${action} lists no error`);
+        failApi(`without the flag, ${action} lists no error`);
       }
     }
-    if (!failures.some((line) => line.startsWith("[api]"))) {
-      evidence.push("api: all five results listed with include_result_output; without it, status, error and hasOutput only");
+    if (!apiRed) {
+      evidence("api: all five results listed with include_result_output; without it, status, error and hasOutput only");
     }
 
     if (navigations !== 1) fail("handover", `the page navigated ${navigations} times; it loads once`);
-  } finally {
-    await browser?.close();
-    front.server.close();
-    server.stop();
-  }
-
-  if (CONTROL !== "") {
-    const red = new Set(failures.map((line) => /^\[([^\]]+)\]/.exec(line)?.[1]));
-    const missed = EXPECTED[CONTROL]!.filter((leg) => !red.has(leg));
-    const extra = [...red].filter((leg) => leg !== undefined && !EXPECTED[CONTROL]!.includes(leg as Leg));
-    const expectedOk = missed.length === 0 && extra.length === 0;
-    console.log(
-      `control ${CONTROL}: ${expectedOk ? "every expected leg failed, and no other" : `missed ${missed.join(", ") || "none"}; unexpected ${extra.join(", ") || "none"}`}`,
-    );
-  }
-  return { failures, evidence: evidence.join("; ") };
-}
-
-await runGoal(main);
+  })
+  .run();

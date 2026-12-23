@@ -21,6 +21,7 @@
  * every assertion. See goal.md for the contract and the anti-game.
  *
  * Run: pnpm tsx goals/workforce-conventions/mixins-come-from-files-alone/run.mts
+ * Controls: GOAL_CONTROL=install-everything | ignore-selection (handed to the harness, which perturbs itself)
  */
 import { readFileSync } from "node:fs";
 import {
@@ -30,16 +31,13 @@ import {
   goalAttempts,
   goalModel,
   loadFixture,
-  runGoal,
   runHarness,
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 // The harness builds its own gateway-bound resolver, so the id names the gateway.
 const MODEL = goalModel(gatewayModel());
 const ATTEMPTS = goalAttempts(3);
-
-/** Which harness perturbation to run, if any. Empty means the real check. */
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 
 interface Seat {
   id: string;
@@ -177,53 +175,59 @@ function harnessInstallsFromGeneratedModule(): string[] {
   return failures;
 }
 
-await runGoal((failures) => {
-  const evidence: string[] = [];
+/** What leg 0 found, and the harness's run, which legs a and b grade. */
+const memo: { stopped?: boolean; o?: Observation } = {};
 
-  // ---- leg 0 -------------------------------------------------------------
-  failures.push(...fixtureDrift(), ...harnessInstallsFromGeneratedModule());
-  if (failures.length > 0) {
-    return { failures, evidence: "stopped at leg 0 — no model call was spent" };
-  }
-  evidence.push("leg 0: the tree, input.json and the harness's install path agree");
-
-  const knows = Object.fromEntries(fixture.seats.map((seat) => [seat.id, seat.knows]));
-
-  const o = runHarness<Observation>({
-    app: KITCHEN_SINK,
-    harness: new URL("./harness.mts", import.meta.url),
-    env: {
-      FSD_ENV: "dev",
-      GOAL_MODEL: MODEL,
-      GOAL_ATTEMPTS: String(ATTEMPTS),
-      GOAL_CONTROL: CONTROL,
-      GOAL_USER_ID: fixture.userId,
-      GOAL_QUESTION: fixture.question,
-      GOAL_WORKFORCE_DIR: fixturePath(import.meta.url, "workforce"),
-      GOAL_GEN_MODULE: fixturePath(import.meta.url, "workforce/workforce.gen.ts"),
-      // The harness stops asking once a pair comes back clean; it grades
-      // nothing. Every verdict below is reached here, over every attempt.
-      GOAL_KNOWS: JSON.stringify(knows),
-    },
-  });
-
-  if (o.ok !== true) {
-    return { failures: ["the harness did not complete"], evidence: "" };
-  }
-
-  const expected = fixture.seats.map((seat) => seat.id).sort();
-
-  // ---- leg (a): the command found it, and it reached the kind -------------
-  {
+await goal("workforce-conventions › mixins come from files alone", { model: MODEL })
+  .control("install-everything", { mustFail: ["b:pair"] })
+  .control("ignore-selection", { mustFail: ["a:selection", "b:pair"] })
+  .leg("0", "the tree, the generated module and input.json agree, before any model call is spent", ({ fail, evidence }) => {
+    const drift = fixtureDrift();
+    const path = harnessInstallsFromGeneratedModule();
+    for (const line of drift) fail("drift", line);
+    for (const line of path) fail("install-path", line);
+    memo.stopped = drift.length + path.length > 0;
+    if (!memo.stopped) evidence("the tree, input.json and the harness's install path agree");
+  })
+  .leg("a", "the command's module carries the mixin, and it lands on the kind through uses", ({ control, fail: failLeg, say, evidence }) => {
+    if (memo.stopped) return say("stopped at leg 0 — no model call was spent");
+    const knows = Object.fromEntries(fixture.seats.map((seat) => [seat.id, seat.knows]));
+    const o = runHarness<Observation>({
+      app: KITCHEN_SINK,
+      harness: new URL("./harness.mts", import.meta.url),
+      env: {
+        FSD_ENV: "dev",
+        GOAL_MODEL: MODEL,
+        GOAL_ATTEMPTS: String(ATTEMPTS),
+        GOAL_CONTROL: control ?? "",
+        GOAL_USER_ID: fixture.userId,
+        GOAL_QUESTION: fixture.question,
+        GOAL_WORKFORCE_DIR: fixturePath(import.meta.url, "workforce"),
+        GOAL_GEN_MODULE: fixturePath(import.meta.url, "workforce/workforce.gen.ts"),
+        // The harness stops asking once a pair comes back clean; it grades
+        // nothing. Every verdict below is reached here, over every attempt.
+        GOAL_KNOWS: JSON.stringify(knows),
+      },
+    });
+    if (o.ok !== true) return failLeg("harness", "the harness did not complete");
+    memo.o = o;
+    const expected = fixture.seats.map((seat) => seat.id).sort();
+    // Only a leg with nothing red shows its evidence.
+    let clean = true;
+    const fail = (tag: string, detail: string) => {
+      clean = false;
+      failLeg(tag, detail);
+    };
     if (!o.installedMixins.includes(fixture.mixin)) {
-      failures.push(
+      fail(
+        "installed",
         `the kind installed ${JSON.stringify(o.installedMixins)}, which does not carry ` +
           `"${fixture.mixin}" — nothing from the folder reached the worker kind`,
       );
     }
     const seats = [...o.workerIds].sort();
     if (JSON.stringify(seats) !== JSON.stringify(expected)) {
-      failures.push(`hired ${JSON.stringify(seats)}, wanted ${JSON.stringify(expected)}`);
+      fail("hired", `hired ${JSON.stringify(seats)}, wanted ${JSON.stringify(expected)}`);
     }
     // The selection has to survive the hire. A seat whose settings lost it
     // would answer exactly like its sibling, and leg (b) could not tell that
@@ -231,22 +235,23 @@ await runGoal((failures) => {
     for (const seat of fixture.seats) {
       const named = o.selections[seat.id]?.[fixture.mixin] ?? [];
       if (JSON.stringify([...named].sort()) !== JSON.stringify([...seat.selects].sort())) {
-        failures.push(
+        fail(
+          "selection",
           `${seat.id} reached the hire naming ${JSON.stringify(named)}, its file says ` +
             `${JSON.stringify(seat.selects)}`,
         );
       }
     }
-    if (failures.length === 0) {
-      evidence.push(
-        `leg (a): \`fsdev gen\` put ${o.discoveredRefs.join(", ")} on the generated module, ` +
+    if (clean) {
+      evidence(
+        `\`fsdev gen\` put ${o.discoveredRefs.join(", ")} on the generated module, ` +
           `"${fixture.mixin}" reached the kind through \`uses\`, and ${seats.join(", ")} hired`,
       );
     }
-  }
-
-  // ---- leg (b): each seat answered from its own file ----------------------
-  {
+  })
+  .leg("b", "the seat that named a preset answers with its fact, the seat that named nothing does not, and neither carries the preset nobody selected", ({ fail, evidence }) => {
+    const o = memo.o;
+    if (o === undefined) return;
     // Graded as a PAIR. One shared kind and one shared question is always
     // right for somebody: a seat producing its fact is evidence only beside a
     // sibling that cannot.
@@ -289,14 +294,15 @@ await runGoal((failures) => {
 
     const passing = attemptResults.findIndex((p) => p.length === 0);
     if (passing === -1) {
-      failures.push(
-        `leg (b): no attempt had both seats answering from their own file. ` +
+      fail(
+        "pair",
+        `no attempt had both seats answering from their own file. ` +
           attemptResults.map((p, i) => `attempt ${i + 1}: ${p.join("; ")}`).join(" | "),
       );
     } else {
       const replies = o.attempts[passing];
-      evidence.push(
-        `leg (b): on attempt ${passing + 1} of ${o.attempts.length}, ` +
+      evidence(
+        `on attempt ${passing + 1} of ${o.attempts.length}, ` +
           fixture.seats
             .map((seat) =>
               seat.knows === null
@@ -308,7 +314,5 @@ await runGoal((failures) => {
           `(${fixture.seats.map((s) => JSON.stringify((replies[s.id] ?? "").slice(0, 80))).join(" / ")})`,
       );
     }
-  }
-
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

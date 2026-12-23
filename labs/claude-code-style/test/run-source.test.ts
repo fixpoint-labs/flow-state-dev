@@ -74,7 +74,7 @@ async function lab(listed: string[], data: string) {
     const filed = await act(session, "createTask_tasks", { title: "Note it", goal: "Write a note.", assignee: "desk.coder" });
     for (const until = Date.now() + 30_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 200))) {
       const { task } = (await act(session, "getTask_tasks", { id: filed.taskId })) as { task?: { status: string; error?: string } };
-      if (task !== undefined && task.status !== "pending" && task.status !== "in_progress") return task;
+      if (task !== undefined && task.status !== "queued" && task.status !== "running") return task;
     }
     throw new Error("the task never ended");
   };
@@ -89,7 +89,7 @@ describe("the lab's run source", () => {
     const session = await h.open(pathToFileURL(bare).href);
     expect(await h.read(session)).toMatchObject({ kind: "refused", reason: "repository-unusable" });
     const task = await h.run(session);
-    expect(task.status).toBe("errored");
+    expect(task.status).toBe("failed");
     expect(task.error).toContain("repository-unusable");
   });
 

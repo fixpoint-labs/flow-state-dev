@@ -15,7 +15,7 @@ Improvement · `engine` + `fsdev` · small · 1 PR · epic [FIX-1455](https://li
 | **wants to try a flow as another tenant locally** | Can't | Passes `--org acme` on `fsdev run` or `fsdev chat` ([F1](DECISIONS.md#f1)). Nothing reachable over the network gains this |
 
 FIX-1527 had to move its success check off the CLI and onto the app's HTTP router for exactly
-this reason ([its plan, VG](../FIX-1527/PLAN.md)). The CLI is where developers and agents verify
+this reason ([its plan, VG](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1527/PLAN.md)). The CLI is where developers and agents verify
 flows, so a CLI that can't reach the app's organization can't verify anything organization-shaped.
 
 ## What changes

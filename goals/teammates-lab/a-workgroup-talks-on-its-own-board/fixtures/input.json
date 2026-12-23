@@ -1,0 +1,33 @@
+{
+  "writer": "teammates.writer",
+  "researcher": "teammates.researcher",
+  "reviewer": "teammates.reviewer",
+  "lead": "teammates.chief-of-staff",
+  "months": [
+    "March",
+    "April",
+    "May",
+    "June",
+    "September",
+    "October",
+    "November"
+  ],
+  "vendors": [
+    "Northwind Cartons",
+    "Bluepeak Packaging",
+    "Larkspur Boxworks",
+    "Tidewater Print",
+    "Cobalt Crate Co"
+  ],
+  "budgets": [
+    1200,
+    2400,
+    3600,
+    4800,
+    5100,
+    6300,
+    7700
+  ],
+  "kickoff": "Read notes/launch.md in the working folder. Then do two things. First, tell {researcher} the launch date it gives, and in the same tell ask {researcher} to use askSession to ask {reviewer} what packaging budget notes/budget.md gives. Second, file a task for {reviewer}, with target set to the workgroup this session is in, to read notes/vendor.md and report the packaging vendor it names. Then say you're done.",
+  "reviewerWorker": "---\nname: Reviewer\ndescription: Checks figures and names against the working folder's files. File it a task to check something, or ask it a quick question.\ntools: [globProjectSource, readProjectSource, grepProjectSource]\n---\n\nYou check facts against the working folder's files. Read the file you're pointed at, and say what it gives, briefly, naming the figure or name.\n"
+}

@@ -88,6 +88,8 @@ export function createSeedCollection<TInput = unknown>(
       // the collection. A one-time filter against the collection alone would let
       // both copies reach `createTasks`, whose duplicate-id guard would then reject
       // the ENTIRE seed.
+      // A durable board reads a seeded task that has finished by id.
+      await collection.load?.(initialTasks.flatMap((init) => (init.id !== undefined ? [init.id] : [])));
       const seen = new Set<string>();
       const batch: TaskInit<TInput>[] = [];
       for (const init of initialTasks) {

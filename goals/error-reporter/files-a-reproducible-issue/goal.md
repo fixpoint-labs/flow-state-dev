@@ -31,7 +31,7 @@ Most planted failures go to Sandbox's project coordinator. Its routing is `judgm
 
 **Model:** real. The reporter's harness is Claude Code (Agent SDK, `errorReporterHarness`: Read/Grep/Glob, no writes or shell). The replay is a second Claude Code run. The reporter's conversation turn (leg M) runs its WORKER.md model, `openai/gpt-5.4-mini`, through the AI Gateway. The coordinators' models are the planted ones. In leg C, the researcher's turn on the `[post-bug]` post is planted to throw; leg C drafts with the stub.
 **Run:** `pnpm tsx goals/error-reporter/files-a-reproducible-issue/run.mts` (needs `ANTHROPIC_API_KEY` or `MY_ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY`, git)
-**Controls:** `GOAL_CONTROL=<name>` on the same command, and `GOAL_CONTROL=list` to print them. Each control patches the product as it loads and runs only the legs it breaks.
+**Controls:** `GOAL_CONTROL=<name>` on the same command, and `--list` to print them. Each control patches the product as it loads and runs only the legs it breaks. Each leg is a tag (`1`, `Q`, `R`, …): a control holds, printing `CONTROL HELD`, when its leg goes red and no other leg does.
 - `via-coordinator`: the intake runs on the coordinator's flow. It must FAIL leg 1 on *one report in Inbox*.
 - `stack-only`: the issue holds the error alone. It must FAIL leg 1 on *the replay trips the same fingerprint*.
 - `skip-preview`: a draft files without waiting. It must FAIL leg 1 on *nothing filed before the answer*.

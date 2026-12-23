@@ -192,7 +192,7 @@ function buildDefaultController(config: {
       const instructionsBlock = await overallInstructions(config.instructions, _input, ctx);
 
       const collection = await getCollection(ctx, config.collectionId);
-      const completed = collection.list({ status: "completed" });
+      const completed = collection.list({ status: "done" });
       const ordered = [...completed].sort(
         (a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0)
       );
@@ -595,7 +595,7 @@ export function routedSpecialists<
       const workspaceState = (ctx.resources.workspace as ResourceRef).state;
       const controlState = ctx.sequencer!.state;
       const collection = await getCollection(ctx, collectionId);
-      const completed = collection.list({ status: "completed" });
+      const completed = collection.list({ status: "done" });
       const history = completed
         .slice()
         .sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0))

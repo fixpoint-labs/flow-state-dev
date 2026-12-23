@@ -82,7 +82,7 @@ import {
   createRecordError,
 } from "./blocks/record-result";
 import { createRaiseRecorderFailures } from "./blocks/raise-recorder-failures";
-import { createCheckBoard } from "./blocks/check-board";
+import { createCheckTaskBoard } from "./blocks/check-board";
 import {
   createBoardMetaActive,
   createBoardMetaCompleted,
@@ -193,7 +193,7 @@ export type { MidwayAsk, TaskEndRules, TaskRequestAdmissionOptions } from "./tas
 // A durable board's task tools as flow actions, exported where a board's author looks for them.
 export {
   taskToolActions,
-  type TaskToolActionsBoard,
+  type TaskToolActionsTaskBoard,
 } from "../skills/task-tools-mixin";
 
 // ---------------------------------------------------------------------------
@@ -287,7 +287,7 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
   concurrency?: number;
 
   /**
-   * Maximum tasks added while others are `pending` (default 100; `null` unbounded), checked at
+   * Maximum tasks added while others are `queued` (default 100; `null` unbounded), checked at
    * creation, so it bounds one fan-out burst. Only when the board builds its own collection;
    * passing it with a supplied `collection` is a construction error.
    *
@@ -305,7 +305,7 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
 
   /**
    * Cumulative failure retries across every task (default 50; `null` unbounded; `0` never
-   * retries). At the bound a failing task settles `errored` and the board reports
+   * retries). At the bound a failing task settles `failed` and the board reports
    * `retry-budget-exhausted`. `unblock` and `reclaim` don't count. See `tasks/collection/task-caps.ts`.
    */
   maxTotalRetries?: number | null;
@@ -713,7 +713,7 @@ export function taskBoard<
 
   // The exit question's options, one object for the exit check and the wake test.
   const quiescence: BoardQuiescenceOptions = { onIdle, shouldExit, ...(runsElsewhere !== undefined ? { runsElsewhere } : {}) };
-  const checkBoard = createCheckBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
+  const checkBoard = createCheckTaskBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
 
   // Worker body: the worker block runs directly. Its own state holds `currentClaim`, stamped by
   // the leading `.tap()`, so both recorders read the same per-iteration claim.

@@ -12,7 +12,7 @@
 **Anti-game:** No spies on sends and no stubbed sweeper. Requests are read from the engine's request store, rows through the store, and each worker writes its own proof from inside its run. The kills are real process exits, and the restarted host gets no action on any board, so only a wake can pay what is owed.
 **Model:** n/a, model-free.
 **Run:** `pnpm tsx goals/task-board/every-ending-reaches-its-filer/run.mts`
-**Control:** `GOAL_CONTROL=no-sweeper-payment` stops the sweeper firing any due wake (a scratch patch to the engine as it loads; the wake step still resumes waits past their deadline, which this goal does not grade). It must FAIL leg b on *the filer hears within due time*, and leg e.
+**Control:** `GOAL_CONTROL=no-sweeper-payment` stops the sweeper firing any due wake (a scratch patch to the engine as it loads; the wake step still resumes waits past their deadline, which this goal does not grade). It must FAIL leg b on *the filer hears within due time*, and leg e. Leg b's *the parent whose last filed task ended settles within due time* goes red with it: the parent settles only once that notice is paid.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

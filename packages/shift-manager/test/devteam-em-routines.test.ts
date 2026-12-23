@@ -2,7 +2,7 @@
  * The DevTeam's EM is a worker you talk to, so its turn offers the routine
  * tools its file names, as every other conversation worker's does.
  *
- * Alice opens a workstream with the EM as its lead and sends it a line. The
+ * Alice opens a conversation with the EM and sends it a line. The
  * EM's scripted model records the tools its turn was offered, then saves a
  * clock routine with one of them; the routine is stored as the EM's.
  */
@@ -17,7 +17,7 @@ import { harnessStub } from "@flow-state-dev/harness-manager";
 import { createWorkforceClient, LIST_ROUTINES_ACTION, ROSTER_FLOW, routinesOfView } from "@flow-state-dev/workforce/browser";
 import { runAction } from "./helpers/run-action";
 import { connect } from "../src/lib/connection";
-import { readProject, type ProjectAddress } from "../src/lib/projects";
+import type { ProjectAddress } from "../src/lib/projects";
 import { LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
 import { createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { EM_FLOW, EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
@@ -98,12 +98,9 @@ describe("the EM manages its routines", () => {
     const client: Client = connect({ userId: ALICE.userId, baseUrl: served.baseUrl, bearerToken: ALICE.bearer });
     // The read the app makes first: the gate's organization read.
     await createWorkforceClient(client).organization();
-    // The session on the projects flow the workstream is opened through, made on its first send.
-    const opener = `projects-${ALICE.userId}`;
-    await runAction(client, "projects", opener, "openWorkstream", { project: STOREFRONT, id: "feature", title: "Feature", lead: EM });
-    const workstream = (await readProject(client, STOREFRONT))!.entries.find((e) => e.owner === ALICE.userId && e.id === "feature")!.sessionId!;
+    const conversation = (await createWorkforceClient(client).ensureWorkerSession({ worker: EM })).id;
 
-    await runAction(client, EM_FLOW, workstream, "respond", { message: "Every Monday at 9, check the open pull requests." });
+    await runAction(client, EM_FLOW, conversation, "respond", { message: "Every Monday at 9, check the open pull requests." });
 
     expect(offered[0], "the tools the EM's turn was offered").toEqual(expect.arrayContaining(ROUTINE_TOOLS));
     // Alice's routines, as her roster lists them: the EM's clock routine, made by the EM.

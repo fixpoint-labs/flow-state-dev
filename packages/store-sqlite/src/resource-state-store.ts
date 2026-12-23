@@ -44,6 +44,7 @@ import type {
   ResourceIndexBuildEntry,
   ResourceIndexBuildStatus,
   ResourceIndexEntry,
+  ResourceIndexPage,
   ResourceStateSetOptions,
   ResourceStateStore,
   StorageScopeType,
@@ -216,6 +217,24 @@ export function createSQLiteResourceStateStore(
     "SELECT resource_key FROM resource_index " +
       "WHERE scope_type = ? AND scope_id = ? AND collection = ? AND index_name = ? AND value = ?"
   );
+
+  // One page of an index, in byte order either way, prepared once per shape.
+  const findKeysPageStmts = new Map<string, Database.Statement>();
+  const findKeysPageStmt = (page: ResourceIndexPage): Database.Statement => {
+    const shape = `${page.order}:${page.after !== undefined}`;
+    let statement = findKeysPageStmts.get(shape);
+    if (statement === undefined) {
+      const past = page.order === "desc" ? "<" : ">";
+      statement = db.prepare(
+        "SELECT resource_key FROM resource_index " +
+          "WHERE scope_type = ? AND scope_id = ? AND collection = ? AND index_name = ? AND value = ? " +
+          (page.after !== undefined ? `AND resource_key ${past} ? ` : "") +
+          `ORDER BY resource_key ${page.order === "desc" ? "DESC" : "ASC"} LIMIT ?`
+      );
+      findKeysPageStmts.set(shape, statement);
+    }
+    return statement;
+  };
 
   /**
    * After a successful write of `resourceKey`: make its entries exactly
@@ -619,7 +638,19 @@ export function createSQLiteResourceStateStore(
         return completeBuildTx(scopeType, scopeId, collection, index, build, entries);
       },
 
-      async findKeys(scopeType, scopeId, collection, index, value): Promise<string[]> {
+      async findKeys(scopeType, scopeId, collection, index, value, page?: ResourceIndexPage): Promise<string[]> {
+        if (page !== undefined) {
+          const rows = findKeysPageStmt(page).all(
+            scopeType,
+            scopeId,
+            collection,
+            index,
+            value,
+            ...(page.after !== undefined ? [page.after] : []),
+            page.limit
+          ) as Array<{ resource_key: string }>;
+          return rows.map((row) => row.resource_key);
+        }
         const rows = findKeysStmt.all(scopeType, scopeId, collection, index, value) as Array<{
           resource_key: string;
         }>;

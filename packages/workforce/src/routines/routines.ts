@@ -26,7 +26,7 @@
  */
 import { defineMixin, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { deepEqual, updateStateWith, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
-import { retryOnConflict } from "../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { ScheduleIndex } from "@flow-state-dev/scheduled";
 import { z } from "zod";

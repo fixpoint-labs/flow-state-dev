@@ -14,9 +14,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { defineFlow } from "@flow-state-dev/core";
 import { createFlowState, createInProcessFetch, inMemoryStores, resolveUserStorageKey, type FlowState } from "@flow-state-dev/engine";
-import { defineProjectBlocks, defineWorkerInventoryCollection, PROJECTS_FLOW } from "../src/index";
+import { defineWorkerInventoryCollection } from "../src/index";
+import { defineProjectBlocks, PROJECTS_FLOW } from "@flow-state-dev/projects";
 import { workerMessagesCollection } from "../src/messages/message-log";
-import { privateProjectsResource, projectsResource, workerInventoryResource, workerMessagesResource } from "../src/browser";
+import { workerInventoryResource, workerMessagesResource } from "../src/browser";
+import { privateProjectsResource, projectsResource } from "@flow-state-dev/projects/browser";
 
 const ORG = "acme";
 const states: FlowState[] = [];

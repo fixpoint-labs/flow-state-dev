@@ -17,7 +17,7 @@ import { CHECKOUTS } from "../teams/devteam/fsd-checkouts.mts";
 import { FSD_DOCUMENTS, FSD_SKILLS } from "../teams/devteam/fsd-projects.mts";
 import { LAB_ORG_ID, type Lab, type OpenLabOptions } from "../teams/devteam/host.mts";
 import { connect } from "../src/lib/connection";
-import { privateProjectsResource, projectsResource } from "@flow-state-dev/workforce/browser";
+import { privateProjectsResource, projectsResource } from "@flow-state-dev/projects/browser";
 import { toProject } from "../src/lib/project";
 import { serveLab } from "./helpers/serve-lab";
 
@@ -97,14 +97,11 @@ describe("the fsd profile", () => {
     }
   }, 120_000);
 
-  it("BR-2: raises no ask and opens no workstream on a fresh store", async () => {
+  it("BR-2: raises no ask on a fresh store", async () => {
     const lab = await openProfile("fsd.fsdev.config.mts", tempStore("br2"));
     const runtime = await lab.state.getRuntime();
     expect(await runtime.stores.suspensions.list({ status: "pending" })).toEqual([]);
-    const orgKeys = Object.keys(await lab.stored("org", ""));
-    expect(orgKeys.filter((key) => /workstream/i.test(key))).toEqual([]);
     expect(lab.ask).toBeUndefined();
-    expect(lab.workstreams).toBeUndefined();
   }, 120_000);
 
   it("BR-3: a second open on the kept store creates nothing and keeps an edited brief", async () => {
@@ -192,11 +189,11 @@ describe("the fsd profile", () => {
       const filed = await lab.file("eng.em", { issue, goal: "Add a line to the README.", maxAttempts: 1, project: { visibility, id: project.id } });
       expect(filed.error).toBeUndefined();
       let row = await lab.featureRow(issue);
-      for (let i = 0; i < 50 && (row === undefined || row.status === "pending" || row.status === "in_progress"); i += 1) {
+      for (let i = 0; i < 50 && (row === undefined || row.status === "queued" || row.status === "running"); i += 1) {
         await lab.drain("eng.em");
         row = await lab.featureRow(issue);
       }
-      expect(row?.status).toBe("errored");
+      expect(row?.status).toBe("failed");
       const said = JSON.stringify(row);
       expect(said).toContain("remote-not-allowed");
       expect(said).toContain("github.com");

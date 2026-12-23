@@ -1,6 +1,6 @@
 // FIX-2334.
 /**
- * Who a worker can reach: the one list `sendMessage`'s description
+ * Who a worker can reach: the one list `tell`'s description
  * and the worker's identity prompt both read, so the two can't disagree.
  *
  * It is the roster minus what a send by name refuses (`recipientRefusal`),

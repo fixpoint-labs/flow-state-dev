@@ -43,7 +43,7 @@ const ctx = { session: { identity: { id: "s_task" }, state: { taskId: "t0", fili
 
 describe("a pull request's close delivered to a task session", () => {
   it("runs no turn when the session's newest task failed, though an earlier one completed", async () => {
-    chain("completed", "errored");
+    chain("done", "failed");
     expect(await closesEndedTask(ctx as never, { closes: PR_7 })).toBe(true);
   });
 
@@ -53,12 +53,12 @@ describe("a pull request's close delivered to a task session", () => {
   });
 
   it("runs a turn when the newest task completed, though an earlier one failed", async () => {
-    chain("errored", "completed");
+    chain("failed", "done");
     expect(await closesEndedTask(ctx as never, { closes: PR_7 })).toBe(false);
   });
 
   it("runs a turn for a message that closes nothing", async () => {
-    chain("errored");
+    chain("failed");
     expect(await closesEndedTask(ctx as never, {})).toBe(false);
   });
 });

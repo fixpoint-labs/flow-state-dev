@@ -46,7 +46,7 @@ function expectReadAsTaskResult(messages: readonly ModelMessage[], taskId: strin
   // The result of the task it filed, linked by id, whole: past where the line is cut.
   const reads = getTaskReads(messages).filter((read) => read.input.id === taskId);
   expect(reads).toHaveLength(1);
-  expect(reads[0]!.result).toMatchObject({ ok: true, task: { id: taskId, status: "completed" } });
+  expect(reads[0]!.result).toMatchObject({ ok: true, task: { id: taskId, status: "done" } });
   expect(reads[0]!.result!.task.outputCut).toBeUndefined();
   expect(String(reads[0]!.result!.task.output)).toMatch(new RegExp(`${tail}$`));
 }

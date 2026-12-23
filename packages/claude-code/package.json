@@ -27,6 +27,10 @@
     ".": {
       "types": "./dist/sdk/index.d.ts",
       "default": "./src/sdk/index.ts"
+    },
+    "./browser": {
+      "types": "./dist/sdk/browser.d.ts",
+      "default": "./src/sdk/browser.ts"
     }
   },
   "license": "MIT",
@@ -40,6 +44,10 @@
       ".": {
         "types": "./dist/sdk/index.d.ts",
         "default": "./dist/sdk/index.js"
+      },
+      "./browser": {
+        "types": "./dist/sdk/browser.d.ts",
+        "default": "./dist/sdk/browser.js"
       }
     }
   },

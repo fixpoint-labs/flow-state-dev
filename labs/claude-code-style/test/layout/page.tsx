@@ -20,7 +20,7 @@ function done(id: string, title: string, assignee: string, spend: { model: strin
     id,
     title,
     goal: title,
-    status: "completed",
+    status: "done",
     assignee,
     updatedAt: ended,
     ...(spend === null ? {} : { spend: { harness: "claude-code", model: spend.model, inputTokens: 184_200, outputTokens: 9_400, costUsd: spend.costUsd, unreported: false, live: false } }),

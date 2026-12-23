@@ -117,7 +117,7 @@ async function fileAndSettle(lab: Lab, message: string): Promise<Record<string, 
   expect((await act(lab, "coordinator", sessionId, "respond", { message })).error).toBeUndefined();
   const listed = await eventually(async () => {
     const tasks = ((await act(lab, "coordinator", sessionId, LIST_TASKS_ACTION, {})).output?.tasks ?? []) as Array<Record<string, any>>;
-    return ["completed", "errored", "cancelled", "failed"].includes(tasks[0]?.status) ? tasks[0] : undefined;
+    return ["done", "failed", "cancelled"].includes(tasks[0]?.status) ? tasks[0] : undefined;
   }, "the task to settle", 30_000);
   return (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((task) => task.id === listed.id)!;
 }
@@ -165,13 +165,13 @@ describe("Shift Manager's coder is the harness kit's coder flow", () => {
 
     // A question: the answer mode, keyed as answer runs always were.
     const question = await fileAndSettle(lab, "where is the cart badge?");
-    expect(question.status, JSON.stringify(question.lastError ?? null)).toBe("completed");
+    expect(question.status, JSON.stringify(question.lastError ?? null)).toBe("done");
     expect(question.output?.answer).toBe(ANSWER);
     expect(await runSegmentsOf(lab, question.id)).toEqual(["answer"]);
 
     // Feature work, as the EM files it: the implement mode on its issue, keyed by the mode's name.
     const named = await fileAndSettle(lab, "show a badge on the cart");
-    expect(named.status, JSON.stringify(named.lastError ?? null)).toBe("completed");
+    expect(named.status, JSON.stringify(named.lastError ?? null)).toBe("done");
     expect(named.input).toMatchObject({ mode: "implement", issue: "FIX-7" });
     expect(await runSegmentsOf(lab, named.id)).toEqual(["implement"]);
     expect(other.runs).toHaveLength(0);
@@ -204,7 +204,7 @@ describe("Shift Manager's coder is the harness kit's coder flow", () => {
       projects: [{ id: SANDBOX.id, title: "Sandbox" }],
     });
     const question = await fileAndSettle(opened, "what is in the sandbox?");
-    expect(question.status, JSON.stringify(question.lastError ?? question.error ?? null)).toBe("completed");
+    expect(question.status, JSON.stringify(question.lastError ?? question.error ?? null)).toBe("done");
     expect(question.output?.answer).toBe(ANSWER);
     expect(stub.runs).toHaveLength(1);
     expect(await runSegmentsOf(opened, question.id)).toEqual(["answer"]);

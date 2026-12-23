@@ -1,0 +1,10 @@
+{
+  "workstream": "release",
+  "milestones": ["planned", "checked", "shipped"],
+  "maxRounds": 2,
+  "doneEvent": "shipped",
+  "answer": "clean",
+  "key": "acme/site@2.4.0",
+  "title": "Release 2.4.0",
+  "head": "a07d51b"
+}

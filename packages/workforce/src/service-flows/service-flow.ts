@@ -19,7 +19,7 @@
  *   thread), checks a private event's thread is still readable as that user
  *   (ER-4), drops a version the cursor has seen (a redelivery, a re-poll) or
  *   another delivery is still sending (a copy at once, costing no slot),
- *   holds what is past the cap, and sends one message through `sendMessage`'s
+ *   holds what is past the cap, and sends one message through `tell`'s
  *   exempt path from `service:<provider>`, under the id
  *   `<object>@<version>:<session>` (epic D4), so a second session on one PR
  *   gets its own message and a repeat in one session lands once.
@@ -73,7 +73,7 @@ import { z } from "zod";
 import type { WorkerMessageResourceState } from "../messages/log-row";
 import { messageLogOf, workerMessagesResources } from "../messages/message-log";
 import { sendServiceMessage } from "../messages/send-message";
-import { retryOnConflict } from "../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import { criteriaState, deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
@@ -101,6 +101,7 @@ import { DECLARED_ROUTINE_KEY_PREFIX } from "../routines/keys";
 import {
   POLL_GIVE_UP_AFTER,
   pollKeyOf,
+  pollMarksOf,
   pollScheduleInputSchema,
   pollScheduleState,
   pollSchedulesOf,
@@ -706,8 +707,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
           thread,
           {
             ...(input.polledThrough === undefined ? {} : { since: input.polledThrough }),
-            // No validator while a delivery is owed, so an unchanged answer can't hide its retry.
-            ...(owed.length === 0 && input.etags !== undefined ? { etags: input.etags } : {})
+            // No validator while a delivery is owed, so an unchanged answer can't hide its retry: `etags` then holds the marks alone.
+            ...(input.etags === undefined ? {} : { etags: input.etags })
           },
           ctx
         );
@@ -979,7 +980,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       // The cadence: the fastest of the subscriptions still on.
       const minutes = Math.min(...[...subs.values()].map((s) => s.everyMinutes ?? polling!.everyMinutes));
       const { fetched: _fetched, owed: _owed, etags: _etags, polledThrough: _mark, ...rest } = input;
-      const etags = owed.length === 0 ? (fetched?.etags ?? input.etags) : undefined;
+      const reached = fetched?.etags ?? input.etags;
+      const etags = owed.length === 0 ? reached : pollMarksOf(reached);
       const next: PollScheduleInput = {
         ...rest,
         ...(polledThrough === undefined ? {} : { polledThrough }),

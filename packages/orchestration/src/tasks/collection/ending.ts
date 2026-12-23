@@ -53,20 +53,21 @@ export type TaskEnding =
  * - into `completed`, `errored` or `cancelled` from any other status: that
  *   ending, with the row's output, error, or (for a cancel) the reason it
  *   stores as its error;
- * - `in_progress` into `pending`: a failure with attempts left (a lapsed
- *   lease's reclaim writes the row directly and records nothing).
+ * - `running` into `queued` for a new attempt: a failure with attempts left (a
+ *   lapsed lease's reclaim writes the row directly and records nothing; a turn
+ *   queued on its same attempt, `turnOwed`, is no ending).
  */
 export function endingOf(prev: Task, next: Task): TaskEnding | undefined {
   if (prev.status === next.status) return undefined;
   switch (next.status) {
-    case "completed":
+    case "done":
       return { kind: "completed", output: next.output };
-    case "errored":
+    case "failed":
       return { kind: "errored", error: next.error ?? "" };
     case "cancelled":
       return next.error !== undefined ? { kind: "cancelled", reason: next.error } : { kind: "cancelled" };
-    case "pending":
-      return prev.status === "in_progress" ? { kind: "retried", error: next.feedback ?? "" } : undefined;
+    case "queued":
+      return prev.status === "running" && next.turnOwed !== true ? { kind: "retried", error: next.feedback ?? "" } : undefined;
     default:
       return undefined;
   }

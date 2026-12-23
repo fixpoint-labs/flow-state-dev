@@ -12,5 +12,20 @@ export interface StubServed {
   stream: boolean;
 }
 
-/** Serve one request; each turn answers `answer(model)` (default {@link STUB_ANSWER}). */
-export declare function handle(req: IncomingMessage, res: ServerResponse, onServed?: (call: StubServed) => void, answer?: (model: string) => string): void;
+/** A tool a Responses API step calls instead of answering text: its name and its arguments. */
+export interface StubToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+/**
+ * Serve one request; each turn answers `answer(model)` (default {@link STUB_ANSWER}), unless
+ * `toolCall(body)` names a tool for a Responses API step, which that step then calls.
+ */
+export declare function handle(
+  req: IncomingMessage,
+  res: ServerResponse,
+  onServed?: (call: StubServed) => void,
+  answer?: (model: string) => string,
+  toolCall?: (body: Record<string, unknown>) => StubToolCall | undefined,
+): void;

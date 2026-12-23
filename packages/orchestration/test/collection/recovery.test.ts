@@ -126,7 +126,7 @@ describe.each(BACKINGS)("recovery — admission (%s)", (_name, makeBacking) => {
 
     expect(recovered?.id).toBe("t");
     expect(recovered?.attempts).toBe(2);
-    expect(recovered?.status).toBe("in_progress");
+    expect(recovered?.status).toBe("running");
   });
 
   it("still gates on deps — an abandoned row with an unfinished dep is not admitted", async () => {
@@ -165,7 +165,7 @@ describe.each(BACKINGS)("recovery — a caller's eligibility NARROWS (%s)", (_na
   it("recovers a lapsed row INSIDE a caller's narrowing", async () => {
     // Pinned on the composed claim path a claim order calls. Before this composition a caller's predicate REPLACED the substrate's, so
     // recovery was unreachable for any claim order that asserted
-    // `status === "pending"` — including the recipe our own docs recommended.
+    // `status === "queued"` — including the recipe our own docs recommended.
     const backing = await makeBacking();
     await backing.collection.createTask({
       id: "t",
@@ -191,7 +191,7 @@ describe.each(BACKINGS)("recovery — a caller's eligibility NARROWS (%s)", (_na
     await abandon(backing, "t");
 
     expect(await backing.collection.claim("w2", { eligibility: onTopic("shipping") })).toBeNull();
-    expect(backing.collection.get("t")?.status).toBe("in_progress");
+    expect(backing.collection.get("t")?.status).toBe("running");
   });
 });
 
@@ -224,7 +224,7 @@ describe.each(BACKINGS)("recovery — disposition and the allowance (%s)", (_nam
     expect(await backing.collection.claim("w-last")).toBeNull();
 
     const settled = backing.collection.get("t");
-    expect(settled?.status).toBe("errored");
+    expect(settled?.status).toBe("failed");
     expect(settled?.error).toContain("abandoned");
     // Not left `in_progress`: a row with nobody on it still counts as
     // in-flight, and a board would then never report `drained` or `blocked`.
@@ -245,7 +245,7 @@ describe.each(BACKINGS)("recovery — disposition and the allowance (%s)", (_nam
     const errored = backing.events.filter((e) => e.kind === "errored");
     expect(errored).toHaveLength(1);
     expect(errored[0].taskId).toBe("t");
-    expect(errored[0].prevStatus).toBe("in_progress");
+    expect(errored[0].prevStatus).toBe("running");
   });
 
   it("admits the exhausted row and THEN settles it — the two are separate", async () => {
@@ -261,7 +261,7 @@ describe.each(BACKINGS)("recovery — disposition and the allowance (%s)", (_nam
     expect(hasClaimableTask(backing.collection)).toBe(true);
     // And then settled rather than run.
     expect(await backing.collection.claim("w-last")).toBeNull();
-    expect(backing.collection.get("t")?.status).toBe("errored");
+    expect(backing.collection.get("t")?.status).toBe("failed");
   });
 
   it("scans past an exhausted row to the work behind it", async () => {
@@ -271,7 +271,7 @@ describe.each(BACKINGS)("recovery — disposition and the allowance (%s)", (_nam
     await backing.collection.createTask({ id: "next", goal: "next" });
 
     expect((await backing.collection.claim("w-last"))?.id).toBe("next");
-    expect(backing.collection.get("t")?.status).toBe("errored");
+    expect(backing.collection.get("t")?.status).toBe("failed");
   });
 });
 
@@ -294,7 +294,7 @@ describe.each(BACKINGS)("the two budgets are separate (%s)", (_name, makeBacking
     // already be at the limit and this genuine failure would go terminal.
     await backing.collection.fail("t", "genuine failure");
 
-    expect(backing.collection.get("t")?.status).toBe("pending");
+    expect(backing.collection.get("t")?.status).toBe("queued");
     expect(backing.collection.get("t")?.retryLedger).toEqual({
       granted: 1,
       deniedByBudget: false,
@@ -310,7 +310,7 @@ describe.each(BACKINGS)("the two budgets are separate (%s)", (_name, makeBacking
     await backing.collection.claim("w2");
     await backing.collection.fail("t", "boom 2");
 
-    expect(backing.collection.get("t")?.status).toBe("errored");
+    expect(backing.collection.get("t")?.status).toBe("failed");
   });
 });
 
@@ -331,7 +331,7 @@ describe.each(BACKINGS)("the counter is not caller-writable (%s)", (_name, makeB
     await backing.collection.patchMetadata("t", { abandonments: 99 });
 
     expect(backing.collection.get("t")?.abandonments).toBe(1);
-    expect(backing.collection.get("t")?.status).toBe("in_progress");
+    expect(backing.collection.get("t")?.status).toBe("running");
   });
 });
 

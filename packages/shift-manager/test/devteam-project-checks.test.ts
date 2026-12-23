@@ -79,7 +79,7 @@ async function runFeature(lab: Lab, issue: string) {
   });
   expect(filed.error).toBeUndefined();
   let row = await lab.featureRow(issue);
-  for (let i = 0; i < 200 && (row === undefined || row.status === "pending" || row.status === "in_progress"); i += 1) {
+  for (let i = 0; i < 200 && (row === undefined || row.status === "queued" || row.status === "running"); i += 1) {
     await lab.drain("eng.em");
     row = await lab.featureRow(issue);
   }
@@ -90,7 +90,7 @@ describe("a feature run on a project with checks", () => {
   it("is not done while a check is red, and its next attempt is told which command and why", async () => {
     const { lab, stub } = await open(["node check.mjs"]);
     const row = await runFeature(lab, "FIX-1");
-    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("completed");
+    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("done");
     expect(row?.attempts).toBe(2);
     expect(stub.runs).toHaveLength(2);
     // The second brief names the red command and the end of its output.
@@ -107,7 +107,7 @@ describe("a feature run on a project with checks", () => {
   it("completes on the broken commit when the project names no checks", async () => {
     const { lab, stub } = await open([]);
     const row = await runFeature(lab, "FIX-2");
-    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("completed");
+    expect(row?.status, JSON.stringify(row?.error ?? null)).toBe("done");
     expect(row?.attempts).toBe(1);
     expect(stub.runs).toHaveLength(1);
     expect(stub.runs[0]!.prompt).not.toContain("# The checks");

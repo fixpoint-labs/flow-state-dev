@@ -122,8 +122,8 @@ export interface HarnessStubOptions {
   stepEveryMs?: number;
   /**
    * The mixins `mcpTools.named` reads through, held only when the slot
-   * is handed `mcpTools`: workforce's `projectWorkspaceMixin`, for its
-   * `projectMcpTools`.
+   * is handed `mcpTools`: `projectWorkspaceMixin(lookup)` from
+   * `@flow-state-dev/projects`, for its `projectMcpTools`.
    */
   mcpUses?: readonly MixinRef[];
   /**

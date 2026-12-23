@@ -23,7 +23,7 @@ export function taskDraftKey(boardRef: string, taskId: string): string {
 
 /** Whether the Queued toggle hides the row: every row in the QUEUED column, blocked ones included. */
 export function isQueued(row: BoardTaskView): boolean {
-  return columnFor(row.status) === "QUEUED";
+  return columnFor(row.status, row.holds) === "QUEUED";
 }
 
 /**
@@ -32,7 +32,7 @@ export function isQueued(row: BoardTaskView): boolean {
  * or never recorded its start: only a running row's clock runs.
  */
 export function elapsed(row: BoardTaskView, now: number): string | null {
-  if (row.status !== "in_progress" || row.startedAt == null) return null;
+  if (row.status !== "running" || row.startedAt == null) return null;
   const seconds = Math.max(0, Math.floor((now - row.startedAt) / 1000));
   const minutes = Math.floor(seconds / 60);
   return minutes < 10 ? `${minutes}m ${String(seconds % 60).padStart(2, "0")}s` : `${minutes}m`;
@@ -75,7 +75,7 @@ export function summaryLine(inbox: Section<InboxViewValue>, workers: readonly Wo
  * its own session.
  */
 export function runningSessions(rows: readonly BoardTaskView[]): number {
-  const running = rows.filter((row) => row.status === "in_progress");
+  const running = rows.filter((row) => row.status === "running");
   const linked = new Set(running.flatMap((row) => (row.run == null ? [] : [row.run.sessionId])));
   return linked.size + running.filter((row) => row.run == null).length;
 }
@@ -87,7 +87,7 @@ export function runningSessions(rows: readonly BoardTaskView[]): number {
  * and the runs going with how many workstreams they run in.
  */
 export function shiftSummary(view: InboxViewValue): { needsYou: number; running: { runs: number; workstreams: number } } {
-  const inFlight = openBoardTasks(view).filter((task) => task.status === "in_progress");
+  const inFlight = openBoardTasks(view).filter((task) => task.status === "running" || (task.status === "waiting" && task.run != null));
   return {
     needsYou: view.items.length,
     running: { runs: inFlight.length, workstreams: new Set(inFlight.map((task) => task.ownerSessionId)).size },

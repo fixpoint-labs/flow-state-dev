@@ -200,8 +200,8 @@ await runGoal(async (failures, tell) => {
       await sent.wait();
       let entry: TaskEntry | undefined;
       for (const until = Date.now() + 5 * 60_000; Date.now() < until; await sleep(2_000)) {
-        entry = ((await me.view(taskListViewRef(leadFlow, "tasks"), {}, { sessionId: lead.id })).value as TaskEntry[]).find((task) => task.run != null || task.status !== "pending");
-        if (entry?.holds?.some((hold) => hold.ask.kind === "review") || ["completed", "errored", "cancelled"].includes(entry?.status ?? "")) break;
+        entry = ((await me.view(taskListViewRef(leadFlow, "tasks"), {}, { sessionId: lead.id })).value as TaskEntry[]).find((task) => task.run != null || task.status !== "queued");
+        if (entry?.holds?.some((hold) => hold.ask.kind === "review") || ["done", "failed", "cancelled"].includes(entry?.status ?? "")) break;
       }
       if (!(await settled(me, 120_000))) failures.push("a:task: requests were still running after two minutes; nothing below was read settled");
       // Read after every request settled.

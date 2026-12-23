@@ -26,13 +26,15 @@
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/devtool-workforce-visibility/the-checklist-rows/run.mts
  * Controls: GOAL_CONTROL=silent-park (must FAIL at row 4 only)
  *           GOAL_CONTROL=no-inventory (must FAIL at row 5 only, at step 3)
+ * Tags: `row-4`, and `row-5-step-<n>` for row 5's steps (row5.mts prints them as
+ * `[row 5] step <n>:`). The goal DSL grades each control against them.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { taskStatusSchema } from "@flow-state-dev/orchestration/tasks";
-import { REPO_ROOT, goalTmpDir, loadFixture, runGoal, type Tell } from "../../lib/index.mts";
+import { REPO_ROOT, loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { readLabTree, routesFor } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
 import { Scenario, serveLab, type BoardRow } from "../../multi-worker-collab/run-scenario.mts";
@@ -44,17 +46,6 @@ type Fixture = {
 };
 
 const fixture = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SHOTS = goalTmpDir("checklist-rows");
-
-/**
- * The legs each control must redden, and only those — and, where a step is
- * named, every line it reddens on that leg must be at that step.
- */
-const EXPECTED: Record<string, ReadonlyArray<{ leg: string; step?: string }>> = {
-  "silent-park": [{ leg: "row 4" }],
-  "no-inventory": [{ leg: "row 5", step: "step 3" }],
-};
 
 /**
  * What the run says about row 6 on every verdict, green or red. Not a failure:
@@ -71,11 +62,6 @@ const ROW6_STATUS =
 const MIN_VISIBLE_WIDTH = 40;
 const MIN_VISIBLE_HEIGHT = 10;
 
-const failures: string[] = [];
-const notes: string[] = [];
-function fail(leg: string, line: string): void {
-  failures.push(`[${leg}] ${line}`);
-}
 
 // ---------------------------------------------------------------------------
 // The DevTool's own navigation
@@ -234,191 +220,179 @@ async function expanderText(page: Page, taskId: string): Promise<string> {
 // The run
 // ---------------------------------------------------------------------------
 
-async function main(tell: Tell): Promise<{ failures: string[]; evidence: string }> {
-  // The bundle the shell serves, built here so a stale artifact from another
-  // branch cannot be what gets graded.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], {
-    cwd: REPO_ROOT,
-    stdio: "inherit",
-  });
-
-  const tree = await readLabTree();
-  const piece = fixture.row4.piece;
-  const owners = Object.entries(tree.declaredDesks).filter(([, desk]) => desk === piece.desk);
-  if (owners.length !== 1) {
-    throw new Error(
-      `the fixture's desk "${piece.desk}" must be answered for by exactly one worker's own file; ` +
-        `the tree declares ${JSON.stringify(tree.declaredDesks)}`,
-    );
-  }
-  const [owner] = owners[0]!;
-
-  const served = await serveLab({ control: CONTROL, workDir: join(SHOTS, "server") });
-  let browser: Browser | undefined;
-  let row4Evidence = "";
-  let row5Evidence = "";
-  try {
-    browser = await launchChromium();
-    // The app's own desk -> delegate map; this goal's controls perturb the worker and the boot, not the filer.
-    const lab = new Scenario(served, tree, routesFor(""));
-    await lab.open();
-
-    // ---- the subject: a row the hire holds on its question, on its own ----
-    const filed = await lab.file({ goal: piece.goal, desk: piece.desk, asks: piece.asks });
-    if (filed.status !== "completed" || filed.output?.ok !== true) {
-      throw new Error(`filing the piece ended ${filed.status ?? filed.refusal}: ${JSON.stringify(filed.output)}`);
-    }
-    /** The row's open question: a row hold on a running row no steer answers yet. */
-    const openQuestion = (row: BoardRow | undefined) => {
-      const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
-      return row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
-    };
-    const parked = await lab.waitForRow(
-      (row) => String(row.goal).includes(piece.goal) && openQuestion(row) !== undefined,
-    );
-    const parkLine = lab
-      .workLines()
-      .find((line) => line.taskId === parked?.id && line.event === "asked");
-
-    // The positive record, before anything on screen is judged: the hire held
-    // the row on its question, the question says something, and we know which
-    // run asked it. Without all three there is no row 4 to read, and saying
-    // the screen was wrong would blame the view for the subject.
-    const asked = openQuestion(parked);
-    if (parked === undefined || parkLine === undefined || asked === undefined) {
-      fail("row 4", `the hire never held the row it was given on a question (ledger: ${JSON.stringify((await lab.rows()).map((r) => [r.id, r.status]))})`);
-    } else if (asked.ask.prompt.trim().length <= 1) {
-      fail("row 4", `the hire held row ${parked.id} on a question that says nothing (${JSON.stringify(asked.ask.prompt)}), so there is no reason for the screen to show`);
-    } else if (parkLine.worker !== owner) {
-      fail("row 4", `row ${parked.id} asked on ${parkLine.worker}, not ${owner}, whose own file answers for "${piece.desk}"`);
-    } else {
-      const reason = asked.ask.prompt;
-
-      // ---- the screen ------------------------------------------------------
-      const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
-      await page.goto(served.origin, { waitUntil: "networkidle" });
-      await openRun(page, parkLine.session);
-      const onScreen = await readTaskRow(page, parked.id, (cells) => cells.Status === "in_progress");
-      await page.screenshot({ path: join(SHOTS, "row4-held.png") });
-
-      if (onScreen === undefined) {
-        fail("row 4", `the run ${parkLine.session} never showed row ${parked.id} as running in its Tasks tab`);
-      } else {
-        if (onScreen.openExpanders !== 0) {
-          fail("row 4", `${onScreen.openExpanders} row(s) were open when the row was read; the reason has to be legible without opening one`);
-        }
-        // Waiting on a person is a running row plus a reason, never a status of its own.
-        const statuses: readonly string[] = taskStatusSchema.options;
-        if (!statuses.includes(onScreen.cells.Status ?? "")) {
-          fail("row 4", `the row's status reads ${JSON.stringify(onScreen.cells.Status)}, which is not a task status`);
-        }
-        const shown = onScreen.cells.Reason;
-        if (shown === undefined) {
-          // Tell "only in the opened row" apart from "nowhere", so the red state
-          // names what a reader would actually have to do.
-          const inExpander = (await expanderText(page, parked.id)).includes(reason);
-          fail(
-            "row 4",
-            `the held row has no reason slot (slots: ${onScreen.headers.join(", ")}); ` +
-              (inExpander
-                ? "the reason is only inside the opened row"
-                : "the reason is not on screen at all, not even in the opened row"),
-          );
-        } else if (shown !== reason) {
-          fail("row 4", `the reason slot reads ${JSON.stringify(shown)}; the row holds ${JSON.stringify(reason)}`);
-        } else if (
-          onScreen.reasonVisibleHeightPx < Math.min(MIN_VISIBLE_HEIGHT, onScreen.reasonHeightPx)
-        ) {
-          fail(
-            "row 4",
-            `the reason slot is on the row but out of view vertically: ${Math.round(onScreen.reasonVisibleHeightPx)}px ` +
-              `of its ${Math.round(onScreen.reasonHeightPx)}px height can be seen (the row sits above or below what the pane shows)`,
-          );
-        } else if (onScreen.reasonVisiblePx < MIN_VISIBLE_WIDTH) {
-          fail("row 4", `the reason slot is on the row but only ${Math.round(onScreen.reasonVisiblePx)}px of its width can be seen`);
-        } else if (onScreen.reasonTitle !== reason) {
-          fail("row 4", `the reason slot is clamped and its title reads ${JSON.stringify(onScreen.reasonTitle)}, so the whole reason is nowhere a reader can see it`);
-        } else {
-          if (onScreen.reasonCutByPane) {
-            notes.push(
-              `the reason slot starts on screen but runs past the edge of the workspace pane at a 1600px window ` +
-                `(${Math.round(onScreen.reasonVisiblePx)}px visible); the whole reason is on its title`,
-            );
-          }
-          row4Evidence =
-            `row 4 read on the multi-worker-collab hire: ${owner} held row ${parked.id} on its question on its own, and its run ` +
-            `${parkLine.session}, opened from the navigator, showed it \`in_progress\` with "${reason}" in the row's reason slot, ` +
-            `nothing expanded`;
-        }
-      }
-      // Narrower windows, measured and noted rather than graded. Only when the
-      // row has a reason slot to measure.
-      for (const width of onScreen?.cells.Reason === undefined ? [] : [1440, 1280]) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.waitForTimeout(300);
-        const narrow = await readTaskRow(page, parked.id, (cells) => cells.Status === "in_progress");
-        await page.screenshot({ path: join(SHOTS, `row4-held-${width}.png`) });
-        notes.push(
-          `at a ${width}px window ${Math.round(narrow?.reasonVisiblePx ?? 0)}px of the reason slot is visible` +
-            (narrow?.reasonCutByPane === true
-              ? narrow.paneScrolls
-                ? "; the rest is a horizontal scroll away, not behind an expander"
-                : "; the pane that cuts it does not scroll"
-              : ""),
-        );
-      }
-      await page.close();
-    }
-
-    // ---- row 5: its own serve of the same config, debug off (row5.mts) ----
-    const row5 = await gradeRow5({
-      browser,
-      tree,
-      control: CONTROL,
-      workDir: join(SHOTS, "server-row5"),
-      shots: SHOTS,
-      tell,
+await goal("devtool-workforce-visibility › the checklist rows", { model: "n/a" })
+  // The lab's config reads GOAL_CONTROL too: its worker asks a question that says nothing.
+  .control("silent-park", { mustFail: ["row-4"] })
+  // The lab boots and does not open its inventory: row 5 fails at step 3, and only there.
+  .control("no-inventory", { mustFail: ["row-5-step-3"] })
+  .it("rows 4 and 5 of the checklist read right on a live hire; row 6 is deferred", async ({ scratch: SHOTS, control: CONTROL, fail: record, over, evidence, say, defer }) => {
+    const notes: string[] = [];
+    const fail = (leg: "row 4", line: string) => record("row-4", line);
+    // The bundle the shell serves, built here so a stale artifact from another
+    // branch cannot be what gets graded.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/devtool", "build:assets"], {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
     });
-    failures.push(...row5.failures);
-    notes.push(...row5.notes);
-    row5Evidence = row5.evidence;
-  } finally {
-    await browser?.close().catch(() => {});
-    served.stop();
-  }
 
-  // ---- row 6: outside the claim, its live read deferred (see the header) ----
-  notes.push(ROW6_STATUS);
-
-  // ---- the controls grade themselves ---------------------------------------
-  if (CONTROL !== "") {
-    const expected = EXPECTED[CONTROL];
-    if (expected === undefined) throw new Error(`unknown control "${CONTROL}"`);
-    const graded = [...failures];
-    const at = ({ leg, step }: { leg: string; step?: string }) =>
-      step === undefined ? `[${leg}]` : `[${leg}] ${step}`;
-    const named = (want: { leg: string; step?: string }) =>
-      want.step === undefined ? want.leg : `${want.leg} at ${want.step}`;
-    const offLeg = graded.filter((line) => !expected.some((want) => line.startsWith(at(want))));
-    const missing = expected.filter((want) => !graded.some((line) => line.startsWith(at(want))));
-    if (missing.length > 0 || offLeg.length > 0) {
-      failures.push(
-        `the ${CONTROL} control must redden ${expected.map(named).join(" and ")} and nothing else` +
-          (missing.length > 0 ? `; never reddened: ${missing.map(named).join(", ")}` : "") +
-          (offLeg.length > 0 ? `; reddened elsewhere: ${offLeg.join(" | ")}` : ""),
+    const tree = await readLabTree();
+    const piece = fixture.row4.piece;
+    const owners = Object.entries(tree.declaredDesks).filter(([, desk]) => desk === piece.desk);
+    if (owners.length !== 1) {
+      throw new Error(
+        `the fixture's desk "${piece.desk}" must be answered for by exactly one worker's own file; ` +
+          `the tree declares ${JSON.stringify(tree.declaredDesks)}`,
       );
     }
-  }
+    const [owner] = owners[0]!;
 
-  if (row5Evidence !== "") notes.unshift(`row 5 PASS: ${row5Evidence}`);
-  if (row4Evidence !== "") notes.unshift(`row 4 PASS: ${row4Evidence}`);
-  notes.push(`screenshots: ${SHOTS}`);
-  // Notes ride along with a red verdict so a failure is read with them; on a
-  // green one they are the evidence. Never failures on their own.
-  return failures.length > 0
-    ? { failures: [...failures, ...notes.map((note) => `(note) ${note}`)], evidence: "" }
-    : { failures, evidence: notes.join("; ") };
-}
+    const served = await serveLab({ control: CONTROL, workDir: join(SHOTS, "server") });
+    defer(() => served.stop());
+    let row4Evidence = "";
+    let row5Evidence = "";
+    {
+      const browser: Browser = await launchChromium();
+      defer(() => browser.close().catch(() => {}));
+      // The app's own desk -> delegate map; this goal's controls perturb the worker and the boot, not the filer.
+      const lab = new Scenario(served, tree, routesFor(""));
+      await lab.open();
 
-mkdirSync(SHOTS, { recursive: true });
-void runGoal((_failures, tell) => main(tell));
+      // ---- the subject: a row the hire holds on its question, on its own ----
+      const filed = await lab.file({ goal: piece.goal, desk: piece.desk, asks: piece.asks });
+      if (filed.status !== "completed" || filed.output?.ok !== true) {
+        throw new Error(`filing the piece ended ${filed.status ?? filed.refusal}: ${JSON.stringify(filed.output)}`);
+      }
+      /** The row's open question: a row hold on a running row no steer answers yet. */
+      const openQuestion = (row: BoardRow | undefined) => {
+        const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
+        return (row?.status === "running" || row?.status === "waiting") ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
+      };
+      const parked = await lab.waitForRow(
+        (row) => String(row.goal).includes(piece.goal) && openQuestion(row) !== undefined,
+      );
+      const parkLine = lab
+        .workLines()
+        .find((line) => line.taskId === parked?.id && line.event === "asked");
+
+      // The positive record, before anything on screen is judged: the hire held
+      // the row on its question, the question says something, and we know which
+      // run asked it. Without all three there is no row 4 to read, and saying
+      // the screen was wrong would blame the view for the subject.
+      const asked = openQuestion(parked);
+      if (parked === undefined || parkLine === undefined || asked === undefined) {
+        fail("row 4", `the hire never held the row it was given on a question (ledger: ${JSON.stringify((await lab.rows()).map((r) => [r.id, r.status]))})`);
+      } else if (asked.ask.prompt.trim().length <= 1) {
+        fail("row 4", `the hire held row ${parked.id} on a question that says nothing (${JSON.stringify(asked.ask.prompt)}), so there is no reason for the screen to show`);
+      } else if (parkLine.worker !== owner) {
+        fail("row 4", `row ${parked.id} asked on ${parkLine.worker}, not ${owner}, whose own file answers for "${piece.desk}"`);
+      } else {
+        const reason = asked.ask.prompt;
+
+        // ---- the screen ------------------------------------------------------
+        const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+        await page.goto(served.origin, { waitUntil: "networkidle" });
+        await openRun(page, parkLine.session);
+        const onScreen = await readTaskRow(page, parked.id, (cells) => cells.Status === "waiting");
+        await page.screenshot({ path: join(SHOTS, "row4-held.png") });
+
+        if (onScreen === undefined) {
+          fail("row 4", `the run ${parkLine.session} never showed row ${parked.id} as running in its Tasks tab`);
+        } else {
+          if (onScreen.openExpanders !== 0) {
+            fail("row 4", `${onScreen.openExpanders} row(s) were open when the row was read; the reason has to be legible without opening one`);
+          }
+          // Waiting on a person is a running row plus a reason, never a status of its own.
+          const statuses: readonly string[] = taskStatusSchema.options;
+          if (!statuses.includes(onScreen.cells.Status ?? "")) {
+            fail("row 4", `the row's status reads ${JSON.stringify(onScreen.cells.Status)}, which is not a task status`);
+          }
+          const shown = onScreen.cells.Reason;
+          if (shown === undefined) {
+            // Tell "only in the opened row" apart from "nowhere", so the red state
+            // names what a reader would actually have to do.
+            const inExpander = (await expanderText(page, parked.id)).includes(reason);
+            fail(
+              "row 4",
+              `the held row has no reason slot (slots: ${onScreen.headers.join(", ")}); ` +
+                (inExpander
+                  ? "the reason is only inside the opened row"
+                  : "the reason is not on screen at all, not even in the opened row"),
+            );
+          } else if (shown !== reason) {
+            fail("row 4", `the reason slot reads ${JSON.stringify(shown)}; the row holds ${JSON.stringify(reason)}`);
+          } else if (
+            onScreen.reasonVisibleHeightPx < Math.min(MIN_VISIBLE_HEIGHT, onScreen.reasonHeightPx)
+          ) {
+            fail(
+              "row 4",
+              `the reason slot is on the row but out of view vertically: ${Math.round(onScreen.reasonVisibleHeightPx)}px ` +
+                `of its ${Math.round(onScreen.reasonHeightPx)}px height can be seen (the row sits above or below what the pane shows)`,
+            );
+          } else if (onScreen.reasonVisiblePx < MIN_VISIBLE_WIDTH) {
+            fail("row 4", `the reason slot is on the row but only ${Math.round(onScreen.reasonVisiblePx)}px of its width can be seen`);
+          } else if (onScreen.reasonTitle !== reason) {
+            fail("row 4", `the reason slot is clamped and its title reads ${JSON.stringify(onScreen.reasonTitle)}, so the whole reason is nowhere a reader can see it`);
+          } else {
+            if (onScreen.reasonCutByPane) {
+              notes.push(
+                `the reason slot starts on screen but runs past the edge of the workspace pane at a 1600px window ` +
+                  `(${Math.round(onScreen.reasonVisiblePx)}px visible); the whole reason is on its title`,
+              );
+            }
+            row4Evidence =
+              `row 4 read on the multi-worker-collab hire: ${owner} held row ${parked.id} on its question on its own, and its run ` +
+              `${parkLine.session}, opened from the navigator, showed it \`in_progress\` with "${reason}" in the row's reason slot, ` +
+              `nothing expanded`;
+          }
+        }
+        // Narrower windows, measured and noted rather than graded. Only when the
+        // row has a reason slot to measure.
+        for (const width of onScreen?.cells.Reason === undefined ? [] : [1440, 1280]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.waitForTimeout(300);
+          const narrow = await readTaskRow(page, parked.id, (cells) => cells.Status === "waiting");
+          await page.screenshot({ path: join(SHOTS, `row4-held-${width}.png`) });
+          notes.push(
+            `at a ${width}px window ${Math.round(narrow?.reasonVisiblePx ?? 0)}px of the reason slot is visible` +
+              (narrow?.reasonCutByPane === true
+                ? narrow.paneScrolls
+                  ? "; the rest is a horizontal scroll away, not behind an expander"
+                  : "; the pane that cuts it does not scroll"
+                : ""),
+          );
+        }
+        await page.close();
+      }
+
+      // ---- row 5: its own serve of the same config, debug off (row5.mts) ----
+      const row5 = await gradeRow5({
+        browser,
+        tree,
+        control: CONTROL,
+        workDir: join(SHOTS, "server-row5"),
+        shots: SHOTS,
+        tell: { over },
+      });
+      // row5.mts tags each line `[row 5] step <n>: …`; the step is the tag.
+      for (const line of row5.failures) {
+        const at = /^\[row 5\] step (\d+): ([\s\S]*)$/.exec(line);
+        record(at === null ? "row-5" : `row-5-step-${at[1]}`, at === null ? line : at[2]!);
+      }
+      notes.push(...row5.notes);
+      row5Evidence = row5.evidence;
+    }
+
+    // ---- row 6: outside the claim, its live read deferred (see the header) ----
+    notes.push(ROW6_STATUS);
+
+    if (row5Evidence !== "") notes.unshift(`row 5 PASS: ${row5Evidence}`);
+    if (row4Evidence !== "") notes.unshift(`row 4 PASS: ${row4Evidence}`);
+    notes.push(`screenshots: ${SHOTS}`);
+    // Notes are never failures. On a green verdict they are the evidence; a red
+    // one prints them on stderr, so a failure is read with them.
+    for (const note of notes) {
+      say(`(note) ${note}`);
+      evidence(note);
+    }
+  })
+  .run();

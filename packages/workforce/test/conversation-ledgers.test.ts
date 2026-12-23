@@ -3,8 +3,7 @@
  * `conversationLedgers`, the resolver the gate reads the dispatched row
  * through. A session works the board of the conversation it was opened for,
  * and, on another conversation's board, only a row filed for this very
- * session (`Task.targetSessionId`, server-written): a routed task for a
- * workstream. No model: a probe flow calls the resolver in its own session.
+ * session (`Task.targetSessionId`, server-written). No model: a probe flow calls the resolver in its own session.
  */
 import { describe, expect, it } from "vitest";
 import { defineFlow, handler } from "@flow-state-dev/core";

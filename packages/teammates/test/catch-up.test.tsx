@@ -31,7 +31,7 @@ describe("who you are behind on", () => {
   });
 
   it("is asked of the worker that delegates to all, and of none when no worker does", () => {
-    const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, githubProblem: null, model: "m", models: [], harness: "cursor", setup: null, checks: [], delegates });
+    const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins: {} });
     expect(leadOf(context({ "t.lead": "all" }))).toBe("t.lead");
     expect(leadOf(context({ "t.lead": ["t.scout"] }))).toBeUndefined();
     expect(leadOf(undefined)).toBeUndefined();

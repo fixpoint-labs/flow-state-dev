@@ -50,7 +50,7 @@ describe("an inline board's drain, after a turn that asked midway", () => {
     // One drain: the asking turn records nothing, and the turn its answer owes is claimed and settles.
     await testBlock(board.drain, { input: undefined });
     expect(turns).toEqual([1, 1]);
-    expect(collection.get("t")).toMatchObject({ status: "completed", attempts: 1, turn: 2, output: { answer: "the whole answer" } });
+    expect(collection.get("t")).toMatchObject({ status: "done", attempts: 1, turn: 2, output: { answer: "the whole answer" } });
   });
 
   it("returns normally when the asking turn runs on past a lease renewal: the question holds the task, and the turn is not aborted", async () => {
@@ -93,7 +93,7 @@ describe("an inline board's drain, after a turn that asked midway", () => {
     await testBlock(board.drain, { input: undefined });
     expect(aborted).toBe(false);
     const row = collection.get("t")!;
-    expect(row).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(row).toMatchObject({ status: "waiting", attempts: 1 });
     expect(openHolds(row).map((hold) => hold.ask.prompt)).toEqual(["Which date column?"]);
   });
 });

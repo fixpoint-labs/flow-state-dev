@@ -180,7 +180,7 @@ await goal("App kit: a coding run's files stay out of git, and nothing writes .f
       // Anti-game: the run really got its question into a commit, so only settlement stands between it and the branch.
       t.check(`committed-${kind}`, (committed.files ?? "").includes(`${ASK_MARKER_DIR.split(/[\\/]/).join("/")}/`), `the ${kind} run's commit holds ${JSON.stringify(committed.files)}`);
       const why = row?.run?.reason ?? row?.feedback ?? "";
-      const refused = row !== undefined && row.status !== "completed" && row.questions.length === 0 && why.includes("changes .flow-state/");
+      const refused = row !== undefined && row.status !== "done" && row.questions.length === 0 && why.includes("changes .flow-state/");
       t.check(`refused-${kind}`, refused, `the ${kind} run's branch settled as ${row?.status}: ${why}`);
       if (refused) t.evidence(`c: ${kind}: ${row!.status}: ${why.slice(0, 160)}`);
     }

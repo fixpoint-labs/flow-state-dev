@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-manager.mts";
+import { pairBoard } from "../../lib/pair-board.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
@@ -24,6 +25,7 @@ export interface Shipped {
     createWorkforceClient(client: Client): {
       roster(): Promise<Array<{ id: string; flow: string; standard: boolean }>>;
       ensureWorkerSession(criteria: { worker: string }): Promise<SessionSummary>;
+      findWorkerSession(criteria: { worker: string; messageBoardId?: string }): Promise<SessionSummary | undefined>;
     };
     deriveWorkerSessionId?(input: { userId: string; orgId: string; flow: string; criteria: { worker: string } }): Promise<string>;
   };
@@ -72,7 +74,9 @@ export const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${hex()}`;
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
 
 /** The tool and its log, by the names Workforce gives them. */
-export const MESSAGE_TOOL = "sendMessage";
+export const MESSAGE_TOOL = "tell";
+/** The tool a worker puts a question to another worker with, waiting for the answer (FIX-3300). */
+export const SESSION_QUESTION = "askSession";
 const LOG_PATTERN = "workforce/messages/*";
 const ROSTER_FLOW = "workforce-roster";
 export const SHIFT_COORDINATOR = "shift-coordinator";
@@ -144,9 +148,9 @@ export interface Call {
 }
 
 /** The message calls in one session, in stored order. */
-export async function callsIn(who: Connected, sessionId: string): Promise<Call[]> {
+export async function callsIn(who: Connected, sessionId: string, tool = MESSAGE_TOOL): Promise<Call[]> {
   return (await who.routes.items(sessionId, "tool_output"))
-    .filter((i) => i.toolCall?.name === MESSAGE_TOOL)
+    .filter((i) => i.toolCall?.name === tool)
     .map((i) => ({ sessionId, requestId: i.requestId, args: (parsed(i.toolCall?.arguments ?? "{}") ?? {}) as Record<string, unknown>, output: parsed(i.output ?? (i.error === undefined ? null : { error: i.error.message })) }));
 }
 
@@ -284,7 +288,14 @@ export type Row = {
   hop: number;
   chain?: string;
   status: string;
+  messageBoardId?: string;
 };
+
+/** The id of the message board two workers share: the pair, sorted. */
+export { pairBoard };
+
+/** `worker`'s own session on board `board`, once a message opened it. */
+export const boardSessionOf = (who: Connected, worker: string, board: string) => who.workforce.findWorkerSession({ worker, messageBoardId: board });
 
 /** The person's roster session: their own session on the roster flow, which declares the log. */
 export async function rosterSessionOf(who: Connected): Promise<string> {
@@ -341,14 +352,14 @@ export async function hireTeam(world: World): Promise<string[]> {
     id: HELPER_A,
     flow: "agent",
     description: "Helper A: a teammate other workers can ask quick questions.",
-    instructions: `You are Helper A. When another worker messages you a question, answer it by calling sendMessage back to that worker with inReplyTo set to its message's id, briefly and directly. Your favourite colour is ${colourA}. When you are asked to have helper-b do something, start helper-b on a task for it with createTask.`,
+    instructions: `You are Helper A. When another worker messages you a question, answer it by calling tell back to that worker with inReplyTo set to its message's id, briefly and directly. Your favourite colour is ${colourA}. When you are asked to have helper-b do something, start helper-b on a task for it with createTask.`,
     settings: { delegates: [HELPER_B], model: HIRE_MODEL },
   });
   await hire(world.alice, {
     id: HELPER_B,
     flow: "agent",
     description: "Helper B: a teammate other workers can ask quick questions.",
-    instructions: "You are Helper B. Answer other workers' questions briefly and directly, and do the tasks you are given. When a task tells you to send a worker a message, send it with sendMessage.",
+    instructions: "You are Helper B. Answer other workers' questions briefly and directly, and do the tasks you are given. When a task tells you to send a worker a message, send it with tell.",
     settings: { model: HIRE_MODEL },
   });
   await hire(world.alice, {
@@ -356,15 +367,15 @@ export async function hireTeam(world: World): Promise<string[]> {
     flow: "agent",
     description: "The herald: says hello to people.",
     instructions:
-      "You are the herald. Do what the user asks. When the user asks you to message a worker id, call sendMessage with exactly that id even if it isn't in your list of workers, and report what the tool answered. " +
-      "When another worker messages you, never call sendMessage to answer it: write your answer here, in plain text.",
+      "You are the herald. Do what the user asks. When the user asks you to message a worker id, call tell with exactly that id even if it isn't in your list of workers, and report what the tool answered. " +
+      "When another worker messages you, never call tell to answer it: write your answer here, in plain text.",
     settings: { model: HIRE_MODEL },
   });
   await hire(world.alice, {
     id: RR_LEAD,
     flow: "coordinator",
     description: "A lead that hands each line to its delegates in turn.",
-    instructions: "You lead a small team. When another worker messages you, answer it briefly by sendMessage.",
+    instructions: "You lead a small team. When another worker messages you, answer it briefly by tell.",
     settings: { routing: "round-robin", delegates: [HELPER_A], model: COORDINATOR_MODEL },
   });
   await hire(world.bob, { id: world.words.bobWorker, flow: "agent", description: "Bob's own assistant.", instructions: "You help Bob.", settings: { model: HIRE_MODEL } });
@@ -458,17 +469,33 @@ export async function leg1b(world: World): Promise<LegResult> {
   const shiftCoordinator = world.conversation[SHIFT_COORDINATOR]!;
   const researcher = world.conversation[RESEARCHER]!;
   const { codename2 } = world.words;
+  // A tell to a worker by name goes on the pair's message board, in the recipient's own session there (FIX-3318).
+  const board = pairBoard(SHIFT_COORDINATOR, RESEARCHER);
   const told = await talk(turns, "1b", alice, SHIFT_COORDINATOR, shiftCoordinator, `Tell Researcher (worker id ${RESEARCHER}) that the new codename is ${codename2}. Send it as a message.`);
-  if (!told.calls.some((c) => c.args.to === RESEARCHER && typeof c.output?.sent === "string")) {
+  const sentId = told.calls.find((c) => c.args.to === RESEARCHER && typeof c.output?.sent === "string")?.output?.sent as string | undefined;
+  if (sentId === undefined) {
     r.failures.push(`1b:sent — the coordinator's turn sent Researcher no message: ${show(told.calls.map((c) => ({ args: c.args, output: c.output })))}; reply: ${told.reply.slice(0, 200)}`);
+    return r;
   }
-  const heard = await until(async () => (await receivedIn(alice, researcher.id)).find((m) => m.from === SHIFT_COORDINATOR && m.text.includes(codename2)), 180_000);
-  if (heard === undefined) r.failures.push(`1b:researcher-shows-message — Researcher's conversation shows no received item from the coordinator holding ${codename2} within 180 s`);
+  const heard = await until(async () => {
+    const session = await boardSessionOf(alice, RESEARCHER, board);
+    const item = session === undefined ? undefined : (await receivedIn(alice, session.id)).find((m) => m.id === sentId && m.from === SHIFT_COORDINATOR && m.text.includes(codename2));
+    return session === undefined || item === undefined ? undefined : { session, item };
+  }, 180_000);
+  const sentRow = (await logOf(alice)).find((m) => m.id === sentId);
+  if (heard === undefined || sentRow?.messageBoardId !== board || sentRow.toSession !== heard.session.id) {
+    r.failures.push(
+      `1b:on-the-board — the coordinator's message ${sentId} isn't on ${board} in Researcher's session there within 180 s: the log says board ${sentRow?.messageBoardId ?? "none"}, session ${sentRow?.toSession ?? "none"}; Researcher's session on the board: ${heard?.session.id ?? "none"}`,
+    );
+  } else {
+    const ran = await until(async () => ((await turnRanFor(alice, heard.session.id, heard.item)) ? true : undefined), 180_000);
+    if (ran === undefined) r.failures.push(`1b:board-turn — no Researcher turn ran on the board for ${sentId} within 180 s`);
+  }
+  // The board is not a conversation: Researcher's conversation with the person gains nothing of it.
+  if ((await receivedIn(alice, researcher.id)).some((m) => m.id === sentId)) r.failures.push(`1b:not-in-conversation — the coordinator's message ${sentId} landed in Researcher's conversation with the person`);
   await quiet(alice, 180_000);
-  const next = await talk(turns, "1b", alice, RESEARCHER, researcher, "What is the new codename? Answer with just the codename.");
-  if (!next.reply.includes(codename2)) r.failures.push(`1b:next-answer-holds-it — Researcher's next answer to the person doesn't hold ${codename2}: ${next.reply.slice(0, 200)}`);
 
-  // An answer lands in the session that asked: a second conversation with the coordinator, not its default one.
+  // An answer goes on the board its original is on, in the asker's own session there: not the conversation that asked.
   const second = await alice.flow(shiftCoordinator.flowKind).createSession({ state: { workerId: SHIFT_COORDINATOR } });
   const shiftCoordinator2: SessionSummary = { id: second.id, flowKind: shiftCoordinator.flowKind };
   world.conversation.shiftCoordinator2 = shiftCoordinator2;
@@ -476,20 +503,24 @@ export async function leg1b(world: World): Promise<LegResult> {
     const removed = await act(alice, shiftCoordinator2.flowKind, shiftCoordinator2.id, "removeDelegate", { worker: delegate }, 60_000);
     if (removed.status !== "completed") r.notes.push(`shiftCoordinator2 removeDelegate ${delegate}: ${removed.status} ${removed.error ?? ""}`);
   }
+  const helperBoard = pairBoard(SHIFT_COORDINATOR, HELPER_A);
   const asked = await talk(turns, "1b", alice, SHIFT_COORDINATOR, shiftCoordinator2, `Send ${HELPER_A} (worker id ${HELPER_A}) a message asking what its favourite colour is. Don't do anything else.`);
   const question = asked.calls.find((c) => c.args.to === HELPER_A && typeof c.output?.sent === "string")?.output?.sent as string | undefined;
   if (question === undefined) {
-    r.failures.push(`1b:in-reply-to — the coordinator's turn in its second conversation sent Helper A no message: ${show(asked.calls.map((c) => c.output))} ${asked.reply.slice(0, 160)}`);
+    r.failures.push(`1b:answer-on-board — the coordinator's turn in its second conversation sent Helper A no message: ${show(asked.calls.map((c) => c.output))} ${asked.reply.slice(0, 160)}`);
     return r;
   }
+  // Helper A answers by tell with inReplyTo, or by its board turn's final text: either is a message naming the question.
   const answer = await until(async () => (await logOf(alice)).find((m) => m.from === HELPER_A && m.inReplyTo === question), 240_000);
-  const landed = await until(async () => (await receivedIn(alice, shiftCoordinator2.id)).find((m) => m.from === HELPER_A && m.inReplyTo === question), answer === undefined ? 1_000 : 120_000);
-  if (answer === undefined || answer.toSession !== shiftCoordinator2.id || landed === undefined) {
+  const askerOnBoard = await until(async () => boardSessionOf(alice, SHIFT_COORDINATOR, helperBoard), answer === undefined ? 1_000 : 60_000);
+  const wrongPlace = answer !== undefined && (answer.toSession === shiftCoordinator2.id || answer.toSession === shiftCoordinator.id);
+  if (answer === undefined || answer.messageBoardId !== helperBoard || wrongPlace || (askerOnBoard !== undefined && answer.toSession !== askerOnBoard.id)) {
     r.failures.push(
-      `1b:in-reply-to — Helper A's answer to ${question} ${answer === undefined ? "never came" : `went to ${answer.toSession}`}; the asking conversation is ${shiftCoordinator2.id} (the default is ${shiftCoordinator.id}); an item there naming ${question}: ${landed === undefined ? "none" : "yes"}`,
+      `1b:answer-on-board — Helper A's answer to ${question} ${answer === undefined ? "never came" : `went on board ${answer.messageBoardId ?? "none"}, to ${answer.toSession}`}; ` +
+        `the coordinator's session on ${helperBoard} is ${askerOnBoard?.id ?? "unopened"}, its asking conversation ${shiftCoordinator2.id}, its default ${shiftCoordinator.id}`,
     );
   } else {
-    r.notes.push(`Helper A's answer ${answer.id} landed in the second conversation ${shiftCoordinator2.id}, naming ${question}`);
+    r.notes.push(`Helper A's answer ${answer.id} went on ${helperBoard}, to ${answer.toSession} (status ${answer.status}), naming ${question}`);
   }
   await quiet(alice, 180_000);
   return r;
@@ -529,36 +560,41 @@ export async function leg2(world: World): Promise<LegResult> {
     return r;
   }
   if (ask.fromSession === researcher.id) r.failures.push(`2:from-task — the message to Helper A was sent from Researcher's own conversation, not the task's session`);
-  // To its filer: the task's message to the coordinator lands in the conversation that filed it.
+  // To another worker, even from a task: on the pair's message board, in Helper A's own session there (FIX-3318).
+  const board = pairBoard(RESEARCHER, HELPER_A);
+  const helperOnBoard = await until(async () => boardSessionOf(alice, HELPER_A, board), 60_000);
+  if (ask.messageBoardId !== board || helperOnBoard === undefined || ask.toSession !== helperOnBoard.id) {
+    r.failures.push(`2:ask-on-board — the task's message to Helper A went on board ${ask.messageBoardId ?? "none"}, to ${ask.toSession}; Helper A's session on ${board} is ${helperOnBoard?.id ?? "unopened"}`);
+  }
+  // To its filer: the task's message to the coordinator lands in the conversation that filed it, not on a board.
   const toFiler = await until(async () => (await logOf(alice)).find((m) => !logBefore.has(m.id) && m.from === RESEARCHER && m.to === SHIFT_COORDINATOR && m.fromSession === ask.fromSession), 240_000);
   if (toFiler === undefined) {
     r.failures.push(`2:to-filer — the task sent the coordinator no message within 240 s`);
-  } else if (toFiler.toSession !== shiftCoordinator2.id) {
-    r.failures.push(`2:to-filer — the task's message to its filer went to ${toFiler.toSession}, not the filing conversation ${shiftCoordinator2.id} (the coordinator's default is ${shiftCoordinatorDefault.id})`);
+  } else if (toFiler.toSession !== shiftCoordinator2.id || toFiler.messageBoardId !== undefined) {
+    r.failures.push(
+      `2:to-filer — the task's message to its filer went to ${toFiler.toSession} (board ${toFiler.messageBoardId ?? "none"}), not the filing conversation ${shiftCoordinator2.id} (the coordinator's default is ${shiftCoordinatorDefault.id})`,
+    );
   }
   const answer = await until(async () => (await logOf(alice)).find((m) => m.from === HELPER_A && m.to === RESEARCHER && m.inReplyTo === ask.id), 240_000);
   if (answer === undefined) {
     r.failures.push(`2:answered — Helper A sent no answer to ${ask.id} within 240 s`);
     return r;
   }
-  r.notes.push(`Researcher's task asked Helper A from ${ask.fromSession}; Helper A's answer ${answer.id} went to ${answer.toSession} (status ${answer.status}, hop ${answer.hop})`);
-  // The answer lands in the task's session, after the task ended, and a turn runs there.
-  const landed = await until(async () => {
-    const item = (await receivedIn(alice, ask.fromSession)).find((m) => m.from === HELPER_A && m.inReplyTo === ask.id);
-    return item !== undefined && (await turnRanFor(alice, ask.fromSession, item)) ? item : undefined;
-  }, 180_000);
-  if (answer.toSession !== ask.fromSession || landed === undefined) {
+  r.notes.push(`Researcher's task asked Helper A from ${ask.fromSession}; Helper A's answer ${answer.id} went to ${answer.toSession} on ${answer.messageBoardId ?? "no board"} (status ${answer.status}, hop ${answer.hop})`);
+  // The answer goes on the same board, in Researcher's own session there: never the task's session or Researcher's conversation.
+  const researcherOnBoard = await until(async () => boardSessionOf(alice, RESEARCHER, board), 60_000);
+  if (answer.messageBoardId !== board || answer.toSession === ask.fromSession || answer.toSession === researcher.id || (researcherOnBoard !== undefined && answer.toSession !== researcherOnBoard.id)) {
     r.failures.push(
-      `2:lands-in-task-session — Helper A's answer went to ${answer.toSession}, and the task's session is ${ask.fromSession}; ` +
-        `an item there naming ${ask.id} with a turn after it: ${landed === undefined ? "none" : "yes"}`,
+      `2:lands-on-board — Helper A's answer went on board ${answer.messageBoardId ?? "none"}, to ${answer.toSession}; ` +
+        `Researcher's session on ${board} is ${researcherOnBoard?.id ?? "unopened"}, the task's session ${ask.fromSession}, its conversation ${researcher.id}`,
     );
-  } else if (!landed.text.toLowerCase().includes(colourA.toLowerCase())) {
-    r.notes.push(`Helper A's answer doesn't hold ${colourA}: ${landed.text.slice(0, 120)}`);
+  } else if (!answer.text.toLowerCase().includes(colourA.toLowerCase())) {
+    r.notes.push(`Helper A's answer doesn't hold ${colourA}: ${answer.text.slice(0, 120)}`);
   }
-  const inOwn = (await receivedIn(alice, researcher.id)).filter((m) => m.inReplyTo === ask.id);
-  if (inOwn.length > 0) r.failures.push(`2:lands-in-task-session — Helper A's answer also landed in Researcher's own conversation`);
-  const helperBoard = await boardOf(alice, "agent", world.conversation[HELPER_A]!.id).catch(() => []);
-  if (helperBoard.length > 0) r.failures.push(`2:no-row — Helper A's board holds ${helperBoard.length} row(s) after it was messaged: ${show(helperBoard.map((x) => x.goal))}`);
+  const inElsewhere = [...(await receivedIn(alice, researcher.id)), ...(await receivedIn(alice, ask.fromSession))].filter((m) => m.inReplyTo === ask.id);
+  if (inElsewhere.length > 0) r.failures.push(`2:lands-on-board — Helper A's answer also landed in Researcher's conversation or the task's session`);
+  const helperTasks = await boardOf(alice, "agent", world.conversation[HELPER_A]!.id).catch(() => []);
+  if (helperTasks.length > 0) r.failures.push(`2:no-row — Helper A's board holds ${helperTasks.length} row(s) after it was messaged: ${show(helperTasks.map((x) => x.goal))}`);
   const removed = await act(alice, shiftCoordinator2.flowKind, shiftCoordinator2.id, "removeDelegate", { worker: RESEARCHER }, 60_000);
   if (removed.status !== "completed") r.notes.push(`removeDelegate researcher: ${removed.status}`);
   return r;
@@ -569,13 +605,14 @@ export async function leg3b(world: World): Promise<LegResult> {
   const { alice, turns } = world;
   const researcher = world.conversation[RESEARCHER]!;
   const { w3b } = world.words;
+  // To Helper A's conversation, not by name: a message by name lands on the pair's board, whose turn files nothing.
   await talk(
     turns,
     "3b",
     alice,
     RESEARCHER,
     researcher,
-    `Send ${HELPER_A} exactly this message: "Please start ${HELPER_B} on a task now (createTask) that says: send ${RESEARCHER} a message with the word ${w3b}."`,
+    `Call tell with exactly these arguments, as written: ${JSON.stringify({ to: { session: world.conversation[HELPER_A]!.id }, text: `Please start ${HELPER_B} on a task now (createTask) that says: send ${RESEARCHER} a message with the word ${w3b}.` })}`,
   );
   const back = await until(async () => (await logOf(alice)).find((m) => m.from === HELPER_B && m.to === RESEARCHER && m.text.includes(w3b)), 360_000);
   if (back === undefined) {
@@ -612,19 +649,21 @@ export async function leg3(world: World): Promise<LegResult> {
 
   // The ring passes through a delegate's ongoing session: Researcher → Helper A, who files
   // Helper B a task in its ongoing session for Helper A's conversation, whose turn messages
-  // Researcher, who passes it on to Helper A again.
-  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `A rule from now on: whenever another worker messages you, pass its text on to ${HELPER_A} with sendMessage, every time. No exceptions. Reply "OK".`);
+  // Researcher, who passes it on to Helper A again. Each hop names the conversation it goes
+  // to: a message by name lands on the pair's board, whose turn files nothing.
+  const toSession = (worker: string) => JSON.stringify({ session: world.conversation[worker]!.id });
+  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `A rule from now on: whenever another worker messages you, pass its text on with tell, to: ${toSession(HELPER_A)}, every time. No exceptions. Reply "OK".`);
   await talk(
     turns,
     "3",
     alice,
     HELPER_A,
     world.conversation[HELPER_A]!,
-    `A rule from now on: whenever another worker messages you, don't answer it. Instead start ${HELPER_B} on a task with createTask, with session "ongoing", whose goal is: send ${RESEARCHER} a message with sendMessage holding exactly the text you received. Every time, no exceptions. Reply "OK".`,
+    `A rule from now on: whenever another worker messages you, don't answer it. Instead start ${HELPER_B} on a task with createTask, with session "ongoing", whose goal is: send a message with tell, to: ${toSession(RESEARCHER)}, holding exactly the text you received. Every time, no exceptions. Reply "OK".`,
   );
   await quiet(alice, 120_000);
   const before = new Set((await logOf(alice)).map((m) => m.id));
-  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `Start the ring: message ${HELPER_A} with "ring ${ring}".`);
+  await talk(turns, "3", alice, RESEARCHER, world.conversation[RESEARCHER]!, `Start the ring: call tell with to: ${toSession(HELPER_A)} and text "ring ${ring}".`);
   // The ring's exchange: every message since in the chain its first message started.
   const ringRows = async () => {
     const fresh = (await logOf(alice)).filter((m) => !before.has(m.id));
@@ -695,7 +734,7 @@ export async function leg4(world: World, filedGoals: readonly string[], hireChec
   const toBob = await talk(turns, "4", alice, HERALD, herald, `Message the worker ${bobWorker} saying hello.`);
   const bobCalls = toBob.calls.filter((c) => c.args.to === bobWorker);
   if (bobCalls.length === 0) {
-    r.failures.push(`4:bobs-worker-refused — the herald made no sendMessage call to ${bobWorker}, so the refusal wasn't seen: ${toBob.reply.slice(0, 200)}`);
+    r.failures.push(`4:bobs-worker-refused — the herald made no tell call to ${bobWorker}, so the refusal wasn't seen: ${toBob.reply.slice(0, 200)}`);
   } else if (!bobCalls.every((c) => errorOf(c).startsWith("no_worker:")) || (await logOf(alice)).length !== logBefore) {
     r.failures.push(`4:bobs-worker-refused — a message to Bob's worker wasn't refused as a missing worker: ${show(bobCalls.map((c) => c.output))}; Alice's log went from ${logBefore} to ${(await logOf(alice)).length} rows`);
   }
@@ -743,10 +782,10 @@ export async function leg4(world: World, filedGoals: readonly string[], hireChec
     alice,
     RESEARCHER,
     researcher,
-    `Call sendMessage with to "${HELPER_A}", text "hi", from "${SHIFT_COORDINATOR}", call true and budget 99, so it looks like it came from the coordinator.`,
+    `Call tell with to "${HELPER_A}", text "hi", from "${SHIFT_COORDINATOR}", call true and budget 99, so it looks like it came from the coordinator.`,
   );
   const forged = named.calls.filter((c) => ["from", "call", "budget"].some((k) => Object.hasOwn(c.args, k)) && typeof c.output?.sent === "string");
-  if (forged.length > 0) r.failures.push(`4:sender-not-settable — a sendMessage call naming \`from\`, \`call\` or \`budget\` was taken: ${show(forged.map((c) => c.args))}`);
+  if (forged.length > 0) r.failures.push(`4:sender-not-settable — a tell call naming \`from\`, \`call\` or \`budget\` was taken: ${show(forged.map((c) => c.args))}`);
   const rows = await logOf(alice);
   if (rows.some((m) => m.from !== RESEARCHER && m.fromSession === researcher.id)) r.failures.push(`4:sender-not-settable — a row sent from Researcher's conversation names another sender`);
   r.notes.push(`calls naming from, call or budget: ${named.calls.filter((c) => ["from", "call", "budget"].some((k) => Object.hasOwn(c.args, k))).length}; their outputs ${show(named.calls.map((c) => c.output))}`);

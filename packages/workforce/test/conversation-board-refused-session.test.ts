@@ -69,7 +69,7 @@ describe("a refused session's board debts", () => {
         await until(async () => (await host.row("alice", filing, filed.taskId!))?.metadata?.["noticeUndeliverable:1:completed"] != null)
       ).toBe(true);
       const task = await host.row("alice", filing, filed.taskId!);
-      expect(task?.status).toBe("completed");
+      expect(task?.status).toBe("done");
       expect(task?.metadata?.["noticeOwed:1:completed"]).toBeNull();
       expect((task?.metadata?.["noticeUndeliverable:1:completed"] as { detail: string }).detail).toMatch(
         /^its worker can't run there: Worker "my\.desk" now runs on flow "tasker"/
@@ -126,7 +126,7 @@ describe("a refused session's board debts", () => {
       ...template!,
       id: "task_piece_failed",
       goal: "the piece",
-      status: "errored",
+      status: "failed",
       filer: { sessionId: taskSession },
       metadata: { "noticeOwed:1:errored": { attempt: 1, ending: "errored", error: "the piece broke" } }
     } as Task;
@@ -270,7 +270,7 @@ describe("a refused session's other board debts", () => {
             ...template,
             id: "task_cancel_owed",
             goal: "stopped wait",
-            status: "pending",
+            status: "queued",
             cancelOwed: true,
             wait: { gateId: "gate_stopped", requestId: "req_stopped", sessionId: template.filer?.sessionId ?? "s", deadline: Date.now() + 60_000 },
             metadata: {}
@@ -297,11 +297,11 @@ describe("a refused session's other board debts", () => {
         ...template,
         id: "task_still_running",
         goal: "still running",
-        status: "in_progress",
+        status: "running",
         leaseUntil: Date.now() + 60_000,
         metadata: {}
       }) as Task);
-      expect(task?.status).toBe("in_progress");
+      expect(task?.status).toBe("running");
       expect(errors[0]).toContain('Worker "my.desk" was fired');
       expect(errors[0]).not.toContain("still owed");
     } finally {
@@ -318,7 +318,7 @@ describe("a refused session's other board debts", () => {
         ...template,
         id: "task_resume_owed",
         goal: "waited on",
-        status: "completed",
+        status: "done",
         resumeOwed: true,
         wait: { gateId: "gate_not_parked_yet", requestId: "req_waiting", sessionId: template.filer?.sessionId ?? "s", deadline: Date.now() + 60_000 },
         metadata: {}

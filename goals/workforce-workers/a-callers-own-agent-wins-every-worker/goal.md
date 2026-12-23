@@ -18,8 +18,8 @@ worker through the installation and records its own record's body as `instructio
 writes `flow: agent`; both shapes must land on the caller's flow.
 
 **Control:** `GOAL_CONTROL=builtin-agent` hands the installation no flow of its own, so `agent` is
-the built-in. Must FAIL: the built-in declares no `desk`, so every worker is refused before anything
-registers, each named.
+the built-in. Must FAIL `a:installed`: the built-in declares no `desk`, so every worker is refused
+before anything registers, each named.
 
 ## Why it is shaped this way
 

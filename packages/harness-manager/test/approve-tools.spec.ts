@@ -178,7 +178,7 @@ function host(options: {
     task.holds?.find(
       (hold): hold is SuspensionHold => hold.source.kind === "suspension" && hold.ask.kind === "approval",
     );
-  const waiting = (task: Task) => task.status === "in_progress" && approval(task) !== undefined;
+  const waiting = (task: Task) => task.status === "waiting" && approval(task) !== undefined;
   /** Answer the open approval through the engine's answer route, as a screen does. */
   const answer = async (action: "approve" | "reject", data?: unknown): Promise<Response> => {
     const hold = approval(await row())!;
@@ -214,7 +214,7 @@ describe("a plan run that writes and then asks to use a tool", () => {
     try {
       await h.start();
       // The attempt fails (a retry is owed, and this host drains no more), or the run waits.
-      const ended = await h.until((t) => h.waiting(t) || t.status !== "in_progress", "the attempt to fail or wait");
+      const ended = await h.until((t) => h.waiting(t) || t.status !== "running", "the attempt to fail or wait");
       expect(h.waiting(ended), JSON.stringify(ended)).toBe(false);
       expect(ended.feedback ?? ended.error).toMatch(/plan run wrote .*notes\.md/);
       expect(h.ran("marker")).toBe(false);
@@ -252,7 +252,7 @@ describe("a coding run's tool call waits for a person's approval", () => {
       await h.until(h.waiting, "the approval");
       const answeredAt = Date.now();
       expect((await h.answer("approve")).status).toBe(202);
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(done.attempts).toBe(1);
       expect(h.stub.runs).toHaveLength(2);
       expect(h.stub.runs[1]!.resume).toBe(h.stub.runs[0]!.session);
@@ -319,7 +319,7 @@ describe("a coding run's tool call waits for a person's approval", () => {
     try {
       await h.start();
       await h.until(h.waiting, "the approval");
-      const done = await h.until((t) => t.status === "completed", "the deadline's no and the run's end", 20_000);
+      const done = await h.until((t) => t.status === "done", "the deadline's no and the run's end", 20_000);
       expect(done.attempts).toBe(1);
       expect(h.stub.runs[1]!.prompt).toContain("in time");
       expect(h.ran("marker")).toBe(false);
@@ -347,7 +347,7 @@ describe("a coding run's tool call waits for a person's approval", () => {
     const h = host({ calls: [marker("marker")], approveTools: false });
     try {
       await h.start();
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(h.handed).not.toContain("onToolApproval");
       expect(decisions(h)).toEqual(["0:unasked"]);
       expect(done.holds ?? []).toEqual([]);
@@ -361,9 +361,9 @@ describe("a coding run's tool call waits for a person's approval", () => {
     const h = host({ calls: [marker("marker")], approveTools: false, cold: true, statusOf: (run) => (run.session === "sess_stub_1" ? "errored" : "completed") });
     try {
       await h.start();
-      await h.until((t) => t.status === "pending" && t.attempts === 1, "the first attempt to fail");
+      await h.until((t) => t.status === "queued" && t.attempts === 1, "the first attempt to fail");
       await h.act("drain");
-      await h.until((t) => t.status === "completed", "the retry to complete");
+      await h.until((t) => t.status === "done", "the retry to complete");
       expect(h.stub.runs.map((run) => run.resume)).toEqual([null, null]);
       expect(decisions(h)).toEqual(["0:unasked", "1:unasked"]);
     } finally {
@@ -375,7 +375,7 @@ describe("a coding run's tool call waits for a person's approval", () => {
     const h = host({ calls: [marker("marker")], durable: false });
     try {
       await h.start();
-      const done = await h.until((t) => t.status !== "pending" && t.status !== "in_progress", "the refusal");
+      const done = await h.until((t) => t.status !== "queued" && t.status !== "running" && t.status !== "waiting", "the refusal");
       expect(done.status).toBe("cancelled");
       expect(JSON.stringify(done.error ?? done.feedback ?? null)).toContain("approveTools");
       expect(h.stub.runs).toHaveLength(0);

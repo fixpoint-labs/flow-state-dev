@@ -67,7 +67,8 @@ import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { defineSessionBoard, finishedTasksAnswerAgain, MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
+import { finishedTasksAnswerAgain, MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { takesNotice } from "../src/conversation-board/take-finished";
 import { TASK_RESULT_DATA_TYPE } from "../src/messages/keys";
@@ -78,14 +79,12 @@ import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conver
 
 const doorInput = z.object({ message: z.string() });
 const FINISHED = "These tasks you handed out finished while you answered";
-const PLAN = "The steps you filed for yourself have ended";
-const STEP = "You are working a step you filed for yourself";
 
-type Turn = { requestId: string; kind: "turn" | "again" | "notice" | "step"; message: string };
+type Turn = { requestId: string; kind: "turn" | "again" | "notice"; message: string };
 
 type Controls = {
-  /** What the user's turn files for `eng.tasker`, or (with `self`) for the worker itself, as a step. */
-  file: Array<{ id: string; goal: string; self?: boolean }>;
+  /** What the user's turn files for `eng.tasker`. */
+  file: Array<{ id: string; goal: string }>;
   /** Held after the filing, before the turn answers: the endings land meanwhile. */
   waitInTurn?: () => Promise<void>;
   /** Held in the nth answer again (from 1), before it answers. */
@@ -95,7 +94,7 @@ type Controls = {
 
 /** An app's own worker flow on the filing factory: a door, a turn that files and answers, and the answer-again source under test. */
 function deskFlow(installation: WorkerInstallation, controls: Controls, source: BlockDefinition<any, any> | undefined, marksUserTurn: boolean) {
-  const board = defineSessionBoard({ installation, flowKind: "desk" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "desk" });
   const turn = handler({
     name: "desk-turn",
     inputSchema: doorInput,
@@ -105,11 +104,7 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
       const ctx = rawCtx as unknown as BlockContext;
       const requestId = ctx.request.identity.id;
       const message = input.message;
-      if (message.startsWith(STEP)) {
-        controls.turns.push({ requestId, kind: "step", message });
-        return "step done";
-      }
-      if (message.startsWith(FINISHED) || message.startsWith(PLAN) || message.startsWith("again:")) {
+      if (message.startsWith(FINISHED) || message.startsWith("again:")) {
         controls.turns.push({ requestId, kind: "again", message });
         const n = controls.turns.filter((t) => t.kind === "again" && t.requestId === requestId).length;
         await controls.inAnswerAgain?.(n);
@@ -121,13 +116,12 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
       }
       controls.turns.push({ requestId, kind: "turn", message });
       const ref = await board.board.turnResolver(ctx as never);
-      const worker = String((ctx.session.state as Record<string, unknown>).workerId);
-      for (const task of controls.file) await ref!.createTask({ id: task.id, goal: task.goal, assignee: task.self === true ? worker : "eng.tasker" });
+      for (const task of controls.file) await ref!.createTask({ id: task.id, goal: task.goal, assignee: "eng.tasker" });
       await controls.waitInTurn?.();
       return "filed";
     }
   });
-  const planned = board.planned(turn, source);
+  const planned = source === undefined ? turn : board.planned(turn, source);
   // Workforce's own fill marks the `respond` door; the control drops it from the session, as the goal's control does.
   const session = installation.session(board.sessionStateShape);
   const fills = marksUserTurn ? session[SESSION_HOOK_FILLS] : session[SESSION_HOOK_FILLS].filter((fill) => fill.block.name !== "workforce-mark-user-turn");
@@ -154,7 +148,7 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
       },
       ...board.actions
     },
-    internal: { actions: board.entries(planned) }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) }
   } as never);
 }
 
@@ -270,7 +264,7 @@ describe("a user's turn hears a task that finished while it answered (FIX-2159)"
         const ref = await conversationLedgerAt(ctx);
         const row = ref === undefined ? undefined : await readCommittedTask(ref, "t-1");
         const said = (ctx.request.state as Record<string, unknown> | undefined)?.readOnlySaid === true;
-        if (said || row === undefined || row.status !== "completed") return {};
+        if (said || row === undefined || row.status !== "done") return {};
         await ctx.request.patchState({ readOnlySaid: true } as never);
         return { message: `again: t-1 finished: ${String(row.output)}` };
       }
@@ -392,7 +386,7 @@ describe("the take keeps the queued handling's guarantees (D1)", () => {
 });
 
 describe("one answer-again step, under one cap", () => {
-  it(`answers again at most ${MAX_ANSWERS_AGAIN} times in a request, the plan's answer counted, then the request ends`, async () => {
+  it(`answers again at most ${MAX_ANSWERS_AGAIN} times in a request, then the request ends`, async () => {
     const handed: unknown[] = [];
     const always = handler({
       name: "always-asks",
@@ -406,16 +400,11 @@ describe("one answer-again step, under one cap", () => {
     const h = host({ source: always });
     try {
       const session = await deskSession(h);
-      // A step the worker files for itself: the plan's source has its answer too.
-      h.controls.file = [{ id: "s-1", goal: "Outline it", self: true }];
       const respond = await h.sendMessage(session);
       const again = h.controls.turns.filter((turn) => turn.kind === "again");
       expect(again).toHaveLength(MAX_ANSWERS_AGAIN);
       expect(again.every((turn) => turn.requestId === respond)).toBe(true);
-      // The first answer covers both sources: the plan's steps and the app's message.
-      expect(again[0]!.message).toContain(PLAN);
-      expect(again[0]!.message).toContain("again: one more thing");
-      expect(again.slice(1).map((turn) => turn.message)).toEqual(["again: one more thing", "again: one more thing"]);
+      expect(again.map((turn) => turn.message)).toEqual(["again: one more thing", "again: one more thing", "again: one more thing"]);
       // The source is handed the worker's last answer each time, and runs no more once the cap is reached.
       expect(handed).toEqual(["filed", "answered again (1)", "answered again (2)"]);
       const request = (await h.requestsOf(session)).find((r) => r.id === respond)!;

@@ -12,6 +12,8 @@ import { askProblem } from "./holds";
 export type TaskFilingRule =
   /** The questions a task is filed on can't be kept: none, empty, too long, or too many. */
   | "questions_not_kept"
+  /** The filing names `questions`, the former name of its `askUser` field. */
+  | "questions_renamed"
   /** A dependency names no task on this board (another board's id, or a typo). */
   | "dependency_not_on_board"
   /** A dependency already failed or was cancelled, so the task could never start. */
@@ -106,7 +108,15 @@ const DEFAULT_RESULTS: readonly TaskResultSetting[] = ["filer"];
  */
 export function assertFilingSettings(init: TaskInit, support: TaskSettingsSupport | undefined, collectionId: string): void {
   const taskId = init.id;
-  const asked = init.questions === undefined ? undefined : askProblem(init.questions);
+  // BP-034: the field's former name is refused by name, never dropped.
+  if (Object.hasOwn(init, "questions")) {
+    throw new TaskFilingRefusedError({
+      rule: "questions_renamed",
+      taskId,
+      detail: "a filing's questions for the user are its askUser field now; `questions` is no longer read. Nothing was filed.",
+    });
+  }
+  const asked = init.askUser === undefined ? undefined : askProblem(init.askUser);
   if (asked !== undefined) {
     throw new TaskFilingRefusedError({
       rule: "questions_not_kept",
@@ -181,6 +191,34 @@ function reaches(from: readonly string[], target: string, depsOf: DepsOf): boole
     for (const next of depsOf(id) ?? []) stack.push(next);
   }
   return false;
+}
+
+/**
+ * Read, on a durable board, every row a filing's checks look up by id: the ids it names, its
+ * dependencies, its parent, the task it follows up and that one's root. A board that holds every
+ * row (in memory) has no `load`, and this does nothing. A wrapped board runs it before the checks
+ * it re-runs ({@link assertIdsFree}, {@link assertFollowUpHasRun}), which read the board synchronously.
+ */
+export async function loadFilingTasks(
+  board: { load?(ids: readonly string[]): Promise<void>; get(id: string): Pick<Task, "followUpOf"> | undefined },
+  inits: readonly TaskInit[]
+): Promise<void> {
+  if (board.load === undefined) return;
+  await board.load([
+    ...new Set(
+      inits.flatMap((init) => [
+        ...(init.id !== undefined ? [init.id] : []),
+        ...(init.deps ?? []),
+        ...(init.parent !== undefined ? [init.parent] : []),
+        ...(init.followUpOf !== undefined ? [init.followUpOf] : []),
+      ])
+    ),
+  ]);
+  const roots = inits.flatMap((init) => {
+    const root = init.followUpOf === undefined ? undefined : board.get(init.followUpOf)?.followUpOf;
+    return root !== undefined ? [root] : [];
+  });
+  if (roots.length > 0) await board.load([...new Set(roots)]);
 }
 
 /**
@@ -323,13 +361,13 @@ export function assertDepsFileable(
  * @throws {TaskFilingRefusedError}
  */
 export function assertParentsOpen(
-  batch: readonly Pick<Task, "id" | "filedByTask">[],
+  batch: readonly Pick<Task, "id" | "parent">[],
   lookup: (id: string) => Pick<Task, "id" | "status"> | undefined
 ): void {
   for (const row of batch) {
-    if (row.filedByTask === undefined) continue;
-    const parent = lookup(row.filedByTask);
-    if (parent?.status === "cancelled") throw parentCancelledRefusal(row.filedByTask);
+    if (row.parent === undefined) continue;
+    const parent = lookup(row.parent);
+    if (parent?.status === "cancelled") throw parentCancelledRefusal(row.parent);
   }
 }
 
@@ -365,7 +403,7 @@ export function assertDepsEditable(
 
 /** A dependency that can never complete: it failed for good, or was cancelled. */
 function endedForGood(dep: Pick<Task, "status">): boolean {
-  return isTerminalStatus(dep.status) && dep.status !== "completed";
+  return isTerminalStatus(dep.status) && dep.status !== "done";
 }
 
 function notOnBoard(taskId: string, depId: string): TaskFilingRefusedError {

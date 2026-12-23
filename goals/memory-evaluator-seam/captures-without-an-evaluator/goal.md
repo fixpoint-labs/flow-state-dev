@@ -7,7 +7,7 @@
 **Anti-game:** A hollow pass would assert on the entry's wording (passes only on this turn and this model) or skip reading the capture's outcome. The check asserts that an entry exists, never what it says, and reads the capture's own trace row for its error. The control proves the check reads the capture's outcome.
 **Model:** real — `openai/gpt-5.4-mini` (the observer), via the default resolver (Vercel's AI Gateway when `AI_GATEWAY_API_KEY` is set).
 **Run:** `pnpm tsx goals/memory-evaluator-seam/captures-without-an-evaluator/run.mts`
-**Controls:** `GOAL_CONTROL=throwing-evaluator` builds the same capture with an evaluator whose model throws. Must FAIL, naming **f1** (the capture failed) and **f2** (nothing added).
+**Controls:** `GOAL_CONTROL=throwing-evaluator` builds the same capture with an evaluator whose model throws. Must fail `f1` (the capture failed) and `f2` (nothing added); `f3` (the observer did not run) is allowed red with them. Prints `CONTROL HELD`.
 
 The check is `checkCapturesWithoutAnEvaluator({ turn, model, control? })` in `check.mts`, so the epic's assembled goal can run it as leg (f) without copying it.
 

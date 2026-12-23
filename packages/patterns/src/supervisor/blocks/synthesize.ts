@@ -55,7 +55,7 @@ export function createSynthesize(options: CreateSynthesizeOptions) {
         collectionId,
       });
       const goal = ctx.sequencer!.state.goal;
-      const completed = collection.list({ status: "completed" });
+      const completed = collection.list({ status: "done" });
       const results = completed
         .map((t) => t.output)
         .filter((o): o is unknown => o !== undefined);

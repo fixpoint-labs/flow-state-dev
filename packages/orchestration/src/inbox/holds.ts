@@ -3,7 +3,7 @@
  * Inbox can answer each. Inside the read; not published.
  */
 import { isTerminalStatus, type TaskStatus } from "../tasks/schema/task-status";
-import { isOwnHold, isSuspensionHold, openHolds } from "../tasks/collection/holds";
+import { isBoardHold, isOwnHold, isSuspensionHold, openHolds } from "../tasks/collection/holds";
 import type { Task } from "../tasks/schema/task";
 import type { InboxHold, InboxTaskInput, InboxSuspension } from "./types";
 
@@ -34,7 +34,7 @@ export function suspensionHoldId(requestId: string, suspensionId: string): strin
   return `suspension:${encodeURIComponent(requestId)}:${encodeURIComponent(suspensionId)}`;
 }
 
-/** Whether a row is still open: not completed, errored or cancelled. */
+/** Whether a row is still open: not done, failed or cancelled. */
 export function isOpenTask(row: InboxTaskInput): boolean {
   return !isTerminalStatus(row.status as TaskStatus);
 }
@@ -65,7 +65,7 @@ export function holdOfSuspension<TDetail>(s: InboxSuspension<TDetail>): InboxHol
 
 /**
  * A task's open holds for the user (`actor: "user"`), by the one predicate the
- * board reads (`openHolds`): its questions and confirms, answered through the
+ * board reads (`openHolds`): its questions and approvals, answered through the
  * board, and its run's stop for a person, answered through the engine in the
  * session its run link names.
  */
@@ -78,7 +78,8 @@ export function openUserHolds<TDetail>(
   const open = openHolds({ status: row.status, holds: row.holds ?? undefined, steers: row.steers ?? undefined } as Pick<Task, "status" | "holds" | "steers">);
   const holds: InboxHold<TDetail>[] = [];
   for (const hold of open) {
-    if (hold.actor !== "user") continue;
+    // The board's own holds are the system's, never a person's to answer.
+    if (hold.actor !== "user" || isBoardHold(hold)) continue;
     const title = hold.ask.title !== undefined ? { title: hold.ask.title } : {};
     const due = hold.due !== undefined ? { due: hold.due } : {};
     if (isOwnHold(hold)) {

@@ -1,7 +1,6 @@
 /**
  * The merged board view this goal grades: a conversation's board read
- * through its flow's task-list view (`listTasks_tasks`, the tasks and plan
- * ledgers in one answer), kept live on the topics and hearings each answer
+ * through its flow's task-list view (`listTasks_tasks`), kept live on the topics and hearings each answer
  * names, at a 2 s pace where push can miss a change. It is what an app's
  * `useView` of that view does. The claude-code-style lab read the board this
  * way until it moved onto harness-manager's coding board view; the goal keeps

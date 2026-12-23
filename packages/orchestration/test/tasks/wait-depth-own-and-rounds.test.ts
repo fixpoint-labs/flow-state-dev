@@ -52,7 +52,7 @@ async function board(): Promise<TaskCollectionRef> {
 const gate = (requestId: string, taskId: string, ownTask?: string) => ({
   requestId,
   reason: "wait",
-  status: "pending",
+  status: "queued",
   suspensionId: `g-${requestId}`,
   userId: "alice",
   data: { board: "waits", taskId, deadline: 1, ...(ownTask !== undefined ? { own: { board: "waits", taskId: ownTask } } : {}) }

@@ -21,7 +21,7 @@
 **Controls:**
 
 - `GOAL_CONTROL=no-mapping`: `projectWorkspace()` with no `checkouts`. Must FAIL **`a:in-checkout`**. Also fails every other leg-a assertion and `c:continues`, which need leg a's run.
-- `GOAL_CONTROL=ignore-org`: a module patch on `packages/workforce/src/projects/project-workspace.ts` drops the organization from the match (the run re-executes itself with the patch loaded and fails if it never reached the module). Must FAIL **`b:other-org-not-in-checkout`**, and nothing else.
+- `GOAL_CONTROL=ignore-org`: a module patch on `packages/projects/src/project-workspace.ts` drops the organization from the match (the run re-executes itself with the patch loaded and fails if it never reached the module). Must FAIL **`b:other-org-not-in-checkout`**, and nothing else.
 - `GOAL_CONTROL=detach`: `git switch --detach` in leg a's worktree after the task is held (DECISIONS D3's loser). Must FAIL **`c:continues`**, and nothing else.
 
 **What each assertion was shown failing on** (BP-003; ad-hoc mutations, restored): `a:builds` alone with `GOAL_BUILD="pnpm --filter @flow-state-dev/workspace exec false"`; `a:installs` (with `a:builds`, which never ran) with `npm_config_store_dir` an empty store; `b:private-not-in-checkout` alone with the visibility check removed from `checkoutFor`; `a:note-saved` alone with the local place's `filesDir` dropped in `local-host.ts`. `a:branch-in-checkout` has no isolating red state: a branch not in the checkout means a worktree not of the checkout, which `a:in-checkout` fails first.
@@ -34,3 +34,4 @@
 | 2026-10-12 | 9460c273+goal | n/a | FAIL (expected) | `GOAL_CONTROL=ignore-org`: failed on `b:other-org-not-in-checkout` and nothing else: `goal-org-b`'s run got `<places>/…/goal-other-…--implement/checkout`, a worktree of the checkout. The patch reached `project-workspace.ts` |
 | 2026-10-12 | 9460c273+goal | n/a | FAIL (expected) | `GOAL_CONTROL=detach`: failed on `c:continues` and nothing else: the second turn never ran, the provision refusing "the checkout … is on branch "null", not the expected …"; the row went back to pending |
 | 2026-10-12 | 24bd349b (main, goal copied in) | n/a | FAIL (expected) | Today's `main`: `a:in-checkout` "the row ended cancelled before its harness ran: … remote-not-allowed", with the other leg-a assertions and `c:continues`. Run from a scratch worktree of `main` after an offline install, mapping that worktree |
+| 2026-12-18 | fix-3301-waiting-status @ 39dc396375 + the settled states renamed | n/a | PASS | A row settles `done`, `failed`, `cancelled`, or `waiting` on its own question's hold (was read as `held`); a, b and c as before |

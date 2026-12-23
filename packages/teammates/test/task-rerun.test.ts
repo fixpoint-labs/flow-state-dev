@@ -68,7 +68,7 @@ const failedRow = {
   assignee: "teammates.coder",
   labels: ["docs"],
   priority: 2,
-  status: "errored",
+  status: "failed",
   error: "Cursor isn't set up on this machine.",
 };
 /** The same task as the coding board view lists it: no brief. */
@@ -141,7 +141,7 @@ describe("a task's buttons act on the board of the conversation that filed it", 
     expect(sent.map(({ action, input, sessionId }) => [action, input, sessionId])).toEqual([
       ["updateTask_tasks", { id: "task_1", status: "cancelled" }, "wks_cos"],
       ["updateTask_tasks", { id: "task_1", message: "Only line 1." }, "wks_cos"],
-      ["updateTask_tasks", { id: "task_1", status: "pending" }, "wks_cos"],
+      ["updateTask_tasks", { id: "task_1", status: "queued" }, "wks_cos"],
       ["retryTask_tasks", { id: "task_1" }, "wks_cos"],
     ]);
   });

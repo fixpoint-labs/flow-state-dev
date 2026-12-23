@@ -191,7 +191,7 @@ function Frame({ gaps, devtoolUrl, look }: { gaps: Gaps; devtoolUrl: string | un
         ) : (
           levels
         )}
-        {jumping !== null ? <JumpTo tasks={jumpTasks ?? (inbox.section?.ok === true ? inbox.section.value.tasks : undefined)} gaps={gaps} client={client} initialQuery={jumping} onClose={() => setJumping(null)} /> : null}
+        {jumping !== null ? <JumpTo tasks={jumpTasks ?? (inbox.section?.ok === true ? inbox.section.value.tasks : undefined)} gaps={gaps} initialQuery={jumping} onClose={() => setJumping(null)} /> : null}
       </div>
     </div>
   );

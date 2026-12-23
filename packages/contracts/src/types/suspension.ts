@@ -220,7 +220,7 @@ export interface SettingsField extends Omit<SchemaField, "kind"> {
 
 /**
  * The keyword a `trustedOnly` field carries: in its zod definition and in its JSON Schema
- * (`plugin.json` → `config`). The one spelling the app kit marks, reads and classifies by.
+ * (`package.json` → `flowState.config`). The one spelling the app kit marks, reads and classifies by.
  */
 export const TRUSTED_ONLY_MARK = "x-fsd-trustedOnly";
 
@@ -250,7 +250,7 @@ function settingsField(key: string, prop: JsonSchema, required: boolean): Settin
 
 /**
  * The fields of a settings page drawn from a JSON Schema object (a plugin's
- * `plugin.json` → `config`), one per property, each classified on its own: a
+ * `package.json` → `flowState.config`), one per property, each classified on its own: a
  * property {@link analyzeResumeSchema} draws keeps its kind; a nested object
  * becomes a fieldset and an array of strings or numbers a list; anything else
  * is `readonly`. Unlike the suspension form, one property it can't draw never

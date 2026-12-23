@@ -16,7 +16,7 @@ export function workerStates(...args: Parameters<typeof asWritten>): WorkerState
   const real = asWritten(...args);
   const seats = new Map([...real.workers].map(([id, state]) => [id, { ...state, held: [...state.held] }]));
   for (const task of view?.tasks ?? []) {
-    if (task.status !== "pending" && task.status !== "held") continue;
+    if (task.status !== "queued" && task.status !== "waiting") continue;
     const owner = workerFor(workers, task);
     if (owner !== undefined) seats.get(owner.id)?.held.push(task);
   }

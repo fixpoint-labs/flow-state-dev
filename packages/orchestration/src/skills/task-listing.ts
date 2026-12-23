@@ -6,12 +6,13 @@
  */
 import { z } from "zod";
 import { taskHoldSchema, taskSchema, taskSpendViewSchema } from "../tasks";
-import { taskKeptOpenBySchema } from "../tasks/schema/task";
 
 /** A task's waiting state, as `getTask` and `listTasks` both answer it. */
 export const waitingShape = {
-  keptOpenBy: taskKeptOpenBySchema.optional(),
-  /** What the task waits on now, oldest first; absent when nothing does. Answer a question with `updateTask({ id, answers, message })`. */
+  /**
+   * What the task waits on now, oldest first; absent when nothing does. A `waiting` task always
+   * has one. Answer a question with `updateTask({ id, answers, message })`.
+   */
   holds: z.array(taskHoldSchema).optional(),
 };
 
@@ -30,7 +31,7 @@ export const listedTaskSchema = z.object({
   /** Its worker's last one-line progress note, when it reported one. */
   statusNote: z.string().optional(),
   /** The task whose request filed it, when a task did. */
-  filedByTask: z.string().optional(),
+  parent: z.string().optional(),
   // The run working the task, or the one that last worked it: a
   // reader opens it from here. Absent until a run starts.
   run: taskSchema.shape.run,
@@ -74,6 +75,7 @@ export const listedTaskSchema = z.object({
 });
 /** What `listTasks` answers: the rows, or the board's refusal. */
 export const listTasksOutputSchema = z.union([
-  z.object({ ok: z.literal(true), tasks: z.array(listedTaskSchema) }),
+  // `next`: the cursor for older finished tasks, while more may remain.
+  z.object({ ok: z.literal(true), tasks: z.array(listedTaskSchema), next: z.string().optional() }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);

@@ -28,8 +28,7 @@
  * Retired here (BR-24): the cases that had the EM file nothing, and say so,
  * for a line not in the `<issue-slug>: <what the feature is>` shape. That
  * parse is gone: whether a post asks for a feature is the EM's model's
- * judgement now, graded with a real model where the EM files from its
- * workstream session (`devteam-em-workstream.test.ts`).
+ * judgement now.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,7 +47,7 @@ const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 
 /** The EM's description, as its `WORKER.md` writes it: what a coordinator picks it by. */
 const EM_DESCRIPTION =
-  "Files each feature as a task for the coder, and keeps the workstream it leads current; never does the work itself.";
+  "Files each feature as a task for the coder; never does the work itself.";
 
 const SHIFT_COORDINATOR = "shift-coordinator";
 
@@ -381,7 +380,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
     const runtime = await lab.state.getRuntime();
     let running: { id: string } | undefined;
     for (const until = Date.now() + 5_000; running === undefined && Date.now() < until; await new Promise((r) => setTimeout(r, 20))) {
-      running = (await runtime.stores.request.list({})).find((r) => r.status === "in_progress" && r.actionName === "work");
+      running = (await runtime.stores.request.list({})).find((r) => r.status === "in_progress" && r.actionName === "onTaskReceived");
     }
     expect(running, "the EM's routed task never started").toBeDefined();
     // The user cancels the routed task from the conversation's board, while the EM's turn still runs.

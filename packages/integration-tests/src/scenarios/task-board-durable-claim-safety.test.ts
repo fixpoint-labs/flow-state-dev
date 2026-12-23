@@ -279,7 +279,7 @@ describe("durable task board: two executions contending for one task", () => {
     // which would prove nothing about ownership.
     const sibling = run(stores, sessionId, "sibling", async (tasks) => {
       const mine = await tasks.claim("worker-2", {
-        eligibility: (t) => t.id === "b" && t.status === "pending",
+        eligibility: (t) => t.id === "b" && t.status === "queued",
       });
       bClaimed.open();
       await reach(holderFinished, "the stranger finished its write");
@@ -294,7 +294,7 @@ describe("durable task board: two executions contending for one task", () => {
 
     const stranger = await run(stores, sessionId, "stranger", async (tasks) => {
       const mine = await tasks.claim("worker-1", {
-        eligibility: (t) => t.id === "a" && t.status === "pending",
+        eligibility: (t) => t.id === "a" && t.status === "queued",
       });
       return {
         heldAttempt: mine!.attempts,
@@ -326,20 +326,20 @@ describe("durable task board: two executions contending for one task", () => {
     expect(observed.outcome).toEqual({
       outcome: "declined",
       reason: "not-my-task",
-      status: "in_progress",
+      status: "running",
     });
     // The durable row is untouched. Asserting the payload and not only the
     // status is what stops a hollow pass: a write that landed on the wrong task
     // still produces a plausible-looking `completed`, and only the payload says
     // who wrote it.
     const b = await durableTask(stores, sessionId, "b");
-    expect(b?.status).toBe("in_progress");
+    expect(b?.status).toBe("running");
     expect(b?.output).toBeUndefined();
 
     // ...and "a" — the task the caller actually holds — is still its own,
     // in flight and unaffected by the refusal of its holder's stray write.
     const a = await durableTask(stores, sessionId, "a");
-    expect(a?.status).toBe("in_progress");
+    expect(a?.status).toBe("running");
     expect(a?.output).toBeUndefined();
   });
 
@@ -392,7 +392,7 @@ describe("durable task board: two executions contending for one task", () => {
           // test fails for a reason that has nothing to do with the code
           // under test.
           const claimed = await tasks.claim(workerId, {
-            eligibility: (t) => t.id === "a" && t.status === "pending",
+            eligibility: (t) => t.id === "a" && t.status === "queued",
           });
           return claimed === null
             ? null
@@ -410,13 +410,13 @@ describe("durable task board: two executions contending for one task", () => {
     expect(winners).toEqual([{ id: "a", attempts: 1 }]);
 
     const durable = await durableTask(stores, sessionId, "a");
-    expect(durable?.status).toBe("in_progress");
+    expect(durable?.status).toBe("running");
     expect(durable?.attempts).toBe(1);
 
     // The task neither racer was eligible for is untouched — the predicate was
     // honoured, not ignored in favour of "any pending task".
     const other = await durableTask(stores, sessionId, "b");
-    expect(other?.status).toBe("pending");
+    expect(other?.status).toBe("queued");
     expect(other?.attempts).toBe(0);
   });
 
@@ -492,12 +492,12 @@ describe("durable task board: two executions contending for one task", () => {
     expect(displacedResult.output).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
     expect(w.outcome).toEqual({ outcome: "recorded" });
 
     const durable = await durableTask(stores, sessionId, "t");
-    expect(durable?.status).toBe("completed");
+    expect(durable?.status).toBe("done");
     expect(durable?.output).toBe(WINNER_OUTPUT);
   });
 
@@ -528,10 +528,10 @@ describe("durable task board: two executions contending for one task", () => {
 
     const stranger = run(stores, sessionId, "early-stranger", async (tasks) => {
       const mine = await tasks.claim("worker-1", {
-        eligibility: (t) => t.id === "a" && t.status === "pending",
+        eligibility: (t) => t.id === "a" && t.status === "queued",
       });
       // Mirror hydrated before "b" was claimed.
-      expect(tasks.get("b")?.status).toBe("pending");
+      expect(tasks.get("b")?.status).toBe("queued");
       strangerLoaded.open();
       await reach(bClaimed, "the late sibling claimed b");
       return await tasks.complete("b", STRANGER_OUTPUT, {
@@ -543,7 +543,7 @@ describe("durable task board: two executions contending for one task", () => {
     const sibling = await run(stores, sessionId, "late-sibling", async (tasks) => {
       await reach(strangerLoaded, "the early stranger hydrated its mirror");
       const mine = await tasks.claim("worker-2", {
-        eligibility: (t) => t.id === "b" && t.status === "pending",
+        eligibility: (t) => t.id === "b" && t.status === "queued",
       });
       bClaimed.open();
       return mine!.attempts;
@@ -559,11 +559,11 @@ describe("durable task board: two executions contending for one task", () => {
     expect(strangerResult.output).toEqual({
       outcome: "declined",
       reason: "not-my-task",
-      status: "pending",
+      status: "queued",
     });
 
     const b = await durableTask(stores, sessionId, "b");
-    expect(b?.status).toBe("in_progress");
+    expect(b?.status).toBe("running");
     expect(b?.output).toBeUndefined();
   });
 
@@ -611,7 +611,7 @@ describe("durable task board: two executions contending for one task", () => {
     const durable = await durableTask(stores, sessionId, "t");
     // The claim survived the patch.
     expect(durable?.attempts).toBe(1);
-    expect(durable?.status).toBe("in_progress");
+    expect(durable?.status).toBe("running");
     // ...and the patch itself landed. Without this the assertion above would
     // also be satisfied by a patch that silently did nothing at all.
     expect(durable?.labels).toContain("triaged");

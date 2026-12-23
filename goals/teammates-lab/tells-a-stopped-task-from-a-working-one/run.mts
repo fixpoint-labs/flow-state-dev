@@ -8,6 +8,9 @@
  *
  * Run:      pnpm tsx goals/teammates-lab/tells-a-stopped-task-from-a-working-one/run.mts
  * Controls: GOAL_CONTROL=task-clock | quiet-from-age | never-quiet, same command.
+ *
+ * The goal is declared here, on the goal DSL; task-signals adds its legs
+ * (`clock`, `alive`, `quiet`), controls and setup, and runs it.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -18,6 +21,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Page } from "playwright";
 import { goalTmpDir, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { NO_MODEL, runTaskSignals, STALE_THRESHOLD_MS, STEP_MS } from "../../lib/task-signals.mts";
+import { goal } from "../../lib/goal.mts";
 import { startTeammates } from "../lab.mts";
 
 const USER = "u_goal";
@@ -36,7 +40,7 @@ git("init", "-q", "-b", "main");
 git("add", ".");
 git("commit", "-q", "-m", "Start the README");
 
-await runTaskSignals({
+await runTaskSignals(goal("teammates-lab › it tells a stopped task from a working one", { model: "n/a" }), {
   name: "teammates",
   itemFile: repoPath("labs", "teammates", "src", "components", "flow-state", "task-signals.tsx"),
   build: () => execFileSync("pnpm", ["--filter", "@flow-state-dev/teammates", "build"], { cwd: REPO_ROOT, stdio: "ignore" }),

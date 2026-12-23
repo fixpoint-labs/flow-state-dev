@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
-import { PROJECTS_FLOW } from "@flow-state-dev/workforce";
+import { PROJECTS_FLOW } from "@flow-state-dev/projects";
 import { scriptedModels } from "../../test-support/contract";
 import { openClaudeCodeStyle } from "../host.mts";
 import { appCalls } from "../src/app";

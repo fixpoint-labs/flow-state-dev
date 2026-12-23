@@ -26,7 +26,6 @@ import { createBearerSecretPrincipalResolver, createFlowState } from "@flow-stat
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import {
   ROSTER_FLOW,
-  defineSessionBoard,
   deriveWorkerSessionId,
   workerConfigSchema,
   workerFlow,
@@ -63,20 +62,18 @@ const workers: WorkerManifest[] = [
 
 // Each worker flow is built on the installation the kit hires from the folder.
 const launchTurn = handler({ name: "goal-launch-turn", inputSchema: doorInput, execute: async () => "Noted." });
-const launchFlow = (installation: WorkerInstallation) => {
-  const board = defineSessionBoard({ installation, flowKind: "launch" });
-  return defineFlow({
-    kind: "launch",
-    configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...board.resources },
-    actions: {
-      respond: { inputSchema: doorInput.strict(), block: launchTurn, userMessage: (input: { message: string }) => input.message },
-      ...board.actions
-    },
-    internal: { actions: board.entries(launchTurn) }
-  } as never);
-};
+// `workerFlow` installs the launch's task board.
+const launchFlow = (installation: WorkerInstallation) => ({
+  kind: "launch",
+  configSchema: workerConfigSchema(),
+  session: installation.session(),
+  resources: { ...installation.resources },
+  actions: {
+    respond: { inputSchema: doorInput.strict(), block: launchTurn, userMessage: (input: { message: string }) => input.message }
+  },
+  onMessageReceived: launchTurn,
+  onTaskSettled: launchTurn
+});
 
 const researchTurn = handler({
   name: "goal-research-turn",
@@ -94,7 +91,7 @@ const researcherFlow = (installation: WorkerInstallation) =>
     resources: { ...installation.resources, ...workerMessagesResources },
     actions: { respond: { inputSchema: doorInput, block: researchTurn, userMessage: (input: { message: string }) => input.message } },
     internal: { actions: hearsMessages(installation, "researcher") },
-    task: { actions: { work: workerTaskEntry({ name: "goal-research-task", turn: researchTurn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "goal-research-task", turn: researchTurn }) } }
   } as never);
 
 const scheduler = createBearerSecretPrincipalResolver({ secret: SECRET, principal: { userId: "scheduler", orgId: ORG } });
@@ -103,7 +100,7 @@ const state = createFlowState({
   kits: [workforce()], folders: workforceFolders(workforceTree(workers)),
   fill: {
     [workforce.slots.workerFlows]: {
-      launch: workerFlow(launchFlow, { roles: ["manager"] }),
+      launch: workerFlow(launchFlow),
       researcher: workerFlow(researcherFlow, { roles: ["contributor"] })
     }
   },

@@ -7,7 +7,7 @@
 **Anti-game:** don't assert on `tell.over`'s return value or on a hand-built empty array: both pass while a real run's evidence string still lies. The check reads what each leg printed, its exit code, and the sweep's summary and exit code, over items a real run persisted. The run's own items are floored with `tell.over` too, so a harness that returned nothing is CAN'T TELL here, not a pass.
 **Model:** n/a — `requestApproval` is pure handlers and `ctx.suspend()`; the probe legs read stored items. No model credential needed.
 **Run:** `pnpm tsx goals/goal-verdict/says-when-it-cannot-tell/run.mts`
-**Controls:** `GOAL_CONTROL=length-guard` writes the blind leg in today's shape, `if (values.length > 0 && !nonDecreasing(values))`, without `tell.over`. It prints PASS, so the run must FAIL on **the blind leg says CAN'T TELL** and **the sweep counts the blind leg as CAN'T TELL**, and on nothing else.
+**Controls:** `GOAL_CONTROL=length-guard` writes the blind leg in today's shape, `if (values.length > 0 && !nonDecreasing(values))`, without `tell.over`. It prints PASS, so the run must fail `a:cant-tell` (**the blind leg says CAN'T TELL**) and `c:cant-tell` (**the sweep counts the blind leg as CAN'T TELL**), and nothing else.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

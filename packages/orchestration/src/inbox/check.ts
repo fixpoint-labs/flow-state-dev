@@ -32,7 +32,7 @@ export type TaskTruth = {
   readonly taskId: string;
   /** The hold ids (`suspensionHoldId`) of its open suspension holds. */
   readonly suspensionHolds: readonly string[];
-  /** The ids of its open questions and confirms. */
+  /** The ids of its open questions and approvals. */
   readonly ownHolds: readonly string[];
 };
 
@@ -94,7 +94,7 @@ export function suspensionTruthOf(sessionId: string, requests: readonly SessionR
 /**
  * A board's rows as truth, read straight from what `listTasks` returns, field
  * by field: an open task holds the user on each `actor: "user"` hold in its
- * `holds`, a suspension's while it is there, a question's or a confirm's while
+ * `holds`, a suspension's while it is there, a question's or an approval's while
  * no steer names it. Not the list's helpers, nor the board's predicate, so a
  * fault in either shows.
  */

@@ -12,7 +12,7 @@
 **Model:** real — openai/gpt-5.4-mini, through the AI Gateway (`goalModel`)
 **Run:** `pnpm tsx goals/history-window/remembers-turns-past-the-window/run.mts`
 **Controls:**
-- `GOAL_CONTROL=no-summary` builds the flow without the mixin and the fold step (the flow as it was before). Must fail `w:answer`.
+- `GOAL_CONTROL=no-summary` builds the flow without the mixin and the fold step (the flow as it was before). Must fail `w:answer`; `w:mark` and `w:folds` go red with it (`alsoRed`: there is no summary resource).
 - `GOAL_CONTROL=no-mark` patches out the engine's `historyStart` write (main before this change). Must fail `w:mark`.
 
 The summarizer is configured with an objective that names its input: `summary` is the summary so far and `turns` the newer turns. Without it, `gpt-5.4-mini` sometimes summarized only the new turns and dropped the fact (2 of 8 conversations on 2026-10-28); with it, 6 of 6 kept it.

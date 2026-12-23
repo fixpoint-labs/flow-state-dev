@@ -18,6 +18,11 @@
  * Every verdict reads the vendors' folders on disk, never the hook's report
  * alone.
  *
+ * Built on the goal DSL: legs s, cu and cc, each verdict its own tag. The
+ * control is declared on the goal; it must redden exactly its tags among the
+ * legs that run, and changes the host, which is built as this file loads, so
+ * it reads `GOAL_CONTROL` there.
+ *
  * Run:      CURSOR_API_KEY=… ANTHROPIC_API_KEY=… pnpm tsx goals/workspace/removal-takes-agent-state/run.mts
  *           GOAL_LEGS=s for the model-free leg alone
  * Control:  GOAL_CONTROL=no-hooks (no removers registered: must FAIL every store-removed and shared-named leg)
@@ -33,7 +38,8 @@ import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
 import { cursorStateRemover } from "@flow-state-dev/cursor";
 import { Agent, getDefaultSdkStateRoot } from "@cursor/sdk";
 import { localWorkspaceHost, type RemovedWorktree, type WorkspaceHost } from "@flow-state-dev/workspace";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { cursorShortLink, cursorWorkingDirectory } from "../../../packages/cursor/src/workspace-alias.ts";
 
 interface Fixture {
@@ -45,12 +51,12 @@ interface Fixture {
 }
 const fixture = loadFixture<Fixture>(import.meta.url);
 
+/** The control the host is built under; the goal refuses a name it doesn't declare. */
 const CONTROL = process.env.GOAL_CONTROL ?? "";
-/** The legs the control must redden, of those that ran. */
+/** The tags the control must redden, of the legs that run. */
 const EXPECTED: Record<string, string[]> = {
   "no-hooks": ["cc:shared-named", "cc:store-removed", "cu:link-removed", "cu:store-removed", "s:link-removed", "s:shared-named", "s:store-removed"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
 const LEGS = new Set((process.env.GOAL_LEGS ?? "s,cu,cc").split(","));
 if ((process.env.ANTHROPIC_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
   process.env.ANTHROPIC_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
@@ -147,17 +153,13 @@ async function claudeTurn(cwd: string): Promise<void> {
   }
 }
 
-await runGoal(async (failures) => {
-  const legs: Record<string, boolean> = {};
-  const check = (name: string, ok: boolean, detail: string) => {
-    legs[name] = ok;
-    if (!ok) failures.push(`${name}: ${detail}`);
-  };
-  const named = (removed: RemovedWorktree, path: string) => removed.leftBehind.some((left) => left.path === path);
-  const evidence: string[] = [];
+/** Whether a worktree's removal named `path` among what it left behind. */
+const named = (removed: RemovedWorktree, path: string) => removed.leftBehind.some((left) => left.path === path);
 
-  // ---- s: seeded stores, where the SDKs name them ----
-  if (LEGS.has("s")) {
+await goal("workspace › removing a worktree takes the agent state its harnesses kept for its path", { model: `${fixture.cursorModel} (cu), ${fixture.claudeModel} (cc); s is model-free` })
+  // No removers registered: every store-removed and shared-named tag of the legs that run.
+  .control("no-hooks", { mustFail: EXPECTED["no-hooks"]!.filter((tag) => LEGS.has(tag.split(":")[0]!)) })
+  .leg("s", "seeded stores, where the SDKs name them", async ({ control, check, evidence }) => {
     const removed = await provision("s", "a", "b");
     const neighbour = await provision("s", "a-b");
     const deep = await provision(...deepPlace("s"));
@@ -184,67 +186,63 @@ await runGoal(async (failures) => {
 
     await host.remove!({ cwd: removed });
     const sharedRemoval = await host.remove!({ cwd: shared });
-    if (CONTROL === "") {
+    if (control === "") {
       // The deep one through the real command, which registers the removers itself, under the scratch home.
       const cli = spawnSync(join(REPO_ROOT, "node_modules/.bin/tsx"), [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "worktrees", root, "--remove", deep, "--repo", repo], {
         encoding: "utf8",
         timeout: 120_000,
         env: { ...process.env, HOME: home },
       });
-      check("s:cli", cli.status === 0, `exit ${cli.status}\n${cli.stdout}${cli.stderr}`);
+      check("cli", cli.status === 0, `exit ${cli.status}\n${cli.stdout}${cli.stderr}`);
     } else {
       await host.remove!({ cwd: deep });
     }
 
-    check("s:worktrees-gone", ![removed, shared, deep].some(existsSync), "a removed worktree is still on disk");
+    check("worktrees-gone", ![removed, shared, deep].some(existsSync), "a removed worktree is still on disk");
     check(
-      "s:store-removed",
+      "store-removed",
       !existsSync(cursorStore(removed)) && !existsSync(join(cursorTranscripts(removed), "agent-s-removed")) && !existsSync(join(claudeFolder(removed), "s-removed.jsonl")),
       `Cursor store ${existsSync(cursorStore(removed))}, Cursor transcript ${existsSync(join(cursorTranscripts(removed), "agent-s-removed"))}, Claude Code folder ${existsSync(claudeFolder(removed))}`,
     );
-    check("s:link-removed", !existsSync(cursorStore(link)) && !isLink(link), `the short link's store ${existsSync(cursorStore(link))}, the link ${isLink(link)}`);
+    check("link-removed", !existsSync(cursorStore(link)) && !isLink(link), `the short link's store ${existsSync(cursorStore(link))}, the link ${isLink(link)}`);
     check(
-      "s:neighbour-kept",
+      "neighbour-kept",
       existsSync(join(cursorStore(neighbour), "index.db")) && existsSync(join(cursorTranscripts(neighbour), "agent-s-neighbour")),
       "a path differing only by / against - lost its state",
     );
     check(
-      "s:shared-named",
+      "shared-named",
       named(sharedRemoval, claudeFolder(shared)) && existsSync(join(claudeFolder(shared), "s-lookalike.jsonl")),
       `left behind ${JSON.stringify(sharedRemoval.leftBehind)}, lookalike's transcript ${existsSync(join(claudeFolder(shared), "s-lookalike.jsonl"))}`,
     );
-    evidence.push("s: seeded stores for a/b, the deep path's link, and the shared folder taken or named; a-b's intact");
-  }
-
-  // ---- cu: real Cursor ----
-  if (LEGS.has("cu")) {
+    evidence("seeded stores for a/b, the deep path's link, and the shared folder taken or named; a-b's intact");
+  })
+  .leg("cu", "a real Cursor turn's store and transcripts go with its worktree; the neighbour's stay", async ({ check, fail, evidence }) => {
     if ((process.env.CURSOR_API_KEY ?? "") === "") {
-      failures.push("cu: blocked, no CURSOR_API_KEY");
+      fail("blocked", "no CURSOR_API_KEY");
     } else {
       const deep = await provision(...deepPlace("cu"));
       const neighbour = await provision("cu", "near");
       const link = await cursorTurn(deep);
       await cursorTurn(neighbour);
       const ran = existsSync(join(deep, "hello.txt")) && existsSync(cursorStore(link)) && cursorAgentIds(link).length > 0 && link !== deep;
-      check("cu:ran", ran, `hello.txt ${existsSync(join(deep, "hello.txt"))}, store ${existsSync(cursorStore(link))}, through a link ${link !== deep}`);
+      check("ran", ran, `hello.txt ${existsSync(join(deep, "hello.txt"))}, store ${existsSync(cursorStore(link))}, through a link ${link !== deep}`);
       const ids = cursorAgentIds(link);
       commitAll(deep);
       await host.remove!({ cwd: deep });
       check(
-        "cu:store-removed",
+        "store-removed",
         ran && !existsSync(cursorStore(link)) && ids.every((id) => !existsSync(join(cursorTranscripts(link), id))),
         `store ${existsSync(cursorStore(link))}, transcripts ${ids.filter((id) => existsSync(join(cursorTranscripts(link), id)))}`,
       );
-      check("cu:link-removed", ran && !isLink(link), `the link ${link} is still there`);
-      check("cu:neighbour-kept", existsSync(cursorStore(neighbour)) && cursorAgentIds(neighbour).length > 0, "the neighbour's Cursor store is gone");
-      evidence.push(`cu: a real Cursor turn's store under ${(await cursorShortLink(deep)) === link ? "the short link" : "?"} and its transcripts gone; the neighbour's kept`);
+      check("link-removed", ran && !isLink(link), `the link ${link} is still there`);
+      check("neighbour-kept", existsSync(cursorStore(neighbour)) && cursorAgentIds(neighbour).length > 0, "the neighbour's Cursor store is gone");
+      evidence(`a real Cursor turn's store under ${(await cursorShortLink(deep)) === link ? "the short link" : "?"} and its transcripts gone; the neighbour's kept`);
     }
-  }
-
-  // ---- cc: real Claude Code ----
-  if (LEGS.has("cc")) {
+  })
+  .leg("cc", "a real Claude Code run's project folder goes with its worktree; a shared one is kept and named", async ({ check, fail, evidence }) => {
     if ((process.env.ANTHROPIC_API_KEY ?? "") === "") {
-      failures.push("cc: blocked, no ANTHROPIC_API_KEY (or MY_ANTHROPIC_API_KEY)");
+      fail("blocked", "no ANTHROPIC_API_KEY (or MY_ANTHROPIC_API_KEY)");
     } else {
       const solo = await provision("cc", "solo");
       const slash = await provision("cc", "a", "b");
@@ -255,28 +253,20 @@ await runGoal(async (failures) => {
           ? readdirSync(claudeFolder(cwd)).filter((name) => name.endsWith(".jsonl") && readFileSync(join(claudeFolder(cwd), name), "utf8").includes(`"cwd":${JSON.stringify(cwd)}`))
           : [];
       const ran = existsSync(join(solo, "hello.txt")) && transcriptsOf(solo).length > 0 && transcriptsOf(slash).length > 0 && transcriptsOf(dash).length > 0;
-      check("cc:ran", ran, `hello.txt ${existsSync(join(solo, "hello.txt"))}, transcripts ${transcriptsOf(solo).length}/${transcriptsOf(slash).length}/${transcriptsOf(dash).length}`);
+      check("ran", ran, `hello.txt ${existsSync(join(solo, "hello.txt"))}, transcripts ${transcriptsOf(solo).length}/${transcriptsOf(slash).length}/${transcriptsOf(dash).length}`);
       // a/b and a-b wrote into one folder: its name can't tell them apart.
-      check("cc:one-folder", claudeFolder(slash) === claudeFolder(dash), "the two paths got different folders");
+      check("one-folder", claudeFolder(slash) === claudeFolder(dash), "the two paths got different folders");
       for (const cwd of [solo, slash]) commitAll(cwd);
       await host.remove!({ cwd: solo });
       const slashRemoval = await host.remove!({ cwd: slash });
-      check("cc:store-removed", ran && !existsSync(claudeFolder(solo)), `the lone worktree's folder ${claudeFolder(solo)} is still there`);
+      check("store-removed", ran && !existsSync(claudeFolder(solo)), `the lone worktree's folder ${claudeFolder(solo)} is still there`);
       check(
-        "cc:shared-named",
+        "shared-named",
         named(slashRemoval, claudeFolder(slash)),
         `left behind ${JSON.stringify(slashRemoval.leftBehind)}`,
       );
-      check("cc:neighbour-kept", transcriptsOf(dash).length > 0, "a-b's transcripts are gone");
-      evidence.push("cc: a real lone run's project folder gone; the folder a/b shares with a-b kept and named");
+      check("neighbour-kept", transcriptsOf(dash).length > 0, "a-b's transcripts are gone");
+      evidence("a real lone run's project folder gone; the folder a/b shares with a-b kept and named");
     }
-  }
-
-  if (CONTROL !== "") {
-    const red = Object.entries(legs).filter(([, ok]) => !ok).map(([name]) => name).sort();
-    const want = EXPECTED[CONTROL]!.filter((name) => LEGS.has(name.split(":")[0]!)).sort();
-    if (JSON.stringify(red) === JSON.stringify(want)) return { failures: [`control ${CONTROL} reddened exactly ${want.join(", ")}, as it must`], evidence: "" };
-    return { failures: [`control ${CONTROL} reddened ${JSON.stringify(red)}, expected ${JSON.stringify(want)}`], evidence: "" };
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

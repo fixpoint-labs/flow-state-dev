@@ -9,7 +9,7 @@
  * worker's harness rides on its roster entry, not on its inventory row.
  */
 import type { SessionSummary } from "@flow-state-dev/client";
-import { WORKER_ID_STATE_KEY, WORKSTREAM_STATE_KEY, workerInventoryResourceStateSchema, type RosterEntry } from "@flow-state-dev/workforce/browser";
+import { WORKER_ID_STATE_KEY, workerInventoryResourceStateSchema, type RosterEntry } from "@flow-state-dev/workforce/browser";
 
 /** A worker, as the inventory registers it and the roster adds to it. */
 export type Worker = {
@@ -55,15 +55,6 @@ function text(value: unknown): string | null {
  */
 export function workerOf(session: SessionSummary): string | null {
   return text(field((session as { state?: unknown }).state, WORKER_ID_STATE_KEY));
-}
-
-/**
- * The workstream a session leads, as its readonly `workstreamId` names it
- * (`<visibility>/<project>/<workstream>`), or `null` for a session outside
- * any workstream.
- */
-export function workstreamOf(session: SessionSummary): string | null {
-  return text(field((session as { state?: unknown }).state, WORKSTREAM_STATE_KEY));
 }
 
 /**

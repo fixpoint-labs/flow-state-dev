@@ -76,6 +76,40 @@ describe("the teammates kit's settings", () => {
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "vim" })).toThrow(/TEAMMATES_HARNESS/);
   });
 
+  // Loading the operator's own ~/.claude is opt-in, pinned by its variable, and a folder nobody trusted can't turn it on.
+  it("reads whether Claude Code loads the operator's own settings: off by default, TEAMMATES_CLAUDE_USER_SETTINGS over it, trusted only", async () => {
+    expect(resolveSettings({}, {}).claudeUserSettings).toBe(false);
+    expect(resolveSettings({ claudeUserSettings: true }, {}).claudeUserSettings).toBe(true);
+    const pinned = resolveSettings({ claudeUserSettings: true }, { TEAMMATES_CLAUDE_USER_SETTINGS: "false" });
+    expect(pinned.claudeUserSettings).toBe(false);
+    expect(pinned.pinned).toEqual([{ setting: "claudeUserSettings", variable: "TEAMMATES_CLAUDE_USER_SETTINGS" }]);
+    expect(() => resolveSettings({}, { TEAMMATES_CLAUDE_USER_SETTINGS: "yes" })).toThrow(/TEAMMATES_CLAUDE_USER_SETTINGS/);
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { claudeUserSettings: true } }) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect((await read()).claudeUserSettings).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    expect((await read()).claudeUserSettings).toBe(true);
+  });
+
+  // The keys a coding run is handed beyond its coder's own: named once, the folder's list or TEAMMATES_PASS over it.
+  it("reads the keys coding runs are handed, from the settings or TEAMMATES_PASS, refusing what isn't a variable name", async () => {
+    expect(resolveSettings({}, {}).pass).toEqual([]);
+    expect(resolveSettings({ pass: ["LINEAR_API_KEY"] }, {}).pass).toEqual(["LINEAR_API_KEY"]);
+    const pinned = resolveSettings({ pass: ["LINEAR_API_KEY"] }, { TEAMMATES_PASS: "NOTION_TOKEN, SENTRY_TOKEN" });
+    expect(pinned.pass).toEqual(["NOTION_TOKEN", "SENTRY_TOKEN"]);
+    expect(pinned.pinned).toEqual([{ setting: "pass", variable: "TEAMMATES_PASS" }]);
+    expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,$(id)" })).toThrow(/TEAMMATES_PASS: .*"\$\(id\)"/);
+    // A folder nobody trusted can't name the server's keys; a trusted one can, and a bad name is refused where it was written.
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { pass: ["LINEAR_API_KEY", " LINEAR_API_KEY "] } }) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect((await read()).pass).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    expect((await read()).pass).toEqual(["LINEAR_API_KEY"]);
+    const bad = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { pass: ["1BAD"] } }) });
+    await grantTrust(bad, [teammates]);
+    await expect(kitSettings(teammates).read({ workingRoot: bad, trust: await resolveTrust(bad, [teammates]) })).rejects.toThrow(/"1BAD"/);
+  });
+
   // The sign-in page's name: a name pinned where serve was started still shows when the settings don't read.
   it("names the team from TEAMMATES_NAME when the folder's settings don't read", async () => {
     const root = folder({ ".flow-state/settings.json": "{ not json\n" });

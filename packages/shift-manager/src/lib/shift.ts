@@ -85,7 +85,8 @@ export function workerStates(workers: readonly Worker[], view: InboxViewValue | 
     workers.map((worker) => [worker.id, { worker, status: "off shift", held: [], waitsOnYou: [], asks: [] }]),
   );
   for (const task of view?.tasks ?? []) {
-    if (task.status !== "in_progress") continue;
+    // Started and not ended: running, or waiting between its turns.
+    if (task.status !== "running" && !(task.status === "waiting" && task.run != null)) continue;
     const owner = workerFor(workers, task);
     const state = owner === undefined ? undefined : states.get(owner.id);
     if (state === undefined) continue;

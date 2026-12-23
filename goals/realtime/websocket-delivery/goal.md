@@ -16,7 +16,7 @@
 **Model:** n/a
 **Run:** `pnpm tsx goals/realtime/websocket-delivery/run.mts`
 **Controls:**
-- `GOAL_CONTROL=no-socket` — mixins says push, the upgrade is never served (a scratch patch to `packages/node/src/serve.ts`). Must FAIL `a:within-1s` and `a:no-read-between`.
+- `GOAL_CONTROL=no-socket` — mixins says push, the upgrade is never served (a scratch patch to `packages/node/src/serve.ts`). Must FAIL `a:within-1s` and `a:no-read-between`; `a:crossing` and `b:control` may go red with them, since nothing is delivered over a socket.
 - `GOAL_CONTROL=skip-check` — the mint grants every session topic (a scratch patch to `packages/engine/src/push/push-delivery.ts`). Must FAIL `b:c-never-hears`.
 - `GOAL_CONTROL=ignore-crossing` — the client treats every open socket as covering (a scratch patch to `packages/client/src/subscribe/push-hub.ts`). Must FAIL `c:second-process`.
 - Today's `main` (the parent of this change) has no `client.subscribe` and answers the user-stream route 501, so no leg can run there; the three controls stand in for its red state.

@@ -4,7 +4,7 @@
  * Passing `{ ifAllowed, claim }` makes a late write-back decline instead of throw, which keeps one
  * worker's bad luck from abandoning every sibling on the board. But a custom store
  * (`taskBoard({ collection })`) that ignores the options still typechecks, throws on a late
- * result, and leaves the rest of the board `pending` forever. Certifying the store can't fix
+ * result, and leaves the rest of the board `queued` forever. Certifying the store can't fix
  * that (a brand or arity probe checks only what the author declared), so containment lives here.
  *
  * ## The rule
@@ -197,23 +197,23 @@ function resolveTarget(
   grantedRetries: number | undefined,
   noRetry: boolean
 ): WriteTarget {
-  if (verb === "complete") return { status: "completed", kind: "completed" };
+  if (verb === "complete") return { status: "done", kind: "completed" };
   if (verb === "cancel") return { status: "cancelled", kind: "cancelled" };
-  if (noRetry) return { status: "errored", kind: "errored" };
+  if (noRetry) return { status: "failed", kind: "errored" };
   const routing = routeFailure(
     basis,
     () => grantedRetries ?? sumGrantedRetries(ref.list()),
     ref.maxTotalRetries ?? undefined
   );
-  if (routing.action !== "retry") return { status: "errored", kind: "errored" };
+  if (routing.action !== "retry") return { status: "failed", kind: "errored" };
   // A predicted retry is the one answer a concurrent write can overtake: a sibling can spend the
   // last retry between the sample and the store's atomic section. A predicted terminal stays
   // terminal, since the total never shrinks.
   const overtakeable = ref.maxTotalRetries != null && routing.countsAgainstBudget;
   return {
-    status: "pending",
+    status: "queued",
     kind: "retried",
-    ...(overtakeable ? { alternate: "errored" as TaskStatus } : {}),
+    ...(overtakeable ? { alternate: "failed" as TaskStatus } : {}),
   };
 }
 

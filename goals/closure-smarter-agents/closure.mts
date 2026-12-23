@@ -18,8 +18,8 @@
  *   reply (a settled run record's); the fold
  *   is read by `goals/lib/history.mts`'s `foldOf`, as `history-window` reads it.
  * - {@link runClosure}: the loop every app runs: 3 runs, each ask its app
- *   counts in, graded, written to the pass's sheet, and reported through
- *   `runGoal`.
+ *   counts in, graded, written to the pass's sheet, and reported as one
+ *   goal-DSL leg (`goals/lib/goal.mts`).
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,7 +32,8 @@ import type { MessageItem, OutputItem, SuspensionItem, ToolOutputItem } from "@f
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { runRecordStateSchema, type RunRecordState } from "@flow-state-dev/harness-manager";
 import { checkoutFor } from "../lib/checkout.mts";
-import { foldOf, goalTmpDir, sessionWindow, intentFreeEnv, onClosed, readTree, refuseIfAnswering, runGoal, sleep, stopProcessGroup, type SessionReads } from "../lib/index.mts";
+import { goal } from "../lib/goal.mts";
+import { foldOf, goalTmpDir, sessionWindow, intentFreeEnv, onClosed, readTree, refuseIfAnswering, sleep, stopProcessGroup, type SessionReads } from "../lib/index.mts";
 import {
   ASKS,
   cellsFor,
@@ -613,7 +614,7 @@ export function sheetFile(pass: Pass, app: App): string {
 /**
  * Run `driver` for `GOAL_RUNS` runs (default 3): each run a fresh draw, its
  * files planted, the app served on a fresh store, every ask it counts in
- * recorded and graded. Each failure is tagged `<ask> · run <n>`. The sheet is
+ * recorded and graded. Each failure is tagged with its ask, and names its run. The sheet is
  * written for `verdict/run.mts`; the verdict line is this app's alone.
  */
 export async function runClosure(driver: AppDriver): Promise<void> {
@@ -621,52 +622,54 @@ export async function runClosure(driver: AppDriver): Promise<void> {
   const runs = Number(process.env.GOAL_RUNS ?? RUNS);
   const asks = asksFor(driver.app, p.pass);
   console.error(`closure · ${driver.app} · ${p.pass} pass · ${p.describe} · models ${p.model} · asks ${asks.join(", ")} · ${runs} run(s)`);
-  await runGoal(async (failures, tell) => {
-    const sheet: Sheet = {};
-    const notes: string[] = [];
-    for (let n = 1; n <= runs; n += 1) {
-      const d = draw();
-      const scratch = goalTmpDir(`closure-${driver.app}-${p.pass}-${n}`);
-      await planted(plantKey(driver.app, p.root), () => driver.plant(d, p, scratch), async () => {
-        // Its server is stopped by `planted`, however this ends.
-        const run = await driver.start(d, p, scratch);
-        for (const ask of asks) {
-          const record = run.asks[ask];
-          if (record === undefined) throw new Error(`setup: ${driver.app} has no driver for the ${ask} ask`);
-          const turn = await record(d);
-          const graded = GRADE[ask](turn, d, driver);
-          ((sheet[ask] ??= {})[driver.app] ??= []).push(graded);
-          for (const line of graded) failures.push(`${ask} · run ${n} · ${line}`);
-          notes.push(`${ask} run ${n}: ${graded.length === 0 ? "pass" : "FAIL"}`);
-          console.error(`[${driver.app} ${ask} run ${n}] ${graded.length === 0 ? "pass" : graded.join("; ")}\n  reply: ${JSON.stringify(turn.reply.slice(0, 400))}\n  tools: ${turn.tools.map((t) => t.name).join(", ")}`);
+  await goal(`closure-smarter-agents › ${driver.app}`, { model: p.model })
+    .it("every ask it counts in passes", async ({ fail, over, evidence }) => {
+      const sheet: Sheet = {};
+      const notes: string[] = [];
+      for (let n = 1; n <= runs; n += 1) {
+        const d = draw();
+        const scratch = goalTmpDir(`closure-${driver.app}-${p.pass}-${n}`);
+        await planted(plantKey(driver.app, p.root), () => driver.plant(d, p, scratch), async () => {
+          // Its server is stopped by `planted`, however this ends.
+          const run = await driver.start(d, p, scratch);
+          for (const ask of asks) {
+            const record = run.asks[ask];
+            if (record === undefined) throw new Error(`setup: ${driver.app} has no driver for the ${ask} ask`);
+            const turn = await record(d);
+            const graded = GRADE[ask](turn, d, driver);
+            ((sheet[ask] ??= {})[driver.app] ??= []).push(graded);
+            for (const line of graded) fail(ask, `run ${n} · ${line}`);
+            notes.push(`${ask} run ${n}: ${graded.length === 0 ? "pass" : "FAIL"}`);
+            console.error(`[${driver.app} ${ask} run ${n}] ${graded.length === 0 ? "pass" : graded.join("; ")}\n  reply: ${JSON.stringify(turn.reply.slice(0, 400))}\n  tools: ${turn.tools.map((t) => t.name).join(", ")}`);
+          }
+        }, driver.app);
+      }
+      over("asks graded", asks.flatMap((ask) => sheet[ask]?.[driver.app] ?? []));
+      // A run of a subset (`GOAL_ASKS`) replaces only the asks it graded in the pass's sheet.
+      // Each ask's results are stamped with the commit and models they ran on;
+      // an earlier result is kept only when it ran on this run's commit and
+      // models, so a sheet never carries another tree's or model's results
+      // under this run's name.
+      const file = sheetFile(p.pass, driver.app);
+      const before = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as SheetFile) : undefined;
+      const kept: Sheet = {};
+      const commits: Partial<Record<Ask, string>> = {};
+      const models: Partial<Record<Ask, ClosureModel>> = {};
+      for (const ask of ASKS) {
+        if (before?.sheet?.[ask] !== undefined && before.commits?.[ask] === p.commit && before.models?.[ask] === p.model) {
+          kept[ask] = before.sheet[ask];
+          commits[ask] = p.commit;
+          models[ask] = p.model;
         }
-      }, driver.app);
-    }
-    tell.over("asks graded", asks.flatMap((ask) => sheet[ask]?.[driver.app] ?? []));
-    // A run of a subset (`GOAL_ASKS`) replaces only the asks it graded in the pass's sheet.
-    // Each ask's results are stamped with the commit and models they ran on;
-    // an earlier result is kept only when it ran on this run's commit and
-    // models, so a sheet never carries another tree's or model's results
-    // under this run's name.
-    const file = sheetFile(p.pass, driver.app);
-    const before = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as SheetFile) : undefined;
-    const kept: Sheet = {};
-    const commits: Partial<Record<Ask, string>> = {};
-    const models: Partial<Record<Ask, ClosureModel>> = {};
-    for (const ask of ASKS) {
-      if (before?.sheet?.[ask] !== undefined && before.commits?.[ask] === p.commit && before.models?.[ask] === p.model) {
-        kept[ask] = before.sheet[ask];
+      }
+      for (const ask of asks) {
         commits[ask] = p.commit;
         models[ask] = p.model;
       }
-    }
-    for (const ask of asks) {
-      commits[ask] = p.commit;
-      models[ask] = p.model;
-    }
-    const written: SheetFile = { app: driver.app, pass: p.pass, tree: p.describe, at: new Date().toISOString(), commits, models, sheet: { ...kept, ...sheet } };
-    writeFileSync(file, JSON.stringify(written, null, 2));
-    const cells = asks.map((ask) => `${ask} ${(sheet[ask]?.[driver.app] ?? []).filter((r) => r.length === 0).length}/${runs}`);
-    return { failures, evidence: `${driver.app}, ${p.pass} pass on ${p.describe}, models ${p.model}: ${cells.join(", ")} (sheet ${sheetFile(p.pass, driver.app)})` };
-  });
+      const written: SheetFile = { app: driver.app, pass: p.pass, tree: p.describe, at: new Date().toISOString(), commits, models, sheet: { ...kept, ...sheet } };
+      writeFileSync(file, JSON.stringify(written, null, 2));
+      const cells = asks.map((ask) => `${ask} ${(sheet[ask]?.[driver.app] ?? []).filter((r) => r.length === 0).length}/${runs}`);
+      evidence(`${driver.app}, ${p.pass} pass on ${p.describe}, models ${p.model}: ${cells.join(", ")} (sheet ${sheetFile(p.pass, driver.app)})`);
+    })
+    .run();
 }

@@ -416,49 +416,6 @@ describe("a draft is kept per conversation", () => {
     drawn([session("sess-project-a"), session("sess-project-b")], { session: "sess-project-a" });
     expect((await box()).value).toBe("for project a only");
   });
-
-  it("keeps a project conversation's draft once its session exists (a reload after the first line, or another tab opened it)", async () => {
-    // Before its first line a project's conversation keeps its draft under the project; once the
-    // session is found, under the session. A line typed in between must not be lost on the move.
-    const apollo = { visibility: "shared", id: "apollo" } as const;
-    const before = drawn([], { project: apollo });
-    fireEvent.change(await box(), { target: { value: "the second line, unsent" } });
-    before.unmount();
-
-    drawn([session("sess-pc")], { session: "sess-pc", project: apollo });
-    expect((await box()).value).toBe("the second line, unsent");
-  });
-
-  it("drops a first line that went out while the composer reopened on the session's key", async () => {
-    // Her first line opens the session; she leaves the Stream and comes back before the session
-    // holds it, so the composer reopens on the session's key and takes the line with it. Once
-    // the send lands, the line is gone from the draft: left there, a second Send repeats the work.
-    const apollo = { visibility: "shared", id: "apollo" } as const;
-    ensureWorkerSession.mockResolvedValue({ id: "sess-pc" });
-    let land: (() => void) | undefined;
-    sendTurn.mockImplementation(
-      (_client: unknown, _target: unknown, _message: unknown, on: { onHeld: () => void }) =>
-        new Promise((resolve) => {
-          land = () => {
-            on.onHeld();
-            resolve(delivered);
-          };
-        }),
-    );
-    const before = drawn([], { project: apollo });
-    fireEvent.change(await box(), { target: { value: "the first line" } });
-    fireEvent.click(screen.getByTestId("rev-composer-send"));
-    await waitFor(() => expect(land).toBeDefined());
-    before.unmount();
-
-    drawn([session("sess-pc")], { session: "sess-pc", project: apollo });
-    expect((await box()).value).toBe("the first line");
-    await act(async () => land!());
-    await waitFor(() => expect((screen.getByTestId("rev-composer-input") as HTMLInputElement).value).toBe(""));
-    cleanup();
-    drawn([session("sess-pc")], { session: "sess-pc", project: apollo });
-    expect((await box()).value).toBe("");
-  });
 });
 
 describe("sending", () => {

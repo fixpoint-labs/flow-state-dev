@@ -524,7 +524,7 @@ export function harnessTaskId(issue: string, phase: string): string {
  * kept per session adds a digest of the session (any shape, so encoded like a
  * user id), so two conversations filing the same task id never share a run.
  */
-export function runBoardSegment(ledgerId: string, session: string | undefined): string {
+export function runTaskBoardSegment(ledgerId: string, session: string | undefined): string {
   return session === undefined ? ledgerId : joinIdentity(ledgerId, encodeSegment(session));
 }
 

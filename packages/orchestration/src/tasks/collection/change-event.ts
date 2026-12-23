@@ -57,7 +57,12 @@ export type TaskChangeKind =
   /** A running task's turn asked questions: the row is held on them, with no lease. */
   | "asked"
   /** A question or a confirm was answered, or its deadline closed it: the last one lets the work go on. */
-  | "answered";
+  | "answered"
+  /**
+   * A claimed task's turn parked (`waiting` on a hold, or `queued` for a turn it owes), or a request
+   * took that turn up again (`running`): its status moved, and it did not end.
+   */
+  | "parked";
 
 /**
  * Substrate-internal event published on every task mutation. Carries the

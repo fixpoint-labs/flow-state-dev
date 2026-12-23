@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 440" role="img" aria-label="Two panels. Today: teammates start checks for a git checkout. Without one it stops, with no conversation. With one it loads three coding agents, a worktree host and Coder, then the conversation starts. After: teammates start resolves one coding state from git, the repository and the coding setting. The conversation starts either way. When coding is off, the team is told the reason and the remedy. When it is on, the coding agents, worktrees and Coder are added, and the harness kit picks the agent from the pick, the setting and readiness."
+<svg viewBox="0 0 940 440" role="img" aria-label="Two panels. Today: teammates start checks for a git checkout. Without one it stops, with no conversation. With one it loads three coding agents, a worktree host and Coder, then the conversation starts. After: teammates start resolves one coding state from git, the repository and the coding setting. The conversation starts either way. When coding is off, the team is told the reason and the remedy. When it is on, the coding agents, worktrees and Coder are added, and the harness kit picks the agent from the pick and the setting, and asks when neither names one."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -90,7 +90,7 @@
     <text class="t-s" x="785" y="234" text-anchor="middle">added only when coding is on</text>
     <rect class="new" x="660" y="268" width="250" height="60" rx="5"/>
     <text class="t-b" x="785" y="290" text-anchor="middle">Harness kit picks the agent</text>
-    <text class="t-s" x="785" y="306" text-anchor="middle">pick · setting · first ready</text>
+    <text class="t-s" x="785" y="306" text-anchor="middle">pick · setting · else it asks</text>
     <text class="t-s" x="785" y="320" text-anchor="middle">a chosen agent is never swapped</text>
     <path class="arr" d="M785 254 L785 266"/>
     <path class="arr" d="M660 314 L622 314 L622 340"/>

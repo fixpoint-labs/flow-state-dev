@@ -1,0 +1,82 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="Three paths between Teammates and a Claude Code run. Effort, from a task's model or the harness default, is dropped today and the run thinks at medium; after, it is passed as the run's effort. Named keys, from the teammates.pass setting, have no setting today; after, the named keys and no others reach every coder's environment. What the run loaded comes out of the run's own reports; today the init message is dropped and a skill step reads Used Skill; after, one line in the task's feed names the CLAUDE.md files, skills, model and effort, and a skill step names its skill."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .src   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .dst   { fill:var(--code-soft); stroke:var(--code); stroke-width:1.2; }
+    .lane  { stroke:var(--rule); stroke-width:1; }
+    .today { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:5 4; fill:none; }
+    .after { stroke:var(--code); stroke-width:2; fill:none; }
+    .head  { fill:var(--code); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-x   { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-ok  { fill:var(--code); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .cross { fill:var(--gone); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:15px; font-weight:700; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+  <text class="t-lbl" x="150" y="22">FROM</text>
+  <text class="t-lbl" x="390" y="22">TODAY · AFTER</text>
+  <text class="t-lbl" x="620" y="22">TO</text>
+
+  <g id="lane-1">
+    <text class="t-lbl" x="20" y="74">EFFORT</text>
+    <text class="t-lbl" x="20" y="88">IN</text>
+    <rect class="src" x="150" y="50" width="226" height="58" rx="5"/>
+    <text class="t-b" x="164" y="74">A task&#x27;s model</text>
+    <text class="t-s" x="164" y="93">params.effort, or the harness default</text>
+    <rect class="dst" x="620" y="50" width="304" height="58" rx="5"/>
+    <text class="t-b" x="634" y="74">The Claude Code run</text>
+    <text class="t-s" x="634" y="93">thinks at high, or the model&#x27;s level</text>
+    <path class="today" d="M376 64 H486"/>
+    <text class="cross" x="490" y="69">✕</text>
+    <text class="t-x" x="390" y="49">dropped: the run thinks at medium</text>
+    <path class="after" d="M376 94 H606"/>
+    <path class="head" d="M606 89 L616 94 L606 99 Z"/>
+    <text class="t-ok" x="390" y="124">passed as the run&#x27;s effort</text>
+    <line class="lane" x1="16" y1="146" x2="924" y2="146"/>
+  </g>
+
+  <g id="lane-2">
+    <text class="t-lbl" x="20" y="194">NAMED KEYS</text>
+    <text class="t-lbl" x="20" y="208">IN</text>
+    <rect class="src" x="150" y="170" width="226" height="58" rx="5"/>
+    <text class="t-b" x="164" y="194">teammates.pass</text>
+    <text class="t-s" x="164" y="213">or TEAMMATES_PASS · names only</text>
+    <rect class="dst" x="620" y="170" width="304" height="58" rx="5"/>
+    <text class="t-b" x="634" y="194">Every coder&#x27;s environment</text>
+    <text class="t-s" x="634" y="213">the named keys, and no other</text>
+    <path class="today" d="M376 184 H486"/>
+    <text class="cross" x="490" y="189">✕</text>
+    <text class="t-x" x="390" y="169">no setting: LINEAR_API_KEY never arrives</text>
+    <path class="after" d="M376 214 H606"/>
+    <path class="head" d="M606 209 L616 214 L606 219 Z"/>
+    <text class="t-ok" x="390" y="244">harnessEnv into extraEnv</text>
+    <line class="lane" x1="16" y1="266" x2="924" y2="266"/>
+  </g>
+
+  <g id="lane-3">
+    <text class="t-lbl" x="20" y="314">WHAT IT LOADED</text>
+    <text class="t-lbl" x="20" y="328">OUT</text>
+    <rect class="src" x="150" y="290" width="226" height="58" rx="5"/>
+    <text class="t-b" x="164" y="314">The run&#x27;s own reports</text>
+    <text class="t-s" x="164" y="333">init · CLAUDE.md loaded · a Skill call</text>
+    <rect class="dst" x="620" y="290" width="304" height="58" rx="5"/>
+    <text class="t-b" x="634" y="314">The task&#x27;s feed</text>
+    <text class="t-s" x="634" y="333">one line: CLAUDE.md · skills · model · effort</text>
+    <path class="today" d="M376 304 H486"/>
+    <text class="cross" x="490" y="309">✕</text>
+    <text class="t-x" x="390" y="289">init dropped; the step reads Used Skill</text>
+    <path class="after" d="M376 334 H606"/>
+    <path class="head" d="M606 329 L616 334 L606 339 Z"/>
+    <text class="t-ok" x="390" y="364">keyed line, and Used skill &lt;name&gt;</text>
+  </g>
+</svg>

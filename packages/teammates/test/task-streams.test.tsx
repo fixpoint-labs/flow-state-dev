@@ -33,7 +33,7 @@ function board(query: string) {
   const server = stubServer({
     board: {
       [BOARD]: Array.from({ length: RUNNING }, (_, i) =>
-        codingTask({ id: `t${i}`, assignee: "teammates.coder", harness: "cursor", title: `Working ${i}`, status: "in_progress", run: { sessionId: `run-${i}`, requestId: `q${i}`, attempt: 1 }, runFlow: "coder", leaseUntil: Date.now() + 60 * 60_000 }),
+        codingTask({ id: `t${i}`, assignee: "teammates.coder", harness: "cursor", title: `Working ${i}`, status: "running", run: { sessionId: `run-${i}`, requestId: `q${i}`, attempt: 1 }, runFlow: "coder", leaseUntil: Date.now() + 60 * 60_000 }),
       ),
     },
   });
@@ -87,7 +87,7 @@ function waitingBoard() {
     board: {
       [BOARD]: [
         ...Array.from({ length: WAITING }, (_, i) =>
-          codingTask({ id: `t${i}`, assignee: "teammates.coder", harness: "cursor", title: `Waiting ${i}`, status: "in_progress", run: run(i), runFlow: "coder", asks: [hold("review", "Review the run's changes", { id: `stop-${i}`, taskId: `t${i}`, requestId: `q${i}` })] }),
+          codingTask({ id: `t${i}`, assignee: "teammates.coder", harness: "cursor", title: `Waiting ${i}`, status: "running", run: run(i), runFlow: "coder", asks: [hold("review", "Review the run's changes", { id: `stop-${i}`, taskId: `t${i}`, requestId: `q${i}` })] }),
         ),
         ...Array.from({ length: ENDED }, (_, at) => WAITING + at).map((i) => codingTask({ id: `t${i}`, assignee: "teammates.coder", harness: "cursor", title: `Failed ${i}`, status: "failed", run: run(i) })),
       ],

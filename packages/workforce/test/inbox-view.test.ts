@@ -261,12 +261,12 @@ describe("the inbox view's boards", () => {
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       const taskId = (filed.output as { taskId: string }).taskId;
       const { output } = await inboxOf(h, "alice");
-      expect(output.tasks.map((task) => [task.id, task.owner, task.boardRef, task.status])).toEqual([[taskId, "@lead", `${lead}.tasks`, "held"]]);
+      expect(output.tasks.map((task) => [task.id, task.owner, task.boardRef, task.status])).toEqual([[taskId, "@lead", `${lead}.tasks`, "waiting"]]);
       // The task's run stops for the user, in its own session: the stop lists under the task, not on its own.
       const [stored] = await h.rows("alice");
       const run = { sessionId: lead, requestId: "r_run", attempt: 1 };
       const { partition: _partition, ...task } = stored!;
-      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "in_progress", run } as never);
+      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "running", run } as never);
       await seedSuspension(h, { id: "r_run", flowKind: "coordinator", sessionId: lead });
       const again = (await inboxOf(h, "alice")).output;
       expect(again.items.map((item) => [item.id, item.task?.taskId ?? null, item.holds.map((hold: any) => hold.id)])).toEqual([[`task:${lead}.tasks:${taskId}`, taskId, [heldIn("r_run")]]]);
@@ -329,7 +329,7 @@ describe("what the inbox view reads per run", () => {
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       const [stored] = await h.rows("alice");
       const { partition, ...task } = stored!;
-      await h.writeRow("alice", decodeURIComponent(partition), { ...task, status: "completed" } as never);
+      await h.writeRow("alice", decodeURIComponent(partition), { ...task, status: "done" } as never);
 
       const stores = (await h.state.getRuntime()).stores;
       const sessions = stores.session;
@@ -354,7 +354,7 @@ describe("what the inbox view reads per run", () => {
       expect((await inboxOf(h, "alice")).output.tasks).toEqual([]);
       expect(reads.filter((key) => key.includes(lead)), "a finished task's conversation was read for a view that drops it").toEqual([]);
       const done = (await inboxOf(h, "alice", { done: true })).output.tasks;
-      expect(done.map((t) => [t.id, t.status])).toEqual([[task.id, "completed"]]);
+      expect(done.map((t) => [t.id, t.status])).toEqual([[task.id, "done"]]);
       expect(reads.filter((key) => key.includes(lead)).length, "asked for done ones, its board's owner is read").toBeGreaterThan(0);
     } finally {
       await h.dispose();

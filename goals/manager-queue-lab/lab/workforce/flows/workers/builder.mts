@@ -53,7 +53,7 @@ import { hearsMessages, workerDoor } from "../../../../../lib/worker-door.mts";
 export const BUILDER_KIND = "builder";
 
 /** The task entry a filed task is handed over through. */
-export const WORK_ENTRY = "work";
+export const WORK_ENTRY = "onTaskReceived";
 
 /**
  * The lab's own setting: what this worker's own file says in `answersFor:`.

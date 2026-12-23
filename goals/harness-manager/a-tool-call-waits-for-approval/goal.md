@@ -22,8 +22,8 @@
 
 **Controls:** scratch patches, applied as the code loads, printed by the run, and refused when they never reached the code.
 
-- `GOAL_CONTROL=no-approval`: the manager never hands the feed. Runs leg a. Must fail **`a:waits`**.
-- `GOAL_CONTROL=grant-ignored`: `grantMatches` never matches (`packages/harness-manager/src/tool-approval.ts`). Runs legs a, b, c. Must fail **`b:ran-after`**.
+- `GOAL_CONTROL=no-approval`: the manager never hands the feed. Runs leg a. Must fail **`a:waits`**; `a:not-ran` goes red with it (with no feed nothing asks, so the command runs).
+- `GOAL_CONTROL=grant-ignored`: `grantMatches` never matches (`packages/harness-manager/src/tool-approval.ts`). Runs legs a, b, c. Must fail **`b:ran-after`**; `b:edit-waits` goes red with it (the call asks again in place of the edit).
 
 Before this change the manager has no `approveTools` option and hands no feed, so leg a fails as under `no-approval`.
 

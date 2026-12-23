@@ -73,9 +73,9 @@ describe("a run's summary line", () => {
 
   it("times this attempt from its run's start to the task's end, and not while it runs", () => {
     // A retry: the task first started at 1_000; this attempt's run started at 50_000 and the task ended at 184_000.
-    const ended = codingTask({ id: "t1", status: "completed", startedAt: 1_000, completedAt: 184_000, run: { sessionId: "s1", requestId: "q2", attempt: 2, startedAt: 50_000 } });
+    const ended = codingTask({ id: "t1", status: "done", startedAt: 1_000, completedAt: 184_000, run: { sessionId: "s1", requestId: "q2", attempt: 2, startedAt: 50_000 } });
     expect(attemptDurationMs(ended)).toBe(134_000);
-    expect(attemptDurationMs({ ...ended, status: "in_progress" })).toBeUndefined();
+    expect(attemptDurationMs({ ...ended, status: "running" })).toBeUndefined();
     expect(attemptDurationMs({ ...ended, completedAt: undefined })).toBeUndefined();
   });
 });
@@ -94,7 +94,7 @@ const finished = (harness: "claude-code" | "codex", fields: Partial<CodingBoardT
     assignee: "teammates.coder",
     harness,
     title: "Fix the typo in the README's first line",
-    status: "completed",
+    status: "done",
     completedAt: 60_000,
     run: { sessionId: "run-1", requestId: "q1", attempt: 1, startedAt: 48_000 },
     detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false },
@@ -171,9 +171,9 @@ describe("the files a popup reads", () => {
     } as unknown as Client;
     const task = (requestId: string, status: string) => codingTask({ id: "t1", assignee: "w", title: "T", status, run: { sessionId: "run:t1", requestId, attempt: 1 } });
     const wrapper = ({ children }: { children: ReactNode }) => <TestProvider client={client}>{children}</TestProvider>;
-    const { result, rerender } = renderHook(({ t }) => useRecordedFiles(t), { initialProps: { t: task("req-1", "errored") }, wrapper });
+    const { result, rerender } = renderHook(({ t }) => useRecordedFiles(t), { initialProps: { t: task("req-1", "failed") }, wrapper });
     await waitFor(() => expect(result.current?.rows.map((r) => r.path)).toEqual(["a.ts"]));
-    rerender({ t: task("req-2", "in_progress") });
+    rerender({ t: task("req-2", "running") });
     expect(result.current).toBeUndefined();
     // Attempt 2's read is out, and nothing of attempt 1's shows meanwhile.
     await waitFor(() => expect(answer).toBeDefined());
@@ -188,7 +188,7 @@ describe("a filed task's popup, opened by its address", () => {
     id: "t-failed",
     assignee: "teammates.writer",
     title: "Draft the PM role",
-    status: "errored",
+    status: "failed",
     detail: { answer: "Half a draft, in the doc.", answerCut: false },
     error: "Ran out of time.",
   });

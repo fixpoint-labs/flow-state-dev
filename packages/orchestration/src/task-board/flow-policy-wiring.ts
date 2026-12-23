@@ -319,8 +319,8 @@ export function stampCurrentTask(task: WorkerTask, ctx: WorkerClaimReader): void
 
 /**
  * The task the worker whose async chain this call runs in works, claimed or
- * not, or `undefined` outside one. What a task it files names as its filer
- * (`filedByTask`); never an authority to write the task (that is
+ * not, or `undefined` outside one. What a task it files names as its parent
+ * (`parent`); never an authority to write the task (that is
  * {@link currentWorkerClaim}'s). Bound to `ctx`'s request, as the claim is.
  */
 export function currentWorkerTask(ctx: WorkerClaimReader): WorkerTask | undefined {

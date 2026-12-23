@@ -5,10 +5,10 @@
  */
 import { useMemo, useState, type FormEvent } from "react";
 import "./decision-log.css";
+import { DecisionCard } from "./decision-card";
 import {
   errorMessage,
   formatDecisionMarkdown,
-  shortDate,
   useDecisionLogActions,
   useDecisionLogView,
   type DecisionEntry,
@@ -307,131 +307,24 @@ export default function LedgerSheet() {
           <strong>{decisions.length === 0 ? "No decisions recorded yet" : "No matching decisions"}</strong>
           <p>
             {decisions.length === 0
-              ? "Click “+ New decision” above or ask Archivist in the Contributors list to record your first architectural or product decision."
+              ? "Click “+ New decision” above or ask Archivist in the Experts list to record your first architectural or product decision."
               : "Try clearing the search query or switching the status filter."}
           </p>
         </div>
       ) : (
         <div className="dl-list">
           {filtered.map((item) => (
-            <article key={item.id} className="dl-card" data-decision-id={item.id}>
-              <header className="dl-card-head">
-                <div className="dl-card-title-row">
-                  <span className="dl-id">{item.id}</span>
-                  <h3 className="dl-title">{item.title}</h3>
-                </div>
-                <span className="dl-status" data-status={item.status}>
-                  <span className="dl-dot" data-status={item.status} aria-hidden="true" />
-                  {item.status}
-                </span>
-              </header>
-
-              {item.context ? (
-                <div>
-                  <p className="dl-section-label">Context</p>
-                  <p className="dl-prose">{item.context}</p>
-                </div>
-              ) : null}
-
-              <div>
-                <p className="dl-section-label">Decision</p>
-                <p className="dl-prose">{item.decision}</p>
-              </div>
-
-              {item.alternatives.length > 0 ? (
-                <div>
-                  <p className="dl-section-label">Alternatives considered</p>
-                  <ul className="dl-alt-list">
-                    {item.alternatives.map((alt, idx) => (
-                      <li key={idx}>{alt}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {item.consequences ? (
-                <div>
-                  <p className="dl-section-label">Consequences</p>
-                  <p className="dl-prose">{item.consequences}</p>
-                </div>
-              ) : null}
-
-              <div className="dl-meta">
-                <span>By {item.decidedBy}</span>
-                <span>·</span>
-                <span>Updated {shortDate(item.updatedAt)}</span>
-                {item.supersedesId ? (
-                  <>
-                    <span>·</span>
-                    <span>Supersedes {item.supersedesId}</span>
-                  </>
-                ) : null}
-                {item.supersededById ? (
-                  <>
-                    <span>·</span>
-                    <span>Superseded by {item.supersededById}</span>
-                  </>
-                ) : null}
-                {item.tags.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    className="dl-tag"
-                    data-active={activeTag === tag ? "true" : "false"}
-                    onClick={() => setActiveTag((current) => (current === tag ? null : tag))}
-                  >
-                    #{tag}
-                  </button>
-                ))}
-              </div>
-
-              <div className="dl-card-actions">
-                {item.status !== "accepted" ? (
-                  <button
-                    type="button"
-                    className="dl-btn"
-                    data-variant="accept"
-                    disabled={busy}
-                    onClick={() => void handleStatusChange(item, "accepted")}
-                  >
-                    Accept
-                  </button>
-                ) : null}
-                {item.status === "proposed" ? (
-                  <button
-                    type="button"
-                    className="dl-btn"
-                    data-variant="danger"
-                    disabled={busy}
-                    onClick={() => void handleStatusChange(item, "rejected")}
-                  >
-                    Reject
-                  </button>
-                ) : null}
-                {item.status !== "proposed" ? (
-                  <button
-                    type="button"
-                    className="dl-btn"
-                    disabled={busy}
-                    onClick={() => void handleStatusChange(item, "proposed")}
-                  >
-                    Reopen
-                  </button>
-                ) : null}
-                <button type="button" className="dl-btn" onClick={() => void handleCopy(item)}>
-                  {copiedId === item.id ? "Copied ADR" : "Copy ADR"}
-                </button>
-                <span className="dl-card-actions-spacer" />
-                <button
-                  type="button"
-                  className="dl-btn"
-                  disabled={busy}
-                  onClick={() => void handleDelete(item.id)}
-                >
-                  Delete
-                </button>
-              </div>
-            </article>
+            <DecisionCard
+              key={item.id}
+              item={item}
+              busy={busy}
+              copied={copiedId === item.id}
+              activeTag={activeTag}
+              onTag={(tag) => setActiveTag((current) => (current === tag ? null : tag))}
+              onStatus={(next) => void handleStatusChange(item, next)}
+              onCopy={() => void handleCopy(item)}
+              onDelete={() => void handleDelete(item.id)}
+            />
           ))}
         </div>
       )}

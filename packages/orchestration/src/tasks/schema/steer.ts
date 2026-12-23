@@ -8,6 +8,10 @@ import { z } from "zod";
 /** The most steers one task takes; the next is refused, naming the limit. */
 export const MAX_STEERS = 20;
 
+// FIX-2994.
+/** The most characters a steer grows to as later words join it; past this the next takes a place of its own. */
+export const MAX_JOINED_STEER_CHARS = 8_000;
+
 /**
  * One steer on a task. Server-written by the `steer` verb, never by a patch;
  * each field but the take marks is written once.
@@ -47,7 +51,18 @@ export const taskSteerSchema = z.object({
    * matches to give its steers back. **Absent** when the claim took it.
    */
   takenFor: z.string().optional(),
+  // FIX-2994.
+  /**
+   * The keys of the later words from the same sender that joined this steer
+   * before a turn took it, so each is added once. **Absent** when none did.
+   */
+  joined: z.array(z.string()).optional(),
 });
 
 /** One steer on a task. */
 export type TaskSteer = z.infer<typeof taskSteerSchema>;
+
+/** Whether the words sent under `key` are among `steers`, as a steer or joined to one. */
+export function hasSteer(steers: readonly Pick<TaskSteer, "id" | "joined">[] | undefined, key: string): boolean {
+  return (steers ?? []).some((steer) => steer.id === key || steer.joined?.includes(key) === true);
+}

@@ -9,6 +9,8 @@
  * held-out fixture — the secret only reaches the stored body if the model
  * actually read the instance and wrote it back.
  *
+ * Built on the goal DSL as one `.it`: tags `flow`, `body`, `written`, `read`.
+ *
  * Run (deps resolve via the `goals` workspace package):
  *   pnpm tsx goals/resource-collections/agent-reads-and-writes-instance-content/run.mts
  */
@@ -30,9 +32,9 @@ import {
   DEFAULT_MODEL,
   goalSessionId,
   loadFixture,
-  runGoal,
   silentLogger,
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 // This goal deliberately runs on the AMBIENT ladder rather than stripping it
 // (see goals/lib/env.mts): it declares the intents below so the generator
@@ -85,72 +87,72 @@ const flow = defineFlow({
   session: { stateSchema: z.object({}) },
 })();
 
-await runGoal(async (failures) => {
-  const stores = createInMemoryStores();
-  const sessionId = goalSessionId("resource-collections");
-  const userId = "goal-user";
-  const storageKey = `notes/${fixture.noteKey}`;
+await goal("resource-collections › it reads and writes instance content via the generic tools", { model: MODEL, issue: "FIX-842" })
+  .it("the model reads a note's body and writes the secret back", async ({ check, fail, evidence }) => {
+    const stores = createInMemoryStores();
+    const sessionId = goalSessionId("resource-collections");
+    const userId = "goal-user";
+    const storageKey = `notes/${fixture.noteKey}`;
 
-  await stores.session.set(
-    sessionId,
-    {
-      id: sessionId,
-      flowKind: "goal-resource-collection-content",
+    await stores.session.set(
+      sessionId,
+      {
+        id: sessionId,
+        flowKind: "goal-resource-collection-content",
+        userId,
+        state: {},
+        version: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        journal: [],
+      },
+      "any",
+    );
+    // State in ResourceStateStore (so the collection enumerates the instance),
+    // body in ContentStore (what readContent returns) — FIX-689 keeps them apart.
+    await stores.resourceState.set("session", sessionId, storageKey, { title: "A" }, "any");
+    await stores.content.set("session", sessionId, storageKey, fixture.seedBody);
+
+    const responseEmitter = createResponseEmitter({ requestId: "goal_req_1", onEvent: () => {} });
+
+    const result = await runAction({
+      orgId: DEFAULT_ORG_ID,
+      flow,
+      actionName: "run",
+      input: { message: "Please confirm the note." },
       userId,
-      state: {},
-      version: 0,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      journal: [],
-    },
-    "any",
-  );
-  // State in ResourceStateStore (so the collection enumerates the instance),
-  // body in ContentStore (what readContent returns) — FIX-689 keeps them apart.
-  await stores.resourceState.set("session", sessionId, storageKey, { title: "A" }, "any");
-  await stores.content.set("session", sessionId, storageKey, fixture.seedBody);
+      sessionId,
+      stores,
+      responseEmitter,
+      runtimeConfig: {
+        // Declare the intents the ambient FSDEV_INTENT_* overrides bind to; the
+        // generator runs on a concrete model id loaded through the ambient gateway.
+        modelResolver: createModelResolver({
+          defaultModel: MODEL,
+          intents: { chat: [MODEL], plan: [MODEL], reason: [MODEL], utility: [MODEL] },
+        }),
+        logger: silentLogger,
+      },
+    });
 
-  const responseEmitter = createResponseEmitter({ requestId: "goal_req_1", onEvent: () => {} });
-
-  const result = await runAction({
-    orgId: DEFAULT_ORG_ID,
-    flow,
-    actionName: "run",
-    input: { message: "Please confirm the note." },
-    userId,
-    sessionId,
-    stores,
-    responseEmitter,
-    runtimeConfig: {
-      // Declare the intents the ambient FSDEV_INTENT_* overrides bind to; the
-      // generator runs on a concrete model id loaded through the ambient gateway.
-      modelResolver: createModelResolver({
-        defaultModel: MODEL,
-        intents: { chat: [MODEL], plan: [MODEL], reason: [MODEL], utility: [MODEL] },
-      }),
-      logger: silentLogger,
-    },
-  });
-
-  // Grade the user-visible side effect: the persisted instance body, read back
-  // from the real ContentStore — NOT a tool-call count or the success flag.
-  const after = await stores.content.get("session", sessionId, storageKey);
-  if (result.error !== undefined) failures.push(`flow errored: ${result.error.message}`);
-  if (typeof after !== "string") {
-    failures.push("note body is missing after the run");
-  } else {
-    if (after === fixture.seedBody) failures.push("note body unchanged — write did not happen");
-    if (!after.toLowerCase().includes(fixture.secret.toLowerCase())) {
-      failures.push(
+    // Grade the user-visible side effect: the persisted instance body, read back
+    // from the real ContentStore — NOT a tool-call count or the success flag.
+    const after = await stores.content.get("session", sessionId, storageKey);
+    if (result.error !== undefined) fail("flow", `flow errored: ${result.error.message}`);
+    if (typeof after !== "string") {
+      fail("body", "note body is missing after the run");
+    } else {
+      check("written", after !== fixture.seedBody, "note body unchanged — write did not happen");
+      check(
+        "read",
+        after.toLowerCase().includes(fixture.secret.toLowerCase()),
         `note body did not carry the held-out secret — read did not happen (got ${JSON.stringify(after)})`,
       );
     }
-  }
 
-  return {
-    failures,
-    evidence:
+    evidence(
       `note '${storageKey}' rewritten to ${JSON.stringify(after)} (model: ${MODEL}). ` +
-      `Graded persisted body for the held-out secret + a change from seed; not on tool calls or success flag.`,
-  };
-});
+        `Graded persisted body for the held-out secret + a change from seed; not on tool calls or success flag.`,
+    );
+  })
+  .run();

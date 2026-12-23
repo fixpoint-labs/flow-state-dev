@@ -32,9 +32,9 @@ import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { TaskCapExceededError } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
-import { collectionAt } from "../declared-collection";
-import { retryOnConflict } from "../projects/cas-retry";
-import { isResourceDeleted } from "../projects/store-errors";
+import { collectionAt } from "@flow-state-dev/core/helpers";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
+import { isResourceDeleted } from "@flow-state-dev/core/helpers";
 import { TASK_CHAIN_STATE_KEY } from "../workers/keys";
 import { sha256Hex } from "../sha256-hex";
 

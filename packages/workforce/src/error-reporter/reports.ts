@@ -15,7 +15,7 @@ import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { collectionAt } from "../declared-collection";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { fingerprintOf, type FingerprintParts } from "./fingerprint";
 import { appendHistory, HISTORY_MESSAGE_CHARS, HISTORY_RETENTION_DAYS, historyHourSchema, historyKeysOfDay, issueSchema, statusEntryKey, type HistoryEntry, type HistoryHour } from "./history";
 import { redact } from "./redact";

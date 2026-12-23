@@ -8,17 +8,17 @@
  *
  * Modes:
  *
- * - `complete-or-blocked` (default): exit when no `pending` or
- *   `in_progress` tasks remain (`drained`), OR when no in-flight worker
- *   is active AND no `pending` task is claimable because every remaining
- *   pending has a non-`completed` dep (`blocked`). The blocked exit
- *   closes the dispatcher-deadlock class of bug where a `pending` task
- *   with an `errored` / `cancelled` dep keeps `inFlightCount` non-zero
+ * - `complete-or-blocked` (default): exit when no `queued` or
+ *   `running` tasks remain (`drained`), OR when no in-flight worker
+ *   is active AND no `queued` task is claimable because every remaining
+ *   queued one has a non-`done` dep (`blocked`). The blocked exit
+ *   closes the dispatcher-deadlock class of bug where a `queued` task
+ *   with a `failed` / `cancelled` dep keeps `inFlightCount` non-zero
  *   forever. A running row waiting on a person is not an active worker,
  *   so a board whose only open rows wait on a person exits
  *   `blocked` and leaves them as they are.
  *
- * - `complete`: exit only when no `pending` or `in_progress` tasks
+ * - `complete`: exit only when no `queued` or `running` tasks
  *   remain. Legacy default; preserves the spinning-poll behavior for
  *   boards that legitimately wait on an external pump to mark deps
  *   complete.
@@ -52,7 +52,7 @@ export interface CheckBoardOptions extends BoardQuiescenceOptions {
   collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
 }
 
-export function createCheckBoard(options: CheckBoardOptions) {
+export function createCheckTaskBoard(options: CheckBoardOptions) {
   const { name, collection: collectionFactory, ...quiescence } = options;
 
   return handler({

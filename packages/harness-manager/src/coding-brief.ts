@@ -15,7 +15,7 @@
  * ```ts
  * const phase = commandCheck(
  *   { name: "default", instructions: (run) => codingBrief(run, { instructions }), doneWhen: { check } },
- *   { commands: projectChecks(), timeoutMs, inBrief: true },
+ *   { commands: projectChecks(runProjectLookup), timeoutMs, inBrief: true },
  * );
  * ```
  */

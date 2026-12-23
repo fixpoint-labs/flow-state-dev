@@ -4,10 +4,6 @@
     "id": "billing",
     "title": "Billing"
   },
-  "workstream": {
-    "id": "checkout",
-    "title": "Checkout"
-  },
   "strangersProject": {
     "id": "ledger",
     "title": "Ledger"

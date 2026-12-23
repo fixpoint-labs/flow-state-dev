@@ -9,6 +9,24 @@ const HARNESS_NAME: Record<string, string> = { "claude-code": "Claude Code", cod
 /** The screen's name for a harness; one the lab doesn't know shows as it is spelled. */
 export const harnessName = (harness: string) => HARNESS_NAME[harness] ?? harness;
 
+/**
+ * A model id as a person reads it: `claude-sonnet-5-5` reads *Sonnet 5.5*,
+ * `gpt-5.5-codex` *GPT-5.5 Codex*, `composer-2` *Composer 2*. Drops a
+ * provider route, a context tag (`[1m]`) and a date stamp; joins a version's
+ * numbers with dots. An id it can't split comes back capitalised.
+ */
+export function modelLabel(model: string): string {
+  const id = model.slice(model.lastIndexOf("/") + 1).replace(/\[[^\]]*\]$/, "").replace(/[-@]\d{8}$/, "");
+  const words: string[] = [];
+  for (const part of id.split(/[-_ ]+/).filter((p) => p !== "" && p.toLowerCase() !== "claude")) {
+    const last = words.length - 1;
+    if (/^\d+(\.\d+)*$/.test(part) && last >= 0 && /\d$/.test(words[last]!)) words[last] += `.${part}`;
+    else if (/^\d/.test(part) && last >= 0 && words[last] === "GPT") words[last] += `-${part}`;
+    else words.push(part.toLowerCase() === "gpt" ? "GPT" : part.charAt(0).toUpperCase() + part.slice(1));
+  }
+  return words.length === 0 ? model : words.join(" ");
+}
+
 /** Whether a coding task can run on a harness: ready, not ready, or a check that got no answer. */
 export type HarnessStatus = "ready" | "not-ready" | "unknown";
 
@@ -28,6 +46,14 @@ export function harnessCredentialWords(chip: HarnessReadinessChipRow): string | 
 }
 
 /** Each state's dot: green ready, amber not ready, grey for a check that got no answer. */
+/**
+ * `entries` with `chosen` on the agent a conversation's filings take: its own *Code with* `pick`
+ * when it holds one, else the readiness view's mark (the harness setting's) as read.
+ */
+export function markPick(entries: HarnessReadinessChipRow[] | undefined, pick: string | undefined): HarnessReadinessChipRow[] | undefined {
+  return pick === undefined ? entries : entries?.map((entry) => ({ ...entry, chosen: entry.harness === pick }));
+}
+
 export const HARNESS_DOT: Record<HarnessStatus, string> = { ready: "bg-success", "not-ready": "bg-warning", unknown: "bg-presence-idle" };
 
 /** Each state in words, for a label or a menu row. */

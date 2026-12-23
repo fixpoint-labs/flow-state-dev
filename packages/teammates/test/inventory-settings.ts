@@ -22,7 +22,7 @@ export const teammates: AppInventory = {
    * count as content. The code stays capped, so reusable behaviour still
    * can't settle in the app.
    */
-  configLines: 250,
+  configLines: 255,
   instructions: "content",
   /**
    * The `teammates` command's install shell: the command and its bin

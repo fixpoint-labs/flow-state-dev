@@ -10,9 +10,6 @@ import { useAppClient } from "../app";
 
 type Message = WorkerMessageResourceState;
 
-/** It was refused, or nobody took it in time: it will never land. */
-const undelivered = (m: Message) => m.status === "refused" || m.status === "undeliverable";
-
 /** The most lines on screen the worker messages view answers for: the newest ones. An older line shows no status. */
 export const ANSWERED_LINES_MAX = 50;
 
@@ -39,16 +36,6 @@ export function useTalk(worker: string, ids: readonly string[] = []): Message[] 
 export function pendingFor(worker: string, rows: readonly Message[], lines: readonly ItemLine[], since?: number): Message[] {
   const read = new Set(lines.flatMap((line) => receivedId(line) ?? []));
   return rows.filter((m) => m.to === worker && m.status === "unconfirmed" && !read.has(m.id) && (since === undefined || m.at >= since));
-}
-
-/**
- * The workers `worker` asked for a reply and hasn't heard back from, oldest
- * request first. A message sent without asking owes no answer, and one that never
- * landed gets none.
- */
-export function owedRepliesFrom(worker: string, rows: readonly Message[]): string[] {
-  const answered = new Set(rows.flatMap((m) => (m.inReplyTo ? [m.inReplyTo] : [])));
-  return [...new Set(rows.filter((m) => m.from === worker && m.replyRequested && !undelivered(m) && !answered.has(m.id)).map((m) => m.to))];
 }
 
 /** The id of the message a received line read, or `undefined` for any other line. */

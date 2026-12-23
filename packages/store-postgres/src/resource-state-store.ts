@@ -43,6 +43,7 @@ import type {
   AcrossSessionsStoredRow,
   ResourceIndexBuildStatus,
   ResourceIndexEntry,
+  ResourceIndexPage,
   ResourceStateSetOptions,
   ResourceStateStore,
   StorageScopeType,
@@ -645,13 +646,21 @@ export function createPostgresResourceStateStore(executor: QueryExecutor): Resou
         return result.rows.length > 0;
       },
 
-      async findKeys(scopeType, scopeId, collection, index, value): Promise<string[]> {
-        const result = await executor.query(
-          `SELECT resource_key FROM resource_index
+      async findKeys(scopeType, scopeId, collection, index, value, page?: ResourceIndexPage): Promise<string[]> {
+        const where = `SELECT resource_key FROM resource_index
             WHERE scope_type = $1 AND scope_id = $2 AND collection = $3
-              AND index_name = $4 AND md5(value) = md5($5::text) AND value = $5`,
-          [scopeType, scopeId, collection, index, value]
-        );
+              AND index_name = $4 AND md5(value) = md5($5::text) AND value = $5`;
+        if (page !== undefined) {
+          // Byte order (`COLLATE "C"`), as the in-process stores sort.
+          const direction = page.order === "desc" ? "DESC" : "ASC";
+          const past = page.after === undefined ? "" : ` AND resource_key COLLATE "C" ${page.order === "desc" ? "<" : ">"} $7`;
+          const result = await executor.query(
+            `${where}${past} ORDER BY resource_key COLLATE "C" ${direction} LIMIT $6`,
+            [scopeType, scopeId, collection, index, value, page.limit, ...(page.after !== undefined ? [page.after] : [])]
+          );
+          return result.rows.map((row) => row.resource_key as string);
+        }
+        const result = await executor.query(where, [scopeType, scopeId, collection, index, value]);
         return result.rows.map((row) => row.resource_key as string).sort();
       }
     }

@@ -4,49 +4,53 @@
  * `walkSurface`, then a coding teammate: the Chief of Staff hands the line's
  * images to a Claude Code task, and the report the conversation draws names
  * both words. One real browser against the lab served by `fsdev dev` on its
- * built pages.
+ * built pages, in one goal-DSL leg tagged `teammates`.
  *
  *   Host:  `goals/teammates-lab/lab.mts` → `startTeammates`, its SQLite store
  *          and an empty git checkout as the working folder in scratch. The
  *          restart stops the lab's process group and serves it again on the
  *          same store and port.
  *   Model: the lab's own (`TEAMMATES_MODEL`, through the AI Gateway); the
- *          coding teammate on Claude Code's own sign-in. Not run, and a FAIL,
- *          when either can't run here.
+ *          coding teammate on Claude Code's own sign-in. Not run, and a FAIL
+ *          at `teammates:host`, when either can't run here.
  *
  * A teammate holds one long conversation, so `open` returns to it: each leg
  * reads only what is drawn after its own line.
+ *
+ * Control: `GOAL_CONTROL=strip-file-parts`, planted by the run itself, must
+ * fail `names-both`, `code-word` and `coding`.
  *
  * Run:  PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/closure/teammates/run.mts
  *       GOAL_CONTROL=strip-file-parts
  */
 import { execFileSync } from "node:child_process";
-import type { Browser, Page } from "playwright";
-import { REPO_ROOT, goalTmpDir, runGoal, stopProcessGroup } from "../../../lib/index.mts";
+import type { Page } from "playwright";
+import { REPO_ROOT, stopProcessGroup } from "../../../lib/index.mts";
+import { goal } from "../../../lib/goal.mts";
 import { launchChromium } from "../../../lib/playwright.mts";
 import { sleep, startTeammates } from "../../../teammates-lab/lab.mts";
-import { controlName, draw, harnessReadiness, missingModel, plantControl, refuseStubs, walkCodingHandOff, walkSurface, type Surface } from "../legs.mts";
+import { STRIP_FILE_PARTS, draw, harnessReadiness, missingModel, plantControl, refuseStubs, stripFileParts, walkCodingHandOff, walkSurface, type Surface } from "../legs.mts";
 
 refuseStubs();
-const CONTROL = controlName();
 const USER = "u_closure";
 const LEAD = "teammates.chief-of-staff";
 const LEAD_NAME = "Chief of Staff";
-const SCRATCH = goalTmpDir(`attachments-closure-teammates-${Date.now()}`);
 const MODEL = process.env.TEAMMATES_MODEL ?? "openai/gpt-6-luna";
 
-const putBack = plantControl(CONTROL);
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const blocked = [missingModel(MODEL), (await harnessReadiness())["claude-code"]].filter((r): r is string => r !== undefined);
-  if (blocked.length > 0) return { failures: blocked.map((r) => `[teammates:host] not run: ${r}`), evidence: "" };
-  const d = draw();
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/teammates", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
-  const port = 46_000 + Math.floor(Math.random() * 9_000);
-  let lab = await startTeammates(SCRATCH, USER, {}, undefined, undefined, port);
-  let browser: Browser | undefined;
-  try {
-    browser = await launchChromium();
+await goal("attachments › closure › it walks the Teammates lab", { model: MODEL, issue: "FIX-2565" })
+  .control(STRIP_FILE_PARTS, { mustFail: stripFileParts("teammates", "coding") })
+  .leg("teammates", "the Chief of Staff takes images and a PDF, and hands the images to the Claude Code teammate", async (ctx) => {
+    const { control, scratch, fail, evidence, defer } = ctx;
+    const blocked = [missingModel(MODEL), (await harnessReadiness())["claude-code"]].filter((r): r is string => r !== undefined);
+    if (blocked.length > 0) return void blocked.forEach((r) => fail("host", `not run: ${r}`));
+    defer(plantControl(control));
+    const d = draw();
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/teammates", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
+    const port = 46_000 + Math.floor(Math.random() * 9_000);
+    let lab = await startTeammates(scratch, USER, {}, undefined, undefined, port);
+    defer(() => stopProcessGroup(lab.child));
+    const browser = await launchChromium();
+    defer(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
     const surface: Surface = {
       tag: "teammates",
@@ -72,17 +76,11 @@ await runGoal(async (failures, tell) => {
       async restart() {
         stopProcessGroup(lab.child);
         for (let i = 0; i < 100 && (await fetch(lab.origin).then(() => true, () => false)); i += 1) await sleep(200);
-        lab = await startTeammates(SCRATCH, USER, {}, undefined, undefined, port);
+        lab = await startTeammates(scratch, USER, {}, undefined, undefined, port);
       },
     };
-    await walkSurface(page, surface, d, failures, tell, evidence);
-    const words = await walkCodingHandOff(page, surface, "Claude Code", failures, tell, d.words);
-    evidence.push(`teammates:coding ${words.join("/")}`);
-  } finally {
-    await browser?.close();
-    stopProcessGroup(lab.child);
-    putBack();
-  }
-  return { failures, evidence: evidence.join(" · ") };
-});
-
+    await walkSurface(page, surface, d, ctx);
+    const words = await walkCodingHandOff(page, surface, "Claude Code", ctx, d.words);
+    evidence(`coding ${words.join("/")}`);
+  })
+  .run();

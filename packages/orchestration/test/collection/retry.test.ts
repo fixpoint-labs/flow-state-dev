@@ -64,12 +64,12 @@ describe.each(BACKINGS)("retrying a task (%s)", (_name, makeBacking) => {
     await tasks.steer!("t", { message: "use the staging key", from: "user" });
     await claimAndFail(tasks, "t", "no model key");
     const failed = tasks.get("t") as Task;
-    expect(failed.status).toBe("errored");
+    expect(failed.status).toBe("failed");
 
     expect(await tasks.retry!("t")).toEqual({ outcome: "recorded" });
 
     const retried = tasks.get("t") as Task;
-    expect(retried).toMatchObject({ id: "t", status: "pending", feedback: "no model key", attempts: 1 });
+    expect(retried).toMatchObject({ id: "t", status: "queued", feedback: "no model key", attempts: 1 });
     expect(retried.error).toBeUndefined();
     expect(retried.completedAt).toBeUndefined();
     expect(retried.retryLedger).toEqual({ granted: 1, deniedByBudget: false });
@@ -91,7 +91,7 @@ describe.each(BACKINGS)("retrying a task (%s)", (_name, makeBacking) => {
     expect(again).toMatchObject({ id: "t", attempts: 2 });
     await tasks.fail("t", "second");
     // One press, one try: no `maxAttempts` budget, so the second failure ends it.
-    expect(tasks.get("t")).toMatchObject({ status: "errored", error: "second", attempts: 2 });
+    expect(tasks.get("t")).toMatchObject({ status: "failed", error: "second", attempts: 2 });
   });
 
   it("keeps attempts a task had left", async () => {
@@ -101,12 +101,12 @@ describe.each(BACKINGS)("retrying a task (%s)", (_name, makeBacking) => {
     await tasks.cancel("t", "wrong repo");
     await tasks.retry!("t");
     // A cancel's reason is not feedback for the next attempt.
-    expect(tasks.get("t")).toMatchObject({ status: "pending", maxAttempts: 3 });
+    expect(tasks.get("t")).toMatchObject({ status: "queued", maxAttempts: 3 });
     expect(tasks.get("t")!.feedback).toBeUndefined();
 
     await claimAndFail(tasks, "t", "flaky");
     // Attempt 2 of 3 failed: still a soft retry.
-    expect(tasks.get("t")!.status).toBe("pending");
+    expect(tasks.get("t")!.status).toBe("queued");
   });
 
   it("brings back a task cancelled before it started", async () => {
@@ -117,11 +117,11 @@ describe.each(BACKINGS)("retrying a task (%s)", (_name, makeBacking) => {
     expect((await tasks.claim("w", { leaseDurationMs: 10_000 }))?.id).toBe("t");
   });
 
-  it.each(["pending", "in_progress", "held", "completed"] as const)("refuses a %s task and writes nothing", async (status) => {
+  it.each(["queued", "running", "waiting", "done"] as const)("refuses a %s task and writes nothing", async (status) => {
     const { tasks, events } = await makeBacking();
-    await tasks.createTask({ id: "t", goal: "g", assignee: "ops", ...(status === "held" ? { held: true } : {}) });
-    if (status === "in_progress" || status === "completed") await tasks.claim("w", { leaseDurationMs: 10_000 });
-    if (status === "completed") await tasks.complete("t", { done: true });
+    await tasks.createTask({ id: "t", goal: "g", assignee: "ops", ...(status === "waiting" ? { held: true } : {}) });
+    if (status === "running" || status === "done") await tasks.claim("w", { leaseDurationMs: 10_000 });
+    if (status === "done") await tasks.complete("t", { done: true });
     const before = JSON.stringify(tasks.get("t"));
     const count = events.length;
 
@@ -135,7 +135,7 @@ describe.each(BACKINGS)("retrying a task (%s)", (_name, makeBacking) => {
     await tasks.createTask({ id: "t", goal: "g", assignee: "ops" });
     expect(await tasks.markWait!("t", { gateId: "g1", deadline: 5000, requestId: "r1" })).toEqual({ outcome: "recorded" });
     await claimAndFail(tasks, "t", "first");
-    expect(await tasks.retry!("t")).toEqual({ outcome: "declined", reason: "settling", status: "errored" });
+    expect(await tasks.retry!("t")).toEqual({ outcome: "declined", reason: "settling", status: "failed" });
     await tasks.clearResumeOwed!("t");
 
     expect(await tasks.retry!("t")).toEqual({ outcome: "recorded" });
@@ -186,7 +186,7 @@ describe.each(BACKINGS)("retrying a task (%s)", (_name, makeBacking) => {
     await tasks.retry!("a");
     expect(await tasks.retry!("b")).toEqual({ outcome: "recorded" });
     const b = tasks.get("b") as Task;
-    expect(b.status).toBe("pending");
+    expect(b.status).toBe("queued");
     expect(b.causedBy).toBeUndefined();
     expect(b.labels ?? []).not.toContain("skipped");
     // It waits on its dependency again: `a` runs first.
@@ -205,7 +205,7 @@ describe("retrying on a board with a retry budget (sequencer-backed)", () => {
     await claimAndFail(tasks, "b", "boom");
 
     expect(await tasks.retry!("a")).toEqual({ outcome: "recorded" });
-    expect(await tasks.retry!("b")).toEqual({ outcome: "declined", reason: "retry-budget", status: "errored" });
+    expect(await tasks.retry!("b")).toEqual({ outcome: "declined", reason: "retry-budget", status: "failed" });
     expect(tasks.get("b")!.retryLedger).toBeUndefined();
   });
 });

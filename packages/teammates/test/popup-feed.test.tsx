@@ -52,8 +52,8 @@ const SESSION = [
 ];
 
 const run = (requestId: string) => ({ sessionId: "run_s", requestId, attempt: 1, startedAt: 1 });
-const ROOT = codingTask({ id: "task_a", title: "Rename the flag", assignee: "coder", status: "completed", run: run("q_a"), requests: ["q_a0", "q_a"], detail: { answer: ROUND_TWO, answerCut: false } });
-const FOLLOW = codingTask({ id: "task_b", title: "Document the flag", assignee: "coder", status: "completed", run: run("q_b"), requests: ["q_b"], detail: { answer: FOLLOW_UP, answerCut: false } });
+const ROOT = codingTask({ id: "task_a", title: "Rename the flag", assignee: "coder", status: "done", run: run("q_a"), requests: ["q_a0", "q_a"], detail: { answer: ROUND_TWO, answerCut: false } });
+const FOLLOW = codingTask({ id: "task_b", title: "Document the flag", assignee: "coder", status: "done", run: run("q_b"), requests: ["q_b"], detail: { answer: FOLLOW_UP, answerCut: false } });
 
 function openTask(taskId: string, tasks: CodingBoardTask[] = [ROOT, FOLLOW]) {
   const onOpen = vi.fn<(next: Popup) => void>();

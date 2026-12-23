@@ -92,12 +92,12 @@ describe.each([
     expect(outcome).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
     // The promise enforced rather than approximated: the row carries no result
     // the queue is about to re-derive.
     expect(collection.get("t")?.output).toBeUndefined();
-    expect(collection.get("t")?.status).toBe("in_progress");
+    expect(collection.get("t")?.status).toBe("running");
   });
 
   it("lets a settle INSIDE the lease succeed — the fence's own second path", async () => {
@@ -109,7 +109,7 @@ describe.each([
     expect(await collection.complete("t", "done", { ifAllowed: true, claim })).toEqual({
       outcome: "recorded",
     });
-    expect(collection.get("t")?.status).toBe("completed");
+    expect(collection.get("t")?.status).toBe("done");
   });
 
   it("refuses a renewal that COMMITS after the lease it held, and installs nothing", async () => {
@@ -125,7 +125,7 @@ describe.each([
     expect(outcome).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
     expect(collection.get("t")?.leaseUntil).toBe(before);
   });
@@ -142,9 +142,9 @@ describe.each([
     expect(await collection.fail("t", "worker died", { ifAllowed: true, claim })).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
-    expect(collection.get("t")?.status).not.toBe("errored");
+    expect(collection.get("t")?.status).not.toBe("failed");
 
     const recovered = await collection.claim("w2");
     expect(recovered?.id).toBe("t");
@@ -171,7 +171,7 @@ describe.each([
     expect(outcome).toEqual({ outcome: "recorded" });
     expect(collection.get("t")?.leaseUntil).toBe(1000 + 20_000);
     expect(collection.get("t")?.attempts).toBe(1);
-    expect(collection.get("t")?.status).toBe("in_progress");
+    expect(collection.get("t")?.status).toBe("running");
     // And the row is genuinely held again, not merely stamped: the settlement
     // the taker owes is now accepted, which is the whole point of taking it.
     expect(await collection.complete("t", "done", { ifAllowed: true, claim })).toEqual({
@@ -238,7 +238,7 @@ describe.each([
     expect(outcome).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
     expect(collection.get("t")?.leaseUntil).toBe(successorLease);
   });
@@ -257,8 +257,8 @@ describe.each([
         claim,
         adoptLapsedLease: true,
       })
-    ).toEqual({ outcome: "declined", reason: "lost-claim", status: "in_progress" });
-    expect(collection.get("t")?.status).toBe("in_progress");
+    ).toEqual({ outcome: "declined", reason: "lost-claim", status: "running" });
+    expect(collection.get("t")?.status).toBe("running");
   });
 
   it("leaves a write presenting NO ticket completely alone", async () => {
@@ -268,7 +268,7 @@ describe.each([
     setNow(1000 + 50_000);
 
     expect(await collection.reclaim()).toBe(1);
-    expect(collection.get("t")?.status).toBe("pending");
+    expect(collection.get("t")?.status).toBe("queued");
   });
 
 });

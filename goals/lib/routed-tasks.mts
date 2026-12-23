@@ -7,7 +7,6 @@
  * brief carries the message, its round, and the delegate it was routed to. The
  * task is the record of that hand-off. Goals that grade hand-offs
  * (`routes-each-message-as-a-task`, `hands-each-post-to-its-delegates`,
- * `a-shared-project-has-one-owner-per-workstream`,
  * `two-users-share-a-project-and-nothing-else`) read the tasks through this
  * and give each one the same shape: the message and its round, the delegate,
  * where it was worked, and how it went. A row stored before FIX-2083 as a
@@ -58,9 +57,9 @@ export function toRoutedDeliveries(rows: ReadonlyArray<Record<string, any>>): Ro
         messageRequestId: row.sealed.messageRequestId,
         round: row.sealed.round,
         delegate: row.sealed.delegate,
-        status: sessionWorked !== undefined ? "delivered" : row.status === "errored" ? "failed" : "pending",
+        status: sessionWorked !== undefined ? "delivered" : row.status === "failed" ? "failed" : "pending",
         ...(sessionWorked === undefined ? {} : { sessionId: sessionWorked }),
-        answered: row.status === "completed",
+        answered: row.status === "done",
         ...(typeof row.error === "string" ? { reason: row.error } : {}),
         taskId: row.id,
         rowStatus: row.status,

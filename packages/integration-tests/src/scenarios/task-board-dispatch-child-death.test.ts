@@ -143,7 +143,7 @@ describe("a child that never takes ownership costs a lease, not the work", () =>
     expect(ran).toEqual([]);
     // Handed over and outstanding: the parent released its claim and stopped
     // renewing, exactly as it does on every successful dispatch.
-    expect(await durableRow(stores, "t1")).toMatchObject({ status: "in_progress" });
+    expect(await durableRow(stores, "t1")).toMatchObject({ status: "running" });
 
     // 2. Time passes and nobody renews, because nobody is on the row.
     await lapseLease(stores, "t1");
@@ -179,7 +179,7 @@ describe("a child that never takes ownership costs a lease, not the work", () =>
     // happens if `claim` considered the lapsed row claimable again.
     expect(dispatched).toHaveLength(2);
     expect(ran).toEqual([]);
-    expect(await durableRow(stores, "t1")).toMatchObject({ status: "in_progress" });
+    expect(await durableRow(stores, "t1")).toMatchObject({ status: "running" });
 
     // 4. The second child runs — replaying the captured envelope through the
     //    `task` source, as the real host would — and its gate accepts it: the
@@ -200,7 +200,7 @@ describe("a child that never takes ownership costs a lease, not the work", () =>
 
     expect(child.error).toBeUndefined();
     expect(ran).toEqual(["t1"]);
-    expect(await durableRow(stores, "t1")).toMatchObject({ status: "completed" });
+    expect(await durableRow(stores, "t1")).toMatchObject({ status: "done" });
 
     // The dead first child's envelope is stale by construction: it carries the
     // superseded attempt, so replaying it now is refused by the gate (which
@@ -221,6 +221,6 @@ describe("a child that never takes ownership costs a lease, not the work", () =>
     });
     expect(stale.error).toBeUndefined();
     expect(ran).toEqual(["t1"]);
-    expect(await durableRow(stores, "t1")).toMatchObject({ status: "completed", attempts: 2 });
+    expect(await durableRow(stores, "t1")).toMatchObject({ status: "done", attempts: 2 });
   });
 });

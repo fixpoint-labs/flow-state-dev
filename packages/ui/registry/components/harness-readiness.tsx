@@ -26,6 +26,8 @@ export type HarnessReadinessChipRow = {
   credential?: "login" | "api-key" | null;
   /** Who a login is signed in as, when the view reports it. These chips don't show it. */
   account?: string | null;
+  /** The agent a coding task filed now runs on, when the view reports it. These chips don't show it. */
+  chosen?: boolean;
 };
 
 export interface HarnessReadinessProps {
