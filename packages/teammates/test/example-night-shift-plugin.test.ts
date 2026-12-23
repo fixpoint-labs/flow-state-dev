@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, LONGEST, type Live, MOST_JOBS, type Night, NO_NIGHT, see, skyOf, tally } from "../../../plugins/night-shift/ui/rules";
+import { apply, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, labelOf, LONGEST, type Live, MOST_JOBS, type Night, NO_NIGHT, see, skyOf, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 import { nightModel } from "./example-night-shift-model";
 
@@ -17,6 +17,7 @@ const filed = (id: string, turn = 1): Edit => ({ do: "filed", id, turn, taskId: 
 const ended = (id: string, how: "completed" | "errored" | "cancelled" = "completed", said = "The answer.", turn = 1): Heard => ({ do: "ended", id, turn, taskId: `task-${id}-${turn}`, ending: { how, said, at: T + 60_000 } });
 const sign = (id: string, as: "done" | "blocked" | "needs", line = "One line.", turn = 1): Heard => ({ do: "sign", taskId: `task-${id}-${turn}`, as, line });
 const jobOf = (night: Night, id: string): Job => night.jobs.find((one) => one.id === id)!;
+const running: Live = { id: "task-a-1", labels: [], status: "running", startedAt: T, completedAt: null, waits: [] };
 const at = (night: Night, id: string, live?: Live, now = T + 61_000) => see(night, jobOf(night, id), live, now);
 
 afterEach(closePlugins);
@@ -49,6 +50,33 @@ describe("the rules of a night", () => {
     expect(apply(again, ended("a"))).toBe(again);
   });
 
+  it("never pairs the ending of one task with another", () => {
+    const night = play(NO_NIGHT, add("a"), start, ended("a"));
+    expect(apply(night, { do: "filed", id: "a", turn: 1, taskId: "another" })).toBe(night);
+  });
+
+  it("finds a job's task by its label when the save that named it was lost", () => {
+    const asked = jobOf(play(NO_NIGHT, add("a"), start, filed("a"), ended("a"), sign("a", "needs")), "a");
+    const followUp = { ...running, id: "task-a-2", labels: [labelOf("a", 2)] };
+    // The old question must not come back while its answer is being worked on.
+    expect(caughtUp(asked, [followUp])).toMatchObject({ turn: 2, taskId: "task-a-2", ending: null, signed: null });
+    expect(caughtUp(asked, [{ ...followUp, labels: [labelOf("b", 2)] }])).toBe(asked);
+  });
+
+  it("follows a job that was tried again in Teammates, and waits for an ending it hasn't heard", () => {
+    const failed = play(NO_NIGHT, add("a"), start, filed("a"), ended("a", "errored", "No key."));
+    expect(at(failed, "a", running).is).toBe("working");
+    const open = play(NO_NIGHT, add("a"), start, filed("a"));
+    // Never "finished without an answer": the answer is only late.
+    expect(at(open, "a", { ...running, status: "done", completedAt: T }, T + CHECK_MS * 5).is).toBe("checking");
+  });
+
+  it("reads the words of a coding run, never its record", () => {
+    expect(wordsOf({ branch: "x", commits: 2, answer: "The tests pass." })).toBe("The tests pass.");
+    expect(wordsOf("Plain")).toBe("Plain");
+    expect(wordsOf({ branch: "x" })).toBe("");
+  });
+
   it("never lets a failed task be signed off as done", () => {
     const failed = play(NO_NIGHT, add("a"), start, filed("a"), ended("a", "errored", "No key."));
     expect(() => apply(failed, sign("a", "done"))).toThrow("isn't done");
@@ -65,7 +93,7 @@ describe("the rules of a night", () => {
   it("puts what needs the user first, and turns the sky once nothing moves", () => {
     const night = play(NO_NIGHT, add("a"), add("b"), add("c"), start, ...["a", "b", "c"].map((id) => filed(id)), ended("a"), sign("a", "done"), ended("b"), sign("b", "blocked"));
     const wait = { id: "q", takes: "words", prompt: "Which one?", since: T, sessionId: "s", run: null } as const;
-    const live = (waits: Live["waits"]): Live => ({ status: "in_progress", startedAt: T, completedAt: null, error: null, waits });
+    const live = (waits: Live["waits"]): Live => ({ ...running, waits });
     const working = night.jobs.map((job) => at(night, job.id, job.id === "c" ? live([]) : undefined));
     expect([skyOf(night, working), tally(working)]).toEqual(["night", "1 done, 1 blocked, 1 still going"]);
     const morning = night.jobs.map((job) => at(night, job.id, job.id === "c" ? live([wait]) : undefined));
@@ -90,7 +118,7 @@ describe("night-shift plugin", () => {
     expect(built).toEqual(committed);
     expect(files).toContain("icon.svg");
     expect(files).not.toContain("screenshot.png");
-  });
+  }, 30_000);
 
   it("keeps a night per user and over a restart, and takes no ending from a screen", async () => {
     let app = await openPlugin(SLUG);
@@ -102,7 +130,7 @@ describe("night-shift plugin", () => {
     expect((await shown(app.client("bob"))).jobs).toEqual([]);
     app = await app.restart();
     expect((await shown(app.client())).jobs.map((job) => job.text)).toEqual(["Job a"]);
-  });
+  }, 30_000);
 
   it("gives Owl's tools to nobody else, and Owl only the teammates it names", async () => {
     const { resolver, calls } = nightModel();
@@ -118,5 +146,5 @@ describe("night-shift plugin", () => {
       const { delegates } = (await app.client().view(viewRef(session.flowId ?? session.flowKind, "delegates"), {} as never, { sessionId: session.id })).value as { delegates: { worker: string }[] };
       expect(delegates.map((one) => one.worker).sort()).toEqual(["teammates.researcher", "teammates.writer"]);
     }
-  });
+  }, 30_000);
 });

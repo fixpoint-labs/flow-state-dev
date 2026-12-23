@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { conversationWith, errorText, newId, teammateOf, useLive, usePageClient, useRun } from "./shared/page";
-import { type Edit, goOn, type Job, type Live, type NewJob, type Night, NIGHT_BRIEF, NO_NIGHT, see, type Seen, type Wait } from "./rules";
+import { caughtUp, type Edit, firstLine, goOn, type Job, labelOf, type Live, type NewJob, type Night, NIGHT_BRIEF, NO_NIGHT, see, type Seen, type Wait } from "./rules";
 
 export const OWL = "teammates.night-shift-owl";
 const ROSTER = "workforce-roster";
@@ -28,43 +28,46 @@ export function useHands(): readonly Hand[] | undefined {
       .flatMap((one): Hand[] => {
         const toName = one.name ?? one.id;
         if (one.flow !== "coder") return [{ key: one.id, to: one.id, toName, codeWith: null, label: toName }];
-        return (tools ?? []).filter((tool) => tool.ready).map((tool) => ({ key: `${one.id} ${tool.harness}`, to: one.id, toName, codeWith: tool.harness, label: `${toName}, with ${tool.label}` }));
+        return (tools ?? []).filter((tool) => tool.ready).map((tool) => ({ key: `${one.id} ${tool.harness}`, to: one.id, toName: `${toName} (${tool.label})`, codeWith: tool.harness, label: `${toName}, with ${tool.label}` }));
       });
     // Whoever finds things out comes first: it is what a night is mostly used for.
     return hands?.sort((a, b) => Number(b.to === "teammates.researcher") - Number(a.to === "teammates.researcher"));
   }, [team, tools]);
 }
 
-type BoardTask = { id: string; ownerSessionId: string; goal: string | null; assignee: string | null; status: string; createdAt: number | null; startedAt: number | null; completedAt: number | null; error: string | null; run?: { requestId: string } | null };
-type Hold = { id: string; source: { kind: "task" } | { kind: "suspension"; flowId: string | null; requestId: string; suspensionId: string }; ask: { kind: string; prompt: string }; openedAt: number; answerable: boolean };
+type BoardTask = { id: string; ownerSessionId: string; labels: string[]; status: string; startedAt: number | null; completedAt: number | null; error: string | null; run?: { requestId: string } | null };
+type Hold = { id: string; source: { kind: "task" } | { kind: "suspension"; flowId: string | null; requestId: string; suspensionId: string }; ask: { kind: string; prompt: string; title?: string }; openedAt: number; answerable: boolean };
 type Inbox = { items: { task: { taskId: string } | null; holds: Hold[] }[]; tasks: BoardTask[] };
 
 const waitOf = (sessionId: string) => (hold: Hold): Wait => {
   const run = hold.source.kind === "suspension" && hold.source.flowId !== null ? { flow: hold.source.flowId, requestId: hold.source.requestId, suspensionId: hold.source.suspensionId } : null;
   const own = hold.source.kind === "task";
   const takes = !hold.answerable || (!own && run === null) ? "elsewhere" : hold.ask.kind === "approval" ? "yes-no" : own && hold.ask.kind === "question" ? "words" : "elsewhere";
-  return { id: hold.id, takes, prompt: hold.ask.prompt, since: hold.openedAt, sessionId, run };
+  return { id: hold.id, takes, prompt: takes === "elsewhere" ? (hold.ask.title ?? firstLine(hold.ask.prompt)) : hold.ask.prompt, since: hold.openedAt, sessionId, run };
 };
 
-/** The jobs as they stand. Reads the task list only while a night is on. */
-export function useSeen(night: Night): readonly Seen[] {
+/** The jobs as they stand; `ready` once the task list was read. Reads it only while a night is on, or `always`. */
+export function useSeen(night: Night, always = false): { seen: readonly Seen[]; ready: boolean } {
   const on = night.startedAt !== null;
-  const { value: inbox } = useLive<Inbox>(ROSTER, "inbox", { done: true }, on);
+  const { value: inbox, failed } = useLive<Inbox>(ROSTER, "inbox", { done: true }, on || always);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!on) return;
     const timer = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(timer);
   }, [on]);
-  return useMemo(() => {
-    const live = new Map<string, Live>();
-    for (const task of inbox?.tasks ?? []) {
+  const seen = useMemo(() => {
+    const tasks = (inbox?.tasks ?? []).map((task): Live => {
       const waits = inbox!.items.filter((item) => item.task?.taskId === task.id).flatMap((item) => item.holds.map(waitOf(task.ownerSessionId)));
-      live.set(task.id, { status: task.status, startedAt: task.startedAt, completedAt: task.completedAt, error: task.error, waits });
-    }
+      return { id: task.id, labels: task.labels, status: task.status, startedAt: task.startedAt, completedAt: task.completedAt, waits };
+    });
     // Read the clock with the lists, so a job that has just ended is never seen from before it did.
-    return night.jobs.map((job) => see(night, job, job.taskId === null ? undefined : live.get(job.taskId), Math.max(now, job.ending?.at ?? 0)));
+    return night.jobs.map((recorded) => {
+      const job = caughtUp(recorded, tasks);
+      return see(night, job, tasks.find((task) => task.id === job.taskId), Math.max(now, job.ending?.at ?? 0));
+    });
   }, [night, inbox, now]);
+  return { seen, ready: !on || inbox !== undefined || failed !== undefined };
 }
 
 export const useNightRead = () => useLive<Night>("night-shift", "show");
@@ -82,43 +85,56 @@ async function onBoard(client: Client, action: string, input: Record<string, unk
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Hand `job` to its teammate: a task on Owl's board. Answers its id. */
-async function handOver(client: Client, night: Night, job: Job, answer: string | undefined): Promise<string> {
-  const { flow, sessionId } = await conversationWith(client, OWL);
-  if (job.taskId === null && night.startedAt !== null) {
-    // An earlier hand-over may have gone through with only its answer lost. Never the same job twice.
-    const already = (await tasksNow(client)).find((task) => task.ownerSessionId === sessionId && task.assignee === job.to && task.goal === job.text && (task.createdAt ?? 0) >= night.startedAt!);
-    if (already !== undefined) return already.id;
-  }
-  if (job.codeWith !== null) await onBoard(client, "setSessionFields", { fields: { codeWith: { harness: job.codeWith } } });
-  if (job.taskId === null) {
-    const { delegates } = (await client.view(viewRef(flow, "delegates"), {} as never, { sessionId })).value as { delegates: { worker: string }[] };
-    if (!delegates.some((one) => one.worker === job.to)) await onBoard(client, "addDelegate", { worker: job.to });
-  }
-  const filed = await onBoard(client, "createTask_tasks", {
-    context: NIGHT_BRIEF,
-    metadata: { nightShift: { job: job.id, turn: job.turn + 1 } },
-    ...(job.taskId === null ? { goal: job.text, assignee: job.to } : { goal: goOn(job, answer), followUpOf: job.taskId }),
-  });
-  return String(filed.taskId);
-}
-
 const tasksNow = async (client: Client): Promise<readonly BoardTask[]> => ((await client.view(viewRef(ROSTER, "inbox"), { done: true } as never)).value as Inbox).tasks;
 
-/** Call off a task and the run it has going, which would otherwise work on to its end. One that ended in the meantime has nothing left to stop. */
-async function stop(client: Client, taskId: string, worker: string): Promise<void> {
-  const run = (await tasksNow(client)).find((task) => task.id === taskId)?.run;
+/** Hand-overs of this page go one by one: Coder's coding tool is set on Owl's conversation just before its task is filed. */
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = last.then(work);
+  last = mine.catch(() => undefined);
+  return mine;
+}
+
+/** Hand `job` to its teammate: a task on Owl's board. Answers its id. */
+async function handOver(client: Client, job: Job, answer: string | undefined): Promise<string> {
+  const { flow, sessionId } = await conversationWith(client, OWL);
+  if (job.codeWith !== null) await onBoard(client, "setSessionFields", { fields: { codeWith: { harness: job.codeWith } } });
+  // An earlier hand-over may have gone through with only its answer lost. Never the same one twice.
+  const label = labelOf(job.id, job.turn + 1);
+  const already = (await tasksNow(client)).find((task) => task.labels.includes(label));
+  if (already !== undefined) return already.id;
+  const { delegates } = (await client.view(viewRef(flow, "delegates"), {} as never, { sessionId })).value as { delegates: { worker: string }[] };
+  if (!delegates.some((one) => one.worker === job.to)) await onBoard(client, "addDelegate", { worker: job.to });
+  const file = async (work: Record<string, unknown>) =>
+    String((await onBoard(client, "createTask_tasks", { context: NIGHT_BRIEF, labels: [label], metadata: { nightShift: { job: job.id, turn: job.turn + 1 } }, ...work })).taskId);
+  const afresh = { goal: job.text, assignee: job.to };
+  if (job.taskId === null) return file(afresh);
+  return file({ goal: goOn(job, answer), followUpOf: job.taskId }).catch((error: unknown) => {
+    // Called off before it ran: there is nothing to go on from.
+    if (/never ran/.test(errorText(error))) return file(afresh);
+    throw error;
+  });
+}
+
+/** Call off one task and the run it has going, which would otherwise work on to its end. One that ended in the meantime has nothing left to stop. */
+async function stop(client: Client, task: Pick<BoardTask, "id" | "run">, worker: string): Promise<void> {
   try {
-    await onBoard(client, "updateTask_tasks", { id: taskId, status: "cancelled" });
+    await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" });
   } catch (error) {
     if (!/\b(done|failed|cancelled)\b/.test(errorText(error))) throw error;
     return;
   }
+  const { run } = task;
   if (run === null || run === undefined) return;
   // The task is off the list either way, so a run that can't be reached is no reason to say it failed.
   await teammateOf(client, worker)
     .then(({ flow }) => client.flow(flow).request(run.requestId).abort())
     .catch(() => undefined);
+}
+/** Call off whatever of `job` is still going, whether or not this window has heard of it. */
+async function stopJob(client: Client, job: Job): Promise<void> {
+  const going = (await tasksNow(client)).filter((task) => task.labels.some((label) => label.startsWith(`${job.id}:`)) && !["done", "failed", "cancelled"].includes(task.status));
+  for (const task of going) await stop(client, task, job.to);
 }
 
 /** An edit as a screen sends it: the server says when. */
@@ -182,23 +198,31 @@ export function useNight(): Held {
     [refresh],
   );
   const hand = useCallback(
-    async (from: Night, job: Job, answer?: string): Promise<boolean> => {
+    async (job: Job, answer?: string): Promise<boolean> => {
       let taskId: string;
       try {
-        taskId = await handOver(client, from, job, answer);
+        taskId = await inTurn(() => handOver(client, job, answer));
       } catch (error) {
         await edit({ do: "refused", id: job.id, why: capital(errorText(error)) });
         // The card says why a job never started. One that has a past keeps that on the card, so this goes above it.
         if (job.taskId !== null) throw error;
         return false;
       }
-      if ((await edit({ do: "filed", id: job.id, turn: job.turn + 1, taskId })) !== undefined) return true;
-      // Taken off the card while it was being handed over.
-      await stop(client, taskId, job.to);
-      return false;
+      const next = await edit({ do: "filed", id: job.id, turn: job.turn + 1, taskId });
+      if (next?.jobs.find((one) => one.id === job.id)?.taskId === taskId) return true;
+      // Taken off the card while it was being handed over, or another window was first.
+      const extra = (await tasksNow(client)).find((task) => task.id === taskId);
+      if (extra !== undefined) await stop(client, extra, job.to);
+      return next !== undefined;
     },
     [client, edit],
   );
+
+  /** Put a hand-over on the record that it missed. */
+  const caught = async (job: Job) => {
+    const recorded = night.jobs.find((one) => one.id === job.id);
+    if (job.taskId !== null && recorded !== undefined && recorded.turn < job.turn) await edit({ do: "filed", id: job.id, turn: job.turn, taskId: job.taskId });
+  };
 
   return {
     night,
@@ -214,12 +238,12 @@ export function useNight(): Held {
         if (next === undefined) return false;
         // The night is on: it starts at once.
         const added = next.jobs.find((one) => one.id === id);
-        if (next.startedAt !== null && added !== undefined) await during(id, () => hand(next, added));
+        if (next.startedAt !== null && added !== undefined) await during(id, () => hand(added));
         return true;
       }),
     drop: (job) =>
       during(job.id, async () => {
-        if (job.taskId !== null && job.ending === null) await stop(client, job.taskId, job.to);
+        if (night.startedAt !== null) await stopJob(client, job);
         return (await edit({ do: "drop", id: job.id })) !== undefined;
       }),
     start: async () => {
@@ -227,15 +251,15 @@ export function useNight(): Held {
         const next = await edit({ do: "start" });
         if (next === undefined) return false;
         setBusy((now) => new Set([...now, ...next.jobs.map((job) => job.id)]));
-        // One after the other: they share Owl's board, and the coding tool is set before each.
-        for (const job of next.jobs) await during(job.id, () => hand(next, job));
+        // Coder's first: setting its tool waits for Owl, who is free only until the first job ends.
+        for (const job of [...next.jobs].sort((a, b) => Number(b.codeWith !== null) - Number(a.codeWith !== null))) await during(job.id, () => hand(job));
         return true;
       });
     },
     send: (job, answer) =>
       during(job.id, async () => {
-        const next = await edit({ do: "hand", id: job.id });
-        return next !== undefined && (await hand(next, job, answer));
+        await caught(job);
+        return (await edit({ do: "hand", id: job.id })) !== undefined && (await hand(job, answer));
       }),
     answer: (job, wait, answer) =>
       during(job.id, async () => {

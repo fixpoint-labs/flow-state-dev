@@ -1,6 +1,6 @@
 /*
  * The look every plugin of this set shares: spacing, buttons, the icon tile,
- * loading and error states, and motion. Colour comes only
+ * the band that says something went wrong, and motion. Colour comes only
  * from Teammates' theme variables, so Paper and Night both work.
  */
 .ns-root,
@@ -129,6 +129,11 @@
 .ns-btn[data-look="primary"]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--blue) 88%, var(--ink));
 }
+.ns-btn[data-look="primary"]:disabled {
+  background: var(--wash2);
+  color: var(--ink3);
+  opacity: 1;
+}
 .ns-btn[data-look="quiet"] {
   border-color: transparent;
   background: transparent;
@@ -182,20 +187,6 @@
   border-color: transparent;
   background: var(--redbg);
   color: var(--red);
-}
-
-/* Loading. Held back, so a quick read never flashes. */
-.ns-loading {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  animation: ns-appear var(--move) 200ms both;
-}
-.ns-loading i {
-  display: block;
-  height: 14px;
-  border-radius: var(--radius-sm);
-  background: var(--wash2);
 }
 
 @keyframes ns-appear {

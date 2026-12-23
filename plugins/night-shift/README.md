@@ -16,11 +16,12 @@ A tray for things to finish while you sleep. Drop in three jobs at 6 pm, and in 
 
 ## How it works
 
-- Pick who does each job: Researcher, Writer, Chief of Staff, or anyone you hired. Coder is offered once for each coding tool that is ready on this computer.
+- Pick who does each job: Researcher, Writer, Chief of Staff, or anyone you hired. Coder is offered once for each coding tool that is ready on this computer. When Coder changes files it stops for your review, so expect a Coder job to end the night as "needs you". You review it in Owl's conversation, not on the card.
 - Jobs start when you press **Start the night**, side by side. There is no start time.
 - **Owl** reads each finished job against what you wanted and signs it off. A teammate that answers "I couldn't get at the file" finished its task, but not your job, so the card says blocked.
 - If Owl doesn't get to it within three minutes, the card says "Finished, not checked" and shows the answer.
 - **Try again** sends a job back to the same teammate with what stopped it. **Call off** stops a job that is running.
+- The first time you open the finished card, the night plays back: a star for each job, then the dawn.
 - Each star on the card is a job, at the hour it finished.
 - If the computer sleeps or restarts, a job that was running may start over. After three tries it is marked blocked.
 

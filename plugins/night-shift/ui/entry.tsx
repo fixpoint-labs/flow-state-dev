@@ -1,12 +1,12 @@
 /** One job on the card: where it stands, its one line, and what the user can do about it. */
-import { type FormEvent, useId } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { type Held, useKept } from "./api";
-import { type Job, plain, type Seen, type Standing } from "./rules";
+import { isMoving, type Job, plain, type Seen, type Standing } from "./rules";
 import { Button } from "./shared/parts";
 import type { Links } from "./shared/page";
 import { clock } from "./sky";
 
-const WORD: Readonly<Record<Standing, string>> = { tray: "In the tray", unsent: "Not started", queued: "Up next", working: "Working", checking: "Checking", needs: "Needs you", blocked: "Blocked", done: "Done", unchecked: "Finished, not checked" };
+const WORD: Readonly<Record<Standing, string>> = { tray: "In the tray", unsent: "Not started", queued: "Starting", working: "Working", checking: "Checking", needs: "Needs you", blocked: "Blocked", done: "Done", unchecked: "Finished, not checked" };
 
 function Mark({ is }: { is: Standing }) {
   return (
@@ -17,6 +17,33 @@ function Mark({ is }: { is: Standing }) {
       {is === "blocked" || is === "unsent" ? <path d="m7 7 6 6m0-6-6 6" /> : null}
       {is === "needs" ? <path d="M7.7 7.800a2.4 2.4 0 1 1 3.4 2.200c-.8.4-1.1.8-1.1 1.600m0 2.600v.1" /> : null}
     </svg>
+  );
+}
+
+/** A button that can't be undone: the first press asks, in its place. */
+export function Sure({ label, question, yes, no, busy, describedBy, onYes }: { label: string; question: string; yes: string; no: string; busy: boolean; describedBy?: string; onYes: () => void }) {
+  const [open, setOpen] = useState<boolean>();
+  const keep = useRef<HTMLButtonElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open !== undefined) (open ? keep : first).current?.focus();
+  }, [open]);
+  if (open !== true)
+    return (
+      <Button ref={first} look="quiet" disabled={busy} aria-describedby={describedBy} onClick={() => setOpen(true)}>
+        {label}
+      </Button>
+    );
+  return (
+    <span className="ns-sure" role="group" aria-label={question}>
+      <span>{question}</span>
+      <Button look="danger" disabled={busy} onClick={onYes}>
+        {yes}
+      </Button>
+      <Button ref={keep} disabled={busy} onClick={() => setOpen(false)}>
+        {no}
+      </Button>
+    </span>
   );
 }
 
@@ -49,13 +76,14 @@ function Answer({ keep, question, yesNo, busy, primary, onAnswer }: { keep: stri
   );
 }
 
-export type EntryProps = { one: Seen; held?: Held; primary?: boolean; links?: Links; onEdit?: (job: Job) => void };
+export type EntryProps = { one: Seen; held?: Held; primary?: boolean; links?: Links; onEdit?: (job: Job) => void; onDrop?: (job: Job) => void; };
 /** Without `held` it is only to look at. */
-export function Entry({ one, held, primary = false, links = {}, onEdit }: EntryProps) {
+export function Entry({ one, held, primary = false, links = {}, onEdit, onDrop }: EntryProps) {
   const { job, is, line, at, wait } = one;
   const title = useId();
   const busy = held?.busy.has(job.id) ?? false;
   const open = is === "queued" || is === "working" || is === "checking" || wait !== null;
+  const ended = !isMoving(is);
   const said = job.ending === null ? "" : plain(job.ending.said);
   const { openTask, openTeammate } = links;
   const elsewhere = wait?.takes === "elsewhere" ? wait : undefined;
@@ -64,26 +92,34 @@ export function Entry({ one, held, primary = false, links = {}, onEdit }: EntryP
     <li className="ns-entry" data-is={is} aria-labelledby={title}>
       {is === "tray" ? null : <Mark is={is} />}
       <div className="ns-entry-body">
+        {/* In the morning the news comes first, and the job it answers below. */}
+        {ended ? (
+          <p className="ns-entry-news" key={line}>
+            {line}
+          </p>
+        ) : null}
         <h3 id={title}>{job.text}</h3>
-        {is === "tray" ? null : (
+        {ended || is === "tray" ? null : (
           <p className="ns-entry-line" key={line}>
             {line}
           </p>
         )}
-        <p className="ns-entry-who">
-          {is === "tray" ? null : <strong>{WORD[is]}</strong>}
-          <span>{job.toName}</span>
-          {at === null ? null : <span className="ns-time">{clock(at)}</span>}
-        </p>
+        {ended || is === "tray" ? (
+          <p className="ns-entry-who">
+            {is === "tray" ? null : <strong>{WORD[is]}</strong>}
+            <span>{job.toName}</span>
+            {at === null ? null : <span className="ns-time">{clock(at)}</span>}
+          </p>
+        ) : null}
         {held === undefined ? null : (
           <>
             {is === "needs" && elsewhere === undefined ? (
               <Answer key={wait?.id ?? job.turn} keep={`night-shift.answer ${wait?.id ?? `${job.id} ${job.turn}`}`} question={line} yesNo={wait?.takes === "yes-no"} busy={busy} primary={primary} onAnswer={(answer) => (wait === null ? held.send(job, String(answer)) : held.answer(job, wait, answer))} />
             ) : null}
-            {elsewhere !== undefined && go === undefined ? <p className="ns-entry-who">Answer this one where Teammates shows what needs you.</p> : null}
+            {elsewhere !== undefined && go === undefined ? <p className="ns-entry-who">Open Owl in the sidebar to answer this one.</p> : null}
             {said === "" || said === line ? null : (
               <details>
-                <summary>{is === "done" || is === "unchecked" ? "Read the whole answer" : "Read what it said"}</summary>
+                <summary>Read the full answer</summary>
                 <div className="ns-said" tabIndex={0} role="group" aria-label={`Answer from ${job.toName}`}>
                   {said}
                 </div>
@@ -101,8 +137,10 @@ export function Entry({ one, held, primary = false, links = {}, onEdit }: EntryP
                   Edit
                 </Button>
               )}
-              {is === "done" ? null : (
-                <Button look="quiet" disabled={busy} onClick={() => void held.drop(job)} aria-describedby={title}>
+              {is === "done" ? null : open && job.taskId !== null ? (
+                <Sure label="Call off" question="Stop this job?" yes="Stop it" no="Keep it going" busy={busy} describedBy={title} onYes={() => onDrop?.(job)} />
+              ) : (
+                <Button look="quiet" disabled={busy} onClick={() => onDrop?.(job)} aria-describedby={title}>
                   {open ? "Call off" : "Remove"}
                 </Button>
               )}

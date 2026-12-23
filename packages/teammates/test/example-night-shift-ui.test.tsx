@@ -18,6 +18,8 @@ afterEach(async () => {
   await closePlugins();
 });
 
+const tasksOf = async (app: OpenedPlugin) => ((await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { goal: string; status: string }[] }).tasks;
+
 async function open(model = nightModel()) {
   const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, "night-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
   const show = (on: OpenedPlugin = app) =>
@@ -70,7 +72,7 @@ describe("night-shift screens", () => {
     await headline("1 done, 1 blocked, 1 needs you");
     expect(screen.getAllByRole("listitem").map((one) => within(one).getByRole("heading").textContent)).toEqual([JOBS.needs, JOBS.blocked, JOBS.done]);
     expect(entry(JOBS.blocked).getByText("It needs a newer Node.")).toBeTruthy();
-    fireEvent.click(entry(JOBS.done).getByText("Read the whole answer"));
+    fireEvent.click(entry(JOBS.done).getByText("Read the full answer"));
     expect(entry(JOBS.done).getByText("The middle option fits best. It costs half as much.")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("1 needs you")).toBeTruthy(), SOON);
 
@@ -83,6 +85,7 @@ describe("night-shift screens", () => {
     fireEvent.click(entry(JOBS.blocked).getByRole("button", { name: "Try again" }));
     await headline("All 3 done");
     fireEvent.click(screen.getByRole("button", { name: "Clear the card" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     await headline("Drop in jobs tonight. Read one card in the morning.");
   }, 60_000);
 
@@ -102,10 +105,10 @@ describe("night-shift screens", () => {
 
     await waitFor(() => expect((entry(JOBS.slow).getByRole("button", { name: "Call off" }) as HTMLButtonElement).disabled).toBe(false), SOON);
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Call off" }));
+    fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
     await headline("1 done, 1 blocked");
     // Called off means stopped, not only out of sight.
-    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { goal: string; status: string }[] };
-    expect(tasks.find((task) => task.goal === JOBS.slow)?.status).toBe("cancelled");
+    expect((await tasksOf(app)).find((task) => task.goal === JOBS.slow)?.status).toBe("cancelled");
     await waitFor(() => expect(model.stopped).toEqual([JOBS.slow]), SOON);
   }, 60_000);
 
@@ -120,9 +123,48 @@ describe("night-shift screens", () => {
     }, SOON);
     for (const button of buttons) fireEvent.click(button);
     for (const window of [first, second]) await headline("Done", window.container);
-    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: unknown[] };
-    expect(tasks).toHaveLength(1);
+    expect(await tasksOf(app)).toHaveLength(1);
   }, 60_000);
+
+  it("still follows, and can still stop, a job whose hand-over was never saved", async () => {
+    const { app, show } = await open();
+    const losing: typeof fetch = (input, init) => (String(init?.body).includes('"do":"filed"') ? Promise.reject(new Error("The connection dropped")) : app.fetcher(input, init));
+    show({ ...app, fetcher: losing });
+    await drop(JOBS.slow);
+    fireEvent.click(screen.getByRole("button", { name: "Start the night" }));
+    await waitFor(() => expect(entry(JOBS.slow).getByText("Researcher is working on it")).toBeTruthy(), SOON);
+    await waitFor(() => expect((entry(JOBS.slow).getByRole("button", { name: "Call off" }) as HTMLButtonElement).disabled).toBe(false), SOON);
+    fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Call off" }));
+    fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: JOBS.slow })).toBeNull(), SOON);
+    expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]);
+  }, 60_000);
+
+  it("works a job again when it was taken off the card and put back in the same words", async () => {
+    const { app, show } = await open();
+    show();
+    await drop(JOBS.blocked);
+    await drop(JOBS.done);
+    fireEvent.click(screen.getByRole("button", { name: "Start the night" }));
+    await headline("1 done, 1 blocked");
+    fireEvent.click(entry(JOBS.blocked).getByRole("button", { name: "Remove" }));
+    await headline("Done");
+    fireEvent.click(screen.getByRole("button", { name: "Add another job" }));
+    await drop(JOBS.blocked, "Researcher", "Add and start");
+    await headline("1 done, 1 blocked");
+    expect((await tasksOf(app)).filter((task) => task.goal === JOBS.blocked)).toHaveLength(2);
+  }, 60_000);
+
+  it("says it can't reach Teammates, and comes back by itself", async () => {
+    const { app, show } = await open();
+    let down = true;
+    show({ ...app, fetcher: (input, init) => (down ? Promise.reject(new Error("Failed to fetch")) : app.fetcher(input, init)) });
+    await headline("Can't reach Teammates");
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await headline("Drop in jobs tonight. Read one card in the morning.");
+  }, 30_000);
 
   it("hears a job that ends with no window open, and still has the card after a restart", async () => {
     const { app, show } = await open();

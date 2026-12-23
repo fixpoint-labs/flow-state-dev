@@ -1,11 +1,11 @@
 /** Night Shift's one sheet: the tray in the evening, the same card through the night, and the outcome in the morning. */
-import { type FormEvent, type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type FocusEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Held, useHands, useKept, useNight, useSeen } from "./api";
-import { Entry } from "./entry";
-import { inOrder, isMoving, type Job, LONGEST, MOST_JOBS, see, type Seen, skyOf, tally } from "./rules";
+import { Entry, Sure } from "./entry";
+import { inOrder, isMoving, type Job, LONGEST, MOST_JOBS, type Night, NO_NIGHT, see, type Seen, skyOf, tally } from "./rules";
 import { SAMPLE } from "./sample";
 import { type Links, useStartAtTop } from "./shared/page";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
+import { Announce, Button, Problem } from "./shared/parts";
 import { clock, Sky } from "./sky";
 import "./night-shift.css";
 
@@ -96,23 +96,54 @@ function Sample({ onHide }: { onHide: () => void }) {
 
 /** Keeps a number with its word when a headline wraps. */
 const together = (text: string) => text.replace(/(\d) /g, "$1\u00a0");
-const COMPUTER = "Leave this computer on and awake, with Teammates running.";
+const STAY_ON = (
+  <>
+    <strong>This computer has to stay on.</strong> The jobs run here, so keep it awake with Teammates open.
+  </>
+);
 /** The words on the sky: the headline, and the one thing to know now. */
-function wordsOf(held: Held, seen: readonly Seen[]): [string, string] {
-  const { night, busy } = held;
+function wordsOf({ night, busy }: Held, seen: readonly Seen[]): [string, ReactNode] {
   const many = seen.length;
-  if (many === 0) return ["Drop in jobs tonight. Read one card in the morning.", COMPUTER];
-  if (night.startedAt === null) return [many === 1 ? "1 job in the tray" : `${many} jobs in the tray`, COMPUTER];
+  if (many === 0) return ["Drop in jobs tonight. Read one card in the morning.", STAY_ON];
+  if (night.startedAt === null) return [many === 1 ? "1 job in the tray" : `${many} jobs in the tray`, STAY_ON];
   if (night.jobs.some((job) => job.taskId === null && busy.has(job.id))) return ["Handing out the jobs", "Keep this page open for a moment."];
   if (skyOf(night, seen) === "night") {
     const moving = seen.filter((one) => isMoving(one.is)).length;
-    return [moving === many ? (many === 1 ? "1 job under way" : `${many} jobs under way`) : tally(seen), `${COMPUTER} You can close this page.`];
+    return [moving === many ? (many === 1 ? "1 job under way" : `${many} jobs under way`) : tally(seen), <>{STAY_ON} You can close this page.</>];
   }
-  return [tally(seen), `Started at ${clock(night.startedAt)}`];
+  if (seen.every((one) => one.is === "done")) return [tally(seen), "Everything you asked for is here."];
+  const needs = seen.filter((one) => one.is === "needs");
+  return [tally(seen), needs.some((one) => one.wait?.takes !== "elsewhere") ? "Answer below, and the job goes on." : needs.length > 0 ? "Open Owl in the sidebar to answer." : `Started at ${clock(night.startedAt)}`];
 }
 
-/** Teammates leaves the keyboard on the sidebar when a sheet opens. Bring it in: to the box for a job, or to the card. Give it back at the end. */
-function useKeyboardIn(root: RefObject<HTMLDivElement | null>, ready: boolean) {
+/** Plays the night back once, the first time the finished card is opened: its stars in order, then the dawn. Whoever was here to see it end has seen it. */
+function useReplay(night: Night, seen: readonly Seen[], ready: boolean): boolean {
+  const over = ready && night.startedAt !== null && skyOf(night, seen) === "dawn";
+  const [playing, setPlaying] = useState(false);
+  const watched = useRef(false);
+  const stars = seen.length;
+  // Before the first paint, so the dawn never shows ahead of its night.
+  useLayoutEffect(() => {
+    if (!ready || night.startedAt === null) return;
+    if (!over) {
+      watched.current = true;
+      return;
+    }
+    const mark = String(night.startedAt);
+    const fresh = !watched.current && localStorage.getItem("night-shift.seen") !== mark && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    localStorage.setItem("night-shift.seen", mark);
+    if (fresh) setPlaying(true);
+  }, [ready, over, night.startedAt]);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setTimeout(() => setPlaying(false), 900 + stars * 180);
+    return () => clearTimeout(timer);
+  }, [playing, stars]);
+  return playing;
+}
+
+/** Teammates leaves the keyboard on the sidebar when a sheet opens. Bring it in, to the box for a job or to the card; keep it there; give it back at the end. */
+function useKeyboardIn(root: RefObject<HTMLDivElement | null>, headline: RefObject<HTMLElement | null>, ready: boolean) {
   useEffect(() => {
     if (!ready || root.current === null || root.current.contains(document.activeElement)) return;
     const before = document.activeElement as HTMLElement | null;
@@ -123,13 +154,26 @@ function useKeyboardIn(root: RefObject<HTMLDivElement | null>, ready: boolean) {
       if (document.activeElement === null || document.activeElement === document.body) before?.focus?.();
     };
   }, [root, ready]);
+  // A button or a field can go away under the keyboard, in answer to it or because a job moved on. The keyboard stays on the card.
+  const last = useRef<Element | null>(null);
+  useEffect(() => {
+    if (last.current === null || last.current.isConnected || document.activeElement !== document.body) return;
+    const next = window.matchMedia("(pointer: coarse)").matches ? null : root.current?.querySelector<HTMLElement>(".ns-answer .ns-field");
+    (next ?? headline.current)?.focus({ preventScroll: true });
+  });
+  return (event: FocusEvent) => {
+    last.current = event.target;
+  };
 }
 
 export default function NightSheet(links: Links) {
   const top = useStartAtTop();
   const held = useNight();
+  const { night, busy } = held;
+  const { seen, ready } = useSeen(night, true);
   const root = useRef<HTMLDivElement | null>(null);
-  useKeyboardIn(root, held.loaded);
+  const headline = useRef<HTMLHeadingElement>(null);
+  const onFocus = useKeyboardIn(root, headline, held.loaded && ready);
   const place = useCallback(
     (node: HTMLDivElement | null) => {
       root.current = node;
@@ -137,8 +181,7 @@ export default function NightSheet(links: Links) {
     },
     [top],
   );
-  const { night, busy } = held;
-  const seen = useSeen(night);
+  const replay = useReplay(night, seen, held.loaded && ready);
   const [hidden, setHidden] = useKept("night-shift.sample-hidden", "");
   const [adding, setAdding] = useState(false);
   const [focus, setFocus] = useState(0);
@@ -151,13 +194,45 @@ export default function NightSheet(links: Links) {
     return () => window.removeEventListener("beforeunload", hold);
   }, [handing]);
 
-  if (!held.loaded) return <div className="ns-root">{held.failed === undefined ? <Loading label="Loading tonight's jobs" /> : <Problem onRetry={held.refresh}>Couldn't load your jobs. {held.failed}</Problem>}</div>;
+  if (!held.loaded || !ready) {
+    const lost = held.failed !== undefined;
+    return (
+      <div className="ns-root">
+        <section className="ns-card" role={lost ? "alert" : "status"} aria-label={lost ? undefined : "Loading tonight's jobs"}>
+          <Sky night={NO_NIGHT} seen={[]} now={0} replay>
+            {lost ? <h2 className="ns-headline">Can't reach Teammates</h2> : null}
+          </Sky>
+          {lost ? (
+            <div className="ns-foot">
+              <p className="ns-soft">The jobs on your card are kept. Check that Teammates is running, then try again.</p>
+              <Button look="primary" onClick={held.refresh}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <div className="ns-loading" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   const started = night.startedAt !== null;
-  const [headline, under] = wordsOf(held, seen);
+  const [title, under] = wordsOf(held, seen);
   const shown = started ? inOrder(seen) : seen;
   const firstNeed = shown.find((one) => one.is === "needs" && one.wait?.takes !== "elsewhere");
   const over = started && !seen.some((one) => isMoving(one.is) || one.wait !== null);
+  const start = async () => {
+    const going = held.start();
+    // The night begins at the top, whatever the tray was scrolled to, and the button that was pressed goes.
+    root.current?.scrollIntoView({ block: "start" });
+    headline.current?.focus({ preventScroll: true });
+    await going;
+  };
   const edit = async (job: Job) => {
     if (!(await held.drop(job))) return;
     // What was half-written comes back once this one is in the tray again.
@@ -169,31 +244,33 @@ export default function NightSheet(links: Links) {
   };
   const compose = <Composer key={`composer ${focus}`} held={held} primary={night.jobs.length === 0} started={started} focus={focus} />;
   return (
-    <div ref={place} tabIndex={-1} className="ns-root">
+    <div ref={place} tabIndex={-1} className="ns-root" onFocus={onFocus}>
       {held.failed === undefined ? null : <Problem onRetry={held.refresh}>Teammates isn't answering, so this may be out of date.</Problem>}
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
-      <Announce>{started ? headline : ""}</Announce>
-      <section className="ns-card" aria-label="Tonight's jobs">
-        <Sky night={night} seen={seen} now={Date.now()}>
-          <h2 className="ns-headline">{together(headline)}</h2>
+      <Announce>{started ? title : ""}</Announce>
+      <section className="ns-card" aria-label="Tonight's jobs" data-replay={replay || undefined}>
+        <Sky night={night} seen={seen} now={Date.now()} replay={replay}>
+          <h2 ref={headline} tabIndex={-1} className="ns-headline">
+            {together(title)}
+          </h2>
           <p>{under}</p>
         </Sky>
         {started ? null : compose}
-        {night.jobs.length === 0 ? null : (
-          <ul className="ns-entries">
-            {shown.map((one) => (
-              <Entry key={one.job.id} one={one} held={held} primary={one === firstNeed} links={links} onEdit={(job) => void edit(job)} />
-            ))}
-          </ul>
-        )}
         {!started && night.jobs.length > 0 ? (
-          <div className="ns-foot">
-            <p className="ns-soft">They start as soon as you press. If the computer sleeps or restarts, a job may start over.</p>
-            <Button look="primary" disabled={busy.size > 0} onClick={() => void held.start()}>
+          <div className="ns-foot ns-ready">
+            <p className="ns-soft">They start right away. If this computer sleeps, they wait until it wakes, and one may start over.</p>
+            <Button look="primary" disabled={busy.size > 0} onClick={() => void start()}>
               Start the night
             </Button>
           </div>
         ) : null}
+        {night.jobs.length === 0 ? null : (
+          <ul className="ns-entries">
+            {shown.map((one) => (
+              <Entry key={one.job.id} one={one} held={held} primary={one === firstNeed} links={links} onEdit={(job) => void edit(job)} onDrop={(job) => void held.drop(job)} />
+            ))}
+          </ul>
+        )}
         {started ? (
           <div className="ns-foot">
             <Button
@@ -205,10 +282,8 @@ export default function NightSheet(links: Links) {
             >
               {adding ? "Close" : "Add another job"}
             </Button>
-            {over ? (
-              <Button disabled={busy.size > 0} onClick={() => void held.clear()}>
-                Clear the card
-              </Button>
+            {over && firstNeed === undefined ? (
+              <Sure label="Clear the card" question={seen.length === 1 ? "Clear it? The answer stays with Owl." : `Clear all ${seen.length}? The answers stay with Owl.`} yes="Clear" no="Keep" busy={busy.size > 0} onYes={() => void held.clear()} />
             ) : null}
           </div>
         ) : null}

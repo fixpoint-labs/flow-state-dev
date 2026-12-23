@@ -45,7 +45,7 @@ export const LONGEST = { text: 600, line: 140, said: 12_000, refused: 400 } as c
 export const CHECK_MS = 3 * 60_000;
 
 /** How long a window may take to hand a job over before it is offered again. */
-export const HAND_OVER_MS = 20_000;
+export const HAND_OVER_MS = 60_000;
 
 export type NewJob = Pick<Job, "id" | "text" | "to" | "toName" | "codeWith">;
 /** What a screen may do. */
@@ -110,7 +110,8 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
     case "filed": {
       const job = jobOf(edit.id);
       if (edit.turn < job.turn) return night;
-      // Its ending may have been heard before this, when the task was quick.
+      // Its ending may have been heard before this, when the task was quick. Never pair it with another task.
+      if (edit.turn === job.turn && job.ending !== null && job.taskId !== edit.taskId) return night;
       if (edit.turn === job.turn) return put({ ...job, taskId: edit.taskId, handedAt: null, refused: null });
       return put({ ...job, turn: edit.turn, taskId: edit.taskId, handedAt: null, refused: null, ending: null, signed: null });
     }
@@ -156,13 +157,22 @@ export interface Wait {
   /** Where the answer goes: the task's own question, or a stopped run. */
   readonly run: { readonly flow: string; readonly requestId: string; readonly suspensionId: string } | null;
 }
-/** What the task list says of a job's task right now. */
+/** What the task list says of one task right now. */
 export interface Live {
+  readonly id: string;
+  readonly labels: readonly string[];
   readonly status: string;
   readonly startedAt: number | null;
   readonly completedAt: number | null;
-  readonly error: string | null;
   readonly waits: readonly Wait[];
+}
+
+/** The label a job's task carries, so its task is found even when the save that says which one was lost. */
+export const labelOf = (id: string, turn: number): string => `${id}:${turn}`;
+/** `job` with a hand-over the record missed: the page that made it closed, or its save was lost. */
+export function caughtUp(job: Job, tasks: readonly Live[]): Job {
+  const next = tasks.find((task) => task.labels.includes(labelOf(job.id, job.turn + 1)));
+  return next === undefined ? job : caughtUp({ ...job, turn: job.turn + 1, taskId: next.id, handedAt: null, refused: null, ending: null, signed: null }, tasks);
 }
 
 /** Where a job stands. `needs`, `blocked`, `done` and `unchecked` are the morning's; the others are still moving. */
@@ -177,6 +187,15 @@ export interface Seen {
   readonly wait: Wait | null;
 }
 
+/** What a teammate said at the end of its task. */
+export const wordsOf = (output: unknown): string => {
+  if (typeof output === "string") return output;
+  // A coding run answers with a record of the run, its words under `answer`.
+  const { answer, text } = (output ?? {}) as { answer?: unknown; text?: unknown };
+  const words = answer ?? text;
+  return typeof words === "string" ? words : "";
+};
+
 /** The first plain line of an answer. */
 export const firstLine = (said: string): string => cut(plain(said).split("\n").map((line) => line.trim()).find((line) => line !== "") ?? "", LONGEST.line);
 /** An answer without the marks of Markdown that read badly as plain text. */
@@ -186,19 +205,22 @@ export const plain = (said: string): string => said.replace(/\*\*|__|`/g, "").re
 export function see(night: Night, job: Job, live: Live | undefined, now: number): Seen {
   const seen = (is: Standing, line: string, at: number | null = null, wait: Wait | null = null): Seen => ({ job, is, line, at, wait });
   if (night.startedAt === null) return seen("tray", "");
-  if (isHanded(job, now)) return seen("queued", `Going to ${job.toName}`);
+  if (isHanded(job, now)) return seen("queued", `Handing it to ${job.toName}`);
   if (job.taskId === null) return seen("unsent", job.refused ?? "Not started yet");
-  // What the list says wins only where the record hasn't heard: a task that ended a moment ago.
-  const ending = job.ending ?? (live === undefined || live.completedAt === null || !["done", "failed", "cancelled"].includes(live.status) ? null : { how: live.status === "done" ? "completed" : live.status === "failed" ? "errored" : "cancelled", said: live.error ?? "", at: live.completedAt });
-  if (ending === null) {
+  // Tried again from the task list in Teammates: how it ended before no longer counts.
+  const again = live !== undefined && ["queued", "running", "waiting"].includes(live.status);
+  const { ending } = job;
+  if (ending === null || again) {
     const wait = live?.waits[0];
     if (wait !== undefined) return seen("needs", wait.prompt, wait.since, wait);
-    return live?.startedAt == null ? seen("queued", `${job.toName} is about to start`) : seen("working", `${job.toName} is on it`);
+    // Endings are heard one by one, after Owl's replies.
+    if (live !== undefined && live.completedAt !== null && !again) return seen("checking", "Finished. Owl reads it next");
+    return live?.startedAt == null ? seen("queued", `${job.toName} is about to start`) : seen("working", `${job.toName} is working on it`);
   }
   if (job.signed !== null && (ending.how === "completed" || job.signed.as !== "done")) return seen(job.signed.as, job.signed.line, ending.at);
   if (ending.how === "cancelled") return seen("blocked", "Called off before it finished", ending.at);
   if (ending.how === "errored") return seen("blocked", firstLine(ending.said) || "It stopped without saying why", ending.at);
-  return now - ending.at < CHECK_MS ? seen("checking", "Owl is reading the answer") : seen("unchecked", firstLine(ending.said) || "Finished without an answer", ending.at);
+  return now - ending.at < CHECK_MS ? seen("checking", "Finished. Owl is checking the answer") : seen("unchecked", firstLine(ending.said) || "Finished without an answer", ending.at);
 }
 
 export const isMoving = (is: Standing): boolean => is === "queued" || is === "working" || is === "checking" || is === "tray";

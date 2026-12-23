@@ -10,7 +10,7 @@ export const SAMPLE: Night = {
   version: 0,
   jobs: [
     job("s1", "Writer", "Draft the note to customers about the new prices", "needs", "Should customers from before May keep the old price?", 1.2, ""),
-    job("s2", "Coder", "Update the test tools to the latest version", "blocked", "The new version needs a newer Node than this project uses.", 3.1, ""),
-    job("s3", "Researcher", "Compare the three hosting options for the new site", "done", "The middle option fits best: same speed, about half the price.", 6.4, ""),
+    job("s2", "Coder (Codex)", "Update the test tools to the latest version", "blocked", "The new version needs a newer Node than this project uses.", 4.6, ""),
+    job("s3", "Researcher", "Compare the three hosting options for the new site", "done", "The middle option fits best: same speed, about half the price.", 11.6, ""),
   ],
 };

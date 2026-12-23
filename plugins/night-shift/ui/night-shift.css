@@ -17,7 +17,7 @@
 /* Sky */
 .ns-sky {
   position: relative;
-  min-height: 196px;
+  min-height: 216px;
   overflow: hidden;
   background: #171a33;
   color: #fff;
@@ -45,7 +45,7 @@
 .ns-sky-words {
   position: relative;
   z-index: 1;
-  max-width: 480px;
+  max-width: 520px;
   padding: var(--s5) var(--s5) 0;
 }
 .ns-root .ns-headline {
@@ -57,12 +57,30 @@
 }
 .ns-sky-words p:not(.ns-headline) {
   margin-top: var(--s1);
-  color: rgb(255 255 255 / 0.86);
+  color: rgb(255 255 255 / 0.9);
   text-wrap: pretty;
+}
+.ns-sky-words strong {
+  color: #fff;
+  font-weight: 600;
+}
+.ns-headline:focus {
+  outline: none;
+}
+.ns-headline:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+}
+/* The night played back: dark, the stars one by one, then the card's news. */
+.ns-card[data-replay] :is(.ns-sky-words, .ns-entries, .ns-foot) {
+  opacity: 0;
+}
+:is(.ns-sky-words, .ns-entries, .ns-foot) {
+  transition: opacity calc(var(--settle) * 2);
 }
 .ns-heaven {
   position: absolute;
-  inset: 84px 0 46px;
+  inset: 112px 0 46px;
 }
 .ns-moon,
 .ns-sun {
@@ -71,7 +89,7 @@
   transition: transform calc(var(--settle) * 3) var(--ease), opacity calc(var(--settle) * 2);
 }
 .ns-moon {
-  top: -56px;
+  top: -84px;
   right: 40px;
   width: 38px;
   height: 38px;
@@ -108,7 +126,7 @@
   color: #fff;
   filter: drop-shadow(0 0 6px rgb(255 255 255 / 0.7));
   transition: left var(--settle) var(--ease);
-  animation: ns-star calc(var(--settle) * 1.5) var(--spring) both;
+  animation: ns-star calc(var(--settle) * 1.5) calc(var(--i, 0) * 180ms) var(--spring) both;
 }
 .ns-star svg {
   display: block;
@@ -182,7 +200,7 @@
 .ns-entry[data-is="needs"] {
   background: var(--hlbg);
 }
-.ns-entry-body {
+.ns-entry .ns-entry-body {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -195,6 +213,26 @@
   font-weight: 600;
   line-height: 1.35;
   white-space: pre-line;
+}
+.ns-entry .ns-entry-news {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  animation: ns-appear var(--settle) both;
+}
+.ns-entry .ns-entry-news + h3 {
+  color: var(--ink2);
+  font-size: 14px;
+  font-weight: 400;
+}
+/* A long job is cut while its answer is closed, and whole with it. */
+.ns-entry:has(details:not([open])) .ns-entry-news + h3 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .ns-entry-line {
   overflow-wrap: anywhere;
@@ -248,7 +286,7 @@
   fill: var(--hl);
 }
 .ns-mark[data-is="queued"] circle {
-  stroke: var(--line3);
+  stroke: var(--ink4);
 }
 .ns-mark[data-is="working"] circle,
 .ns-mark[data-is="checking"] circle {
@@ -286,6 +324,46 @@
   gap: 0;
   margin: 0;
 }
+/* Asks before it does it, where the button was. */
+.ns-sure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 13px;
+}
+.ns-foot > .ns-sure,
+.ns-foot > [data-look="quiet"] {
+  margin-left: auto;
+}
+.ns-chip {
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--hl);
+  color: #1b1a15;
+  font-weight: 600;
+}
+.ns-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+  padding: var(--s5);
+  animation: ns-appear var(--move) 200ms both;
+}
+.ns-loading i {
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+}
+.ns-loading i:nth-child(2) {
+  width: 78%;
+}
+.ns-loading i:nth-child(3) {
+  width: 60%;
+}
+.ns-acts[data-aside]:has(.ns-sure) {
+  position: static;
+}
 .ns-answer {
   display: flex;
   flex-wrap: wrap;
@@ -322,6 +400,10 @@
   gap: var(--s2) var(--s4);
   padding: var(--s4) var(--s5);
 }
+.ns-ready {
+  border-bottom: 1px solid var(--line);
+  background: var(--wash);
+}
 .ns-foot .ns-soft {
   flex: 1 1 260px;
 }
@@ -338,7 +420,8 @@
   border-top: 1px solid var(--line);
 }
 .ns-card > .ns-soft {
-  padding: 0 var(--s5) var(--s5);
+  padding: var(--s4) var(--s5);
+  border-bottom: 1px solid var(--line);
 }
 .ns-composer > label {
   font-size: 15px;
@@ -365,6 +448,7 @@
 }
 .ns-composer-foot select {
   width: auto;
+  min-width: 160px;
   max-width: 230px;
 }
 
@@ -413,6 +497,11 @@
   }
   .ns-moon {
     display: none;
+  }
+  .ns-sun {
+    right: 20px;
+    width: 48px;
+    height: 48px;
   }
   .ns-hours {
     inset-inline: var(--s4);

@@ -17,7 +17,7 @@ var NO_NIGHT = { startedAt: null, jobs: [], version: 0 };
 var MOST_JOBS = 8;
 var LONGEST = { text: 600, line: 140, said: 12e3, refused: 400 };
 var CHECK_MS = 3 * 6e4;
-var HAND_OVER_MS = 2e4;
+var HAND_OVER_MS = 6e4;
 var Refused = class extends Error {
 };
 var oneLine = (text) => text.trim().replace(/\s+/g, " ");
@@ -59,6 +59,7 @@ function changed(night, edit2) {
     case "filed": {
       const job2 = jobOf(edit2.id);
       if (edit2.turn < job2.turn) return night;
+      if (edit2.turn === job2.turn && job2.ending !== null && job2.taskId !== edit2.taskId) return night;
       if (edit2.turn === job2.turn) return put({ ...job2, taskId: edit2.taskId, handedAt: null, refused: null });
       return put({ ...job2, turn: edit2.turn, taskId: edit2.taskId, handedAt: null, refused: null, ending: null, signed: null });
     }
@@ -89,6 +90,12 @@ function apply(night, edit2) {
   const next = changed(night, edit2);
   return next === night ? night : { ...next, version: night.version + 1 };
 }
+var wordsOf = (output) => {
+  if (typeof output === "string") return output;
+  const { answer: answer2, text } = output ?? {};
+  const words = answer2 ?? text;
+  return typeof words === "string" ? words : "";
+};
 
 // ../../plugins/night-shift/kit/store.ts
 var id = z.string().min(1).max(80);
@@ -158,11 +165,6 @@ var settled = z3.object({
   task: z3.object({ id: z3.string(), metadata: z3.record(z3.unknown()).optional() }).passthrough()
 }).passthrough();
 var mark = z3.object({ job: z3.string(), turn: z3.number() });
-var wordsOf = (output) => {
-  if (typeof output === "string") return output;
-  const text = output?.text;
-  return typeof text === "string" ? text : output == null ? "" : JSON.stringify(output);
-};
 var hearEnding = handler2({
   name: "night-shift-hear-ending",
   inputSchema: settled,
