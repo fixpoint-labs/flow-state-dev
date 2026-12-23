@@ -61,7 +61,7 @@ export function useAddNote(onDone?: () => void) {
 ```
 
 The team, its tasks and its conversations are Workforce's, and its own client reads them. Never type
-out a `workforce-roster` view or work out a conversation's id:
+out a `workforce-roster` view or work out a conversation's id. These go in `ui/api.ts` too:
 
 ```ts
 import { useMemo } from "react";
