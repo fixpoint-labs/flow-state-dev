@@ -81,7 +81,7 @@ describe("budget-keeper screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch Writer to Haiku 5.5" }));
     fireEvent.click(await screen.findByRole("button", { name: "Done" }));
     expect(await screen.findByText("Writer now runs on Haiku 5.5.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Switch Writer back to Opus 5.6" }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch back Writer to Opus 5.6" }));
     await waitFor(() => expect(screen.queryByText(/now runs on/)).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
@@ -120,7 +120,7 @@ describe("budget-keeper screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     // The two calls of the comparison are in the total, on a line of their own.
     expect(screen.getByText("What comparing models used")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Switch Writer back to GPT 6 Sol" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Switch back Writer to GPT 6 Sol" }));
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(DEAR), later);
   });
 
@@ -192,7 +192,7 @@ describe("budget-keeper screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Switch Writer to GPT 6 Luna" }, later));
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);
     fireEvent.click(await screen.findByRole("button", { name: "Done" }, later));
-    expect(await screen.findByRole("button", { name: "Switch Writer back to GPT 6 Sol" }, later)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Switch back Writer to GPT 6 Sol" }, later)).toBeTruthy();
   });
 
   it("shows a comparison that didn't work until it is dismissed", async () => {

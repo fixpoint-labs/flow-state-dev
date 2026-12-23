@@ -199,7 +199,7 @@ function Moved({ books, moved, nameOf, undo, busy }: { books: Books; moved: read
               </strong>{" "}
               <span className="bk-dim">It ran on {modelName(from)} before.</span>
             </span>
-            <Button aria-label={`Switch ${nameOf(worker)} back to ${modelName(from)}`} disabled={busy} onClick={() => void undo(() => books.moveBack(worker))}>
+            <Button aria-label={`Switch back ${nameOf(worker)} to ${modelName(from)}`} disabled={busy} onClick={() => void undo(() => books.moveBack(worker))}>
               Switch back
             </Button>
           </li>
@@ -286,7 +286,7 @@ function CostEntry({ cost, name, books, options, onTry, period, byTokens }: { co
                     {modelName(one.model)} <span className="bk-dim">{percent(one.saves)} cheaper · {heldUp(one.verdict)}</span>
                   </span>
                   {comparable(books.list, books.modelOf(cost.worker), one.model) ? (
-                    <Button onClick={() => onTry({ worker: cost.worker, to: one.model, period })} aria-label={`Compare ${modelName(one.model)} blind for ${name}`}>
+                    <Button onClick={() => onTry({ worker: cost.worker, to: one.model, period })} aria-label={`Compare blind: ${modelName(one.model)} for ${name}`}>
                       Compare blind
                     </Button>
                   ) : null}
