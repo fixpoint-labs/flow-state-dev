@@ -7,7 +7,7 @@ import { apply, type Edit, type Game, MOST, Refused, type Summary, summaryOf } f
 
 export const id = z.string().regex(/^[\w-]{1,60}$/);
 const values = z.record(z.array(z.number()).max(MOST.list));
-const sectionSchema = z.object({ id, title: z.string(), text: z.string(), ahead: z.boolean() });
+const sectionSchema = z.object({ id, title: z.string(), text: z.string(), ahead: z.boolean(), gone: z.boolean() });
 const dialSchema = z.object({
   key: z.string(),
   name: z.string(),
@@ -57,7 +57,7 @@ export const gameSchema = z.object({
 /** The edits a screen may send. Finishing a build is the maker's alone. */
 export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("tune"), version: id, values: z.record(z.array(z.number()).max(MOST.list).nullable()) }),
-  z.object({ do: z.literal("write"), version: id, sections: z.array(sectionSchema).max(MOST.sections + 1).nullable() }),
+  z.object({ do: z.literal("write"), version: id, sections: z.array(sectionSchema).max(MOST.sections).nullable() }),
   z.object({ do: z.literal("save"), version: id, id, title: z.string() }),
   z.object({ do: z.literal("build"), id, from: id, ask: z.string(), conversation: id }),
   z.object({ do: z.literal("retry"), id, conversation: id }),
@@ -66,7 +66,8 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("unnote"), id }),
   z.object({ do: z.literal("play"), ...played }),
   z.object({ do: z.literal("trouble"), version: id, text: z.string().max(400) }),
-  z.object({ do: z.literal("rename"), title: z.string() }),
+  z.object({ do: z.literal("rename"), title: z.string(), version: id, name: z.string() }),
+  z.object({ do: z.literal("unreached"), id, conversation: id }),
 ]);
 
 /** What every block that reads or changes a game declares. Read one game, or one build's code, at a time. */
@@ -87,9 +88,10 @@ const kept = (ctx: BlockContext) => ctx.resources as unknown as { gameDesigns: K
 
 export const readGame = async (ctx: BlockContext, game: string): Promise<Game | undefined> => (await kept(ctx).gameDesigns.getOptional(game))?.state;
 /** Every game in a few words each, the last touched first. */
-export const listGames = async (ctx: BlockContext): Promise<readonly Summary[]> => (await kept(ctx).gameDesigns.list()).map(({ state }) => summaryOf(state)).sort((a, b) => b.at - a.at);
+export const listGames = async (ctx: BlockContext): Promise<readonly Summary[]> => (await kept(ctx).gameDesigns.list()).map(({ state }) => summaryOf(state, Date.now())).sort((a, b) => b.at - a.at);
 export const readGames = async (ctx: BlockContext): Promise<readonly Game[]> => (await kept(ctx).gameDesigns.list()).map(({ state }) => state);
 export const readCode = async (ctx: BlockContext, code: string): Promise<string | undefined> => (await kept(ctx).gameDesignCode.getOptional(code))?.state.code;
+export const deleteCode = (ctx: BlockContext, code: string): Promise<void> => kept(ctx).gameDesignCode.delete(code);
 export const writeCode = (ctx: BlockContext, code: string, text: string): Promise<unknown> => kept(ctx).gameDesignCode.upsert(code, { code: text });
 
 export async function addGame(ctx: BlockContext, game: Game): Promise<void> {

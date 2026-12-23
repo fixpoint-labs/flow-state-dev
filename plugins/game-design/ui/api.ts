@@ -41,7 +41,12 @@ export function useShelf(refresh: () => void) {
     act(async () => {
       const version = { id: newId("v"), conversation: newId("game") };
       const id = took(await run<Answer>("start", { id: newId("g"), idea, version }));
-      await putToWork(client, run, id, version.id, version.conversation, "First version");
+      try {
+        await putToWork(client, run, id, version.id, version.conversation, "First version");
+      } catch {
+        // The game is there, and its version says what went wrong and offers another try.
+        await run("edit", { game: id, edits: [{ do: "unreached", id: version.id, conversation: version.conversation }] });
+      }
       return id;
     });
   const sample = () => act(async () => took(await run<Answer>("loadSample")));
@@ -53,7 +58,7 @@ export function useShelf(refresh: () => void) {
   return { start, sample, remove, busy, problem };
 }
 
-/** Give Game Maker one version to build, in a conversation of its own. When it can't be reached, the version says so. */
+/** Give Game Maker one version to build, in a conversation of its own. */
 async function putToWork(client: Client, run: ReturnType<typeof useRun>, game: string, version: string, sessionId: string, title: string): Promise<void> {
   const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
   const found = roster.find((one) => one.id === MAKER);
@@ -67,14 +72,21 @@ export interface Held {
   /** The server's clock, which says how long a build has run. */
   readonly clock: () => number;
   /** Draw `edits` now and store them. Resolves false when they didn't hold. */
-  readonly edit: (edits: readonly Edit[]) => Promise<boolean>;
+  readonly edit: (edits: readonly Edit[], undo?: Undo) => Promise<boolean>;
+  /** The last change that threw something away, to take back. Goes with the next edit. */
+  readonly undo: Undo | undefined;
   /** Move numbers of a version. Drawn at once, stored when the hand rests. `null` puts one back. */
   readonly tune: (version: string, values: Readonly<Record<string, readonly number[] | null>>) => void;
-  /** Have a version built from another. The new version's id, or nothing when it was refused. */
-  readonly build: (from: string, ask: string) => string | undefined;
+  /** Have a version built from another. Resolves false when that wasn't stored. */
+  readonly build: (from: string, ask: string) => Promise<boolean>;
   readonly retry: (version: Version) => void;
   readonly problem: string | undefined;
   readonly dismiss: () => void;
+}
+/** What was thrown away, in words, and the edits that bring it back. */
+export interface Undo {
+  readonly words: string;
+  readonly edits: readonly Edit[];
 }
 interface Entry {
   readonly edits: readonly Edit[];
@@ -116,8 +128,11 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
   const drawn = useRef(game);
   drawn.current = game;
 
+  const [undo, setUndo] = useState<Undo>();
   const send = useCallback(
-    (edits: readonly Edit[]): Promise<boolean> => {
+    (edits: readonly Edit[], back?: Undo): Promise<boolean> => {
+      // A round that ends by itself, or an error it hits, leaves the offer standing.
+      if (edits.some((one) => one.do !== "play" && one.do !== "trouble")) setUndo(back);
       const at = clock();
       try {
         drawn.current = apply(drawn.current!, edits, at);
@@ -175,9 +190,9 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
     [settle],
   );
   const edit = useCallback<Held["edit"]>(
-    (edits) => {
+    (edits, back) => {
       settle();
-      return send(edits);
+      return send(edits, back);
     },
     [send, settle],
   );
@@ -187,20 +202,19 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
       try {
         await putToWork(client, run, id, version, conversation, title);
       } catch (error) {
+        await send([{ do: "unreached", id: version, conversation }]);
         setProblem(`Game Maker didn’t get this. ${errorText(error)}`);
       }
     },
-    [client, run, id],
+    [client, run, id, send],
   );
   const build = useCallback<Held["build"]>(
     (from, ask) => {
       const version = { id: newId("v"), conversation: newId("game") };
       settle();
-      const before = drawn.current;
       const stored = send([{ do: "build", ...version, from, ask }]);
-      if (drawn.current === before) return undefined;
       void stored.then((held) => (held ? work(version.id, version.conversation, ask || "Follow the document") : undefined));
-      return version.id;
+      return stored;
     },
     [send, settle, work],
   );
@@ -214,7 +228,7 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
 
   const now = useMemo(() => (game === undefined || moving === undefined ? game : over(game, [{ edits: [{ do: "tune", ...moving }], at: game.at }])), [game, moving]);
   const dismiss = useCallback(() => setProblem(undefined), []);
-  const held = useMemo(() => (now === undefined ? undefined : { game: now, clock, edit, tune, build, retry, problem, dismiss }), [now, clock, edit, tune, build, retry, problem, dismiss]);
+  const held = useMemo(() => (now === undefined ? undefined : { game: now, clock, edit, undo, tune, build, retry, problem, dismiss }), [now, clock, edit, undo, tune, build, retry, problem, dismiss]);
   return { held, gone: value !== undefined && value.game === null, failed, refresh };
 }
 
@@ -248,7 +262,7 @@ export function useCode(id: string): CodeRead {
       gone = true;
     };
   }, [client, id, key, known, tries]);
-  return { code: known, failed, retry: () => setTries((now) => now + 1) };
+  return { code: known, failed: known === undefined && failed, retry: () => setTries((now) => now + 1) };
 }
 
 /** The time on `clock`, once a second while `on`. */

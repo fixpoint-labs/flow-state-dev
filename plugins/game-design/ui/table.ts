@@ -31,6 +31,8 @@ export interface Table {
   readonly pause: () => void;
   readonly resume: () => void;
   readonly playing: boolean;
+  /** The seats last played, which `resume` goes on with. */
+  readonly lately: () => readonly number[];
   readonly slow: boolean;
   readonly setSlow: (slow: boolean) => void;
   readonly press: (key: Key, down: boolean) => void;
@@ -81,6 +83,13 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
   });
   const seed = useRef(newSeed());
   const hands = useRef({ held: new Set<Key>(), pressed: new Set<Key>(), pointer: { ...NO_KEYS.pointer, pressed: false, down: false } });
+  const lately = useRef<readonly number[]>([]);
+  // A key or button let go while nothing listens would stay down.
+  const letGo = useCallback(() => {
+    hands.current.held.clear();
+    hands.current.pressed.clear();
+    Object.assign(hands.current.pointer, { down: false, pressed: false });
+  }, []);
   const [slow, setSlow] = useState(false);
 
   const enter = useCallback((at: number, phase: Phase) => {
@@ -156,10 +165,11 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
 
   const over = useCallback(
     (at: number, ending: Ending) => {
+      if (!now.current.some((phase, other) => other !== at && phase.at === "playing")) letGo();
       enter(at, { at: "over", ending });
       latest.current.events.onOver?.(at, ending, players.current[at]!.tuned);
     },
-    [enter],
+    [enter, letGo],
   );
   useEffect(() => {
     const listen = (event: MessageEvent) => {
@@ -184,7 +194,10 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
         player.since = performance.now();
         if (player.trial > 0) {
           player.trial -= 1;
-          if (player.trial === 0) enter(at, { at: "waiting" });
+          if (player.trial === 0) {
+            player.stale = 0;
+            enter(at, { at: "waiting" });
+          }
           return;
         }
         if (player.stale > 0) player.stale -= 1;
@@ -249,8 +262,8 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
       },
       play: (which, fresh = true) => {
         if (fresh && which.some((at) => now.current[at]?.at !== "waiting")) seed.current = newSeed();
-        hands.current.held.clear();
-        hands.current.pressed.clear();
+        letGo();
+        lately.current = which;
         now.current.forEach((phase, at) => {
           if (which.includes(at)) {
             if (phase.at === "loading" || phase.at === "broken") return;
@@ -263,8 +276,12 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
         players.current[at] = newPlayer();
         enter(at, { at: "loading" });
       },
-      pause: () => now.current.forEach((phase, at) => phase.at === "playing" && enter(at, { at: "paused" })),
-      resume: () => now.current.forEach((phase, at) => phase.at === "paused" && enter(at, { at: "playing" })),
+      pause: () => {
+        letGo();
+        now.current.forEach((phase, at) => phase.at === "playing" && enter(at, { at: "paused" }));
+      },
+      lately: () => lately.current,
+      resume: () => now.current.forEach((phase, at) => phase.at === "paused" && lately.current.includes(at) && enter(at, { at: "playing" })),
       press: (key, down) => {
         const { held, pressed } = hands.current;
         if (down && !held.has(key)) pressed.add(key);
@@ -277,13 +294,10 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
         if (down && !pointer.down) pointer.pressed = true;
         pointer.down = down;
       },
-      release: () => {
-        hands.current.held.clear();
-        hands.current.pointer.down = false;
-      },
+      release: letGo,
       seconds: (at) => (players.current[at]?.steps ?? 0) / PACE,
     }),
-    [phases, playing, slow, enter, round],
+    [phases, playing, slow, enter, round, letGo],
   );
 }
 

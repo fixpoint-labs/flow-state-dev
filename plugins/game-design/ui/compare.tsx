@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import { type Held, useCode } from "./api";
 import { type Ending } from "./frame";
-import { differences, isChanged, rewritten, settingsOf, type Side, tallyOf, tallyWords, pieces, inBrief, type Values, type Version } from "./rules";
+import { differences, isChanged, rewritten, sectionsOf, settingsOf, type Side, tallyOf, tallyWords, pieces, inBrief, type Values, type Version } from "./rules";
 import { Button } from "./shared/parts";
 import { Controls, Stage, type StageHandle } from "./stage";
 import { useTable } from "./table";
@@ -19,7 +19,7 @@ export function Compare({ held, sides, onSides, onPlayed, onBroken }: { held: He
   const ready = game.versions.filter((one) => one.state === "ready");
   const found = sides.map(({ version, changed }): Side => {
     const one = ready.find((other) => other.id === version) ?? ready[0]!;
-    return { version: one, values: changed ? one.changes.values : NONE };
+    return { version: one, values: changed ? one.changes.values : NONE, sections: changed ? sectionsOf(one) : one.sections };
   }) as [Side, Side];
   const codes = [useCode(found[0].version.code), useCode(found[1].version.code)] as const;
   const settings = JSON.stringify(found.map(({ version, values }) => settingsOf(version, values)));
@@ -41,7 +41,7 @@ export function Compare({ held, sides, onSides, onPlayed, onBroken }: { held: He
   };
   const playable = table.phases.every((phase) => phase.at !== "loading" && phase.at !== "broken");
   const rows = differences(found[0], found[1]);
-  const words = rewritten(found[0].version, found[1].version);
+  const words = rewritten(found[0], found[1]);
   return (
     <div className="gd-compare">
       <div className="gd-two">
@@ -61,16 +61,16 @@ export function Compare({ held, sides, onSides, onPlayed, onBroken }: { held: He
                   <option key={one.id} value={one.id}>
                     {one.number}. {one.title}
                   </option>,
-                  ...(isChanged(one) || (one.id === side.version.id && sides[at]!.changed) ? [<option key={`${one.id}+`} value={`${one.id}+`}>{`${one.number}. ${one.title}, with your changes`}</option>] : []),
+                  ...(isChanged(one) || (one.id === side.version.id && sides[at]!.changed) ? [<option key={`${one.id}+`} value={`${one.id}+`}>{`${one.number}. ${one.title}, draft`}</option>] : []),
                 ])}
               </select>
             </div>
             <Stage ref={stages[at]!} table={table} at={at} id={`${at}/${side.version.id}`} code={codes[at]!} label={`Version ${side.version.number}, ${side.version.title}`} onPlay={() => play(both && table.phases[1 - at]?.at === "over" ? [at, 1 - at] : [at])} playWords={`Play ${side.version.number}`} />
-            <small className="gd-tally">{tallyWords(tallyOf(game, side.version.id))}</small>
+            <small className="gd-tally">{tallyWords(tallyOf(game, side.version.id, side.values))}</small>
           </section>
         ))}
       </div>
-      <Controls table={table} onRestart={() => play(both ? [0, 1] : [Math.max(0, table.phases.findIndex((phase) => phase.at === "playing" || phase.at === "paused"))])}>
+      <Controls table={table} onRestart={() => play(table.lately())}>
         <Button look="primary" disabled={!playable} onClick={() => play([0, 1])}>
           Play both at once
         </Button>
@@ -90,7 +90,7 @@ export function Compare({ held, sides, onSides, onPlayed, onBroken }: { held: He
                 {found.map((side, at) => (
                   <th key={at} scope="col">
                     Version {side.version.number}
-                    {sides[at]!.changed ? ", changed" : ""}
+                    {sides[at]!.changed ? ", draft" : ""}
                   </th>
                 ))}
               </tr>

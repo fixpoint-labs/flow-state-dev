@@ -2,7 +2,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { download, fileName, type Held, own, useCode, useGame, useTick } from "./api";
 import { Compare, type Pick } from "./compare";
-import { type Dial, documentOf, type Game, isChanged, isLate, numbersOf, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, changedWords } from "./rules";
+import { type Dial, documentOf, type Game, isChanged, isLate, numbersOf, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, LONGEST } from "./rules";
 import { Dials, type Tuning, useShown } from "./dials";
 import { Document } from "./document";
 import { type Ending, standalone } from "./frame";
@@ -95,7 +95,7 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
                 <b>{one.number}</b>
                 <span>
                   {one.state === "building" ? "Being built" : one.state === "failed" ? "Didn’t work" : one.title}
-                  {one.state === "ready" && isChanged(one) ? <i title="Has changes you haven’t saved">changed</i> : null}
+                  {one.state !== "ready" ? null : one.trouble !== "" ? <i data-tone="problem">breaks</i> : isChanged(one) && carriedBy(game, one) === undefined ? <i title="Has changes that aren’t a version yet">draft</i> : null}
                 </span>
               </button>
             </li>
@@ -104,8 +104,9 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
         <Button aria-pressed={sides !== undefined} disabled={sides === undefined && (version.state !== "ready" || (other === undefined && !isChanged(version)))} onClick={() => (sides === undefined ? compare(other?.id ?? version.id, version.id) : setSides(undefined))}>
           Compare
         </Button>
-        <More held={held} version={version} onOpen={open} />
+        <More held={held} version={version} />
       </nav>
+      {sides !== undefined ? null : <About key={`about ${version.id}`} held={held} version={version} onOpen={open} />}
       {held.problem === undefined ? null : (
         <div role="alert" className="gd-note" data-tone="problem">
           <span>{held.problem}</span>
@@ -113,6 +114,12 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
         </div>
       )}
       {failed === undefined ? null : <Problem onRetry={onRetry}>This may be out of date.</Problem>}
+      {held.undo === undefined ? null : (
+        <div className="gd-note gd-news" role="status">
+          <span>{held.undo.words}</span>
+          <Button onClick={() => void held.edit(held.undo!.edits)}>Undo</Button>
+        </div>
+      )}
       {news === undefined ? null : (
         <div className="gd-note gd-news" role="status">
           <span>
@@ -168,6 +175,11 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
   const [ask, setAsk] = useState<{ key: string }>();
   useShown(ask, root);
 
+  const next = () => {
+    setTab("next");
+    setLarge(false);
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-part="next"] textarea')?.focus());
+  };
   const playing = useRef(table.playing);
   playing.current = table.playing;
   const { tune } = held;
@@ -213,15 +225,16 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
           <Button className="gd-larger" aria-pressed={large} onClick={() => setLarge(!large)}>
             Larger
           </Button>
-          <small className="gd-tally" title="Plays with this version’s own numbers">
-            {tallyWords(tallyOf(game, version.id))}
+          <small className="gd-tally" title="Rounds in which no number moved">
+            {isChanged(version) ? "Draft: " : ""}
+            {tallyWords(tallyOf(game, version.id, values))}
           </small>
         </Controls>
-        <Changes held={held} version={version} onOpen={onOpen} />
+        <Changes held={held} version={version} onOpen={onOpen} onNext={next} />
       </div>
-      <div className="gd-tabs" role="tablist" aria-label="About this version">
+      <div className="gd-tabs" role="group" aria-label="Show">
         {TABS.map(([key, words]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-for={key} onClick={() => setTab(key)}>
+          <button key={key} type="button" aria-pressed={tab === key} data-for={key} onClick={() => setTab(key)}>
             {words}
           </button>
         ))}
@@ -230,11 +243,11 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
         <Document held={held} version={version} tuning={tuning} />
       </Part>
       <Part name="numbers" title="Numbers">
-        <p className="gd-quiet">Move one while you play. The game follows at once.</p>
+        <p className="gd-quiet">Move one while you play. Those marked “next round” wait for it.</p>
         <Dials tuning={tuning} />
       </Part>
       <Part name="next" title="Next version">
-        <Ask held={held} version={version} onBuilt={() => {}} />
+        <Ask held={held} version={version} />
       </Part>
       <Part name="notes" title="Playtest notes">
         <Notes held={held} version={version} at={at} onWrite={table.pause} onOpen={onOpen} />
@@ -250,9 +263,28 @@ const Part = ({ name, title, children }: { name: Tab; title: string; children: R
 );
 
 /** What isn't saved yet, and what to do with it. */
-function Changes({ held, version, onOpen }: { held: Held; version: Version; onOpen: (id: string) => void }) {
+function Changes({ held, version, onOpen, onNext }: { held: Held; version: Version; onOpen: (id: string) => void; onNext: () => void }) {
   const [title, setTitle] = useState("");
   if (!isChanged(version)) return null;
+  const carried = carriedBy(held.game, version);
+  const discard = () =>
+    void held.edit(
+      [
+        { do: "tune", version: version.id, values: Object.fromEntries(version.dials.map((dial) => [dial.key, null])) },
+        { do: "write", version: version.id, sections: null },
+      ],
+      { words: "Draft discarded.", edits: [{ do: "tune", version: version.id, values: version.changes.values }, { do: "write", version: version.id, sections: version.changes.sections }] },
+    );
+  if (carried !== undefined)
+    return (
+      <div className="gd-changes">
+        <p>These changes are in version {carried.number} now.</p>
+        <Button onClick={() => onOpen(carried.id)}>Open version {carried.number}</Button>
+        <Button look="quiet" onClick={discard}>
+          Clear them here
+        </Button>
+      </div>
+    );
   const numbers = Object.keys(version.changes.values).length;
   const ahead = aheadOf(version).length;
   const save = async () => {
@@ -271,29 +303,25 @@ function Changes({ held, version, onOpen }: { held: Held; version: Version; onOp
     >
       <p>
         <strong>
-          {[numbers > 0 ? `${numbers} ${numbers === 1 ? "number" : "numbers"} changed` : "", version.changes.sections === null ? "" : "document changed"].filter(Boolean).join(", ").replace(/^d/, "D")}.
+          Draft of version {version.number}: {[numbers > 0 ? `${numbers} ${numbers === 1 ? "number" : "numbers"} changed` : "", version.changes.sections === null ? "" : "document changed"].filter(Boolean).join(", ")}.
         </strong>{" "}
-        {ahead > 0 ? "The game doesn’t follow the new words until it is built." : `Version ${version.number} stays as it was until you save.`}
+        {ahead > 0 ? (
+          <>
+            The game doesn’t follow the document yet.{" "}
+            <button type="button" className="gd-link" onClick={onNext}>
+              Build the next version
+            </button>
+          </>
+        ) : (
+          `Version ${version.number} itself isn’t touched.`
+        )}
       </p>
       <input className="gd-field-text" aria-label="Name for the new version" value={title} maxLength={48} placeholder={changedWords(version)} onChange={(event) => setTitle(event.target.value)} />
       <Button type="submit" look={ahead > 0 ? undefined : "primary"}>
         Save as version {next}
       </Button>
-      {ahead > 0 ? (
-        <Button look="primary" onClick={() => void held.build(version.id, "")}>
-          Build the new rules
-        </Button>
-      ) : null}
-      <Button
-        look="quiet"
-        onClick={() =>
-          void held.edit([
-            { do: "tune", version: version.id, values: Object.fromEntries(version.dials.map((dial) => [dial.key, null])) },
-            { do: "write", version: version.id, sections: null },
-          ])
-        }
-      >
-        Put all back
+      <Button look="quiet" onClick={discard}>
+        Discard draft
       </Button>
     </form>
   );
@@ -324,25 +352,21 @@ function Unfinished({ held, version }: { held: Held; version: Version }) {
           <Button look="primary" onClick={() => held.retry(version)}>
             Try again
           </Button>
-          {held.game.versions.length > 1 ? <Button onClick={() => void held.edit([{ do: "drop", id: version.id }])}>Delete this version</Button> : null}
+          
         </div>
       ) : null}
     </div>
   );
 }
 
-/** Take the game along, or delete a version. */
-function More({ held, version, onOpen }: { held: Held; version: Version; onOpen: (id: string) => void }) {
+/** Take the game along. */
+function More({ held, version }: { held: Held; version: Version }) {
   const [open, setOpen] = useState(false);
-  const [sure, setSure] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const { code } = useCode(version.state === "ready" ? version.code : "");
   const { game } = held;
-  const close = () => {
-    setOpen(false);
-    setSure(false);
-  };
+  const close = () => setOpen(false);
   useEffect(() => {
     if (!open) return;
     const away = (event: Event) => root.current?.contains(event.target as Node) || close();
@@ -371,7 +395,7 @@ function More({ held, version, onOpen }: { held: Held; version: Version; onOpen:
       </button>
       {open ? (
         <div className="gd-menu">
-          <p>Version {version.number}{isChanged(version) ? ", with your changes" : ""}</p>
+          <p>Version {version.number}{isChanged(version) ? ", draft" : ""}</p>
           <Button disabled={code === undefined} onClick={take(() => download(`${name}.html`, "text/html", standalone(game.title, code!, version.controls, settingsOf(version, own(version)))))}>
             Game, as one web page
           </Button>
@@ -381,21 +405,79 @@ function More({ held, version, onOpen }: { held: Held; version: Version; onOpen:
           <Button disabled={version.state !== "ready"} onClick={take(() => download(`${name}.json`, "application/json", numbersOf(version)))}>
             Numbers, as JSON
           </Button>
-          <Button
-            look="danger"
-            disabled={game.versions.length < 2}
-            onClick={() => {
-              if (!sure) return setSure(true);
-              const next = game.versions.filter((one) => one.id !== version.id && one.state === "ready").at(-1) ?? game.versions.find((one) => one.id !== version.id)!;
-              void held.edit([{ do: "drop", id: version.id }]);
-              close();
-              onOpen(next.id);
-            }}
-          >
-            {sure ? "Delete it, its notes and plays" : `Delete version ${version.number}`}
-          </Button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Where a version came from, and its name. Both names are the user's to change. */
+function About({ held, version, onOpen }: { held: Held; version: Version; onOpen: (id: string) => void }) {
+  const [doing, setDoing] = useState<"rename" | "delete">();
+  const { game } = held;
+  const [names, setNames] = useState({ game: game.title, version: version.title });
+  const from = game.versions.find((one) => one.id === version.from);
+  if (doing === "rename")
+    return (
+      <form
+        className="gd-line gd-about"
+        aria-label="Names"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void held.edit([{ do: "rename", title: names.game, version: version.id, name: names.version }]).then((stored) => stored && setDoing(undefined));
+        }}
+      >
+        <label>
+          Game <input className="gd-field-text" required autoFocus maxLength={LONGEST.title} value={names.game} onChange={(event) => setNames({ ...names, game: event.target.value })} />
+        </label>
+        <label>
+          Version {version.number} <input className="gd-field-text" required maxLength={LONGEST.title} value={names.version} onChange={(event) => setNames({ ...names, version: event.target.value })} />
+        </label>
+        <Button type="submit">Save names</Button>
+        <Button look="quiet" onClick={() => setDoing(undefined)}>
+          Cancel
+        </Button>
+      </form>
+    );
+  return (
+    <div className="gd-line gd-about">
+      <p>
+        {from === undefined ? `Version ${version.number}` : `Version ${version.number}, from version ${from.number}`}
+        {version.ask === "" ? "" : `: “${version.ask}”`}
+      </p>
+      {version.state === "ready" ? (
+        <button
+          type="button"
+          className="gd-link"
+          onClick={() => {
+            setNames({ game: game.title, version: version.title });
+            setDoing("rename");
+          }}
+        >
+          Rename
+        </button>
+      ) : null}
+      {game.versions.length < 2 || version.state === "building" ? null : doing === "delete" ? (
+        <>
+          <Button
+            look="danger"
+            autoFocus
+            onClick={() => {
+              const next = game.versions.filter((one) => one.id !== version.id && one.state === "ready").at(-1) ?? game.versions.find((one) => one.id !== version.id)!;
+              void held.edit([{ do: "drop", id: version.id }]).then((stored) => stored && onOpen(next.id));
+            }}
+          >
+            Delete it, with its notes and plays
+          </Button>
+          <Button look="quiet" onClick={() => setDoing(undefined)}>
+            Keep it
+          </Button>
+        </>
+      ) : (
+        <button type="button" className="gd-link" onClick={() => setDoing("delete")}>
+          Delete
+        </button>
+      )}
     </div>
   );
 }

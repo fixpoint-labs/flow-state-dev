@@ -171,7 +171,7 @@ const DIALS: readonly Dial[] = [
   { key: "wolves", name: "Wolves each hour", unit: "", min: 0, max: 12, step: 1, values: [1, 2, 3, 4, 5], labels: ["Hour 1", "Hour 2", "Hour 3", "Hour 4", "Hour 5"], round: false },
   one("nightLength", "Length of the night", "s", 20, 180, 5, 60, true),
 ];
-const part = (id: string, title: string, text: string): Section => ({ id, title, text, ahead: false });
+const part = (id: string, title: string, text: string): Section => ({ id, title, text, ahead: false, gone: false });
 const WOLVES = "They come out of the dark, {wolves} at a time as the night goes on, and run at {wolfSpeed}. One bite costs a heart, and you have {hearts}.";
 const sections = (wolves: string): readonly Section[] => [
   part("s1", "Goal", "Keep the fire burning until dawn. The night lasts {nightLength}. If the fire goes out, or you run out of hearts, the night is lost."),

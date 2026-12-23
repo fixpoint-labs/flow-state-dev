@@ -5,32 +5,31 @@ import { aheadOf, inBrief, LONGEST, type Note, NOTHING, seconds, type Version } 
 import { newId } from "./shared/page";
 import { Button } from "./shared/parts";
 
-export function Ask({ held, version, onBuilt }: { held: Held; version: Version; onBuilt: (id: string) => void }) {
+export function Ask({ held, version }: { held: Held; version: Version }) {
   const [draft, setDraft] = useDraft(`ask.${held.game.id}`);
   const field = useId();
   const words = useRef<HTMLTextAreaElement>(null);
   const ahead = aheadOf(version).length;
   const notes = held.game.notes.filter((note) => note.version === version.id).length;
+  const numbers = Object.keys(version.changes.values).length;
+  const uses = [ahead > 0 ? `the ${ahead === 1 ? "rule" : `${ahead} rules`} you changed` : "", numbers > 0 ? `the ${numbers === 1 ? "number" : `${numbers} numbers`} you set` : "", notes > 0 ? "your notes" : ""].filter((one) => one !== "");
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (draft.trim() === "" && ahead === 0) return words.current?.focus();
-    const built = held.build(version.id, draft);
-    if (built === undefined) return;
+    void held.build(version.id, draft).then((stored) => stored || setDraft(draft));
     setDraft("");
-    onBuilt(built);
   };
   return (
     <form className="gd-ask" onSubmit={submit}>
       <label htmlFor={field}>What should the game do differently?</label>
-      <textarea ref={words} id={field} className="gd-field-text" rows={3} maxLength={LONGEST.ask} value={draft} placeholder="Add a second kind of enemy that throws things" onChange={(event) => setDraft(event.target.value)} />
+      <textarea ref={words} id={field} className="gd-field-text" rows={2} required={ahead === 0} maxLength={LONGEST.ask} value={draft} placeholder="Add a second kind of enemy that throws things" onChange={(event) => setDraft(event.target.value)} />
       <div className="gd-line">
         <Button type="submit" look={ahead > 0 || draft.trim() !== "" ? "primary" : undefined}>
           Build the next version
         </Button>
         <small>
-          From version {version.number}, which stays as it is.
-          {ahead > 0 ? ` It follows the ${ahead === 1 ? "rule" : `${ahead} rules`} you rewrote.` : ""}
-          {notes > 0 ? " Game Maker reads your notes too." : ""}
+          From version {version.number}
+          {uses.length === 0 ? "" : `, with ${uses.join(" and ")}`}. Takes about a minute.
         </small>
       </div>
     </form>
@@ -44,13 +43,13 @@ export function Notes({ held, version, at, onWrite, onOpen }: { held: Held; vers
   const { game, edit } = held;
   const submit = () => {
     if (draft.trim() === "") return words.current?.focus();
-    void edit([{ do: "note", id: newId("n"), version: version.id, text: draft, values: version.changes.values, seconds: at() }]);
+    void edit([{ do: "note", id: newId("n"), version: version.id, text: draft, values: version.changes.values, seconds: at() }]).then((stored) => stored || setDraft(draft));
     setDraft("");
   };
   const set = (note: Note) => {
     const of = game.versions.find((one) => one.id === note.version);
     if (of === undefined) return;
-    void edit([{ do: "tune", version: of.id, values: { ...Object.fromEntries(of.dials.map((dial) => [dial.key, null])), ...note.values } }]);
+    void edit([{ do: "tune", version: of.id, values: { ...Object.fromEntries(of.dials.map((dial) => [dial.key, null])), ...note.values } }], Object.keys(of.changes.values).length === 0 ? undefined : { words: "Your numbers were replaced by the note’s.", edits: [{ do: "tune", version: of.id, values: { ...Object.fromEntries(of.dials.map((dial) => [dial.key, null])), ...of.changes.values } }] });
     onOpen(of.id);
   };
   return (
@@ -66,6 +65,7 @@ export function Notes({ held, version, at, onWrite, onOpen }: { held: Held; vers
           ref={words}
           id={field}
           className="gd-field-text"
+          required
           rows={2}
           maxLength={LONGEST.note}
           value={draft}
@@ -102,7 +102,7 @@ export function Notes({ held, version, at, onWrite, onOpen }: { held: Held; vers
                     Set it up like this
                   </button>
                 )}
-                <button type="button" className="gd-link" aria-label={`Delete the note: ${note.text}`} onClick={() => void edit([{ do: "unnote", id: note.id }])}>
+                <button type="button" className="gd-link" aria-label={`Delete the note: ${note.text}`} onClick={() => void edit([{ do: "unnote", id: note.id }], { words: "Note deleted.", edits: [{ do: "note", id: note.id, version: note.version, text: note.text, values: note.values, seconds: note.seconds }] })}>
                   Delete
                 </button>
               </span>

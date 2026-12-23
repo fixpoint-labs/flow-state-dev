@@ -2,7 +2,7 @@
 .gd-field-text {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--line2);
+  border: 1px solid var(--line3);
   border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--ink);
@@ -10,6 +10,8 @@
   font-size: 14px;
 }
 textarea.gd-field-text {
+  field-sizing: content;
+  max-height: 40vh;
   display: block;
   resize: vertical;
 }
@@ -120,6 +122,27 @@ textarea.gd-field-text {
   font-weight: 500;
 }
 
+/* About a version */
+.gd-about {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.gd-about p {
+  max-width: 90ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gd-about label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.gd-about input {
+  width: 220px;
+  padding: 5px 10px;
+}
+
 /* The page */
 .gd-page {
   height: 100%;
@@ -205,6 +228,9 @@ textarea.gd-field-text {
 .gd-versions [data-state="failed"] {
   color: var(--red) !important;
 }
+.gd-versions i[data-tone="problem"] {
+  color: var(--red) !important;
+}
 .gd-versions i {
   margin-left: 6px;
   font-size: 12px;
@@ -230,8 +256,8 @@ textarea.gd-field-text {
   flex: 1;
   grid-template:
     "document middle middle numbers" auto
-    "document next notes numbers" minmax(190px, 1fr) / minmax(260px, 330px) minmax(0, 1fr) minmax(0, 1fr) minmax(250px, 310px);
-  gap: var(--s4) var(--s5);
+    "document next notes numbers" minmax(190px, 1fr) / clamp(230px, 24cqw, 330px) minmax(0, 1fr) minmax(0, 1fr) clamp(220px, 21cqw, 310px);
+  gap: var(--s4) clamp(var(--s3), 1.6cqw, var(--s5));
   min-height: 0;
 }
 .gd-middle {
@@ -274,6 +300,10 @@ textarea.gd-field-text {
 .gd-part > h3 {
   font-size: 15px;
   font-weight: 600;
+}
+/* Their fields say the same. */
+:is([data-part="next"], [data-part="notes"]) > h3 {
+  display: none;
 }
 
 /* The game */
@@ -407,11 +437,10 @@ textarea.gd-field-text {
 }
 .gd-edit {
   margin-left: auto;
-  opacity: 0.65;
 }
-.gd-document section:hover .gd-edit,
-.gd-edit:focus-visible {
-  opacity: 1;
+.gd-document section[data-gone] :is(h4, p) {
+  color: var(--ink3);
+  text-decoration: line-through;
 }
 .gd-document section[data-ahead] {
   padding-left: var(--s3);
@@ -489,6 +518,7 @@ button.gd-chip {
 
 /* The numbers */
 .gd-dials {
+  --gd-fill: color-mix(in srgb, var(--accent) 50%, var(--ink));
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -536,6 +566,9 @@ button.gd-chip {
   border-color: var(--line2);
   background: var(--bg);
 }
+.gd-dial[data-changed] small {
+  color: var(--blue);
+}
 .gd-dial[data-changed] .gd-typed input {
   color: var(--blue);
   font-weight: 500;
@@ -556,12 +589,12 @@ button.gd-chip {
 .gd-dial input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) var(--at), var(--line3) var(--at));
+  background: linear-gradient(to right, var(--gd-fill) var(--at), var(--line3) var(--at));
 }
 .gd-dial input[type="range"]::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) var(--at), var(--line3) var(--at));
+  background: linear-gradient(to right, var(--gd-fill) var(--at), var(--line3) var(--at));
 }
 .gd-dial input[type="range"]::-webkit-slider-thumb {
   width: 16px;
@@ -608,7 +641,7 @@ button.gd-chip {
   width: 100%;
   min-height: 3px;
   border-radius: 3px;
-  background: var(--accent);
+  background: var(--gd-fill);
 }
 .gd-bars [data-changed] i {
   background: var(--blue);
@@ -675,7 +708,7 @@ button.gd-chip {
   white-space: nowrap;
   cursor: pointer;
 }
-.gd-tabs button[aria-selected="true"] {
+.gd-tabs button[aria-pressed="true"] {
   border-color: var(--ink);
   color: var(--ink);
 }
@@ -816,7 +849,7 @@ button.gd-chip {
 }
 
 /* Middling: the game beside one column of tabs. */
-@container gd (max-width: 1159.98px) {
+@container gd (max-width: 999.98px) {
   .gd-bench {
     display: grid;
     grid-template:

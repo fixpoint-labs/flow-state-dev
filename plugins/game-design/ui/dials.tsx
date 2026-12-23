@@ -70,9 +70,11 @@ function Entry({ dial, tuning }: { dial: Dial; tuning: Tuning }) {
       )}
       {changed ? (
         <div className="gd-was">
-          was {inBrief(dial, dial.values)}
+          <span>
+            was {inBrief(dial, dial.values)}, range {shown(dial, dial.min)} to {withUnit(dial, dial.max)}
+          </span>
           <button type="button" className="gd-link" aria-label={`Put ${dial.name} back to ${inBrief(dial, dial.values)}`} onClick={() => tuning.set(dial, null)}>
-            Put back
+            Reset
           </button>
         </div>
       ) : null}

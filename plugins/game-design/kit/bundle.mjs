@@ -67,14 +67,14 @@ function valid(version, values2) {
 }
 function written(version, sections2) {
   if (sections2.length > MOST.sections) throw new Refused(`The document has ${MOST.sections} parts at most.`);
-  if (sections2.length === 0) throw new Refused("The document needs one part at least.");
+  if (!sections2.some((one3) => !one3.gone)) throw new Refused("The document needs one part at least.");
   const out = sections2.map((one3) => {
     const was = version.sections.find((other) => other.id === one3.id);
     const title = line(one3.title, "The heading", LONGEST.heading);
     const text = fits(one3.text.trim(), "The text", LONGEST.section);
-    return { id: one3.id, title, text, ahead: one3.ahead && (was === void 0 || was.ahead || was.text !== text) };
+    return { id: one3.id, title, text, gone: one3.gone, ahead: one3.gone || one3.ahead && (was === void 0 || was.ahead || was.text !== text) };
   });
-  const untouched = out.length === version.sections.length && out.every((one3, at) => version.sections[at].id === one3.id && version.sections[at].title === one3.title && version.sections[at].text === one3.text && version.sections[at].ahead === one3.ahead);
+  const untouched = out.length === version.sections.length && out.every((one3, at) => version.sections[at].id === one3.id && version.sections[at].title === one3.title && version.sections[at].text === one3.text && version.sections[at].ahead === one3.ahead && version.sections[at].gone === one3.gone);
   return untouched ? null : out;
 }
 var settled = (version, values2) => version.dials.map((dial) => ({ ...dial, values: valuesOf(dial, values2) }));
@@ -92,7 +92,7 @@ function one(game2, edit2, now) {
       const version = finished(game2, edit2.version);
       if (!isChanged(version)) throw new Refused("Nothing changed, so there is nothing to save.");
       const title = edit2.title.trim() === "" ? changedWords(version) : line(edit2.title, "The name", LONGEST.title);
-      const saved = { ...version, id: edit2.id, number: next(game2), from: version.id, ask: "", title, dials: settled(version, version.changes.values), sections: sectionsOf(version), changes: NOTHING, brief: NOTHING, conversation: "", since: now };
+      const saved = { ...version, id: edit2.id, number: next(game2), from: version.id, ask: "", title, dials: settled(version, version.changes.values), sections: sectionsOf(version), changes: NOTHING, brief: NOTHING, trouble: "", conversation: "", since: now };
       return add(swap(game2, { ...version, changes: NOTHING }), saved);
     }
     case "build": {
@@ -111,6 +111,8 @@ function one(game2, edit2, now) {
     }
     case "drop": {
       const version = find(game2, edit2.id);
+      const waits = game2.versions.find((one3) => one3.from === version.id && one3.state !== "ready");
+      if (waits !== void 0) throw new Refused(`Version ${waits.number} is made from it and isn't finished. Delete that one first.`);
       if (game2.versions.length === 1) throw new Refused("It is the only version. Delete the game instead.");
       return { ...game2, versions: game2.versions.filter((other) => other.id !== version.id), notes: game2.notes.filter((note) => note.version !== version.id), plays: game2.plays.filter((play) => play.version !== version.id) };
     }
@@ -124,7 +126,8 @@ function one(game2, edit2, now) {
       return { ...game2, notes: game2.notes.filter((note) => note.id !== edit2.id) };
     case "play": {
       const version = finished(game2, edit2.version);
-      return { ...game2, plays: [...game2.plays, { version: version.id, at: now, seconds: edit2.seconds, won: edit2.won, score: edit2.score, values: valid(version, edit2.values) }].slice(-MOST.plays) };
+      const ran = version.trouble === "" ? game2 : swap(game2, { ...version, trouble: "" });
+      return { ...ran, plays: [...game2.plays, { version: version.id, at: now, seconds: edit2.seconds, won: edit2.won, score: edit2.score, values: valid(version, edit2.values) }].slice(-MOST.plays) };
     }
     case "trouble": {
       const version = finished(game2, edit2.version);
@@ -132,7 +135,11 @@ function one(game2, edit2, now) {
       return version.trouble === text ? game2 : swap(game2, { ...version, trouble: text });
     }
     case "rename":
-      return { ...game2, title: line(edit2.title, "The name", LONGEST.title) };
+      return swap({ ...game2, title: line(edit2.title, "The game's name", LONGEST.title) }, { ...find(game2, edit2.version), title: line(edit2.name, "The version's name", LONGEST.title) });
+    case "unreached": {
+      const version = find(game2, edit2.id);
+      return version.state === "building" && version.conversation === edit2.conversation ? swap(game2, { ...version, state: "failed", why: "Game Maker couldn't be reached." }) : game2;
+    }
     case "claim": {
       const version = find(game2, edit2.id);
       return mayBuild(version, edit2.turn) ? swap(game2, { ...version, conversation: turnOf(edit2.turn) }) : game2;
@@ -154,12 +161,10 @@ function one(game2, edit2, now) {
         controls: line(built.controls, "How to play", LONGEST.controls),
         code: built.code,
         dials,
-        sections: built.sections.map((section, at) => ({ id: `s${at + 1}`, title: line(section.title, "A heading", LONGEST.heading), text: fits(section.text.trim(), "A text", LONGEST.section), ahead: false }))
+        sections: built.sections.map((section, at) => ({ id: `s${at + 1}`, title: line(section.title, "A heading", LONGEST.heading), text: fits(section.text.trim(), "A text", LONGEST.section), ahead: false, gone: false }))
       };
       const titled = version.from === null ? { ...game2, title: line(built.game, "The game's name", LONGEST.title) } : game2;
-      const from = game2.versions.find((one3) => one3.id === version.from);
-      const followed = from !== void 0 && from.changes.sections !== null && JSON.stringify(from.changes.sections) === JSON.stringify(version.brief.sections);
-      return swap(followed ? swap(titled, { ...from, changes: { ...from.changes, sections: null } }) : titled, done);
+      return swap(titled, done);
     }
     case "fail": {
       const hit = (version) => version.state === "building" && edit2.conversations.includes(version.conversation);
@@ -226,7 +231,7 @@ function wrongWith(built, code2) {
   if (missing.length > 0) return `The document never names {${missing.join("}, {")}}. Put each number's key in braces where a rule speaks of it.`;
   return void 0;
 }
-var summaryOf = (game2) => ({ id: game2.id, title: game2.title, sample: game2.sample, versions: game2.versions.length, building: game2.versions.some((one3) => one3.state === "building"), plays: game2.plays.length, at: game2.at });
+var summaryOf = (game2, now) => ({ id: game2.id, title: game2.title, sample: game2.sample, versions: game2.versions.length, building: game2.versions.some((one3) => one3.state === "building" && !isLate(one3, now)), plays: game2.plays.length, at: game2.at });
 
 // ../../plugins/game-design/kit/sample.ts
 var FEAR = `
@@ -397,7 +402,7 @@ var DIALS = [
   { key: "wolves", name: "Wolves each hour", unit: "", min: 0, max: 12, step: 1, values: [1, 2, 3, 4, 5], labels: ["Hour 1", "Hour 2", "Hour 3", "Hour 4", "Hour 5"], round: false },
   one2("nightLength", "Length of the night", "s", 20, 180, 5, 60, true)
 ];
-var part = (id2, title, text) => ({ id: id2, title, text, ahead: false });
+var part = (id2, title, text) => ({ id: id2, title, text, ahead: false, gone: false });
 var WOLVES = "They come out of the dark, {wolves} at a time as the night goes on, and run at {wolfSpeed}. One bite costs a heart, and you have {hearts}.";
 var sections = (wolves) => [
   part("s1", "Goal", "Keep the fire burning until dawn. The night lasts {nightLength}. If the fire goes out, or you run out of hearts, the night is lost."),
@@ -457,7 +462,7 @@ import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var id = z.string().regex(/^[\w-]{1,60}$/);
 var values = z.record(z.array(z.number()).max(MOST.list));
-var sectionSchema = z.object({ id, title: z.string(), text: z.string(), ahead: z.boolean() });
+var sectionSchema = z.object({ id, title: z.string(), text: z.string(), ahead: z.boolean(), gone: z.boolean() });
 var dialSchema = z.object({
   key: z.string(),
   name: z.string(),
@@ -504,7 +509,7 @@ var gameSchema = z.object({
 });
 var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("tune"), version: id, values: z.record(z.array(z.number()).max(MOST.list).nullable()) }),
-  z.object({ do: z.literal("write"), version: id, sections: z.array(sectionSchema).max(MOST.sections + 1).nullable() }),
+  z.object({ do: z.literal("write"), version: id, sections: z.array(sectionSchema).max(MOST.sections).nullable() }),
   z.object({ do: z.literal("save"), version: id, id, title: z.string() }),
   z.object({ do: z.literal("build"), id, from: id, ask: z.string(), conversation: id }),
   z.object({ do: z.literal("retry"), id, conversation: id }),
@@ -513,7 +518,8 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("unnote"), id }),
   z.object({ do: z.literal("play"), ...played }),
   z.object({ do: z.literal("trouble"), version: id, text: z.string().max(400) }),
-  z.object({ do: z.literal("rename"), title: z.string() })
+  z.object({ do: z.literal("rename"), title: z.string(), version: id, name: z.string() }),
+  z.object({ do: z.literal("unreached"), id, conversation: id })
 ]);
 var resources = {
   gameDesigns: defineResourceCollection({ pattern: "game-designs/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: gameSchema }),
@@ -521,9 +527,10 @@ var resources = {
 };
 var kept = (ctx) => ctx.resources;
 var readGame = async (ctx, game2) => (await kept(ctx).gameDesigns.getOptional(game2))?.state;
-var listGames = async (ctx) => (await kept(ctx).gameDesigns.list()).map(({ state }) => summaryOf(state)).sort((a, b) => b.at - a.at);
+var listGames = async (ctx) => (await kept(ctx).gameDesigns.list()).map(({ state }) => summaryOf(state, Date.now())).sort((a, b) => b.at - a.at);
 var readGames = async (ctx) => (await kept(ctx).gameDesigns.list()).map(({ state }) => state);
 var readCode = async (ctx, code2) => (await kept(ctx).gameDesignCode.getOptional(code2))?.state.code;
+var deleteCode = (ctx, code2) => kept(ctx).gameDesignCode.delete(code2);
 var writeCode = (ctx, code2, text) => kept(ctx).gameDesignCode.upsert(code2, { code: text });
 async function addGame(ctx, game2) {
   if ((await kept(ctx).gameDesigns.list()).length >= MOST.games) throw new Refused(`There is space for ${MOST.games} games. Delete one first.`);
@@ -660,7 +667,7 @@ import { handler as handler3 } from "@flow-state-dev/core";
 import { z as z4 } from "zod";
 
 // ../../plugins/game-design/kit/mixin.ts
-import { Script } from "node:vm";
+import { compileFunction } from "node:vm";
 import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
 import { z as z3 } from "zod";
 var answer2 = z3.object({ said: z3.string() });
@@ -690,7 +697,7 @@ function versionInWords(game2, version, code2) {
     `Version ${version.number} (id ${version.id}), "${version.title}".`,
     `How to play: ${version.controls}`,
     `The document, with each number's key in braces:
-${sectionsOf(version).map((one3) => `## ${one3.title}${one3.ahead ? " (THE USER REWROTE THIS. THE CODE DOESN'T FOLLOW IT YET)" : ""}
+${sectionsOf(version).map((one3) => `## ${one3.title}${one3.gone ? " (THE USER DELETED THIS RULE. TAKE IT OUT OF THE GAME AND THE DOCUMENT)" : one3.ahead ? " (THE USER REWROTE THIS. THE CODE DOESN'T FOLLOW IT YET)" : ""}
 ${one3.text}`).join("\n")}`,
     `The numbers:
 ${version.dials.map((dial) => numberLine(dial, version)).join("\n")}`,
@@ -748,7 +755,7 @@ var start2 = handler2({
     if (!isMaker(ctx)) return { said: NOT_YOU };
     const version = freshId("v");
     try {
-      const game2 = begin(freshId("g"), input.idea, { id: version, conversation: `${turnIn(ctx).conversation}/${turnIn(ctx).request}` }, Date.now());
+      const game2 = begin(freshId("g"), input.idea, { id: version, conversation: turnOf(turnIn(ctx)) }, Date.now());
       await addGame(ctx, game2);
       return await opened(ctx, game2, version);
     } catch (error) {
@@ -770,16 +777,15 @@ var change = handler2({
     const { game: game2, refused } = await editGame(ctx, input.game, (now) => {
       const from = input.from === "" ? [...now.versions].reverse().find((one3) => one3.state === "ready")?.id : input.from;
       if (from === void 0) throw new Refused("It has no finished version to start from.");
-      return [{ do: "build", id: id2, from, ask: input.change, conversation: `${turn.conversation}/${turn.request}` }];
+      return [{ do: "build", id: id2, from, ask: input.change, conversation: turnOf(turn) }];
     });
     return refused !== void 0 || game2 === null ? { said: `Not done. ${refused}` } : opened(ctx, game2, id2);
   }
 });
 function unreadable(code2) {
   try {
-    new Script(`function play(){"use strict";
-${code2}
-}`);
+    compileFunction(`"use strict";
+${code2}`);
     return void 0;
   } catch (error) {
     return `The code has a syntax error: ${error instanceof Error ? error.message : String(error)}.`;
@@ -808,7 +814,8 @@ var build = handler2({
         round: z3.boolean().describe("True only when the code reads it in reset and nowhere else.")
       })
     ),
-    code: z3.string().describe(`The game's whole code, plain JavaScript, at most ${LONGEST.code} characters. Empty to keep the code of the version it starts from and change only words and numbers.`)
+    code: z3.string().describe(`The game's whole code, plain JavaScript, at most ${LONGEST.code} characters. Empty to keep the code of the version it starts from and change only words and numbers.`),
+    dropped: z3.array(z3.string()).describe("Keys of numbers the user set that what they asked for takes out of the game. Nearly always empty.")
   }),
   outputSchema: answer2,
   resources,
@@ -819,13 +826,18 @@ var build = handler2({
     const version = game2?.versions.find((one3) => one3.id === input.version);
     if (game2 === void 0 || version === void 0) return { said: "Not taken. That version isn't there any more." };
     if (!mayBuild(version, turn)) return { said: version.state === "ready" ? "Not taken. That version is finished. A change is a new version." : "Not taken. That version isn't yours to build in this conversation." };
-    const old = input.code.trim() === "" ? game2.versions.find((one3) => one3.id === version.from)?.code : void 0;
+    const from = game2.versions.find((one3) => one3.id === version.from);
+    const lost = (from?.dials ?? []).find(({ key }) => version.brief.values[key] !== void 0 && !input.dropped.includes(key) && input.numbers.find((one3) => one3.key === key)?.values.length !== version.brief.values[key].length);
+    if (lost !== void 0) return { said: `Not taken. The user set ${lost.name} themselves. Keep the number ${lost.key}${lost.labels.length === 0 ? "" : ` with its ${lost.labels.length} values`}, or name it in dropped if what they asked for takes it out. Call buildGameDesign again.` };
+    const old = input.code.trim() === "" ? from?.code : void 0;
     const code2 = old === void 0 ? input.code : await readCode(ctx, old) ?? "";
-    const built = { game: input.name, title: input.title, controls: input.controls, sections: input.document, dials: input.numbers, code: old ?? version.id };
+    const kept2 = old ?? freshId("c");
+    const built = { game: input.name, title: input.title, controls: input.controls, sections: input.document, dials: input.numbers, code: kept2 };
     const wrong = wrongWith(built, code2) ?? unreadable(code2);
     if (wrong !== void 0) return { said: `Not taken. ${wrong} Fix it and call buildGameDesign again.` };
-    if (old === void 0) await writeCode(ctx, version.id, code2);
+    if (old === void 0) await writeCode(ctx, kept2, code2);
     const { refused } = await editGame(ctx, game2.id, () => [{ do: "land", id: version.id, turn, built }]);
+    if (refused !== void 0 && old === void 0) await deleteCode(ctx, kept2);
     return { said: refused === void 0 ? `Version ${version.number} is ready to play.` : `Not taken. ${refused} Fix it and call buildGameDesign again.` };
   }
 });

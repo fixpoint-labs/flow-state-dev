@@ -9,10 +9,13 @@ import { Button } from "./shared/parts";
 export function Document({ held, version, tuning }: { held: Held; version: Version; tuning: Tuning }) {
   const [editing, setEditing] = useState<string>();
   const sections = sectionsOf(version);
-  const write = (next: readonly Section[]) => {
-    setEditing(undefined);
-    void held.edit([{ do: "write", version: version.id, sections: next }]);
+  // The form stays open until its words are stored.
+  const write = async (next: readonly Section[]) => {
+    if (await held.edit([{ do: "write", version: version.id, sections: next }])) setEditing(undefined);
   };
+  const put = (next: Section) => write(sections.map((one) => (one.id === next.id ? next : one)));
+  // A rule the game follows is only marked. One it never followed goes at once.
+  const remove = (section: Section) => (version.sections.some((one) => one.id === section.id && !one.ahead) ? put({ ...section, gone: true, ahead: true }) : write(sections.filter((one) => one.id !== section.id)));
   return (
     <div className="gd-document">
       {sections.map((section) =>
@@ -21,17 +24,19 @@ export function Document({ held, version, tuning }: { held: Held; version: Versi
             key={section.id}
             section={section}
             tuning={tuning}
-            onSave={(next) => write(sections.map((one) => (one.id === next.id ? next : one)))}
+            onSave={put}
             onCancel={() => setEditing(undefined)}
-            onRemove={sections.length > 1 ? () => write(sections.filter((one) => one.id !== section.id)) : undefined}
+            onRemove={sections.filter((one) => !one.gone).length > 1 ? () => remove(section) : undefined}
           />
         ) : (
-          <section key={section.id} data-ahead={section.ahead || undefined}>
+          <section key={section.id} data-ahead={section.ahead || undefined} data-gone={section.gone || undefined}>
             <div className="gd-line">
               <h4>{section.title}</h4>
-              <button type="button" className="gd-link gd-edit" aria-label={`Edit ${section.title}`} onClick={() => setEditing(section.id)}>
-                Edit
-              </button>
+              {section.gone ? null : (
+                <button type="button" className="gd-link gd-edit" aria-label={`Edit ${section.title}`} onClick={() => setEditing(section.id)}>
+                  Edit
+                </button>
+              )}
             </div>
             <p>
               {pieces(section.text, version.dials).map((part, at, all) => {
@@ -48,17 +53,23 @@ export function Document({ held, version, tuning }: { held: Held; version: Versi
             </p>
             {section.ahead ? (
               <div className="gd-ahead">
-                <strong>Not in the game yet</strong>
-                <button type="button" className="gd-link" onClick={() => write(sections.map((one) => (one.id === section.id ? { ...one, ahead: false } : one)))}>
-                  It already does this
-                </button>
+                <strong>{section.gone ? "Deleted, but still in the game" : "Not in the game yet"}</strong>
+                {section.gone ? (
+                  <button type="button" className="gd-link" onClick={() => void put({ ...section, gone: false, ahead: true })}>
+                    Bring it back
+                  </button>
+                ) : (
+                  <button type="button" className="gd-link" title="The game already does this" onClick={() => void put({ ...section, ahead: false })}>
+                    Mark as built
+                  </button>
+                )}
               </div>
             ) : null}
           </section>
         ),
       )}
       {editing === "new" ? (
-        <Editor section={{ id: newId("s"), title: "", text: "", ahead: true }} tuning={tuning} onSave={(next) => write([...sections, next])} onCancel={() => setEditing(undefined)} />
+        <Editor section={{ id: newId("s"), title: "", text: "", ahead: true, gone: false }} tuning={tuning} onSave={(next) => write([...sections, next])} onCancel={() => setEditing(undefined)} />
       ) : sections.length < MOST.sections ? (
         <Button look="quiet" className="gd-add" onClick={() => setEditing("new")}>
           Add a rule
@@ -68,7 +79,7 @@ export function Document({ held, version, tuning }: { held: Held; version: Versi
   );
 }
 
-function Editor({ section, tuning, onSave, onCancel, onRemove }: { section: Section; tuning: Tuning; onSave: (next: Section) => void; onCancel: () => void; onRemove?: () => void }) {
+function Editor({ section, tuning, onSave, onCancel, onRemove }: { section: Section; tuning: Tuning; onSave: (next: Section) => Promise<void>; onCancel: () => void; onRemove?: () => void }) {
   // Kept as it was when the form opened: a new part would otherwise get another id with every key.
   const [first] = useState(section);
   const [title, setTitle] = useState(first.title);
@@ -79,11 +90,11 @@ function Editor({ section, tuning, onSave, onCancel, onRemove }: { section: Sect
     event.preventDefault();
     if (text.trim() === "") return words.current?.focus();
     const next = fromEditing(text.trim(), tuning.dials);
-    onSave({ ...first, title: title.trim() || "New rule", text: next, ahead: first.ahead || next !== first.text });
+    void onSave({ ...first, title: title.trim() || "New rule", text: next, ahead: first.ahead || next !== first.text });
   };
   const insert = (name: string) => {
     const at = words.current?.selectionEnd ?? text.length;
-    setText(`${text.slice(0, at)}{${name}}${text.slice(at)}`);
+    setText(`${text.slice(0, at)}{${name}}${text.slice(at)}`.slice(0, LONGEST.section));
     words.current?.focus();
   };
   return (
@@ -93,7 +104,9 @@ function Editor({ section, tuning, onSave, onCancel, onRemove }: { section: Sect
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
-        onCancel();
+        event.stopPropagation();
+        // Words typed here go only when Cancel is pressed.
+        if (title === first.title && text === forEditing(first.text, tuning.dials)) onCancel();
       }}
     >
       <label htmlFor={`${field}t`} className="gd-hidden">
@@ -105,7 +118,7 @@ function Editor({ section, tuning, onSave, onCancel, onRemove }: { section: Sect
       </label>
       <textarea ref={words} id={`${field}x`} className="gd-field-text" rows={6} value={text} maxLength={LONGEST.section} autoFocus={first.title !== ""} placeholder="What happens, in plain sentences" onChange={(event) => setText(event.target.value)} />
       <label className="gd-insert">
-        <span>Put in a number</span>
+        <span>Insert a number</span>
         <select value="" onChange={(event) => insert(event.target.value)}>
           <option value="" disabled>
             Choose one
@@ -116,7 +129,7 @@ function Editor({ section, tuning, onSave, onCancel, onRemove }: { section: Sect
         </select>
       </label>
       <div className="gd-line">
-        <Button type="submit">Keep</Button>
+        <Button type="submit">Done</Button>
         <Button look="quiet" onClick={onCancel}>
           Cancel
         </Button>

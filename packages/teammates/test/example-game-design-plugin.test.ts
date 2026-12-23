@@ -1,9 +1,10 @@
 /** The `game-design` plugin in the real Teammates host: what is packed, what Game Maker may do, and what is kept. Its screens: `example-game-design-ui.test.tsx`. */
+import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, SANDBOX, standalone } from "../../../plugins/game-design/ui/frame";
-import { apply, type Built, type Game, wrongWith } from "../../../plugins/game-design/ui/rules";
+import { aheadOf, apply, type Built, carriedBy, type Game, Refused, tallyOf, wrongWith } from "../../../plugins/game-design/ui/rules";
 import { sample } from "../../../plugins/game-design/kit/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -11,7 +12,7 @@ const SLUG = "game-design";
 const MAKER = "teammates.game-design-maker";
 const CODE = "let x = 0; game.start({ reset() { x = 0 }, update(dt) { x += tune.speed * dt; if (x > 800) game.over({ won: true }) }, draw(g) { g.fillRect(x, 0, 9, 9) } });";
 const SPEED = { key: "speed", name: "Speed", unit: "px/s", min: 0, max: 400, step: 10, values: [100], labels: [], round: false };
-const handIn = (over: Record<string, unknown> = {}) => ({ name: "Runner", title: "First version", controls: "It runs by itself.", document: [{ title: "Goal", text: "Run at {speed} to the far side." }], numbers: [SPEED], code: CODE, ...over });
+const handIn = (over: Record<string, unknown> = {}) => ({ name: "Runner", title: "First version", controls: "It runs by itself.", document: [{ title: "Goal", text: "Run at {speed} to the far side." }], numbers: [SPEED], code: CODE, dropped: [], ...over });
 const built = (over: Partial<Built> = {}): Built => ({ game: "Runner", title: "First", controls: "Watch", sections: [{ title: "Goal", text: "Run at {speed}." }], dials: [SPEED], code: "v", ...over });
 
 afterEach(closePlugins);
@@ -69,6 +70,22 @@ describe("game-design plugin", () => {
     app = await app.restart();
     expect((await gameOf(app, "g1"))!.versions).toHaveLength(2);
     expect(await gameOf(app, "g1", "bob")).toBeNull();
+  });
+
+  it("asks for a number the user set when a build leaves it out, and keeps two builds handed in at once apart", async () => {
+    const GRAVITY = { ...SPEED, key: "gravity", name: "Gravity" };
+    const without = handIn({ numbers: [GRAVITY], document: [{ title: "Goal", text: "Fall at {gravity}." }], code: CODE.replace("speed", "gravity") });
+    const twice = { ...callTool("a", {}), toolCalls: ["A", "B"].map((title) => ({ toolCallId: title, toolName: "buildGameDesign", args: { game: "g1", version: "v2", ...handIn({ title, code: `${CODE} // ${title}` }) } })) } as ReturnType<typeof callTool>;
+    const { resolver, calls } = scriptedModel([callTool("buildGameDesign", { game: "g1", version: "v1", ...handIn() }), say("."), callTool("buildGameDesign", { game: "g1", version: "v2", ...without }), twice, say(".")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
+    await ask(app, "c1", "Build it");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }, { do: "build", id: "v2", from: "v1", ask: "Fall instead", conversation: "c2" }] });
+    await ask(app, "c2", "Build it");
+    expect(calls[3]!.prompt).toContain("Keep the number speed");
+    const done = (await gameOf(app, "g1"))!.versions[1]!;
+    const { code } = (await app.client().view(viewRef(SLUG, "code"), { id: done.code } as never)).value as { code: string };
+    expect(code).toContain(`// ${done.title}`);
   });
 
   it("starts a game from a conversation, and puts its card there", async () => {
@@ -146,15 +163,68 @@ describe("versions", () => {
     const after = apply(game, [{ do: "write", version: last.id, sections }], 1).versions.at(-1)!;
     expect(after.changes.sections!.map((one) => one.ahead)).toEqual(last.sections.map((_, at) => at === 0));
   });
-  it("counts only plays with the version's own numbers", () => {
+  it("keeps a deleted rule in sight until a build takes it out of the game", () => {
+    const [first, ...rest] = last.sections;
+    const after = apply(game, [{ do: "write", version: last.id, sections: [{ ...first!, gone: true, ahead: true }, ...rest] }], 1).versions.at(-1)!;
+    expect(aheadOf(after).map((one) => one.id)).toEqual([first!.id]);
+  });
+  it("won't lose what a waiting build is made from", () => {
+    const waiting = apply(game, [{ do: "build", id: "next", from: last.id, ask: "Add bears", conversation: "c" }], 1);
+    expect(() => apply(waiting, [{ do: "drop", id: last.id }], 2)).toThrow(Refused);
+  });
+  it("knows when a draft is in a later version, and only while it hasn't moved on", () => {
+    const tune = (value: number) => ({ do: "tune", version: last.id, values: { [last.dials[0]!.key]: [value] } }) as const;
+    const turn = { conversation: "c", request: "r" };
+    const { title, controls, sections, dials, code } = last;
+    const landed = apply(game, [tune(200), { do: "build", id: "next", from: last.id, ask: "Bears", conversation: "c" }, { do: "land", id: "next", turn, built: { game: "", title, controls, sections, dials, code } }], 1);
+    const draft = (now: Game) => carriedBy(now, now.versions.find((one) => one.id === last.id)!)?.id;
+    expect([draft(landed), draft(apply(landed, [tune(210)], 2))]).toEqual(["next", undefined]);
+  });
+  it("lets a build fail as unreached only while nobody has read it", () => {
+    const waiting = apply(game, [{ do: "build", id: "next", from: last.id, ask: "Bears", conversation: "c" }], 1);
+    const unreached = { do: "unreached", id: "next", conversation: "c" } as const;
+    const read = apply(waiting, [{ do: "claim", id: "next", turn: { conversation: "c", request: "r" } }], 2);
+    expect([waiting, read].map((now) => apply(now, [unreached], 3).versions.at(-1)!.state)).toEqual(["failed", "building"]);
+  });
+  it("counts plays by the numbers they were played with", () => {
     const play = { do: "play", version: last.id, seconds: 30, won: true, score: null } as const;
     const other = { [last.dials[0]!.key]: [last.dials[0]!.values[0]! + last.dials[0]!.step] };
     const after = apply(game, [{ ...play, values: {} }, { ...play, values: other }], 1);
-    expect(after.plays.filter((one) => Object.keys(one.values).length === 0)).toHaveLength(1);
+    expect([tallyOf(after, last.id)?.plays, tallyOf(after, last.id, other)?.plays]).toEqual([1, 1]);
   });
 });
 
 describe("the box a game runs in", () => {
+  /** The worker's own script, run without a browser. */
+  const worker = (code: string) => {
+    const said: { over?: { score?: number }; error?: string }[] = [];
+    let hear = (_event: { data: object }) => {};
+    const canvas = new Proxy({}, { get: () => () => {}, set: () => true });
+    const context = createContext({ postMessage: (message: object) => said.push(message), addEventListener: (_name: string, listen: typeof hear) => (hear = listen) });
+    runInContext("self = globalThis", context);
+    runInContext(JSON.parse(/var SOURCE=(".*?[^\\]");/.exec(boxed(code))![1]!) as string, context);
+    const tell = (data: object) => hear({ data });
+    tell({ canvas: { getContext: () => canvas } });
+    return { said, tell };
+  };
+  const input = { held: [], pressed: [], pointer: { x: 0, y: 0, down: false, pressed: false } };
+  it("gives the same luck however often the picture is drawn", () => {
+    const code = "let t = 0, sum = 0; game.start({ reset() { t = 0; sum = 0 }, update() { sum += Math.random(); if (++t === 60) game.over({ score: sum }) }, draw() { Math.random() } });";
+    const scores = [1, 3].map((steps) => {
+      const { said, tell } = worker(code);
+      tell({ round: 7 });
+      for (let at = 0; at < 60; at += steps) tell({ steps, input });
+      return said.find((one) => one.over !== undefined)!.over!.score;
+    });
+    expect(scores[0]).toBeGreaterThan(0);
+    expect(scores[0]).toBe(scores[1]);
+  });
+  it("cuts a huge error short before it reaches the page", () => {
+    const { said, tell } = worker('game.start({ reset() {}, update() { throw new Error("x".repeat(1e6)) }, draw() {} });');
+    tell({ round: 1 });
+    tell({ steps: 1, input });
+    expect(said.find((one) => one.error !== undefined)!.error).toHaveLength(300);
+  });
   const hostile = `</script><script>parent.alert(1)</script><!-- ${CODE}`;
   it("gives the frame scripts and nothing else, under a policy that opens no connection", () => {
     expect(SANDBOX).toBe("allow-scripts");

@@ -110,7 +110,7 @@ export function Stage({ ref, table, at, id, code, label, onPlay, playWords = "Pl
                 field.current?.focus({ preventScroll: true });
               }}
             >
-              <PlayMark /> Go on
+              <PlayMark /> Resume
             </Button>
           </Veil>
         ) : phase.at === "over" ? (
@@ -191,7 +191,7 @@ export function Controls({ table, onRestart, children }: { table: Table; onResta
   return (
     <div className="gd-controls">
       <Button disabled={!begun} onClick={paused ? table.resume : table.pause}>
-        {paused ? "Go on" : "Pause"}
+        {paused ? "Resume" : "Pause"}
       </Button>
       <Button disabled={!begun} onClick={onRestart}>
         Start over

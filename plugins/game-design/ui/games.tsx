@@ -28,7 +28,7 @@ export function Games({ onOpen }: { onOpen: (id: string) => void }) {
           title="Design a game while you play it"
           body={<NewGame busy={shelf.busy} onStart={start} />}
           actions={
-            <Button look="quiet" disabled={shelf.busy} onClick={() => void sample()}>
+            <Button disabled={shelf.busy} onClick={() => void sample()}>
               Try a sample game first
             </Button>
           }
@@ -99,12 +99,12 @@ function NewGame({ busy, onStart }: { busy: boolean; onStart: (idea: string) => 
   return (
     <form className="gd-ask" onSubmit={(event) => void submit(event)}>
       <label htmlFor={field}>What is the game?</label>
-      <textarea ref={words} id={field} className="gd-field-text" rows={5} maxLength={LONGEST.idea} value={draft} placeholder="A tower defence where towers cost water, and the river runs dry as you build. Or paste your design document." onChange={(event) => setDraft(event.target.value)} />
+      <textarea ref={words} id={field} className="gd-field-text" rows={5} required maxLength={LONGEST.idea} value={draft} placeholder="A tower defence where towers cost water, and the river runs dry as you build. Or paste your design document." onChange={(event) => setDraft(event.target.value)} />
       <div className="gd-line">
         <Button type="submit" look="primary" disabled={busy}>
           Build a playable version
         </Button>
-        <small>2D, on one screen, with simple shapes and no sound.</small>
+        <small>Takes about a minute. 2D, on one screen, with simple shapes and no sound.</small>
       </div>
     </form>
   );

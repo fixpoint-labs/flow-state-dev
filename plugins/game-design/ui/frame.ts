@@ -58,13 +58,14 @@ const RUNTIME = `var game,tune={},keys={},pointer={x:400,y:250,down:false,presse
 (function(){
 var post=self.postMessage.bind(self),parts=null,settings=[],g=null,steps=0,over=null,dead=false,seed=1,luck={};
 var KEYS=${JSON.stringify(KEYS)};
+var drawing=false;
 function clear(){keys.pressed={};KEYS.forEach(function(k){keys[k]=false;keys.pressed[k]=false})}clear();
-random=function(name){name="$"+(name===undefined?"":name);if(!(name in luck)){var h=seed;for(var i=0;i<name.length;i++)h=Math.imul(h^name.charCodeAt(i),16777619);luck[name]=h}
+random=function(name){name=(drawing?"draw$":"$")+(name===undefined?"":name);if(!(name in luck)){var h=seed;for(var i=0;i<name.length;i++)h=Math.imul(h^name.charCodeAt(i),16777619);luck[name]=h}
 var s=luck[name]=luck[name]+0x6D2B79F5|0,t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 Math.random=function(){return random()};
 function set(all){settings.forEach(function(s){if(all||!s.round)tune[s.key]=s.value})}
-function fail(e){dead=true;post({error:String(e&&e.message||e)})}
-function draw(){g.setTransform(2,0,0,2,0,0);g.globalAlpha=1;g.globalCompositeOperation="source-over";g.filter="none";g.shadowBlur=0;g.setLineDash([]);g.textAlign="left";g.textBaseline="alphabetic";g.lineWidth=1;g.clearRect(0,0,800,500);g.save();parts.draw(g);g.restore();for(var i=0;i<20;i++)g.restore()}
+function fail(e){dead=true;post({error:String(e&&e.message||e).slice(0,300)})}
+function draw(){g.setTransform(2,0,0,2,0,0);g.globalAlpha=1;g.globalCompositeOperation="source-over";g.filter="none";g.shadowBlur=0;g.setLineDash([]);g.textAlign="left";g.textBaseline="alphabetic";g.lineWidth=1;g.clearRect(0,0,800,500);g.save();drawing=true;try{parts.draw(g)}finally{drawing=false}g.restore();for(var i=0;i<20;i++)g.restore()}
 function tell(){var m={done:true};if(over){m.over=over;over=null}post(m)}
 var ended=false;
 game={width:800,height:500,start:function(p){if(!p||typeof p.reset!=="function"||typeof p.update!=="function"||typeof p.draw!=="function")throw new Error("game.start needs reset, update and draw");parts=p},
@@ -132,7 +133,7 @@ export const standalone = (title: string, code: string, controls: string, settin
 export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): Said | undefined {
   if (!frame?.contentWindow || event.source !== frame.contentWindow) return undefined;
   const said = (event.data as { game?: unknown } | null)?.game as { ready?: unknown; done?: unknown; error?: unknown; over?: { won?: unknown; score?: unknown; seconds?: unknown } } | undefined;
-  if (said?.error !== undefined) return { error: String(said.error).replace(/\s+/g, " ").slice(0, 200) };
+  if (said?.error !== undefined) return { error: String(said.error).slice(0, 300).replace(/\s+/g, " ").slice(0, 200) };
   if (said?.ready === true) return { ready: true };
   if (said?.done !== true) return undefined;
   if (said.over === undefined) return { done: true };

@@ -25,7 +25,7 @@ async function openPage() {
     return <Page item={item} openPage={(_key, next) => setItem(next)} />;
   }
   render(
-    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+    <FlowProvider userId="alice" baseUrl="" fetcher={(input, init) => app.fetcher(input, init)}>
       <Host />
     </FlowProvider>,
   );
@@ -60,9 +60,30 @@ describe("game-design page", () => {
     fireEvent.click(within(design).getAllByRole("button", { name: /^Edit/ })[0]!);
     const field = within(design).getAllByRole("textbox").at(-1)!;
     fireEvent.change(field, { target: { value: "Keep the fire burning for two nights." } });
-    fireEvent.click(within(design).getByRole("button", { name: "Keep" }));
+    fireEvent.click(within(design).getByRole("button", { name: "Done" }));
     expect(await within(design).findByText(/Not in the game yet/)).toBeTruthy();
-    expect(await button("Build the new rules")).toBeTruthy();
+    expect(await screen.findByText(/with the rule you changed/)).toBeTruthy();
+    // The game stands in the frame that gives it nothing.
+    await waitFor(() => expect(document.querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-scripts"));
+  });
+
+  it("keeps a note's words when saving it fails, and takes back a discarded draft", async () => {
+    const { app } = await openPage();
+    fireEvent.click(await button("Try a sample game first"));
+    fireEvent.change(await slider(), { target: { value: "200" } });
+    fireEvent.click(await button("Discard draft"));
+    fireEvent.click(await button("Undo"));
+    await waitFor(async () => expect((await slider()).getAttribute("aria-valuetext")).toBe("200 px/s"));
+    const real = app.fetcher;
+    app.fetcher = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const note = (await screen.findByLabelText("What did you notice?")) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "Too dark" } });
+    fireEvent.click(await button("Add note"));
+    expect(await screen.findByText(/didn’t confirm that change/, undefined, { timeout: 5_000 })).toBeTruthy();
+    await waitFor(() => expect(note.value).toBe("Too dark"));
+    app.fetcher = real;
   });
 
   it("removes the sample in one press", async () => {
