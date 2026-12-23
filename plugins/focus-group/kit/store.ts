@@ -3,11 +3,11 @@ import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { apply, type Edit, type Group, NO_GROUP, Refused } from "../ui/rules";
+import { apply, type Edit, type Group, LONGEST, NO_GROUP, Refused } from "../ui/rules";
 import { MODELS } from "./models";
 
 const id = z.string().min(1).max(60);
-const ask = z.object({ topic: z.string().max(200), want: z.string().max(400), showId: id, showName: z.string().max(200), date: z.string().max(10), passed: z.array(id).max(100) });
+const ask = z.object({ topic: z.string().max(LONGEST.topic), want: z.string().max(LONGEST.want), showId: id, showName: z.string().max(LONGEST.name), date: z.string().max(10), passed: z.array(id).max(100) });
 const waiting = ask.nullable();
 const left = id.nullable();
 const feeling = z.enum(["keen", "fine", "unsure", "against"]);
@@ -40,7 +40,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("clear") }),
   z.object({ do: z.literal("takeBack"), show: id }),
   z.object({ do: z.literal("settle"), who: id, how: z.enum(["fixed", "have"]) }),
-  z.object({ do: z.literal("unsettle"), who: id, ask, left, fact: z.string().max(400).nullable() }),
+  z.object({ do: z.literal("unsettle"), who: id, ask, left, fact: z.string().max(LONGEST.want).nullable() }),
   z.object({ do: z.literal("model"), who: id, model: z.enum(MODELS) }),
 ]);
 export const showSchema = z.object({ id, name: z.string(), date: z.string(), kind, text: z.string() });

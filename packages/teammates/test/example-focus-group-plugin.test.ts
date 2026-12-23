@@ -255,6 +255,20 @@ describe("focus-group plugin", () => {
     expect(calls.find((call) => call.who === "Marge")!.model).toBe("google/gemini-3.8-flash");
   });
 
+  it("takes back no request longer than a customer could have made", async () => {
+    const { resolver } = customers();
+    const app = await openPlugin(SLUG, { model: resolver });
+    await startGroup(app);
+    await showThem(app, SHOWS.october);
+    const { waiting } = who(await stored(app), "marge");
+    const back = (ask: object, fact: string | null = null) => send(app, "edit", { edit: { do: "unsettle", who: "marge", ask, left: null, fact } });
+    await send(app, "edit", { edit: { do: "settle", who: "marge", how: "fixed" } });
+    await expect(back({ ...waiting, want: "x".repeat(LONGEST.want + 1) })).rejects.toThrow();
+    await expect(back({ ...waiting, topic: "x".repeat(LONGEST.topic + 1) })).rejects.toThrow();
+    await back(waiting!);
+    expect(who(await stored(app), "marge").waiting).toEqual(waiting);
+  });
+
   it("keeps five answers when one customer's model fails, and tries that one again", async () => {
     const { resolver, broken } = customers();
     const app = await openPlugin(SLUG, { model: resolver });
