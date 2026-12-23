@@ -9,8 +9,8 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
 import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
 import {
-  apply, begin, cheaperFor, csvOf, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, LOST_AFTER, modelName, money, monthEnd, MOST_TRIES, percent, pickedSide, pricesOf,
-  Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictLine, verdictOf,
+  amountOf, apply, begin, cheaperFor, csvOf, cutOff, type DayUsage, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, longNote, LOST_AFTER, modelName, money, monthEnd, MOST_TRIES, overUnseen, percent, pickedSide, pricesOf,
+  Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictLine, verdictOf, whyNot,
 } from "../../../plugins/budget-keeper/ui/rules";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -19,7 +19,7 @@ const WRITER = "teammates.writer";
 const [DEAR, CHEAP, UNKNOWN] = ["openai/gpt-6-sol", "openai/gpt-6-luna", "lab/secret-1"];
 afterEach(closePlugins);
 
-const list = { on: "2026-12-23", prices: { [DEAR]: [2, 10], [CHEAP]: [0.1, 0.5], "x/mid": [1, 5], "x/almost": [1.9, 9.5] } } as const;
+const list = { on: "2026-12-23", prices: { [DEAR]: [2, 10], [CHEAP]: [0.1, 0.5], "x/mid": [1, 5], "x/almost": [1.9, 9.5] }, long: { "x/mid": [100_000, 4, 20], [DEAR]: [200_000, 4, 15] } } as const;
 const prices = pricesOf({}, list);
 const model = (source: string, inputTokens: number, outputTokens = 0): Source => ({ source, kind: "model", billing: null, costUsd: null, runs: 1, unreported: 0, inputTokens, outputTokens });
 const tool = (over: Partial<Source>): Source => ({ ...model("claude-code", 0), kind: "harness", ...over });
@@ -37,7 +37,9 @@ describe("what the numbers mean", () => {
   it("never turns an unknown price into $0, and says the share leaves it out", () => {
     const spend = spendOf([by("Ann", model(DEAR, 1_000_000)), by("Bo", model(UNKNOWN, 9_000_000)), by("Cy", tool({ billing: "subscription", inputTokens: 5 }))], prices);
     expect(spend.usd).toBeCloseTo(2);
-    expect(spend.unpriced).toEqual([UNKNOWN, "claude-code"]);
+    expect(spend.unpriced).toEqual([UNKNOWN]);
+    // Work in a subscription has no price to look for.
+    expect(spend.inPlan).toEqual(["claude-code"]);
     expect(spend.costs.find((one) => one.worker === "Bo")).toMatchObject({ usd: null, share: null });
     expect(headline(spend, name)).toBe("Ann is all of your priced spend");
     // Nothing priced at all: tokens, and it says tokens.
@@ -62,22 +64,62 @@ describe("what the numbers mean", () => {
   it("puts the user's own price before the list, and finds a model however its id is written", () => {
     const own = pricesOf(apply(EMPTY, { do: "price", model: "Anthropic/claude-haiku-5.5", price: [7, 9] }).own, LISTED);
     expect(own("anthropic/claude-haiku-5-5")).toEqual({ price: [7, 9], own: true });
-    expect(own("openrouter:anthropic/claude-opus-5-6-20261101")).toEqual({ price: LISTED.prices["anthropic/claude-opus-5-6"], own: false });
+    expect(own("openrouter:anthropic/claude-opus-5-6-20261101")).toEqual({ price: LISTED.prices["anthropic/claude-opus-5-6"], own: false, long: undefined });
     // A model the list doesn't have is unknown, not priced as its nearest relative.
     expect(own("anthropic/claude-opus-5-6-mega")).toBeNull();
   });
 
-  it("says what a task cost only as far as its record allows", () => {
-    const spend = { harness: null, model: CHEAP, inputTokens: 1_000_000, outputTokens: 0 };
-    expect(taskCost(spend, [CHEAP], prices)).toEqual({ usd: 0.1, how: "about" });
-    // The teammate runs on the dear one and its memory on the cheap one: the record has one sum for both.
-    expect(taskCost(spend, [DEAR, CHEAP], prices)).toEqual({ usd: 2, how: "up to" });
-    // Dearer to read on one, dearer to write on the other: neither alone is the most it can have cost.
-    const crossed = pricesOf({}, { on: "2026-12-23", prices: { "x/reads": [2.5, 7.5], "x/writes": [1.25, 10] } });
-    expect(taskCost({ ...spend, model: "x/reads", outputTokens: 1_000_000 }, ["x/writes"], crossed)).toEqual({ usd: 12.5, how: "up to" });
-    expect(taskCost(spend, [UNKNOWN], prices)).toBeNull();
-    expect(taskCost({ ...spend, harness: "codex", costUsd: null }, [CHEAP], prices)).toBeNull();
-    expect(taskCost({ ...spend, harness: "claude-code", costUsd: 0.4 }, [], prices)).toEqual({ usd: 0.4, how: "reported" });
+  it("prices a task at the models its teammate used on the days it ran, not at the dearest one around", () => {
+    const at = (day: number) => Date.UTC(2026, 11, day, 12);
+    const day = (on: number, ...bySource: Source[]) => ({ day: `2026-12-${on}`, worker: "Ann", bySource });
+    const work = { assignee: "Ann", startedAt: at(20), completedAt: at(20) };
+    // Its memory runs on the dear one and was called last, for a thousandth of the tokens.
+    const spend = { harness: null, model: DEAR, inputTokens: 900_900, outputTokens: 90_090 };
+    const days = [day(19, model(DEAR, 5_000_000, 500_000)), day(20, model(CHEAP, 900_000, 90_000), model(DEAR, 900, 90)), { ...day(20, model(DEAR, 9e9, 9e9)), worker: "Bo" }];
+    const cost = taskCost(spend, work, days, prices);
+    expect(cost!.how).toBe("about");
+    expect(cost!.usd).toBeCloseTo(0.9 * 0.1 + 0.09 * 0.5 + 0.0009 * 2 + 0.00009 * 10);
+    // The same tokens the day before, when Ann ran on the dear one.
+    expect(taskCost(spend, { ...work, startedAt: at(19), completedAt: at(19) }, days, prices)!.usd).toBeCloseTo(0.9009 * 2 + 0.09009 * 10);
+    // Nothing recorded for those days: the one model the task names.
+    expect(taskCost(spend, work, [], prices)!.usd).toBeCloseTo(0.9009 * 2 + 0.09009 * 10);
+  });
+
+  it("claims no cost for a task whose tokens are mostly on a model without a price, or that a coding tool didn't report", () => {
+    const work = { assignee: "Ann", startedAt: null, completedAt: T0 };
+    const spend = { harness: null, model: CHEAP, inputTokens: 1_000, outputTokens: 0 };
+    const on = (...bySource: Source[]) => [{ day: "2026-12-23", worker: "Ann", bySource }];
+    expect(taskCost(spend, work, on(model(UNKNOWN, 500), model(CHEAP, 500)), prices)).toBeNull();
+    expect(taskCost(spend, work, on(model(UNKNOWN, 50), model(CHEAP, 950)), prices)).not.toBeNull();
+    expect(taskCost({ ...spend, model: UNKNOWN }, work, [], prices)).toBeNull();
+    expect(taskCost({ ...spend, harness: "codex", costUsd: null }, work, [], prices)).toBeNull();
+    expect(taskCost({ ...spend, harness: "claude-code", costUsd: 0.4 }, work, [], prices)).toEqual({ usd: 0.4, how: "reported" });
+  });
+
+  it("says when what a teammate cost is only a part", () => {
+    const [cost] = spendOf([by("Ann", model(DEAR, 1_000_000), model(UNKNOWN, 5))], prices).costs;
+    expect(cost).toMatchObject({ usd: 2, partial: true });
+    expect(spendOf([by("Cy", tool({ billing: "api-key", costUsd: 3, runs: 3, unreported: 1 }))], prices).costs[0]!.partial).toBe(true);
+    expect(spendOf([by("Ann", model(DEAR, 5), tool({ billing: "subscription" }))], prices).costs[0]!.partial).toBe(false);
+  });
+
+  it("reads an amount however it is written, and never one that could be two", () => {
+    expect(["1250.50", "$1,250.50", "12,50", "1,250", " 20 ", ".5", "0"].map(amountOf)).toEqual([1250.5, 1250.5, 12.5, 1250, 20, 0.5, 0]);
+    expect(["1.000,50", "€50", "12,5000", "-3", "1e3", "", "0,125,000"].map(amountOf)).toEqual([null, null, null, null, null, null, null]);
+  });
+
+  it("warns where a saving doesn't hold for long prompts, and only there", () => {
+    expect(longNote(prices, DEAR, "x/mid")).toBe("Mid costs 4 times as much for a prompt over 100K tokens.");
+    expect(longNote(prices, "x/mid", DEAR)).toBeNull();
+    expect(longNote(prices, DEAR, CHEAP)).toBeNull();
+    // A price of the user's own is taken as it is.
+    expect(longNote(pricesOf({ "x/mid": [1, 5] }, list), DEAR, "x/mid")).toBeNull();
+  });
+
+  it("gives the real reason two models can't be compared", () => {
+    expect(whyNot(list, DEAR, CHEAP)).toBeNull();
+    expect(whyNot(list, DEAR, UNKNOWN)).toContain("isn't on the public price list");
+    expect(whyNot(LISTED, "openai/gpt-5.5-pro", CHEAP)).toContain("GPT 5.5 Pro is over the price limit");
   });
 
   it("offers only models worth it, on the work that would move, and puts one your picks spoke against last", () => {
@@ -98,8 +140,8 @@ describe("what the numbers mean", () => {
   it("rounds without lying, and reads plainly", () => {
     expect([percent(0.004), percent(0.9999), percent(1), percent(0.64)]).toEqual(["under 1%", "over 99%", "100%", "64%"]);
     expect([money(15), money(3.4), money(0.0042), money(0.00001), money(0)]).toEqual(["$15", "$3.40", "0.42¢", "under 0.01¢", "$0"]);
-    expect(jobPrices(0.0026, 0.00006)).toEqual([{ usd: "$2.60", per: "for 1,000 jobs like this" }, { usd: "$0.06", per: "for 1,000 jobs like this" }]);
-    expect(jobPrices(0.2, null)).toEqual([{ usd: "$0.20", per: "for this job" }, { usd: "?", per: "cost not known" }]);
+    expect(jobPrices(0.0026, 0.00006)).toEqual([{ usd: "$2.60", per: "for 1,000 answers like this" }, { usd: "$0.06", per: "for 1,000 answers like this" }]);
+    expect(jobPrices(0.2, null)).toEqual([{ usd: "$0.20", per: "for this answer" }, { usd: "?", per: "cost not known" }]);
     expect([modelName("openai/gpt-6-luna"), modelName("anthropic/claude-sonnet-5-6"), modelName("claude-haiku-5.5-20261001")]).toEqual(["GPT 6 Luna", "Sonnet 5.6", "Haiku 5.5"]);
     expect(daysThisMonth(Date.UTC(2026, 11, 1, 0, 5))).toBe(1);
   });
@@ -107,19 +149,23 @@ describe("what the numbers mean", () => {
   it("reads the public list's per-token prices as per-million, and leaves out what isn't a priced language model", () => {
     const entry = (id: string, type: string, input: string | null) => ({ id, type, pricing: { input, output: "0.00001" } });
     const read = readPrices({ data: [entry("a/b", "language", "0.000002"), entry("a/b-batch", "language", "0.000001"), entry("a/pic", "image", "0.1"), { id: "a/none", type: "language" }] }, Date.UTC(2026, 11, 24));
-    expect(read).toEqual({ on: "2026-12-24", prices: { "a/b": [2, 10] } });
+    expect(read).toEqual({ on: "2026-12-24", prices: { "a/b": [2, 10] }, long: {} });
+    const tier = (cost: string, min: number) => ({ cost, min });
+    const tiered = { id: "a/long", type: "language", pricing: { input: "0.000001", output: "0.000005", input_tiers: [tier("0.000001", 0), tier("0.000004", 100_001)], output_tiers: [tier("0.000005", 0), tier("0.00002", 100_001)] } };
+    const flat = { ...tiered, id: "a/flat", pricing: { ...tiered.pricing, input_tiers: [tier("0.000001", 0), tier("0.000001", 100_001)] } };
+    expect(readPrices({ data: [tiered, flat] }, 0).long).toEqual({ "a/long": [100_000, 4, 20] });
     expect(() => readPrices({ data: [] }, 0)).toThrow("empty");
   });
 });
 
 const T0 = Date.UTC(2026, 11, 23, 12);
-const asked = (id: string, first: "from" | "to" = "to") => ({ id, worker: "Ann", name: "Ann", job: "Write it", from: DEAR, to: CHEAP, first, at: T0 });
+const asked = (id: string, first: "from" | "to" = "to") => ({ id, worker: "Ann", name: "Ann", job: "Write it", from: DEAR, to: CHEAP, first, at: T0, run: "r" });
 const came = { answers: { from: "Dear words", to: "Cheap words" }, used: { from: { input: 10, output: 5 }, to: { input: 10, output: 4 } }, why: null };
 /** A record with one judged try for each side picked. */
 function judged(sides: ("from" | "to" | "same")[]): Kept {
   return sides.reduce<Kept>((now, side, at) => {
     const id = `t${at}`;
-    const answered = finish(begin(now, asked(id)), id, came, T0);
+    const answered = finish(begin(now, asked(id)), asked(id), came, T0);
     return apply(answered, { do: "pick", id, pick: side === "same" ? "same" : side === "to" ? "first" : "second" });
   }, EMPTY);
 }
@@ -149,7 +195,7 @@ describe("a blind comparison", () => {
   });
 
   it("keeps which model wrote which until there is a pick, and the first pick stands", () => {
-    const ready = finish(begin(EMPTY, asked("t")), "t", came, T0);
+    const ready = finish(begin(EMPTY, asked("t")), asked("t"), came, T0);
     const [before] = shown(ready).tries;
     expect(before).toMatchObject({ answers: ["Cheap words", "Dear words"], first: null, used: null });
     // The longer answer used more, so neither the day's total nor the record may tell the two apart.
@@ -159,7 +205,7 @@ describe("a blind comparison", () => {
     const picked = apply(ready, { do: "pick", id: "t", pick: "first" });
     expect(pickedSide(shown(picked).tries[0]!)).toBe("to");
     expect(apply(picked, { do: "pick", id: "t", pick: "second" }).tries[0]!.pick).toBe("first");
-    const other = apply(finish(begin(EMPTY, asked("t", "from")), "t", came, T0), { do: "pick", id: "t", pick: "first" });
+    const other = apply(finish(begin(EMPTY, asked("t", "from")), asked("t"), came, T0), { do: "pick", id: "t", pick: "first" });
     expect(pickedSide(shown(other).tries[0]!)).toBe("from");
   });
 
@@ -181,27 +227,47 @@ describe("a blind comparison", () => {
   });
 
   it("counts what a try used, a failed one too, by day", () => {
-    const failed = finish(begin(EMPTY, asked("t")), "t", { ...came, answers: { from: "Words", to: null }, used: { from: { input: 10, output: 5 }, to: null }, why: "No key." }, T0);
+    const failed = finish(begin(EMPTY, asked("t")), asked("t"), { ...came, answers: { from: "Words", to: null }, used: { from: { input: 10, output: 5 }, to: null }, why: "No key." }, T0);
     expect(failed.tries[0]).toMatchObject({ answers: null, failed: "GPT 6 Luna didn't answer. No key." });
-    const both = finish(begin(failed, asked("u")), "u", came, T0);
+    const both = finish(begin(failed, asked("u")), asked("u"), came, T0);
     expect(both.spent).toEqual([{ day: "2026-12-23", model: DEAR, input: 20, output: 10 }, { day: "2026-12-23", model: CHEAP, input: 10, output: 4 }]);
     expect(triesUsage(both.spent, 7, T0 + 6 * 86_400_000)!.bySource).toHaveLength(2);
     expect(triesUsage(both.spent, 7, T0 + 7 * 86_400_000)).toBeNull();
   });
 
-  it("clears one that failed or was lost, never one still running", () => {
-    const running = begin(EMPTY, asked("t"));
-    expect(() => apply(running, { do: "drop", id: "t" }, T0 + 1)).toThrow("still running");
-    expect(apply(running, { do: "drop", id: "t" }, T0 + LOST_AFTER + 1).tries).toEqual([]);
+  it("clears one in any state, and still counts what one stopped while running cost", () => {
+    const stopped = apply(begin(EMPTY, asked("t")), { do: "drop", id: "t" });
+    expect(stopped.tries).toEqual([]);
+    const after = finish(stopped, asked("t"), came, T0);
+    expect(after.tries).toEqual([]);
+    expect(shown(after).spent.map((one) => one.input)).toEqual([10, 10]);
+  });
+
+  it("ends at once what a restart cut off, so the next can start, and leaves the rest alone", () => {
+    const ready = finish(begin(EMPTY, asked("done")), asked("done"), came, T0);
+    const running = begin(ready, asked("t"));
+    expect(cutOff(running, "r")).toBe(running);
+    const [done, lost] = cutOff(running, "another").tries;
+    expect(done).toBe(running.tries[0]);
+    expect(stateOf(lost!, T0)).toBe("failed");
+    expect(begin(cutOff(running, "another"), asked("u")).tries).toHaveLength(3);
+  });
+
+  it("tells of a passed budget once a month, and again for another budget", () => {
+    const now = apply(EMPTY, { do: "budget", usd: 20 });
+    expect([overUnseen(now, 20, T0), overUnseen(now, 21, T0), overUnseen(EMPTY, 21, T0), overUnseen(now, null, T0)]).toEqual([false, true, false, false]);
+    const told = apply(now, { do: "told", month: "2026-12" });
+    expect([overUnseen(told, 99, T0), overUnseen(told, 99, Date.UTC(2027, 0, 5))]).toEqual([false, true]);
+    expect(overUnseen(apply(told, { do: "budget", usd: 30 }), 99, T0)).toBe(true);
   });
 
   it("drops the oldest past the limit, never one still waiting for a pick", () => {
-    let now = finish(begin(EMPTY, asked("waiting")), "waiting", came, T0);
-    for (let i = 0; i < MOST_TRIES + 3; i += 1) now = apply(finish(begin(now, asked(`t${i}`)), `t${i}`, came, T0), { do: "pick", id: `t${i}`, pick: "same" });
+    let now = finish(begin(EMPTY, asked("waiting")), asked("waiting"), came, T0);
+    for (let i = 0; i < MOST_TRIES + 3; i += 1) now = apply(finish(begin(now, asked(`t${i}`)), asked(`t${i}`), came, T0), { do: "pick", id: `t${i}`, pick: "same" });
     expect(now.tries).toHaveLength(MOST_TRIES);
     expect(now.tries[0]!.id).toBe("waiting");
     // All of them waiting: refused before any model is called, since the answers would have no place.
-    const full = Array.from({ length: MOST_TRIES }, (_, i) => `w${i}`).reduce<Kept>((kept, id) => finish(begin(kept, asked(id)), id, came, T0), EMPTY);
+    const full = Array.from({ length: MOST_TRIES }, (_, i) => `w${i}`).reduce<Kept>((kept, id) => finish(begin(kept, asked(id)), asked(id), came, T0), EMPTY);
     expect(() => begin(full, asked("more"))).toThrow("Judge one first");
   });
 
@@ -274,6 +340,28 @@ describe("budget-keeper plugin", () => {
     expect(spend.usd).toBeCloseTo((tokens.inputTokens * 0.1 + tokens.outputTokens * 0.5) / 1e6);
   });
 
+  it("counts a passed budget on its tab until it was seen, and never for another user", async () => {
+    const app = await openPlugin(SLUG, { model: models().resolver });
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: WRITER });
+    const { requestId } = await workforce.send(session.id, "Hi");
+    await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+    await edit(app, { do: "budget", usd: 1_000 });
+    // The days the plugin reads are the ones Teammates sums.
+    const summed = (await view<{ workers: Usage[] }>(app, "workforce-roster", "workerUsage", { days: 1 })).workers;
+    const { days } = await view<{ days: DayUsage[] }>(app, SLUG, "days", { days: 1 });
+    expect(days.map(({ worker, bySource }) => [worker, bySource])).toEqual(summed.map(({ worker, bySource }) => [worker, bySource]));
+    expect(days).toHaveLength(1);
+    expect(await view(app, SLUG, "waiting")).toBe(0);
+    await edit(app, { do: "price", model: CHEAP, price: [10_000, 10_000] });
+    await edit(app, { do: "budget", usd: 1 });
+    expect(await view(app, SLUG, "waiting")).toBe(1);
+    expect(await view(app, SLUG, "waiting", {}, "bob")).toBe(0);
+    expect((await view<{ days: DayUsage[] }>(app, SLUG, "days", { days: 1 }, "bob")).days).toEqual([]);
+    await edit(app, { do: "told", month: new Date().toISOString().slice(0, 7) });
+    expect(await view(app, SLUG, "waiting")).toBe(0);
+  });
+
   it("claims no spend for a model that never says what it used", async () => {
     // This model answers and calls a tool, and reports no tokens.
     const { resolver, calls } = scriptedModel([callTool("listTasks", {}), say("Hello.")]);
@@ -335,7 +423,7 @@ describe("budget-keeper plugin", () => {
     const app = await openPlugin(SLUG);
     await edit(app, { do: "budget", usd: 20 });
     const before = await record(app);
-    expect((await edit(app, { do: "budget", usd: -1 })).output.refused).toBe("A budget is an amount above $0.");
+    expect((await edit(app, { do: "budget", usd: -1 })).output.refused).toBe("A budget is an amount above $0, up to $1,000,000.");
     expect((await run(app, "try", { ...attempt("t"), job: " " })).output.refused).toBe("Say what the job is first.");
     expect(await record(app)).toEqual(before);
   });

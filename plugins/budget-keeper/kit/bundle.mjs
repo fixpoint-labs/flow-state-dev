@@ -262,45 +262,167 @@ var LISTED = {
     "zai/glm-5.3-flashx-legal": [0.37, 1.25],
     "zai/glm-5.4": [1.4, 4.4],
     "zai/glm-5v-turbo": [1.2, 4]
+  },
+  long: {
+    "alibaba/qwen3.5-plus": [256e3, 0.5, 3],
+    "alibaba/qwen3.6-plus": [255999, 2, 6],
+    "alibaba/qwen3.7-flash": [255999, 0.2, 0.8],
+    "alibaba/qwen3.7-plus": [255999, 1.2, 4.8],
+    "anthropic/claude-haiku-5.5": [1e5, 0.5, 2.5],
+    "anthropic/claude-sonnet-4.5": [2e5, 6, 22.5],
+    "google/gemini-2.5-pro": [2e5, 2.5, 15],
+    "google/gemini-3.1-pro-preview": [2e5, 4, 18],
+    "minimax/minimax-m3": [511999, 1.2, 4.8],
+    "openai/gpt-5.4": [271999, 5, 22.5],
+    "openai/gpt-5.4-pro": [271999, 60, 270],
+    "openai/gpt-5.5": [271999, 10, 45],
+    "openai/gpt-5.5-pro": [271999, 60, 270],
+    "openai/gpt-5.6-luna": [271999, 0.4, 1.8],
+    "openai/gpt-5.6-sol": [271999, 10, 45],
+    "openai/gpt-5.6-terra": [271999, 4, 18],
+    "openai/gpt-6-luna": [272e3, 0.2, 0.75],
+    "openai/gpt-6-sol": [272e3, 4, 15],
+    "openai/gpt-6.1-sol": [272e3, 4, 15],
+    "openai/gpt-6.1-terra": [272e3, 2, 7.5],
+    "openai/gpt-6.2-astra": [272e3, 16, 60],
+    "openai/gpt-6.2-sol": [272e3, 4, 15],
+    "openai/gpt-6.3-astra": [272e3, 16, 60],
+    "sakana/fugu-ultra": [272e3, 10, 45],
+    "sakana/fugu-ultra-v2": [272e3, 10, 45],
+    "spacexai/grok-4.20-multi-agent": [2e5, 2.5, 5],
+    "spacexai/grok-4.20-multi-agent-beta": [2e5, 2.5, 5],
+    "spacexai/grok-4.20-non-reasoning": [2e5, 2.5, 5],
+    "spacexai/grok-4.20-non-reasoning-beta": [2e5, 2.5, 5],
+    "spacexai/grok-4.20-reasoning": [2e5, 2.5, 5],
+    "spacexai/grok-4.20-reasoning-beta": [2e5, 2.5, 5],
+    "spacexai/grok-4.3": [2e5, 2.5, 5],
+    "spacexai/grok-4.5": [2e5, 4, 12],
+    "spacexai/grok-4.6": [2e5, 4, 12],
+    "spacexai/grok-4.7": [2e5, 4, 12]
   }
 };
 
 // ../../plugins/budget-keeper/ui/rules.ts
-var EMPTY = { budget: null, own: {}, tries: [], spent: [], switches: [], version: 0 };
+var EMPTY = { budget: null, told: null, own: {}, tries: [], spent: [], switches: [], version: 0 };
 var MOST_TRIES = 20;
-var LONGEST = { job: 4e3, answer: 12e3, instructions: 4e4 };
-var LOST_AFTER = 5 * 6e4;
+var LONGEST = { job: 12e3, answer: 12e3, instructions: 4e4 };
+var LOST_AFTER = 30 * 6e4;
 var KEPT_DAYS = 90;
 var Refused = class extends Error {
 };
 var dayOf = (at) => new Date(at).toISOString().slice(0, 10);
+var monthOf = (at) => dayOf(at).slice(0, 7);
+var daysThisMonth = (at) => new Date(at).getUTCDate();
 var plainId = (model2) => model2.toLowerCase().replace(/^[a-z-]+:(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{6}$/, "");
 var sameModel = (a, b) => plainId(a) === plainId(b);
 function modelName(model2) {
+  if (model2.startsWith("intent/")) return `Teammates' ${model2.slice(7)} model`;
   const words = model2.slice(model2.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
   return named.map((word) => /^(gpt|glm)$/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)).join(" ").replace(/(\d) (\d)/g, "$1.$2");
 }
 function pricesOf(own, list) {
   const index = (prices2) => new Map(Object.entries(prices2).map(([id2, price2]) => [plainId(id2), price2]));
-  const [mine, listed2] = [index(own), index(list.prices)];
+  const [mine, listed2, long] = [index(own), index(list.prices), index(list.long)];
   return (model2) => {
     const id2 = plainId(model2);
     const typed = mine.get(id2);
     if (typed !== void 0) return { price: typed, own: true };
     const price2 = listed2.get(id2);
-    return price2 === void 0 ? null : { price: price2, own: false };
+    return price2 === void 0 ? null : { price: price2, own: false, long: long.get(id2) };
   };
 }
 var DEAREST = [10, 50];
-function comparable(list, from, to) {
+var comparable = (list, from, to) => whyNot(list, from, to) === null;
+function whyNot(list, from, to) {
   const listed2 = pricesOf({}, list);
-  return [from, to].every((model2) => {
+  for (const model2 of [from, to]) {
     const price2 = listed2(model2)?.price;
-    return price2 !== void 0 && price2[0] <= DEAREST[0] && price2[1] <= DEAREST[1];
-  });
+    if (price2 === void 0) return `Can't be compared here: ${modelName(model2)} isn't on the public price list.`;
+    if (price2[0] > DEAREST[0] || price2[1] > DEAREST[1]) return `Can't be compared here: ${modelName(model2)} is over the price limit for a comparison.`;
+  }
+  return null;
 }
+var costAt = ([read, written], { input, output }) => (input * read + output * written) / 1e6;
+var sumOf = (numbers) => {
+  const known = numbers.filter((one) => one !== null);
+  return known.length === 0 ? null : known.reduce((sum, one) => sum + one, 0);
+};
 var tokensOf = ({ input, output }) => input + output;
+function spendOf(usage, prices2) {
+  const bare = usage.map((one) => {
+    const sources = one.bySource.map((source) => {
+      const tokens3 = { input: source.inputTokens, output: source.outputTokens };
+      const priced = source.kind === "model" ? prices2(source.source) : null;
+      return {
+        ...tokens3,
+        id: source.source,
+        kind: source.kind,
+        billing: source.billing,
+        usd: source.costUsd ?? (priced === null ? null : costAt(priced.price, tokens3)),
+        runs: source.runs,
+        unreported: source.unreported,
+        silent: source.runs > 0 && source.unreported === source.runs
+      };
+    });
+    return {
+      worker: one.worker,
+      gone: one.gone,
+      input: sources.reduce((sum, source) => sum + source.input, 0),
+      output: sources.reduce((sum, source) => sum + source.output, 0),
+      usd: sumOf(sources.map((source) => source.usd)),
+      partial: sources.some((source) => source.billing !== "subscription" && (source.usd === null || source.unreported > 0)),
+      sources: [...sources].sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || tokensOf(b) - tokensOf(a))
+    };
+  });
+  const usd = sumOf(bare.map((one) => one.usd));
+  const tokens2 = bare.reduce((sum, one) => sum + tokensOf(one), 0);
+  const shareOf = (one) => usd !== null && usd > 0 ? one.usd === null ? null : one.usd / usd : tokens2 === 0 ? null : tokensOf(one) / tokens2;
+  const costs = bare.map((one) => ({ ...one, share: shareOf(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a));
+  const parts = wholes(costs.map((one) => one.share ?? 0));
+  const without = (plan) => [...new Set(bare.flatMap((one) => one.sources.filter((source) => source.usd === null && source.billing === "subscription" === plan).map((source) => source.id)))];
+  return {
+    costs: costs.map((one, at) => ({ ...one, part: one.share === null ? "" : said(parts[at], one.share) })),
+    usd,
+    tokens: tokens2,
+    unpriced: without(false),
+    inPlan: without(true)
+  };
+}
+function wholes(shares) {
+  const down = shares.map((share) => Math.floor(share * 100));
+  const left = Math.round(shares.reduce((sum, share) => sum + share * 100, 0)) - down.reduce((sum, one) => sum + one, 0);
+  const up = new Set(shares.map((share, at) => ({ at, rest: share * 100 - down[at] })).sort((a, b) => b.rest - a.rest).slice(0, left).map((one) => one.at));
+  return down.map((one, at) => one + (up.has(at) ? 1 : 0));
+}
+function triesUsage(spent, days2, at) {
+  const first = dayOf(at - (days2 - 1) * 864e5);
+  const bySource = /* @__PURE__ */ new Map();
+  for (const one of spent) {
+    if (one.day < first) continue;
+    const was = bySource.get(one.model);
+    bySource.set(one.model, {
+      source: one.model,
+      kind: "model",
+      billing: null,
+      costUsd: null,
+      runs: 0,
+      unreported: 0,
+      inputTokens: (was?.inputTokens ?? 0) + one.input,
+      outputTokens: (was?.outputTokens ?? 0) + one.output
+    });
+  }
+  return bySource.size === 0 ? null : { worker: TRIES, gone: false, bySource: [...bySource.values()] };
+}
+var TRIES = "budget-keeper/tries";
+function said(whole, share) {
+  if (whole === 0 && share > 0) return "under 1%";
+  if (whole === 100 && share < 1) return "over 99%";
+  return `${whole}%`;
+}
+function overUnseen(now, usd, at) {
+  return now.budget !== null && usd !== null && usd > now.budget && now.told !== monthOf(at);
+}
 function stateOf(one, at) {
   if (one.failed !== null) return "failed";
   if (one.answers !== null) return one.pick === null ? "ready" : "judged";
@@ -308,15 +430,17 @@ function stateOf(one, at) {
 }
 var oneLine = (text) => text.trim().replace(/\s+/g, " ");
 var sameSwitch = (a, b) => a.worker === b.worker && a.from === b.from && a.to.join(" ") === b.to.join(" ");
-function apply(now, edit2, at = Date.now()) {
-  const next = change(now, edit2, at);
+function apply(now, edit2) {
+  const next = change(now, edit2);
   return { ...next, version: now.version + 1 };
 }
-function change(now, edit2, at) {
+function change(now, edit2) {
   switch (edit2.do) {
     case "budget":
-      if (edit2.usd !== null && !(edit2.usd > 0 && edit2.usd <= 1e6)) throw new Refused("A budget is an amount above $0.");
-      return { ...now, budget: edit2.usd };
+      if (edit2.usd !== null && !(edit2.usd > 0 && edit2.usd <= 1e6)) throw new Refused("A budget is an amount above $0, up to $1,000,000.");
+      return { ...now, budget: edit2.usd, told: null };
+    case "told":
+      return { ...now, told: edit2.month };
     case "price": {
       const id2 = plainId(edit2.model);
       const { [id2]: _was, ...others } = now.own;
@@ -332,7 +456,6 @@ function change(now, edit2, at) {
       return { ...now, tries: now.tries.map((one) => one === found ? { ...one, pick: edit2.pick } : one) };
     }
     case "drop":
-      if (now.tries.some((one) => one.id === edit2.id && stateOf(one, at) === "running")) throw new Refused("That comparison is still running.");
       return { ...now, tries: now.tries.filter((one) => one.id !== edit2.id) };
     case "switched": {
       const { worker, from, to } = edit2.change;
@@ -355,22 +478,24 @@ function begin(now, asked) {
   if (oldest === void 0 && now.tries.length >= MOST_TRIES) throw new Refused(`${MOST_TRIES} comparisons still wait for your pick. Judge one first.`);
   return { ...now, tries: [...now.tries.filter((one) => one !== oldest), started], version: now.version + 1 };
 }
-function finish(now, id2, came, at) {
-  const found = now.tries.find((one) => one.id === id2);
+function cutOff(now, run) {
+  const lost = (one) => one.run !== run && one.answers === null && one.failed === null;
+  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => lost(one) ? { ...one, failed: "Teammates stopped before both models had answered." } : one) } : now;
+}
+function finish(now, asked, came, at) {
+  const found = now.tries.find((one) => one.id === asked.id);
   const spent = [...now.spent.filter((one) => one.day >= dayOf(at - KEPT_DAYS * 864e5))];
-  if (found !== void 0) {
-    for (const side2 of ["from", "to"]) {
-      const used = came.used[side2];
-      if (used === null) continue;
-      const day = dayOf(at);
-      const model2 = found[side2];
-      const was = spent.findIndex((one) => one.day === day && one.model === model2);
-      if (was < 0) spent.push({ day, model: model2, ...used });
-      else spent[was] = { day, model: model2, input: spent[was].input + used.input, output: spent[was].output + used.output };
-    }
+  for (const side2 of ["from", "to"]) {
+    const used = came.used[side2];
+    if (used === null) continue;
+    const day = dayOf(at);
+    const model2 = asked[side2];
+    const was = spent.findIndex((one) => one.day === day && one.model === model2);
+    if (was < 0) spent.push({ day, model: model2, ...used });
+    else spent[was] = { day, model: model2, input: spent[was].input + used.input, output: spent[was].output + used.output };
   }
   const silent = ["from", "to"].filter((side2) => (came.answers[side2] ?? "").trim() === "");
-  const failed = silent.length === 0 ? null : `${silent.map((side2) => modelName(found?.[side2] ?? "")).join(" and ")} didn't answer.${came.why === null ? "" : ` ${oneLine(came.why).slice(0, 200)}`}`;
+  const failed = silent.length === 0 ? null : `${silent.map((side2) => modelName(asked[side2])).join(" and ")} didn't answer.${came.why === null ? "" : ` ${oneLine(came.why).slice(0, 200)}`}`;
   const cut = (text) => text.length <= LONGEST.answer ? text : `${text.slice(0, LONGEST.answer)}
 
 (The rest was too long to keep.)`;
@@ -387,7 +512,7 @@ function shown(now) {
   return {
     ...now,
     spent: now.spent.map((one) => ({ ...one, input: one.input - hidden(one.day, one.model, "input"), output: one.output - hidden(one.day, one.model, "output") })).filter((one) => tokensOf(one) > 0),
-    tries: now.tries.map(({ counted: _day, ...one }) => ({
+    tries: now.tries.map(({ counted: _day, run: _run, ...one }) => ({
       ...one,
       first: one.pick === null ? null : one.first,
       used: one.pick === null ? null : one.used,
@@ -401,18 +526,23 @@ import { z } from "zod";
 var LIST = "https://ai-gateway.vercel.sh/v1/models";
 var amount = z.coerce.number().finite().nonnegative();
 var listed = z.object({ data: z.array(z.unknown()) });
-var model = z.object({ id: z.string().max(200), type: z.literal("language"), pricing: z.object({ input: amount, output: amount }) });
+var tiers = z.array(z.object({ cost: amount, min: z.coerce.number() })).optional().catch(void 0);
+var model = z.object({ id: z.string().max(200), type: z.literal("language"), pricing: z.object({ input: amount, output: amount, input_tiers: tiers, output_tiers: tiers }) });
 var million = (usd) => Number((usd * 1e6).toPrecision(6));
 function readPrices(answer, at) {
   const prices2 = {};
+  const long = {};
   for (const row of listed.parse(answer).data) {
     const one = model.safeParse(row);
     if (!one.success || /-(batch|fast)$/.test(one.data.id)) continue;
-    const { input, output } = one.data.pricing;
-    if (input > 0 || output > 0) prices2[one.data.id] = [million(input), million(output)];
+    const { input, output, input_tiers: reading, output_tiers: writing } = one.data.pricing;
+    if (input === 0 && output === 0) continue;
+    prices2[one.data.id] = [million(input), million(output)];
+    const top = reading?.at(-1);
+    if (top !== void 0 && top.min > 0 && top.cost > input) long[one.data.id] = [top.min - 1, million(top.cost), million(writing?.at(-1)?.cost ?? output)];
   }
   if (Object.keys(prices2).length === 0) throw new Error("The price list came back empty.");
-  return { on: dayOf(at), prices: prices2 };
+  return { on: dayOf(at), prices: prices2, long };
 }
 async function fetchPrices(at) {
   const answer = await fetch(LIST, { signal: AbortSignal.timeout(15e3) });
@@ -421,7 +551,7 @@ async function fetchPrices(at) {
 }
 
 // ../../plugins/budget-keeper/kit/store.ts
-import { defineResource } from "@flow-state-dev/core";
+import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z as z2 } from "zod";
 var id = z2.string().min(1).max(200);
@@ -435,6 +565,7 @@ var askedSchema = z2.object({ id, worker: id, name: z2.string().max(200), job: z
 var trySchema = askedSchema.extend({
   first: side,
   at: z2.number(),
+  run: z2.string(),
   answers: z2.object({ from: z2.string(), to: z2.string() }).nullable().default(null),
   used: z2.object({ from: tokens.nullable().default(null), to: tokens.nullable().default(null) }),
   counted: z2.string().nullable().default(null),
@@ -443,6 +574,7 @@ var trySchema = askedSchema.extend({
 });
 var keptSchema = z2.object({
   budget: z2.number().nullable().default(null),
+  told: z2.string().nullable().default(null),
   own: z2.record(price),
   tries: z2.array(trySchema),
   spent: z2.array(tokens.extend({ day: z2.string(), model: z2.string() })),
@@ -450,11 +582,12 @@ var keptSchema = z2.object({
   version: z2.number()
 });
 var shownSchema = keptSchema.extend({
-  tries: z2.array(trySchema.omit({ counted: true }).extend({ first: side.nullable(), answers: z2.tuple([z2.string(), z2.string()]).nullable(), used: trySchema.shape.used.nullable() }))
+  tries: z2.array(trySchema.omit({ counted: true, run: true }).extend({ first: side.nullable(), answers: z2.tuple([z2.string(), z2.string()]).nullable(), used: trySchema.shape.used.nullable() }))
 });
-var listSchema = z2.object({ on: z2.string(), prices: z2.record(price) });
+var listSchema = z2.object({ on: z2.string(), prices: z2.record(price), long: z2.record(z2.tuple([z2.number(), z2.number(), z2.number()])) });
 var editSchema = z2.discriminatedUnion("do", [
   z2.object({ do: z2.literal("budget"), usd: z2.number().nullable() }),
+  z2.object({ do: z2.literal("told"), month: z2.string().regex(/^\d{4}-\d\d$/) }),
   z2.object({ do: z2.literal("price"), model: id, price: price.nullable() }),
   z2.object({ do: z2.literal("pick"), id, pick: choice }),
   z2.object({ do: z2.literal("drop"), id }),
@@ -468,15 +601,29 @@ var resources = {
 var priceResources = {
   budgetKeeperPrices: defineResource({ ...scope, stateSchema: z2.object({ list: listSchema.nullable().default(null) }), default: { list: null } })
 };
+var usageRecord = z2.object({ worker: z2.string().default(""), day: z2.string().default(""), sources: z2.array(z2.unknown()).default([]) });
+var usageResources = {
+  "worker-usage": defineResourceCollection({ pattern: "worker-usage/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: usageRecord, llmWritable: false })
+};
+var DAY = 864e5;
+async function readDays(ctx, days2, at) {
+  const records = ctx.resources["worker-usage"];
+  const found = await Promise.all(Array.from({ length: days2 }, (_, back) => records.list(`${dayOf(at - back * DAY)}/`)));
+  return found.flat().flatMap(({ state }) => {
+    const { worker, day, sources } = usageRecord.parse(state ?? {});
+    return worker === "" ? [] : [{ worker, day, bySource: sources }];
+  });
+}
+var RUN = crypto.randomUUID();
 var recordOf = (ctx) => ctx.resources.budgetKeeper;
 var pricesRef = (ctx) => ctx.resources.budgetKeeperPrices;
-var readShown = (ctx) => shown(recordOf(ctx).state);
+var readShown = (ctx) => shown(cutOff(recordOf(ctx).state, RUN));
 var readList = (ctx) => pricesRef(ctx).state.list;
 var keepList = (ctx, list) => pricesRef(ctx).setState({ list });
 async function keep(ctx, change2) {
   const once = (now) => {
     try {
-      const next = change2(now);
+      const next = change2(cutOff(now, RUN));
       return { state: next, result: { shown: shown(next) } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -549,7 +696,7 @@ var settle = handler({
   resources,
   execute: async ({ from, to, asked }, ctx) => {
     const used = { from: usedBy(ctx, asked.from), to: usedBy(ctx, asked.to) };
-    return await keep(ctx, (now) => finish(now, asked.id, { answers: { from: from.text, to: to.text }, used, why: from.why ?? to.why }, Date.now()));
+    return await keep(ctx, (now) => finish(now, asked, { answers: { from: from.text, to: to.text }, used, why: from.why ?? to.why }, Date.now()));
   }
 });
 var start = handler({
@@ -563,7 +710,7 @@ var start = handler({
     const allowed = comparable(readList(ctx) ?? LISTED, asked.from, asked.to);
     const started = await keep(ctx, (now) => {
       if (!allowed) throw new Refused("Budget Keeper can't compare these two models.");
-      return begin(now, { ...entry, first, at: Date.now() });
+      return begin(now, { ...entry, first, at: Date.now(), run: RUN });
     });
     return { ...started, asked };
   }
@@ -584,15 +731,43 @@ var prices = defineView({
   description: "The price list last fetched, or null while the one that came with the plugin is in use.",
   block: handler({ name: "budget-keeper-prices", inputSchema: z3.object({}), outputSchema: z3.object({ list: listSchema.nullable() }), resources: priceResources, execute: (_input, ctx) => ({ list: readList(ctx) }) })
 });
+var dayInput = z3.object({ days: z3.number().int().min(1).max(31) });
+var days = defineView({
+  scope: "user",
+  description: "What each teammate used on each of the last `days` UTC days, by model and coding tool.",
+  block: handler({
+    name: "budget-keeper-days",
+    inputSchema: dayInput,
+    outputSchema: z3.object({ days: z3.array(z3.object({ day: z3.string(), worker: z3.string(), bySource: z3.array(z3.any()) })) }),
+    resources: usageResources,
+    execute: async (input, ctx) => ({ days: await readDays(ctx, input.days, Date.now()) })
+  })
+});
 var waiting = defineView({
   scope: "user",
-  description: "How many finished comparisons wait for the user's pick: the count on Budget Keeper's tab.",
-  block: handler({ name: "budget-keeper-waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources, execute: (_input, ctx) => readShown(ctx).tries.filter((one) => stateOf(one, Date.now()) === "ready").length })
+  description: "What waits on the user, as the count on Budget Keeper's tab: finished comparisons without a pick, and one for a budget passed this month and not seen yet.",
+  block: handler({
+    name: "budget-keeper-waiting",
+    inputSchema: z3.object({}),
+    outputSchema: z3.number(),
+    resources: { ...resources, ...priceResources, ...usageResources },
+    execute: async (_input, ctx) => {
+      const at = Date.now();
+      const kept = readShown(ctx);
+      const ready = kept.tries.filter((one) => stateOf(one, at) === "ready").length;
+      if (!overUnseen(kept, Infinity, at)) return ready;
+      const days2 = daysThisMonth(at);
+      const tries = triesUsage(kept.spent, days2, at);
+      const used = (await readDays(ctx, days2, at)).map((one) => ({ ...one, gone: false }));
+      const { usd } = spendOf(tries === null ? used : [...used, tries], pricesOf(kept.own, readList(ctx) ?? LISTED));
+      return ready + (overUnseen(kept, usd, at) ? 1 : 0);
+    }
+  })
 });
 var createFlow = () => defineFlow({
   kind: "budget-keeper",
   actions: { edit: { inputSchema: editInput, block: edit }, refresh: { inputSchema: z3.object({}), block: refresh }, try: { inputSchema: tryInput, block: tryBoth } },
-  views: { show, prices, waiting }
+  views: { show, prices, days, waiting }
 })({ id: "budget-keeper" });
 
 // ../../plugins/budget-keeper/kit/main-screen.ts

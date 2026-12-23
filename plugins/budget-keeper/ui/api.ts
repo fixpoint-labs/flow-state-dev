@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { LISTED } from "./listed";
-import { apply, begin, daysThisMonth, type Edit, EMPTY, finish, type Kept, type PriceList, type Prices, pricesOf, Refused, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
+import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type PriceList, type Prices, pricesOf, Refused, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
 import { SAMPLE_ANSWERS, SAMPLE_KEPT, SAMPLE_MODELS, SAMPLE_TASKS, SAMPLE_TEAM, SAMPLE_USAGE, SAMPLE_USED } from "./sample";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
@@ -19,9 +19,12 @@ export interface Task {
   readonly ownerSessionId: string;
   readonly title: string;
   readonly goal: string | null;
+  /** What else it was given to read, beside its goal. */
+  readonly context: string | null;
   readonly status: string;
   readonly assignee: string | null;
   readonly spend: TaskSpend | null;
+  readonly startedAt: number | null;
   readonly updatedAt: number | null;
   readonly completedAt: number | null;
 }
@@ -52,6 +55,8 @@ export interface Books {
   readonly prices: Prices;
   readonly list: PriceList;
   readonly usage: Readonly<Record<Period, readonly Usage[]>>;
+  /** What each teammate used on each day of either period. */
+  readonly days: readonly DayUsage[];
   readonly tasks: readonly Task[];
   readonly teamOf: (worker: string) => Teammate;
   /** Whether `worker` is still on the team. */
@@ -132,9 +137,10 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
   const used = useUsage(shown);
   const roster = useLive<Listed[]>(ROSTER, "roster", {}, 5_000);
   const context = useLive<Context>("lab-context", "context", {}, 30_000);
+  const daily = useLive<{ days: DayUsage[] }>("budget-keeper", "days", { days: Math.max(daysThisMonth(Date.now()), 7) }, 5_000);
   const inbox = useLive<{ tasks: Task[] }>(ROSTER, "inbox", { done: true }, 5_000);
-  const refresh = () => [record, used, roster, context, inbox].forEach((one) => one.refresh());
-  const failed = record.failed ?? used.failed ?? roster.failed ?? context.failed ?? inbox.failed;
+  const refresh = () => [record, used, roster, context, daily, inbox].forEach((one) => one.refresh());
+  const failed = record.failed ?? used.failed ?? roster.failed ?? context.failed ?? daily.failed ?? inbox.failed;
 
   const says = useCallback(
     async (action: string, input: Record<string, unknown>): Done => {
@@ -154,7 +160,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
 
   const { usage } = used;
   const books = useMemo((): Books | undefined => {
-    if (shown === undefined || usage === undefined || roster.value === undefined || context.value === undefined || inbox.value === undefined) return undefined;
+    if (shown === undefined || usage === undefined || roster.value === undefined || context.value === undefined || daily.value === undefined || inbox.value === undefined) return undefined;
     const team = roster.value.map(({ id, name, settings }): Teammate => ({
       id,
       name: name ?? formerly(id).name,
@@ -183,6 +189,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
       prices,
       list,
       usage,
+      days: daily.value.days,
       tasks: inbox.value.tasks,
       teamOf,
       modelOf,
@@ -220,7 +227,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
         }
       },
     };
-  }, [shown, usage, roster.value, context.value, inbox.value, prices, list, says, run, runRoster, client]);
+  }, [shown, usage, roster.value, context.value, daily.value, inbox.value, prices, list, says, run, runRoster, client]);
   return { books, failed, refresh };
 }
 
@@ -256,6 +263,7 @@ export function useSampleBooks(): Books {
       prices: pricesOf(kept.own, LISTED),
       list: LISTED,
       usage: SAMPLE_USAGE,
+      days: SAMPLE_USAGE.month.map(({ worker, bySource }) => ({ day: dayOf(Date.now()), worker, bySource })),
       tasks: SAMPLE_TASKS,
       teamOf,
       modelOf,
@@ -264,8 +272,8 @@ export function useSampleBooks(): Books {
       edit: async (edit: Edit) => change((now) => apply(now, edit)),
       start: (asked: Asked) => {
         const id = newId("try");
-        const refused = change((now) => begin(now, { ...asked, id, first: "to", at: Date.now() }));
-        if (refused === undefined) timers.current.push(setTimeout(() => change((now) => finish(now, id, { answers: SAMPLE_ANSWERS, used: SAMPLE_USED, why: null }, Date.now())), 900));
+        const refused = change((now) => begin(now, { ...asked, id, first: "to", at: Date.now(), run: "" }));
+        if (refused === undefined) timers.current.push(setTimeout(() => change((now) => finish(now, { ...asked, id }, { answers: SAMPLE_ANSWERS, used: SAMPLE_USED, why: null }, Date.now())), 900));
         return { id, done: Promise.resolve(refused) };
       },
       move: (worker: string, to: string) => setModel(worker, to, { do: "switched", change: { worker, from: modelOf(worker), to } }),

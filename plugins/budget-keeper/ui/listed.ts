@@ -1,4 +1,4 @@
-/** List prices as the AI Gateway published them (https://ai-gateway.vercel.sh/v1/models), so the first screen needs no network. US dollars for a million tokens: read, written. */
+/** List prices as the AI Gateway published them (https://ai-gateway.vercel.sh/v1/models), so the first screen needs no network. US dollars for a million tokens: read, written; `long` starts with the prompt length, in tokens, past which they hold. */
 import type { PriceList } from "./rules";
 
 export const LISTED: PriceList = {
@@ -255,5 +255,42 @@ export const LISTED: PriceList = {
     "zai/glm-5.3-flashx-legal": [0.37, 1.25],
     "zai/glm-5.4": [1.4, 4.4],
     "zai/glm-5v-turbo": [1.2, 4],
+  },
+  long: {
+    "alibaba/qwen3.5-plus": [256000, 0.5, 3],
+    "alibaba/qwen3.6-plus": [255999, 2, 6],
+    "alibaba/qwen3.7-flash": [255999, 0.2, 0.8],
+    "alibaba/qwen3.7-plus": [255999, 1.2, 4.8],
+    "anthropic/claude-haiku-5.5": [100000, 0.5, 2.5],
+    "anthropic/claude-sonnet-4.5": [200000, 6, 22.5],
+    "google/gemini-2.5-pro": [200000, 2.5, 15],
+    "google/gemini-3.1-pro-preview": [200000, 4, 18],
+    "minimax/minimax-m3": [511999, 1.2, 4.8],
+    "openai/gpt-5.4": [271999, 5, 22.5],
+    "openai/gpt-5.4-pro": [271999, 60, 270],
+    "openai/gpt-5.5": [271999, 10, 45],
+    "openai/gpt-5.5-pro": [271999, 60, 270],
+    "openai/gpt-5.6-luna": [271999, 0.4, 1.8],
+    "openai/gpt-5.6-sol": [271999, 10, 45],
+    "openai/gpt-5.6-terra": [271999, 4, 18],
+    "openai/gpt-6-luna": [272000, 0.2, 0.75],
+    "openai/gpt-6-sol": [272000, 4, 15],
+    "openai/gpt-6.1-sol": [272000, 4, 15],
+    "openai/gpt-6.1-terra": [272000, 2, 7.5],
+    "openai/gpt-6.2-astra": [272000, 16, 60],
+    "openai/gpt-6.2-sol": [272000, 4, 15],
+    "openai/gpt-6.3-astra": [272000, 16, 60],
+    "sakana/fugu-ultra": [272000, 10, 45],
+    "sakana/fugu-ultra-v2": [272000, 10, 45],
+    "spacexai/grok-4.20-multi-agent": [200000, 2.5, 5],
+    "spacexai/grok-4.20-multi-agent-beta": [200000, 2.5, 5],
+    "spacexai/grok-4.20-non-reasoning": [200000, 2.5, 5],
+    "spacexai/grok-4.20-non-reasoning-beta": [200000, 2.5, 5],
+    "spacexai/grok-4.20-reasoning": [200000, 2.5, 5],
+    "spacexai/grok-4.20-reasoning-beta": [200000, 2.5, 5],
+    "spacexai/grok-4.3": [200000, 2.5, 5],
+    "spacexai/grok-4.5": [200000, 4, 12],
+    "spacexai/grok-4.6": [200000, 4, 12],
+    "spacexai/grok-4.7": [200000, 4, 12],
   },
 };

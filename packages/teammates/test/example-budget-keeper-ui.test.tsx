@@ -18,6 +18,7 @@ beforeAll(() => provideHostLibraries({}));
 beforeEach(() => {
   localStorage.clear();
   team.models = undefined;
+  answer = "";
   vi.stubEnv("OPENAI_API_KEY", "not-a-key");
 });
 afterEach(async () => {
@@ -33,13 +34,15 @@ vi.mock("../host.mts", async (original) => {
 });
 const later = { timeout: 5_000 };
 
+/** What both models answer a comparison with; by default, which one it is. */
+let answer = "";
 /** Models that don't answer. */
 const silent = new Set<string>();
 /** A model that says which it is, and counts tokens. */
 const generate = (id: string): NonNullable<GeneratorModel["generateStep"]> => async (options) => {
   if (silent.has(id)) throw new Error("That model is asleep.");
   const blind = JSON.stringify(options.messages).includes("no tools or files here");
-  const text = blind ? `Words from ${id === DEAR ? "one" : "another"}` : (options.tools ?? []).length === 0 ? '{"items":[]}' : "Done.";
+  const text = blind ? answer || `Words from ${id === DEAR ? "one" : "another"}` : (options.tools ?? []).length === 0 ? '{"items":[]}' : "Done.";
   return { text, finishReason: "stop", usage: { promptTokens: 1000, completionTokens: 100, totalTokens: 1100 } } as never;
 };
 const resolver = Object.assign((id: string) => ({ modelId: id, generate: generate(id), generateStep: generate(id) }), { resolveId: (id: string) => id }) as unknown as ModelResolver;
@@ -133,10 +136,69 @@ describe("budget-keeper screens", () => {
     await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: PRO } } as never, { sessionId: "set" })).result();
     await work(app, WRITER);
     show();
-    expect(await screen.findByText(/Too costly to compare here/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/GPT 5.5 Pro is over the price limit for a comparison/, {}, later)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Compare/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Switch Writer to GPT 6 Luna" }));
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);
+  });
+
+  it("doesn't cut a job that is too long: it says so and runs nothing", async () => {
+    team.models = [CHEAP, DEAR];
+    const { app, show } = await open();
+    await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: DEAR } } as never, { sessionId: "set" })).result();
+    await work(app, WRITER);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Compare GPT 6 Luna for Writer" }, later));
+    const job = screen.getByLabelText("A job Writer really does") as HTMLTextAreaElement;
+    fireEvent.change(job, { target: { value: "x".repeat(12_001) } });
+    expect(screen.getByRole("alert").textContent).toContain("This job has 12,001 characters");
+    expect(job.value).toHaveLength(12_001);
+    expect((screen.getByRole("button", { name: "Run comparison" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(job, { target: { value: "x".repeat(12_000) } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows an answer's code, table and inner lists as they were written, and nothing it could run or load", async () => {
+    const { app, show } = await open();
+    await work(app, WRITER);
+    answer = [
+      "Here:", "```python", "def f(x):", "    if x:", "", "        return `x`", "```", "",
+      "| Name | *Cost* |", "|---|:---:|", "| a\\|b | **2** |", "",
+      "1. Renewals", "   - EMEA", "   - APAC", "", "2. Expansion", "", "   More on it.", "- Loose", "",
+      ">".repeat(5_000) + " deep", "", "<img src=x onerror=alert(1)> [link](https://example.com) ![pic](https://example.com/a.png) 2 * 3 * 4", "", "```", "cut off",
+    ].join("\n");
+    await (await app.client().flow(SLUG).send("try", { id: "t1", worker: WRITER, name: "Writer", job: "Write a note.", from: DEAR, to: CHEAP, instructions: "" } as never, { sessionId: "try" })).result();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Review answers" }, later));
+    const container = screen.getByRole("article", { name: "Answer A" }).querySelector(".bk-words")!;
+    expect(container.querySelector("pre")!.textContent).toBe("def f(x):\n    if x:\n\n        return `x`");
+    expect([...container.querySelectorAll("th, td")].map((cell) => cell.innerHTML)).toEqual(["Name", "<em>Cost</em>", "a|b", "<strong>2</strong>"]);
+    expect([...container.querySelectorAll("ol > li")].map((item) => item.querySelectorAll("ul > li").length)).toEqual([2, 0]);
+    expect(container.querySelector("ol > li:last-child")!.textContent).toBe("ExpansionMore on it.");
+    expect(container.querySelector("img, a, script")).toBeNull();
+    expect(container.textContent).toContain("<img src=x onerror=alert(1)> [link](https://example.com)");
+    expect(container.textContent).toContain("2 * 3 * 4");
+    // Cut off inside a fence, and before that a quote made to nest without end.
+    expect([...container.querySelectorAll("pre")].at(-1)!.textContent).toBe("cut off");
+    expect(container.querySelectorAll("blockquote").length).toBeLessThan(10);
+  });
+
+  it("says why nothing is suggested after you preferred the dearer model", async () => {
+    team.models = [CHEAP, DEAR];
+    const { app, show } = await open();
+    const send = async (flow: string, action: string, input: object) => (await app.client().flow(flow).send(action, input as never, { sessionId: `s-${action}-${JSON.stringify(input).length}` })).result();
+    await send("workforce-roster", "edit", { id: WRITER, settingsPatch: { model: DEAR } });
+    await work(app, WRITER);
+    await send(SLUG, "try", { id: "t1", worker: WRITER, name: "Writer", job: "Write a note.", from: DEAR, to: CHEAP, instructions: "" });
+    const [ready] = ((await app.client().view(viewRef(SLUG, "show"), {} as never)).value as { tries: { answers: string[] }[] }).tries;
+    await send(SLUG, "edit", { edit: { do: "pick", id: "t1", pick: ready!.answers[0] === "Words from one" ? "first" : "second" } });
+    show();
+    expect(await screen.findByText(/in your comparisons you preferred the ones your team runs on/, {}, later)).toBeTruthy();
+    expect(screen.queryByText(/None of your team's other models/)).toBeNull();
+    // Deleting that comparison takes the verdict back.
+    fireEvent.click(screen.getByRole("button", { name: "Write a note." }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete comparison" }));
+    expect(await screen.findByRole("button", { name: "Compare GPT 6 Luna for Writer" }, later)).toBeTruthy();
   });
 
   it("keeps a budget, a typed price, and shows both in another window", async () => {
@@ -150,7 +212,12 @@ describe("budget-keeper screens", () => {
     // Another window makes Luna dear enough to go over.
     const price = await app.client().flow(SLUG).send("edit", { edit: { do: "price", model: CHEAP, price: [10_000, 10_000] } } as never, { sessionId: "elsewhere" });
     await price.result();
-    expect((await screen.findAllByText(/over your \$20 budget|over budget/, {}, later)).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/over your \$20 budget this month/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/ over budget$/, {}, later)).toBeTruthy();
+    // It stays in sight whichever period is shown, and having been seen it no longer counts on the tab.
+    fireEvent.click(screen.getByRole("button", { name: "7 days" }));
+    expect(screen.getByText(/over your \$20 budget this month/)).toBeTruthy();
+    await vi.waitFor(async () => expect((await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value).toBe(0), later);
   });
 
   it("opens each teammate's models by keyboard and says what each cost", async () => {

@@ -1,11 +1,11 @@
-/** Budget Keeper's flow: `show`, `prices` and `waiting` are what the screens read, `edit` changes the record, `try` puts one job to two models. */
+/** Budget Keeper's flow: `show`, `prices`, `days` and `waiting` are what the screens read, `edit` changes the record, `try` puts one job to two models. */
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { LISTED } from "../ui/listed";
-import { apply, begin, comparable, finish, LONGEST, plainId, Refused, stateOf, type Tokens } from "../ui/rules";
+import { apply, begin, comparable, daysThisMonth, finish, LONGEST, overUnseen, plainId, pricesOf, Refused, spendOf, stateOf, type Tokens, triesUsage } from "../ui/rules";
 import { fetchPrices } from "./prices";
-import { askedSchema, editSchema, keep, keepList, listSchema, priceResources, readList, readShown, resources, shownSchema } from "./store";
+import { askedSchema, editSchema, keep, keepList, listSchema, priceResources, readDays, readList, readShown, resources, RUN, shownSchema, usageResources } from "./store";
 
 const answered = z.object({ shown: shownSchema, refused: z.string().optional() });
 
@@ -81,7 +81,7 @@ const settle = handler({
   resources,
   execute: async ({ from, to, asked }, ctx) => {
     const used = { from: usedBy(ctx, asked.from), to: usedBy(ctx, asked.to) };
-    return (await keep(ctx, (now) => finish(now, asked.id, { answers: { from: from.text, to: to.text }, used, why: from.why ?? to.why }, Date.now()))) as never;
+    return (await keep(ctx, (now) => finish(now, asked, { answers: { from: from.text, to: to.text }, used, why: from.why ?? to.why }, Date.now()))) as never;
   },
 });
 
@@ -97,7 +97,7 @@ const start = handler({
     const allowed = comparable(readList(ctx) ?? LISTED, asked.from, asked.to);
     const started = await keep(ctx, (now) => {
       if (!allowed) throw new Refused("Budget Keeper can't compare these two models.");
-      return begin(now, { ...entry, first, at: Date.now() });
+      return begin(now, { ...entry, first, at: Date.now(), run: RUN });
     });
     return { ...started, asked } as never;
   },
@@ -126,15 +126,45 @@ const prices = defineView({
   block: handler({ name: "budget-keeper-prices", inputSchema: z.object({}), outputSchema: z.object({ list: listSchema.nullable() }), resources: priceResources, execute: (_input, ctx) => ({ list: readList(ctx) }) as never }),
 });
 
+const dayInput = z.object({ days: z.number().int().min(1).max(31) });
+const days = defineView({
+  scope: "user",
+  description: "What each teammate used on each of the last `days` UTC days, by model and coding tool.",
+  block: handler({
+    name: "budget-keeper-days",
+    inputSchema: dayInput,
+    outputSchema: z.object({ days: z.array(z.object({ day: z.string(), worker: z.string(), bySource: z.array(z.any()) })) }),
+    resources: usageResources,
+    execute: async (input, ctx) => ({ days: await readDays(ctx, input.days, Date.now()) }) as never,
+  }),
+});
+
 const waiting = defineView({
   scope: "user",
-  description: "How many finished comparisons wait for the user's pick: the count on Budget Keeper's tab.",
-  block: handler({ name: "budget-keeper-waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readShown(ctx).tries.filter((one) => stateOf(one, Date.now()) === "ready").length }),
+  description: "What waits on the user, as the count on Budget Keeper's tab: finished comparisons without a pick, and one for a budget passed this month and not seen yet.",
+  block: handler({
+    name: "budget-keeper-waiting",
+    inputSchema: z.object({}),
+    outputSchema: z.number(),
+    resources: { ...resources, ...priceResources, ...usageResources },
+    execute: async (_input, ctx) => {
+      const at = Date.now();
+      const kept = readShown(ctx);
+      const ready = kept.tries.filter((one) => stateOf(one, at) === "ready").length;
+      // The month is read only while passing the budget would be news.
+      if (!overUnseen(kept, Infinity, at)) return ready;
+      const days = daysThisMonth(at);
+      const tries = triesUsage(kept.spent, days, at);
+      const used = (await readDays(ctx, days, at)).map((one) => ({ ...one, gone: false }));
+      const { usd } = spendOf(tries === null ? used : [...used, tries], pricesOf(kept.own, readList(ctx) ?? LISTED));
+      return ready + (overUnseen(kept, usd, at) ? 1 : 0);
+    },
+  }),
 });
 
 export const createFlow = () =>
   defineFlow({
     kind: "budget-keeper",
     actions: { edit: { inputSchema: editInput, block: edit }, refresh: { inputSchema: z.object({}), block: refresh }, try: { inputSchema: tryInput, block: tryBoth } },
-    views: { show, prices, waiting },
+    views: { show, prices, days, waiting },
   })({ id: "budget-keeper" });

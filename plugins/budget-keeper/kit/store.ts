@@ -1,9 +1,9 @@
 /** What Budget Keeper keeps: one record per user, and the price list last fetched, apart because it is long and rarely changes. */
-import { defineResource } from "@flow-state-dev/core";
+import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { EMPTY, type Kept, type PriceList, Refused, type Shown, shown } from "../ui/rules";
+import { cutOff, type DayUsage, dayOf, EMPTY, type Kept, type PriceList, Refused, type Shown, shown } from "../ui/rules";
 
 const id = z.string().min(1).max(200);
 const price = z.tuple([z.number(), z.number()]);
@@ -18,6 +18,7 @@ export const askedSchema = z.object({ id, worker: id, name: z.string().max(200),
 const trySchema = askedSchema.extend({
   first: side,
   at: z.number(),
+  run: z.string(),
   answers: z.object({ from: z.string(), to: z.string() }).nullable().default(null),
   used: z.object({ from: tokens.nullable().default(null), to: tokens.nullable().default(null) }),
   counted: z.string().nullable().default(null),
@@ -26,6 +27,7 @@ const trySchema = askedSchema.extend({
 });
 const keptSchema = z.object({
   budget: z.number().nullable().default(null),
+  told: z.string().nullable().default(null),
   own: z.record(price),
   tries: z.array(trySchema),
   spent: z.array(tokens.extend({ day: z.string(), model: z.string() })),
@@ -33,13 +35,14 @@ const keptSchema = z.object({
   version: z.number(),
 });
 export const shownSchema = keptSchema.extend({
-  tries: z.array(trySchema.omit({ counted: true }).extend({ first: side.nullable(), answers: z.tuple([z.string(), z.string()]).nullable(), used: trySchema.shape.used.nullable() })),
+  tries: z.array(trySchema.omit({ counted: true, run: true }).extend({ first: side.nullable(), answers: z.tuple([z.string(), z.string()]).nullable(), used: trySchema.shape.used.nullable() })),
 });
-export const listSchema = z.object({ on: z.string(), prices: z.record(price) });
+export const listSchema = z.object({ on: z.string(), prices: z.record(price), long: z.record(z.tuple([z.number(), z.number(), z.number()])) });
 
 /** The changes a screen may send. */
 export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("budget"), usd: z.number().nullable() }),
+  z.object({ do: z.literal("told"), month: z.string().regex(/^\d{4}-\d\d$/) }),
   z.object({ do: z.literal("price"), model: id, price: price.nullable() }),
   z.object({ do: z.literal("pick"), id, pick: choice }),
   z.object({ do: z.literal("drop"), id }),
@@ -57,11 +60,35 @@ export const priceResources = {
   budgetKeeperPrices: defineResource({ ...scope, stateSchema: z.object({ list: listSchema.nullable().default(null) }), default: { list: null } }),
 } as const;
 
+const usageRecord = z.object({ worker: z.string().default(""), day: z.string().default(""), sources: z.array(z.unknown()).default([]) });
+/**
+ * Workforce's own usage records, one for each teammate and UTC day, only ever read here. Its `workerUsage`
+ * view answers one sum for a period and a view can't read another view, while a task's cost needs the days
+ * apart and the count on the tab needs the month's total. This is `workerUsageCollection` of
+ * `@flow-state-dev/workforce`, spelled out because a plugin's server code can't import that package.
+ */
+export const usageResources = {
+  "worker-usage": defineResourceCollection({ pattern: "worker-usage/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: usageRecord, llmWritable: false }),
+} as const;
+const DAY = 86_400_000;
+/** What each teammate used on each of the last `days` UTC days, today included. */
+export async function readDays(ctx: BlockContext, days: number, at: number): Promise<DayUsage[]> {
+  const records = (ctx.resources as unknown as Record<string, { list(prefix: string): Promise<{ readonly state: unknown }[]> }>)["worker-usage"]!;
+  const found = await Promise.all(Array.from({ length: days }, (_, back) => records.list(`${dayOf(at - back * DAY)}/`)));
+  return found.flat().flatMap(({ state }) => {
+    const { worker, day, sources } = usageRecord.parse(state ?? {});
+    return worker === "" ? [] : [{ worker, day, bySource: sources as DayUsage["bySource"] }];
+  });
+}
+
+/** This run of the server. A comparison doesn't outlive the run that asked the models. */
+export const RUN = crypto.randomUUID();
+
 // A block's context isn't typed by the resources it declares, so the casts are here once.
 const recordOf = (ctx: BlockContext) => (ctx.resources as unknown as { budgetKeeper: { readonly state: Kept } }).budgetKeeper;
 const pricesRef = (ctx: BlockContext) => (ctx.resources as unknown as { budgetKeeperPrices: { readonly state: { list: PriceList | null }; setState(next: { list: PriceList }): Promise<void> } }).budgetKeeperPrices;
 
-export const readShown = (ctx: BlockContext): Shown => shown(recordOf(ctx).state);
+export const readShown = (ctx: BlockContext): Shown => shown(cutOff(recordOf(ctx).state, RUN));
 export const readList = (ctx: BlockContext): PriceList | null => pricesRef(ctx).state.list;
 export const keepList = (ctx: BlockContext, list: PriceList): Promise<void> => pricesRef(ctx).setState({ list });
 
@@ -69,7 +96,7 @@ export const keepList = (ctx: BlockContext, list: PriceList): Promise<void> => p
 export async function keep(ctx: BlockContext, change: (now: Kept) => Kept): Promise<{ shown: Shown; refused?: string }> {
   const once = (now: Kept) => {
     try {
-      const next = change(now);
+      const next = change(cutOff(now, RUN));
       return { state: next, result: { shown: shown(next) } } as never;
     } catch (error) {
       if (!(error instanceof Refused)) throw error;

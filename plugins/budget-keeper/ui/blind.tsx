@@ -1,7 +1,7 @@
 /** A comparison: one job, two answers with no names on them, your pick, and then what each cost. */
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Books, type Period, type Trying, useKept } from "./api";
-import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, modelName, percent, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf } from "./rules";
+import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, longNote, modelName, percent, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf, whyNot } from "./rules";
 import { SAMPLE_JOB } from "./sample";
 import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";
@@ -36,6 +36,11 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
     onTry({ worker: trying.worker, to: trying.to ?? one?.to, period: trying.period });
   };
   const act = async (doing: () => Promise<string | undefined>) => setProblem(await doing());
+  const remove = async ({ id }: ShownTry) => {
+    const why = await books.edit({ do: "drop", id });
+    if (why === undefined) onClose();
+    else setProblem(why);
+  };
 
   const titles = { setup: `Compare models for ${name}`, running: "Both models are writing", ready: "Which answer is better?", judged: one === undefined || one.pick === null ? "" : verdictLine(one, ...costsOf(one, books)), failed: "That comparison didn't work" } as const;
   return (
@@ -46,7 +51,8 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
       <h2 ref={title} tabIndex={-1}>
         {titles[state]}
       </h2>
-      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      {/* What the record says went wrong is enough. */}
+      {problem === undefined || state === "failed" ? null : <Problem>{problem}</Problem>}
       {state === "setup" ? <Setup books={books} worker={trying.worker} to={trying.to} period={trying.period} onStart={start} /> : null}
       {state === "running" ? (
         <>
@@ -63,12 +69,18 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
             ))}
           </div>
           <p className="bk-dim">You can leave. The answers will wait here for you.</p>
+          {one === undefined || books.sample ? null : (
+            <div className="bk-actions">
+              <Button onClick={() => void remove(one)}>Stop</Button>
+              <span className="bk-dim bk-small">Both answers are thrown away. What they cost still counts.</span>
+            </div>
+          )}
         </>
       ) : null}
-      {one !== undefined && (state === "ready" || state === "judged") ? <Answers one={one} books={books} act={act} onAgain={again} onClose={onClose} /> : null}
+      {one !== undefined && (state === "ready" || state === "judged") ? <Answers one={one} books={books} act={act} onAgain={again} onClose={onClose} onDelete={() => void remove(one)} /> : null}
       {one !== undefined && state === "failed" ? (
         <>
-          <Problem>{one.failed ?? "It was cut off, perhaps by a restart."}</Problem>
+          <Problem>{one.failed ?? "The models took too long to answer."}</Problem>
           <Job>{one.job}</Job>
           <span className="bk-actions">
             <Button look="primary" onClick={() => start(one.job, one.to)}>
@@ -93,23 +105,26 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
   const name = books.teamOf(worker).name;
   const from = books.modelOf(worker);
   const cost = spendOf(books.usage[period], books.prices).costs.find((one) => one.worker === worker);
-  const options = cost === undefined ? [] : cheaperFor(cost, from, books.available, books.prices, books.shown.tries).filter((one) => comparable(books.list, from, one.model));
+  const cheaper = cost === undefined ? [] : cheaperFor(cost, from, books.available, books.prices, books.shown.tries);
+  const options = cheaper.filter((one) => comparable(books.list, from, one.model));
   const [model, setModel] = useState(() => to ?? options[0]?.model ?? "");
   const [typed, setTyped] = useKept(books.sample ? "budget-keeper.sample-job" : `budget-keeper.job.${books.user}.${worker}`, "");
   const job = books.sample ? SAMPLE_JOB : typed;
   const jobs = books.tasks
     .filter((task) => task.assignee === worker && task.status === "done")
     .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
-    .map((task) => ({ label: task.title, job: (task.goal ?? task.title).slice(0, LONGEST.job) }))
+    .map((task) => ({ label: task.title, job: [task.goal ?? task.title, task.context].filter(Boolean).join("\n\n") }))
     .filter((one, at, all) => all.findIndex((other) => other.job === one.job) === at)
     .slice(0, 4);
   const offered = jobs.length > 0 ? jobs : books.teamOf(worker).suggestions.slice(0, 3).map((one) => ({ label: one, job: one }));
   const chosen = options.find((one) => sameModel(one.model, model)) ?? options[0];
+  const long = job.trim().length > LONGEST.job;
+  const note = chosen === undefined ? null : longNote(books.prices, from, chosen.model);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (job.trim() !== "" && chosen !== undefined) onStart(job, chosen.model);
+    if (job.trim() !== "" && !long && chosen !== undefined) onStart(job, chosen.model);
   };
-  if (options.length === 0) return <p>None of your team's models would do {name}'s work for much less.</p>;
+  if (options.length === 0) return <p>{cheaper[0] === undefined ? `None of your team's models would do ${name}'s work for much less.` : whyNot(books.list, from, cheaper[0].model)}</p>;
   return (
     <form className="bk-setup" onSubmit={submit}>
       <p className="bk-dim">The same job goes to both models. You pick the better answer without knowing which model wrote it, then see both names and costs.</p>
@@ -144,14 +159,19 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
               ))}
             </div>
           )}
-          <textarea id="bk-job" className="bk-field" rows={4} maxLength={LONGEST.job} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Pick one above, or write your own. Paste in any text it needs." />
+          <textarea id="bk-job" className="bk-field" rows={4} aria-invalid={long || undefined} aria-describedby={long ? "bk-long" : undefined} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Pick one above, or write your own. Paste in any text it needs." />
+          {long ? (
+            <p id="bk-long" role="alert" className="bk-wrong">
+              This job has {job.trim().length.toLocaleString("en-US")} characters, and a comparison takes up to {LONGEST.job.toLocaleString("en-US")}. Shorten it to run it.
+            </p>
+          ) : null}
         </div>
       )}
-      <Button type="submit" look="primary" disabled={job.trim() === ""}>
+      <Button type="submit" look="primary" disabled={job.trim() === "" || long}>
         Run comparison
       </Button>
       <p className="bk-dim bk-small">
-        {books.sample ? "In the sample, both answers were written beforehand." : `Both follow ${name}'s instructions, without its tools or files. The job runs twice, and that cost is added to your total.`}
+        {books.sample ? "In the sample, both answers were written beforehand." : `Both follow ${name}'s instructions, without its tools, attached files or earlier conversation. The job runs twice. That cost joins your total once you pick, so it gives nothing away.${note === null ? "" : ` ${note}`}`}
         {chosen === undefined || chosen.verdict.judged === 0 ? "" : ` ${heldUp(chosen.verdict)} so far.`}
       </p>
     </form>
@@ -166,7 +186,7 @@ const costsOf = (one: ShownTry, books: Books) =>
     return price === undefined || used === null ? null : costAt(price, used);
   }) as [number | null, number | null];
 
-function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: Books; act: (doing: () => Promise<string | undefined>) => Promise<void>; onAgain: () => void; onClose: () => void }) {
+function Answers({ one, books, act, onAgain, onClose, onDelete }: { one: ShownTry; books: Books; act: (doing: () => Promise<string | undefined>) => Promise<void>; onAgain: () => void; onClose: () => void; onDelete: () => void }) {
   const [busy, setBusy] = useState(false);
   const doing = async (what: () => Promise<string | undefined>) => {
     setBusy(true);
@@ -219,7 +239,7 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
             <strong>
               {modelName(one.to)} was as good or better in {verdict.held} of {verdict.judged} {verdict.judged === 1 ? "comparison" : "comparisons"}.
             </strong>{" "}
-            <span className="bk-dim">That's your judgement on {verdict.judged === 1 ? "this job" : "these jobs"}, not a test of quality.</span>
+            <span className="bk-dim">That's your judgement on {verdict.judged === 1 ? "this job" : "these jobs"}, not a test of quality. The costs are for these answers alone: in real work {name} also reads its tools and the conversation, so a turn costs more on either model.</span>
           </p>
           <span className="bk-actions">
             {sameModel(on, one.to) ? (
@@ -232,6 +252,11 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
               </Button>
             ) : null}
             {sameModel(on, one.to) ? <Button onClick={onClose}>Done</Button> : books.sample ? null : <Button onClick={onAgain}>Compare another job</Button>}
+            {books.sample ? null : (
+              <Button look="quiet" disabled={busy} onClick={onDelete}>
+                Delete comparison
+              </Button>
+            )}
           </span>
           <Job>{one.job}</Job>
         </div>

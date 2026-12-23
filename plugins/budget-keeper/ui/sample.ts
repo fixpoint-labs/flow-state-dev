@@ -27,6 +27,8 @@ const task = (id: string, title: string, assignee: string, ran: string, inputTok
   title,
   assignee,
   goal: null,
+  context: null,
+  startedAt: Date.now(),
   status: "done",
   ownerSessionId: "",
   updatedAt: Date.now(),

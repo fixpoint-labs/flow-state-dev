@@ -15,22 +15,22 @@ Use it once a week or before a bill arrives: read the total and where the month 
 
 To compare cheaper models with your own team, list them in **Settings**, under **Models a teammate can be given**. With one model there is nothing to compare, and **See a sample** shows how it works.
 
-Every comparison you judged stays under **Your comparisons**, up to the last 20. On the page, an open comparison has its own address, so you can go back to it or reload. The tab counts the comparisons that wait for your pick.
+Every comparison you judged stays under **Your comparisons**, up to the last 20. On the page, an open comparison has its own address, so you can go back to it or reload. The tab counts the comparisons that wait for your pick, and a budget you passed until you have seen it. **Stop** ends one that is running, and **Delete comparison** takes one away with its verdict.
 
 ## Where the numbers come from
 
 - **Tokens** are what Teammates recorded for each teammate, model and day, from before you added this too. Days are counted in UTC.
-- **Costs** are those tokens at list prices. The prices came from the AI Gateway's public list on the day shown on the screen. **Get today's prices** reads it again, and you can type a price of your own. Your bill can differ: repeated text is often cheaper to read.
-- **What has no price** is shown in tokens and left out of the total, and the screen says so. A coding tool's cost counts only when the tool reported one.
+- **Costs** are those tokens at list prices. The prices came from the AI Gateway's public list on the day shown on the screen. **Get today's prices** reads it again, and you can type a price of your own. Your bill can differ: repeated text is often cheaper to read, and some models cost more for very long prompts. The screen says so where it suggests one of those.
+- **What has no price** is shown in tokens and left out of the total, and the screen says so. A teammate that is only partly priced reads "or more". A coding tool's cost counts only when the tool reported one, and work on your subscription isn't counted.
 - **Where the month is heading** is the total so far carried on at the same pace. It appears from the fourth day.
-- **A task's cost** reads "up to" when more than one model may have worked on it, since a task records one sum.
+- **A task's cost** is an estimate. A task records its tokens in one sum, not by model, so they are priced at the mix of models its teammate used on the days it ran.
 - **"As good or better in 2 of 3 comparisons"** counts the times you picked the cheaper model or saw no difference. It is your judgement on those jobs, not a test of quality.
 
-A comparison sends one job to both models with the teammate's instructions, but without its tools or files. Both calls cost money, and are added to your total on a line of their own once you pick. Only models on the public price list can be compared, up to $10 read and $50 written for a million tokens.
+A comparison sends one job to both models with the teammate's instructions, but without its tools, attached files or earlier conversation. A job can have up to 12,000 characters. Both calls cost money, and are added to your total on a line of their own once you pick. Only models on the public price list can be compared, up to $10 read and $50 written for a million tokens.
 
 **Switch** changes the teammate's model, as editing the teammate does. **Switch back** gives it the model it ran on before. If it had none of its own, it now has that one by name, and won't follow a later change to the team's model.
 
-The budget only warns, here and in the sidebar. It doesn't stop anyone.
+The budget only warns: on this screen, and on Budget Keeper's tab or sidebar row. It doesn't stop anyone.
 
 ## Remove it
 
