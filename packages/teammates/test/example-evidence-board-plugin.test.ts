@@ -86,7 +86,7 @@ describe("which theory stands", () => {
     expect(() => apply(NO_BOARD, [theory("a")])).toThrow("no question");
   });
 
-  it("finds every card of a full board a place on the board, apart from the others while there is room", () => {
+  it("finds every card of a full board a place on the board, apart from the others while any space is left", () => {
     let now = board(...["a", "b", "c", "d", "e"].map(theory));
     for (let i = 0; i < MOST.clue; i += 1) now = apply(now, [{ do: "pin", card: { id: `c${i}`, kind: "clue", text: "x", ...freeSpot(now.cards, "clue", now.cards[i % 5]) } }]);
     for (const card of now.cards) {
@@ -121,7 +121,7 @@ describe("evidence-board plugin", () => {
     expect(files).not.toContain("screenshot.png");
   });
 
-  it("has Skeptic fray the string that holds the leader up, and leaves the cut to the person", async () => {
+  it("has Skeptic fray the string that holds the leader up, and leaves the cut to the user", async () => {
     const { resolver, calls } = scriptedModel([
       callTool("readEvidenceBoard", {}),
       callTool("doubtEvidence", { string: "s1", why: "That log is from the test server." }),

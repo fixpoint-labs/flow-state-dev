@@ -17,11 +17,11 @@ afterEach(async () => {
 });
 
 const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
-  const [app, Sheet, Row] = await Promise.all([openPlugin(SLUG, options), loadScreen(SLUG, "board-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, options), loadScreen(SLUG, "board-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
   const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <Row />
+        <Launch />
         <Sheet {...links} />
       </FlowProvider>,
     );

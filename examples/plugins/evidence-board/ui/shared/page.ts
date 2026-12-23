@@ -53,7 +53,7 @@ async function conversationId(userId: string, orgId: string, flow: string, worke
 }
 
 /**
- * Put `message` to teammate `worker` in its own conversation, as if the person typed it there.
+ * Put `message` to teammate `worker` in its own conversation, as if they typed it there.
  * Resolves once it was taken, not once it is answered: `client.flow(flow).request(requestId).result()` waits for that.
  */
 export async function messageTeammate(client: Client, worker: string, message: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
@@ -72,7 +72,7 @@ export async function messageTeammate(client: Client, worker: string, message: s
 }
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
-/** Whether the person asked for less motion. CSS covers itself; use this for motion made in code. */
+/** Whether the user asked for less motion. CSS covers itself; use this for motion made in code. */
 export function useReducedMotion(): boolean {
   return useSyncExternalStore(
     (changed) => {
@@ -83,3 +83,23 @@ export function useReducedMotion(): boolean {
     () => window.matchMedia(REDUCED).matches,
   );
 }
+
+/** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
+export function useStartAtTop() {
+  return useCallback((node: HTMLElement | null) => {
+    if (node === null) return;
+    let left = 12;
+    const settle = () => {
+      for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
+      if ((left -= 1) > 0) requestAnimationFrame(settle);
+    };
+    settle();
+  }, []);
+}
+
+/** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
+export type Links = {
+  readonly openTeammate?: (workerId: string) => void;
+  readonly openTask?: (task: { sessionId: string; taskId: string }) => void;
+  readonly openSheet?: (key: string, item?: string) => void;
+};

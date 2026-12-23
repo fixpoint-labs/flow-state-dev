@@ -67,7 +67,7 @@ export function Standings({ held, onOpen }: Props) {
             {one.ties.length === 1 ? null : <p className="eb-sum">{sum(board, one)}</p>}
             <ul>
               {one.ties.map((tie) => (
-                <TieRow key={tie.id} held={held} tie={tie} words={board.cards.find((card) => card.id === tie.clue)!.text} onOpen={onOpen} />
+                <TieLine key={tie.id} held={held} tie={tie} words={board.cards.find((card) => card.id === tie.clue)!.text} onOpen={onOpen} />
               ))}
             </ul>
           </li>
@@ -91,7 +91,7 @@ export function Standings({ held, onOpen }: Props) {
   );
 }
 
-function TieRow({ held, tie, words, onOpen }: Props & { tie: Tie; words: string }) {
+function TieLine({ held, tie, words, onOpen }: Props & { tie: Tie; words: string }) {
   const { board, edit } = held;
   const says = useId();
   return (

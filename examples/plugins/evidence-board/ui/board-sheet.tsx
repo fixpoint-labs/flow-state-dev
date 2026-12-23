@@ -1,6 +1,6 @@
 /** The Evidence Board (`teammates.sheets`): a sample to try and a question to ask, then the board. */
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { messageTeammate, errorText, usePageClient, useLive } from "./shared/page";
+import { errorText, type Links, messageTeammate, useLive, usePageClient, useStartAtTop } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
 import { type Held, useKept, useSampleBoard, useStoredBoard } from "./api";
 import { type Chosen, Cork } from "./cork";
@@ -8,9 +8,6 @@ import { type Open, Opened, Standings } from "./panel";
 import { type Board, LONGEST, standings, verdict } from "./rules";
 import { SAMPLE } from "./sample";
 import "./evidence-board.css";
-
-/** What Teammates may hand a sheet to open other things with. Without it, nothing here is missing but the shortcut. */
-type Links = { readonly openTeammate?: (workerId: string) => void };
 
 export default function BoardSheet({ openTeammate }: Links) {
   const held = useStoredBoard();
@@ -21,19 +18,6 @@ export default function BoardSheet({ openTeammate }: Links) {
       {!held.loaded ? held.failed === undefined ? <Loading label="Loading the board" /> : null : held.board.question === "" ? <Start held={held} /> : <OwnCase held={held} openTeammate={openTeammate} />}
     </div>
   );
-}
-
-/** Teammates opens a tall sheet at its end, as it does a conversation. This one starts at its beginning. */
-function useStartAtTop() {
-  return useCallback((node: HTMLDivElement | null) => {
-    if (node === null) return;
-    let left = 12;
-    const settle = () => {
-      for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-      if ((left -= 1) > 0) requestAnimationFrame(settle);
-    };
-    settle();
-  }, []);
 }
 
 /** Before there is a board: the sample, ready to cut, and the question that starts a real one. */
