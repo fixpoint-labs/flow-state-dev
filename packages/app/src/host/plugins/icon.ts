@@ -11,6 +11,8 @@ import { extname, join, posix } from "node:path";
 /** The largest icon a plugin may carry: every one is sent with each read of the plugin list. */
 const MAX_ICON_BYTES = 32 * 1024;
 
+/** A hidden file or folder on the way: Plugin Builder never copies one, so a plugin with its icon there couldn't be changed. */
+const HIDDEN = /(^|\/)\./;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
@@ -21,7 +23,7 @@ const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
  */
 export function readPluginIcon(dir: string, icon: string): string {
   const refuse = (why: string) => new Error(`"${icon}" is flowState.icon in package.json, and ${why}.`);
-  if (icon.includes("\\") || posix.isAbsolute(icon) || posix.normalize(icon) !== icon || icon.startsWith("../")) throw refuse("isn't a path in the plugin, such as icon.svg");
+  if (icon.includes("\\") || posix.isAbsolute(icon) || posix.normalize(icon) !== icon || icon.startsWith("../") || HIDDEN.test(icon)) throw refuse("isn't a path in the plugin, such as icon.svg");
   const type = extname(icon).toLowerCase();
   if (type !== ".svg" && type !== ".png") throw refuse("isn't an .svg or a .png file");
   const file = join(dir, icon);
@@ -30,6 +32,8 @@ export function readPluginIcon(dir: string, icon: string): string {
   if (!stat.isFile()) throw refuse("isn't a regular file");
   if (stat.size > MAX_ICON_BYTES) throw refuse(`is ${Math.ceil(stat.size / 1024)} KB: an icon is at most ${MAX_ICON_BYTES / 1024} KB`);
   const bytes = readFileSync(file);
+  // Again on what was read: a plugin in development can change under this.
+  if (bytes.length > MAX_ICON_BYTES) throw refuse(`is past ${MAX_ICON_BYTES / 1024} KB`);
   if (type === ".png") {
     if (!bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) throw refuse("isn't a PNG image");
     return `data:image/png;base64,${bytes.toString("base64")}`;

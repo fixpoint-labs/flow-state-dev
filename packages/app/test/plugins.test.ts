@@ -368,6 +368,7 @@ describe("pack", () => {
     ["of another type", "icon.gif", "GIF89a", /"icon\.gif".*\.svg or a \.png/],
     ["not the PNG its name says", "icon.png", "<svg></svg>", /"icon\.png".*isn't a PNG/],
     ["an SVG a browser won't draw as an image", "icon.svg", "<svg></svg>", /"icon\.svg".*xmlns/],
+    ["in a hidden folder", ".art/icon.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>', /"\.art\/icon\.svg".*path in the plugin/],
     ["outside the plugin", "../icon.svg", undefined, /"\.\.\/icon\.svg".*path in the plugin/],
   ])("refuses an icon that is %s, naming it, and writes no archive", async (_why, icon, content, message) => {
     const dir = plugin(content === undefined ? {} : { [icon]: content }, { flowState: { icon } });

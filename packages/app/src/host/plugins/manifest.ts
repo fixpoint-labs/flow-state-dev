@@ -60,7 +60,7 @@ const flowStateSchema = z
   .object({
     required: z.array(z.string()).optional(),
     config: z.record(z.unknown()).optional(),
-    /** The plugin's picture: an `.svg` or `.png` in its folder (`./icon`). */
+    /** The plugin's picture: an `.svg` or `.png` in its folder, such as `icon.svg` or `art/icon.svg`, read by `icon.ts`. */
     icon: z.string().optional(),
   })
   .strict();
