@@ -7,8 +7,8 @@ import { type Desk, type Draft, type Edit, sentBefore } from "./rules";
 export const CHECKER = "teammates.fact-stamp-checker";
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; settings?: { model?: string | null } };
-type App = { model: string; models?: { id: string; available: boolean }[] };
-type Sent = Omit<Extract<Edit, { do: "add" }>["draft"], "at" | "stamper"> & { do: "add"; team: string; offered: string[] };
+type App = { model: string };
+type Sent = Omit<Extract<Edit, { do: "add" }>["draft"], "at" | "stamper"> & { do: "add"; team: string };
 
 const read = async <T,>(client: Client, flow: string, name: string): Promise<T> => (await client.view(viewRef(flow, name), {} as never)).value as T;
 
@@ -84,8 +84,7 @@ export function useSend(add: ReturnType<typeof useDesk>["add"]) {
       const writer = from === undefined || who === undefined ? null : { name: who.name ?? who.id, model: await modelOf(client, from, who.settings?.model ?? app.model) };
       if (tried.current?.text !== text) tried.current = { text, id: newId("draft"), conversation: newId("fact-stamp") };
       const { id, conversation } = tried.current;
-      const offered = (app.models ?? []).filter((one) => one.available).map((one) => one.id);
-      const kept = await add({ do: "add", id, text, writer, reply: from?.replyId ?? null, conversation, team: app.model, offered });
+      const kept = await add({ do: "add", id, text, writer, reply: from?.replyId ?? null, conversation, team: app.model });
       tried.current = undefined;
       // Another window sent this reply first, and has set Checker to work.
       if (kept.id !== id) return kept.id;

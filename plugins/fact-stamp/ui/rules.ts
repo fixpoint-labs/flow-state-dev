@@ -160,12 +160,12 @@ const plain = (words: string): string => Array.from({ length: words.length }, (_
 const bare = (words: string): string => plain(words).trim().replace(/^["']+|["']+$/g, "").trim();
 const wordy = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}]/u.test(char);
 
-/** Whether a needle from `i` to `last` would cut a word or a number of `hay` in two: "12" in "112", "500" in "1,500", "5" in ".5", "40" in "-40". */
+/** Whether a needle from `i` to `last` would cut a word or a number of `hay` in two: "12" in "112", "500" in "1,500", "5" in ".5", "40" in "-40", "20" in "10-20". */
 function cuts(hay: string, i: number, last: number): boolean {
   const before = hay.slice(Math.max(0, i - 2), i);
   const after = hay.slice(last, last + 2);
   if ((wordy(hay[i]) && wordy(before.at(-1))) || (wordy(hay[last - 1]) && wordy(after[0]))) return true;
-  return (/\d/.test(hay[i]!) && /[.,]$|^-$|[^\p{L}\p{N}]-$/u.test(before)) || (/\d/.test(hay[last - 1]!) && /^[.,]\d/.test(after));
+  return (/\d/.test(hay[i]!) && /[.,]$|^-$|[^\p{L}\p{N}]-$|\d-$/u.test(before)) || (/\d/.test(hay[last - 1]!) && /^[.,-]\d/.test(after));
 }
 
 /** Where `phrase` stands in `text`, whole words and numbers only, whatever the Markdown, the quote marks and the case. The first place `free` allows. */
@@ -243,19 +243,22 @@ export const claimOf = (draft: Draft, id: string): Claim => {
   return claim;
 };
 
-/** `phrases` as claims of `text`, in the order they stand, and those that couldn't be. */
-export function outline(text: string, phrases: readonly string[]): { claims: Claim[]; missed: string[]; more: boolean } {
+/** `phrases` as claims of `text` beside the ones it has, all in the order they stand, and those that couldn't be. */
+export function outline(text: string, phrases: readonly string[], had: readonly Claim[] = []): { claims: Claim[]; missed: string[]; more: boolean } {
   const found: Span[] = [];
   const missed: string[] = [];
-  for (const phrase of phrases.slice(0, MOST.claims)) {
-    const free = (start: number, end: number) => ((span) => found.every((one) => span.end <= one.start || span.start >= one.end))(whole(text, { start, end }));
+  const room = MOST.claims - had.length;
+  const taken = had.map((claim): Span => ({ start: claim.start, end: endOf(claim) }));
+  for (const phrase of phrases.slice(0, room)) {
+    const free = (start: number, end: number) => ((span) => [...taken, ...found].every((one) => span.end <= one.start || span.start >= one.end))(whole(text, { start, end }));
     const hit = find(text, phrase, free);
     const place = hit === undefined ? undefined : whole(text, hit);
     if (place === undefined || place.end - place.start < SHORTEST.claim || place.end - place.start > LONGEST.claim) missed.push(clip(phrase, 80));
     else found.push(place);
   }
   found.sort((a, b) => a.start - b.start);
-  return { claims: found.map(({ start, end }, i) => ({ id: `c${i + 1}`, says: text.slice(start, end), start, stamp: null, was: null })), missed, more: phrases.length > MOST.claims };
+  const added = found.map(({ start, end }, i): Claim => ({ id: `c${had.length + i + 1}`, says: text.slice(start, end), start, stamp: null, was: null }));
+  return { claims: [...had, ...added].sort((a, b) => a.start - b.start), missed, more: phrases.length > room };
 }
 
 /** `draft` with claim `id` saying `says`, and everything after it moved along. */
@@ -285,10 +288,10 @@ function changed(desk: Desk, work: Work): readonly Draft[] {
   const next = ((): Draft => {
     if (work.do === "trouble") return { ...draft, trouble: clip(work.said, 200) };
     if (work.do === "outline") {
-      if (draft.read) throw new Refused("Its claims are already outlined. Check those.");
-      const { claims, missed, more } = outline(draft.text, work.claims);
+      const { claims, missed, more } = outline(draft.text, work.claims, draft.claims);
+      if (draft.read && claims.length === draft.claims.length) throw new Refused("That adds no claim. Check the ones that are outlined.");
       if (claims.length === 0 && missed.length > 0) throw new Refused("None of those phrases stand in the draft. Copy each one exactly, word for word.");
-      return { ...draft, read: true, claims, more };
+      return { ...draft, read: true, claims, more: draft.more || more };
     }
     const claim = claimOf(draft, work.claim);
     if (work.do === "stamp") {

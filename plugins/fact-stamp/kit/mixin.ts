@@ -6,7 +6,7 @@
 import { defineMixin, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { claimOf, clip, draftOf, find, fitting, isSearch, LONGEST, MOST, oneLine, type Opened, outline, prove, readable, Refused, siteOf } from "../ui/rules";
+import { claimOf, clip, draftOf, endOf, find, fitting, isSearch, LONGEST, MOST, oneLine, type Opened, outline, prove, readable, Refused, siteOf } from "../ui/rules";
 import { change, freshDesk, resources } from "./store";
 
 const answer = z.object({ said: z.string() });
@@ -68,7 +68,7 @@ const readFactDraft = handler({
 
 const outlineFactClaims = handler({
   name: "outlineFactClaims",
-  description: "Outline the claims of a draft that can be checked. Works once per draft.",
+  description: "Outline the claims of a draft that can be checked. Call it again only to add a claim it left out, with the words corrected.",
   inputSchema: z.object({
     draft,
     claims: z
@@ -78,11 +78,12 @@ const outlineFactClaims = handler({
   outputSchema: answer,
   resources,
   execute: async (input, ctx) => {
+    const before = draftOf(await freshDesk(ctx), input.draft);
+    const { missed } = outline(before.text, input.claims, before.claims);
     const { desk, refused } = await change(ctx, { do: "outline", id: input.draft, claims: input.claims });
     if (refused !== undefined) return { said: `Not done. ${refused}` };
     const now = draftOf(desk, input.draft);
-    const { missed } = outline(now.text, input.claims);
-    return { said: [`Outlined ${now.claims.length}.`, ...now.claims.map((one) => `${one.id}: ${oneLine(one.says)}`), ...(missed.length === 0 ? [] : [`Left out, not in the draft word for word: ${missed.join(" / ")}`])].join("\n") };
+    return { said: [`Outlined ${now.claims.length}.`, ...now.claims.map((one) => `${one.id}: ${oneLine(one.says)}`), ...(missed.length === 0 ? [] : [`Left out, not in the draft word for word or already outlined: ${missed.join(" / ")}`])].join("\n") };
   },
 });
 
@@ -111,7 +112,7 @@ const findPassage = handler({
       const one = claimOf(now, input.claim);
       if (one.stamp !== null) throw new Refused(`Claim ${one.id} is already stamped.`);
       const found = prove(lookups(ctx).opened, input.passage);
-      return { draft: now.id, claim: one.id, says: one.says, sentence: find(now.text, one.says)?.around ?? one.says, ...found, model: now.stamper.model };
+      return { draft: now.id, claim: one.id, says: one.says, sentence: find(now.text, one.says, (start, end) => start >= one.start && end <= endOf(one))?.around ?? one.says, ...found, model: now.stamper.model };
     }),
 });
 

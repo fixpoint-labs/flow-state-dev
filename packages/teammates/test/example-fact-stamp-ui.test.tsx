@@ -36,7 +36,7 @@ const open = async (models = twoModels([])) => {
   return { app, Desk, Launch, Reply, page };
 };
 const stored = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Desk;
-const add = async (app: OpenedPlugin) => (await app.client().flow(SLUG).send("edit", { do: "add", id: "d", text: TEXT, writer: null, reply: null, conversation: "talk", team: "openai/gpt-6-luna", offered: [] }, { sessionId: "elsewhere" })).result();
+const add = async (app: OpenedPlugin) => (await app.client().flow(SLUG).send("edit", { do: "add", id: "d", text: TEXT, writer: null, reply: null, conversation: "talk", team: "openai/gpt-6-luna" }, { sessionId: "elsewhere" })).result();
 const later = { timeout: 8_000 };
 
 const idIn = (prompt: string) => [...prompt.matchAll(/Check draft (draft-\w+|d)\b/g)].at(-1)?.[1];

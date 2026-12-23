@@ -39,9 +39,12 @@ describe("finding words in a text", () => {
       ["It was -40 degrees that night.", "40 degrees that night"],
       ["The population reached 1,500 in May.", "The population reached 1"],
       ["The rate was 3.75 percent.", "The rate was 3"],
+      ["It takes 10–20 minutes to start.", "20 minutes to start"],
+      ["It takes 10-20 minutes to start.", "It takes 10"],
     ] as const)
       expect(find(text, part), part).toBeUndefined();
     expect(find("On July 20, 1969, from 1960-1972.", "July 20")).toBeDefined();
+    expect(find("It landed in 1969 — 500 million people watched.", "500 million people watched")).toBeDefined();
   });
 
   it("keeps characters that only look like Markdown, and stays quick on a page made to be slow", () => {
@@ -72,6 +75,20 @@ describe("a draft's claims", () => {
     ]);
     expect(missed).toEqual(["500 jobs", "holds 900 jobs"]);
     expect(() => apply(desk(), { do: "outline", id: "d", claims: ["not in it at all"] })).toThrow(Refused);
+  });
+
+  it("can be added to when one was left out, up to the most there can be, and keep their ids and stamps", () => {
+    let now = apply(desk(), { do: "outline", id: "d", claims: ["retries three times", "holds 900 jobs"] });
+    now = apply(now, { do: "stamp", id: "d", claim: "c1", says: "retries **three times**", stamp: STAMP });
+    const added = apply(now, { do: "outline", id: "d", claims: ["retries three times", "holds 500 jobs"] });
+    expect(added.drafts[0]!.claims.map((one) => [one.id, one.says, one.stamp?.kind])).toEqual([
+      ["c2", "holds 500 jobs", undefined],
+      ["c1", "retries **three times**", STAMP.kind],
+    ]);
+    expect(() => apply(added, { do: "outline", id: "d", claims: ["holds 500 jobs"] })).toThrow("adds no claim");
+    const many = Array.from({ length: MOST.claims + 3 }, (_, i) => `number ${i + 100} is here`);
+    const full = apply(desk(many.join(". ")), { do: "outline", id: "d", claims: many.slice(0, 10) });
+    expect(apply(full, { do: "outline", id: "d", claims: many.slice(10) }).drafts[0]).toMatchObject({ more: true, claims: { length: MOST.claims } });
   });
 
   it("hold their Markdown whole, so other words can take their place", () => {
@@ -123,18 +140,20 @@ describe("a draft's claims", () => {
 describe("the model that decides", () => {
   it("is another maker's than the writer's when there is a key for one, and says when there is no other", async () => {
     const app = await openPlugin(SLUG);
-    const stamper = async (written: string, offered: string[]) => {
+    const stamper = async (written: string, more: Record<string, unknown> = {}) => {
       const id = `m${(calls += 1)}`;
-      return (await add(app, { id, writer: { name: "Writer", model: written }, offered })).output.desk.drafts.find((one) => one.id === id)!.stamper;
+      return (await add(app, { id, writer: { name: "Writer", model: written }, ...more })).output.desk.drafts.find((one) => one.id === id)!.stamper;
     };
-    expect(await stamper("openai/gpt-6-luna", [])).toEqual({ model: "openai/gpt-6-luna", same: true });
+    expect(await stamper("openai/gpt-6-luna")).toEqual({ model: "openai/gpt-6-luna", same: true });
     vi.stubEnv("OPENAI_API_KEY", "k");
-    expect(await stamper("openai/gpt-6-luna", ["openai/gpt-6-sol"])).toEqual({ model: "openai/gpt-6-sol", same: false });
+    expect(await stamper("openai/gpt-6-luna")).toEqual({ model: "openai/gpt-6-sol", same: false });
     // A model under its dated name is the same model.
-    expect((await stamper("openai/gpt-6-luna-2026-10-01", [])).same).toBe(true);
+    expect((await stamper("openai/gpt-6-sol-2026-10-01")).model).toBe("openai/gpt-6-luna");
     vi.stubEnv("AI_GATEWAY_API_KEY", "k");
-    expect((await stamper("openai/gpt-6-luna", ["openai/gpt-6-sol"])).model).toBe("anthropic/claude-haiku-5-5");
-    expect((await stamper("anthropic/claude-sonnet-5-6", [])).model).toBe("openai/gpt-6-luna");
+    expect((await stamper("openai/gpt-6-luna")).model).toBe("anthropic/claude-haiku-5-5");
+    expect((await stamper("anthropic/claude-sonnet-5-6")).model).toBe("openai/gpt-6-luna");
+    // A request can't name the model that runs on this server's keys.
+    expect((await stamper("openai/gpt-6-luna", { offered: ["anthropic/claude-opus-5-6"] })).model).toBe("anthropic/claude-haiku-5-5");
   });
 
   it("has a name to show, and a source a link that opens at the passage", () => {
@@ -148,7 +167,7 @@ describe("the model that decides", () => {
 const shown = async (app: OpenedPlugin, user?: string) => (await app.client(user).view(viewRef(SLUG, "show"), {} as never)).value as Desk;
 let calls = 0;
 const edit = async (app: OpenedPlugin, input: Record<string, unknown>) => (await (await app.client().flow(SLUG).send("edit", input, { sessionId: `edit-${(calls += 1)}` })).result()) as { status: string; output: { desk: Desk; refused?: string } };
-const add = (app: OpenedPlugin, more: Record<string, unknown> = {}) => edit(app, { do: "add", id: "d", text: TEXT, writer: null, reply: null, conversation: "talk", team: "openai/gpt-6-luna", offered: [], ...more });
+const add = (app: OpenedPlugin, more: Record<string, unknown> = {}) => edit(app, { do: "add", id: "d", text: TEXT, writer: null, reply: null, conversation: "talk", team: "openai/gpt-6-luna", ...more });
 const turn = async (app: OpenedPlugin, message = "Check draft d", worker = CHECKER, sessionId = "talk") => {
   const roster = (await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { id: string; flow: string }[];
   const flow = app.client().flow(roster.find((one) => one.id === worker)!.flow);
@@ -205,6 +224,19 @@ describe("fact-stamp plugin", () => {
     app = await app.restart();
     expect((await shown(app)).drafts[0]).toMatchObject({ text: expect.stringContaining("It retries five times"), claims: [{}, { stamp: null, was: {} }, {}] });
     expect((await shown(app, "bob")).drafts).toEqual([]);
+  });
+
+  it("shows the second model a claim where it stands, when the draft says the same words twice", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "k");
+    const twice = `The mail queue retries three times. ${"It does other things as well. ".repeat(20)}The print queue retries three times.`;
+    const { resolver, judge } = twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["retries three times", "retries three times"] }), READ, put("c2", "The print queue retries three times."), say("Done.")], [{ verdict: "supports", why: "The notes say so.", wording: null }]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    write("notes.md", "The print queue retries three times.\n");
+    await add(app, { text: twice });
+    await turn(app);
+    const around = /<draft_around_it>(.*?)<\/draft_around_it>/s.exec(judge[0]!.prompt)![1]!;
+    expect(around).toContain("print queue");
+    expect(around).not.toContain("mail queue");
   });
 
   it("gives no stamp for made-up words, for a claim nothing was opened for, or for a passage that doesn't settle it", async () => {

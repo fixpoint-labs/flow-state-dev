@@ -14,9 +14,8 @@ const editInput = z.discriminatedUnion("do", [
     writer,
     reply: z.string().max(200).nullable(),
     conversation: id,
-    /** The model the team runs on, and those the app offers. */
+    /** The model the team runs on. */
     team: z.string().max(120),
-    offered: z.array(z.string().max(120)).max(50),
   }),
   z.object({ do: z.literal("remove"), id }),
   z.object({ do: z.literal("reword"), id, claim: id }),
@@ -31,8 +30,8 @@ const edit = handler({
   resources,
   execute: async (input, ctx) => {
     if (input.do !== "add") return (await change(ctx, input)) as never;
-    const { do: _, team, offered, ...draft } = input;
-    return (await change(ctx, { do: "add", draft: { ...draft, stamper: pickStamper(draft.writer?.model ?? team, offered), at: Date.now() } })) as never;
+    const { do: _, team, ...draft } = input;
+    return (await change(ctx, { do: "add", draft: { ...draft, stamper: pickStamper(draft.writer?.model ?? team), at: Date.now() } })) as never;
   },
 });
 

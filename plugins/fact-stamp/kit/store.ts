@@ -10,26 +10,26 @@ const stamp = z.object({
   kind: z.enum(["checked", "disputed", "none"]),
   by: z.string(),
   why: z.string(),
-  source: z.object({ title: z.string(), at: z.string() }).nullable(),
+  source: z.object({ title: z.string(), at: z.string() }).nullable().default(null),
   passage: z.string(),
   looked: z.array(z.string()),
-  wording: z.string().nullable(),
+  wording: z.string().nullable().default(null),
 });
-export const writer = z.object({ name: z.string().max(80), model: z.string().max(120) }).nullable();
+export const writer = z.object({ name: z.string().max(80), model: z.string().max(120) }).nullable().default(null);
 export const deskSchema = z.object({
   drafts: z.array(
     z.object({
       id,
       text: z.string(),
       writer,
-      reply: z.string().nullable(),
+      reply: z.string().nullable().default(null),
       stamper: z.object({ model: z.string(), same: z.boolean() }),
       conversation: id,
       at: z.number(),
       read: z.boolean(),
       more: z.boolean(),
-      claims: z.array(z.object({ id, says: z.string(), start: z.number(), stamp: stamp.nullable(), was: z.object({ says: z.string(), stamp }).nullable() })),
-      trouble: z.string().nullable(),
+      claims: z.array(z.object({ id, says: z.string(), start: z.number(), stamp: stamp.nullable().default(null), was: z.object({ says: z.string(), stamp }).nullable().default(null) })),
+      trouble: z.string().nullable().default(null),
     }),
   ),
   version: z.number(),

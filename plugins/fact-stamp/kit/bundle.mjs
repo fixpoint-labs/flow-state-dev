@@ -9,11 +9,11 @@ import { z as z2 } from "zod";
 
 // ../../plugins/fact-stamp/kit/models.ts
 import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
-var KNOWN = ["anthropic/claude-haiku-5-5", "openai/gpt-6-luna", "google/gemini-3.8-flash"];
+var KNOWN = ["anthropic/claude-haiku-5-5", "openai/gpt-6-luna", "google/gemini-3.8-flash", "openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"];
 var undated = (model) => model.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "");
-function pickStamper(writer2, offered) {
+function pickStamper(writer2) {
   const not = undated(writer2);
-  const usable = [...offered, ...KNOWN].filter((model2) => undated(model2) !== not && describeModelRoute(model2).available);
+  const usable = KNOWN.filter((model2) => undated(model2) !== not && describeModelRoute(model2).available);
   const model = usable.find((one) => extractProviderName(one) !== extractProviderName(not)) ?? usable[0];
   return model === void 0 ? { model: writer2, same: true } : { model, same: false };
 }
@@ -106,7 +106,7 @@ function cuts(hay, i, last) {
   const before = hay.slice(Math.max(0, i - 2), i);
   const after = hay.slice(last, last + 2);
   if (wordy(hay[i]) && wordy(before.at(-1)) || wordy(hay[last - 1]) && wordy(after[0])) return true;
-  return /\d/.test(hay[i]) && /[.,]$|^-$|[^\p{L}\p{N}]-$/u.test(before) || /\d/.test(hay[last - 1]) && /^[.,]\d/.test(after);
+  return /\d/.test(hay[i]) && /[.,]$|^-$|[^\p{L}\p{N}]-$|\d-$/u.test(before) || /\d/.test(hay[last - 1]) && /^[.,-]\d/.test(after);
 }
 function find(text, phrase, free = () => true) {
   const { words, at } = readable(text);
@@ -147,18 +147,21 @@ var claimOf = (draft2, id3) => {
   if (claim2 === void 0) throw new Refused(`There is no claim "${id3}" in that draft.`);
   return claim2;
 };
-function outline(text, phrases) {
+function outline(text, phrases, had = []) {
   const found = [];
   const missed = [];
-  for (const phrase of phrases.slice(0, MOST.claims)) {
-    const free = (start, end) => ((span) => found.every((one) => span.end <= one.start || span.start >= one.end))(whole(text, { start, end }));
+  const room = MOST.claims - had.length;
+  const taken = had.map((claim2) => ({ start: claim2.start, end: endOf(claim2) }));
+  for (const phrase of phrases.slice(0, room)) {
+    const free = (start, end) => ((span) => [...taken, ...found].every((one) => span.end <= one.start || span.start >= one.end))(whole(text, { start, end }));
     const hit = find(text, phrase, free);
     const place = hit === void 0 ? void 0 : whole(text, hit);
     if (place === void 0 || place.end - place.start < SHORTEST.claim || place.end - place.start > LONGEST.claim) missed.push(clip(phrase, 80));
     else found.push(place);
   }
   found.sort((a, b) => a.start - b.start);
-  return { claims: found.map(({ start, end }, i) => ({ id: `c${i + 1}`, says: text.slice(start, end), start, stamp: null, was: null })), missed, more: phrases.length > MOST.claims };
+  const added = found.map(({ start, end }, i) => ({ id: `c${had.length + i + 1}`, says: text.slice(start, end), start, stamp: null, was: null }));
+  return { claims: [...had, ...added].sort((a, b) => a.start - b.start), missed, more: phrases.length > room };
 }
 function reworded(draft2, claim2, says, stamp2, was) {
   const moved = says.length - claim2.says.length;
@@ -182,10 +185,10 @@ function changed(desk, work) {
   const next = (() => {
     if (work.do === "trouble") return { ...draft2, trouble: clip(work.said, 200) };
     if (work.do === "outline") {
-      if (draft2.read) throw new Refused("Its claims are already outlined. Check those.");
-      const { claims, missed, more } = outline(draft2.text, work.claims);
+      const { claims, missed, more } = outline(draft2.text, work.claims, draft2.claims);
+      if (draft2.read && claims.length === draft2.claims.length) throw new Refused("That adds no claim. Check the ones that are outlined.");
       if (claims.length === 0 && missed.length > 0) throw new Refused("None of those phrases stand in the draft. Copy each one exactly, word for word.");
-      return { ...draft2, read: true, claims, more };
+      return { ...draft2, read: true, claims, more: draft2.more || more };
     }
     const claim2 = claimOf(draft2, work.claim);
     if (work.do === "stamp") {
@@ -243,26 +246,26 @@ var stamp = z.object({
   kind: z.enum(["checked", "disputed", "none"]),
   by: z.string(),
   why: z.string(),
-  source: z.object({ title: z.string(), at: z.string() }).nullable(),
+  source: z.object({ title: z.string(), at: z.string() }).nullable().default(null),
   passage: z.string(),
   looked: z.array(z.string()),
-  wording: z.string().nullable()
+  wording: z.string().nullable().default(null)
 });
-var writer = z.object({ name: z.string().max(80), model: z.string().max(120) }).nullable();
+var writer = z.object({ name: z.string().max(80), model: z.string().max(120) }).nullable().default(null);
 var deskSchema = z.object({
   drafts: z.array(
     z.object({
       id,
       text: z.string(),
       writer,
-      reply: z.string().nullable(),
+      reply: z.string().nullable().default(null),
       stamper: z.object({ model: z.string(), same: z.boolean() }),
       conversation: id,
       at: z.number(),
       read: z.boolean(),
       more: z.boolean(),
-      claims: z.array(z.object({ id, says: z.string(), start: z.number(), stamp: stamp.nullable(), was: z.object({ says: z.string(), stamp }).nullable() })),
-      trouble: z.string().nullable()
+      claims: z.array(z.object({ id, says: z.string(), start: z.number(), stamp: stamp.nullable().default(null), was: z.object({ says: z.string(), stamp }).nullable().default(null) })),
+      trouble: z.string().nullable().default(null)
     })
   ),
   version: z.number()
@@ -294,9 +297,8 @@ var editInput = z2.discriminatedUnion("do", [
     writer,
     reply: z2.string().max(200).nullable(),
     conversation: id2,
-    /** The model the team runs on, and those the app offers. */
-    team: z2.string().max(120),
-    offered: z2.array(z2.string().max(120)).max(50)
+    /** The model the team runs on. */
+    team: z2.string().max(120)
   }),
   z2.object({ do: z2.literal("remove"), id: id2 }),
   z2.object({ do: z2.literal("reword"), id: id2, claim: id2 }),
@@ -310,8 +312,8 @@ var edit = handler({
   resources,
   execute: async (input, ctx) => {
     if (input.do !== "add") return await change(ctx, input);
-    const { do: _, team, offered, ...draft2 } = input;
-    return await change(ctx, { do: "add", draft: { ...draft2, stamper: pickStamper(draft2.writer?.model ?? team, offered), at: Date.now() } });
+    const { do: _, team, ...draft2 } = input;
+    return await change(ctx, { do: "add", draft: { ...draft2, stamper: pickStamper(draft2.writer?.model ?? team), at: Date.now() } });
   }
 });
 var show = defineView({
@@ -376,7 +378,7 @@ ${claims.join("\n") || "none"}` : "Its claims aren't outlined yet."].join("\n\n"
 });
 var outlineFactClaims = handler2({
   name: "outlineFactClaims",
-  description: "Outline the claims of a draft that can be checked. Works once per draft.",
+  description: "Outline the claims of a draft that can be checked. Call it again only to add a claim it left out, with the words corrected.",
   inputSchema: z3.object({
     draft,
     claims: z3.array(z3.string()).describe(`Each claim as the shortest phrase of the draft that states it, copied word for word, ${LONGEST.claim} characters at most. At most ${MOST.claims}: the ones that matter most first. An empty list when nothing can be checked.`)
@@ -384,11 +386,12 @@ var outlineFactClaims = handler2({
   outputSchema: answer,
   resources,
   execute: async (input, ctx) => {
+    const before = draftOf(await freshDesk(ctx), input.draft);
+    const { missed } = outline(before.text, input.claims, before.claims);
     const { desk, refused } = await change(ctx, { do: "outline", id: input.draft, claims: input.claims });
     if (refused !== void 0) return { said: `Not done. ${refused}` };
     const now = draftOf(desk, input.draft);
-    const { missed } = outline(now.text, input.claims);
-    return { said: [`Outlined ${now.claims.length}.`, ...now.claims.map((one) => `${one.id}: ${oneLine(one.says)}`), ...missed.length === 0 ? [] : [`Left out, not in the draft word for word: ${missed.join(" / ")}`]].join("\n") };
+    return { said: [`Outlined ${now.claims.length}.`, ...now.claims.map((one) => `${one.id}: ${oneLine(one.says)}`), ...missed.length === 0 ? [] : [`Left out, not in the draft word for word or already outlined: ${missed.join(" / ")}`]].join("\n") };
   }
 });
 var evidence = z3.object({
@@ -413,7 +416,7 @@ var findPassage = handler2({
     const one = claimOf(now, input.claim);
     if (one.stamp !== null) throw new Refused(`Claim ${one.id} is already stamped.`);
     const found = prove(lookups(ctx).opened, input.passage);
-    return { draft: now.id, claim: one.id, says: one.says, sentence: find(now.text, one.says)?.around ?? one.says, ...found, model: now.stamper.model };
+    return { draft: now.id, claim: one.id, says: one.says, sentence: find(now.text, one.says, (start, end) => start >= one.start && end <= endOf(one))?.around ?? one.says, ...found, model: now.stamper.model };
   })
 });
 var ruling = z3.object({
