@@ -645,7 +645,8 @@ describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
     return h;
   }
 
-  function sweep(h: Harness) {
+  /** One tick, of a sweeper that `continues` a request or of one that only fires wakes. */
+  function sweep(h: Harness, { continues = true } = {}) {
     return runTick({
       provider: h.provider,
       stores: h.stores,
@@ -655,11 +656,15 @@ describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
       suspensionTerminalMaxAgeMs: 604_800_000,
       orphanCheckpointThresholdMs: 86_400_000,
       batchLimit: 1000,
-      continueRequest: async (opts: Parameters<typeof continueRequest>[0]) => {
-        const result = await continueRequest({ ...opts, stores: h.stores, flowRegistry: h.registry, runtimeConfig: h.runtimeConfig });
-        h.continued.push(result.finished);
-        return result;
-      }
+      ...(continues
+        ? {
+            continueRequest: async (opts: Parameters<typeof continueRequest>[0]) => {
+              const result = await continueRequest({ ...opts, stores: h.stores, flowRegistry: h.registry, runtimeConfig: h.runtimeConfig });
+              h.continued.push(result.finished);
+              return result;
+            }
+          }
+        : { fireWake: async () => {} })
     } as never);
   }
 
@@ -727,6 +732,26 @@ describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
     await h.continued[0];
     expect((await h.stores.request.get(parked.requestId!))?.status).toBe("completed");
     expect(toolResults(seen[1]!.messages).join("")).toContain("wait_deadline");
+  });
+
+  it("a sweep past the deadline that can't continue a request leaves the wait as it is, for one that can", async () => {
+    const { model } = waitingModel();
+    const flow = waitFlow(model, { count: 0 }, { deadline: () => Date.now() + 5 });
+    const h = withWakes(flow);
+    const parked = await startTurn(h, flow);
+    await new Promise((r) => setTimeout(r, 20));
+    const wake = await h.stores.wakes!.get(KEY);
+
+    await sweep(h, { continues: false });
+
+    expect((await h.provider.loadSuspension(parked.requestId!, GATE_ID))?.status).toBe("pending");
+    expect((await h.stores.request.get(parked.requestId!))?.status).toBe("suspended");
+    expect(await h.stores.wakes!.get(KEY)).toEqual(wake);
+
+    await sweep(h);
+    expect(h.continued).toHaveLength(1);
+    await h.continued[0];
+    expect((await h.stores.request.get(parked.requestId!))?.status).toBe("completed");
   });
 
   it("a sweep before the deadline leaves the turn parked and the wake at the deadline", async () => {
