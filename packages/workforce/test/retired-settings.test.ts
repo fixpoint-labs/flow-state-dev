@@ -11,16 +11,17 @@ import { describe, expect, it } from "vitest";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
+import type { RetiredSetting } from "../src/workers/worker-flow";
 import { bootBoardHost, messageOf } from "./conversation-board-harness";
 
 const LOOKS = { icon: z.string().optional() };
 
 /** A host over `stores`; `retired` is the agent flow before (`false`) or after (`true`) it retired `harness`. */
-const host = (stores: ReturnType<typeof inMemoryStores>, retired: boolean) =>
+const host = (stores: ReturnType<typeof inMemoryStores>, retired: boolean, entry: string | RetiredSetting = "harness") =>
   bootBoardHost({
     stores,
     agent: { settings: retired ? LOOKS : { ...LOOKS, harness: z.string().optional() } } as never,
-    registration: { agent: retired ? { showSettings: ["icon"], retiredSettings: ["harness"] } : { showSettings: ["icon", "harness"] } },
+    registration: { agent: retired ? { showSettings: ["icon"], retiredSettings: [entry] } : { showSettings: ["icon", "harness"] } },
     agentAnswer: mockGenerator({ name: "agent-answer", script: [{ when: () => true, then: { text: "On it." } }] })
   });
 
@@ -81,5 +82,20 @@ describe("a setting the agent flow retired", () => {
     } finally {
       await after.dispose();
     }
+  });
+
+  // A stored value that still says something is never dropped untold.
+  it("a worker stored with a value its flow won't drop is out of order, naming the setting, and one it drops still runs", async () => {
+    const stores = await storedBeforeRetirement();
+    const read = async (drops: (value: unknown) => boolean) => {
+      const after = host(stores, true, { name: "harness", drops });
+      try {
+        return (await after.client("alice").roster()).find((worker) => worker.id === "scout");
+      } finally {
+        await after.dispose();
+      }
+    };
+    expect((await read((value) => value === "codex"))?.problems ?? []).toEqual([]);
+    expect(JSON.stringify((await read((value) => value === "cursor"))?.problems)).toContain("harness");
   });
 });

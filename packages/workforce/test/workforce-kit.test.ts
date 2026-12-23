@@ -238,7 +238,7 @@ describe("workforce as a kit", () => {
     const state = track(
       createFlowState({
         kits: [workforce({ coordinator: { routeModel: "openai/gpt-6-luna" } })], folders: folders(directory),
-        fill: { [workforce.slots.sessionFields]: { repositoryId: { schema: z.string().min(1).optional(), written: "open" } } },
+        fill: { [workforce.slots.sessionFields]: { repositoryId: { schema: z.string().min(1).optional() } } },
         stores,
         resolvePrincipal: (context: any) => {
           const user = context.request?.headers.get("x-user");
@@ -276,17 +276,17 @@ describe("workforce as a kit", () => {
     const state = track(
       createFlowState({
         kits: [workforce()], folders: folders(directory),
-        fill: { [workforce.slots.sessionFields]: { workProjectId: { schema: z.string().optional(), written: "open" } } },
+        fill: { [workforce.slots.sessionFields]: { workProjectId: { schema: z.string().optional() } } },
         stores,
       }),
     );
     await expect(state.ready()).rejects.toThrow(/session field "workProjectId" is one workforce keeps/);
   });
-  it("takes session fields only through its `sessionFields` slot: the config key it replaced is refused, and so is an entry that says no `written`", async () => {
+  it("takes session fields only through its `sessionFields` slot: the config key it replaced is refused, and so is an entry with a key it doesn't take", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
     expect(() => workforce({ sessionFields: { region: z.string() } } as never)).toThrow(/sessionFields/);
     expect(() =>
-      createFlowState({ kits: [workforce()], folders: folders(directory), fill: { [workforce.slots.sessionFields]: { region: { schema: z.string() } as never } }, stores }),
+      createFlowState({ kits: [workforce()], folders: folders(directory), fill: { [workforce.slots.sessionFields]: { region: { schema: z.string(), written: "open" } as never } }, stores }),
     ).toThrow(/slot "workforce\.sessionFields".*"region"/);
   });
   it("serves the internal service flow its internalEvents config declares, and hands its publish to a worker flow built on the installation", async () => {

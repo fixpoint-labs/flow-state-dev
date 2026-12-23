@@ -26,7 +26,7 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { loadFilingTasks } from "@flow-state-dev/orchestration/internal";
 import { TaskWriteRefusedError, type Task, type TaskCollectionRef, type TaskInit, type TaskSettingsPatch, type TaskWriteOutcome } from "@flow-state-dev/orchestration/tasks";
-import type { TaskInputFollowUp, TaskInputSchema, TaskInputRecord } from "./declaration";
+import type { TaskInputSchema, TaskInputRecord } from "./declaration";
 import { checkFiling, FILLED_FOR, filledForOf, keptValues, stampMatches, type CheckedInput, type CheckedWorker } from "./filing-check";
 
 /** What the check reads about workers and flows, bound to one request. */
@@ -59,8 +59,7 @@ export async function checkFiledInput(
   ctx: BlockContext,
   assignee: string,
   sent: unknown,
-  anchor?: Task,
-  followUp?: TaskInputFollowUp
+  anchor?: Task
 ): Promise<CheckedInput | undefined> {
   const worker = await lookup.worker(assignee);
   // A worker whose flow can't be read now is no open flow: what it takes is unknown, so nothing is filed.
@@ -72,7 +71,6 @@ export async function checkFiledInput(
     declaration,
     worker,
     sent,
-    ...(followUp === undefined ? {} : { followUp }),
     ...(lookup.rewrite === undefined ? {} : { rewrite: (input: TaskInputRecord) => lookup.rewrite!(input) }),
     hasProject: (input) => lookup.hasProject(input, anchor),
     noProject: () => lookup.noProject(assignee)
@@ -99,11 +97,6 @@ export function withRootWorker<T extends TaskInit>(ref: Pick<TaskCollectionRef, 
     );
   }
   return { ...init, assignee: root.assignee };
-}
-
-/** The follow-up `task` is on `board`, as a flow's `fill` is handed it; `undefined` for a task that follows up none. */
-export function followUpIn(board: TaskInputFollowUp["board"], task: Pick<TaskInit, "followUpOf">): TaskInputFollowUp | undefined {
-  return task.followUpOf === undefined ? undefined : { of: task.followUpOf, board };
 }
 
 /** The refusal for a write that names a worker whose flow can't be read now. */
@@ -145,7 +138,7 @@ export async function checkedPatch(
     const task = ref.get(id);
     // The write answers a task that isn't there, by its own rule.
     if (task === undefined) return write(id, patch);
-    const outcome = await write(id, await decidedPatch(lookup, ctx, task, patch, followUpIn(ref, task)));
+    const outcome = await write(id, await decidedPatch(lookup, ctx, task, patch));
     // A caller's own fence is the caller's: a revision it named that the task has left is declined, never retried.
     if (patch.ifRevision !== undefined) return outcome;
     if (outcome.outcome !== "declined" || outcome.reason !== "revision-moved") return outcome;
@@ -161,7 +154,7 @@ export async function checkedPatch(
 }
 
 /** The patch to write on `row` as read: checked when its worker's flow declares an input, and fenced on its revision. */
-async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, patch: TaskSettingsPatch, followUp?: TaskInputFollowUp): Promise<TaskSettingsPatch> {
+async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, patch: TaskSettingsPatch): Promise<TaskSettingsPatch> {
   // The caller's fence when it named one, so a stale edit is declined; else the revision this decision read.
   const ifRevision = patch.ifRevision ?? task.revision ?? 0;
   const assignee = patch.assignee ?? task.assignee;
@@ -190,7 +183,6 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
     // Only a missing input reads as none: an edit sending `null` sends it.
     sent: patch.input !== undefined ? patch.input : task.input,
     ...(kept === undefined ? {} : { kept }),
-    ...(followUp === undefined ? {} : { followUp }),
     ...(lookup.rewrite === undefined ? {} : { rewrite: (input: TaskInputRecord) => lookup.rewrite!(input) }),
     hasProject: (input) => lookup.hasProject(input, task),
     noProject: () => lookup.noProject(worker.id)
@@ -208,13 +200,7 @@ export interface TaskInputSource {
   /** The declaration flow `flow`'s `onTaskReceived` entry carries. */
   declarationOf(flow: string): TaskInputSchema | undefined;
   /** The flow and declared configuration of a worker on the session user's roster. */
-  workerOf(ctx: BlockContext, id: string): Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>>; readonly fromFile?: boolean } | undefined>;
-  /**
-   * The metadata a task filed now in `ctx`'s session carries of the app's
-   * server-written session fields, as the board's own filing stamps it
-   * (`serverFieldsStamp`); empty for none.
-   */
-  serverStamp?(ctx: BlockContext): Promise<Record<string, unknown>>;
+  workerOf(ctx: BlockContext, id: string): Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
 }
 
 const bySession = new WeakMap<object, TaskInputSource>();
@@ -309,7 +295,7 @@ function sourceLookup(ctx: BlockContext, source: TaskInputSource, project: Proje
   return {
     worker: async (assignee) => {
       const worker = await source.workerOf(ctx, assignee);
-      return worker === undefined ? undefined : { id: assignee, flow: worker.flow, config: worker.config, ...(worker.fromFile === true ? { fromFile: true } : {}) };
+      return worker === undefined ? undefined : { id: assignee, flow: worker.flow, config: worker.config };
     },
     declarationOf: (flow) => source.declarationOf(flow),
     hasProject: project.has,
@@ -339,21 +325,15 @@ export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project
     const { [FILLED_FOR]: _stamp, ...metadata } = write.metadata;
     return { ...write, metadata };
   };
-  // A task filed through a raw handle carries its filer's server fields as one the board files does:
-  // a coding run's flow keeps no board, and work filed below its task reads the run's settings off it.
-  const serverStamped = async (init: TaskInit): Promise<TaskInit> => {
-    const stamp = (await sourceOfSession(ctx.session)?.serverStamp?.(ctx)) ?? {};
-    return Object.keys(stamp).length === 0 ? init : { ...init, metadata: { ...init.metadata, ...stamp } };
-  };
   const checkInit = async (given: TaskInit): Promise<TaskInit> => {
     // The checks read the board by id: a durable one reads the rows they name first.
     await loadFilingTasks(ref, [given]);
-    const init = await serverStamped(withRootWorker(ref, unstamped(given)));
+    const init = withRootWorker(ref, unstamped(given));
     if (init.assignee === undefined) return init;
     // A follow-up's project is its root's, as the guarded board reads it.
     const named = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
     const root = named?.followUpOf === undefined ? named : ref.get(named.followUpOf);
-    return withChecked(init, await checkFiledInput(lookup(), ctx, init.assignee, init.input, root, followUpIn(ref, init)));
+    return withChecked(init, await checkFiledInput(lookup(), ctx, init.assignee, init.input, root));
   };
   return {
     ...ref,

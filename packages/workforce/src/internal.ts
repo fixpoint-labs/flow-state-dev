@@ -17,6 +17,3 @@ export { readRosterEntries, rosterResources } from "./workers/roster-view";
 export { stampMatches } from "./task-input/filing-check";
 // FIX-2879 D3: the user's conversation a session's work traces to, which the harness kit's
 // filler reads the conversation's current pick from, and the field naming a task session's flow.
-export { conversationOf, type ConversationTrace } from "./conversation-board/root-conversation";
-export { serverFieldOf } from "./conversation-board/held-task";
-export { TASK_FLOW_STATE_KEY } from "./workers/keys";

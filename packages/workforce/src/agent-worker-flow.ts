@@ -110,7 +110,7 @@ import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rul
 import { setWorkProjectAction } from "./project-work/work-project";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
-import { doorFields, setSessionFieldsAction } from "./workers/session-fields";
+import { setSessionFieldsAction } from "./workers/session-fields";
 import { workerIdentityPrompt } from "./messages/worker-identity";
 import { bringsHistorySummary, skillLoaderOn, workerDefaultLayer, type WorkerDefaults } from "./worker-default-layer";
 import { steerOrTalk } from "./conversation-board/steer";
@@ -1575,8 +1575,6 @@ function defineAgentFlowAround(
     installation === undefined
       ? sequencer({ name: "agent-user-turn", inputSchema }).tap(() => ({ actionName: RESPOND_ACTION }), markUserTurnFill).step(run)
       : sequencer({ name: "agent-user-turn", inputSchema }).step(run);
-  // The user's turn fields, beside the message, when the app declares any.
-  const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 
   const flow = defineFlow({
     kind: workerFlow,
@@ -1598,8 +1596,8 @@ function defineAgentFlowAround(
       // A reply: its notice waits for it to end. In a task session whose task
       // is open, the line steers the task instead (FIX-2086).
       [RESPOND_ACTION]: {
-        ...doorTask(door.inputSchema),
-        block: door.writing(steerOrTalk(userTurn)),
+        ...doorTask(installation !== undefined ? inputSchema.strict() : inputSchema),
+        block: steerOrTalk(userTurn),
         userMessage: (input) => input.message,
         concurrency: REPLY_CONCURRENCY
       },

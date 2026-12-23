@@ -106,8 +106,6 @@ export interface WorkforceSendOptions {
   attachments?: readonly FileContent[];
   /** The task the line is sent from, for a door that takes one. */
   taskId?: string;
-  /** The user's turn fields, by name, for a door that takes them. */
-  fields?: Record<string, unknown>;
 }
 
 /** A user's roster, and their sessions with each worker. */
@@ -198,12 +196,11 @@ export interface WorkforceClient {
   startSession(worker: string, options?: { fields?: Record<string, unknown> }): Promise<SessionSummary>;
   /**
    * Write the user's session fields on their own conversation `sessionId`,
-   * with no line sent, through its flow's `setSessionFields`: a turn field
-   * (`written: "turn"`) may be written again, an open field only once. The
+   * with no line sent, through its flow's `setSessionFields`, each once. The
    * write waits for a turn in flight, so it never changes what that turn
    * files, and this call waits with it, however long that turn runs. Resolves
-   * to what was written: a turn field a turn sent meanwhile wrote itself is
-   * left out. A refused field rejects, naming why, and nothing is written.
+   * to what was written. A refused field rejects, naming why, and nothing is
+   * written.
    */
   setSessionFields(sessionId: string, fields: Record<string, unknown>): Promise<Record<string, unknown>>;
   /**
@@ -223,14 +220,6 @@ export interface WorkforceClient {
    * which stamps it on the line and its reply; a strict door that takes none
    * would refuse the key, so it is left out there, and where the inventory
    * can't be read.
-   *
-   * `fields`: the user's turn fields (the app's session fields marked
-   * `written: "turn"`), which the server writes on the session when the turn
-   * starts. They go only to a door that takes them (the inventory's
-   * `doorTakesFields`); to any other door, or where the inventory can't be
-   * read, the send rejects before anything is sent, naming the door, so a
-   * pick is never dropped untold. A field the door refuses fails the send,
-   * storing neither the field nor the line.
    */
   send(sessionId: string, message: string, options?: WorkforceSendOptions): Promise<{ requestId: string }>;
   send(sessionId: string, message: string, options: WorkforceSendOptions & { stream: true }): Promise<Response>;
@@ -464,29 +453,28 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     return session.flowId ?? session.flowKind;
   };
 
-  /** What a flow's door takes, by flow, once read: the inventory changes only when a Lab boots. */
-  const doors = new Map<string, Promise<{ takesTask: boolean; takesFields: boolean }>>();
+  /** Whether a flow's door takes a task, by flow, once read: the inventory changes only when a Lab boots. */
+  const doors = new Map<string, Promise<boolean>>();
   /**
-   * Whether the door of flow `flowKind` takes a `taskId`, and turn `fields`,
-   * by the worker inventory's row for it. Neither with no row, or when the
-   * inventory can't be read: a strict door would refuse a key it doesn't
+   * Whether the door of flow `flowKind` takes a `taskId`, by the worker
+   * inventory's row for it. Not with no row, or when the inventory can't be read: a strict door would refuse a key it doesn't
    * declare. A failed read is not kept, so the next send reads again.
    */
-  const doorOf = (flowKind: string): Promise<{ takesTask: boolean; takesFields: boolean }> => {
+  const doorTakesTask = (flowKind: string): Promise<boolean> => {
     let pending = doors.get(flowKind);
     if (pending === undefined) {
       pending = fsd
         .resource({ scope: "org", pattern: WORKER_INVENTORY_PATTERN })
         .listAll()
-        .then((entries) => {
-          const onFlow = entries
-            .map((entry) => entry.value as { kind?: unknown; doorTakesTask?: unknown; doorTakesFields?: unknown } | null)
-            .filter((value) => value?.kind === flowKind);
-          return { takesTask: onFlow.some((entry) => entry?.doorTakesTask === true), takesFields: onFlow.some((entry) => entry?.doorTakesFields === true) };
-        })
+        .then((entries) =>
+          entries.some((entry) => {
+            const row = entry.value as { kind?: unknown; doorTakesTask?: unknown } | null;
+            return row?.kind === flowKind && row.doorTakesTask === true;
+          }),
+        )
         .catch(() => {
           doors.delete(flowKind);
-          return { takesTask: false, takesFields: false };
+          return false;
         });
       doors.set(flowKind, pending);
     }
@@ -588,18 +576,8 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       const session = await sessions.get(sessionId);
       const flow = fsd.flow(session.flowId ?? session.flowKind);
       const attachments = [...(sendOptions.attachments ?? [])];
-      const { taskId, fields } = sendOptions;
-      // Read only when the send names something a door may not take.
-      const door = taskId === undefined && fields === undefined ? { takesTask: false, takesFields: false } : await doorOf(session.flowKind);
-      // Refused, not dropped as a `taskId` is: a dropped pick changes what runs, a dropped task id only loses a link.
-      if (fields !== undefined && !door.takesFields) {
-        throw new Error(`The door of "${session.flowKind}" takes no \`fields\`, so nothing was sent. Send without them.`);
-      }
-      const input = {
-        message,
-        ...(taskId !== undefined && door.takesTask ? { taskId } : {}),
-        ...(fields !== undefined ? { fields } : {})
-      };
+      const { taskId } = sendOptions;
+      const input = { message, ...(taskId !== undefined && (await doorTakesTask(session.flowKind)) ? { taskId } : {}) };
       if (sendOptions.stream !== true) {
         // The server may answer another id for one another principal already holds: its answer names the request.
         const sent = await flow.send(RESPOND_ACTION, input, { sessionId, attachments, requestId });
