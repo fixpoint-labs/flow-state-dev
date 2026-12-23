@@ -14,7 +14,7 @@ Your teammates write briefs, build small apps and draw diagrams, and then the co
 
 ## Try it in two minutes
 
-1. Open **Artifacts** and press **Show me a sample**. Open the launch brief and press **Compare**.
+1. Open **Artifacts** from the left rail (from the sidebar, in a Teammates without plugin pages) and press **Show me a sample**. Open the launch brief and press **Compare**.
 2. Go back, open the plan calculator, and try it as a phone would show it. **Remove sample** clears all of it.
 3. Press **Ask for something**, say "a one-page brief from this folder's README", and open it when Maker is done.
 4. Type a change under **Ask for a change**. Compare the two versions when it is there.

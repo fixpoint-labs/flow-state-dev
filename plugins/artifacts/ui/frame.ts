@@ -26,7 +26,7 @@ const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quo
  * - The real localStorage throws in a sandboxed frame. This one keeps what it is given until the
  *   app restarts.
  * - A sandboxed frame may not use the clipboard, so copying goes the old way, which works on a press.
- * - A link away would replace the app with the browser's own error, so it is stopped and said.
+ * - A link away, or a form sent off, would replace the app with the browser's own error, so it is stopped and said.
  * - It passes on Escape, which a frame keeps to itself, errors, and what the policy refused.
  */
 const PRELUDE = `<script>(function(){var up=parent.parent,post=up.postMessage.bind(up),str=String;
@@ -40,6 +40,7 @@ return new Proxy(own,{get:function(t,k){return k==="length"?held.size:k in t?t[k
 function copy(t){var b=doc.createElement("textarea"),was=doc.activeElement;b.value=str(t);b.style.cssText="position:fixed;opacity:0";doc.body.appendChild(b);b.select();var done=doc.execCommand("copy");b.remove();if(was&&was.focus)was.focus();return done?Promise.resolve():Promise.reject(new Error("Copying was refused."))}
 try{Object.defineProperty(navigator,"clipboard",{value:{writeText:copy},configurable:true})}catch(e){}
 addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a&&!/^\\s*#/.test(a.getAttribute("href"))){e.preventDefault();tell({app:"blocked",what:str(a.href)})}},true);
+addEventListener("submit",function(e){if(!e.defaultPrevented){e.preventDefault();if(e.target.getAttribute("action"))tell({app:"blocked",what:str(e.target.action)})}});
 addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({app:"escape"})});
 addEventListener("securitypolicyviolation",function(e){tell({app:"blocked",what:str(e.blockedURI)})});
 addEventListener("error",function(e){if(e.message)tell({app:"error",text:str(e.message)})});

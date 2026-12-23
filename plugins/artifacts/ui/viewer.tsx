@@ -251,6 +251,13 @@ function Opened({ artifact, refresh, back, stale, onBack, onOpen, onClose, page 
         </p>
       )}
 
+      {problem === undefined || pair !== undefined || editing ? null : (
+        <div className="af-note" data-tone="problem" role="status">
+          <span>{problem}</span>
+          {artifact.sample ? null : <Button onClick={() => setDraft(`Fix this. ${problem}`)}>Ask for a fix</Button>}
+        </div>
+      )}
+
       <div ref={body} className="af-body" data-fill={wide || undefined}>
         {pair !== undefined ? (
           <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={() => setPair(undefined)} onEscape={escape} />
@@ -273,13 +280,6 @@ function Opened({ artifact, refresh, back, stale, onBack, onOpen, onClose, page 
           <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill={wide} onEscape={escape} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
         )}
       </div>
-      {problem === undefined || pair !== undefined || editing ? null : (
-        <div className="af-note" data-tone="problem" role="status">
-          <span>{problem}</span>
-          {artifact.sample ? null : <Button onClick={() => setDraft(`Fix this. ${problem}`)}>Ask for a fix</Button>}
-        </div>
-      )}
-
       {wide ? null : asking}
       <Announce>{order?.state === "done" ? `Version ${newest.n} is here.` : ""}</Announce>
     </>
