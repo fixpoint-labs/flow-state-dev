@@ -7,7 +7,7 @@ import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
 import type { sidebarGroups } from "../lib/first-run";
-import { displayName, roleWord, showRoleLabel } from "../lib/roster";
+import { displayName, roleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
 import { useTalk } from "../lib/talk";
 import { useSeen } from "../lib/unread";
@@ -183,6 +183,7 @@ export function WorkersList({
         <li key={w.id}>
           <WorkerItem
             worker={w}
+            role={roleLabel(w, label)}
             nameOf={nameOf}
             look={lookOf(w.id)}
             isCoding={isCoding}
@@ -431,6 +432,7 @@ function PlusIcon() {
 
 function WorkerItem({
   worker,
+  role,
   nameOf,
   look,
   isCoding,
@@ -442,6 +444,8 @@ function WorkerItem({
   onReport,
 }: {
   worker: RosterEntry;
+  /** What stands beside its name, when that says more than the name and the list's heading. */
+  role: string | undefined;
   nameOf: (id: string) => string;
   look: Look;
   isCoding: (id: string) => boolean;
@@ -489,9 +493,9 @@ function WorkerItem({
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className={cn("max-w-full shrink-0 truncate text-sm font-medium text-foreground", unread > 0 && "font-semibold")}>{displayName(worker)}</span>
-          {showRoleLabel(worker) ? (
+          {role !== undefined ? (
             <span className="min-w-0 truncate text-xs font-medium tracking-[0.06em] text-text-3 uppercase" data-role>
-              {roleWord(worker)}
+              {role}
             </span>
           ) : null}
         </span>

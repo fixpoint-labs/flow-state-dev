@@ -37,6 +37,14 @@ describe("the first run's lines", () => {
     expect(starterLines(lead, delegatesOf(lead, two, context({ "t.lead": "all" })))).toContain("Ask Scribe to look into something for me");
   });
 
+  it("suggests one of the user's own team before one a plugin added, wherever the roster lists it", () => {
+    const lead = row("t.lead", "Lead");
+    const roster = [row("artifacts-maker", "Maker"), lead, row("t.scout", "Scout")];
+    const from = (delegates: "all" | string[]) => starterLines(lead, delegatesOf(lead, roster, context({ "t.lead": delegates }, { "artifacts-maker": "artifacts" })));
+    expect(from("all")).toContain("Ask Scout to look into something for me");
+    expect(from(["artifacts-maker"])).toContain("Ask Maker to look into something for me");
+  });
+
   it("names only the listed delegates, and none for a worker that declares none", () => {
     const lead = row("t.lead", "Lead");
     const roster = [lead, row("t.scout", "Scout"), row("t.other", "Other")];
