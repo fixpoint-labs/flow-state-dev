@@ -23,7 +23,7 @@ export function useCleared(sessionId: string): [ReadonlySet<string>, (marks: rea
   const clear = useCallback(
     (marks: readonly string[]) =>
       // With this conversation's stored marks: another tab may have cleared more of it since.
-      setAll((held) => writeEntry(KEY, sessionId, [...new Set([...(held[sessionId] ?? []), ...(readRecord<string[]>(KEY)[sessionId] ?? []), ...marks])], held)),
+      setAll(() => writeEntry(KEY, sessionId, [...new Set([...(readRecord<string[]>(KEY)[sessionId] ?? []), ...marks])])),
     [sessionId],
   );
   return [new Set(all[sessionId]), clear];

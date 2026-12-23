@@ -10,7 +10,7 @@ const KEY = "teammates.seen";
 export function useSeen(): [Record<string, number>, (worker: string, count: number) => void] {
   const [seen, setSeen] = useState(() => readRecord<number>(KEY));
   const markSeen = useCallback((worker: string, count: number) => {
-    setSeen((prev) => (prev[worker] === count ? prev : writeEntry(KEY, worker, count, prev)));
+    setSeen((prev) => (prev[worker] === count ? prev : writeEntry(KEY, worker, count)));
   }, []);
   return [seen, markSeen];
 }

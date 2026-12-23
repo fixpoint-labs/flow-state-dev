@@ -10,6 +10,6 @@ const KEY = "teammates.sidebarSections";
 /** Whether section `sectionId` is open (your last choice, else yes), and a toggle that remembers it. */
 export function useSidebarSectionOpen(sectionId: string): [boolean, () => void] {
   const [kept, setKept] = useState(() => readRecord<boolean>(KEY));
-  const toggle = useCallback(() => setKept((before) => writeEntry(KEY, sectionId, before[sectionId] === false, before)), [sectionId]);
+  const toggle = useCallback(() => setKept((before) => writeEntry(KEY, sectionId, before[sectionId] === false)), [sectionId]);
   return [kept[sectionId] !== false, toggle];
 }

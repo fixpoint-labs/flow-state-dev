@@ -34,14 +34,31 @@ describe("what a viewer has seen", () => {
     expect(result.current[0]).toEqual({ a: 1 });
   });
 
-  it("holds every mark until reload while the browser blocks its storage", () => {
-    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+  it("holds every mark while the browser blocks its storage, and saves them with the first it takes", () => {
+    const blocked = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new Error("blocked");
     });
     const { result } = renderHook(() => useSeen());
     act(() => result.current[1]("a", 1));
     act(() => result.current[1]("b", 2));
     expect(result.current[0]).toEqual({ a: 1, b: 2 });
+    blocked.mockRestore();
+    act(() => result.current[1]("c", 3));
+    expect(stored(SEEN)).toEqual({ a: 1, b: 2, c: 3 });
+  });
+
+  it("keeps a mark a full store refused over the older one it still holds", () => {
+    window.localStorage.setItem(SEEN, JSON.stringify({ a: 1 }));
+    const { result } = renderHook(() => useSeen());
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    act(() => result.current[1]("a", 5));
+    act(() => result.current[1]("b", 2));
+    expect(result.current[0]).toEqual({ a: 5, b: 2 });
+    full.mockRestore();
+    act(() => result.current[1]("c", 3));
+    expect(stored(SEEN)).toEqual({ a: 5, b: 2, c: 3 });
   });
 });
 
