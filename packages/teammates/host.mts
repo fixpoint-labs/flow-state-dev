@@ -17,25 +17,23 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { CodingState } from "./server/coding-state.ts";
+import { codersMixin } from "./server/coders.ts";
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
-import { teammates, teammatesSidebar } from "./kit.mts";
+import { coder, teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 /** The model helper calls run on unless the host names another. */
 export const UTILITY_MODEL = "openai/gpt-6-luna";
-/** The one organization every request of the lab is taken under, and its worker inventory is written in. */
+/** The one organization every request of the lab is taken under. */
 const LAB_ORG = "teammates-lab";
-/** Who the inventory is written as: never the user, whose own sessions stay the ones they opened. */
-const INVENTORY_WRITER = "teammates-inventory";
 
 /** What {@link openTeammates} builds the host from; the README's "The host" says what each sets. */
 export interface TeammatesOptions {
@@ -54,7 +52,6 @@ export interface TeammatesOptions {
   pinned?: readonly { setting: string; variable: string; value: unknown }[];
   tree?: string;
   runTimeoutMs?: number;
-  harness?: string;
   setup?: WorkspaceSetup;
   checks?: readonly string[];
   screenshots?: ScreenshotCommand;
@@ -84,6 +81,8 @@ export interface TeammatesOptions {
   folders?: FolderSources;
   /** The default sidebar's built-in sections. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.sections, key)` withholds one. */
   sidebar?: KitInstance;
+  /** The coding part of the teammate forms. Default `coder()`; `coder().without(teammates.slots.workerSettings, "coder")` leaves it out. */
+  coder?: KitInstance;
   /** Where the UI slots' fills are built at start, emptied first. Default `ui-fills` beside `runsRoot`. */
   uiFillsDir?: string;
   /** Plugin Manager: on unless the setting turns it off, and the folder it writes its drafts in. */
@@ -136,12 +135,12 @@ export async function openTeammates(options: TeammatesOptions) {
   const kits = [
     workforce({
       agent: {
-        settings: { icon: z.string().optional(), color: z.string().optional(), suggestions: z.array(z.string().trim().min(1)).max(3).optional() },
-        showSettings: ["icon", "color", "model", "suggestions"],
+        settings: { icon: z.string().optional(), color: z.string().optional(), suggestions: z.array(z.string().trim().min(1)).max(3).optional(), preferredCoder: z.string().trim().min(1).nullable().optional() },
+        showSettings: ["icon", "color", "model", "suggestions", "preferredCoder"],
         retiredSettings: ["harness"],
         model: options.model,
         catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search(), fetch: fetch() },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [] : [codingOffMixin(coding)])],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
@@ -150,7 +149,6 @@ export async function openTeammates(options: TeammatesOptions) {
     }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
-      ...(options.harness === undefined ? {} : { defaultHarness: options.harness }), // No implicit coding agent: a default only when the setting names one.
       review: true,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
@@ -164,11 +162,13 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(prWorkstream === undefined ? [] : [prWorkstream.kit]),
     teammates(),
     options.sidebar ?? teammatesSidebar(),
+    options.coder ?? coder(),
     itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
     ...(options.kits ?? []),
   ];
+  // Adds no flow: how the coders' line reads the roster is the installation the kit hands a `flows` fill.
   // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
-  const fill = { ...team.fill, [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, ...(agents === undefined ? {} : { [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] }) };
+  const fill = { ...team.fill, [workforce.slots.flows]: { installation: (on: WorkerInstallation) => ((installation = on), []) }, ...(agents === undefined ? {} : { [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] }) };
   // Every UI slot's fills (the sidebar's tabs, items and sheets), built now and listed to the page by a view: a plugin's draws after a restart, with no page build.
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   team.listSlots(kits, fill, options.kits ?? []); // what Plugin Manager's slot tools list
@@ -188,7 +188,6 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });
-  // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.
-  await openAppInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });
+  await state.getRuntime(); // A folder or plugin the install refuses stops the start, naming it, rather than answering 500.
   return state;
 }

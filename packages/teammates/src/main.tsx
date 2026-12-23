@@ -5,6 +5,7 @@ import { readBasePath, readBearerToken, readUserId, withBearerToken } from "@flo
 import { provideHostLibraries, withStartSecret } from "@flow-state-dev/app/react";
 import * as workforce from "@flow-state-dev/workforce/browser";
 import { AppProvider } from "./app";
+import * as coderSettings from "./components/coder-settings";
 import * as sidebarBodies from "./components/sidebar-bodies";
 import { App } from "./components/App";
 import { PluginCards } from "./components/lines";
@@ -22,8 +23,9 @@ const client = createClient({ userId: readUserId(), baseUrl: connection.basePath
 provideHostLibraries({
   // What a plugin's screen reads the team, its tasks and its conversations with.
   "@flow-state-dev/workforce/browser": workforce,
-  // The sidebar's built-in tabs are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
+  // The sidebar's built-in tabs and the coding part of the teammate forms are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
   "@flow-state-dev/teammates/sidebar": sidebarBodies,
+  "@flow-state-dev/teammates/coder": coderSettings,
 });
 
 // The theme is set before the first paint, so the page never flashes the other one.

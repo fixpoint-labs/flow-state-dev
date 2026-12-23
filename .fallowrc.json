@@ -33,9 +33,10 @@
     "packages/app/src/host/plugins/host-library-hooks.ts",
     // The host process the plugin tests run under plain node by path.
     "packages/app/test/fixtures/*.mts",
-    // Teammates' built-in sidebar section fills: the teammatesSidebar kit names each by path as a
+    // Teammates' built-in fills: the teammatesSidebar and coder kits name each by path as a
     // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
     "packages/teammates/src/sidebar-fills/*.ts",
+    "packages/teammates/src/coder-fills/*.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.

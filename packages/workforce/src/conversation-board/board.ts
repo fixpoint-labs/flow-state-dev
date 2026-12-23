@@ -170,12 +170,12 @@ import {
 import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
 import { conversationDelivery } from "./delivery";
-import { filedProjectOf, filingProjectStampOf, pieceOwnerOf, serverFieldsStamp } from "./held-task";
+import { filedProjectOf, filingProjectStampOf, pieceOwnerOf } from "./held-task";
 import { MAX_ANSWERS_AGAIN, SELF_WAKES_STATE, answersAgain } from "./answer-again";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration";
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
-import { checkedPatch, checkFiledInput, followUpIn, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
+import { checkedPatch, checkFiledInput, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionAddress, boardSessionState, isWorkgroupMessageBoard, messageBoardWorkers, onPairMessageBoard, workgroupOfSession } from "../messages/message-board";
@@ -227,7 +227,7 @@ export interface ConversationBoardOptions {
    * its declared configuration, as a flow's task-input hooks are handed it.
    * Omitted, its flow as this session's delegates have it, with no configuration.
    */
-  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>>; readonly fromFile?: boolean } | undefined>;
+  workerOf?: (ctx: BlockContext, workerId: string) => Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
   /**
    * The app's session fields (the installation's `sessionFields`): each
    * hand-over carries the filer's values down to the session it opens, beside
@@ -1041,7 +1041,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       if (delegateFlow === undefined) return undefined;
       const record = await options.workerOf?.(ctx, assignee);
       if (record !== undefined && record.flow !== delegateFlow) return undefined;
-      return { id: assignee, flow: delegateFlow, config: record?.config ?? {}, ...(record?.fromFile === true ? { fromFile: true } : {}) };
+      return { id: assignee, flow: delegateFlow, config: record?.config ?? {} };
     },
     declarationOf: (flow) => options.taskInputOf?.(flow),
     hasProject: async (input) => {
@@ -1066,7 +1066,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     if (assignee === undefined) return undefined;
     const root = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
     const { own } = await filedProjectFor(ctx, root);
-    return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input, undefined, followUpIn(ref, init));
+    return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input);
   };
 
   // FIX-3302 D2.
@@ -1388,7 +1388,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         ...heldMarker(options.holdsFiling, ctx, init),
         [FILED_HOP]: heldFromFiling(init) ? freshHopMark(ctx) : turnHopMark(ctx),
         [FILED_PROJECT]: project,
-        ...(await serverFieldsStamp(ctx, options.sessionFields ?? {})),
         // The links the user typed on this turn, for a coding run's replies (FIX-2831 D2).
         ...operatorLinksStamp(ctx),
         ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor })
@@ -1865,7 +1864,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       ...heldMarker(options.holdsFiling, ctx, filing),
       [FILED_HOP]: heldFromFiling(filing) ? freshHopMark(ctx) : turnHopMark(ctx),
       [FILED_PROJECT]: stamp,
-      ...(await serverFieldsStamp(ctx, options.sessionFields ?? {})),
       ...operatorLinksStamp(ctx),
       ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor })
     };
