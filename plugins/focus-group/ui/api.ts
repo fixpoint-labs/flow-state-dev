@@ -20,8 +20,8 @@ export interface Undo {
 export interface Held {
   readonly group: Group;
   readonly problem: string | undefined;
-  /** Put it in front of them. Whether they took it: a refusal is in `problem`. */
-  readonly showThem: (show: NewShow) => boolean;
+  /** Put it in front of them. `undefined` when it can't be, with why in `problem`; else whether it was stored, once they've answered. */
+  readonly showThem: (show: NewShow) => Promise<boolean> | undefined;
   readonly tryAgain: (show: string, who: string) => void;
   readonly edit: (edit: Sent, undo?: Undo) => void;
   /** Resolves with whether it was answered. */
@@ -70,7 +70,7 @@ export function useStoredGroup() {
   /** Draw `edit` now if it can be done, and store it with `action`. */
   const send = useCallback(
     async (action: string, input: Record<string, unknown>, edit?: Edit): Promise<boolean> => {
-      if (edit !== undefined) setWaiting((now) => [...now, edit]);
+      if (edit !== undefined) setWaiting((now) => (edit.do === "clear" ? [edit] : [...now, edit]));
       try {
         const done = await run<Changed>(action, input);
         setAnswered((now) => (now === undefined || done.group.version >= now.version ? done.group : now));
@@ -111,10 +111,9 @@ export function useStoredGroup() {
     (given: NewShow) => {
       const show = { ...given, id: newId("show") };
       const edit: Edit = { do: "show", show, run: "here" };
-      if (!allowed(edit)) return false;
+      if (!allowed(edit)) return undefined;
       setUndo(undefined);
-      void send("showThem", { show }, edit);
-      return true;
+      return send("showThem", { show }, edit);
     },
     [allowed, send],
   );

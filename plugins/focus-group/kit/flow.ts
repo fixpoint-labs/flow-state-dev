@@ -2,7 +2,7 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { nameOf, PEOPLE } from "../ui/people";
-import { fit, type Group, LONGEST, MOST, type Person, type Show, withoutWrongMonths } from "../ui/rules";
+import { fit, type Group, LONGEST, monthOf, MOST, type Person, type Show, withoutWrongMonths } from "../ui/rules";
 import { change, editSchema, groupSchema, readGroup, replySchema, resources, showSchema } from "./store";
 import { CASTING, memory, task, whoYouAre } from "./voices";
 
@@ -83,7 +83,7 @@ const record = handler({
     // Taken back meanwhile: there is nothing to write it on.
     if (!now.shows.some((one) => one.id === show)) return { ok: false };
     const { group, person, shown } = at(now, { show, who });
-    const said = reply === null ? "" : withoutWrongMonths(reply.said, `${memory(group, person, shown)}\n${task(person, shown)}`);
+    const said = reply === null ? "" : withoutWrongMonths(reply.said, [memory(group, person, shown), monthOf(shown.date), shown.name, shown.text, person.job, person.uses].join("\n"), person.waiting === null ? undefined : monthOf(person.waiting.date));
     await change(ctx, { do: "answer", show, who, run, reply: reply === null || said === "" ? null : { ...reply, said } });
     return { ok: said !== "" };
   },

@@ -58,6 +58,10 @@ describe("what a customer may hold against you", () => {
       expect(said(answer(over), "marge").settled).toBeNull();
     }
     expect(isIn("", text)).toBe(false);
+    // Terse notes, and scripts without spaces.
+    expect(isIn("CSV export", "- Dark mode\n- CSV export")).toBe(true);
+    expect(isIn("CSV export", "CSV export is delayed")).toBe(false);
+    expect(isIn("請求書を書き出せます", "新機能：請求書を書き出せます。")).toBe(true);
   });
 
   it("never counts an idea as a release: it settles nothing and holds nothing against you", () => {
@@ -100,6 +104,10 @@ describe("what a customer may hold against you", () => {
     const settled = apply(now, { do: "settle", who: "marge", how: "fixed" }, NOW);
     expect(who(apply(settled, { do: "takeBack", show: "december" }, NOW), "marge").waiting).toBeNull();
     expect(() => apply(now, { do: "takeBack", show: "october" }, NOW)).toThrow("Only the last");
+    // Settled and undone: the request is back, as it stood in October.
+    const held = who(now, "marge").waiting!;
+    const undone = apply(settled, { do: "unsettle", who: "marge", ask: held, left: null, fact: null }, NOW);
+    expect(who(apply(undone, { do: "takeBack", show: "december" }, NOW), "marge").waiting).toEqual({ ...held, passed: [] });
   });
 
   it("remembers what you already have, and forgets it again on undo", () => {
@@ -120,7 +128,10 @@ describe("what a customer may hold against you", () => {
     const reading = apply(waiting, show({}), NOW);
     expect(() => apply(reading, show({ id: "y" }), NOW)).toThrow("still answering");
     // The app was closed in the middle: after a while they can be shown the next thing.
-    expect(apply(reading, show({ id: "y" }), NOW + TOO_LONG).shows).toHaveLength(3);
+    const moved = apply(reading, show({ id: "y" }), NOW + TOO_LONG);
+    expect(moved.shows).toHaveLength(3);
+    // An answer to the one before comes too late to count against anybody.
+    expect(apply(moved, { do: "answer", show: "x", who: "marge", run: "x", reply: reply() }, NOW + TOO_LONG)).toBe(moved);
     expect(() => apply(waiting, START, NOW)).toThrow("already have a group");
   });
 });
@@ -130,9 +141,11 @@ describe("words from a model", () => {
     expect(fit("One is short. Two is a bit longer.", 20)).toBe("One is short.");
     expect(fit("a sentence that never ends", 15)).toBe("a sentence…");
   });
-  it("lose a month nobody told them", () => {
-    expect(withoutWrongMonths("I asked in March. It still isn't here.", "In October you asked for: export")).toBe("It still isn't here.");
-    expect(withoutWrongMonths("I asked in October. May I leave?", "October")).toBe("I asked in October. May I leave?");
+  it("never keep a month nobody told them: it becomes the one they asked in, or its sentence goes", () => {
+    expect(withoutWrongMonths("I asked in March. It still isn't here.", "In October you asked", "October")).toBe("I asked in October. It still isn't here.");
+    expect(withoutWrongMonths("api. asked in march", "In October you asked", "October")).toBe("api. asked in october");
+    expect(withoutWrongMonths("Lovely. I needed it in March.", "October")).toBe("Lovely.");
+    expect(withoutWrongMonths("I asked in October. May I leave? I march on.", "October", "October")).toBe("I asked in October. May I leave? I march on.");
   });
   it("come from as many makers as there are", () => {
     expect(deal(["openai/a", "openai/b", "anthropic/c"], 6)).toEqual(["openai/a", "anthropic/c", "openai/b", "openai/a", "anthropic/c", "openai/b"]);

@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyChair, type Look, Portrait } from "./faces";
 import { nameOf, PEOPLE } from "./people";
-import { type Answer, type Ask, dayOf, type Group, mood, PATIENCE, type Person, since, thinking, waitingLongest } from "./rules";
+import { type Answer, type Ask, dayOf, type Group, mood, PATIENCE, type Person, settledSince, since, thinking, waitingLongest } from "./rules";
 
 /** How long one has the word before the next, while answers land. */
 const WORD_MS = 1_800;
@@ -19,7 +19,7 @@ export function useHeard(group: Group) {
   const latest = group.shows[group.shows.length - 1];
   const key = (answer: Answer) => `${latest?.id}/${answer.who}`;
   const ready = latest?.answers.filter((one) => one.state === "done") ?? [];
-  const [heard, setHeard] = useState<readonly string[]>(() => ready.map(key));
+  const [heard, setHeard] = useState<readonly string[]>(() => group.shows.flatMap((show) => show.answers.filter((one) => one.state === "done").map((one) => `${show.id}/${one.who}`)));
   const [turn, setTurn] = useState(0);
   // Someone was picked: from then on each is heard the moment they answer.
   const [skipped, setSkipped] = useState<string>();
@@ -51,7 +51,9 @@ function lookOf(person: Person, answer: Answer | undefined, heard: boolean): Loo
   if (answer !== undefined && !heard) return answer.state === "failed" ? "unsure" : "reading";
   // The crossed arms are the record's doing; the rest is how they took this one.
   if (mood(person) >= 2) return "cross";
-  if (answer === undefined || answer.state !== "done") return "easy";
+  if (answer === undefined || answer.state !== "done" || settledSince(person, answer)) return "easy";
+  // Nobody beams while they wait.
+  if (mood(person) === 1 && answer.feeling !== "against") return "unsure";
   return answer.feeling === "keen" ? "glad" : answer.feeling === "fine" ? "easy" : answer.feeling === "unsure" ? "unsure" : "sour";
 }
 
@@ -78,15 +80,15 @@ export function Strikes({ ask }: { ask: Ask }) {
 
 export function Stage({ showing, group, speaker, isHeard, onPick, children }: { showing: string | undefined; group: Group; speaker: string; isHeard: (who: string) => boolean; onPick: (who: string) => void; children: ReactNode }) {
   const at = PEOPLE.findIndex((one) => one.id === speaker);
-  // Something new was put in front of them: bring them into view.
+  // Something new was put in front of them. The button that did it is gone, so the keyboard goes on from here.
   const box = useRef<HTMLElement>(null);
   const was = useRef(showing);
   useEffect(() => {
-    if (was.current !== showing) box.current?.scrollIntoView?.({ block: "nearest" });
+    if (was.current !== showing) box.current?.focus({ preventScroll: true });
     was.current = showing;
   }, [showing]);
   return (
-    <section ref={box} className="fg-stage" aria-label="The group">
+    <section ref={box} tabIndex={-1} className="fg-stage" aria-label="The group">
       <div className="fg-bubble" style={{ "--at": `${((at + 0.5) / PEOPLE.length) * 100}%` } as never}>
         {children}
       </div>
@@ -111,9 +113,9 @@ export function Stage({ showing, group, speaker, isHeard, onPick, children }: { 
 }
 
 /** The proof of a grudge: what they asked for, when, and what came out since. */
-export function Proof({ ask, today, children }: { ask: Ask; today: string; children?: ReactNode }) {
+export function Proof({ ask, today, settled = false, children }: { ask: Ask; today: string; settled?: boolean; children?: ReactNode }) {
   return (
-    <div className="fg-slip">
+    <div className="fg-slip" data-tone={settled ? "good" : undefined}>
       <div className="fg-slip-words">
         <strong>Asked {dayOf(ask.date, today)}</strong>
         <span>
@@ -121,8 +123,14 @@ export function Proof({ ask, today, children }: { ask: Ask; today: string; child
         </span>
       </div>
       <span className="fg-slip-count">
-        <Strikes ask={ask} />
-        {since(ask)}
+        {settled ? (
+          "Settled"
+        ) : (
+          <>
+            <Strikes ask={ask} />
+            {since(ask)}
+          </>
+        )}
       </span>
       {children}
     </div>

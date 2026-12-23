@@ -11,20 +11,21 @@ export const SHOWS = {
   december: { id: "december", name: "December", date: "2026-12-22", kind: "release", text: "December notes: download your records as a file." },
 } as const;
 
+const EXPORT = { topic: "export", want: "get my records in a file" };
+
 /** Marge asks for her records in October and wants nothing else; the others are content. Calls with tools go to `teammates`. */
 export function customers(teammates?: ModelResolver) {
   const calls: { model: string; who: string; prompt: string }[] = [];
   /** Names whose model call fails. */
   const broken = new Set<string>();
-  /** Names that answer only once `release` is called. */
-  const held = new Map<string, Promise<void>>();
   const answer = (who: string, prompt: string): object => {
     if (prompt.includes("now talk to you")) return { said: "I'll believe it when I see it." };
     const reply: Reply = { said: `${who} is fine.`, feeling: "fine", about: "absent", proof: "", ask: null };
     if (who !== "Marge") return reply;
-    if (prompt.includes("October notes: new colours.\n</shown>")) return { ...reply, said: "I need my records.", ask: { topic: "export", want: "get my records in a file" } };
+    if (prompt.includes("October notes: new colours.\n</shown>")) return { ...reply, said: "I need my records.", ask: EXPORT };
     if (prompt.includes("download your records as a file")) return { ...reply, said: "Thank you.", feeling: "keen", about: "fixed", proof: "download your records as a file" };
-    return { ...reply, said: "I asked in October.", feeling: "against" };
+    // It misremembers the month. The plugin knows better.
+    return { ...reply, said: "I asked in March.", feeling: "against" };
   };
   const model = (id: string, block?: string): GeneratorModel => {
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
@@ -34,14 +35,13 @@ export function customers(teammates?: ModelResolver) {
       const who = /You are (\w+), an invented customer/.exec(prompt)?.[1];
       if (who === undefined) return say('{"items":[]}');
       calls.push({ model: id, who, prompt });
-      await held.get(who);
       if (broken.has(who)) throw new Error("No such model.");
       return say(JSON.stringify(answer(who, prompt)));
     };
     return { modelId: id, generate: step, generateStep: step };
   };
   const resolver = Object.assign((id: string, block?: string) => model(id, block), { resolveId: (id: string) => id }) as unknown as ModelResolver;
-  return { resolver, calls, broken, held };
+  return { resolver, calls, broken };
 }
 
 let sessions = 0;

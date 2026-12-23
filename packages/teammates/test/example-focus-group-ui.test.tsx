@@ -58,17 +58,17 @@ describe("focus-group screens", () => {
 
     const fill = ({ name, date, text }: (typeof SHOWS)[keyof typeof SHOWS]) => {
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
-      fireEvent.change(screen.getByLabelText("Came out"), { target: { value: date } });
+      fireEvent.change(screen.getByLabelText("When did it come out?"), { target: { value: date } });
       fireEvent.change(screen.getByLabelText("What they read"), { target: { value: text } });
-      fireEvent.click(screen.getByRole("button", { name: "Show all six" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show it to them" }));
     };
     fill(SHOWS.october);
     fireEvent.click(await screen.findByRole("button", { name: "Marge, reading" }));
     await speech("I need my records.");
     expect(screen.getByText("get my records in a file")).toBeTruthy();
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Show them something" }).hasAttribute("disabled")).toBe(false), later);
-    fireEvent.click(screen.getByRole("button", { name: "Show them something" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Show a release or idea" }).hasAttribute("disabled")).toBe(false), later);
+    fireEvent.click(screen.getByRole("button", { name: "Show a release or idea" }));
     // A date before the last one is refused in words, and nothing typed is lost.
     fill({ ...SHOWS.november, date: "2026-09-01" as never });
     expect(await screen.findByText(/^They've already seen “October”/)).toBeTruthy();
@@ -117,6 +117,47 @@ describe("focus-group screens", () => {
     expect(await screen.findByText(/^That wasn't confirmed\./, {}, later)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(await screen.findByRole("button", { name: "We already have it" })).toBeTruthy();
+  });
+
+  it("keeps the word with whom you settle, though you picked nobody, and puts the last release aside without replaying the one before", async () => {
+    const { app, show } = await open();
+    await startGroup(app);
+    await showThem(app, SHOWS.october);
+    await showThem(app, SHOWS.november);
+    show();
+    await speech("I asked in October.");
+    fireEvent.click(screen.getByRole("button", { name: "We fixed it" }));
+    expect(screen.getByText("I asked in October.", { selector: "blockquote" })).toBeTruthy();
+    expect(screen.getByText("Settled")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove this release" }));
+    // The careful answer has the keyboard.
+    expect(document.activeElement?.textContent).toBe("Keep it");
+    fireEvent.click(screen.getByRole("button", { name: "Remove it and what they said" }));
+    expect(await screen.findByRole("heading", { name: "October" })).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: /reading$/ })).toEqual([]);
+  });
+
+  it("keeps what you typed when it isn't stored, and clears it once it is", async () => {
+    const { app, show } = await open();
+    await startGroup(app);
+    let down = false;
+    show({}, (input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    const send = async () => {
+      fireEvent.change(await screen.findByLabelText("When did it come out?"), { target: { value: SHOWS.october.date } });
+      fireEvent.click(screen.getByRole("button", { name: "Show it to them" }));
+    };
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "October" } });
+    down = true;
+    fireEvent.change(screen.getByLabelText("What they read"), { target: { value: SHOWS.october.text } });
+    await send();
+    await screen.findByText(/^That wasn't confirmed\./, {}, later);
+    expect(await screen.findByDisplayValue(SHOWS.october.text)).toBeTruthy();
+    down = false;
+    await send();
+    await waitFor(async () => expect((await stored(app)).shows).toHaveLength(1), later);
+    await waitFor(() => expect(localStorage.getItem("focus-group.text")).toBeNull(), later);
   });
 
   it("talks back, asks Moderator, and links to its conversation only where Teammates allows", async () => {

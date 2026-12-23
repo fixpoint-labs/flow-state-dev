@@ -127,10 +127,14 @@ export function fit(text: string, most: number): string {
 }
 
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-/** Whether `proof` is really in `text`, whatever the case and punctuation. Three words at least: one word proves nothing. */
+/** Whether `proof` is really in `text`, whatever the case and punctuation: three words of it, or a whole line or sentence, however short. "Export" alone proves nothing about "Export is delayed". */
 export function isIn(proof: string, text: string): boolean {
   const looked = plain(proof);
-  return looked.split(" ").length >= 3 && ` ${plain(text)} `.includes(` ${looked} `);
+  if (looked === "") return false;
+  if (looked.split(" ").length >= 3 && ` ${plain(text)} `.includes(` ${looked} `)) return true;
+  // Scripts written without spaces: six characters stand for three words.
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(looked) && looked.length >= 6 && plain(text).includes(looked)) return true;
+  return text.split(/[\n.;!?。]+/).some((line) => plain(line) === looked);
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -141,11 +145,18 @@ export function dayOf(date: string, now: string): string {
   return date.slice(0, 4) === now.slice(0, 4) ? day : `${day} ${date.slice(0, 4)}`;
 }
 
-/** `said` without any sentence that names a month nobody told them: a made-up memory. */
-export function withoutWrongMonths(said: string, told: string): string {
-  const known = new Set(MONTHS.filter((month) => told.includes(month)));
-  const wrong = new RegExp(`\\b(?:in|since|from|last|early|late|mid|back in|until|by) (${MONTHS.filter((month) => !known.has(month)).join("|") || "$^"})\\b`);
-  return (said.match(/[^.!?]+(?:[.!?]+["”’)]*|$)\s*/g) ?? [said]).filter((sentence) => !wrong.test(sentence)).join("").trim();
+/**
+ * `said` without a month nobody told them, which is a made-up memory. It becomes `asked`, the month
+ * they really asked in, when there is one; else its sentence goes, unless that is all they said.
+ */
+export function withoutWrongMonths(said: string, told: string, asked?: string): string {
+  const known = MONTHS.filter((month) => new RegExp(`\\b${month}\\b`).test(told));
+  const unknown = MONTHS.filter((month) => !known.includes(month));
+  if (unknown.length === 0) return said;
+  const wrong = () => new RegExp(`\\b((?:in|since|from|last|early|late|mid|until|by) )(${unknown.join("|")})\\b`, "gi");
+  if (asked !== undefined) return said.replace(wrong(), (_all, before: string, month: string) => before + (month === month.toLowerCase() ? asked.toLowerCase() : asked));
+  const kept = (said.match(/[^.!?]+(?:[.!?]+["”’)]*|$)\s*/g) ?? [said]).filter((sentence) => !wrong().test(sentence)).join("").trim();
+  return kept === "" ? said : kept;
 }
 
 const last = <T>(list: readonly T[]): T | undefined => list[list.length - 1];
@@ -215,9 +226,9 @@ function step(group: Group, edit: Edit, now: number): Group {
       return withAnswer(group, latest, begin(who, edit.run, now));
     }
     case "answer": {
-      const show = group.shows.find((one) => one.id === edit.show);
+      // Taken back, asked again since, or so late that they moved on: this one no longer counts.
+      const show = latest?.id === edit.show ? latest : undefined;
       const answer = show?.answers.find((one) => one.who === edit.who);
-      // Taken back, or asked again since: this one no longer counts.
       if (show === undefined || answer === undefined || answer.run !== edit.run || answer.state !== "thinking") return group;
       const done = edit.reply === null ? withAnswer(group, show, { ...answer, state: "failed" }) : react(group, show, answer, edit.reply);
       return walkOut(done, done.shows.find((one) => one.id === show.id)!);
@@ -248,7 +259,17 @@ function step(group: Group, edit: Edit, now: number): Group {
     case "unsettle": {
       const person = group.people.find((one) => one.id === edit.who);
       if (person?.waiting !== null) throw new Refused("They're already waiting for something else.");
-      return { ...onPerson(edit.who, (one) => ({ ...one, waiting: edit.ask, left: edit.left })), facts: group.facts.filter((fact) => fact !== edit.fact) };
+      const back = onPerson(edit.who, (one) => ({ ...one, waiting: edit.ask, left: edit.left }));
+      return {
+        ...back,
+        facts: group.facts.filter((fact) => fact !== edit.fact),
+        // As it stood before the last one, for taking that back.
+        shows: group.shows.map((show) =>
+          show === latest && edit.ask.showId !== show.id
+            ? { ...show, before: show.before.map((was) => (was.id === edit.who ? { ...was, waiting: { ...edit.ask, passed: edit.ask.passed.filter((id) => id !== show.id) }, left: edit.left === show.id ? null : edit.left } : was)) }
+            : show,
+        ),
+      };
     }
     case "model":
       return onPerson(edit.who, (one) => ({ ...one, model: edit.model }));
@@ -287,6 +308,9 @@ function react(group: Group, show: Show, answer: Answer, reply: Reply): Group {
   const after = withAnswer(group, show, done);
   return { ...after, people: after.people.map((one) => (one.id === person.id ? { ...one, waiting, left: settled ? null : one.left } : one)) };
 }
+
+/** Whether what an answer held against you has been settled since, by hand. */
+export const settledSince = (person: Person, answer: Answer): boolean => (answer.grudge?.passed.length ?? 0) > 0 && person.waiting?.showId !== answer.grudge!.showId;
 
 /** How one looks at you: 0 at ease, 1 waiting, 2 arms crossed, 3 gone. */
 export function mood(person: Person): 0 | 1 | 2 | 3 {

@@ -21,7 +21,7 @@ const VOICES: Readonly<Record<string, Voice>> = {
     length: "Two sentences.",
     lines: ["That is the second time you have announced a new colour and called it an update.", "I have it written down, so there is no need to discuss whether I said it."],
     holds: [
-      "Looks it up and reads it back to you. Like: “I have a note from March: printing the ledger. I see a new logo.”",
+      "Reads it back to you, flat. Like: “You still can't print the ledger. I asked in March.”",
       "Counts, without raising her voice. Like: “March: printing the ledger. That makes two releases, and I am running out of page.”",
       "Closes the file. Like: “I have moved the ledger to paper. It took an afternoon. I asked you in March.”",
     ],
@@ -130,9 +130,9 @@ function temper(person: Person, ask: Ask): string {
   const times = Math.min(ask.passed.length, 2);
   return [
     `Bring it up in your own manner. ${VOICES[person.id]!.holds[times]!}`,
-    "Take the manner, not the words, and name the thing you are waiting for in plain words of your own, not as you first put it.",
+    "Take the manner, not the words. Name the thing you are waiting for in two or three plain words, not as you first put it. One or two short sentences, under 25 words in all. Never quote the notes back.",
     `If you give a month, it is ${monthOf(ask.date)}.`,
-    ["React to one thing in the notes too, in a few words.", "What else is in the notes gets a few words at most.", "Say nothing about the rest of the notes."][times]!,
+    ["If there is room, a few words on one thing in the notes.", "Say little or nothing about the rest of the notes.", "Say nothing about the rest of the notes."][times]!,
   ].join(" ");
 }
 

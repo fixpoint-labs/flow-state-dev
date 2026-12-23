@@ -5,8 +5,8 @@ import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { type Held, type Model, useKept, useModels, useSampleGroup, useStoredGroup } from "./api";
 import { type Look, Portrait } from "./faces";
 import { nameOf, PEOPLE } from "./people";
-import { type Answer, type Ask, dayOf, deal, type Group, type Kind, LONGEST, modelName, type Person, since, stillAnswering, thinking } from "./rules";
-import { day } from "./sample";
+import { type Answer, type Ask, dayOf, deal, type Group, type Kind, LONGEST, modelName, type Person, settledSince, type Show, since, stillAnswering, thinking } from "./rules";
+import { day, sampleShow } from "./sample";
 import { lastWord, Proof, Stage, useHeard, useOpening } from "./stage";
 import "./focus-group.css";
 
@@ -52,7 +52,7 @@ function Start({ held, models }: { held: ReturnType<typeof useStoredGroup>; mode
         <>
           <p className="fg-sample">
             <span>
-              <strong>Sample.</strong> An invoicing app, with lines we wrote.
+              <strong>Sample.</strong> An invoicing app. We wrote the lines.
             </span>
             <Button look="quiet" onClick={() => setHidden("hidden")}>
               Hide sample
@@ -61,6 +61,9 @@ function Start({ held, models }: { held: ReturnType<typeof useStoredGroup>; mode
           <Room group={group} heard={heard} sample>
             {played ? null : (
               <div className="fg-play">
+                <p>
+                  <strong>Today’s release:</strong> {sampleShow(Date.now()).text}
+                </p>
                 <Button look="primary" onClick={play}>
                   Show them today’s release
                 </Button>
@@ -102,6 +105,12 @@ function Own({ held, models, openTeammate }: { held: ReturnType<typeof useStored
   const heard = useHeard(group);
   const latest = group.shows[group.shows.length - 1];
   const [writing, setWriting] = useState(false);
+  const head = useRef<HTMLElement>(null);
+  // A new group, or something new for them to read: back to the top.
+  useEffect(() => {
+    head.current?.scrollIntoView?.({ block: "start" });
+    if (document.activeElement === null || document.activeElement === document.body) head.current?.querySelector("h2")?.focus({ preventScroll: true });
+  }, [latest?.id]);
   const opener = useRef<HTMLDivElement>(null);
   const reading = stillAnswering(group, Date.now());
   const using = [...new Set(group.people.map((one) => one.model))];
@@ -111,18 +120,24 @@ function Own({ held, models, openTeammate }: { held: ReturnType<typeof useStored
   };
   return (
     <>
-      <header className="fg-top">
+      <header ref={head} className="fg-top">
         <div>
-          <h2>{latest === undefined ? "They’re ready. Show them something." : latest.name}</h2>
+          <h2 tabIndex={-1}>{latest === undefined ? "They’re ready. Show them something." : latest.name}</h2>
           <p>
             {latest === undefined ? group.product : `${latest.kind === "release" ? "Released" : "An idea from"} ${dayOf(latest.date, today())}`}
-            {latest === undefined ? null : <TakeBack key={latest.id} held={held} show={latest.id} disabled={reading} />}
+            {latest === undefined ? null : <TakeBack key={latest.id} held={held} show={latest} disabled={reading} />}
           </p>
+          {latest === undefined ? null : (
+            <details key={latest.id} className="fg-more">
+              <summary>What they read</summary>
+              <p className="fg-notes">{latest.text}</p>
+            </details>
+          )}
         </div>
         {latest === undefined || writing ? null : (
           <div ref={opener}>
             <Button look="primary" disabled={reading || !heard.done} onClick={() => setWriting(true)}>
-              {reading ? "They’re reading" : "Show them something"}
+              {reading ? "They’re reading" : "Show a release or idea"}
             </Button>
           </div>
         )}
@@ -150,7 +165,8 @@ function ShowForm({ held, first, onDone, onCancel }: { held: Held; first: boolea
   const kind: Kind = kept === "idea" ? "idea" : "release";
   const [name, setName] = useKept("focus-group.name", "");
   const [text, setText] = useKept("focus-group.text", "");
-  const [date, setDate] = useState(today);
+  // The first has no date filled in: taking today's would leave them nothing to remember.
+  const [date, setDate] = useState(() => (first ? "" : today()));
   const box = useRef<HTMLFormElement>(null);
   const id = useId();
   useEffect(() => {
@@ -160,10 +176,14 @@ function ShowForm({ held, first, onDone, onCancel }: { held: Held; first: boolea
   }, [first]);
   const send = (event: FormEvent) => {
     event.preventDefault();
-    if (!held.showThem({ kind, name, text, date: kind === "idea" ? today() : date })) return;
-    setName("");
-    setText("");
+    const stored = held.showThem({ kind, name, text, date: kind === "idea" ? today() : date });
+    if (stored === undefined) return;
     onDone();
+    // What was typed is kept until it is safe with them.
+    void stored.then((ok) => {
+      if (!ok) return;
+      for (const [key, sent] of [["focus-group.name", name], ["focus-group.text", text]] as const) if (localStorage.getItem(key) === sent) localStorage.removeItem(key);
+    });
   };
   return (
     <form ref={box} className="fg-card fg-form" onSubmit={send}>
@@ -176,7 +196,7 @@ function ShowForm({ held, first, onDone, onCancel }: { held: Held; first: boolea
         <legend className="fg-hidden">What is it?</legend>
         {(
           [
-            ["release", "A release", "Counts against what they’re waiting for"],
+            ["release", "A release", "They check it for what they asked for"],
             ["idea", "An idea", "A price, a page, a plan. Nobody holds it against you"],
           ] as const
         ).map(([value, title, says]) => (
@@ -196,7 +216,7 @@ function ShowForm({ held, first, onDone, onCancel }: { held: Held; first: boolea
         </label>
         {kind === "idea" ? null : (
           <label className="fg-dated">
-            Came out
+            When did it come out?
             <input type="date" className="fg-field" required max={today()} value={date} onChange={(event) => setDate(event.target.value)} />
           </label>
         )}
@@ -211,8 +231,8 @@ function ShowForm({ held, first, onDone, onCancel }: { held: Held; first: boolea
             Cancel
           </Button>
         )}
-        <Button type="submit" look="primary" disabled={name.trim() === "" || text.trim() === ""}>
-          Show all six
+        <Button type="submit" look="primary" disabled={name.trim() === "" || text.trim() === "" || (kind === "release" && date === "")}>
+          Show it to them
         </Button>
       </div>
     </form>
@@ -220,9 +240,9 @@ function ShowForm({ held, first, onDone, onCancel }: { held: Held; first: boolea
 }
 
 /** Takes the last thing shown back, after one more press. */
-function TakeBack({ held, show, disabled }: { held: Held; show: string; disabled: boolean }) {
+function TakeBack({ held, show, disabled }: { held: Held; show: Show; disabled: boolean }) {
   return (
-    <Sure label="Take it back" sure="Take it back, and their words" keep="Keep it" disabled={disabled} onSure={() => held.edit({ do: "takeBack", show })} />
+    <Sure label={`Remove this ${show.kind}`} sure="Remove it and what they said" keep="Keep it" disabled={disabled} onSure={() => held.edit({ do: "takeBack", show: show.id })} />
   );
 }
 const Clear = ({ held }: { held: Held }) => <Sure label="Start over" sure="Send them home and forget everything" keep="Keep my six" onSure={() => held.edit({ do: "clear" })} />;
@@ -234,10 +254,10 @@ function Sure({ label, sure, keep, disabled, onSure }: { label: string; sure: st
     <span ref={box} className="fg-sure" role={open ? "group" : undefined} aria-label={open ? label : undefined}>
       {open ? (
         <>
-          <Button look="danger" autoFocus onClick={() => (setOpen(false), onSure())}>
+          <Button look="danger" onClick={() => (setOpen(false), onSure())}>
             {sure}
           </Button>
-          <Button look="quiet" onClick={() => (setOpen(false), requestAnimationFrame(() => box.current?.querySelector("button")?.focus()))}>
+          <Button look="quiet" autoFocus onClick={() => (setOpen(false), requestAnimationFrame(() => box.current?.querySelector("button")?.focus()))}>
             {keep}
           </Button>
         </>
@@ -267,13 +287,16 @@ function Room({ group, heard, held, models, sample = false, children }: { group:
     heard.skip();
     setPicked({ who, show: latest?.id });
   };
+  const table = useRef<HTMLDivElement>(null);
   return (
     <>
+      <div ref={table} className="fg-room">
       <Stage showing={latest?.id} group={group} speaker={speaker} isHeard={heard.isHeard} onPick={choose}>
-        <Word key={`${latest?.id}/${speaker}/${hears}`} group={group} person={person} answer={answer} heard={hears} held={held} />
+        <Word key={`${latest?.id}/${speaker}/${hears}`} group={group} person={person} answer={answer} heard={hears} held={held} onHold={() => choose(speaker)} />
         <Announce>{hears ? `${nameOf(speaker)}: ${answer.said}` : ""}</Announce>
       </Stage>
-      {held === undefined ? null : <About key={speaker} group={group} person={person} held={held} models={models} talkable={hears} />}
+      </div>
+      {held === undefined ? null : <About key={speaker} group={group} person={person} held={held} models={models} talkable={hears} onHold={() => choose(speaker)} />}
       {children}
       {/* Before the sample is played there is one thing to press. */}
       {latest === undefined || (children !== undefined && children !== null) ? null : (
@@ -285,9 +308,9 @@ function Room({ group, heard, held, models, sample = false, children }: { group:
               const ready = said?.state === "done" && heard.isHeard(one.id);
               return (
                 <li key={one.id} data-loud={(ready && (said.grudge?.passed.length ?? 0) > 0) || undefined}>
-                  <button type="button" aria-current={one.id === speaker || undefined} onClick={() => choose(one.id)}>
+                  <button type="button" aria-current={one.id === speaker || undefined} onClick={() => (choose(one.id), table.current?.scrollIntoView?.({ block: "nearest" }))}>
                     <span className="fg-small">
-                      <Portrait who={one.id} look={ready ? feelingLook(said) : "reading"} />
+                      <Portrait who={one.id} look={ready ? feelingLook(one, said) : "reading"} />
                     </span>
                     <span className="fg-said">
                       <strong>{nameOf(one.id)}</strong> <span>{ready ? said.said : said?.state === "failed" || (said !== undefined && !thinking(said, Date.now()) && said.state === "thinking") ? "Didn’t answer." : "Reading it…"}</span>
@@ -303,19 +326,20 @@ function Room({ group, heard, held, models, sample = false, children }: { group:
     </>
   );
 }
-const feelingLook = (answer: Answer): Look => ((answer.grudge?.passed.length ?? 0) >= 2 ? "cross" : ({ keen: "glad", fine: "easy", unsure: "unsure", against: "sour" } as const)[answer.feeling]);
+const feelingLook = (person: Person, answer: Answer): Look =>
+  settledSince(person, answer) ? "easy" : (answer.grudge?.passed.length ?? 0) >= 2 ? "cross" : (answer.grudge?.passed.length ?? 0) === 1 && answer.feeling !== "against" ? "unsure" : (({ keen: "glad", fine: "easy", unsure: "unsure", against: "sour" }) as const)[answer.feeling];
 
 function Outcome({ answer, person, show }: { answer: Answer; person: Person; show: string }) {
   if (answer.settled !== null) return <span className="fg-tag" data-tone="good">Got {answer.settled.topic}</span>;
   if (person.left === show) return <span className="fg-tag" data-tone="bad">Walked out</span>;
   if (answer.grudge !== null && answer.grudge.passed.length > 0)
-    return person.waiting?.showId === answer.grudge.showId ? <span className="fg-tag" data-tone="bad">Waiting: {answer.grudge.topic}</span> : <span className="fg-tag" data-tone="good">Settled: {answer.grudge.topic}</span>;
+    return settledSince(person, answer) ? <span className="fg-tag" data-tone="good">Settled: {answer.grudge.topic}</span> : <span className="fg-tag" data-tone="bad">Waiting: {answer.grudge.topic}</span>;
   if (answer.asked !== null) return <span className="fg-tag">Asks: {answer.asked.topic}</span>;
   return null;
 }
 
 /** What the speaker says, and what it rests on. */
-function Word({ group, person, answer, heard, held }: { group: Group; person: Person; answer: Answer | undefined; heard: boolean; held?: Held }) {
+function Word({ group, person, answer, heard, held, onHold }: { group: Group; person: Person; answer: Answer | undefined; heard: boolean; held?: Held; onHold: () => void }) {
   const name = nameOf(person.id);
   const latest = group.shows[group.shows.length - 1];
   const temper = PEOPLE.find((one) => one.id === person.id)!.temper;
@@ -348,14 +372,12 @@ function Word({ group, person, answer, heard, held }: { group: Group; person: Pe
   }
   const loud = answer.grudge !== null && answer.grudge.passed.length > 0;
   const undo = held?.undo?.edit.do === "unsettle" && held.undo.edit.who === person.id ? held.undo : undefined;
-  // Settled by hand since: the record moved on, the words stay.
-  const still = person.waiting !== null && person.waiting.showId === answer.grudge?.showId;
   return (
     <Speech name={name} job={person.job} left={person.left !== null && person.left === latest?.id}>
       <blockquote>{answer.said}</blockquote>
       {loud ? (
-        <Proof ask={answer.grudge!} today={today()}>
-          {held === undefined || !still ? null : <Settle held={held} person={person} ask={person.waiting!} />}
+        <Proof ask={answer.grudge!} today={today()} settled={settledSince(person, answer)}>
+          {held === undefined || settledSince(person, answer) ? null : <Settle held={held} person={person} ask={person.waiting!} onHold={onHold} />}
         </Proof>
       ) : answer.settled !== null ? (
         <p className="fg-slip" data-tone="good">
@@ -368,7 +390,7 @@ function Word({ group, person, answer, heard, held }: { group: Group; person: Pe
       {answer.asked !== null && person.waiting !== null ? (
         <p className="fg-now">
           Now waiting for: <strong>{answer.asked.want}</strong>
-          {held === undefined ? null : <Settle held={held} person={person} ask={person.waiting} />}
+          {held === undefined ? null : <Settle held={held} person={person} ask={person.waiting} onHold={onHold} />}
         </p>
       ) : null}
       {held === undefined || undo === undefined ? null : (
@@ -403,13 +425,16 @@ const Speech = ({ name, job, left = false, children }: { name: string; job: stri
   </>
 );
 
-function Settle({ held, person, ask }: { held: Held; person: Person; ask: Ask }) {
+/** Settles it by hand. `onHold` keeps the word with this customer, so the way back stays in sight. */
+function Settle({ held, person, ask, onHold }: { held: Held; person: Person; ask: Ask; onHold: () => void }) {
   const name = nameOf(person.id);
-  const settle = (how: "fixed" | "have") =>
+  const settle = (how: "fixed" | "have") => {
+    onHold();
     held.edit(
       { do: "settle", who: person.id, how },
       { said: how === "fixed" ? `${name} takes your word for it.` : `Noted. Nobody will ask for it again.`, edit: { do: "unsettle", who: person.id, ask, left: person.left, fact: how === "have" ? ask.want : null } },
     );
+  };
   return (
     <span className="fg-settle">
       <Takeover onClick={() => settle("fixed")}>We fixed it</Takeover>
@@ -419,7 +444,7 @@ function Settle({ held, person, ask }: { held: Held; person: Person; ask: Ask })
 }
 
 /** One customer up close: talk back, what they remember, and who answers for them. */
-function About({ group, person, held, models, talkable }: { group: Group; person: Person; held: Held; models: readonly Model[] | undefined; talkable: boolean }) {
+function About({ group, person, held, models, talkable, onHold }: { group: Group; person: Person; held: Held; models: readonly Model[] | undefined; talkable: boolean; onHold: () => void }) {
   const name = nameOf(person.id);
   const latest = group.shows[group.shows.length - 1];
   const answer = lastWord(group, person.id);
@@ -464,7 +489,7 @@ function About({ group, person, held, models, talkable }: { group: Group; person
             </ol>
           )}
           <form className="fg-line" onSubmit={(event) => void send(event)}>
-            <input ref={field} className="fg-field" aria-label={`Talk back to ${name}`} placeholder={`Talk back to ${name}`} maxLength={LONGEST.talk} value={busy ? "" : message} disabled={busy} onChange={(event) => setMessage(event.target.value)} />
+            <input ref={field} className="fg-field" aria-label={`Talk back to ${name}`} placeholder={`Talk back to ${name}`} maxLength={LONGEST.talk} value={busy ? "" : message} disabled={busy} onFocus={onHold} onChange={(event) => setMessage(event.target.value)} />
             <Button type="submit" disabled={busy || message.trim() === ""}>
               Say it
             </Button>
@@ -525,7 +550,7 @@ function Moderator({ openTeammate }: Links) {
     setBusy(true);
     setAnswer(undefined);
     try {
-      const { flow, requestId } = await messageTeammate(client, MODERATOR, "What should we fix first, and who does it win back?");
+      const { flow, requestId } = await messageTeammate(client, MODERATOR, "What should we fix first, and who does it win back? Two sentences.");
       const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
       if (done.status === "completed" && typeof done.output === "string" && done.output.trim() !== "") setAnswer({ said: done.output.trim().replaceAll("**", "") });
       else setAnswer({ failed: `Moderator couldn’t finish. ${done.error?.message ?? ""}` });
@@ -536,7 +561,8 @@ function Moderator({ openTeammate }: Links) {
   };
   return (
     <section className="fg-card fg-moderator" aria-label="Moderator">
-      <p>{answer?.said ?? answer?.failed ?? "Moderator sat behind the glass and heard it all."}</p>
+      <h3>Moderator</h3>
+      {answer?.failed === undefined ? <p role="status">{answer?.said ?? "Sat behind the glass and heard it all."}</p> : <Problem>{answer.failed}</Problem>}
       <div className="fg-line">
         <Button disabled={busy} onClick={() => void send()}>
           {busy ? "Moderator is thinking" : answer === undefined ? "Ask what to fix first" : "Ask again"}

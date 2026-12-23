@@ -53,6 +53,19 @@
   border-radius: var(--radius-xl);
   background: var(--fg-wall);
   overflow: hidden;
+  outline: none;
+}
+.fg-top {
+  scroll-margin-top: var(--s5);
+}
+.fg-top h2 {
+  outline: none;
+}
+.fg-notes {
+  max-width: 60ch;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
 }
 .fg-bubble {
   position: relative;
@@ -198,7 +211,7 @@
   width: 3px;
   height: 10px;
   border-radius: 2px;
-  background: var(--line2);
+  background: color-mix(in srgb, var(--ink4) 60%, transparent);
   transform: rotate(12deg);
 }
 .fg-strikes i[data-on] {
@@ -226,11 +239,16 @@
   display: grid;
   flex: 1 1 200px;
 }
+.fg-slip[data-tone="good"] .fg-slip-count {
+  color: var(--ink);
+}
 .fg-slip-count {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
   font-weight: 500;
+}
+.fg-slip:not([data-tone]) .fg-slip-count {
   color: var(--red);
 }
 .fg-settle {
@@ -301,9 +319,12 @@
   text-align: left;
   cursor: pointer;
 }
-.fg-everyone button:hover,
-.fg-everyone button[aria-current] {
+.fg-everyone button:hover {
   background: var(--wash);
+}
+.fg-everyone button[aria-current] {
+  background: var(--wash2);
+  box-shadow: inset 3px 0 var(--ink);
 }
 .fg-small {
   flex: none;
@@ -341,6 +362,9 @@
 .fg-line > .fg-field {
   flex: 1 1 130px;
   width: auto;
+}
+.fg-line > .fg-field + .fg-btn {
+  min-height: 39px;
 }
 .fg-end {
   justify-content: flex-end;
@@ -415,8 +439,16 @@
   justify-self: start;
 }
 .fg-play {
-  display: flex;
-  justify-content: center;
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  text-align: center;
+}
+.fg-play p {
+  max-width: 56ch;
+  font-size: 13px;
+  color: var(--ink2);
+  text-wrap: pretty;
 }
 .fg-play .fg-btn {
   min-height: 40px;
@@ -451,6 +483,7 @@
   font-size: 13px;
 }
 .fg-kinds input {
+  accent-color: var(--blue);
   align-self: start;
   margin: 3px 0 0;
 }
@@ -483,6 +516,10 @@
 }
 .fg-moderator {
   order: 1;
+}
+.fg-moderator h3 {
+  font-size: 15px;
+  font-weight: 600;
 }
 .fg-moderator p {
   white-space: pre-line;
@@ -524,12 +561,28 @@
   .fg-bubble blockquote {
     font-size: 18px;
   }
+  .fg-intro p {
+    font-size: 13px;
+  }
+  /* Two sides of the table. The outlined name says who has the word. */
+  .fg-bubble {
+    margin-bottom: var(--s3);
+  }
+  .fg-bubble::after {
+    display: none;
+  }
   .fg-people {
-    padding: 0 var(--s1);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: var(--s2);
+    padding: 0;
+    background: none;
+  }
+  .fg-person {
+    padding: 0 3px;
+    background: linear-gradient(to top, var(--fg-table) 34px, transparent 34px);
   }
   .fg-plate {
-    width: calc(100% - 4px);
-    font-size: 12px;
+    width: 100%;
   }
   .fg-everyone button {
     flex-wrap: wrap;
@@ -571,5 +624,10 @@
   50% {
     opacity: 0.3;
     transform: translateY(-3px);
+  }
+}
+@media (pointer: coarse) {
+  .fg-line > .fg-field + .fg-btn {
+    min-height: 44px;
   }
 }

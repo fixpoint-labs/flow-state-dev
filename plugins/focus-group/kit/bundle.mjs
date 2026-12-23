@@ -46,7 +46,10 @@ function fit(text, most) {
 var plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 function isIn(proof, text) {
   const looked = plain(proof);
-  return looked.split(" ").length >= 3 && ` ${plain(text)} `.includes(` ${looked} `);
+  if (looked === "") return false;
+  if (looked.split(" ").length >= 3 && ` ${plain(text)} `.includes(` ${looked} `)) return true;
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(looked) && looked.length >= 6 && plain(text).includes(looked)) return true;
+  return text.split(/[\n.;!?。]+/).some((line) => plain(line) === looked);
 }
 var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 var monthOf = (date) => MONTHS[Number(date.slice(5, 7)) - 1] ?? "";
@@ -54,10 +57,14 @@ function dayOf(date, now) {
   const day = `${Number(date.slice(8, 10))} ${monthOf(date)}`;
   return date.slice(0, 4) === now.slice(0, 4) ? day : `${day} ${date.slice(0, 4)}`;
 }
-function withoutWrongMonths(said, told) {
-  const known = new Set(MONTHS.filter((month) => told.includes(month)));
-  const wrong = new RegExp(`\\b(?:in|since|from|last|early|late|mid|back in|until|by) (${MONTHS.filter((month) => !known.has(month)).join("|") || "$^"})\\b`);
-  return (said.match(/[^.!?]+(?:[.!?]+["”’)]*|$)\s*/g) ?? [said]).filter((sentence) => !wrong.test(sentence)).join("").trim();
+function withoutWrongMonths(said, told, asked2) {
+  const known = MONTHS.filter((month) => new RegExp(`\\b${month}\\b`).test(told));
+  const unknown = MONTHS.filter((month) => !known.includes(month));
+  if (unknown.length === 0) return said;
+  const wrong = () => new RegExp(`\\b((?:in|since|from|last|early|late|mid|until|by) )(${unknown.join("|")})\\b`, "gi");
+  if (asked2 !== void 0) return said.replace(wrong(), (_all, before, month) => before + (month === month.toLowerCase() ? asked2.toLowerCase() : asked2));
+  const kept = (said.match(/[^.!?]+(?:[.!?]+["”’)]*|$)\s*/g) ?? [said]).filter((sentence) => !wrong().test(sentence)).join("").trim();
+  return kept === "" ? said : kept;
 }
 var last = (list) => list[list.length - 1];
 var thinking = (answer3, now) => answer3.state === "thinking" && now - answer3.since < TOO_LONG;
@@ -115,7 +122,7 @@ function step(group, edit2, now) {
       return withAnswer(group, latest, begin(who, edit2.run, now));
     }
     case "answer": {
-      const show2 = group.shows.find((one) => one.id === edit2.show);
+      const show2 = latest?.id === edit2.show ? latest : void 0;
       const answer3 = show2?.answers.find((one) => one.who === edit2.who);
       if (show2 === void 0 || answer3 === void 0 || answer3.run !== edit2.run || answer3.state !== "thinking") return group;
       const done2 = edit2.reply === null ? withAnswer(group, show2, { ...answer3, state: "failed" }) : react(group, show2, answer3, edit2.reply);
@@ -147,7 +154,15 @@ function step(group, edit2, now) {
     case "unsettle": {
       const person = group.people.find((one) => one.id === edit2.who);
       if (person?.waiting !== null) throw new Refused("They're already waiting for something else.");
-      return { ...onPerson(edit2.who, (one) => ({ ...one, waiting: edit2.ask, left: edit2.left })), facts: group.facts.filter((fact) => fact !== edit2.fact) };
+      const back = onPerson(edit2.who, (one) => ({ ...one, waiting: edit2.ask, left: edit2.left }));
+      return {
+        ...back,
+        facts: group.facts.filter((fact) => fact !== edit2.fact),
+        // As it stood before the last one, for taking that back.
+        shows: group.shows.map(
+          (show2) => show2 === latest && edit2.ask.showId !== show2.id ? { ...show2, before: show2.before.map((was) => was.id === edit2.who ? { ...was, waiting: { ...edit2.ask, passed: edit2.ask.passed.filter((id2) => id2 !== show2.id) }, left: edit2.left === show2.id ? null : edit2.left } : was) } : show2
+        )
+      };
     }
     case "model":
       return onPerson(edit2.who, (one) => ({ ...one, model: edit2.model }));
@@ -259,7 +274,7 @@ var VOICES = {
     length: "Two sentences.",
     lines: ["That is the second time you have announced a new colour and called it an update.", "I have it written down, so there is no need to discuss whether I said it."],
     holds: [
-      "Looks it up and reads it back to you. Like: \u201CI have a note from March: printing the ledger. I see a new logo.\u201D",
+      "Reads it back to you, flat. Like: \u201CYou still can't print the ledger. I asked in March.\u201D",
       "Counts, without raising her voice. Like: \u201CMarch: printing the ledger. That makes two releases, and I am running out of page.\u201D",
       "Closes the file. Like: \u201CI have moved the ledger to paper. It took an afternoon. I asked you in March.\u201D"
     ]
@@ -367,9 +382,9 @@ function temper(person, ask2) {
   const times = Math.min(ask2.passed.length, 2);
   return [
     `Bring it up in your own manner. ${VOICES[person.id].holds[times]}`,
-    "Take the manner, not the words, and name the thing you are waiting for in plain words of your own, not as you first put it.",
+    "Take the manner, not the words. Name the thing you are waiting for in two or three plain words, not as you first put it. One or two short sentences, under 25 words in all. Never quote the notes back.",
     `If you give a month, it is ${monthOf(ask2.date)}.`,
-    ["React to one thing in the notes too, in a few words.", "What else is in the notes gets a few words at most.", "Say nothing about the rest of the notes."][times]
+    ["If there is room, a few words on one thing in the notes.", "Say little or nothing about the rest of the notes.", "Say nothing about the rest of the notes."][times]
   ].join(" ");
 }
 function task(person, show2) {
@@ -467,8 +482,7 @@ var record = handler({
     const now = readGroup(ctx);
     if (!now.shows.some((one) => one.id === show2)) return { ok: false };
     const { group, person, shown } = at(now, { show: show2, who });
-    const said = reply === null ? "" : withoutWrongMonths(reply.said, `${memory(group, person, shown)}
-${task(person, shown)}`);
+    const said = reply === null ? "" : withoutWrongMonths(reply.said, [memory(group, person, shown), monthOf(shown.date), shown.name, shown.text, person.job, person.uses].join("\n"), person.waiting === null ? void 0 : monthOf(person.waiting.date));
     await change(ctx, { do: "answer", show: show2, who, run, reply: reply === null || said === "" ? null : { ...reply, said } });
     return { ok: said !== "" };
   }
