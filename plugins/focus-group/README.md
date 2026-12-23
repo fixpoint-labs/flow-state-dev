@@ -16,12 +16,13 @@ Reading feedback, checking a release and drafting replies take one short model c
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/focus-group --out /tmp`
 2. In Teammates, open **Settings → Plugins**, add `/tmp/focus-group-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Focus Group** in the sidebar, then **See it with sample data** and **Check a release**. The sample needs no model and stores nothing.
+3. Open **Focus Group** from its tab on the left (on a Teammates without pages, from its row in the sidebar), then **See it with sample data** and **Check a release**. The sample needs no model and stores nothing.
 4. Remove the sample, paste a real customer email and press **Find requests**.
 5. Press **Check a release** and paste your latest release notes.
 
 ## Good to know
 
+- With pages, a request or release has its own address, so a link or a reload lands on it.
 - It holds 200 requests and the last 24 releases. Each user of a server has their own.
 - The counts are of the feedback you pasted, not of all your customers.
 

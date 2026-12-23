@@ -317,11 +317,13 @@
 .fg-found strong {
   font-weight: 500;
 }
-.fg-detail section {
+.fg-detail section,
+.fg-open section section {
   display: grid;
   gap: var(--s2);
 }
-.fg-detail h3 {
+.fg-root h4 {
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink3);
@@ -377,8 +379,68 @@
   white-space: pre-wrap;
 }
 
+/* The page: the list, and beside it what is open */
+.fg-page {
+  padding: 20px 24px 40px;
+}
+.fg-first {
+  display: grid;
+  gap: var(--s4);
+}
+.fg-page > .fg-first,
+.fg-page > .fg-card {
+  width: 100%;
+  max-width: 760px;
+}
+.fg-page > .fg-first {
+  margin: 0 auto;
+  padding-top: var(--s5);
+}
+.fg-beside {
+  display: grid;
+  grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: var(--s5);
+}
+.fg-open {
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 88px);
+  overflow: auto;
+  padding: var(--s4) var(--s5) var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.fg-open > section {
+  display: grid;
+  gap: var(--s4);
+  animation: fg-appear var(--move) both;
+}
+.fg-open h3 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.fg-standing {
+  margin-top: calc(-1 * var(--s3));
+  color: var(--ink3);
+}
+.fg-entry[aria-current="true"] {
+  background: var(--wash2);
+}
+.fg-page[data-wide] .fg-entry {
+  padding-inline: var(--s2);
+}
+.fg-page[data-wide] .fg-letters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+  gap: 0 var(--s5);
+}
+
 /* To tell */
 .fg-letter {
+  align-content: start;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: var(--s2);

@@ -4,6 +4,7 @@
  * screens: `example-focus-group-ui.test.tsx`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, brief, type Claimed, customers, type Desk, type Edit, EMPTY, type Finding, fit, type Heard, heldTo, LONGEST, MOST, namesDay, passage, passedBy, readFeedback, readRelease, Refused, type Release, sorted, toTell } from "../../../plugins/focus-group/ui/rules";
 import { sampleChecked, sampleDesk, sampleReplies } from "../../../plugins/focus-group/ui/sample";
@@ -228,6 +229,7 @@ describe("focus-group plugin", () => {
 
     await send(app, "replies", {});
     expect(toTell(await stored(app)).map((one) => one.reply)).toEqual(["Hi Dana, you can now export any list to CSV.", "Hi Tom, you can now export any list to CSV."]);
+    expect((await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value).toBe(2);
     // Another user of the same app has a record of their own.
     expect((await stored(app, "bob")).requests).toEqual([]);
   });
