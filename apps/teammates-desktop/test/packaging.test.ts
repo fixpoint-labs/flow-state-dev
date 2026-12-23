@@ -1,8 +1,10 @@
 // FIX-3156 slice 3: the packaged app runs its own Node, pinned and checked, never the system's;
 // the package declares the plugin pack's extension so the OS opens a pack with it; and without
 // signing credentials it is ad-hoc signed.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -189,5 +191,22 @@ describe("files staging leaves out", () => {
   it("are source maps and type declarations, and nothing that runs", () => {
     for (const file of ["dist/index.js.map", "lib/index.d.ts", "dist/esm/index.d.mts", "dist/cjs/index.d.cts", "x/y.d.ts.map"]) expect(carriesNothingAtRunTime(file)).toBe(true);
     for (const file of ["dist/index.js", "src/index.ts", "dist/a.mjs", "lib/d.ts.js", "README.md", "workforce/org/WORKER.md"]) expect(carriesNothingAtRunTime(file)).toBe(false);
+  });
+});
+
+describe("the macOS signing pass", () => {
+  // It asks every file in the app whether it is a binary. Unpatched, @electron/osx-sign opens them
+  // all at once and follows pnpm's links, so 16,000 files became 70,000 open ones: FIX-3356.
+  it("reads one file at a time and doesn't follow links", () => {
+    const app = mkdtempSync(join(tmpdir(), "teammates-desktop-sign-"));
+    mkdirSync(join(app, "real"));
+    for (let i = 0; i < 500; i++) writeFileSync(join(app, "real", `${i}.js`), "module.exports = 1;\n");
+    writeFileSync(join(app, "real", "native.node"), new Uint8Array(64));
+    symlinkSync(join(app, "real"), join(app, "linked"));
+    const builder = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
+    const signer = createRequire(builder.resolve("app-builder-lib")).resolve("@electron/osx-sign");
+    const walk = `require(process.argv[1]).walkAsync(process.argv[2]).then((found) => console.log(JSON.stringify(found)))`;
+    const found = execFileSync("sh", ["-c", 'ulimit -n 64; exec "$0" "$@"', process.execPath, "-e", walk, signer, app], { encoding: "utf8" });
+    expect(JSON.parse(found)).toEqual([join(app, "real", "native.node")]);
   });
 });
