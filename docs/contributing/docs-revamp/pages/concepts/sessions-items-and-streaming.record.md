@@ -52,6 +52,8 @@ Written by `docs-writer` (sonnet), 1014 words. Scenario: A support desk: a custo
 
 - After the release docs pass for 2026-12-07, page sha256 961b54aba78f: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 1b1372458cc2: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 c601fc808c45, and the 13 Reference row(s) pass 6 moved.
@@ -66,6 +68,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 c60
 - Re-run after the review edit: `ctx.emit.data(dataType, value, options?)` (packages/core/src/types/block.ts:508-527) with `EmitDataOptions` (:143-155); the engine builds `item_data_keyed:<key>` and replaces `value` (packages/engine/src/context/createExecutionContext.ts:377-414); the data default is `{ client: true, history: false }` (packages/contracts/src/items/resolve-visibility.ts:42,52); the keyed test asserts one stored `value` of `{ a: 99 }` (packages/engine/test/execution.test.ts:2919,2946-2959).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 961b54aba78f): every line the pass added or changed was checked against packages/ by a read-only code reader, about 2 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 1b1372458cc2): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 2 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

@@ -42,6 +42,8 @@ Written by `docs-writer` (sonnet), 916 words. Scenario: The lab's worker desk.co
 
 - After the release docs pass for 2026-12-07, page sha256 4a13631eda43: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 fdd954a452cf: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 fb67c7c69486, and the 11 Reference row(s) pass 6 moved.
@@ -51,6 +53,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 fb6
 - Re-run after the review edit: the review edit checked against the code, true. Without `env`, Cursor's shell commands copy `process.env` (`packages/cursor/src/env-pass.ts:6-9`); `cursorHarness()` passes `harnessEnv({ pass: CURSOR_PASS })` and defaults `agent.local.sandboxOptions.enabled` to false under the caller's own `agent.local` (`packages/cursor/src/harness.ts:26,36-37`); `CURSOR_PASS` is exported (`src/index.ts:15`).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 4a13631eda43): every line the pass added or changed was checked against packages/ by a read-only code reader, about 22 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 fdd954a452cf): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 3 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

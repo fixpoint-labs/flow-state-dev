@@ -44,6 +44,8 @@ Written by `docs-writer` (sonnet), 1389 words. Scenario: The C-23 app (acme-shop
 
 - After the release docs pass for 2026-12-07, page sha256 80f8bb74b9e1: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 16d7fa65d395: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 40ae256078fe, and the 14 Reference row(s) pass 6 moved.
@@ -55,6 +57,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 40a
 - Re-run after the review edit: an action entry is a block or `{ block, ... }` (packages/core/src/types/flow.ts:749, `TActions[K] | TActions[K]["block"]`).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 80f8bb74b9e1): every line the pass added or changed was checked against packages/ by a read-only code reader, about 40 claims. 1 untrue, corrected on the page before commit: `outcome` was listed as one of three values; it is also `null` when no terminal result arrived, and a process failure throws `ClaudeCodeAgentRunError` (packages/claude-code/src/sdk/types.ts:55-72). Fixed. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 16d7fa65d395): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 10 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

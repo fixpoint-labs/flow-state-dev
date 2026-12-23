@@ -61,6 +61,8 @@ Written by `docs-writer` (sonnet), 856 words. Scenario: engineering.coder fixing
 
 - After the release docs pass for 2026-12-07, page sha256 3a6806e1b889: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 14fe5603f00b: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 be5017eee047, and the 10 Reference row(s) pass 6 moved.
@@ -71,6 +73,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 be5
 - Reference row 8: Row 8: who can raise a question is "the agent, the judge" Untrue: With the harness kit's `coder` flow only the judge (and held work that does not match its record) raises a question. The agent's marker-file ask exists in `harnessManager`, but the coder flow's brief never points the agent at it. (/home/user/flow-state-dev/packages/harness-manager/src/kit/coder-flow.ts:116-135 ; /home/user/flow-state-dev/packages/harness-manager/src/ask-step.ts:5-12) The row is recorded corrected.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 3a6806e1b889): every line the pass added or changed was checked against packages/ by a read-only code reader, about 30 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 14fe5603f00b): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 7 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 
