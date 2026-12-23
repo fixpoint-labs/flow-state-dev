@@ -5,7 +5,7 @@
  * session cookie, and `GET /healthz` and the sign-in routes answer without
  * one. Signed in, the request reaches the router.
  */
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -27,9 +27,11 @@ const router: FlowApiRouter = {
 };
 
 const handles: ServeHandle[] = [];
+const dirs: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   while (handles.length > 0) await handles.pop()!.close();
+  while (dirs.length > 0) await rm(dirs.pop()!, { recursive: true, force: true });
 });
 
 async function start(options: { trustProxy?: boolean; signIn?: boolean } = {}): Promise<string> {
@@ -147,6 +149,7 @@ describe("a page served on the network, behind the sign-in", () => {
   /** Serve one page on every interface with `devtoolConfig`, and answer it as a signed-in caller gets it. */
   async function servedPage(devtoolConfig: { userId?: string; bearerToken?: string }): Promise<{ html: string; signedOut: string; warned: string }> {
     const dir = await mkdtemp(join(tmpdir(), "fsd-node-signed-in-"));
+    dirs.push(dir);
     await writeFile(join(dir, "index.html"), "<!doctype html><html><head></head><body></body></html>");
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const handle = await serve(router, {
