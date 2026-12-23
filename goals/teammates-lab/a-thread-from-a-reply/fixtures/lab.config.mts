@@ -17,7 +17,7 @@ import { signedInUser, sleep } from "../../lab.mts";
 const { GOAL_LOG: LOG = "", GOAL_SEED: SEED = "" } = process.env;
 
 type Message = { role: string; content: string | { text?: string }[] };
-type Asked = { messages: Message[]; signal?: AbortSignal };
+type Asked = { messages: Message[]; tools?: { name: string }[]; signal?: AbortSignal };
 type Step = { text: string; finishReason: "stop" } | { toolCalls: { toolCallId: string; toolName: string; args: object }[]; finishReason: "tool-calls" };
 
 const textOf = (message: Message | undefined) => (typeof message?.content === "string" ? message.content : (message?.content ?? []).map((part) => part.text ?? "").join(""));
@@ -30,7 +30,7 @@ function answer(block: string | undefined, asked: Asked): Step {
   const at = asked.messages.map((message) => message.role).lastIndexOf("user");
   const line = textOf(asked.messages[at]);
   if (asked.messages.slice(at + 1).some((message) => message.role === "tool")) return { text: `Settled ${SEED}: ${JSON.stringify(asked.messages.at(-1)).includes("Friday") ? "Friday it is." : "done."}`, finishReason: "stop" };
-  appendFileSync(LOG, `${JSON.stringify({ line, sent: asked.messages.map(textOf).join("\n") })}\n`);
+  appendFileSync(LOG, `${JSON.stringify({ line, sent: asked.messages.map(textOf).join("\n"), tools: (asked.tools ?? []).map((tool) => tool.name) })}\n`);
   // Only the user's own words carry marks: a quoted reply's don't.
   const own = line.split("\n").filter((each) => !each.startsWith("> ")).join("\n");
   const tell = /\[tell (\S+)\] (.+)/.exec(own);

@@ -135,7 +135,8 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
       let to = thread;
       if (to === undefined) {
         const { text, sessionId: mainId, workerId } = reply!;
-        const made = await flow.createSession({ state: { workerId } });
+        // Work is filed by the main conversation (`kit/brief.ts`), so a thread goes without the tool. Set now or never: the state is read-only.
+        const made = await flow.createSession({ state: { workerId, disabledTools: ["createTask"] } });
         // Recorded before anything is sent, so the first turn is briefed. If this fails, the session stays:
         // the list may have it, with only the answer lost.
         to = await open({ replyId, workerId, mainId, sessionId: made.id, title: message.split("\n")[0]!, reply: text });

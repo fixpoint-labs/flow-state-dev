@@ -38,4 +38,4 @@ It uses only public slots: `teammates.replyButtons`, `teammates.panelTabs`, `tea
 
 The teammate writes the message a thread passes on, and it may have read a hostile file or page first. So the main conversation never reads that message. Before its turn starts, a `workforce.hooks` block replaces the message's words with the line you typed. A line is passed on once, and a message with no line of yours behind it arrives as "left out".
 
-That guards the way into the main conversation, and nothing else. In a thread, as in any conversation, a teammate that obeys a hostile file can still use its own tools. And if your line sends the main conversation to that file, it reads the file itself.
+That guards the way into the main conversation, and nothing else. In a thread, as in any conversation, a teammate that obeys a hostile file can still use its other tools, such as messaging another teammate. It can't file a task: a thread is opened with `createTask` turned off. And if your line sends the main conversation to that file, it reads the file itself.

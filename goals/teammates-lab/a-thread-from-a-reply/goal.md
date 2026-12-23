@@ -8,6 +8,7 @@
 - `a:apart`: after two answered thread turns, the main conversation is the same, stored and drawn.
 - `a:one`: a sheet closed unsent leaves no conversation. *Start thread* in two windows and a message from each give one conversation holding both.
 - `a:label`: only the reply with a thread reads *Open thread*.
+- `a:untasked`: the thread's turns are offered `tell` and not `createTask`; the main conversation's are offered both.
 - `b:list`: *Close thread* folds it under *Closed*; its reply still reads *Open thread* and shows every message; reading leaves it closed, and a new message brings it back.
 - `b:keys`: with both conversations answering, Ctrl+. in the sheet stops the thread's answer and not the main one, also when pressed again.
 - `b:answer`: an approval and a question asked in the thread are answered there, and none of it reaches the main conversation.
@@ -27,6 +28,7 @@
 - `no-quote`: the first message goes without the reply. Must FAIL `a:quoted`.
 - `newest-only`: the button no longer finds its reply's thread. Must FAIL `a:label`.
 - `any-sender`: the main brief goes on every message told. Must FAIL `d:trusted`.
+- `tasks-on`: a thread is opened with every tool. Must FAIL `a:untasked`.
 - `own-words`: the main conversation reads the teammate's own message. Must FAIL `d:theirs`.
 - `no-handover`: neither brief is given. Must FAIL `h:handover` (real model).
 - `all-is-work`: a thread isn't told to answer talk itself. Must FAIL `i:talk` (real model).
@@ -47,3 +49,5 @@
 | 2026-12-23 | same | scripted | FAIL (expected) | `own-words`: d:theirs · `any-sender`: d:trusted, each alone |
 | 2026-12-23 | 83e2247c3 | openai/gpt-6-luna | PASS (legs h and i) | `h:handover` 5 of 5, `i:talk` 5 of 5 |
 | 2026-12-23 | 83e2247c3 | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five · `all-is-work`: `i:talk` missed four of five |
+| 2026-12-23 | 7fbac982b + main at 6d8c75c65 + `createTask` off in a thread | scripted | PASS (legs a to e) | `a:untasked` is new, and failed before the change |
+| 2026-12-23 | same | scripted | FAIL (expected) | `tasks-on`: a:untasked, alone |

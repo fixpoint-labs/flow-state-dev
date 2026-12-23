@@ -13,6 +13,7 @@
  *   GOAL_CONTROL=no-quote …       the first message is sent without the reply: must FAIL a:quoted
  *   GOAL_CONTROL=newest-only …    no reply finds its thread: must FAIL a:label
  *   GOAL_CONTROL=any-sender …     the main brief goes on every message told: must FAIL d:trusted
+ *   GOAL_CONTROL=tasks-on …       a thread keeps the task tool: must FAIL a:untasked
  *   GOAL_CONTROL=own-words …      main reads the teammate's own message: must FAIL d:theirs
  *   GOAL_CONTROL=no-handover …    neither brief is given: must FAIL h:handover
  *   GOAL_CONTROL=all-is-work …    a thread isn't told to answer talk itself: must FAIL i:talk
@@ -46,6 +47,7 @@ const PATCHES: Record<string, { file: string; from: string; to: string }[]> = {
   "any-sender": [
     { file: "kit/brief.ts", from: "return passed === undefined ? undefined : fromThread(passed);", to: 'return id === undefined ? undefined : fromThread(passed ?? { reply: "", before: [] });' },
   ],
+  "tasks-on": [{ file: "ui/thread.tsx", from: ', disabledTools: ["createTask"]', to: "" }],
   "own-words": [{ file: "kit/brief.ts", from: "await message.updateState((row) => ({ ...row, text }));", to: "" }],
   "no-handover": [{ file: "kit/brief.ts", from: "if (thread !== undefined) return inThread(thread.mainId);", to: "if (here !== '') return undefined;" }],
   "all-is-work": [
@@ -81,7 +83,7 @@ const threadsTab = async (page: Page) => {
 };
 
 /** What the scripted model was sent, one entry per worker turn. */
-type Sent = { line: string; sent: string };
+type Sent = { line: string; sent: string; tools: string[] };
 const FROM_THREAD = "typed it in a side conversation";
 
 await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-luna", issue: "FIX-3371" })
@@ -89,6 +91,7 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
   .control("no-quote", { mustFail: ["a:quoted"], legs: ["a"] })
   .control("newest-only", { mustFail: ["a:label"], legs: ["a"] })
   .control("any-sender", { mustFail: ["d:trusted"], legs: ["a", "d"] })
+  .control("tasks-on", { mustFail: ["a:untasked"], legs: ["a"] })
   .control("own-words", { mustFail: ["d:theirs"], legs: ["a", "d"] })
   .control("no-handover", { mustFail: ["h:handover"], legs: ["h"] })
   .control("all-is-work", { mustFail: ["i:talk"], legs: ["i"] })
@@ -201,6 +204,8 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
       check("quoted", answeredBy, "the thread was answered by another teammate") &&
       check("quoted", drawnQuote.includes("About this reply"), `the sheet doesn't show the reply it is about: ${drawnQuote}`)
     ) evidence("quoted: Chief of Staff was sent reply 1 and nothing of reply 2");
+    const offered = (mark: string) => sent().filter((turn) => turn.line.includes(mark)).map((turn) => ["createTask", "tell"].filter((tool) => turn.tools.includes(tool)));
+    if (equal("untasked", [offered("(31)"), offered("(32)")], [[["tell"]], [["tell"]]], "which of createTask and tell the thread's turns had") && equal("untasked", offered("(1)"), [["createTask", "tell"]], "which of them the main turn had")) evidence("untasked: createTask is off in the thread and on in the main conversation");
     const nested = await sheetOf(page).getByRole("button", { name: /(Start|Open) thread/ }).count();
     check("quoted", nested === 0, `a reply in the thread offers a thread of its own ${nested} time(s)`);
 
