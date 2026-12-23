@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { type Ask, behind, deskOf, type Facts, flights, headline, inOrder, LEAD, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/my-work/ui/rules";
-import { type Conversation, jobsOf, type Line, sessionsOf } from "../../../plugins/my-work/ui/jobs";
+import { changeOf, type Conversation, jobsOf, type Line, newestResult, rescueOf, rescues, sessionsOf, trailOf } from "../../../plugins/my-work/ui/jobs";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "my-work";
@@ -167,7 +167,7 @@ describe("the office", () => {
     const now = 100 * MIN;
     const line = (requestId: string, by: Line["by"], ts: number, text: string): Line => ({ requestId, by, ts, text });
     const piece = (id: string, createdAt: number, over: Partial<Task> = {}): Task => ({ id, ownerSessionId: "s1", owner: `@${LEAD}`, title: id, status: "done", assignee: "teammates.writer", run: { sessionId: `run-${id}` }, error: null, holds: [], createdAt, updatedAt: createdAt + MIN, startedAt: createdAt, completedAt: createdAt + MIN, ...over });
-    const jobs = (over: Partial<Conversation>, at = now) => jobsOf({ session: "s1", lead: LEAD, lines: [], trail: { filedIn: {}, about: {} }, tasks: [], handed: [], replying: false, asks: [], ...over }, at);
+    const jobs = (over: Partial<Conversation>, at = now) => jobsOf({ session: "s1", lead: LEAD, lines: [], trail: { filedIn: {}, about: {}, failed: {} }, tasks: [], handed: [], replying: false, asks: [], ...over }, at);
 
     it("gives each answer to the request it belongs to when two overlap", () => {
       const lines = [line("r1", "you", 1 * MIN, "One"), line("r1", "teammate", 1 * MIN + 1, "On it"), line("r2", "you", 2 * MIN, "Two"), line("r2", "teammate", 2 * MIN + 1, "On that too"), line("f1", "teammate", 5 * MIN + 1, "One is through"), line("f2", "teammate", 9 * MIN + 1, "Two is through")];
@@ -181,7 +181,7 @@ describe("the office", () => {
     it("keeps a later piece with the request it came from, though another was made in between", () => {
       const lines = [line("r1", "you", 1 * MIN, "One"), line("r2", "you", 2 * MIN, "Two"), line("f1", "teammate", 3 * MIN, "Next step"), line("f2", "teammate", 9 * MIN, "One is through"), line("r2", "teammate", 10 * MIN, "Two is through")];
       const tasks = [piece("a", 1 * MIN + 1, { completedAt: 3 * MIN - 1 }), piece("b", 3 * MIN, { completedAt: 8 * MIN })];
-      const trail = { filedIn: { a: "r1", b: "f1" }, about: { f1: "a", f2: "b" } };
+      const trail = { filedIn: { a: "r1", b: "f1" }, about: { f1: "a", f2: "b" }, failed: {} };
       expect(jobs({ lines, tasks, trail, handed: [{ id: "r2", session: "s1", lead: LEAD, title: "Two", at: 2 * MIN }] }).map(({ title, pieces, answer }) => ({ title, pieces: pieces.map((one) => one.id), answer }))).toEqual([
         { title: "Two", pieces: [], answer: "Two is through" },
         { title: "One", pieces: ["a", "b"], answer: "One is through" },
@@ -194,9 +194,9 @@ describe("the office", () => {
       expect(state({})).toBe("ready");
       expect(state({ tasks: [piece("a", MIN + 1), piece("b", MIN + 1, { status: "queued" })] })).toBe("open");
       expect(state({ replying: true })).toBe("open");
-      expect(state({ asks: [{ requestId: "r1", at: 3 * MIN }] })).toBe("open");
+      expect(state({ asks: [{ id: "q1", requestId: "r1", at: 3 * MIN }] })).toBe("open");
       // Asked in the reply that followed the piece.
-      expect(state({ asks: [{ requestId: "f1", at: 3 * MIN }] })).toBe("open");
+      expect(state({ asks: [{ id: "q1", requestId: "f1", at: 3 * MIN }] })).toBe("open");
     });
 
     it("keeps an answer on show while something newer in the same conversation is open", () => {
@@ -204,7 +204,7 @@ describe("the office", () => {
       const handed = [{ id: "r1", session: "s1", lead: LEAD, title: "One", at: MIN }, { id: "r2", session: "s1", lead: LEAD, title: "Two", at: 5 * MIN }];
       const states = (over: Partial<Conversation>) => jobs({ lines, handed, ...over }).map((job) => job.state);
       expect(states({ replying: true })).toEqual(["ready", "open"]);
-      expect(states({ asks: [{ requestId: "r2", at: 6 * MIN }] })).toEqual(["ready", "open"]);
+      expect(states({ asks: [{ id: "q1", requestId: "r2", at: 6 * MIN }] })).toEqual(["ready", "open"]);
     });
 
     it("never offers the first reply as the answer to work that came back since", () => {
@@ -217,6 +217,61 @@ describe("the office", () => {
       const handed = [{ id: "r1", session: "s1", lead: LEAD, title: "One", at: now - 10_000 }];
       expect(jobs({ handed })[0]!.state).toBe("open");
       expect(jobs({ handed }, now + MIN)[0]!.state).toBe("lost");
+    });
+
+    it("learns who filed a task from the turn that says it filed it, not from the first change to it", () => {
+      const change = (requestId: string, taskId: string, kind: string) => ({ type: "data", dataType: "task-change", requestId, value: { taskId, kind } });
+      const trail = trailOf([change("pass", "a", "claimed"), { type: "data", dataType: "workforce:task", requestId: "r1", value: { taskId: "a" } }, change("r2", "b", "added"), change("pass", "b", "claimed"), change("pass", "c", "claimed")]);
+      expect(trail.filedIn).toEqual({ a: "r1", b: "r2" });
+    });
+
+    describe("more of the same work", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "Here is one"), line("r2", "you", 2 * MIN, "Two"), line("r2", "teammate", 2 * MIN + 1, "Here is two")];
+      const tasks = [piece("a", MIN + 1, { completedAt: MIN + 1 })];
+      const one = jobs({ lines, tasks })[0]!;
+      const change = line("c1", "you", 5 * MIN, changeOf(one, "Shorter"));
+
+      it("puts a change on the card it is about, in any browser, and its answer in place of the old one", () => {
+        const sent = jobs({ lines: [...lines, change], tasks, replying: true });
+        expect(sent).toMatchObject([{ key: "r1", title: "One", state: "open", then: { text: "Shorter", rescue: false } }]);
+        expect(jobs({ lines: [...lines, change, line("c1", "teammate", 6 * MIN, "One, shorter")], tasks })).toMatchObject([{ key: "r1", title: "One", state: "ready", answer: "One, shorter", endedAt: 6 * MIN }]);
+      });
+
+      it("shows the change at once, before the conversation was read again", () => {
+        const handed = [{ id: "c1", session: "s1", lead: LEAD, title: change.text, at: now, of: "r1" }];
+        expect(jobs({ lines, tasks, handed })).toMatchObject([{ key: "r1", title: "One", state: "open", then: { text: "Shorter" } }]);
+      });
+
+      it("keeps the old answer when nothing came of a change, and counts it as news", () => {
+        const lost = jobs({ lines: [...lines, change], tasks, trail: { filedIn: {}, about: {}, failed: { c1: "No key" } } })[0]!;
+        expect(lost).toMatchObject({ state: "lost", answer: "Here is one", why: "No key" });
+        expect(lost.endedAt).toBeGreaterThan(one.endedAt);
+      });
+
+      it("puts a failed piece that was tried again, and what was said about it, on the card it was a piece of", () => {
+        const broken = piece("a", MIN + 1, { status: "failed", completedAt: 3 * MIN });
+        const rescue = line("c1", "you", 5 * MIN, rescueOf(broken, false));
+        const trail = { filedIn: { a: "r1", b: "c1" }, about: {}, failed: {} };
+        const [job, ...rest] = jobs({ lines: [...lines, rescue, line("c1", "teammate", 7 * MIN, "It worked now")], tasks: [broken, piece("b", 6 * MIN, { completedAt: 6 * MIN + 1 })], trail });
+        expect(rest).toEqual([]);
+        expect(job).toMatchObject({ key: "r1", title: "One", state: "ready", answer: "It worked now", then: { rescue: true } });
+        expect(job!.pieces.map((task) => task.id)).toEqual(["a", "b"]);
+        expect(rescues([{ text: rescue.text, at: rescue.ts }]).get("a")).toBe(5 * MIN);
+      });
+
+      it("changes the work of a routine, which nobody asked for", () => {
+        const routine = jobs({ tasks })[0]!;
+        expect(routine).toMatchObject({ yours: false, title: "a" });
+        const lines = [line("c1", "you", 5 * MIN, changeOf(routine, "Shorter")), line("c1", "teammate", 6 * MIN, "Shorter now")];
+        expect(jobs({ lines, tasks })).toMatchObject([{ key: routine.key, title: "a", yours: false, answer: "Shorter now" }]);
+      });
+    });
+
+    it("has a new result once everything a conversation handed out is through", () => {
+      const done = piece("a", now - 5 * MIN, { completedAt: now - 4 * MIN });
+      expect(newestResult([done], now)).toBe(now - 4 * MIN);
+      expect(newestResult([done, piece("b", now - MIN, { status: "running", completedAt: null })], now)).toBe(0);
+      expect(newestResult([], now)).toBe(0);
     });
 
     it("leaves out what a task handed on, and work older than a week", () => {

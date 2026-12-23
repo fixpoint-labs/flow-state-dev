@@ -1,8 +1,9 @@
 /** The office as a list of work: what needs you, what is ready to read, and what is under way. */
 import { type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSessionFeed } from "@flow-state-dev/react";
-import { type Office, useKeptList } from "./api";
-import { type Handed, isSilent, type Job, jobsOf, type Line, sessionsOf, type Trail } from "./jobs";
+import type { Office } from "./api";
+import { changeOf, type Handed, isSilent, type Job, jobsOf, type Line, newestResult, type Recorded, rescues, sessionsOf, type Trail, trailOf } from "./jobs";
+import { hasDraft, useDraft, useKeptList, useKeptTime } from "./kept";
 import { ENDING, Long, Question, Rescue, Result, TaskTitle, useSend } from "./panel";
 import { behind, type Facts, isAbout, isOpen, keyOf, span, type Desk, type Task, type Teammate, to } from "./rules";
 import { type Links, messageTeammate, usePageClient } from "./shared/page";
@@ -15,12 +16,16 @@ interface Heard {
   readonly lines: readonly Line[];
   readonly trail: Trail;
 }
-type Said = { type: string; dataType?: string; value?: { taskId?: string }; requestId?: string; role?: string; ts?: number; agentName?: string; content?: readonly { type: string; text?: string }[] };
+type Said = Recorded & { role?: string; ts?: number; agentName?: string; content?: readonly { type: string; text?: string }[] };
 
 /** Every piece of work you asked for in the past week, and which of the finished ones you have read. */
 export interface Work {
   readonly jobs: readonly Job[] | undefined;
   readonly sessions: readonly string[];
+  /** Who holds those conversations. */
+  readonly leads: readonly string[];
+  /** When you last asked for each failed or silent task to be sorted out. */
+  readonly rescued: ReadonlyMap<string, number>;
   readonly hear: (session: string, heard: Heard | undefined) => void;
   readonly hand: (one: Handed) => void;
   readonly read: (jobs: readonly Job[]) => void;
@@ -48,13 +53,19 @@ export function useWork({ facts, presence }: Office, now: number): Work {
     const loose = facts.waiting.flatMap((one) => (one.task === null ? one.holds : []));
     const busy = new Set(Object.values(presence).flatMap((one) => one.busy));
     return open
-      .flatMap(({ session, lead }) => jobsOf({ session, lead, ...heard[session]!, tasks: facts.tasks, handed, replying: busy.has(session), asks: loose.filter((ask) => ask.source.sessionId === session).map((ask) => ({ requestId: ask.source.requestId, at: ask.openedAt })) }, now))
+      .flatMap(({ session, lead }) => jobsOf({ session, lead, ...heard[session]!, tasks: facts.tasks, handed, replying: busy.has(session), asks: loose.filter((ask) => ask.source.sessionId === session).map((ask) => ({ id: ask.id, requestId: ask.source.requestId, at: ask.openedAt })) }, now))
       .sort((a, b) => b.endedAt - a.endedAt);
   }, [facts, presence, open, heard, handed, now]);
   const seen = useMemo(() => new Set(done), [done]);
+  const rescued = useMemo(
+    () => rescues([...Object.values(heard).flatMap(({ lines }) => lines.flatMap((line) => (line.by === "you" ? [{ text: line.text, at: line.ts }] : []))), ...handed.map(({ title, at }) => ({ text: title, at }))]),
+    [heard, handed],
+  );
   return {
     jobs,
     sessions,
+    leads: open.map((one) => one.lead),
+    rescued,
     hear,
     hand: useCallback((one: Handed) => addHanded([one]), [addHanded]),
     read: useCallback((those: readonly Job[]) => addDone(those.map(stamp)), [addDone]),
@@ -62,60 +73,53 @@ export function useWork({ facts, presence }: Office, now: number): Work {
   };
 }
 
-const SCROLLS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " ", "Tab"]);
-/** Teammates keeps a sheet that is at its end at its end, so a result that arrives would move what you are reading. Only you move this list. */
+/** Teammates takes a sheet to its end when what is in it first grows too tall for it, as it does a conversation. A list starts at its top. */
 function useOwnPlace(list: RefObject<HTMLElement | null>) {
   useEffect(() => {
-    const places = new Map<Element, number>();
-    let yours = 0;
-    const onAct = (event: Event) => {
-      const inside = list.current?.contains(event.target as Node) ?? false;
-      // A press in the list makes it longer or shorter. Only one outside it, on a scrollbar say, moves it.
-      if (event instanceof KeyboardEvent ? SCROLLS.has(event.key) : event.type !== "pointerdown" || !inside) yours = Date.now() + 800;
+    const node = list.current!;
+    let sheet = node.parentElement;
+    while (sheet !== null && !/auto|scroll/.test(getComputedStyle(sheet).overflowY)) sheet = sheet.parentElement;
+    if (sheet === null) return;
+    const inner = sheet;
+    const isTall = () => inner.scrollHeight > inner.clientHeight;
+    let tall = isTall();
+    let since = 0;
+    const read = () => {
+      if (isTall() && !tall) since = Date.now();
+      tall = isTall();
     };
-    const onScroll = ({ target }: Event) => {
-      if (!(target instanceof Element) || list.current === null || !target.contains(list.current)) return;
-      if (Date.now() < yours) {
-        places.set(target, target.scrollTop);
-        // A long glide is one act.
-        yours = Math.max(yours, Date.now() + 150);
-      } else target.scrollTop = places.get(target) ?? 0;
+    const watch = new ResizeObserver(read);
+    watch.observe(node);
+    watch.observe(inner);
+    // Heard before the new height is, or just after it. Every other scroll is yours.
+    const onScroll = () => {
+      if (!tall || Date.now() - since < 100) inner.scrollTop = 0;
     };
-    const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
-    for (const act of acts) document.addEventListener(act, onAct, { capture: true, passive: true });
-    document.addEventListener("scroll", onScroll, true);
+    inner.addEventListener("scroll", onScroll);
     return () => {
-      for (const act of acts) document.removeEventListener(act, onAct, true);
-      document.removeEventListener("scroll", onScroll, true);
+      watch.disconnect();
+      inner.removeEventListener("scroll", onScroll);
     };
   }, [list]);
 }
 
-const ITEMS = ["message", "data"];
+const ITEMS = ["message", "data", "error"];
 /** Follows one conversation for as long as it is drawn. */
 export function Listen({ session, hear }: { session: string; hear: Work["hear"] }) {
   const client = usePageClient();
   const feed = useSessionFeed(session, { client: client as never, itemTypes: ITEMS });
   const items = feed?.items as readonly Said[] | undefined;
-  const failed = feed?.error != null;
+  const unread = feed?.error != null;
   useEffect(() => {
-    if (items === undefined && !failed) return;
+    if (items === undefined && !unread) return;
     const lines = (items ?? []).flatMap((item): Line[] => {
       if (item.type !== "message") return [];
       const text = (item.content ?? []).map((part) => (part.type === "output_text" ? (part.text ?? "") : "")).join("").trim();
       const by = item.role === "assistant" ? "teammate" : item.role === "user" && item.agentName === undefined ? "you" : undefined;
       return by === undefined || item.requestId === undefined ? [] : [{ requestId: item.requestId, by, ts: item.ts ?? 0, text }];
     });
-    const filedIn: Record<string, string> = {};
-    const about: Record<string, string> = {};
-    for (const { dataType, value, requestId } of items ?? []) {
-      if (value?.taskId === undefined || requestId === undefined) continue;
-      // The first word of a task is from the turn that filed it.
-      if (dataType === "task-change") filedIn[value.taskId] ??= requestId;
-      if (dataType === "workforce:result") about[requestId] ??= value.taskId;
-    }
-    hear(session, { lines, trail: { filedIn, about } });
-  }, [session, items, failed, hear]);
+    hear(session, { lines, trail: trailOf(items ?? []) });
+  }, [session, items, unread, hear]);
   useEffect(() => () => hear(session, undefined), [session, hear]);
   return null;
 }
@@ -134,9 +138,20 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
   const ended = jobs?.filter((job) => job.state !== "open") ?? [];
   const ready = ended.filter((job) => !isRead(job));
   const past = ended.filter(isRead);
-  const shared = { team: facts.team, now, openTask, openTeammate, onHand: hand };
   const list = useRef<HTMLDivElement>(null);
   useOwnPlace(list);
+  // The card moves to what is under way, so the keyboard stays with the list.
+  const onHand = (one: Handed) => {
+    hand(one);
+    list.current?.focus({ preventScroll: true });
+  };
+  const shared = { team: facts.team, now, openTask, openTeammate, onHand, rescued: work.rescued };
+  // The sidebar says when results came in since you last looked.
+  const [looked, look] = useKeptTime("my-work.looked");
+  const newest = jobs === undefined ? 0 : newestResult(facts.tasks, now);
+  useEffect(() => {
+    if (newest > looked && document.visibilityState !== "hidden") look(newest);
+  }, [newest, looked, look, now]);
   // The button that was pressed goes with its card, so the keyboard stays with the list.
   const settle = (those: readonly Job[]) => {
     read(those);
@@ -157,7 +172,7 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
           {asks.map(({ ask, task, who }) => (
             <li key={ask.id} className="of-card" data-tone="needs">
               <Who who={who} note={`waiting ${span(now - ask.openedAt)}`} />
-              <Question ask={ask} about={task} name={who.name} sample={false} blocks={task === undefined ? 0 : behind(task, facts.tasks)} openTask={openTask} openTeammate={openTeammate} />
+              <Question ask={ask} about={task} request={jobs?.find((job) => job.asks.includes(ask.id))?.title} name={who.name} sample={false} blocks={task === undefined ? 0 : behind(task, facts.tasks)} openTask={openTask} openTeammate={openTeammate} />
             </li>
           ))}
         </Section>
@@ -246,11 +261,15 @@ interface CardProps extends Links {
   readonly team: readonly Teammate[];
   readonly now: number;
   readonly onHand: Work["hand"];
+  readonly rescued: Work["rescued"];
 }
 const nameIn = (team: readonly Teammate[], id: string) => team.find((one) => one.id === id)?.name ?? "someone who left";
 
+/** What you said about it since, so the answer under it makes sense. A piece you asked to have sorted out says so itself. */
+const Then = ({ job: { then, title } }: { job: Job }) => (then === undefined || then.rescue || then.text === title ? null : <p className="of-then">You then said: “{then.text}”</p>);
+
 /** Work that is still going: each piece, who has it, and where it stands. */
-function Going({ job, facts, team, now, openTask }: CardProps & { facts: Facts }) {
+function Going({ job, facts, team, now, openTask, onHand, rescued }: CardProps & { facts: Facts }) {
   const done = job.pieces.filter((task) => !isOpen(task)).length;
   const word = (task: Task) => {
     if (facts.waiting.some((one) => isAbout(one, task))) return ["Waiting for you", "needs"];
@@ -262,8 +281,9 @@ function Going({ job, facts, team, now, openTask }: CardProps & { facts: Facts }
     <li className="of-card">
       <h4 className="of-job">{job.title}</h4>
       <p className="of-quiet">
-        {nameIn(team, job.lead)} · {job.asks ? "waiting for your answer" : job.pieces.length === 0 ? "thinking" : done === job.pieces.length ? "putting it together" : `${done} of ${job.pieces.length} done`} · asked {span(now - job.at)} ago
+        {nameIn(team, job.lead)} · {job.asks.length > 0 ? "waiting for your answer" : job.pieces.length === 0 ? "thinking" : done === job.pieces.length ? "putting it together" : `${done} of ${job.pieces.length} done`} · asked {span(now - job.askedAt)} ago
       </p>
+      <Then job={job} />
       {job.pieces.length === 0 ? null : (
         <ul className="of-pieces">
           {job.pieces.map((task) => {
@@ -275,7 +295,7 @@ function Going({ job, facts, team, now, openTask }: CardProps & { facts: Facts }
                 <span className="of-stand" data-tone={tone}>
                   {text}
                 </span>
-                {isSilent(task, now) ? <Rescue task={task} team={team} sample={false} silent /> : null}
+                {isSilent(task, now) ? <Rescue task={task} team={team} sample={false} silent of={job.key} onHand={onHand} askedAt={rescued.get(task.id)} /> : null}
               </li>
             );
           })}
@@ -286,16 +306,22 @@ function Going({ job, facts, team, now, openTask }: CardProps & { facts: Facts }
 }
 
 /** Work that is through: the answer first, then the pieces it was made from, and a way to ask for more. */
-function Finished({ job, team, now, onHand, onRead, openTask, openTeammate }: CardProps & { onRead?: () => void }) {
+function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, rescued }: CardProps & { onRead?: () => void }) {
   const lead = team.find((one) => one.id === job.lead);
   const [shown, setShown] = useState<string>();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(() => hasDraft(`change.${job.key}`));
   const failed = job.pieces.filter((task) => task.status === "failed");
   return (
     <li className="of-card" data-tone={onRead === undefined ? "read" : undefined}>
       <h4 className="of-job">{job.title}</h4>
       <Who who={lead} note={`${span(now - job.endedAt)} ago`} />
-      {job.answer === undefined ? <p className="of-quiet">{job.state === "lost" ? "No reply came back. The app may have stopped partway. Ask again below." : "The pieces are done. Nothing was said about them together."}</p> : <Long text={job.answer} />}
+      <Then job={job} />
+      {job.state === "lost" ? (
+        <p className="of-lost">
+          {job.why === undefined ? "No reply came back. The app may have stopped partway." : `${lead?.name ?? "Your teammate"} couldn’t answer: ${job.why}`} Ask again below.{job.answer === undefined ? "" : " This is the answer from before."}
+        </p>
+      ) : null}
+      {job.answer !== undefined ? <Long text={job.answer} /> : job.state === "lost" ? null : <p className="of-quiet">The pieces are done. Nothing was said about them together.</p>}
       {job.pieces.length === 0 ? null : (
         <ul className="of-pieces" aria-label="Made from">
           {job.pieces.map((task) => (
@@ -317,7 +343,7 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate }: Ca
         </ul>
       )}
       {failed.map((task) => (
-        <Rescue key={keyOf(task)} task={task} team={team} sample={false} silent={false} />
+        <Rescue key={keyOf(task)} task={task} team={team} sample={false} silent={false} of={job.key} onHand={onHand} askedAt={job.state === "lost" ? undefined : rescued.get(task.id)} />
       ))}
       <div className="of-people">
         {onRead === undefined ? null : (
@@ -342,9 +368,8 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate }: Ca
           job={job}
           name={lead!.name}
           onSent={(one) => {
-            onHand(one);
-            onRead?.();
             setAsking(false);
+            onHand(one);
           }}
         />
       ) : null}
@@ -374,24 +399,23 @@ function Copy({ text }: { text: string }) {
   );
 }
 
-/** Your words about an answer. Sent as yours, so it quotes only what you wrote yourself, never what a teammate did. */
-function aboutAnswer({ title, yours, pieces }: Job, message: string): string {
-  const which = yours ? `to my request “${title.length > 200 ? `${title.slice(0, 200).trimEnd()}…` : title}”` : `about task ${pieces[0]!.id}`;
-  return `This is about your answer ${which}. Change that answer, not the request: ${message}`;
-}
 /** What should be different. It goes to whoever put the work together, in the conversation that holds it. */
 function Change({ job, name, onSent }: { job: Job; name: string; onSent: (one: Handed) => void }) {
   const client = usePageClient();
   const { busy, problem, run } = useSend();
-  const [text, setText] = useState(job.state === "lost" ? job.title : "");
+  // Nothing came of it, so the same words go again, unless you change them.
+  const again = job.state === "lost" && job.answer === undefined;
+  const [text, setText] = useDraft(`change.${job.key}`, job.state !== "lost" || job.then?.rescue ? "" : (job.then?.text ?? job.title));
   const send = (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
     if (message === "" || busy) return;
     void run(async () => {
       const at = Date.now();
-      const sent = await messageTeammate(client, job.lead, job.state === "lost" ? message : aboutAnswer(job, message), job.session);
-      onSent({ id: sent.requestId, session: sent.sessionId, lead: job.lead, title: message, at });
+      const words = again ? message : changeOf(job, message);
+      const sent = await messageTeammate(client, job.lead, words, job.session);
+      setText("");
+      onSent({ id: sent.requestId, session: sent.sessionId, lead: job.lead, title: words, at, of: job.key });
     });
   };
   return (

@@ -177,6 +177,17 @@
 }
 
 /* The list of work */
+.of-then,
+.of-lost {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.of-then {
+  color: var(--ink2);
+}
+.of-lost {
+  color: var(--red);
+}
 .of-work,
 .of-section,
 .of-section > ul,
@@ -215,6 +226,7 @@
 .of-root[data-page] {
   padding: 20px 24px var(--s6);
 }
+.of-root:focus,
 .of-work:focus {
   outline: none;
 }
@@ -1052,6 +1064,10 @@
   overflow: hidden;
   max-height: 260px;
   mask-image: linear-gradient(#000 75%, transparent);
+}
+/* A long button breaks its words before it leaves a narrow card. */
+.of-people > .of-btn {
+  white-space: normal;
 }
 .of-people {
   display: flex;

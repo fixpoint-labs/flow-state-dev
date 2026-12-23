@@ -200,7 +200,7 @@ describe("my-work screens", () => {
     const panel = screen.getByRole("region", { name: "Writer's desk" });
     expect(within(panel).getByText("The sheet is locked.")).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: `Ask ${CHIEF} to sort it out` }));
-    expect(await within(panel).findByText(`${CHIEF} has it.`, {}, later)).toBeTruthy();
+    expect(await within(panel).findByText(`You asked ${CHIEF} to sort it out.`, {}, later)).toBeTruthy();
     await waitFor(() => expect(heard.some((last) => /Task \S+ failed\. Work out why/.test(last))).toBe(true), later);
   }, 60_000);
 
@@ -491,11 +491,104 @@ describe("my-work screens", () => {
       fireEvent.change(within(ready).getByLabelText(`What should ${CHIEF} change?`), { target: { value: "make it Monday" } });
       fireEvent.click(within(ready).getByRole("button", { name: "Send" }));
       expect(await screen.findByText("Monday it is.", {}, { timeout: 20_000 })).toBeTruthy();
-      // The first answer went to Read, and what was sent says which work it is about.
+      // It is still the same card, with the new answer in place of the old one, and what was sent says which work it is about.
       expect(screen.queryByText("Friday it is.")).toBeNull();
+      expect(within(await section("Ready for you")).getAllByRole("heading", { level: 4 }).map((one) => one.textContent)).toEqual(["Launch week"]);
+      expect(screen.getByText("You then said: “make it Monday”")).toBeTruthy();
       expect(told[0]).toContain("about your answer to my request “Launch week”. Change that answer, not the request: make it Monday");
       // Only your own words go out as yours.
       expect(told[0]).not.toContain("Friday it is");
+    }, 60_000);
+
+    it("files a piece under the request it came from when a newer request was made before it was handed out", async () => {
+      const slow = gate();
+      let told = 0;
+      const { show } = await open(
+        teamModel(async ({ last, steps, all }) => {
+          if (last.includes("List our offers")) return say("Two loaves for one.");
+          if (last.includes("Make a poster") && steps === 0) return await slow.passed, hand([[RESEARCHER, "Collect the offers", "List our offers"]]);
+          if (all.includes("Two loaves")) return say("The poster is ready.");
+          if (last.includes("Late cake")) return (told += 1), say("Dear customer, sorry.");
+          return say("I handed it out.");
+        }),
+      );
+      show();
+      await request("Make a poster");
+      await section("Under way");
+      await request("Late cake");
+      await waitFor(() => expect(told).toBe(1), later);
+      slow.open();
+      const poster = (await screen.findByText("The poster is ready.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
+      expect(within(poster).getByRole("heading", { name: "Make a poster" })).toBeTruthy();
+      expect(within(poster).getByText("Collect the offers")).toBeTruthy();
+    }, 60_000);
+
+    it("keeps a failed piece, and what came of asking about it, on the card of the request", async () => {
+      const { show } = await open(
+        teamModel(({ last, steps }) => {
+          if (last.includes("Open the sheet")) throw new Error("The sheet is locked.");
+          if (/Task \S+ failed\. Work out why/.test(last)) return say("The sheet needs a new password.");
+          return last.includes("Count") && steps === 0 ? hand([[WRITER, "Count sign-ups", "Open the sheet"]]) : say("It didn’t work.");
+        }),
+      );
+      const page = show();
+      await request("Count");
+      fireEvent.click(await screen.findByRole("button", { name: `Ask ${CHIEF} to sort it out` }, { timeout: 30_000 }));
+      const card = (await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
+      expect(within(card).getByRole("heading", { name: "Count" })).toBeTruthy();
+      // In another browser, which has nothing of its own, it can't be asked twice either.
+      page.unmount();
+      localStorage.clear();
+      show();
+      const again = (await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
+      expect(within(again).getByText(`You asked ${CHIEF} to sort it out.`)).toBeTruthy();
+      expect(within(again).queryByRole("button", { name: /sort it out/ })).toBeNull();
+    }, 90_000);
+
+    it("says why a request couldn't be answered, also after a reload", async () => {
+      const { show } = await open(
+        teamModel(() => {
+          throw new Error("No key");
+        }),
+      );
+      const page = show();
+      await request("Launch week");
+      expect(await screen.findByText(/couldn’t answer: .*No key/, {}, { timeout: 20_000 })).toBeTruthy();
+      page.unmount();
+      show();
+      expect(await screen.findByText(/couldn’t answer: .*No key/, {}, { timeout: 20_000 })).toBeTruthy();
+    }, 60_000);
+
+    it("says in the sidebar that results came in, until you looked, and takes the keyboard when it opens", async () => {
+      const app = await openPlugin(SLUG, { model: teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? hand([[WRITER, "Draft the post", "Write the post"]]) : say("There you go."))) });
+      const [Sheet, Launch] = await Promise.all([loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+      const page = (open: boolean) => (
+        <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+          <Launch />
+          {open ? <Sheet /> : null}
+        </FlowProvider>
+      );
+      const { rerender } = render(page(true));
+      expect(document.activeElement?.className).toBe("of-root");
+      await request("Launch week");
+      await section("Under way");
+      rerender(page(false));
+      expect(await screen.findByText("New results for you", {}, { timeout: 20_000 })).toBeTruthy();
+      rerender(page(true));
+      await section("Ready for you");
+      expect(await screen.findByText("Nothing needs you", {}, later)).toBeTruthy();
+    }, 60_000);
+
+    it("says that a No cancelled the task, and never that the work goes on", async () => {
+      const { app, show } = await open(teamModel(({ last, steps }) => (last.includes("Publish") && steps === 0 ? callTool("createTask", { assignee: WRITER, title: "Publish the post", goal: "Send it out", askUser: [{ kind: "approval", prompt: "Publish it today?" }] }) : say("On it."))));
+      let stopped = false;
+      // The list is read no more once the answer is in, so its last words stay.
+      show((input, init) => (stopped && init?.method !== "POST" && String(input).includes("inbox") ? new Promise(() => undefined) : app.fetcher(input, init)));
+      await request("Publish");
+      const no = await screen.findByRole("button", { name: "No, cancel the task" }, { timeout: 15_000 });
+      stopped = true;
+      fireEvent.click(no);
+      expect(await screen.findByText("Answered. The task is cancelled.", {}, later)).toBeTruthy();
     }, 60_000);
   });
 });

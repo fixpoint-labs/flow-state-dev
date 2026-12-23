@@ -21,6 +21,8 @@ One place for the work you hand to your team. It shows what needs you, what is r
 | Under way | Each open request, its pieces, and a warning when one has stopped responding |
 | Earlier | What you marked as done in the past week |
 
+A change you ask for, and a failed piece you ask to have sorted out, stay on the card of the request. The new answer takes the place of the old one there. The sidebar says when something needs you, and when results came in since you last looked.
+
 A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work.
 
 ## The office
@@ -43,4 +45,4 @@ Everything here comes from your team, its tasks and its conversations as they ar
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. My Work keeps nothing on the server. Your browser keeps what you marked as done, the requests you made here, requests and answers you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread.
+**Settings**, **Plugins**, **Remove**. My Work keeps nothing on the server. Your browser keeps what you marked as done, the requests you made here, words you hadn't sent, when you last looked, and the view and size you last used. Another browser therefore shows finished work as unread.

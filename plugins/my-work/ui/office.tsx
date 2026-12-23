@@ -2,7 +2,8 @@
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion, useStartAtTop } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
-import { type Office, PresenceOf, useKept, useNow, useOffice } from "./api";
+import { type Office, PresenceOf, useNow, useOffice } from "./api";
+import { useKept } from "./kept";
 import type { Handed } from "./jobs";
 import { DeskPanel } from "./panel";
 import { type Desk, type Facts, type Flight, headline, LEAD } from "./rules";
@@ -28,7 +29,7 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
   const [kept, keep] = useKept("my-work.view", "work");
   const { view, onView } = page ?? { view: kept, onView: keep };
   const work = useWork(office, useNow(2_000));
-  const request = useRequest(office.presence[LEAD]?.conversation, work.hand);
+  const request = useRequest(office.presence[LEAD]?.conversation, work.hand, facts);
   const sampleButton = useRef<HTMLButtonElement>(null);
   const [back, setBack] = useState(false);
   // The keyboard goes back to the button that started the sample.
@@ -53,9 +54,23 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
       )}
     </>
   );
+  // Opened from the sidebar, the keyboard would stay there, with the whole page to go through before it gets here.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (page === undefined) root.current?.focus({ preventScroll: true });
+    // Once, as it opens.
+  }, []);
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      root.current = node;
+      if (page === undefined) top(node);
+    },
+    [top],
+  );
   return (
-    <div className="of-root" ref={page === undefined ? top : undefined} data-page={page !== undefined || undefined}>
-      {facts?.team.map((one) => <PresenceOf key={one.id} worker={one.id} onChange={setPresence} />)}
+    <div className="of-root" ref={attach} tabIndex={-1} role="group" aria-label="My Work" data-page={page !== undefined || undefined}>
+      {/* The list only needs those who hold a conversation with work in it. The drawing shows everyone. */}
+      {facts?.team.map((one) => (view === "floor" || one.id === LEAD || work.leads.includes(one.id) ? <PresenceOf key={one.id} worker={one.id} onChange={setPresence} /> : null))}
       {work.sessions.map((session) => (
         <Listen key={session} session={session} hear={work.hear} />
       ))}
@@ -100,12 +115,16 @@ interface Sent {
   readonly replied: boolean;
 }
 
-function useRequest(conversation: string | undefined, onHand: (one: Handed) => void) {
+function useRequest(conversation: string | undefined, onHand: (one: Handed) => void, facts: Facts | undefined) {
   const client = usePageClient();
   const still = useReducedMotion();
   const [text, setText] = useKept("my-work.request", "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  /** Why it couldn’t be answered. The list says so on the request itself. */
+  const [failure, setFailure] = useState<string>();
+  const waiting = useRef(facts?.waiting);
+  waiting.current = facts?.waiting;
   const [sent, setSent] = useState<Sent>();
   /** The request whose answer is on show. */
   const [answered, setAnswered] = useState<string>();
@@ -120,13 +139,14 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
     if (message === "" || busy) return;
     setBusy(true);
     setProblem(undefined);
+    setFailure(undefined);
+    // The field is free for the next one at once.
+    setText("");
     try {
       const at = Date.now();
       const { flow, sessionId, requestId } = await messageTeammate(client, LEAD, message, conversation);
       const mine: Sent = { id: requestId, title: message, replied: false, ...(still ? {} : { flight: { key: `ask/${requestId}`, title: message, from: "you", to: LEAD, kind: "handout" } }) };
       onHand({ id: requestId, session: sessionId, lead: LEAD, title: message, at });
-      // Whatever was typed meanwhile stays.
-      setText((now) => (now.trim() === message ? "" : now));
       if (following.current?.signal.aborted) return;
       setSent(mine);
       following.current?.abort();
@@ -138,7 +158,9 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
         let done = await reply.result(wait);
         // It stopped to ask you something. Your answer sets it going again.
         while (done.status === "suspended" && !signal.aborted) {
-          await new Promise((again) => setTimeout(again, 1_000));
+          do await new Promise((again) => setTimeout(again, 1_000));
+          while (!signal.aborted && waiting.current?.some(({ holds }) => holds.some((hold) => hold.source.requestId === requestId)));
+          if (signal.aborted) break;
           done = await reply.result(wait);
         }
         return done;
@@ -148,20 +170,22 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
           if (signal.aborted) return;
           if (done.status === "completed") return setSent((now) => now && { ...now, replied: true });
           setSent(undefined);
-          setProblem(`Chief of Staff couldn’t answer. ${done.error?.message ?? "Try again."}`);
+          setFailure(`Chief of Staff couldn’t answer. ${done.error?.message ?? "Try again."}`);
         },
         // Teammates went away. The office says so itself, and shows the rest once it is back.
         () => signal.aborted || setSent(undefined),
       );
     } catch (error) {
       setProblem(`Chief of Staff didn’t get that. ${errorText(error)}`);
+      // What you typed meanwhile stays, after it.
+      setText((now) => `${message} ${now}`.trim());
     } finally {
       setBusy(false);
     }
   };
   const land = useCallback(() => setSent((now) => now && { id: now.id, title: now.title, replied: now.replied }), []);
   const clear = useCallback(() => setSent(undefined), []);
-  return { text, setText, busy, problem, send, sent, land, clear, answered, setAnswered };
+  return { text, setText, busy, problem, failure, send, sent, land, clear, answered, setAnswered };
 }
 
 interface RealProps extends Links {
@@ -231,7 +255,7 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
   const isNew = facts.tasks.length === 0 && sent === undefined && answered === undefined;
   const panel =
     chosen === undefined ? null : (
-      <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} presence={office.presence[chosen.who.id]} now={now} answers={fresh && open === LEAD ? answered : undefined} takeFocus={answered === undefined} onOpen={setOpen} onClose={close} {...links} />
+      <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} presence={office.presence[chosen.who.id]} now={now} answers={fresh && open === LEAD ? answered : undefined} takeFocus={answered === undefined} onOpen={setOpen} onClose={close} onHand={work.hand} rescued={work.rescued} {...links} />
     );
   return (
     <div className="of-office" data-full={full || undefined} data-view={onFloor ? "floor" : "work"}>
@@ -268,7 +292,7 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
         {lead === undefined ? (
           <p className="of-quiet">Chief of Staff isn’t on your team, so there is nobody to hand out work. Press a desk to ask that teammate directly.</p>
         ) : (
-          <RequestBox label={onFloor ? "Hand the team something big and watch the lamps come on." : "Hand the team something big. Chief of Staff splits it up, and the answer comes back here."} form={doorway} request={request} suggest={isNew && EXAMPLE_FOR.every((name) => facts.team.some((one) => one.name === name))} />
+          <RequestBox label={onFloor ? "Hand the team something big and watch the lamps come on." : "Hand the team something big. Chief of Staff splits it up, and the answer comes back here."} form={doorway} request={request} problem={request.problem ?? (onFloor ? request.failure : undefined)} suggest={isNew && EXAMPLE_FOR.every((name) => facts.team.some((one) => one.name === name))} />
         )}
         {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} panel={full ? null : panel} /> : <WorkList work={work} facts={facts} desks={desks} now={now} {...links} />}
       </div>
@@ -308,8 +332,8 @@ function Headline({ desks, answered = false, open, onOpen }: { desks: readonly D
 const EXAMPLE_FOR = ["Researcher", "Writer"];
 const EXAMPLE = "Write a short welcome note for a tea shop: Researcher names three kinds of tea, no web search needed, Writer drafts a warm opening line, then put both together";
 
-function RequestBox({ label, form, request, suggest }: { label: string; form: RefObject<HTMLFormElement | null>; request: ReturnType<typeof useRequest>; suggest: boolean }) {
-  const { text, setText, busy, problem, send } = request;
+function RequestBox({ label, form, request, problem, suggest }: { label: string; problem: string | undefined; form: RefObject<HTMLFormElement | null>; request: ReturnType<typeof useRequest>; suggest: boolean }) {
+  const { text, setText, busy, send } = request;
   const field = useRef<HTMLInputElement>(null);
   return (
     <>

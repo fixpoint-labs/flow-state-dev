@@ -1,5 +1,5 @@
 /** What the office is drawn from, live, and what its buttons send. All of it is Teammates' own: the plugin keeps nothing. */
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, type LiveRead, viewRef } from "@flow-state-dev/client";
 import { errorText, useLive, usePageClient } from "./shared/page";
 import { lookOf } from "./bot";
@@ -51,7 +51,7 @@ type Board = { readonly tasks: Task[]; readonly items: Waiting[] };
  * Every task, finished ones too. Any change to any task asks for all of them again, which is work for
  * Teammates once there are hundreds. So a change after a quiet moment is read at once, and those that follow share a read.
  */
-function useBoard() {
+export function useBoard(minIntervalMs = 2_000) {
   const client = usePageClient();
   const [value, setValue] = useState<Board>();
   const [failed, setFailed] = useState<string>();
@@ -69,13 +69,13 @@ function useBoard() {
           throw error;
         }
       },
-      pace: { quietMs: 0, minIntervalMs: 2_000 },
+      pace: { quietMs: 0, minIntervalMs },
       onValue: setValue,
       onStale: (stale) => setFailed(stale ? why : undefined),
     });
     live.current = own;
     return () => own.close();
-  }, [client]);
+  }, [client, minIntervalMs]);
   return { value, failed, refresh: useCallback(() => live.current?.refresh(), []) };
 }
 
@@ -121,45 +121,6 @@ export function useNow(every = 5_000): number {
   return now;
 }
 
-/** A list kept in this browser under `key`, at most `most` long, newest last. Every window of the browser sees the same one. */
-export function useKeptList<T>(key: string, most: number): [readonly T[], (add: readonly T[]) => void] {
-  const text = useSyncExternalStore(onKept, () => localStorage.getItem(key) ?? "[]");
-  const list = useMemo(() => listIn<T>(text), [text]);
-  const add = useCallback(
-    (more: readonly T[]) => {
-      localStorage.setItem(key, JSON.stringify([...listIn<T>(localStorage.getItem(key) ?? "[]"), ...more].slice(-most)));
-      // Other windows hear of it by themselves. This one doesn't.
-      for (const heard of listeners) heard();
-    },
-    [key, most],
-  );
-  return [list, add];
-}
-const listeners = new Set<() => void>();
-function onKept(changed: () => void) {
-  listeners.add(changed);
-  window.addEventListener("storage", changed);
-  return () => {
-    listeners.delete(changed);
-    window.removeEventListener("storage", changed);
-  };
-}
-function listIn<T>(text: string): readonly T[] {
-  try {
-    const list = JSON.parse(text) as unknown;
-    return Array.isArray(list) ? (list as T[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** `value`, kept in this browser under `key`. */
-export function useKept(key: string, first: string): [string, Dispatch<SetStateAction<string>>] {
-  const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
-  useEffect(() => localStorage.setItem(key, value), [key, value]);
-  return [value, setValue];
-}
-
 /** A question that a line of words answers: one kept on a task, or one a teammate stopped to ask in a conversation. */
 export const isTyped = (ask: Ask) => ask.ask.kind === "question" || (ask.ask.kind === "input" && ask.detail?.shape === "question" && ask.detail.resumeSchema === undefined);
 /** The kinds of question a line of words, or a yes or no, can answer. The others want a form, which their conversation has. */
@@ -203,16 +164,4 @@ async function send(client: Client, { id, source }: Ask, said: { text: string } 
   const output = done.output as { ok?: boolean; error?: string } | undefined;
   if (done.status !== "completed" || output?.ok === false) throw new Error(output?.error ?? done.error?.message ?? "That answer wasn't taken.");
   if (output?.ok !== true) throw new Unconfirmed();
-}
-
-/** An answer being written, kept while this tab is open, so a reload or another view doesn't lose it. */
-export function useDraft(id: string): [string, (text: string) => void] {
-  const key = `my-work.draft.${id}`;
-  const [text, setText] = useState(() => sessionStorage.getItem(key) ?? "");
-  const write = (next: string) => {
-    setText(next);
-    if (next === "") sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, next);
-  };
-  return [text, write];
 }

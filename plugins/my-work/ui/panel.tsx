@@ -3,7 +3,9 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import { useSessionFeed } from "@flow-state-dev/react";
 import { errorText, type Links, messageTeammate, usePageClient } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
-import { answer, answerableHere, isTyped, type Presence, useDraft } from "./api";
+import { answer, answerableHere, isTyped, type Presence } from "./api";
+import { type Handed, rescueOf } from "./jobs";
+import { useDraft } from "./kept";
 import { Rich } from "./rich";
 import { type Desk, from, keyOf, LEAD, span, type Task, type Teammate, to } from "./rules";
 import { Face, stateWord } from "./stage";
@@ -21,9 +23,12 @@ interface Props extends Links {
   readonly takeFocus?: boolean;
   readonly onOpen: (id: string) => void;
   readonly onClose: () => void;
+  readonly onHand?: (one: Handed) => void;
+  /** When you last asked for each failed or silent task to be sorted out. */
+  readonly rescued?: ReadonlyMap<string, number>;
 }
 
-export function DeskPanel({ desk, team, presence, now, sample, answers, takeFocus = false, onOpen, onClose, openTeammate, openTask }: Props) {
+export function DeskPanel({ desk, team, presence, now, sample, answers, takeFocus = false, onOpen, onClose, onHand, rescued, openTeammate, openTask }: Props) {
   const { who, task, asks, waitsFor, upNext, state } = desk;
   const node = useRef<HTMLElement>(null);
   // `void`: newer browsers answer with a promise, which an effect must not return.
@@ -76,7 +81,7 @@ export function DeskPanel({ desk, team, presence, now, sample, answers, takeFocu
         </Part>
       ) : null}
 
-      {state === "stuck" || state === "silent" ? <Rescue key={keyOf(task!)} task={task!} team={team} sample={sample !== undefined} silent={state === "silent"} /> : null}
+      {state === "stuck" || state === "silent" ? <Rescue key={keyOf(task!)} task={task!} team={team} sample={sample !== undefined} silent={state === "silent"} onHand={onHand} askedAt={rescued?.get(task!.id)} /> : null}
 
       {waitsFor.length === 0 ? null : (
         <Part title="Handed work to">
@@ -168,28 +173,32 @@ export function useSend() {
   return { busy, problem, sent, run };
 }
 
-/** `blocks`: how many open tasks can’t start until it is answered. */
-export function Question({ ask, about, name, sample, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; blocks?: number } & Links) {
+/** `blocks`: how many open tasks can’t start until it is answered. `request`: what you had asked for when it came up. */
+export function Question({ ask, about, name, sample, request, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; request?: string; blocks?: number } & Links) {
   const client = usePageClient();
   const { busy, problem, sent, run } = useSend();
+  const [no, setNo] = useState(false);
   const [text, setText] = useDraft(ask.id);
   const field = `of-answer-${ask.id}`;
   const typed = !sample && !sent && answerableHere(ask) && isTyped(ask);
   const say = (said: Parameters<typeof answer>[2]) => {
-    if (!busy) void run(() => answer(client, ask, said)).then((ok) => ok && setText(""));
+    if (busy) return;
+    setNo("yes" in said && !said.yes);
+    void run(() => answer(client, ask, said)).then((ok) => ok && setText(""));
   };
   // A No to an approval kept on the task cancels it, unless whoever asked said otherwise. One asked midway doesn't say which.
   const cancels = ask.source.kind === "task" && about?.holds.find((hold) => hold.id === ask.id)?.ask.onReject !== "continue";
+  const more = about?.holds.some((hold) => hold.id !== ask.id && hold.source.kind === "task" && !about.steers?.some((steer) => steer.answers === hold.id)) ?? false;
   return (
     <div className="of-question" {...(typed ? {} : { role: "group", "aria-label": ask.ask.prompt })}>
       {typed ? <label htmlFor={field}>{ask.ask.prompt}</label> : <p className="of-asked">{ask.ask.prompt}</p>}
-      {about === undefined ? null : <Quiet>About “{about.title}”</Quiet>}
+      {about !== undefined ? <Quiet>About “{about.title}”</Quiet> : request === undefined ? null : <Quiet>For your request “{request}”</Quiet>}
       {blocks === 0 ? null : <Quiet>{blocks === 1 ? "1 more task waits behind this." : `${blocks} more tasks wait behind this.`}</Quiet>}
       {sample ? (
         <Quiet>In the sample, this one answers itself.</Quiet>
       ) : sent ? (
         <p role="status" tabIndex={-1} ref={(line) => line?.focus({ preventScroll: true })}>
-          Answered. {name} can go on.
+          {no ? (cancels ? "Answered. The task is cancelled." : "Answered with a No.") : more ? "Answered. Another question about this is still open." : `Answered. ${name} can go on.`}
         </p>
       ) : !answerableHere(ask) ? (
         <span className="of-people">
@@ -229,12 +238,21 @@ export function Question({ ask, about, name, sample, blocks = 0, openTask, openT
 }
 
 /** What went wrong, and one press that puts it to whoever handed the task out. */
-export function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Teammate[]; sample: boolean; silent: boolean }) {
+/** `askedAt`: when you last pressed it, here or in another window. `of`: the work the task is a piece of. */
+export function Rescue({ task, team, sample, silent, askedAt = 0, of, onHand }: { task: Task; team: readonly Teammate[]; sample: boolean; silent: boolean; askedAt?: number; of?: string; onHand?: (one: Handed) => void }) {
   const client = usePageClient();
   const { busy, problem, sent, run } = useSend();
-  // Whoever handed it out has it in its own conversation, so its id is enough. What a teammate wrote, its title and its error, isn't sent as your words.
   const helper = team.find((one) => one.id === from(task) && one.talks);
   const why = task.error ?? "No reason was given.";
+  // It moved since, so what you asked was about an earlier time.
+  const asked = sent || askedAt > (task.completedAt ?? task.updatedAt ?? 0);
+  const ask = async () => {
+    const at = Date.now();
+    const words = rescueOf(task, silent);
+    // It isn't sent with the task's title or error: a teammate wrote those, and it goes out as your words.
+    const { requestId, sessionId } = await messageTeammate(client, helper!.id, words, task.ownerSessionId);
+    onHand?.({ id: requestId, session: sessionId, lead: helper!.id, title: words, at, of });
+  };
   return (
     <div className="of-question" data-bad>
       {silent ? <p>The task still says it is running, but nothing has moved. The app may have stopped partway.</p> : null}
@@ -244,11 +262,11 @@ export function Rescue({ task, team, sample, silent }: { task: Task; team: reado
           <p>{why}</p>
         </>
       )}
-      {sample || helper === undefined || to(task) === helper.id ? null : sent ? (
-        <p role="status">{helper.name} has it.</p>
+      {sample || helper === undefined || to(task) === helper.id ? null : asked ? (
+        <p role="status">You asked {helper.name} to sort it out.</p>
       ) : (
         <span className="of-people">
-          <Button disabled={busy} onClick={() => void run(() => messageTeammate(client, helper.id, silent ? `Task ${task.id} says it is running, but it has stopped responding. Check on it, and start it again if it is still needed.` : `Task ${task.id} failed. Work out why, and try again if that makes sense.`, task.ownerSessionId))}>
+          <Button disabled={busy} onClick={() => void run(ask)}>
             Ask {helper.name} to sort it out
           </Button>
         </span>
