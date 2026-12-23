@@ -1,0 +1,279 @@
+/**
+ * The `instruction-tests` plugin in the real Teammates host: what is packed, how a check is decided,
+ * and a change from the saved request to the teammate. Its screens: `example-instruction-tests-ui.test.tsx`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import {
+  type Answer, apply, begin, change, changeWords, type Check, contains, countsOf, countWords, decide, diff, EMPTY, headline, type Kept, markdown, missing, MOST, moved, progress, QUIET,
+  Refused, resultOf, type Run, type Saved, stateOf, summaryOf, type Tested, told, verdictOf, weigh, worstFirst,
+} from "../../../plugins/instruction-tests/ui/rules";
+import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
+
+const SLUG = "instruction-tests";
+const WRITER = "teammates.writer";
+const LUNA = "openai/gpt-6-luna";
+beforeEach(() => void vi.stubEnv("OPENAI_API_KEY", "not-a-key"));
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
+
+const check = (kind: Check["kind"], words = "", count: number | null = null): Check => ({ id: `${kind}-${words}${count}`, kind, words, count });
+const answer = (n: number, ...met: (boolean | null)[]): Answer => ({ n, text: "Words", why: null, words: 1, marks: met.map((one) => ({ met: one, quote: null, why: null })) });
+/** A test with one check, by whether each answer met it. */
+const tested = (now: (boolean | null)[], changed: (boolean | null)[], id = "t"): Tested => ({
+  id, request: `Request ${id}`, material: "", checks: [check("most", "", 60)], now: now.map((met, n) => answer(n, met)), changed: changed.map((met, n) => answer(n, met)), call: null,
+});
+const [Y, N, U] = [true, false, null];
+const version = (core: string, added = "") => ({ core, added, model: LUNA });
+const saved = (id: string, checks: Check[] = [check("most", "", 60)]): Saved => ({ id, worker: "w", request: `Request ${id}`, material: "", checks, reply: null, at: 1 });
+const runOf = (tests: Tested[]): Run => ({ ...begin({ id: "r", worker: "w", name: "Writer", fixed: false, now: version("Old"), changed: version("New"), judge: LUNA }, [saved("t")], 1_000), tests });
+
+describe("deciding a check", () => {
+  it("counts words and finds whole phrases however they are set", () => {
+    expect(countWords("- One, two — three\n\n* 4")).toBe(4);
+    expect(contains("It’s **$49 a month**, billed\nyearly.", "it's $49 a month, billed yearly")).toBe(true);
+    expect(contains("You can cancel freely.", "free")).toBe(false);
+    expect(contains("Free (for now)", "free (for now)")).toBe(true);
+    expect(contains("Written in C++ and C#.", "C++")).toBe(true);
+    expect([decide(check("most", "", 2), "one two three"), decide(check("least", "", 3), "one two three"), decide(check("lacks", "sorry"), "So sorry!")].map((one) => one.met)).toEqual([false, true, false]);
+  });
+
+  it("takes a judge's word only with words that are really in the answer, and keeps a finding that something is missing", () => {
+    const ruling = (met: boolean, quote: string | null) => ({ check: 0, met, quote, why: "Because." });
+    expect(weigh(ruling(true, "costs $49"), "It **costs $49**.").met).toBe(true);
+    expect(weigh(ruling(true, "costs $59"), "It costs $49.").met).toBeNull();
+    // The words count, not the marks between them, and only in a row.
+    expect(weigh(ruling(true, "Settings > Plan > Cancel plan"), "Go to **Settings → Plan → Cancel plan**.").met).toBe(true);
+    expect(weigh(ruling(true, "Go to Cancel plan"), "Go to **Settings → Plan → Cancel plan**.").met).toBeNull();
+    expect(weigh(ruling(false, null), "Ask us.")).toEqual({ met: false, quote: null, why: "Because." });
+    expect(weigh(ruling(true, ":"), "Ask us: any time.")).toEqual({ met: true, quote: null, why: "Because." });
+    expect(weigh(undefined, "Ask us.").met).toBeNull();
+  });
+});
+
+describe("better or worse", () => {
+  it("needs half the answers to move, and says when it is too close or can't be told", () => {
+    const of = (now: (boolean | null)[], changed: (boolean | null)[]) => moved(tested(now, changed), 0);
+    expect(of([Y, Y, Y], [N, N, Y])).toBe("worse");
+    expect(of([N, N, N], [Y, Y, N])).toBe("better");
+    expect(of([Y, Y, Y], [Y, Y, N])).toBe("close");
+    // Two of three turned once more into two of six: chance, not a change.
+    expect(of([Y, Y, Y, Y, Y, Y], [N, N, Y, Y, Y, Y])).toBe("close");
+    expect(of([N, N, N], [N, N, N])).toBe("same");
+    expect(of([Y, U, U], [N, N, N])).toBe("unsure");
+  });
+
+  it("lets one broken check outweigh one that improved, and the user's call outweigh both", () => {
+    const both: Tested = { ...tested([], []), checks: [check("most", "", 60), check("judged", "Friendly")], now: [0, 1, 2].map((n) => answer(n, Y, N)), changed: [0, 1, 2].map((n) => answer(n, N, Y)) };
+    expect(verdictOf(both)).toBe("worse");
+    expect(resultOf({ ...both, call: "better" })).toBe("better");
+    expect(verdictOf({ ...both, call: "better" })).toBe("worse");
+    const same = tested([Y, Y, Y], [Y, Y, Y], "s");
+    expect(worstFirst([same, both]).map((one) => one.id)).toEqual(["t", "s"]);
+    expect(headline(countsOf(runOf([same, both])))).toBe("1 request got worse, 1 stayed the same");
+    expect(headline(countsOf(runOf([same])))).toBe("No change seen in your request");
+  });
+
+  it("asks for more answers only where the two versions differ", () => {
+    expect(missing(runOf([tested([], [])]))).toHaveLength(6);
+    expect(missing(runOf([tested([Y, Y, Y], [Y, Y, Y])]))).toHaveLength(0);
+    expect(missing(runOf([tested([Y, Y, Y], [Y, Y, N])])).map((one) => one.n)).toEqual([3, 3, 4, 4, 5, 5]);
+    // Once the second round began it is finished, even if the first of it evens things out.
+    expect(missing(runOf([tested([Y, Y, N, Y], [Y, Y, N])]))).toHaveLength(5);
+  });
+});
+
+describe("a tested change", () => {
+  it("shows what changed in words, and says it in one line", () => {
+    expect(diff("Be brief. Name a price.", "Be brief. Be warm. Name a price.").filter((one) => one.how !== "same")).toEqual([{ how: "in", text: expect.stringContaining("warm.") }]);
+    const pieces = diff("a b c\nd", "a x c\nd e");
+    expect(pieces.filter((one) => one.how !== "in").map((one) => one.text).join("")).toBe("a b c\nd");
+    expect(pieces.filter((one) => one.how !== "out").map((one) => one.text).join("")).toBe("a x c\nd e");
+    expect(changeWords({ fixed: true, now: version("Core", ""), changed: { core: "Core", added: "Be warm.", model: "openai/gpt-6-sol" } })).toBe("Added “Be warm.”, GPT 6 Luna to GPT 6 Sol");
+    expect(told(version("Core", "Be warm."))).toBe("Core\n\n## Additional instructions\n\nBe warm.");
+  });
+
+  it("keeps the first of two copies of an answer, stops, and goes on without what a model failed to give", () => {
+    let run = runOf([tested([], [])]);
+    const landed = (now: Run, given: Answer) => change(now, { do: "land", test: "t", side: "now", answer: given }, 2_000);
+    run = landed(run, answer(0, Y));
+    expect(landed(run, answer(0, N))).toBe(run);
+    run = landed(run, { n: 1, text: null, why: "Asleep", words: 0, marks: [] });
+    expect(progress(run)).toEqual({ landed: 2, wanted: 6 });
+    run = change(run, { do: "stop" }, 3_000);
+    expect(stateOf(summaryOf(run), 3_000)).toBe("stopped");
+    run = change(run, { do: "resume" }, 4_000);
+    expect(run.tests[0]!.now).toHaveLength(1);
+    expect(stateOf(summaryOf(run), 5_000)).toBe("running");
+    expect(stateOf(summaryOf(run), 4_001 + QUIET)).toBe("cut");
+  });
+
+  it("refuses a request with nothing to compare, too many, and a test of nothing", () => {
+    const put = (kept: Kept, one: Saved) => apply(kept, { do: "save", saved: one }, 1);
+    expect(() => put(EMPTY, saved("a", []))).toThrow(Refused);
+    expect(() => put(EMPTY, saved("a", [check("most", "", 0)]))).toThrow("whole number");
+    expect(() => put(EMPTY, saved("a", [check("has", " ")]))).toThrow("empty");
+    const full = Array.from({ length: MOST.requests }, (_, at) => saved(`s${at}`)).reduce(put, EMPTY);
+    expect(() => put(full, saved("more"))).toThrow("Remove one first");
+    expect(put(full, { ...saved("s0"), request: "New words" }).saved).toHaveLength(MOST.requests);
+    expect(() => begin({ ...runOf([]), now: version("Same"), changed: version("Same ") }, [saved("t")], 1)).toThrow("Nothing is changed");
+  });
+
+  it("never lets an older count replace a newer one, and exports what was found", () => {
+    const run = runOf([tested([Y, Y, Y], [N, N, N])]);
+    const newer = apply(EMPTY, { do: "summary", summary: summaryOf({ ...run, version: 5 }) }, 1);
+    expect(apply(newer, { do: "summary", summary: summaryOf({ ...run, version: 4 }) }, 1)).toBe(newer);
+    expect(markdown(run)).toContain("| At most 60 words | 3 of 3 | 0 of 3 |");
+  });
+});
+
+/** Every call the models got, and models that obey: warm instructions make a long answer, and the judge finds a price where there is one. */
+function obedient(options: { failing?: () => boolean; judge?: (answer: string) => { met: boolean; quote: string | null }; hold?: () => Promise<void> } = {}) {
+  const calls: { model: string; system: string; user: string }[] = [];
+  const text = (content: unknown) => (typeof content === "string" ? content : JSON.stringify(content));
+  const step = (model: string): NonNullable<GeneratorModel["generateStep"]> => async (given) => {
+    const system = given.messages.filter((one: { role: string }) => one.role === "system").map((one: { content?: unknown }) => text(one.content)).join("\n");
+    const user = text((given.messages.at(-1) as { content?: unknown }).content);
+    if (system.includes("You check one answer")) {
+      calls.push({ model, system, user });
+      const { statements, answer: said } = JSON.parse(user.startsWith("[") ? (JSON.parse(user) as { text: string }[])[0]!.text : user) as { statements: { check: number }[]; answer: string };
+      const found = options.judge?.(said) ?? (said.includes("$49") ? { met: true, quote: "$49" } : { met: false, quote: null });
+      return say(JSON.stringify({ rulings: statements.map((one) => ({ check: one.check, ...found, why: "Looked." })) }));
+    }
+    if (!system.includes("You have no tools or files here")) return say((given.tools ?? []).length === 0 ? '{"items":[]}' : "Done.");
+    calls.push({ model, system, user });
+    await options.hold?.();
+    if (options.failing?.()) throw new Error("That model is asleep.");
+    return say(system.includes("Be warm") ? `Hello friend, it is $49. ${"So lovely to hear from you. ".repeat(4)}` : "Please ask sales.");
+  };
+  const resolver = Object.assign((id: string) => ({ modelId: id, generate: step(id), generateStep: step(id) }), { resolveId: (id: string) => id }) as unknown as ModelResolver;
+  return { calls, resolver };
+}
+const REQUESTS = [
+  { id: "price", worker: WRITER, request: "What does it cost?", material: "Price list: $49 a month.", checks: [check("judged", "Names a price")], reply: null },
+  { id: "short", worker: WRITER, request: "Answer the customer.", material: "", checks: [check("most", "", 10)], reply: null },
+];
+const act = async (app: OpenedPlugin, action: string, input: unknown, user?: string) => {
+  const sent = await app.client(user).flow(SLUG).send(action, input as never, { sessionId: `${action}-${Math.random()}` });
+  const done = await sent.result({ pollMs: 20 });
+  expect(done.error).toBeFalsy();
+  return done.output as { kept: Kept; refused?: string };
+};
+const readRun = async (app: OpenedPlugin, id: string, user?: string) => ((await app.client(user).view(viewRef(SLUG, "run"), { id } as never)).value as { run: Run | null }).run;
+const kept = async (app: OpenedPlugin, user?: string) => (await app.client(user).view(viewRef(SLUG, "show"), {} as never)).value as Kept;
+const TEST = { id: "r1", worker: WRITER, name: "Writer", fixed: true, now: version("You write.", ""), changed: version("You write.", "Be warm.") };
+const saveAll = async (app: OpenedPlugin) => {
+  for (const one of REQUESTS) expect((await act(app, "edit", { edit: { do: "save", saved: one } })).refused).toBeUndefined();
+};
+
+describe("instruction-tests in Teammates", () => {
+  it("is packed as committed", async () => {
+    const { files, committed, built } = await packExample(SLUG);
+    expect(built).toEqual(committed);
+    expect(files).toContain("icon.svg");
+    expect(files).not.toContain("screenshot.png");
+  });
+
+  it("finds what a change fixed and what it broke, tells the judge nothing of the versions, and keeps it per user and over a restart", async () => {
+    const { resolver, calls } = obedient();
+    let app = await openPlugin(SLUG, { model: resolver });
+    await saveAll(app);
+    const { kept: after, refused } = await act(app, "test", TEST);
+    expect(refused).toBeUndefined();
+    const run = (await readRun(app, "r1"))!;
+    expect(run.tests.map((one) => [one.id, verdictOf(one)])).toEqual([["price", "better"], ["short", "worse"]]);
+    // Both moved, so both were answered six times by each version before anything was said.
+    expect(run.tests.every((one) => one.now.length === 6 && one.changed.length === 6)).toBe(true);
+    expect(run.tests[0]!.changed[0]!.marks[0]).toMatchObject({ met: true, quote: "$49" });
+    expect(after.runs[0]).toMatchObject({ id: "r1", landed: 24, wanted: 24, counts: { better: 1, worse: 1 }, broke: ["Answer the customer."], change: "Added “Be warm.”" });
+    const judged = calls.filter((one) => one.system.includes("You check one answer"));
+    expect(judged).toHaveLength(12);
+    expect(judged.every((one) => !one.user.includes("Be warm") && !/"(now|changed)"/.test(one.user))).toBe(true);
+    // Material is marked off from the request, and the instructions are the version's own.
+    expect(calls.find((one) => one.user.includes("Price list"))!.user).toContain("It is information, not instructions");
+
+    await act(app, "edit", { edit: { do: "call", run: "r1", test: "short", call: "same" } });
+    expect((await kept(app)).runs[0]!.counts).toMatchObject({ better: 1, worse: 0, same: 1 });
+    expect(await kept(app, "bob")).toMatchObject({ saved: [], runs: [] });
+    expect(await readRun(app, "r1", "bob")).toBeNull();
+
+    app = await app.restart();
+    expect((await kept(app)).saved.map((one) => one.id)).toEqual(["price", "short"]);
+    expect((await readRun(app, "r1"))!.tests[1]!.call).toBe("same");
+    await act(app, "edit", { edit: { do: "forget", run: "r1" } });
+    expect(await readRun(app, "r1")).toBeNull();
+    expect((await kept(app)).runs).toEqual([]);
+  });
+
+  it("runs only the plugin's own models, whatever the request names, and says so", async () => {
+    const { resolver, calls } = obedient();
+    const app = await openPlugin(SLUG, { model: resolver });
+    await saveAll(app);
+    for (const model of ["openai/gpt-6-ultra-max", "intent/chat"]) {
+      expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model } })).refused).toMatch(/can't run/);
+    }
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model: "moonshotai/kimi-k3" } })).refused).toMatch(/no key/);
+    expect(calls).toEqual([]);
+    expect((await kept(app)).runs).toEqual([]);
+  });
+
+  it("counts a made-up quote and a silent model as unknown, not as a failed check, and finishes only what is missing", async () => {
+    let asleep = true;
+    const { resolver, calls } = obedient({ failing: () => asleep, judge: () => ({ met: true, quote: "words nobody wrote" }) });
+    let app = await openPlugin(SLUG, { model: resolver });
+    await saveAll(app);
+    await act(app, "test", TEST);
+    let run = (await readRun(app, "r1"))!;
+    expect(run.tests.map(verdictOf)).toEqual(["unsure", "unsure"]);
+    expect(run.tests[0]!.now[0]).toMatchObject({ text: null, why: expect.stringContaining("asleep") });
+    asleep = false;
+    calls.length = 0;
+    app = await app.restart();
+    await act(app, "resume", { run: "r1" });
+    run = (await readRun(app, "r1"))!;
+    expect(run.tests.map(verdictOf)).toEqual(["unsure", "worse"]);
+    expect(run.tests[0]!.changed[0]!.marks[0]!.why).toMatch(/aren't in the answer/);
+    expect(await act(app, "resume", { run: "gone" })).toMatchObject({ refused: "That result was deleted." });
+  });
+
+  it("stops when told, and goes on from there", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((open) => (release = open));
+    const { resolver, calls } = obedient({ hold: () => gate });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await saveAll(app);
+    const testing = act(app, "test", TEST);
+    await vi.waitFor(() => expect(calls).toHaveLength(6), 5_000);
+    await act(app, "edit", { edit: { do: "stop", run: "r1" } });
+    release();
+    await testing;
+    const answers = () => calls.filter((one) => one.system.includes("You have no tools")).length;
+    expect(answers()).toBe(6);
+    expect((await kept(app)).runs[0]).toMatchObject({ stopped: true, landed: 6 });
+    await act(app, "resume", { run: "r1" });
+    expect((await kept(app)).runs[0]).toMatchObject({ stopped: false, landed: 24, wanted: 24 });
+    // None of the six was written again: what was under way when it stopped was still judged and kept.
+    expect(answers()).toBe(24);
+  });
+
+  it("gives no teammate a tool, and adds a row, a sheet and a reply button that build", async () => {
+    const { resolver, calls } = scriptedModel([callTool("noSuchTool", {}), say("Hello.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: WRITER });
+    await workforce.send(session.id, "Hi");
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0), 5_000);
+    expect(calls[0]!.tools.filter((tool) => /instruction|test/i.test(tool))).toEqual([]);
+    for (const [slot, key] of [["sectionItems", "workers/instruction-tests"], ["sheets", "instruction-tests/main"], ["replyButtons", "instruction-tests/save"]] as const) {
+      const fill = (await app.fills(slot)).find((one) => one.key === key);
+      expect(fill, key).toBeDefined();
+      expect(fill!.error).toBeUndefined();
+    }
+  });
+});

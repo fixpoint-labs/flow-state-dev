@@ -1,0 +1,181 @@
+/** A teammate's page: the change to test, its saved requests, and the changes tested before. */
+import { useEffect, useRef, useState } from "react";
+import { type Actions, type Draft, draftKey, type Live, sameModel, type Teammate, useDraft, useUser } from "./api";
+import { listed, modelName } from "./models";
+import { checkWords, type Kept, LONGEST, MOST, ownOf, ROUNDS, sameVersion, type Saved, SIDES, stateOf, type Summary, type Verdict, VERDICT, type Version } from "./rules";
+import { day, Pill } from "./result";
+import { Button, Loading, Problem } from "./shared/parts";
+
+export function Home({ teammate, live, failed, retry, models, kept, actions, onRequest, onResult }: {
+  teammate: Teammate;
+  live: Live | undefined;
+  failed?: string;
+  retry: () => void;
+  models: readonly string[];
+  kept: Kept;
+  actions: Actions;
+  onRequest: (saved?: Saved) => void;
+  onResult: (id: string) => void;
+}) {
+  const saved = kept.saved.filter((one) => one.worker === teammate.id);
+  const runs = kept.runs.filter((one) => one.worker === teammate.id).sort((a, b) => b.at - a.at);
+  return (
+    <div className="it-home">
+      {saved.length === 0 ? null : live === undefined ? failed === undefined ? <Loading /> : <Problem onRetry={retry}>{failed}</Problem> : <Change teammate={teammate} live={live} models={models} count={saved.length} actions={actions} onResult={onResult} />}
+      <section className="it-section" data-part="requests" aria-labelledby="it-requests">
+        <header>
+          <h3 id="it-requests">
+            Saved requests <span className="it-dim it-num">{saved.length === 0 ? "" : saved.length}</span>
+          </h3>
+          {saved.length === 0 || saved.length >= MOST.requests ? null : <Button onClick={() => onRequest()}>Add a request</Button>}
+        </header>
+        {saved.length === 0 ? (
+          <div className="it-empty">
+            <p>Save something you really ask {teammate.name}, and what a good answer must do. Then you can test a change against it.</p>
+            <Button look="primary" onClick={() => onRequest()}>
+              Add a request
+            </Button>
+            <p className="it-dim">Or press “Save as test” under any of {teammate.name}'s replies.</p>
+          </div>
+        ) : (
+          <ul className="it-list">
+            {saved.map((one) => (
+              <li key={one.id}>
+                <button type="button" onClick={() => onRequest(one)}>
+                  <span className="it-request">{one.request}</span>
+                  <span className="it-dim">{one.checks.map(checkWords).join(" · ")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {runs.length === 0 ? null : (
+        <section className="it-section" aria-labelledby="it-tested">
+          <header>
+            <h3 id="it-tested">Tested changes</h3>
+          </header>
+          <ul className="it-list">
+            {runs.map((one) => (
+              <li key={one.id}>
+                <button type="button" onClick={() => onResult(one.id)}>
+                  <span className="it-request">{one.change}</span>
+                  <span className="it-line">
+                    <Counts run={one} />
+                    <span className="it-dim">
+                      {day(one.at)}
+                      {one.outcome === null ? "" : { applied: ", applied", dropped: ", dropped", undone: ", put back" }[one.outcome]}
+                    </span>
+                  </span>
+                  {one.broke.length === 0 || stateOf(one, Date.now()) !== "done" ? null : <span className="it-dim">Broke: {one.broke.join("; ")}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Counts({ run }: { run: Summary }) {
+  const state = stateOf(run, Date.now());
+  if (state !== "done") return <Pill verdict="waiting">{state === "running" ? `${run.landed} of ${run.wanted} answers` : state === "stopped" ? "Stopped" : "Cut off"}</Pill>;
+  const said = (["worse", "better", "unsure", "close"] as const).filter((one) => run.counts[one] > 0);
+  const words: Record<Verdict, string> = { worse: "worse", better: "better", unsure: "unclear", close: "too close", same: "same" };
+  return said.length === 0 ? <Pill verdict="same">{VERDICT.same}</Pill> : said.map((one) => <Pill key={one} verdict={one}>{`${run.counts[one]} ${words[one]}`}</Pill>);
+}
+
+/** The change being written, and the one button that tests it. */
+function Change({ teammate, live, models, count, actions, onResult }: { teammate: Teammate; live: Live; models: readonly string[]; count: number; actions: Actions; onResult: (id: string) => void }) {
+  const user = useUser();
+  const [draft, setDraft] = useDraft<Draft>(draftKey(user, teammate.id));
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  const { fixed, version } = live;
+  const own = ownOf(version, fixed);
+  const words = draft?.words ?? own;
+  const model = draft?.model ?? version.model;
+  const changed: Version = { ...version, model, ...(fixed ? { added: words } : { core: words }) };
+  const same = sameVersion(version, changed);
+  const stale = draft !== undefined && draft.base !== own && !same;
+  const runs = listed(version.model) !== undefined;
+  const options = [version.model, ...models.filter((one) => !sameModel(one, version.model))];
+  const set = (over: Partial<Draft>) => {
+    setProblem(undefined);
+    const next = { words, model, base: draft?.base ?? own, ...over };
+    setDraft(next.words === own && next.model === version.model ? undefined : next);
+  };
+  const start = async () => {
+    setBusy(true);
+    const { id, problem: why } = await actions.test(teammate, live, changed);
+    // The sheet may have been closed, or another teammate picked, while it was sent.
+    if (!here.current) return;
+    setBusy(false);
+    if (id === undefined) setProblem(why);
+    else onResult(id);
+  };
+  const label = fixed ? "Additional instructions" : "Instructions";
+  return (
+    <section className="it-section" aria-labelledby="it-change">
+      <header>
+        <h3 id="it-change">Try a change</h3>
+        {same ? null : (
+          <Button look="quiet" onClick={() => setDraft(undefined)}>
+            Undo my edits
+          </Button>
+        )}
+      </header>
+      {fixed && version.core !== "" ? (
+        <details className="it-fold">
+          <summary>
+            Core instructions <span className="it-dim">can't be changed</span>
+          </summary>
+          <pre>{version.core}</pre>
+        </details>
+      ) : null}
+      <div className="it-field-group">
+        <label htmlFor="it-words">{label}</label>
+        <textarea
+          id="it-words"
+          className="it-field"
+          rows={Math.min(14, Math.max(4, Math.ceil(words.length / 80) + words.split("\n").length))}
+          maxLength={LONGEST.instructions}
+          value={words}
+          placeholder={fixed ? `What ${teammate.name} should also do, after its core instructions` : `What ${teammate.name} does, and how`}
+          onChange={(event) => set({ words: event.target.value })}
+        />
+      </div>
+      {options.length < 2 ? null : (
+        <div className="it-field-group">
+          <label htmlFor="it-model">Model</label>
+          <select id="it-model" className="it-field" value={model} onChange={(event) => set({ model: event.target.value })}>
+            {options.map((one) => (
+              <option key={one} value={one}>
+                {modelName(one)}
+                {one === version.model ? " (now)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {stale ? <p className="it-note">{teammate.name}'s instructions were changed after you started this. Your text would replace them. “Undo my edits” starts from what {teammate.name} has now.</p> : null}
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      {runs ? null : <Problem>{`Instruction Tests can't run ${modelName(version.model)}, the model ${teammate.name} is on.`}</Problem>}
+      <div className="it-actions">
+        <Button look="primary" disabled={same || busy || !runs} aria-describedby="it-test-hint" onClick={() => void start()}>
+          {busy ? "Starting" : "Test this change"}
+        </Button>
+        <p className="it-dim it-hint" id="it-test-hint">
+          {same ? "Edit the text above first. " : ""}
+          {teammate.name} isn't changed until you apply it. {count === 1 ? "Your request is" : `Your ${count} requests are`} answered {ROUNDS[0]} times each way, so {count * ROUNDS[0] * SIDES.length} answers or more, without tools, files, memory or team instructions.
+        </p>
+      </div>
+    </section>
+  );
+}

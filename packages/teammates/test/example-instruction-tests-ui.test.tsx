@@ -1,0 +1,211 @@
+/** The `instruction-tests` plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import type { ComponentType, ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
+import type { Kept } from "../../../plugins/instruction-tests/ui/rules";
+
+const SLUG = "instruction-tests";
+const WRITER = "teammates.writer";
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubEnv("OPENAI_API_KEY", "not-a-key");
+});
+afterEach(async () => {
+  cleanup();
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
+const later = { timeout: 8_000 };
+
+/** Told to be warm, it writes a long answer, and a short one otherwise. */
+const step: NonNullable<GeneratorModel["generateStep"]> = async (given) => {
+  const all = JSON.stringify(given.messages);
+  if (all.includes("You have no tools or files here")) return say(all.includes("Be warm") ? `Hello friend. ${"So lovely to hear from you. ".repeat(4)}` : "It costs $49.");
+  return say((given.tools ?? []).length === 0 ? '{"items":[]}' : "It costs $49 a month.");
+};
+const resolver = Object.assign((id: string) => ({ modelId: id, generate: step, generateStep: step }), { resolveId: (id: string) => id }) as unknown as ModelResolver;
+
+const open = async () => {
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const show = (item?: string) =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Launch />
+        <Sheet item={item} />
+      </FlowProvider>,
+    );
+  return { app, show };
+};
+const kept = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Kept;
+const added = async (app: OpenedPlugin) => ((await app.client().view(viewRef("workforce-roster", "workerInstructions"), { id: WRITER } as never)).value as { additionalInstructions: string | null }).additionalInstructions;
+const roster = async (app: OpenedPlugin, input: Record<string, unknown>) => (await app.client().flow("workforce-roster").send("edit", { id: WRITER, ...input } as never, { sessionId: `edit-${Math.random()}` })).result();
+const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }, later));
+const save = async (app: OpenedPlugin) => {
+  const saved = { id: "price", worker: WRITER, request: "What does it cost?", material: "", checks: [{ id: "c", kind: "most", words: "", count: 10 }], reply: null };
+  await (await app.client().flow(SLUG).send("edit", { edit: { do: "save", saved } } as never, { sessionId: "save" })).result();
+};
+/** Write a change to the Writer's instructions and test it. */
+const tryChange = async (words = "Be warm.") => {
+  fireEvent.change(await screen.findByLabelText("Additional instructions", {}, later), { target: { value: words } });
+  await press("Test this change");
+};
+
+describe("instruction-tests screens", () => {
+  it("opens on a labelled sample that leads with what broke, hides it in one press, and stores none of it", async () => {
+    const { app, show } = await open();
+    show();
+    const sample = within(await screen.findByRole("region", { name: "Sample result" }, later));
+    expect(sample.getByRole("heading", { name: "1 request got worse, 1 got better, 1 stayed the same" })).toBeTruthy();
+    // The one that broke is first, and open on the evidence.
+    const rows = sample.getAllByRole("button", { expanded: undefined }).filter((one) => one.hasAttribute("aria-expanded"));
+    expect(rows.map((one) => one.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
+    expect(rows[0]!.textContent).toContain("Can I cancel my plan myself?");
+    expect(sample.getByRole("row", { name: /At most 30 words 6 of 6 0 of 6/ })).toBeTruthy();
+    fireEvent.click(sample.getByRole("button", { name: "Better" }));
+    expect(sample.getByText("Your call. The checks said: got worse.")).toBeTruthy();
+    fireEvent.click(sample.getByRole("button", { name: "Remove sample" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Sample result" })).toBeNull());
+    expect(await kept(app)).toMatchObject({ saved: [], runs: [], version: 0 });
+  });
+
+  it("goes from a saved request to a tested change, on the teammate and back", async () => {
+    const { app, show } = await open();
+    show();
+    await press("Add a request");
+    fireEvent.change(await screen.findByLabelText("Request"), { target: { value: "What does it cost?" } });
+    await press("Save request");
+    expect(await screen.findByText(/Add at least one check/)).toBeTruthy();
+    await press("Word limit");
+    const limit = screen.getByLabelText("At most");
+    expect(document.activeElement).toBe(limit);
+    fireEvent.change(limit, { target: { value: "10" } });
+    await press("Save request");
+    await screen.findByText("At most 10 words", {}, later);
+
+    expect((screen.getByRole("button", { name: "Test this change" }) as HTMLButtonElement).disabled).toBe(true);
+    await tryChange();
+    expect(await screen.findByRole("heading", { name: "1 request got worse" }, later)).toBeTruthy();
+    expect(screen.getByRole("row", { name: /At most 10 words 6 of 6 0 of 6/ })).toBeTruthy();
+    expect(within(screen.getByRole("article", { name: "Now" })).getByText("It costs $49.")).toBeTruthy();
+    expect(within(screen.getByRole("article", { name: "With the change" })).getByText(/Hello friend/)).toBeTruthy();
+    // Nothing was changed by testing it.
+    expect(await added(app)).toBeNull();
+
+    await press("Apply to Writer");
+    await press("Put the old version back");
+    await screen.findByText(/You put the old version back/, {}, later);
+    expect(await added(app)).toBeNull();
+    expect((await kept(app)).runs[0]!.outcome).toBe("undone");
+  });
+
+  it("draws the same on a page, where the address says what is open", async () => {
+    const { app } = await open();
+    await save(app);
+    const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx");
+    const openPage = vi.fn();
+    const at = (item?: string) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item={item} openPage={openPage} />
+      </FlowProvider>
+    );
+    const page = render(at());
+    await tryChange();
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith(SLUG, expect.stringMatching(/^run-/)), later);
+    const run = openPage.mock.calls[0]![1] as string;
+    page.rerender(at(run));
+    expect(await screen.findByRole("heading", { name: "1 request got worse" }, later)).toBeTruthy();
+    // A reload lands on the same result.
+    page.unmount();
+    const again = render(at(run));
+    expect(await screen.findByRole("heading", { name: "1 request got worse" }, later)).toBeTruthy();
+    await press("← Writer");
+    expect(openPage).toHaveBeenLastCalledWith(SLUG, undefined);
+    again.rerender(at("price"));
+    expect(((await screen.findByLabelText("Request", {}, later)) as HTMLTextAreaElement).value).toBe("What does it cost?");
+    // A link to a request that was removed opens its teammate's page.
+    again.rerender(at("request-gone"));
+    expect(await screen.findByRole("heading", { name: /Saved requests/ })).toBeTruthy();
+  });
+
+  it("doesn't apply over a change made since the test", async () => {
+    const { app, show } = await open();
+    await save(app);
+    show();
+    await tryChange();
+    const apply = await screen.findByRole("button", { name: "Apply to Writer" }, later);
+    await waitFor(() => expect((apply as HTMLButtonElement).disabled).toBe(false), later);
+    await roster(app, { additionalInstructions: "Mine." });
+    fireEvent.click(apply);
+    await screen.findAllByText(/was changed since this test/, {}, later);
+    expect(await added(app)).toBe("Mine.");
+    expect((await kept(app)).runs[0]!.outcome).toBeNull();
+    // The change is taken up again on what the Writer has now.
+    await press("Edit the change");
+    expect(((await screen.findByLabelText("Additional instructions")) as HTMLTextAreaElement).value).toBe("Be warm.");
+  });
+
+  it("keeps a half-written change over closing, and removes a request", async () => {
+    const { app, show } = await open();
+    await save(app);
+    const first = show();
+    fireEvent.change(await screen.findByLabelText("Additional instructions", {}, later), { target: { value: "Be brief." } });
+    first.unmount();
+    show();
+    expect(((await screen.findByLabelText("Additional instructions", {}, later)) as HTMLTextAreaElement).value).toBe("Be brief.");
+    await press(/What does it cost\?/);
+    await press("Remove request");
+    await screen.findByRole("heading", { name: "See what a change breaks before it goes live" }, later);
+    expect((await kept(app)).saved).toEqual([]);
+  });
+
+  it("saves a real reply as a test, with what was asked and said before it", async () => {
+    const { app, show } = await open();
+    const Reply = await loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx");
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: WRITER });
+    for (const message of ["Hello there", "What does it cost?"]) {
+      const { requestId } = await workforce.send(session.id, message);
+      await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+    }
+    const { items } = await app.client().sessions.state(session.id, { includeItems: true, itemTypes: ["message"], limit: 100 } as never);
+    const reply = (items as { id: string; role: string }[]).filter((one) => one.role === "assistant").at(-1)!;
+    const openSheet = vi.fn();
+    const ReplyButton: ComponentType<{ onClick: () => void; children: ReactNode }> = (props) => <button onClick={props.onClick}>{props.children}</button>;
+    const under = () =>
+      render(
+        <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+          <Reply workerId={WRITER} sessionId={session.id} replyId={reply.id} text="It costs $49 a month." openSheet={openSheet} ReplyButton={ReplyButton} />
+        </FlowProvider>,
+      );
+    const button = under();
+    await press("Save as test");
+    const [key, item] = openSheet.mock.calls[0] as [string, string];
+    expect(key).toBe("instruction-tests/main");
+    button.unmount();
+
+    show(item);
+    await screen.findByRole("heading", { name: "Save this reply as a test" }, later);
+    expect((screen.getByLabelText("Request") as HTMLTextAreaElement).value).toBe("What does it cost?");
+    expect((screen.getByLabelText("What the answer may draw on") as HTMLTextAreaElement).value).toContain("User: Hello there");
+    await press("Must contain");
+    fireEvent.change(screen.getByLabelText("Contains"), { target: { value: "$59" } });
+    expect(screen.getByText("This reply fails")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Contains"), { target: { value: "$49 a month" } });
+    expect(screen.getByText("This reply passes")).toBeTruthy();
+    // Nothing is kept until it is saved.
+    expect((await kept(app)).saved).toEqual([]);
+    await press("Save request");
+    await waitFor(async () => expect((await kept(app)).saved).toMatchObject([{ worker: WRITER, request: "What does it cost?", reply: reply.id }]), later);
+    cleanup();
+    under();
+    expect(await screen.findByRole("button", { name: "Open its test" }, later)).toBeTruthy();
+  });
+});

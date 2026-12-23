@@ -1,0 +1,11 @@
+{
+  "name": "instruction-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Test a change to a teammate's instructions on requests you saved, before it goes live",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}
