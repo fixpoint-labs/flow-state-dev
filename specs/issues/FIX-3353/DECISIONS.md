@@ -77,9 +77,11 @@ sandbox. The show-and-ask when you add one is the gate for that.
 - **The record is keyed by pull request, off the follow**, whose row each refollow replaces. It is
   org-scoped and server-only, like the index routing reads: routing runs as the service, which
   can't read a user's rows. Each entry names its user, and admits only that user's follow; its
-  head; its account; and whether it has findings. **One writer:** the act, before it posts.
+  head; its account; and whether it has findings. **Written** by the act, before it posts.
   **Read** once per event before the screens run, in routing and again at delivery, and by the
-  `reviewed` judge. Both screens read the mark that lookup sets; no event can carry it in.
+  `reviewed` judge. The first review it matches binds it, by that review's object id, and it
+  matches no other after, so a copy of our text wakes nobody. Both screens read the mark that
+  lookup sets; no event can carry it in.
 - **No findings, no wake.** The review is posted and counts as reviewed. The mark is set only for
   one with findings.
 - **`reviewed` counts only the app's review.** Today any submitted review on the head passes it.
