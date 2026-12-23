@@ -17,7 +17,7 @@ describe("the sidebar role label", () => {
 
   it("doesn't repeat the heading it is under, nor the name once that is gone", () => {
     expect(roleLabel(rosterEntry({ id: "artifacts-maker", name: "Maker" }), "Artifacts")).toBeUndefined();
-    expect(roleLabel(rosterEntry({ id: "war-room-lead", name: "Incident Lead" }), "War Room")).toBe("lead");
+    expect(roleLabel(rosterEntry({ id: "field-crew-lead", name: "Head Surveyor" }), "Field Crew")).toBe("lead");
     // Under another heading its whole role stands.
     expect(roleLabel(rosterEntry({ id: "artifacts-maker", name: "Maker" }), "Experts")).toBe("artifacts maker");
     // Words that only begin alike are not the heading's.
