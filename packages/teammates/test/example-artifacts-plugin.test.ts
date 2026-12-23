@@ -139,7 +139,7 @@ describe("artifacts plugin", () => {
     }
   });
 
-  it("takes one more kind of artifact from another plugin", async () => {
+  it("lets another plugin add tables, say, beside documents and apps", async () => {
     const root = mkdtempSync(join(tmpdir(), "artifacts-table-"));
     const entry = join(root, "table.tsx");
     writeFileSync(entry, "export default function Table({ content }) { return <table><tbody>{content.split('\\n').map((line) => <tr key={line}><td>{line}</td></tr>)}</tbody></table>; }");
