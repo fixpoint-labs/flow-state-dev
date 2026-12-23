@@ -36,4 +36,5 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
-VERDICTS
+| 2026-12-23 | FIX-3351, before its PR | openai/gpt-6-luna | PASS | `GOAL_RUNS=3`, 3 of 3 for each wording: named 12 cases, preferred 12, unclear 6, one ready 12, taken off 12 |
+| 2026-12-23 | FIX-3351, before its PR | openai/gpt-6-luna | FAIL (controls, as required) | `main` and `always-preferred`: `named:ran`; `no-preference`: `preferred:ran`; `pick-first`: `unclear:filed-nothing`. One run each |

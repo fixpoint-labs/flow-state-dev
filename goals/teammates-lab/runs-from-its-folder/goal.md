@@ -56,3 +56,4 @@ Legs j and k graded the *Code with* question until FIX-3351, and went with it: w
 | 2026-12-17 | same | scripted | FAIL (expected) | `start-requires-git`: g:start and g:answers for both inputs; nothing else |
 | 2026-12-17 | same | scripted | FAIL (expected) | `checks-when-off`: i:no-checks only (3) |
 | 2026-12-17 | same | scripted | FAIL (expected) | `init-requires-git`: g:init, g:start, g:answers for both inputs; h:init, h:start; nothing else |
+| 2026-12-23 | FIX-3351, before its PR | scripted | PASS | Legs j and k went with the `harness` setting and `TEAMMATES_HARNESS` |

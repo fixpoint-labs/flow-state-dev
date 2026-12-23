@@ -33,3 +33,5 @@ The spec's signal reads "the run record names that harness". A run record names 
 | 2026-11-24 | fix/fix-2877-p4 (working tree on 1d3f0b94f) | n/a | FAIL (control, as required) | `default-ignored`: `b:ran-on-default` (with `birch` as the default the task ran on `alder`) and `b:coder-flow-run` |
 | 2026-12-07 | working tree on c66a33f0 (FIX-2883 closure run) | n/a | PASS | Check updated to follow `main`: tasks are read from the session boards, the refusal's harness ids are read once each (a lock now lists them a second time), and the control's patch follows the kit's default as it is written today. Same grades as before |
 | 2026-12-07 | working tree on c66a33f0 (FIX-2883 closure run) | n/a | FAIL (control, as required) | `default-ignored`: `b:ran-on-default` |
+| 2026-12-23 | FIX-3351, before its PR | n/a | PASS | The Lab started with `coderHarness` `alder`, then `birch`: the task ran on that one only |
+| 2026-12-23 | FIX-3351, before its PR | n/a | FAIL (control, as required) | `start-ignored` |
