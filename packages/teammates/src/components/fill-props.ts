@@ -1,7 +1,8 @@
 /**
  * What Teammates draws a plugin's UI fills with, for the slots that hand a fill props (`kit.mts`,
  * which re-exports these types for plugin authors): a page, a sidebar or a section of one, a
- * tab over a teammate's conversation, a right-panel tab, a button under a reply, and a sheet.
+ * tab over a teammate's conversation, a right-panel tab, a button under a reply, a sheet, and a card
+ * in a conversation.
  */
 import type { ComponentType, ReactNode } from "react";
 
@@ -91,4 +92,13 @@ export interface TeammatesReplyButtonProps extends TeammatesLinks {
 /** What a `sheets` fill is drawn with: {@link TeammatesLinks}, and the item it was opened for, when it was opened for one. */
 export interface TeammatesSheetProps extends TeammatesLinks {
   readonly item?: string;
+}
+
+/**
+ * What a card in a conversation is drawn with (`item-renderers.renderers`, keyed `data:<dataType>`):
+ * the data item the tool wrote, whose `value` is what it carries, and {@link TeammatesLinks}. The
+ * same card is drawn again wherever its conversation is, a task's own included.
+ */
+export interface TeammatesCardProps<TValue = unknown> extends TeammatesLinks {
+  readonly item: { readonly id: string; readonly dataType: string; readonly value: TValue };
 }
