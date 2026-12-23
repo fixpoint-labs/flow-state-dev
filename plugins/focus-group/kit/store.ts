@@ -1,6 +1,6 @@
 /** Where the group lives: one record per user, shared by the screen, the customers' answers and Moderator. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Edit, type Group, NO_GROUP, Refused } from "../ui/rules";
@@ -64,13 +64,16 @@ export interface Changed {
 }
 /** Make `edit` on the group as it is now, in one step. A refusal comes back in words. */
 export async function change(ctx: BlockContext, edit: Edit, now = Date.now()): Promise<Changed> {
-  return (await updateStateWith(refOf(ctx) as never, (held: Group) => {
-    try {
-      const group = apply(held, edit, now);
-      return { state: group, result: { group } } as never;
-    } catch (error) {
-      if (!(error instanceof Refused)) throw error;
-      return { state: held, result: { group: held, refused: error.message } } as never;
-    }
-  })) as Changed;
+  // Six customers can answer at once, and the write alone gives up after three tries.
+  return (await retryOnConflict(() =>
+    updateStateWith(refOf(ctx) as never, (held: Group) => {
+      try {
+        const group = apply(held, edit, now);
+        return { state: group, result: { group } } as never;
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        return { state: held, result: { group: held, refused: error.message } } as never;
+      }
+    }),
+  )) as Changed;
 }

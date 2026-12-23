@@ -212,7 +212,7 @@ var count = (n) => COUNT[n] ?? String(n);
 
 // ../../plugins/focus-group/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var id = z.string().min(1).max(60);
 var ask = z.object({ topic: z.string().max(200), want: z.string().max(400), showId: id, showName: z.string().max(200), date: z.string().max(10), passed: z.array(id).max(100) });
@@ -262,15 +262,17 @@ var resources = {
 var refOf = (ctx) => ctx.resources.focusGroup;
 var readGroup = (ctx) => refOf(ctx).state;
 async function change(ctx, edit2, now = Date.now()) {
-  return await updateStateWith(refOf(ctx), (held) => {
-    try {
-      const group = apply(held, edit2, now);
-      return { state: group, result: { group } };
-    } catch (error) {
-      if (!(error instanceof Refused)) throw error;
-      return { state: held, result: { group: held, refused: error.message } };
-    }
-  });
+  return await retryOnConflict(
+    () => updateStateWith(refOf(ctx), (held) => {
+      try {
+        const group = apply(held, edit2, now);
+        return { state: group, result: { group } };
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        return { state: held, result: { group: held, refused: error.message } };
+      }
+    })
+  );
 }
 
 // ../../plugins/focus-group/kit/voices.ts
