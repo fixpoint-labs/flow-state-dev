@@ -4,7 +4,7 @@
  * `example-dry-run-ui.test.tsx`.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { createWorkforceClient } from "@flow-state-dev/workforce/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, asText, cast, type Edit, falls, fixed, fromTheDark, judge, known, looksLikePlan, LONGEST, MOST, NO_PLAN, onStage, type Plan, reason, Refused, type Ruling, running, sceneOf, settle, TOO_LONG, unanswered, type Verdict } from "../../../plugins/dry-run/ui/rules";
 import { SAMPLE } from "../../../plugins/dry-run/ui/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
