@@ -15,5 +15,3 @@ export { readRosterEntries, rosterResources } from "./workers/roster-view";
 // FIX-2878: whether a stored task's input was written by the filing check for a flow's current
 // declaration, so a reader trusts a filer-written field only on such a task.
 export { stampMatches } from "./task-input/filing-check";
-// FIX-3351: who the running worker can hand work to, for an app's own line about them.
-export { turnDelegates } from "./delegates/worker-delegates";

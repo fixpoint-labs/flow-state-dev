@@ -300,8 +300,10 @@ export const runRecordStateSchema = z.object({
   /**
    * The model each task of the chain froze, by task id: a follow-up may name its own, and a
    * retry of an earlier task still runs on that task's. {@link frozenModel} is the last run's.
+   * Each names the incarnation that froze it, since a new follow-up can take a deleted one's id
+   * ({@link keptModelOf} reads it).
    */
-  frozenModels: z.record(z.object({ model: harnessModelSchema.nullable(), refused: z.string().nullable() })).default({}),
+  frozenModels: z.record(z.object({ model: harnessModelSchema.nullable(), refused: z.string().nullable(), incarnationId: z.string().nullable() })).default({}),
   /**
    * The root of the follow-up chain the task that last opened the record is
    * of: its `Task.followUpOf`, or its own id for a root. A follow-up takes a
@@ -595,7 +597,7 @@ export async function openRunRecord(
             frozenReview: opened.frozen.review,
             frozenMode: opened.frozen.mode,
             frozenModelRefusal: opened.frozen.modelRefused ?? null,
-            frozenModels: { ...opened.frozenModels, [identity.taskId]: { model: opened.frozen.model, refused: opened.frozen.modelRefused ?? null } },
+            frozenModels: { ...opened.frozenModels, [identity.taskId]: { model: opened.frozen.model, refused: opened.frozen.modelRefused ?? null, incarnationId: identity.incarnationId ?? null } },
           }),
       chainRoot: opened.chainRoot,
       workspacePath: opened.workspacePath,
@@ -659,7 +661,7 @@ export function frozenRunSettingsOf(
       return undefined;
     }
   }
-  const kept = task === undefined ? undefined : record.frozenModels?.[task.taskId];
+  const kept = task === undefined ? undefined : keptModelOf(record, task);
   return {
     harness: record.frozenHarness,
     model: kept === undefined ? (record.frozenModel ?? null) : kept.model,
@@ -668,6 +670,18 @@ export function frozenRunSettingsOf(
     mode: record.frozenMode,
     modelRefused: kept === undefined ? (record.frozenModelRefusal ?? null) : kept.refused,
   };
+}
+
+/**
+ * The model `task`'s own claim froze on its chain's record, or `undefined` when none did:
+ * another incarnation of its id (a deleted task whose id it took) froze none for it.
+ */
+export function keptModelOf(
+  record: Partial<RunRecordState> | undefined,
+  task: { readonly taskId: string; readonly incarnationId?: string | null },
+): RunRecordState["frozenModels"][string] | undefined {
+  const kept = record?.frozenModels?.[task.taskId];
+  return kept === undefined || (task.incarnationId != null && kept.incarnationId !== task.incarnationId) ? undefined : kept;
 }
 
 /** Read one issue-phase's row, or `undefined` when nothing has opened it. */

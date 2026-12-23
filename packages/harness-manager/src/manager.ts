@@ -1771,8 +1771,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // A durable board reads a finished root by id.
       const followed = board.get(input.taskId)?.followUpOf;
       if (followed !== undefined) await board.load?.([followed]);
-      const rootOf = (id: string) => followUpRootId({ id, followUpOf: board.get(id)?.followUpOf }, (other) => board.get(other));
-      const rootId = rootOf(input.taskId);
+      const rootId = followUpRootId({ id: input.taskId, followUpOf: board.get(input.taskId)?.followUpOf }, (other) => board.get(other));
       // **One task of a chain runs at a time.** The claim order normally keeps
       // the others waiting; this is the backstop for a board wired without it.
       const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "running", input: input.input }, board.list());
@@ -1938,7 +1937,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         : undefined;
       // The pull requests an accept landed on, kept across the chain: a follow-up
       // works on its root's branch. The requests and fences stay this task's own.
-      const sameChain = recorded?.taskId != null && rootOf(recorded.taskId) === rootId;
+      // The chain is the one the record names, so a task deleted from the board changes nothing.
+      const sameChain = recorded !== undefined && recorded.chainRoot === chainRoot;
       const landedPullRequests = sameTask || sameChain ? (recorded.landedPullRequests ?? []) : [];
       await fenced(
         openRunRecord(

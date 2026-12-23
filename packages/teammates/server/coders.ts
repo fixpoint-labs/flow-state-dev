@@ -7,8 +7,7 @@
 import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
-import { workerConfigOf, type WorkerInstallation } from "@flow-state-dev/workforce";
-import { readRosterEntries, turnDelegates } from "@flow-state-dev/workforce/internal";
+import { turnDelegates, workerConfigOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { harnessName } from "../src/lib/harness-name.ts";
 
 /** The one coder the team had before it had one per coding agent. */
@@ -21,11 +20,10 @@ export function codersMixin(installation: () => WorkerInstallation | undefined) 
   const coders = async (_input: unknown, ctx: BlockContext): Promise<Record<string, string>> => {
     const on = installation();
     if (on === undefined) return {};
-    const listed = new Set((await turnDelegates(on, ctx)).map((record) => record.worker));
-    const roster = await readRosterEntries(ctx as never, on);
+    const listed = await turnDelegates(on, ctx);
     // A coder saved before one had to name its coding agent runs nothing, so it is not offered.
-    const mine = roster.filter((worker) => worker.flow === CODER_FLOW && listed.has(worker.id) && typeof worker.settings.harness === "string");
-    const gone = listed.has(OLD_CODER) && !roster.some((worker) => worker.id === OLD_CODER);
+    const mine = listed.flatMap(({ entry }) => (entry?.flow === CODER_FLOW && typeof entry.settings.harness === "string" ? [entry] : []));
+    const gone = listed.some(({ worker, entry }) => worker === OLD_CODER && entry === undefined);
     const lines = [
       ...(gone ? [`${OLD_CODER} is gone from the roster: file nothing for it. Each coding agent is its own coder now: ${BUILT_IN_CODERS.join(", ")}. The user ticks the ones you may use in Edit teammate.`] : []),
       ...(mine.length === 0 ? [] : [`Your coders, each running coding tasks on its own coding agent:`, ...mine.map((worker) => `- ${worker.name ?? worker.id} (${worker.id}), on ${harnessName(String(worker.settings.harness))}`), orderOf(mine.map((worker) => worker.id), workerConfigOf(ctx).preferredCoder)]),

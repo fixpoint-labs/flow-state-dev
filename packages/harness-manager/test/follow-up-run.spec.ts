@@ -307,6 +307,36 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect(ranSecond[0]!.resume).toBe(stub.runs[1]!.session);
   }, 60_000);
 
+  // Which tasks are still on the board says nothing about what the chain froze.
+  it("runs a retried root on the model its own claim froze, though the follow-up that moved the chain to another was deleted", async () => {
+    const { stub, fileAndSettle, file, deleteTask, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    const harder = await fileAndSettle({ goal: "Now make it streaming", followUpOf: root.id, input: { model: "m-2" } });
+    expect(harder.status, JSON.stringify(harder)).toBe("done");
+    // Queued behind it, so it runs once the follow-up that last wrote the record is gone.
+    const next = await file({ goal: "And document it", followUpOf: root.id, held: true });
+    await deleteTask(harder.id);
+    expect((await release(next.id)).status).toBe("done");
+    const ran = stub.runs.length;
+    expect((await release(root.id)).status).toBe("done");
+    expect(stub.runs.slice(ran).find((run) => run.prompt.includes("Add the export"))?.model).toBe("m-1");
+  }, 60_000);
+
+  // A follow-up filed after another was deleted takes the free id: it is new work, on the model it names now.
+  it("runs a follow-up filed under a deleted one's id on the model it names, never the deleted one's", async () => {
+    const { stub, fileAndSettle, deleteTask } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    const first = await fileAndSettle({ goal: "Now make it streaming", followUpOf: root.id, input: { model: "m-2" } });
+    // Another follow-up writes the record after it, so the record no longer names the first one.
+    const second = await fileAndSettle({ goal: "And document it", followUpOf: root.id });
+    expect([first.status, second.status]).toEqual(["done", "done"]);
+    await deleteTask(first.id);
+    const again = await fileAndSettle({ goal: "Now add a header", followUpOf: root.id, input: { model: "m-1" } });
+    expect(again.status, JSON.stringify(again)).toBe("done");
+    expect(again.id).toBe(first.id);
+    expect(stub.runs.map((run) => run.model)).toEqual(["m-1", "m-2", "m-2", "m-1"]);
+  }, 60_000);
+
   it("never adopts a frozen record under the chain's key that no task of the chain wrote", async () => {
     const { stub, other, fileAndSettle, rewriteRecord } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
