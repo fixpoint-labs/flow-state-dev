@@ -8,7 +8,7 @@ packages:
   # Harness-specific integrations. The Claude Code plugin tree is a workspace member only so its
   # tests run in CI; it runs from an installed plugin on somebody else's machine. The FSD plugins
   # in plugins/ are folders a person packs and adds, never workspace packages.
-  - integrations/claude-code/*
+  - integrations/*/*
 
 # pnpm 11+ no longer reads the "pnpm" field in package.json; settings live here.
 allowBuilds:
