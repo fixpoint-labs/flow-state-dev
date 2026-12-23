@@ -79,8 +79,9 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
   length when the step began and re-places the message's current part with `content.added`.
   The paragraph break between steps is a loop local used up on the first delta
   (`generator.ts` stream loop), so a rewind past it re-arms it, or the new answer joins
-  the earlier step's text. A `step_reset` before the step has shown any text is a no-op:
-  no `content.added` for a message that was never added (a retry before output also
+  the earlier step's text. A `step_reset` before the step has shown any text emits no
+  `content.added` (there is no message to rewind), but it still settles the step's
+  unfinished tool-call items (*Tool input in progress*), so it never returns early (a retry before output also
   starts a new SDK attempt). On the SDK adapter the generator always takes the
   framework-owned `streamStep` path, one call per step, so "when the step began" is the
   start of the call. The legacy SDK-owned `stream` path gets no withdrawal: it never
@@ -235,7 +236,7 @@ Round 3 (Jake, second look on PR 6770). Folded, verbatim:
 Validation (2026-12-23, technical and scope, then goal, blind):
 
 - The engine snapshot ignores `content.added`, so a reload or a failed turn holds both attempts. *Folded:* the engine is in scope, and the contract table changes.
-- An out-of-band transform counter can rewind before attempt one's tail is read. *Folded:* a marker part in the stream. A reset before any text is a no-op.
+- An out-of-band transform counter can rewind before attempt one's tail is read. *Folded:* a marker part in the stream. A reset before any text emits no `content.added` (tool-call items are still settled, round 3).
 - Tool-input parts are held while a retry is possible. *Folded* into D1's Locks in and What changes.
 - The paragraph break and the reasoning state need a reset. *Folded* into Decided, not asked.
 - The docs line missed the models reference *Stream* table and the items reference. *Folded.*
