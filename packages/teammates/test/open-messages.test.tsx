@@ -8,7 +8,7 @@
  * screen drawn on it can't lean on closed messages the server never sends.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { workerMessagesViewRef } from "@flow-state-dev/workforce/browser";
 import { App } from "../src/components/App";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
@@ -38,5 +38,21 @@ describe("the open messages the screen reads", () => {
     const open = (await lab.client.view(workerMessagesViewRef(), { worker: LEAD })).value;
     expect(open.map((m) => m.id)).toEqual([]);
     expect(conversation().querySelectorAll("[data-pending]")).toHaveLength(0);
+  });
+
+  // The conversation draws them; a sidebar row's status line reads none, so a watch per row would be a read for nothing.
+  it("are the open teammate's alone, never one read per sidebar row", async () => {
+    const lab = scriptedServer({ speed: 0.05 });
+    const view = vi.spyOn(lab.client, "view");
+    render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
+    const read = () => view.mock.calls.flatMap(([ref, input]) => (ref.view === workerMessagesViewRef().view ? [(input as { worker: string }).worker] : []));
+    // The open conversation has read its messages, and every row's own reads have landed.
+    await waitFor(() => {
+      expect(read()).toContain(LEAD);
+      const statuses = [...screen.getByRole("navigation", { name: "Workers" }).querySelectorAll("[data-worker] [data-status]")];
+      expect(statuses.length).toBeGreaterThan(1);
+      for (const status of statuses) expect(status.textContent).toMatch(/^Idle/);
+    }, { timeout: 3000 });
+    expect([...new Set(read())]).toEqual([LEAD]);
   });
 });

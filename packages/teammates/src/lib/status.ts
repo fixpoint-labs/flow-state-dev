@@ -6,9 +6,8 @@
  * answering in its conversation (a running request), a coding task it
  * started is running (its task holds a live lease), a coding task of
  * its waits on its pull request, a coding task of its just ended (for
- * two minutes after), it sent a message and waits for the reply (the message
- * log), or it is idle. Nothing is guessed: with no request, no running task
- * and no open message, it is idle.
+ * two minutes after), or it is idle. Nothing is guessed: with none of those,
+ * it is idle.
  */
 import { useView, type ItemLine } from "@flow-state-dev/react";
 import type { SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
@@ -108,7 +107,7 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
  * finished: X", "Coding task
  * failed: X", or "Idle".
  */
-export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
+export function statusOf(inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
   const { activity, lines, tasks, now } = inputs;
   const plain = (text: string, state: BotStatus): Status => ({ text, tone: PLAIN, needsYou: false, state });
   const needs = needsOf(inputs).length;
@@ -288,5 +287,5 @@ export function useStatus(worker: string, sessionId: string | undefined, nameOf:
   const activity = useActivity(worker);
   const view = useConversation(sessionId)?.view;
   const tasks = useTasks(sessionId).value ?? [];
-  return statusOf(worker, { activity, lines: view?.lines ?? [], tasks, now }, nameOf, isCoding);
+  return statusOf({ activity, lines: view?.lines ?? [], tasks, now }, nameOf, isCoding);
 }

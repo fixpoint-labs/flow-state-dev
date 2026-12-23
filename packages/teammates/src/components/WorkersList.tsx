@@ -8,7 +8,6 @@ import { teammateAttention, supported, useAttention, useNotifyToggle, type Teamm
 import { useStable } from "../lib/stable";
 import { displayName, roleWord, showRoleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
-import { useTalk } from "../lib/talk";
 import { useSeen } from "../lib/unread";
 import { useNow, useStale } from "../lib/use-watch";
 import { SIDEBAR_WIDTH } from "../lib/sidebar";
@@ -458,7 +457,6 @@ function WorkerItem({
   const stale = useStale(sessionId);
   const now = useNow(undefined, !stale);
   const activity = useActivity(worker.id);
-  const talk = useTalk(worker.id) ?? [];
   const view = useConversation(sessionId)?.view;
   const count = view ? unreadable(view.lines) : undefined;
   // The open conversation is seen as it grows; a worker never seen starts with nothing unread.
@@ -471,8 +469,8 @@ function WorkerItem({
   const tasks = taskList ?? [];
   // Loaded once its conversation and its tasks have arrived; a teammate with no conversation yet has nothing to load.
   const loaded = sessionId === undefined || (view !== undefined && taskList !== undefined);
-  const inputs = { activity, lines: view?.lines ?? [], talk, tasks, now };
-  const status = statusOf(worker.id, inputs, nameOf, isCoding);
+  const inputs = { activity, lines: view?.lines ?? [], tasks, now };
+  const status = statusOf(inputs, nameOf, isCoding);
   // Reported up for the tab's title and the notifications; the same object while its content holds, so it reports only on change.
   const attention = useStable(teammateAttention(displayName(worker), loaded, unread, needsOf(inputs), freshEndings(tasks, now, isCoding)));
   useEffect(() => onReport(worker.id, attention), [onReport, worker.id, attention]);
