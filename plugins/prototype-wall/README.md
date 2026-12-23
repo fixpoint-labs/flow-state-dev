@@ -12,7 +12,7 @@ Settle how a screen should work before anyone builds it. Write a short brief: th
 4. Write your own brief and press **Build three versions**. In our runs all three landed in about a minute.
 5. Mark what each version does, press **Choose this one**, say why, and hand it over.
 
-Or ask in a conversation. Tell **Essential**, **Guided** or **Detailed** "Show me three versions of a page for approving expenses. It must show what is over the limit." The versions appear in a card there.
+Or ask in a conversation. Tell **Essential**, **Guided** or **Detailed** "Show me three versions of a page for approving expenses. It must show what is over the limit." The versions appear in a card there. Where Teammates has pages, the card opens them on the wall.
 
 ## How it works
 

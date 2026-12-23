@@ -1,16 +1,12 @@
 /** The Prototype Wall as a page (`teammates.pages`). Its address names what is open: a screen, or the versions of one side by side. */
 import { useEffect, useRef } from "react";
 import { type Held, KnownCode, useSampleWall, useStoredWall } from "./api";
-import { headline, type Idea, standing, versionsOf } from "./rules";
+import { headline, type Idea, PAGE, standing, together, versionsOf } from "./rules";
 import { SAMPLE, SAMPLE_CODE } from "./sample";
 import { Button, Loading, Problem } from "./shared/parts";
 import { Large, useDrafts } from "./viewer";
 import { Notice } from "./wall";
 import { First, NewIdea, OneWall } from "./walls";
-
-const PAGE = "prototype-wall";
-/** Version ids in one address, as `a.b`. An id has no full stop. */
-const together = (ids: readonly string[]) => ids.join(".");
 
 export default function WallPage({ item, openPage }: { item?: string; openPage: (key: string, item?: string) => void }) {
   const stored = useStoredWall();

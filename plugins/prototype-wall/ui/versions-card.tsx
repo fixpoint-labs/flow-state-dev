@@ -1,16 +1,23 @@
 /** The card a builder puts in the conversation when it opens a round: the versions, live as they land. */
 import { useState } from "react";
 import { useStoredWall, useTick } from "./api";
-import { builderOf, isLate } from "./rules";
-import { Loading, Problem } from "./shared/parts";
+import { builderOf, isLate, PAGE, together } from "./rules";
+import { Button, Loading, Problem } from "./shared/parts";
 import { useDrafts, Viewer } from "./viewer";
 import { Notice, Ticked, WallGrid } from "./wall";
 import "./prototype-wall.css";
 
-export default function VersionsCard({ item }: { item: { value: { versions: string[] } } }) {
+interface Props {
+  item: { value: { versions: string[] } };
+  /** Only where Teammates lets a card open a page. Without it, versions open in a window over the conversation. */
+  openPage?: (key: string, item?: string) => void;
+}
+
+export default function VersionsCard({ item, openPage }: Props) {
   const held = useStoredWall();
   const [open, setOpen] = useState<readonly string[]>([]);
   const [ticked, setTicked] = useState<readonly string[]>([]);
+  const show = (ids: readonly string[]) => (openPage === undefined ? setOpen(ids) : openPage(PAGE, together(ids)));
   const drafts = useDrafts();
   const [built, setBuilt] = useState<string>();
   // Drawn without the versions they came from, which hang on the wall itself.
@@ -47,13 +54,19 @@ export default function VersionsCard({ item }: { item: { value: { versions: stri
             onTick={(id) => setTicked(now.includes(id) ? now.filter((one) => one !== id) : [...now, id])}
             onOpen={(id, ask) => {
               if (ask !== undefined) drafts.set([id], ask);
-              setOpen([id]);
+              show([id]);
             }}
           />
-          <Ticked ids={now} onCompare={() => setOpen(now)} onClear={() => setTicked([])} />
-          <p className="pw-quiet" role="status">
-            {news}
-          </p>
+          <Ticked ids={now} onCompare={() => show(now)} onClear={() => setTicked([])} />
+          {openPage === undefined ? (
+            <p className="pw-quiet" role="status">
+              {news}
+            </p>
+          ) : (
+            <div>
+              <Button onClick={() => openPage(PAGE, idea?.id)}>Open the Prototype Wall</Button>
+            </div>
+          )}
           {open.length === 0 ? null : (
             <Viewer
               held={held}

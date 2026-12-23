@@ -261,7 +261,7 @@ describe("prototype-wall screens", () => {
     const { page } = await openWall(builders());
     await start();
     await card(/3, By Detailed/);
-    const Card = await loadScreen<{ item: unknown }>(SLUG, "versions-card.tsx");
+    const Card = await loadScreen<{ item: unknown; openPage?: (key: string, item?: string) => void }>(SLUG, "versions-card.tsx");
     const app = page.props as { fetcher: typeof fetch };
     const ids = [...new Set([...screen.getAllByRole("listitem")].map((one) => one.getAttribute("data-version")).filter((id) => id !== null))];
     cleanup();
@@ -279,5 +279,25 @@ describe("prototype-wall screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make a new version" }));
     expect(await screen.findByText(/^Version 4 is being built/)).toBeTruthy();
     expect(await screen.findByText(/^Version 4 is ready on the Prototype Wall/, {}, SLOW)).toBeTruthy();
-  });
+
+    // Where a card can open a page, everything opens on the wall and no window covers the conversation.
+    cleanup();
+    const went: (string | undefined)[][] = [];
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Card item={{ value: { versions: ids.slice(0, 2) } }} openPage={(...to) => went.push(to)} />
+      </FlowProvider>,
+    );
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Open 2/ }))[0]!);
+    fireEvent.click(screen.getByLabelText(/^Compare 1/));
+    fireEvent.click(screen.getByLabelText(/^Compare 2/));
+    fireEvent.click(screen.getByRole("button", { name: "Compare or mix 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open the Prototype Wall" }));
+    expect(went).toEqual([
+      [SLUG, ids[1]],
+      [SLUG, `${ids[0]}.${ids[1]}`],
+      [SLUG, expect.any(String)],
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }, 20_000);
 });

@@ -348,3 +348,8 @@ export function wrongWithCode(html: string, size: Size): string | undefined {
   if (new RegExp(`(?<![-\\w])(width:\\s*${width}|height:\\s*${height})px`).test(html)) return `The stage can be larger than ${width} by ${height}. Use 100% for its width and height, never ${width}px or ${height}px.`;
   return undefined;
 }
+
+/** The wall's page in the main content area. Its address names a screen, or versions. */
+export const PAGE = "prototype-wall";
+/** Version ids in one address, as `a.b`. An id has no full stop. */
+export const together = (ids: readonly string[]) => ids.join(".");
