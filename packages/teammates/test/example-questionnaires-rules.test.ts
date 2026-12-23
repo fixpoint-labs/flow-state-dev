@@ -121,6 +121,11 @@ describe("a customer's file", () => {
       ["Access", "Do you use MFA?", null, ""],
     ]);
   });
+  it("takes the heading of a one-column list for a heading", () => {
+    const list = parseCsv("Question\nDo you use SSO?\nCompany name\n");
+    expect(questionsOf(list, findColumns(list)!).map((one) => one.question)).toEqual(["Do you use SSO?", "Company name"]);
+    expect(fillRows(list, { question: 0, choice: null, answer: null }, [{ row: 1, choice: null, answer: "Yes." }])).toEqual([["Question", "Answer"], ["Do you use SSO?", "Yes."], ["Company name", ""], ...list.slice(3).map(() => ["", ""])]);
+  });
   it("reads pasted lines and cells, and the ways people say yes", () => {
     expect(parsePasted("Do you?\nWill you?\n")).toEqual([["Do you?"], ["Will you?"]]);
     expect(parsePasted('Q\tA\n"Two\nlines"\tYes')).toEqual([["Q", "A"], ["Two\nlines", "Yes"]]);

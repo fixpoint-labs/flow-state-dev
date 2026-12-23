@@ -53,7 +53,13 @@ const HEADER = {
   choice: /(yes|y)\s*[/|,]?\s*(or )?\s*(no|n)\b|^compl(iant|iance|y)\b|^(in place|met)\??$/i,
   answer: /^(vendor |supplier |bidder |tenderer |your |applicant |company )?(answer|response|reply|comment|explanation|detail|narrative|supporting|notes?)/i,
 };
-const headerAt = (rows: Rows): number => rows.slice(0, 20).findIndex((row) => row.length > 1 && row.some((cell) => cell.length < 80 && !cell.endsWith("?") && HEADER.question.test(cell)));
+const headerAt = (rows: Rows): number => {
+  const wide = rows.slice(0, 20).findIndex((row) => row.length > 1 && row.some((cell) => cell.length < 80 && !cell.endsWith("?") && HEADER.question.test(cell)));
+  if (wide !== -1) return wide;
+  // A plain list may open with a cell that only names it.
+  const first = rows.findIndex((row) => row.some((cell) => cell !== ""));
+  return first !== -1 && /^(security |vendor )?(questions?|requirements?|quer(y|ies)|enquir(y|ies)):?$/i.test(rows[first]!.join("")) ? first : -1;
+};
 
 /** The question column by its heading, else the one that reads most like questions. Undefined when no column has any text. */
 export function findColumns(rows: Rows): Columns | undefined {
