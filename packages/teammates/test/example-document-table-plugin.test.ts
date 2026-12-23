@@ -160,7 +160,11 @@ describe("document-table plugin", () => {
     expect((await alice.first(id)).state).toEqual({ kind: "checked", changed: true });
     expect((await alice.send("check", { ...before, answer: "lots" })).refused).toMatch(/amount like/);
 
+    // The same words in another file: the answers stand, and the newer file is the one that opens.
+    const { file } = (await alice.first(id)).document;
     expect((await alice.add(id, "A.txt", "The fee is GBP 500 a year.")).was).toBe("same");
+    expect((await alice.first(id)).document.file).not.toBe(file);
+    expect((await alice.first(id)).state.kind).toBe("checked");
     expect((await alice.add(id, "a.txt", "The fee is GBP 600 a year.")).was).toBe("replaced");
     // A window still showing the old text can't check the new one.
     expect((await alice.send("check", before)).refused).toMatch(/changed while/);

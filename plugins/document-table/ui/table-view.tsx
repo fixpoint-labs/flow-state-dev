@@ -35,6 +35,7 @@ function useSpace(): readonly [Space, HTMLElement | null, (node: HTMLElement | n
 /** The time, moving on while something is being read, so one that was given up on shows. */
 function useNow(running: boolean): number {
   const [now, setNow] = useState(Date.now);
+  // A clock, only while something is being read.
   useEffect(() => {
     if (!running) return undefined;
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -401,6 +402,7 @@ function Done({ of, left, rest, marked, all, onClose, onGo }: { of: "marked" | "
 function Name({ name, fresh, onRename }: { name: string; fresh: boolean; onRename: (name: string) => Promise<boolean> }) {
   const [text, setText] = useState(name);
   const field = useRef<HTMLInputElement>(null);
+  // A new table is named first: its placeholder name is selected, so typing replaces it.
   useEffect(() => {
     if (fresh) field.current?.select();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -435,6 +437,7 @@ function Export({ onTable, onEvidence }: { onTable: () => void; onEvidence: () =
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  // Opened: the keyboard goes to the first choice, and a press anywhere else closes it.
   useEffect(() => {
     if (!open) return undefined;
     box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();

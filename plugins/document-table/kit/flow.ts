@@ -7,7 +7,7 @@ import { askedOf, type Cell, count, type Document, LONGEST, MOST, NO_CELL, oneLi
 import { readerName } from "./models";
 import { answersSchema, read, readingOf, readInput, suggest, suggestInput, suggestionsSchema } from "./reader";
 import { loadSample } from "./sample";
-import { addDocument, addTable, allDocuments, allTables, changeCells, changeTable, documentSchema, documentsOf, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, textOf, versionOf } from "./store";
+import { addDocument, addTable, allDocuments, allTables, changeCells, changeDocument, changeTable, documentSchema, documentsOf, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, textOf, versionOf } from "./store";
 
 const id = z.string().min(1).max(80);
 const refused = z.string().optional();
@@ -82,7 +82,11 @@ const add = action("add", z.object({ table: id, name: z.string().min(1).max(LONG
   const documents = await documentsOf(ctx, input.table);
   const there = documents.find((one) => one.name.toLowerCase() === input.name.toLowerCase());
   if (there !== undefined) {
-    if (there.version === versionOf(text)) return { document: there.id, was: "same" };
+    if (there.version === versionOf(text)) {
+      // The words are the same, so the answers stand. The file may still differ, as a signed copy does.
+      await changeDocument(ctx, there.id, (now) => ({ ...now, ...from }));
+      return { document: there.id, was: "same" };
+    }
     await replaceDocument(ctx, there.id, text, from);
     return { document: there.id, was: "replaced" };
   }

@@ -167,6 +167,7 @@ export function useTable(id: string) {
 
   const asks = (value?.table?.questions.length ?? 0) > 0;
   const asksNow = useRef(asks);
+  // `addFiles` can take a while, and a question may be asked meanwhile: it looks here when it is done.
   useEffect(() => {
     asksNow.current = asks;
   });

@@ -8,7 +8,9 @@ export const KINDS = ["text", "date", "amount", "yesno"] as const;
 export type Kind = (typeof KINDS)[number];
 export const KIND_NAME: Record<Kind, string> = { text: "Text", date: "Date", amount: "Amount", yesno: "Yes or no" };
 
+/** How many tables a user can have, documents a table, and questions a table. One table's reading is a model call per document. */
 export const MOST = { tables: 50, documents: 50, questions: 20 } as const;
+/** How many characters each may have. `file`: a document's name. */
 export const LONGEST = { name: 80, question: 200, answer: 400, file: 200 } as const;
 
 export interface Question {
@@ -232,6 +234,8 @@ const isOtherCurrency = (currency: string, quote: string): boolean => {
   return currency !== "" && currency !== "%" && named.length > 0 && !named.includes(currency);
 };
 
+/** -500, -£500 and -GBP 500. A dash with a space after it is only a dash. */
+const NEGATIVE = /(?<![\w)])[-\u2212](?:[€£$]|[A-Z]{3}\s?)?\d[\d.,]*/g;
 const PERCENTAGE = /\d+(?:[.,]\d+)?\s*\)?\s*(?:%|per\s?cent|pct|pro[zc]ent)/gi;
 
 const MONTH = `(${MONTHS.join("|")})[a-z]*\\.?`;
@@ -262,7 +266,9 @@ export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
     const amount = amountOf(answer);
     // 5% isn't 5 USD, nor the other way round.
     const said = amount?.currency === "%" ? (quote.match(PERCENTAGE) ?? []).join(" ") : quote.replace(PERCENTAGE, " ");
-    return amount !== undefined && figures(said).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
+    // A credit of 500 may be said as -500, but -500 isn't 500.
+    const figured = figures(amount !== undefined && amount.figure > 0 ? said.replace(NEGATIVE, " ") : said);
+    return amount !== undefined && figured.includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
   }
   if (kind === "date") {
     const date = dateOf(answer);

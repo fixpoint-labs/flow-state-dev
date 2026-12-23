@@ -106,11 +106,14 @@ async function docxWords(zip: Uint8Array): Promise<string> {
 }
 /** A row's cells. A form field stands around the cell it fills. */
 const cellsOf = (row: Element): Element[] => [...row.children].flatMap((one) => (one.localName === "tc" ? [one] : ["sdt", "sdtContent", "customXml", "ins"].includes(one.localName) ? cellsOf(one) : []));
+/** Whether a tracked change took this row out. Word leaves its words in place and only says so here. */
+const isGone = (row: Element): boolean => [...row.children].some((one) => one.localName === "trPr" && [...one.children].some((mark) => mark.localName === "del"));
 /** The paragraphs, and each table row on one line with its cells apart. */
 function blocks(from: Element | undefined): string[] {
   const lines: string[] = [];
   for (const child of from?.children ?? []) {
     if (child.localName === "p") lines.push(paragraph(child));
+    else if (child.localName === "tr" && isGone(child)) continue;
     else if (child.localName === "tr") lines.push(cellsOf(child).map((cell) => blocks(cell).join(" ")).join(" | "));
     else if (child.localName !== "sectPr" && child.localName !== "del") lines.push(...blocks(child));
   }

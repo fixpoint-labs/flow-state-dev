@@ -14,33 +14,34 @@ const kind = z.enum(KINDS);
 // `satisfies` holds each record to the shape the rules read, so a field added to one and not the other doesn't compile.
 export const questionSchema = z.object({ id: z.string(), text: z.string(), kind }) satisfies z.ZodType<Question>;
 export const tableSchema = z.object({ id: z.string(), name: z.string(), sample: z.boolean(), createdAt: z.number(), questions: z.array(questionSchema) }) satisfies z.ZodType<Table>;
-const answer = z.string().nullable();
+const answer = z.string().nullable().default(null);
 const cellSchema = z.object({
   reading: z
     .object({
       answer,
       quote: z.string(),
-      at: z.object({ start: z.number(), end: z.number(), page: z.number().nullable() }).nullable(),
+      at: z.object({ start: z.number(), end: z.number(), page: z.number().nullable().default(null) }).nullable().default(null),
       doubt: z.string(),
       asked: z.string(),
       version: z.string(),
     })
-    .nullable(),
-  check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable(),
-  mark: z.object({ run: z.string(), at: z.number(), asked: z.string(), version: z.string() }).nullable(),
-  trouble: z.string().nullable(),
-}) satisfies z.ZodType<Cell>;
+    .nullable()
+    .default(null),
+  check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable().default(null),
+  mark: z.object({ run: z.string(), at: z.number(), asked: z.string(), version: z.string() }).nullable().default(null),
+  trouble: z.string().nullable().default(null),
+}) satisfies z.ZodType<Cell, z.ZodTypeDef, unknown>;
 export const documentSchema = z.object({
   id: z.string(),
   table: z.string(),
   name: z.string(),
   addedAt: z.number(),
   version: z.string(),
-  pages: z.number().nullable(),
+  pages: z.number().nullable().default(null),
   scans: z.number(),
-  file: z.string().nullable(),
+  file: z.string().nullable().default(null),
   cells: z.record(cellSchema),
-}) satisfies z.ZodType<Document>;
+}) satisfies z.ZodType<Document, z.ZodTypeDef, unknown>;
 const textSchema = z.object({ text: z.string(), version: z.string() });
 
 const shared = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as const;

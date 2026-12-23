@@ -47,6 +47,7 @@ function Remove({ name, onRemove }: { name: string; onRemove: () => void }) {
   const [asking, setAsking] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const kept = useRef(false);
+  // Keeping it gives the keyboard back to the button that asked.
   useEffect(() => {
     if (!asking && kept.current) opener.current?.focus();
     kept.current = asking;

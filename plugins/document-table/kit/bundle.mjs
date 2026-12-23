@@ -128,6 +128,7 @@ var isOtherCurrency = (currency, quote) => {
   if (/\$|\bdollars?\b/i.test(quote) && !named2.some((one) => DOLLARS.includes(one))) named2.push(...DOLLARS);
   return currency !== "" && currency !== "%" && named2.length > 0 && !named2.includes(currency);
 };
+var NEGATIVE = /(?<![\w)])[-\u2212](?:[€£$]|[A-Z]{3}\s?)?\d[\d.,]*/g;
 var PERCENTAGE = /\d+(?:[.,]\d+)?\s*\)?\s*(?:%|per\s?cent|pct|pro[zc]ent)/gi;
 var MONTH = `(${MONTHS.join("|")})[a-z]*\\.?`;
 var WRITTEN = [
@@ -151,7 +152,8 @@ function isQuoted(answer2, quote, kind3) {
   if (kind3 === "amount") {
     const amount = amountOf(answer2);
     const said = amount?.currency === "%" ? (quote.match(PERCENTAGE) ?? []).join(" ") : quote.replace(PERCENTAGE, " ");
-    return amount !== void 0 && figures(said).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
+    const figured = figures(amount !== void 0 && amount.figure > 0 ? said.replace(NEGATIVE, " ") : said);
+    return amount !== void 0 && figured.includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
   }
   if (kind3 === "date") {
     const date = dateOf(answer2);
@@ -227,19 +229,19 @@ import { z } from "zod";
 var kind = z.enum(KINDS);
 var questionSchema = z.object({ id: z.string(), text: z.string(), kind });
 var tableSchema = z.object({ id: z.string(), name: z.string(), sample: z.boolean(), createdAt: z.number(), questions: z.array(questionSchema) });
-var answer = z.string().nullable();
+var answer = z.string().nullable().default(null);
 var cellSchema = z.object({
   reading: z.object({
     answer,
     quote: z.string(),
-    at: z.object({ start: z.number(), end: z.number(), page: z.number().nullable() }).nullable(),
+    at: z.object({ start: z.number(), end: z.number(), page: z.number().nullable().default(null) }).nullable().default(null),
     doubt: z.string(),
     asked: z.string(),
     version: z.string()
-  }).nullable(),
-  check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable(),
-  mark: z.object({ run: z.string(), at: z.number(), asked: z.string(), version: z.string() }).nullable(),
-  trouble: z.string().nullable()
+  }).nullable().default(null),
+  check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable().default(null),
+  mark: z.object({ run: z.string(), at: z.number(), asked: z.string(), version: z.string() }).nullable().default(null),
+  trouble: z.string().nullable().default(null)
 });
 var documentSchema = z.object({
   id: z.string(),
@@ -247,9 +249,9 @@ var documentSchema = z.object({
   name: z.string(),
   addedAt: z.number(),
   version: z.string(),
-  pages: z.number().nullable(),
+  pages: z.number().nullable().default(null),
   scans: z.number(),
-  file: z.string().nullable(),
+  file: z.string().nullable().default(null),
   cells: z.record(cellSchema)
 });
 var textSchema = z.object({ text: z.string(), version: z.string() });
@@ -987,7 +989,10 @@ var add = action("add", z3.object({ table: id, name: z3.string().min(1).max(LONG
   const documents = await documentsOf(ctx, input.table);
   const there = documents.find((one) => one.name.toLowerCase() === input.name.toLowerCase());
   if (there !== void 0) {
-    if (there.version === versionOf(text)) return { document: there.id, was: "same" };
+    if (there.version === versionOf(text)) {
+      await changeDocument(ctx, there.id, (now) => ({ ...now, ...from }));
+      return { document: there.id, was: "same" };
+    }
     await replaceDocument(ctx, there.id, text, from);
     return { document: there.id, was: "replaced" };
   }

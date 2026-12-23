@@ -117,7 +117,7 @@ describe("document-table screens", () => {
     const { unmount } = view();
     fireEvent.click(await screen.findByRole("button", { name: "New table" }));
     await screen.findByText("Drop your documents here");
-    const word = docx(`<w:tbl><w:tr><w:tc><w:p>${run("Fee")}</w:p></w:tc><w:sdt><w:sdtContent><w:tc><w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p></w:tc></w:sdtContent></w:sdt></w:tr></w:tbl>`);
+    const word = docx(`<w:tbl><w:tr><w:trPr><w:del/></w:trPr><w:tc><w:p>${run("The fee is GBP 650 a year.")}</w:p></w:tc></w:tr><w:tr><w:tc><w:p>${run("Fee")}</w:p></w:tc><w:sdt><w:sdtContent><w:tc><w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p></w:tc></w:sdtContent></w:sdt></w:tr></w:tbl>`);
     const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png"), new File(["The fee is GBP 1 a year."], "One.txt")];
     fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files } });
     expect(await screen.findByText(/Only PDF, Word/, {}, SLOW)).toBeTruthy();

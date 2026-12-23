@@ -72,6 +72,7 @@ export function Announce({ children }: { children: string }) {
 export function FullWindow({ title, bar, onClose, children }: { title: string; /** What stands in the bar, the way out included. */ bar: ReactNode; onClose: () => void; children: ReactNode }) {
   const frame = useRef<HTMLElement>(null);
   const close = useRef(onClose);
+  // The newest way to close, for the key listener below, which is set up once.
   useEffect(() => {
     close.current = onClose;
   });

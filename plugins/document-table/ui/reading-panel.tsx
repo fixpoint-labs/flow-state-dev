@@ -211,8 +211,10 @@ function Source({ document, at, missing, spot }: { document: Document; at: { sta
   const searching = words.trim().length > 1;
   const marks = searching ? found : place === null ? [] : [place];
   const current = searching ? found[turn % Math.max(1, found.length)] : place;
+  // Another answer is another search: the words looked for in the last document say nothing here.
   useEffect(() => setWords(""), [spot]);
   const pieces = useMemo(() => (text === undefined ? [] : piecesOf(text)), [text]);
+  // Bring the words behind the answer, or the one being searched for, into sight.
   useEffect(() => {
     if (box.current === null) return;
     const to = mark.current;
