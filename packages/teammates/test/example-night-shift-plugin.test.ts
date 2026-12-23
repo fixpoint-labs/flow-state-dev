@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply as applyWith, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, type JobList, labelOf, LONGEST, type Live, MOST_JOBS, NO_JOBS, quoteFrom, see, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
+import { apply as applyWith, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, type JobList, labelOf, LONGEST, type Live, MOST_JOBS, NO_JOBS, quoteFrom, readInPart, see, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
 import { asCsv, asMarkdown } from "../../../plugins/night-shift/ui/export";
 import { closePlugins, openPlugin, packExample, scriptedModel } from "./example-plugin-host";
 
@@ -130,12 +130,12 @@ describe("the rules of the job list", () => {
 
   it("sends a job back in the user's words only", () => {
     const job = jobOf(play(NO_JOBS, add("a", "Write it"), start, filed("a"), ended("a"), sign("a", "blocked", "No key.")), "a");
-    expect(goOn({ ...job, signed: { ...job.signed!, as: "needs" } }, " Use mine ")).toBe("The user's answer: Use mine\n\nGo on with the job: Write it");
+    expect(goOn({ ...job, signed: { ...job.signed!, as: "needs" } }, " Use mine ")).toMatch(/^Write it\n[^]*left open: Use mine\n/);
     // Not an answer: nobody had put a question.
-    expect(goOn({ ...job, signed: { ...job.signed!, as: "done" } }, "Shorter")).toMatch(/sent it back: Shorter\n[^]*Write it$/);
+    expect(goOn({ ...job, signed: { ...job.signed!, as: "done" } }, "Shorter")).toMatch(/^Write it\n[^]*sent it back: Shorter\n/);
     // The checker's line comes from what a teammate read, so it never becomes an instruction.
     expect(goOn(job, undefined)).not.toContain("No key.");
-    expect(goOn(job, undefined)).toContain("Write it");
+    expect(goOn(job, undefined)).toMatch(/^Write it\n/);
   });
 });
 
@@ -178,10 +178,26 @@ describe("a checked result", () => {
 
   it("clears what is done and nothing else, and collects jobs again once it is empty", () => {
     const list = play(NO_JOBS, add("a"), add("b"), add("c"), start, ...["a", "b", "c"].map((id) => filed(id)), ended("a"), sign("a", "done"), ended("b"), sign("b", "blocked"));
-    const cleared = apply(list, { do: "clear" });
+    const cleared = apply(list, { do: "clear", ids: ["a", "b"] });
     expect([cleared.jobs.map((job) => job.id), cleared.startedAt]).toEqual([["b", "c"], T]);
-    expect(apply(cleared, { do: "clear" })).toBe(cleared);
-    expect(play(over("The answer."), sign("a", "done"), { do: "clear" })).toMatchObject({ jobs: [], startedAt: null });
+    // One that got done while the user was asked about the others stays.
+    expect(apply(list, { do: "clear", ids: ["c"] })).toBe(list);
+    expect(apply(cleared, { do: "clear", ids: ["a", "b"] })).toBe(cleared);
+    expect(play(over("The answer."), sign("a", "done"), { do: "clear", ids: ["a"] })).toMatchObject({ jobs: [], startedAt: null });
+  });
+
+  it("keeps a long answer whole, and says so when even that is cut", () => {
+    const long = "word ".repeat(9_000) + "END OF CHAPTER";
+    const job = jobOf(play(over(long), sign("a", "done", "A chapter.", 1, "END OF CHAPTER")), "a");
+    expect([job.ending!.said, readInPart(job)]).toEqual([long, true]);
+    expect(readInPart(jobOf(play(over("The answer."), sign("a", "done")), "a"))).toBe(false);
+    expect(jobOf(over("x".repeat(LONGEST.said + 1)), "a").ending!.said).toMatch(/x\n\n\[Cut here/);
+  });
+
+  it("says a job was called off, whatever the checker makes of it", () => {
+    const off = { ...running, status: "cancelled", completedAt: T + 1 };
+    expect(at(play(NO_JOBS, add("a"), start, filed("a")), "a", off)).toMatchObject({ is: "blocked", line: "Called off before it finished" });
+    expect(at(play(NO_JOBS, add("a"), start, filed("a"), ended("a", "cancelled", ""), sign("a", "needs", "Go on?")), "a")).toMatchObject({ is: "blocked", line: "Called off before it finished" });
   });
 
   it("exports every job, and an answer can neither break the file nor run in a spreadsheet", () => {

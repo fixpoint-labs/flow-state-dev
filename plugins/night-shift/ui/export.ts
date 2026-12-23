@@ -1,5 +1,5 @@
 /** The list as something to take elsewhere: Markdown to paste, CSV for a spreadsheet. */
-import { isMoving, type Seen, STATUS } from "./rules";
+import { isMoving, readInPart, type Seen, STATUS } from "./rules";
 
 const line = (text: string) => text.trim().replace(/\s+/g, " ");
 /** Whose word the status is. Empty while nobody has judged the job. */
@@ -12,7 +12,7 @@ export function asMarkdown(seen: readonly Seen[]): string {
     return [
       `## ${line(one.job.text)}`,
       "",
-      `- Status: ${STATUS[one.is]}${by === "" ? "" : ` (${by === "You" ? "marked by you" : "checked by Job Checker"})`}`,
+      `- Status: ${STATUS[one.is]}${by === "" ? "" : ` (${by === "You" ? "marked by you" : `checked by Job Checker${readInPart(one.job) ? ", which read only the start of the answer" : ""}`})`}`,
       `- For: ${one.job.toName}`,
       ...(one.line === "" ? [] : [`- Result: ${line(one.line)}`]),
       ...(one.job.ending === null || one.job.ending.said.trim() === "" ? [] : ["", ...one.job.ending.said.trim().split("\n").map((text) => `> ${text}`.trimEnd())]),

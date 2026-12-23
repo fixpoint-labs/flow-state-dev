@@ -1,7 +1,7 @@
 /** What the checker can do: read the jobs on the list, and sign one off. It can't add, start or change a job: that is the user's. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { LONGEST, type JobList } from "../ui/rules";
+import { LONGEST, type JobList, wordCount } from "../ui/rules";
 import { editList, readList, resources } from "./store";
 
 const answer = z.object({ said: z.string() });
@@ -12,7 +12,7 @@ function listInWords(list: JobList): string {
   return [
     list.startedAt === null ? "The jobs haven't been started." : "The jobs have been started.",
     ...list.jobs.map((job) => {
-      const state = job.settled ? "marked done by the user" : job.signed !== null ? `signed off as ${job.signed.as}: ${job.signed.line}` : job.ending !== null ? `finished (${job.ending.how}), not signed off` : job.taskId !== null ? "still open" : "not handed over";
+      const state = job.settled ? "marked done by the user" : job.signed !== null ? `signed off as ${job.signed.as}: ${job.signed.line}` : job.ending !== null ? `finished (${job.ending.how}, ${wordCount(job.ending.said)} words), not signed off` : job.taskId !== null ? "still open" : "not handed over";
       return `- ${job.toName}, task ${job.taskId ?? "none"}, ${state}. The job: ${JSON.stringify(job.text)}`;
     }),
   ].join("\n");
@@ -20,7 +20,7 @@ function listInWords(list: JobList): string {
 
 const readJobList = handler({
   name: "readJobList",
-  description: "Read the jobs on the user's job list: what was wanted, who has it, its task's id and where it stands.",
+  description: "Read the jobs on the user's job list: what was wanted, who has it, its task's id, where it stands and how many words the answer has.",
   inputSchema: z.object({}),
   outputSchema: answer,
   resources,

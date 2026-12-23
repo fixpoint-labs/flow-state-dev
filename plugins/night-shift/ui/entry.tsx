@@ -2,7 +2,7 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Held, useKept } from "./api";
 import { judge } from "./export";
-import { isMoving, type Job, plain, type Seen, STATUS } from "./rules";
+import { isMoving, type Job, plain, readInPart, type Seen, STATUS, wordCount } from "./rules";
 import { Button } from "./shared/parts";
 import type { Links } from "./shared/page";
 
@@ -13,7 +13,7 @@ const when = (at: number): string => {
   return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
 
-/** A button that can't be undone: the first press asks, in its place. */
+/** A button that can't be undone: the first press asks, in its place. The second press of a double-click is not an answer. */
 export function Sure({ label, question, yes, no, busy, describedBy, onYes }: { label: string; question: string; yes: string; no: string; busy: boolean; describedBy?: string; onYes: () => void }) {
   const [open, setOpen] = useState<boolean>();
   const keep = useRef<HTMLButtonElement>(null);
@@ -30,7 +30,7 @@ export function Sure({ label, question, yes, no, busy, describedBy, onYes }: { l
   return (
     <span className="ns-sure" role="group" aria-label={question}>
       <span>{question}</span>
-      <Button look="danger" disabled={busy} onClick={onYes}>
+      <Button look="danger" disabled={busy} onClick={(event) => event.detail < 2 && onYes()}>
         {yes}
       </Button>
       <Button ref={keep} disabled={busy} onClick={() => setOpen(false)}>
@@ -39,6 +39,18 @@ export function Sure({ label, question, yes, no, busy, describedBy, onYes }: { l
     </span>
   );
 }
+
+/** `text` with its web addresses as links. Each shows where it goes, as an answer can't be trusted to say. */
+const linked = (text: string): ReactNode[] =>
+  text.split(/(https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?])/).map((part, at) =>
+    at % 2 === 0 ? (
+      part
+    ) : (
+      <a key={at} href={part} target="_blank" rel="noreferrer noopener">
+        {part}
+      </a>
+    ),
+  );
 
 /** Takes the user's words. What was typed stays when it doesn't go through. */
 function Words({ keep, label, placeholder, send, busy, primary, focus = false, onSend, children }: { keep: string; label: string; placeholder: string; send: string; busy: boolean; primary: boolean; focus?: boolean; onSend: (words: string) => Promise<boolean>; children?: ReactNode }) {
@@ -136,7 +148,7 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
   const quote = isMoving(is) || wait !== null || job.signed?.quote === job.signed?.line ? null : (job.signed?.quote ?? null);
   const answer = (
     <div className="ns-said" tabIndex={0} role="group" aria-label={`Answer from ${job.toName}`}>
-      {said}
+      {linked(said)}
     </div>
   );
   const by = judge(one);
@@ -146,7 +158,7 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
   /** Its question is answered here, so calling it off stands beside that. */
   const answering = is === "needs" && elsewhere === undefined;
   const drop = () => void held?.drop(job);
-  const callOff = <Sure label="Call off" question="Stop this job?" yes="Stop it" no="Keep it going" busy={busy} describedBy={title} onYes={drop} />;
+  const callOff = <Sure label="Call off" question="Stop this job? It stays on the list." yes="Stop it" no="Keep it going" busy={busy} describedBy={title} onYes={() => void held?.callOff(job)} />;
   return (
     <Root className="ns-entry" data-is={is} data-beside={beside || undefined} aria-labelledby={title}>
       <span className="ns-status">{STATUS[is]}</span>
@@ -160,14 +172,14 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
         )}
         {by === "" ? null : (
           <p className="ns-by" data-by={by}>
-            {by === "You" ? "Marked done by you" : is === "done" ? "Checked by Job Checker" : "Job Checker's reading"}
+            {by === "You" ? "Marked done by you" : `${is === "done" ? "Checked by Job Checker" : "Job Checker's reading"}${readInPart(job) ? ", which read only the start of this long answer" : ""}`}
           </p>
         )}
         {said === "" || said === line ? null : beside ? (
           answer
         ) : (
           <details>
-            <summary>Read the full answer</summary>
+            <summary>Read the full answer ({wordCount(said).toLocaleString()} words)</summary>
             {answer}
           </details>
         )}
@@ -201,7 +213,14 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
             {open && !answering ? (
               <div className="ns-acts">
                 {go === undefined ? null : <Button onClick={go}>See the question</Button>}
-                {callOff}
+                {/* Nothing is going any more, or not yet, so there is nothing to call off. */}
+                {is === "checking" || job.taskId === null ? (
+                  <Button look="quiet" disabled={busy} onClick={drop} aria-describedby={title}>
+                    Remove
+                  </Button>
+                ) : (
+                  callOff
+                )}
               </div>
             ) : open ? null : (
               <Ended key={`${job.id} ${job.turn}`} one={one} held={held} busy={busy} title={title} onDrop={drop} />

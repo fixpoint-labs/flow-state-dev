@@ -115,6 +115,7 @@
   border-top: 1px solid var(--line);
 }
 .ns-entry-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--s1);

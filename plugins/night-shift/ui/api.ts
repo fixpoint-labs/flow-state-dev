@@ -122,17 +122,19 @@ async function stop(client: Client, task: Pick<BoardTask, "id" | "run">, worker:
   if (task.run != null) {
     const { flow } = await teammateOf(client, worker);
     await client.flow(flow).request(task.run.requestId).abort().catch((error: unknown) => {
-      if (!/terminal state/.test(errorText(error))) throw error; // It ended by itself.
+      // It has ended by itself, or it stopped to ask the user something.
+      if (!/terminal state/.test(JSON.stringify((error as { body?: unknown }).body ?? ""))) throw error;
     });
   }
   await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" }).catch((error: unknown) => {
     if (!/\b(done|failed|cancelled)\b/.test(errorText(error))) throw error; // Ended in the meantime, or with its run.
   });
 }
-/** Call off whatever of `job` is still going, whether or not this window has heard of it. */
-async function stopJob(client: Client, job: Job): Promise<void> {
-  const going = (await tasksNow(client)).filter((task) => task.labels.some((label) => label.startsWith(`${job.id}:`)) && !["done", "failed", "cancelled"].includes(task.status));
-  for (const task of going) await stop(client, task, job.to);
+/** Call off whatever of `job` is still going, whether or not this window has heard of it. Answers whether it has any task at all. */
+async function stopJob(client: Client, job: Job): Promise<boolean> {
+  const its = (await tasksNow(client)).filter((task) => task.labels.some((label) => label.startsWith(`${job.id}:`)));
+  for (const task of its) if (!["done", "failed", "cancelled"].includes(task.status)) await stop(client, task, job.to);
+  return its.length > 0;
 }
 
 /** An edit as a screen sends it: the server says when. */
@@ -150,14 +152,20 @@ export interface Held {
   readonly busy: ReadonlySet<string>;
   /** Resolves with whether it was done. */
   readonly add: (job: Omit<NewJob, "id">) => Promise<boolean>;
+  /** Take it off the list, and stop it if it is going. */
   readonly drop: (job: Job) => Promise<boolean>;
+  /** Stop it, and keep it on the list. */
+  readonly callOff: (job: Job) => Promise<boolean>;
   readonly start: () => Promise<void>;
   /** Start a job that never started, or send a finished one back, with the user's words: an answer when it asked for one, else what should change. */
   readonly send: (job: Job, words?: string) => Promise<boolean>;
   readonly answer: (job: Job, wait: Wait, answer: string | boolean) => Promise<boolean>;
   /** The user's own word on how it ended. */
   readonly settle: (job: Job, done: boolean) => Promise<boolean>;
-  readonly clear: () => Promise<boolean>;
+  /** Hand over a job that was started and never reached its teammate: the page that was handing it over closed. */
+  readonly resume: (job: Job) => Promise<boolean>;
+  /** Take these jobs off the list, as far as they are done. */
+  readonly clear: (ids: readonly string[]) => Promise<boolean>;
 }
 
 export function useJobs(): Held {
@@ -172,11 +180,11 @@ export function useJobs(): Held {
   const list = base ?? NO_JOBS;
 
   const edit = useCallback(
-    async (one: Sent): Promise<JobList | undefined> => {
+    async (one: Sent, quiet = false): Promise<JobList | undefined> => {
       const done = await run<{ list: JobList; refused?: string }>("edit", { edit: one });
       setAnswered((now) => (now !== undefined && now.version > done.list.version ? now : done.list));
       if (done.refused === undefined) return done.list;
-      setProblem(done.refused);
+      if (!quiet) setProblem(done.refused);
       return undefined;
     },
     [run],
@@ -249,6 +257,13 @@ export function useJobs(): Held {
         await stopJob(client, job);
         return (await edit({ do: "drop", id: job.id })) !== undefined;
       }),
+    callOff: (job) =>
+      during(job.id, async () => {
+        const known = await stopJob(client, job);
+        refresh();
+        // Its task is gone from Teammates, so there is nothing left to stop or to hear from.
+        return known || (await edit({ do: "drop", id: job.id })) !== undefined;
+      }),
     start: async () => {
       await during("start", async () => {
         const next = await edit({ do: "start" });
@@ -273,7 +288,13 @@ export function useJobs(): Held {
         return true;
       }),
     settle: (job, done) => during(job.id, async () => (await edit({ do: "settle", id: job.id, turn: job.turn, done })) !== undefined),
-    clear: () => during("clear", async () => (await edit({ do: "clear" })) !== undefined),
+    resume: (job) =>
+      during(job.id, async () => {
+        // Another window may be at it already, which is as good.
+        const taken = (await edit({ do: "hand", id: job.id, turn: job.turn }, true))?.jobs.find((one) => one.id === job.id);
+        return taken !== undefined && (await hand(taken));
+      }),
+    clear: (ids) => during("clear", async () => (await edit({ do: "clear", ids })) !== undefined),
   };
 }
 

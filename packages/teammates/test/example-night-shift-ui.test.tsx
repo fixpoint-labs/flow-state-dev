@@ -81,7 +81,7 @@ describe("night-shift screens", () => {
     await headline("1 done, 1 blocked, 1 needs you");
     expect(screen.getAllByRole("listitem").map((one) => within(one).getByRole("heading").textContent)).toEqual([JOBS.needs, JOBS.blocked, JOBS.done]);
     expect(entry(JOBS.blocked).getByText("It needs a newer Node.")).toBeTruthy();
-    fireEvent.click(entry(JOBS.done).getByText("Read the full answer"));
+    fireEvent.click(entry(JOBS.done).getByText(/^Read the full answer/));
     expect(entry(JOBS.done).getByText("The middle option fits best. It costs half as much.")).toBeTruthy();
     expect(entry(JOBS.done).getByText("“costs half as much”")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("1 needs you")).toBeTruthy(), SOON);
@@ -115,7 +115,8 @@ describe("night-shift screens", () => {
     await waitFor(() => expect((entry(JOBS.slow).getByRole("button", { name: "Call off" }) as HTMLButtonElement).disabled).toBe(false), SOON);
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Call off" }));
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
-    await headline("1 done, 1 blocked");
+    await headline("1 done, 2 blocked");
+    expect(entry(JOBS.slow).getByText("Called off before it finished")).toBeTruthy();
     // Called off means stopped, not only out of sight.
     expect((await tasksOf(app)).find((task) => task.goal === JOBS.slow)?.status).toBe("cancelled");
     await waitFor(() => expect(model.stopped).toEqual([JOBS.slow]), SOON);
@@ -145,7 +146,7 @@ describe("night-shift screens", () => {
     await waitFor(() => expect((entry(JOBS.slow).getByRole("button", { name: "Call off" }) as HTMLButtonElement).disabled).toBe(false), SOON);
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Call off" }));
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
-    await waitFor(() => expect(screen.queryByRole("listitem", { name: JOBS.slow })).toBeNull(), SOON);
+    await waitFor(() => expect(entry(JOBS.slow).getByText("Called off before it finished")).toBeTruthy(), SOON);
     expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]);
   }, 60_000);
 
@@ -166,7 +167,7 @@ describe("night-shift screens", () => {
     // The question is still open, so one press tries again.
     down = false;
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Stop it" }));
-    await waitFor(() => expect(screen.queryByRole("listitem", { name: JOBS.slow })).toBeNull(), SOON);
+    await waitFor(() => expect(entry(JOBS.slow).getByText("Called off before it finished")).toBeTruthy(), SOON);
     await waitFor(() => expect(model.stopped).toEqual([JOBS.slow]), SOON);
     expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]);
   }, 60_000);
@@ -281,6 +282,63 @@ describe("night-shift screens", () => {
     expect(entry(JOBS.slow).getByText("Ready")).toBeTruthy();
     fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Remove" }));
     await waitFor(async () => expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]), SOON);
+  }, 60_000);
+
+  it("calls off a job that waits for an answer, and keeps it to try again or remove", async () => {
+    const { app, show } = await open();
+    show();
+    await drop(JOBS.needs, "Writer");
+    startJobs();
+    await headline("1 needs you");
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Call off" }));
+    // The second press of a double-click on "Call off" lands here, and stops nothing.
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Stop it" }), { detail: 2 });
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Keep it going" }));
+    expect(entry(JOBS.needs).getByText("Needs you")).toBeTruthy();
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Call off" }));
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Stop it" }));
+    await headline("1 blocked");
+    expect(screen.queryByText(/didn't go through/)).toBeNull();
+    expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]);
+    await waitFor(() => expect((entry(JOBS.needs).getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(false), SOON);
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Try again" }));
+    await headline("1 needs you");
+  }, 60_000);
+
+  it("starts the jobs that a closed page left behind", async () => {
+    const { app, show } = await open();
+    const edit = async (one: Record<string, unknown>) => (await app.client().flow(SLUG).send("edit", { edit: one }, { sessionId: "closed-window" })).result({ pollMs: 50 });
+    for (const text of [JOBS.done, JOBS.blocked]) await edit({ do: "add", job: { id: text.slice(0, 7).trim(), text, to: "teammates.writer", toName: "Writer", codeWith: null } });
+    await edit({ do: "start" });
+    const early = show();
+    await headline("Handing out the jobs");
+    expect(screen.queryByText(/You can close this page/)).toBeNull();
+    early.unmount();
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + 61_000);
+    show();
+    await headline("1 done, 1 blocked");
+    expect(await tasksOf(app)).toHaveLength(2);
+  }, 60_000);
+
+  it("keeps the box and the words in it when the list fills up, and never moves the keyboard into another job's answer", async () => {
+    const { app, show } = await open();
+    show();
+    await drop(JOBS.needs, "Writer");
+    startJobs();
+    await headline("1 needs you");
+    const edit = async (one: Record<string, unknown>) => (await app.client().flow(SLUG).send("edit", { edit: one }, { sessionId: "setup" })).result({ pollMs: 50 });
+    for (let n = 1; n <= 6; n++) await edit({ do: "add", job: { id: `more-${n}`, text: `More ${n}`, to: "teammates.writer", toName: "Writer", codeWith: null } });
+    await screen.findByRole("heading", { name: "More 6" }, SOON);
+    const box = screen.getByLabelText("What needs doing?") as HTMLTextAreaElement;
+    box.focus();
+    await drop("The eighth", "Writer", "Add and start");
+    expect(await screen.findByText(/The list holds 8 jobs/, undefined, SOON)).toBeTruthy();
+    fireEvent.change(box, { target: { value: "The ninth" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe("The ninth");
+    expect(entry(JOBS.needs).getByLabelText(/^Your answer to/)).toHaveProperty("value", "");
   }, 60_000);
 
   it("gives back every job that couldn't be added, one after the other", async () => {

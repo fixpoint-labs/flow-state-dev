@@ -16,13 +16,16 @@ import { z } from "zod";
 // ../../plugins/night-shift/ui/rules.ts
 var NO_JOBS = { startedAt: null, jobs: [], version: 0 };
 var MOST_JOBS = 8;
-var LONGEST = { text: 600, line: 140, quote: 300, said: 12e3, refused: 400 };
+var LONGEST = { text: 600, line: 140, quote: 300, said: 6e4, refused: 400 };
 var CHECK_MS = 3 * 6e4;
 var HAND_OVER_MS = 6e4;
 var Refused = class extends Error {
 };
 var oneLine = (text) => text.trim().replace(/\s+/g, " ");
 var cut = (text, most) => text.length > most ? `${text.slice(0, most - 1)}\u2026` : text;
+var kept = (said) => said.length > LONGEST.said ? `${said.slice(0, LONGEST.said)}
+
+[Cut here: the answer is longer than a list keeps.]` : said;
 var level = (text) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2014]/g, "-").replace(/\u00a0/g, " ");
 function quoteFrom(said, quote) {
   const shown = oneLine(plain(said));
@@ -78,7 +81,7 @@ function changed(list, edit2, fresh) {
     case "refused":
       return put({ ...jobOf(edit2.id), handedAt: null, refused: cut(oneLine(edit2.why), LONGEST.refused) });
     case "clear":
-      return keep(list.jobs.filter((one) => !isDone(one)));
+      return keep(list.jobs.filter((one) => !(isDone(one) && edit2.ids.includes(one.id))));
     case "settle": {
       const job2 = jobOf(edit2.id);
       if (edit2.turn !== job2.turn) throw new Refused("That job has moved on in another window. Read it again first.");
@@ -88,7 +91,7 @@ function changed(list, edit2, fresh) {
     case "ended": {
       const job2 = list.jobs.find((one) => one.id === edit2.id);
       if (job2 === void 0) return list;
-      const heard = { handedAt: null, refused: null, ending: { ...edit2.ending, said: cut(edit2.ending.said, LONGEST.said) }, signed: null };
+      const heard = { handedAt: null, refused: null, ending: { ...edit2.ending, said: kept(edit2.ending.said) }, signed: null };
       if (edit2.taskId === job2.taskId) return put({ ...job2, ...heard });
       return edit2.key === job2.next ? put({ ...job2, ...heard, turn: job2.turn + 1, next: fresh, taskId: edit2.taskId, settled: false }) : list;
     }
@@ -121,8 +124,9 @@ var wordsOf = (output) => {
 function plain(said) {
   const code = [];
   const aside = (_mark, inner) => `\uE000${code.push(inner) - 1}\uE001`;
-  return said.replace(/```[^\n]*\n([^]*?)```/g, aside).replace(/`([^`\n]+)`/g, aside).replace(/(?<!\w)(\*\*|__)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2").replace(/^#+\s+/gm, "").replace(/^\s*[-*]\s+/gm, "\u2022 ").replace(/\ue000(\d+)\ue001/g, (mark2, at) => code[Number(at)] ?? mark2).trim();
+  return said.replace(/```[^\n]*\n([^]*?)```/g, aside).replace(/`([^`\n]+)`/g, aside).replace(/\[([^\]\n]+)\]\((https?:[^\s)]+)\)/g, "$1 ($2)").replace(/(?<!\w)(\*\*|__)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2").replace(/^#+\s+/gm, "").replace(/^\s*[-*]\s+/gm, "\u2022 ").replace(/\ue000(\d+)\ue001/g, (mark2, at) => code[Number(at)] ?? mark2).trim();
 }
+var wordCount = (text) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
 // ../../plugins/night-shift/kit/store.ts
 var id = z.string().min(1).max(80);
@@ -151,7 +155,7 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("filed"), id, turn: z.number().int().positive(), taskId: id }),
   z.object({ do: z.literal("refused"), id, why: z.string() }),
   z.object({ do: z.literal("settle"), id, turn: z.number().int().positive(), done: z.boolean() }),
-  z.object({ do: z.literal("clear") })
+  z.object({ do: z.literal("clear"), ids: z.array(id).max(50) })
 ]);
 var resources = {
   nightShift: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: NO_JOBS })
@@ -188,8 +192,8 @@ var show = defineView({
 });
 var waiting = defineView({
   scope: "user",
-  description: "How many jobs came back with a question for the user.",
-  block: handler({ name: "waiting", inputSchema: z2.object({}), outputSchema: z2.number(), resources, execute: (_input, ctx) => readList(ctx).jobs.filter((job2) => job2.ending !== null && !job2.settled && job2.signed?.as === "needs").length })
+  description: "How many jobs wait for the user.",
+  block: handler({ name: "waiting", inputSchema: z2.object({}), outputSchema: z2.number(), resources, execute: (_input, ctx) => readList(ctx).jobs.filter((job2) => job2.ending !== null && !job2.settled && job2.signed?.as === "needs" || job2.taskId === null && job2.refused !== null).length })
 });
 var createFlow = () => defineFlow({ kind: "night-shift", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show, waiting } })({ id: "night-shift" });
 
@@ -266,14 +270,14 @@ function listInWords(list) {
   return [
     list.startedAt === null ? "The jobs haven't been started." : "The jobs have been started.",
     ...list.jobs.map((job2) => {
-      const state = job2.settled ? "marked done by the user" : job2.signed !== null ? `signed off as ${job2.signed.as}: ${job2.signed.line}` : job2.ending !== null ? `finished (${job2.ending.how}), not signed off` : job2.taskId !== null ? "still open" : "not handed over";
+      const state = job2.settled ? "marked done by the user" : job2.signed !== null ? `signed off as ${job2.signed.as}: ${job2.signed.line}` : job2.ending !== null ? `finished (${job2.ending.how}, ${wordCount(job2.ending.said)} words), not signed off` : job2.taskId !== null ? "still open" : "not handed over";
       return `- ${job2.toName}, task ${job2.taskId ?? "none"}, ${state}. The job: ${JSON.stringify(job2.text)}`;
     })
   ].join("\n");
 }
 var readJobList = handler3({
   name: "readJobList",
-  description: "Read the jobs on the user's job list: what was wanted, who has it, its task's id and where it stands.",
+  description: "Read the jobs on the user's job list: what was wanted, who has it, its task's id, where it stands and how many words the answer has.",
   inputSchema: z4.object({}),
   outputSchema: answer,
   resources,
@@ -313,7 +317,7 @@ var index_default = defineKit({
     mainScreen(input, {
       slug: "night-shift",
       title: "Job List",
-      icon: "list-checks",
+      icon: "clock",
       waiting: "night-shift/waiting",
       page: ui("list-page.tsx"),
       fallback: { sheet: ui("list-sheet.tsx"), row: ui("launch.tsx") }

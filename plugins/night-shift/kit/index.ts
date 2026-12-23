@@ -22,7 +22,7 @@ export default defineKit({
       mainScreen(input, {
         slug: "night-shift",
         title: "Job List",
-        icon: "list-checks",
+        icon: "clock",
         waiting: "night-shift/waiting",
         page: ui("list-page.tsx"),
         fallback: { sheet: ui("list-sheet.tsx"), row: ui("launch.tsx") },

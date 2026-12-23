@@ -46,7 +46,6 @@ function Composer({ held, primary, started, focus }: { held: Held; primary: bool
     event.preventDefault();
     void add();
   };
-  if (full) return <p className="ns-soft ns-full">The list holds {MOST_JOBS} jobs. {started ? "Clear or remove some to add more." : "Start these before you add more."}</p>;
   return (
     <form className="ns-composer" onSubmit={submit}>
       <label htmlFor="ns-job">What needs doing?</label>
@@ -62,10 +61,12 @@ function Composer({ held, primary, started, focus }: { held: Held; primary: bool
             ))}
           </select>
         </label>
-        <Button type="submit" look={primary ? "primary" : undefined} disabled={hand === undefined || text.trim() === ""}>
+        <Button type="submit" look={primary ? "primary" : undefined} disabled={hand === undefined || full || text.trim() === ""}>
           {started ? "Add and start" : "Add job"}
         </Button>
       </div>
+      {/* The box stays: whoever is typing the next job keeps their words and their place. */}
+      {full ? <p className="ns-soft">The list holds {MOST_JOBS} jobs. {started ? "Clear or remove some to add this one." : "Start these before you add more."}</p> : null}
     </form>
   );
 }
@@ -135,9 +136,9 @@ const STAY_ON = "They run on this computer, so it has to stay on and awake with 
 /** The headline, and the one thing to know now. */
 function wordsOf({ list, busy }: Held, seen: readonly Seen[]): [string, string] {
   const many = seen.length;
-  if (many === 0) return ["Hand over several jobs at once", "Each goes to the teammate you pick. Every result is checked against what you asked for, with the words that show it."];
+  if (many === 0) return ["Hand over several jobs at once", "Each goes to the teammate you pick. Job Checker compares each result with what you asked for, and shows the words it went by."];
   if (list.startedAt === null) return [many === 1 ? "1 job ready to start" : `${many} jobs ready to start`, "Add more, or start them. They run side by side."];
-  if (list.jobs.some((job) => job.taskId === null && busy.has(job.id))) return ["Handing out the jobs", "Keep this page open for a moment."];
+  if (seen.some(({ job, is }) => job.taskId === null && (is === "queued" || busy.has(job.id)))) return ["Handing out the jobs", "Keep this page open until they have all started."];
   if (seen.some((one) => isMoving(one.is))) return [tally(seen), STAY_ON];
   const needs = seen.filter((one) => one.is === "needs");
   if (needs.length > 0) return [tally(seen), needs.some((one) => one.wait?.takes !== "elsewhere") ? "Answer, and the job goes on." : "Open Job Checker in the sidebar to answer."];
@@ -156,12 +157,12 @@ function useKeyboardIn(root: RefObject<HTMLDivElement | null>, headline: RefObje
       if (document.activeElement === null || document.activeElement === document.body) before?.focus?.();
     };
   }, [root, ready]);
-  // A button or a field can go away under the keyboard, in answer to it or because a job moved on. The keyboard stays on the list.
+  // A button or a field can go away under the keyboard, in answer to it or because a job moved on. The keyboard goes to the headline.
   const last = useRef<Element | null>(null);
   useEffect(() => {
     if (last.current === null || last.current.isConnected || document.activeElement !== document.body) return;
-    const next = window.matchMedia("(pointer: coarse)").matches ? null : root.current?.querySelector<HTMLElement>(".ns-answer .ns-field");
-    (next ?? headline.current)?.focus({ preventScroll: true });
+    // Never into another field: what is being typed would go to the wrong job.
+    headline.current?.focus({ preventScroll: true });
   });
   return (event: FocusEvent) => {
     last.current = event.target;
@@ -214,6 +215,15 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     return () => window.removeEventListener("beforeunload", hold);
   }, [handing]);
 
+  /** Jobs this window has tried to pick up. Once each: what stands in the way is for the user to see. */
+  const picked = useRef(new Set<string>());
+  useEffect(() => {
+    const left = seen.find(({ job, is }) => is === "unsent" && job.refused === null && !picked.current.has(job.id));
+    if (left === undefined || busy.size > 0 || !ready) return;
+    picked.current.add(left.job.id);
+    void held.resume(left.job);
+  });
+
   const started = list.startedAt !== null;
   const shown = started ? inOrder(seen) : seen;
   const open = shown.find((one) => one.job.id === item) ?? shown.find((one) => one.job.id === stays.current) ?? shown[0];
@@ -246,7 +256,8 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
 
   const [title, under] = wordsOf(held, seen);
   const firstNeed = shown.find((one) => one.is === "needs" && one.wait?.takes !== "elsewhere");
-  const done = seen.filter((one) => one.is === "done").length;
+  const finished = seen.filter((one) => one.is === "done").map((one) => one.job.id);
+  const done = finished.length;
   const start = async () => {
     const going = held.start();
     // The button that was pressed goes, and the headline says what is happening.
@@ -291,7 +302,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
               {started ? (
                 <>
                   <Export seen={shown} />
-                  {done > 0 ? <Sure label="Clear finished" question={`Take ${done === 1 ? "1 finished job" : `${done} finished jobs`} off the list?`} yes="Clear" no="Keep" busy={busy.size > 0} onYes={() => void held.clear()} /> : null}
+                  {done > 0 ? <Sure label="Clear finished" question={`Take ${done === 1 ? "1 finished job" : `${done} finished jobs`} off the list?`} yes="Clear" no="Keep" busy={busy.size > 0} onYes={() => void held.clear(finished)} /> : null}
                 </>
               ) : (
                 <>

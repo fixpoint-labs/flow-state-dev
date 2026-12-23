@@ -48,7 +48,9 @@ export interface JobList {
 export const NO_JOBS: JobList = { startedAt: null, jobs: [], version: 0 };
 export const MOST_JOBS = 8;
 /** Most characters kept: a job's `text`, the one `line` on its row, the checker's `quote`, all a teammate `said` at the end, and why a hand-over was `refused`. The first three are refused when longer, the others cut. */
-export const LONGEST = { text: 600, line: 140, quote: 300, said: 12_000, refused: 400 } as const;
+export const LONGEST = { text: 600, line: 140, quote: 300, said: 60_000, refused: 400 } as const;
+/** How much of an answer the checker is given to read: the most Teammates hands a teammate of a task's result. */
+const CHECKER_READS = 20_000;
 /** How long the checker gets to read an answer before the list says nobody has checked it. */
 export const CHECK_MS = 3 * 60_000;
 
@@ -68,8 +70,8 @@ export type Edit =
   | { readonly do: "refused"; readonly id: string; readonly why: string }
   /** The user's own word on how turn `turn` ended: done, or back to what the checker made of it. */
   | { readonly do: "settle"; readonly id: string; readonly turn: number; readonly done: boolean }
-  /** Take every job that is done off the list. */
-  | { readonly do: "clear" };
+  /** Take the jobs named off the list, as far as they are done. */
+  | { readonly do: "clear"; readonly ids: readonly string[] };
 /** What only the server writes: a task's ending, and the checker's reading of it. */
 export type Heard =
   | { readonly do: "ended"; readonly id: string; readonly key: string; readonly taskId: string; readonly ending: NonNullable<Job["ending"]> }
@@ -80,6 +82,8 @@ export class Refused extends Error {}
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+/** An answer as the list keeps it. One that is cut says so at its end, on the screen and in what is exported. */
+const kept = (said: string) => (said.length > LONGEST.said ? `${said.slice(0, LONGEST.said)}\n\n[Cut here: the answer is longer than a list keeps.]` : said);
 /** Letter for letter the same length, so a place found in one is the same place in the other. */
 const level = (text: string) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2014]/g, "-").replace(/\u00a0/g, " ");
 /** The passage of `said` that `quote` copies, as `said` has it: read as it was written, or as the list shows it. Line breaks and the shape of quotation marks and dashes don't count; any other difference does. */
@@ -147,7 +151,7 @@ function changed(list: JobList, edit: Edit | Heard, fresh: string): Omit<JobList
     case "refused":
       return put({ ...jobOf(edit.id), handedAt: null, refused: cut(oneLine(edit.why), LONGEST.refused) });
     case "clear":
-      return keep(list.jobs.filter((one) => !isDone(one)));
+      return keep(list.jobs.filter((one) => !(isDone(one) && edit.ids.includes(one.id))));
     case "settle": {
       const job = jobOf(edit.id);
       if (edit.turn !== job.turn) throw new Refused("That job has moved on in another window. Read it again first.");
@@ -157,7 +161,7 @@ function changed(list: JobList, edit: Edit | Heard, fresh: string): Omit<JobList
     case "ended": {
       const job = list.jobs.find((one) => one.id === edit.id);
       if (job === undefined) return list;
-      const heard = { handedAt: null, refused: null, ending: { ...edit.ending, said: cut(edit.ending.said, LONGEST.said) }, signed: null };
+      const heard = { handedAt: null, refused: null, ending: { ...edit.ending, said: kept(edit.ending.said) }, signed: null };
       if (edit.taskId === job.taskId) return put({ ...job, ...heard });
       // A quick task ends before the screen has said which one it filed.
       return edit.key === job.next ? put({ ...job, ...heard, turn: job.turn + 1, next: fresh, taskId: edit.taskId, settled: false }) : list;
@@ -248,6 +252,7 @@ export function plain(said: string): string {
   return said
     .replace(/```[^\n]*\n([^]*?)```/g, aside)
     .replace(/`([^`\n]+)`/g, aside)
+    .replace(/\[([^\]\n]+)\]\((https?:[^\s)]+)\)/g, "$1 ($2)")
     .replace(/(?<!\w)(\*\*|__)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
     .replace(/^#+\s+/gm, "")
     .replace(/^\s*[-*]\s+/gm, "\u2022 ")
@@ -255,6 +260,7 @@ export function plain(said: string): string {
     .trim();
 }
 
+const CALLED_OFF = "Called off before it finished";
 /** What became of `job`, from the record, its live task and the clock. */
 export function see(list: JobList, job: Job, live: Live | undefined, now: number): Seen {
   const seen = (is: Standing, line: string, at: number | null = null, wait: Wait | null = null): Seen => ({ job, is, line, at, wait });
@@ -267,13 +273,14 @@ export function see(list: JobList, job: Job, live: Live | undefined, now: number
   if (ending === null || again) {
     const wait = live?.waits[0];
     if (wait !== undefined) return seen("needs", wait.prompt, wait.since, wait);
+    if (live?.status === "cancelled") return seen("blocked", CALLED_OFF, live.completedAt);
     // Endings are heard one by one, after the checker's replies.
     if (live !== undefined && live.completedAt !== null && !again) return seen("checking", "Finished. Job Checker reads it next");
     return live?.startedAt == null ? seen("queued", `${job.toName} is about to start`) : seen("working", `${job.toName} is working on it`);
   }
+  if (ending.how === "cancelled" && !job.settled) return seen("blocked", CALLED_OFF, ending.at);
   if (job.settled) return seen("done", job.signed?.line ?? (firstLine(ending.said) || "Finished"), ending.at);
   if (job.signed !== null && (ending.how === "completed" || job.signed.as !== "done")) return seen(job.signed.as, job.signed.line, ending.at);
-  if (ending.how === "cancelled") return seen("blocked", "Called off before it finished", ending.at);
   if (ending.how === "errored") return seen("blocked", firstLine(ending.said) || "It stopped without saying why", ending.at);
   return now - ending.at < CHECK_MS ? seen("checking", "Finished. Job Checker is reading the answer") : seen("unchecked", firstLine(ending.said) || "Finished without an answer", ending.at);
 }
@@ -300,14 +307,20 @@ export function tally(seen: readonly Seen[]): string {
   ].join(", ");
 }
 
+export const wordCount = (text: string): number => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+/** The answer was longer than the checker could read, so its word covers only the start. */
+export const readInPart = (job: Job): boolean => job.signed !== null && (job.ending?.said.length ?? 0) > CHECKER_READS;
+
 /** What the teammate is told beside the job itself. */
 export const BRIEF =
-  "The user handed this over and may be away until it is finished. Work it to the end with what you have, and make the small choices yourself, saying which you made. " +
+  "This comes from the user's job list. The user may be away until it is finished. Work it to the end with what you have, and make the small choices yourself, saying at the end which you made. " +
   "If it can't be done without a decision only the user can make, ask one short question with askUser and stop there. " +
-  "Do nothing outside this app: send no message to people, publish nothing and buy nothing. " +
-  "Start your answer with the result in one plain sentence. If you couldn't do it, say so in that sentence, and why.";
-/** The words that send a finished job back to the same teammate, in the same conversation. They are an instruction, so they hold only the user's own words: never the checker's line, which comes from what a teammate read. */
+  "Answer with the result itself, whole, and nothing before it that announces or describes it. If you couldn't do it, or only part of it, start with that, and why. " +
+  "The job list's own rule, not the user's: do nothing outside this app. Send no message to people, publish nothing and buy nothing. If that stops the job, call it a rule of the job list.";
+/** The words that send a finished job back to the same teammate, in the same conversation. They are an instruction, so they hold only the user's own words: never the checker's line, which comes from what a teammate read. The job comes first, as a task is named by how it starts. */
 export function goOn(job: Job, words: string | undefined): string {
-  if (words === undefined) return `Try this again: last time it didn't get done.\n\nThe job: ${job.text}`;
-  return job.signed?.as === "needs" ? `The user's answer: ${words.trim()}\n\nGo on with the job: ${job.text}` : `The user read your answer and sent it back: ${words.trim()}\n\nDo the job again with that in mind, and answer with the whole result: ${job.text}`;
+  if (words === undefined) return `${job.text}\n\nTry this again: last time it didn't get done.`;
+  return job.signed?.as === "needs"
+    ? `${job.text}\n\nThe user read your last answer, and this settles what it left open: ${words.trim()}\n\nGo on with the job, and answer with the whole result.`
+    : `${job.text}\n\nThe user read your last answer and sent it back: ${words.trim()}\n\nDo the job again with that in mind, and answer with the whole result.`;
 }

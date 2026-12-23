@@ -34,7 +34,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("filed"), id, turn: z.number().int().positive(), taskId: id }),
   z.object({ do: z.literal("refused"), id, why: z.string() }),
   z.object({ do: z.literal("settle"), id, turn: z.number().int().positive(), done: z.boolean() }),
-  z.object({ do: z.literal("clear") }),
+  z.object({ do: z.literal("clear"), ids: z.array(id).max(50) }),
 ]);
 
 export const resources = {

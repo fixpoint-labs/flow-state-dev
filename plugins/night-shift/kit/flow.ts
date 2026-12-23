@@ -20,11 +20,11 @@ const show = defineView({
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: listSchema, resources, execute: (_input, ctx) => readList(ctx) as never }),
 });
 
-/** The count on the page's tab. A question a teammate puts midway isn't on this record: Teammates shows that one on the checker itself. */
+/** The count on the page's tab: jobs that came back with a question, and jobs that couldn't be handed over. A question a teammate puts midway isn't on this record: Teammates shows that one on the checker itself. */
 const waiting = defineView({
   scope: "user",
-  description: "How many jobs came back with a question for the user.",
-  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readList(ctx).jobs.filter((job) => job.ending !== null && !job.settled && job.signed?.as === "needs").length }),
+  description: "How many jobs wait for the user.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readList(ctx).jobs.filter((job) => (job.ending !== null && !job.settled && job.signed?.as === "needs") || (job.taskId === null && job.refused !== null)).length }),
 });
 
 export const createFlow = () => defineFlow({ kind: "night-shift", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show, waiting } })({ id: "night-shift" });

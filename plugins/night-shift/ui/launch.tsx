@@ -14,8 +14,9 @@ function useLine(list: JobList): ReactNode {
   const need = seen.filter((one) => one.is === "needs").length;
   if (need > 0) return <mark className="ns-chip">{need === 1 ? "1 needs you" : `${need} need you`}</mark>;
   const unsent = seen.filter((one) => one.is === "unsent").length;
+  if (unsent > 0) return <mark className="ns-chip">{unsent} didn't start</mark>;
   const moving = seen.filter((one) => isMoving(one.is)).length;
-  if (moving > 0) return `${many - moving - unsent} of ${many} finished`;
+  if (moving > 0) return `${many - moving} of ${many} finished`;
   const done = seen.filter((one) => one.is === "done").length;
   return done === many ? "All done" : `${done} of ${many} done`;
 }
