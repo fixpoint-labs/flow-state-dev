@@ -195,9 +195,9 @@ export function workerConfigSchema() {
     /**
      * The workers this worker hands work to, by id: its **delegates**.
      * Authored, unlike the keys above, and the defaults each
-     * of its sessions starts from: a session's list is copied from it the
-     * first time it is read or changed, and changes there without writing
-     * back.
+     * of its sessions starts from: a session's list is copied from it when it
+     * is changed, or a coordinator routes its first message, and changes there
+     * without writing back.
      *
      * One list, read two ways. A flow that routes posts (the coordinator)
      * posts to the ones that take a post; any worker whose flow carries the
@@ -213,6 +213,14 @@ export function workerConfigSchema() {
     delegates: z
       .union([z.literal(ALL_DELEGATES), z.array(z.string().min(1)).max(MAX_DELEGATES)])
       .default([]),
+
+    // FIX-3295 D3.
+    /**
+     * The workers this worker can't hand work to, by id, whatever `delegates`
+     * or a session's own list says. Read on every filing, so it holds in
+     * sessions already open. An id nobody holds is accepted.
+     */
+    delegatesExcept: z.array(z.string().min(1)).optional(),
 
     // FIX-2498.
     /**

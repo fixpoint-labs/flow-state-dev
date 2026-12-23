@@ -135,7 +135,7 @@ import {
   delegateKey,
   delegateLabel,
   delegateRefSchema,
-  readDelegates,
+  seedDelegates,
   sameDelegate,
   type DelegateRef,
   type DelegateRecord
@@ -256,7 +256,7 @@ const postStateSchema = z.object({
   /** This conversation's lines when the post opened. */
   recent: z.array(conversationLineSchema),
   policy: z.string(),
-  defaults: z.object({ delegates: z.array(z.string()), fallback: z.string().optional() }),
+  defaults: z.object({ delegates: z.array(z.string()), except: z.array(z.string()).optional(), fallback: z.string().optional() }),
   /** What each dispatch of the judgment turn came to. */
   dispatches: z.array(routedDelegateSchema),
   /** In a round after the user's post: the answers going back out. */
@@ -673,8 +673,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     opening: Pick<PostState, "messageRequestId" | "body" | "from" | "round"> & Partial<Pick<PostState, "answers" | "exclude">>
   ) => {
     const { worker, config, defaults } = await coordinatorOf(ctx);
-    // The first read seeds the conversation's copy of the defaults.
-    await readDelegates(ctx.session, defaults);
+    // The first routed message writes the conversation's copy of the defaults.
+    await seedDelegates(ctx.session, defaults);
     const post: PostState = {
       ...opening,
       coordinator: worker.id,
@@ -686,7 +686,11 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         coordinatorNames: turn.answerNames
       }),
       policy: config.routing,
-      defaults: { delegates: [...defaults.delegates], ...(defaults.fallback === undefined ? {} : { fallback: defaults.fallback }) },
+      defaults: {
+        delegates: [...defaults.delegates],
+        ...(defaults.except === undefined ? {} : { except: [...defaults.except] }),
+        ...(defaults.fallback === undefined ? {} : { fallback: defaults.fallback })
+      },
       dispatches: []
     };
     // Below the limit, this round waits for its answers so they can go back out.

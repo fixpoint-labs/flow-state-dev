@@ -11,9 +11,14 @@
  * the record. No delegate action writes a target, and a task that names one
  * is refused at filing.
  *
- * The list is `null` until the session's delegates are first read or
- * changed, and is then a copy of the worker's defaults. The defaults are
+ * The list is `null` until it is changed, or a coordinator routes its first
+ * message, and is then a copy of the worker's defaults. The defaults are
  * never written back, so a change stays in the session it was made in.
+ *
+ * {@link currentDelegates} is the one read of who a worker can hand work to:
+ * the session's list, or the defaults while it has none, less the workers the
+ * worker's `delegatesExcept` names. The stored list keeps those, so taking an
+ * exception off brings the worker back.
  *
  * Every change is one versioned write that recomputes on retry: two changes
  * arriving together both land, and neither is lost. Only this module writes
@@ -68,12 +73,16 @@ export const delegateSessionStateSchema = z.object(delegateStateShape);
  *
  * `all`: the configuration says `delegates: all`, and
  * `delegates` holds the roster as it stands, read for this call. Such a list
- * is never copied into the session on a read, so it follows the roster; a
- * change writes it, and from then on it is a written list.
+ * is never copied into the session by a routed message, so it follows the
+ * roster; a change writes it, and from then on it is a written list.
+ *
+ * `except`: the workers its `delegatesExcept` names, which it can't hand work
+ * to whatever either list says.
  */
 export type DelegateDefaults = {
   delegates: readonly string[];
   all?: boolean;
+  except?: readonly string[];
   fallback?: string;
 };
 
@@ -90,16 +99,37 @@ export function sameDelegate(a: DelegateRef, b: DelegateRef): boolean {
   return delegateKey(a) === delegateKey(b);
 }
 
-/** The conversation's list as it stands, or the defaults when it was never set. */
-export function currentDelegates(state: Readonly<Record<string, unknown>>, defaults: DelegateDefaults): DelegateList {
-  const delegates = state[DELEGATES_STATE] as DelegateRecord[] | null;
+/** The conversation's list as stored, or the defaults when it was never set, excepted workers included: what a change is applied to. */
+function heldDelegates(state: Readonly<Record<string, unknown>>, defaults: DelegateDefaults): DelegateList {
+  const delegates = (state[DELEGATES_STATE] ?? null) as DelegateRecord[] | null;
   if (delegates === null) {
     return {
       delegates: defaults.delegates.map((worker) => ({ worker })),
       fallback: defaults.fallback === undefined ? null : { worker: defaults.fallback }
     };
   }
-  return { delegates, fallback: state[FALLBACK_STATE] as DelegateRef | null };
+  return { delegates, fallback: (state[FALLBACK_STATE] ?? null) as DelegateRef | null };
+}
+
+/** Whether the worker's `delegatesExcept` names `worker`. */
+const isExcepted = (defaults: DelegateDefaults, worker: string): boolean => defaults.except?.includes(worker) === true;
+
+/** `list` without the workers `defaults.except` names. */
+function withoutExcepted(list: DelegateList, defaults: DelegateDefaults): DelegateList {
+  return {
+    delegates: list.delegates.filter((record) => !isExcepted(defaults, record.worker)),
+    fallback: list.fallback !== null && isExcepted(defaults, list.fallback.worker) ? null : list.fallback
+  };
+}
+
+// FIX-3295 D3.
+/**
+ * Who the worker can hand work to in this conversation now: the conversation's
+ * list, or the defaults when it was never set, less `delegatesExcept`. Every
+ * reader asks this; nothing writes its answer back.
+ */
+export function currentDelegates(state: Readonly<Record<string, unknown>>, defaults: DelegateDefaults): DelegateList {
+  return withoutExcepted(heldDelegates(state, defaults), defaults);
 }
 
 /** A change to a conversation's delegates. */
@@ -166,7 +196,9 @@ type StateWriter = Pick<BlockContext["session"], "atomicState">;
 
 /**
  * Change a conversation's delegates, as one versioned write that recomputes
- * on retry. A refused change writes nothing.
+ * on retry. A refused change writes nothing. Adding a worker `delegatesExcept`
+ * names, or making it the fallback, is refused, naming the setting: the change
+ * would do nothing here.
  *
  * @param session The conversation's session handle.
  * @param defaults The coordinator's defaults, copied in when the list was never set.
@@ -177,33 +209,34 @@ export async function changeDelegates(
   defaults: DelegateDefaults,
   change: DelegateChange
 ): Promise<DelegateChangeOutcome> {
+  const named = "add" in change ? change.add : "fallback" in change ? change.fallback : null;
+  if (named !== null && isExcepted(defaults, named.worker)) {
+    return {
+      ok: false,
+      message:
+        `"${named.worker}" can't be a delegate here: this worker's \`delegatesExcept\` setting names it. ` +
+        "Take it off that setting first."
+    };
+  }
   const outcome = await withOutcome(
     (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
       session.atomicState(mutator as never),
     (state: Readonly<Record<string, unknown>>) => {
-      const result = applyDelegateChange(currentDelegates(state, defaults), change);
+      const result = applyDelegateChange(heldDelegates(state, defaults), change);
       return { state: result.ok ? listPatch(result.list) : {}, result };
     }
   );
   if (outcome === undefined) throw new Error("The change to this conversation's delegates was not written.");
-  return outcome;
+  return outcome.ok ? { ok: true, list: withoutExcepted(outcome.list, defaults) } : outcome;
 }
 
 /**
- * The conversation's delegates, copying the defaults in if they were never
- * set: reading them is the first use, as changing them is.
+ * Write a coordinator conversation's list, if it was never set, from the
+ * defaults: its first routed message fixes who the conversation routes to.
+ * `delegates: all` follows the roster, so it is never written here.
  */
-export async function readDelegates(session: StateWriter, defaults: DelegateDefaults): Promise<DelegateList> {
-  const outcome = await withOutcome(
-    (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
-      session.atomicState(mutator as never),
-    (state: Readonly<Record<string, unknown>>) => {
-      const list = currentDelegates(state, defaults);
-      const seeded = state[DELEGATES_STATE] !== null && state[DELEGATES_STATE] !== undefined;
-      // `all` follows the roster: a read never pins it (FIX-2081 D2).
-      return { state: seeded || defaults.all === true ? {} : listPatch(list), result: list };
-    }
-  );
-  if (outcome === undefined) throw new Error("This conversation's delegates could not be read.");
-  return outcome;
+export async function seedDelegates(session: StateWriter, defaults: DelegateDefaults): Promise<void> {
+  if (defaults.all === true) return;
+  await session.atomicState(((state: Readonly<Record<string, unknown>>) =>
+    (state[DELEGATES_STATE] ?? null) === null ? listPatch(heldDelegates(state, defaults)) : {}) as never);
 }

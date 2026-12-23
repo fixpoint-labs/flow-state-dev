@@ -2,7 +2,8 @@
  * `@flow-state-dev/teammates/kit`: `teammates`, its `config` Teammates' settings, its UI slots where a plugin adds to
  * the screen (`sidebars`: a sidebar of its own on the left rail; `sections`: a section of the default sidebar;
  * `sectionItems`, keyed `<section>/<item>`: an item that may name the sheet it opens; `sheets`; `panelTabs`: a
- * tab of the right panel, every teammate's or one `worker`'s; a fill's props are in `src/components/fill-props.ts`), and `teammatesSidebar`, which
+ * tab of the right panel, every teammate's or one `worker`'s; `workerSettings`: a part of the *Hire* and *Edit teammate*
+ * forms; a fill's props are in `src/components/fill-props.ts`), `coder`, and `teammatesSidebar`, which
  * fills `sections` with the built-in ones. Teammates draws every section's frame. An app withholds a built-in with
  * `teammatesSidebar().without(teammates.slots.sections, key)`; only a kit that requires `teammates` fills it.
  */
@@ -10,9 +11,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit, slot } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
+import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { z } from "zod";
 import { configSchema } from "./server/config-schema.ts";
-export type { TeammatesPanelTabProps, TeammatesSheetProps } from "./src/components/fill-props.ts";
+export type { TeammatesPanelTabProps, TeammatesSheetProps, TeammatesWorkerSettingsProps } from "./src/components/fill-props.ts";
 
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`
@@ -29,12 +31,13 @@ export const teammates = defineKit({
     sectionItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional() })),
     sheets: slot.keyed(uiSlotValue),
     panelTabs: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional(), worker: z.string().min(1).optional() })),
+    workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
   },
   install: () => ({ flows: [] }),
 });
 
 /** A built-in fill's module: the source beside `kit.mts` in a checkout, its build beside `dist/kit.mjs` in an install. */
-const fill = (name: string) => join(dirname(fileURLToPath(import.meta.url)), "src", "sidebar-fills", `${name}${import.meta.url.endsWith(".mts") ? ".ts" : ".js"}`);
+const fill = (name: string, folder = "sidebar-fills") => join(dirname(fileURLToPath(import.meta.url)), "src", folder, `${name}${import.meta.url.endsWith(".mts") ? ".ts" : ".js"}`);
 /** The default sidebar's built-in sections, by the public key an app withholds one by: the team list, and the teammates that hand no work on. */
 export const BUILT_IN_SECTIONS = Object.freeze({
   workers: { title: "Team", order: 10, entry: fill("workers") },
@@ -46,5 +49,14 @@ export const teammatesSidebar = defineKit({
   name: "teammates-sidebar",
   requires: [teammates],
   contributes: () => ({ [teammates.slots.sections]: { ...BUILT_IN_SECTIONS } }),
+  install: () => ({ flows: [] }),
+});
+
+// FIX-3295 D1.
+/** The coding part of the teammate forms: which coders a teammate can hand work to. An app without coding leaves it out: `coder().without(teammates.slots.workerSettings, "coder")`. */
+export const coder = defineKit({
+  name: "coder",
+  requires: [teammates, harnesses],
+  contributes: () => ({ [teammates.slots.workerSettings]: { coder: { title: "Can hand coding to", order: 10, entry: fill("coders", "coder-fills") } } }),
   install: () => ({ flows: [] }),
 });

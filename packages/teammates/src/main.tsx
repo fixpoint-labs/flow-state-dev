@@ -4,6 +4,7 @@ import { createClient } from "@flow-state-dev/client";
 import { readBasePath, readBearerToken, readUserId, withBearerToken } from "@flow-state-dev/devtool/react";
 import { provideHostLibraries, withStartSecret } from "@flow-state-dev/app/react";
 import { AppProvider } from "./app";
+import * as coderSettings from "./components/coder-settings";
 import * as sidebarBodies from "./components/sidebar-bodies";
 import { App } from "./components/App";
 import { PluginCards } from "./components/lines";
@@ -17,8 +18,8 @@ import "./styles.css";
 const connection = { basePath: readBasePath(), fetcher: withStartSecret(withBearerToken(readBearerToken())) };
 const client = createClient({ userId: readUserId(), baseUrl: connection.basePath, fetcher: connection.fetcher });
 
-// The sidebar's built-in tabs are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
-provideHostLibraries({ "@flow-state-dev/teammates/sidebar": sidebarBodies });
+// The sidebar's built-in tabs and the coding part of the teammate forms are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
+provideHostLibraries({ "@flow-state-dev/teammates/sidebar": sidebarBodies, "@flow-state-dev/teammates/coder": coderSettings });
 
 // The theme is set before the first paint, so the page never flashes the other one.
 applyTheme(initialTheme());

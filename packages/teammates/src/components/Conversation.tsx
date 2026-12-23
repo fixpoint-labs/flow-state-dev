@@ -1,10 +1,10 @@
-import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
+import { FlowProvider, useInterruptKeys, useJumpToLatest, useView, type ItemLine } from "@flow-state-dev/react";
 import { EllipsisIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
+import { delegatesViewRef, FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
-import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
+import { emptyLine, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
@@ -117,7 +117,7 @@ export function Conversation({
   const stale = isFeedStale(connection);
   const mark = followed?.mark;
   // The flow the conversation runs on: what an approval's answer goes through (react's `useApproval`).
-  const { client, conversations } = useAppClient();
+  const { client, conversations, pollIntervalMs } = useAppClient();
   const flow = conversations.flows.get(sessionId);
   // *Code with*: the pick this conversation holds, and the picker's read of one harness's models.
   const codeWith = useCodeWith(sessionId);
@@ -138,7 +138,13 @@ export function Conversation({
   const moreButton = useRef<HTMLButtonElement>(null);
   // The notch's own button, where focus goes when ⋯ closed with the notch.
   const notchToggle = useRef<HTMLButtonElement>(null);
-  const delegates = delegatesOf(worker, workers, context);
+  // Who this conversation can hand work to now, as the board checks a filing: the view reads what it reads.
+  const delegatesView = useMemo(() => delegatesViewRef(worker.flow), [worker.flow]);
+  const listed = useView(delegatesView, {}, { client, sessionId, pollIntervalMs });
+  const delegates = useMemo(() => {
+    const ids = new Set(listed.value?.delegates.map((delegate) => delegate.worker));
+    return workers.filter((w) => w.id !== worker.id && ids.has(w.id));
+  }, [listed.value, workers, worker.id]);
   // Code with picks where this teammate's coding tasks start: only one that hands work to a coder starts any.
   const startsCoding = delegates.some(takesTasks);
   // A starter line picked from the empty conversation: the composer takes it as its text, and nothing is sent.
@@ -260,6 +266,8 @@ export function Conversation({
           name={displayName(worker)}
           choices={{ models: context?.models }}
           current={{ model, icon: lookOf(worker.id).face, color: lookOf(worker.id).color }}
+          workerId={worker.id}
+          settings={worker.settings}
           onSave={async (edit) => {
             await workforce.edit({ id: worker.id, ...edit });
             setPanel(undefined);
@@ -369,7 +377,8 @@ export function Conversation({
         <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-16 pb-10">
           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3">
             <LoadEarlier load={view?.loadEarlier} />
-            {drawn.length === 0 ? (
+            {/* Its first words name who it hands work to, so they wait for that read. */}
+            {drawn.length === 0 && (listed.value !== undefined || listed.stale) ? (
               <div className="mt-24 flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
                 <p data-testid="conversation-empty">{emptyLine(worker, delegates)}</p>
                 <ul aria-label="Starter lines" className="flex flex-col gap-1.5">

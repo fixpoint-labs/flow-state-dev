@@ -1,6 +1,7 @@
 /**
  * What Teammates draws a plugin's UI fills with, for the slots that hand a fill props (`kit.mts`,
- * which re-exports these types for plugin authors): a right-panel tab, and a sheet.
+ * which re-exports these types for plugin authors): a right-panel tab, a sheet, and a part of the
+ * *Hire a teammate* and *Edit teammate* forms.
  */
 import type { ComponentType, ReactNode } from "react";
 
@@ -22,4 +23,18 @@ export interface TeammatesPanelTabProps {
 /** What a `sheets` fill is drawn with: the item it was opened for, when a panel tab opened it for one. */
 export interface TeammatesSheetProps {
   readonly item?: string;
+}
+
+// FIX-3295 D2.
+/**
+ * What a `workerSettings` fill is drawn with, in *Hire a teammate* (`mode: "hire"`) and *Edit
+ * teammate* (`mode: "edit"`, with the teammate's `workerId`). `settings` is the teammate's shown
+ * settings with what the form has staged over them; `setSetting` stages a value, which the form's own
+ * Save (or Hire) writes with the rest, and `undefined` takes a staged value back.
+ */
+export interface TeammatesWorkerSettingsProps {
+  readonly mode: "hire" | "edit";
+  readonly workerId?: string;
+  readonly settings: Readonly<Record<string, unknown>>;
+  readonly setSetting: (key: string, value: unknown) => void;
 }

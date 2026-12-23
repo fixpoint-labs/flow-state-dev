@@ -15,17 +15,23 @@
  * saved through the roster's `settingsPatch` so the settings the page doesn't
  * show (Lead's `delegates`, its mixins) are left as they were. A coding
  * task's harness is no teammate's setting: it is the lab's default.
+ *
+ * A plugin adds a part of either form with the `workerSettings` slot, and
+ * stages values the form's one save writes with its own.
  */
+import { UiFill } from "@flow-state-dev/app/react";
 import { isSendKey, useSubmit } from "@flow-state-dev/react";
-import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
+import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
 import { READY_ROLES } from "../lib/ready-roles";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
+import type { TeammatesWorkerSettingsProps } from "./fill-props";
 
 /** A model as `TEAMMATES_MODELS` names it, without its provider or route: `openrouter:openai/gpt-6-sol` reads `gpt-6-sol`. */
 export const shortModelName = (model: string) => {
@@ -161,6 +167,23 @@ function LookFields({ who, face, color, onChange }: { who: string; face: BotFace
 const changed = (start: Picked, now: Picked): Record<string, string> =>
   Object.fromEntries((["model", "icon", "color"] as const).filter((k) => now[k] !== undefined && now[k] !== start[k]).map((k) => [k, now[k]!]));
 
+/** The `teammates` kit's slot a plugin adds a part of the forms with (`kit.mts`), and its reserved keys: none. */
+const WORKER_SETTINGS = "workerSettings";
+const NONE_RESERVED: readonly string[] = [];
+
+/** The plugins' parts of a teammate's form, in order. */
+function PluginSettings(props: TeammatesWorkerSettingsProps) {
+  const { fills } = usePluginFills(WORKER_SETTINGS, NONE_RESERVED, "worker setting", "");
+  return fills.map((fill) => <UiFill key={fill.key} fill={fill} where={`${TEAMMATES_KIT}.${WORKER_SETTINGS}`} props={{ ...props }} />);
+}
+
+/** The values the plugins' parts of a form staged, and the call that stages one: `undefined` takes it back. */
+function useStaged() {
+  const [staged, setStaged] = useState<Record<string, unknown>>({});
+  const setSetting = useCallback((key: string, value: unknown) => setStaged(({ [key]: _was, ...rest }) => (value === undefined ? rest : { ...rest, [key]: value })), []);
+  return { staged, setSetting };
+}
+
 /**
  * Hire a teammate: its name, the one line Lead reads to know when to ask it, its instructions and
  * model. It starts from a ready role, which fills those in but the model and brings a look to
@@ -172,6 +195,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
   const [instructions, setInstructions] = useState("");
   const [picked, setPicked] = useState<Picked>(defaults);
   const [start, setStart] = useState<(typeof READY_ROLES)[number] | null>(null);
+  const { staged, setSetting } = useStaged();
   const startFrom = (ready: (typeof READY_ROLES)[number] | null) => {
     setStart(ready);
     setName(ready?.name ?? "");
@@ -182,7 +206,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
   const { error, busy, submit } = useSubmit(() => {
     // Only a setting picked away from the lab's default is the teammate's own; left alone, it follows the lab's.
     // A ready role also brings the tools its instructions use; a blank hire gets none, as before.
-    const settings = { ...changed(defaults, picked), ...(start === null ? {} : { tools: [...start.tools] }) };
+    const settings = { ...changed(defaults, picked), ...staged, ...(start === null ? {} : { tools: [...start.tools] }) };
     return onHire({ id: name.trim().toLowerCase(), description: role.trim(), instructions, ...(Object.keys(settings).length === 0 ? {} : { settings }) });
   });
   return (
@@ -211,6 +235,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
         <textarea aria-label="Teammate instructions" placeholder="Its instructions" rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} onKeyDown={sendOnShortcut} className={field} />
       </Field>
       <SettingsFields who="the new teammate" choices={choices} picked={picked} onChange={setPicked} />
+      <PluginSettings mode="hire" settings={staged} setSetting={setSetting} />
       {/* A ready role brings a look to change; a blank hire gets the one its id picks, as before. */}
       {start === null || picked.icon === undefined || picked.color === undefined ? null : <LookFields who="the new teammate" face={picked.icon} color={picked.color} onChange={(next) => setPicked({ ...picked, ...next })} />}
       <div className="flex justify-end gap-2">
@@ -242,6 +267,8 @@ export function EditForm({
   onCancel,
   choices = {},
   current = {},
+  workerId,
+  settings,
   instructions,
   instructionsProblem,
   children,
@@ -252,6 +279,9 @@ export function EditForm({
   choices?: SettingsChoices;
   /** The teammate's model now (its own setting, else the lab's), and its look. */
   current?: Picked;
+  /** Its worker id, and its settings as the roster shows them: what a plugin's part of the form reads. */
+  workerId?: string;
+  settings?: Readonly<Record<string, unknown>>;
   /** Its instructions as the server holds them, or `undefined` while they load. */
   instructions?: WorkerInstructions;
   /** Why its instructions couldn't be read, if they couldn't. */
@@ -269,7 +299,8 @@ export function EditForm({
   const added = addedDraft ?? savedAdded;
   const [picked, setPicked] = useState<Picked>(current);
   const renamed = newName.trim() !== name;
-  const settingsPatch = changed(current, picked);
+  const { staged, setSetting } = useStaged();
+  const settingsPatch = { ...changed(current, picked), ...staged };
   const settingsChanged = Object.keys(settingsPatch).length > 0;
   const ownChanged = instructions !== undefined && !instructions.fixed && own.trim() !== savedOwn.trim();
   const addedChanged = instructions !== undefined && added.trim() !== savedAdded.trim();
@@ -314,6 +345,7 @@ export function EditForm({
         <LookFields who={name} face={picked.icon} color={picked.color} onChange={(look) => setPicked({ ...picked, ...look })} />
       )}
       <SettingsFields who={name} choices={choices} picked={picked} onChange={setPicked} />
+      <PluginSettings mode="edit" workerId={workerId} settings={{ ...settings, ...staged }} setSetting={setSetting} />
       <div className="flex items-center justify-end gap-2">
         {children === undefined ? null : <div className="mr-auto">{children}</div>}
         <button type="button" onClick={onCancel} className={plain}>

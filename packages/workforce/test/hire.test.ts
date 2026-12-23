@@ -488,6 +488,7 @@ describe("hireWorkforce", () => {
         workerPackages: z.array(z.any()).optional(),
         workerId: z.string().optional(),
         delegates: z.array(z.string()).optional(),
+        delegatesExcept: z.array(z.string()).optional(),
         defaults: z.any().optional(),
         retries: z.number().default(3)
       }),

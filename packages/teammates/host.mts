@@ -26,7 +26,7 @@ import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
-import { teammates, teammatesSidebar } from "./kit.mts";
+import { coder, teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
@@ -84,6 +84,8 @@ export interface TeammatesOptions {
   folders?: FolderSources;
   /** The default sidebar's built-in sections. Default `teammatesSidebar()`; `teammatesSidebar().without(teammates.slots.sections, key)` withholds one. */
   sidebar?: KitInstance;
+  /** The coding part of the teammate forms. Default `coder()`; `coder().without(teammates.slots.workerSettings, "coder")` leaves it out. */
+  coder?: KitInstance;
   /** Where the UI slots' fills are built at start, emptied first. Default `ui-fills` beside `runsRoot`. */
   uiFillsDir?: string;
   /** Plugin Manager: on unless the setting turns it off, and the folder it writes its drafts in. */
@@ -164,6 +166,7 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(prWorkstream === undefined ? [] : [prWorkstream.kit]),
     teammates(),
     options.sidebar ?? teammatesSidebar(),
+    options.coder ?? coder(),
     itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
     ...(options.kits ?? []),
   ];

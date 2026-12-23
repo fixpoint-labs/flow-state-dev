@@ -240,7 +240,8 @@ export function bootHost(options: HostOptions = {}) {
   const blocks = createWorkerHireBlocks(installation);
   const rosterFlow = defineWorkerRosterFlow(installation, {
     hire: { inputSchema: blocks.hire.inputSchema, block: blocks.hire },
-    fire: { inputSchema: blocks.fire.inputSchema, block: blocks.fire }
+    fire: { inputSchema: blocks.fire.inputSchema, block: blocks.fire },
+    edit: { inputSchema: blocks.edit.inputSchema, block: blocks.edit }
   });
 
   const instances: Record<string, FlowInstance> = {

@@ -2,7 +2,7 @@
  * The UI slots' fills a screen test's page reads, stood in: what the host's fills view lists
  * (the `teammates` kit's slots, filled by `teammatesSidebar` unless a test says otherwise) and
  * the modules each listed address imports. The built-in sections import their real fill modules
- * (`src/sidebar-fills/`), which re-export the page's bodies; a test's own fills are components it
+ * (`src/sidebar-fills/`) and the `coder` plugin's its own (`src/coder-fills/`), which re-export the page's bodies; a test's own fills are components it
  * hands {@link setUiFills}. A real build and a real import are the goal check's
  * (`goals/app-kit/a-plugin-section-in-teammates`).
  *
@@ -14,7 +14,7 @@ import { BUILT_IN_SECTIONS } from "../kit.mts";
 
 /** One fill a test adds: its slot on the `teammates` kit (or `renderers`, the app kit's `item-renderers.renderers`), key, value fields and component. */
 export interface TestFill {
-  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets" | "panelTabs" | "renderers";
+  readonly slot: "sidebars" | "sections" | "sectionItems" | "sheets" | "panelTabs" | "workerSettings" | "renderers";
   readonly key: string;
   readonly title?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
@@ -24,17 +24,19 @@ export interface TestFill {
 type Listed = { slot: string; key: string; title?: string; fields?: Record<string, string | number | boolean>; url: string };
 
 const ADDRESS = "/test-fills/";
-const builtIn = (without: readonly string[]): Listed[] =>
-  Object.entries(BUILT_IN_SECTIONS)
+const builtIn = (without: readonly string[]): Listed[] => [
+  ...(without.includes("coder") ? [] : [{ slot: "teammates.workerSettings", key: "coder", title: "Can hand coding to", fields: { order: 10 }, url: `${ADDRESS}built-in/coder` }]),
+  ...Object.entries(BUILT_IN_SECTIONS)
     .filter(([key]) => !without.includes(key))
-    .map(([key, section]) => ({ slot: "teammates.sections", key, title: section.title, fields: { order: section.order }, url: `${ADDRESS}built-in/${key}` }));
+    .map(([key, section]) => ({ slot: "teammates.sections", key, title: section.title, fields: { order: section.order }, url: `${ADDRESS}built-in/${key}` })),
+];
 
 let listed: Listed[] = builtIn([]);
 let components = new Map<string, ComponentType<any>>();
 /** Each set's addresses are new, as a rebuilt fill's are: the page imports an address once. */
 let generation = 0;
 
-/** The fills from now on: the built-in sections but `without`, then `fills`, as a host started with them lists them. */
+/** The fills from now on: the built-in sections and the `coder` plugin's, but `without` by key, then `fills`, as a host started with them lists them. */
 export function setUiFills(fills: readonly TestFill[] = [], without: readonly string[] = []): void {
   generation += 1;
   const at = (fill: TestFill) => `${ADDRESS}${generation}/${fill.slot}/${fill.key}`;
@@ -58,6 +60,7 @@ export const listedFills = (slot: string): Listed[] => listed.filter((fill) => f
 export async function importTestFill(url: string): Promise<Record<string, unknown>> {
   const path = url.replace(/[?&]userId=[^&]*/, "");
   const builtInKey = path.startsWith(`${ADDRESS}built-in/`) ? path.slice(`${ADDRESS}built-in/`.length) : undefined;
+  if (builtInKey === "coder") return (await import("../src/coder-fills/coders.ts")) as Record<string, unknown>;
   if (builtInKey !== undefined) return (await import(`../src/sidebar-fills/${builtInKey}.ts`)) as Record<string, unknown>;
   const component = components.get(path);
   if (component === undefined) throw new Error(`no test fill at ${url}`);
