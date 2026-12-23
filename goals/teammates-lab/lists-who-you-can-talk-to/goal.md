@@ -34,3 +34,7 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-23 | FIX-3349 branch @ 9c27ccc92 | lab default | PASS (3 runs on each folder, 6 graded per leg) | *list*: the lead and each `ongoing` worker listed, the `as-needed` ones too, the `none` ones and Plugin Builder not. *open*: a session opens on every worker, `none` included. *talk*: the ongoing and the `none` worker both answer with the drawn word. *task*: the `none` worker's task ends done. The coder's own talk turn fails, with no coding task behind it, and is graded only on being sent |
+| 2026-12-23 | same | lab default | control `ignore-user-session`: FAIL as required | `list:background` and `list:built-in` only |
+| 2026-12-23 | same | lab default | control `refuse-open`: FAIL as required | `open:stored` only |
+| 2026-12-23 | same | lab default | control `refuse-message`: FAIL as required | `talk:answered` only |
