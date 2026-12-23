@@ -24,7 +24,7 @@
  * whether the engine retries it (`retryable`) as the engine does: by its
  * source, the built-in ones and a host's own (`retrySources`).
  */
-import { listedFills } from "./ui-fills";
+import { listedFills, pluginViewAt } from "./ui-fills";
 import { createElement, type ReactNode } from "react";
 import { ClientHttpError, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
@@ -797,6 +797,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     const path = new URL(url, "http://x").pathname;
     // The UI slots' fills view: the sidebar's tabs, items and sheets, as `ui-fills.ts` stands them in.
     if (path.endsWith("/app-ui/views/fills")) return json({ output: listedFills((JSON.parse(String(init?.body)) as { input: { slot: string } }).input.slot), topics: [] });
+    const plugin = pluginViewAt(path);
+    if (plugin !== undefined) return json({ output: plugin, topics: [] });
     const blob = /\/api\/flows\/blobs\/([^/]+)$/.exec(path);
     if (blob !== null) {
       const bytes = uploads.get(blob[1]!);

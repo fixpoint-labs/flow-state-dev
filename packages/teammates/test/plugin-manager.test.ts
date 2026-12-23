@@ -319,7 +319,7 @@ describe("Plugin Manager on the team", () => {
     const host = await openHost({
       calls: {
         [PLUGIN_MANAGER_WORKER]: [
-          { toolName: "grepTeammatesSource", args: { pattern: "panelTabs", prefix: "teammates/kit.mts" } },
+          { toolName: "grepTeammatesSource", args: { pattern: "panelTabs", prefix: "teammates/server/slots.ts" } },
           { toolName: "readTeammatesSource", args: { path: "core/package.json" } },
           { toolName: "readTeammatesSource", args: { path: "../package.json" } },
         ],
@@ -328,7 +328,7 @@ describe("Plugin Manager on the team", () => {
     await host.say(PLUGIN_MANAGER_WORKER, "How do panel tabs work?");
     const [grep, read, outside] = host.results.slice(-3).map((result) => JSON.parse(result)[0].output.value as Record<string, unknown>);
     expect(grep).toMatchObject({ kind: "grep" });
-    expect((grep.matches as Array<{ path: string }>).map((match) => match.path)).toContain("teammates/kit.mts");
+    expect((grep.matches as Array<{ path: string }>).map((match) => match.path)).toContain("teammates/server/slots.ts");
     expect(read).toMatchObject({ kind: "read", status: "ok" });
     expect(String(read.content)).toContain('"name": "@flow-state-dev/core"');
     expect(outside).toMatchObject({ kind: "refused", reason: "invalid-path" });

@@ -1,5 +1,7 @@
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { displayName } from "../lib/roster";
+import { TEAM_TAB, type RailTab } from "./rail-tabs";
+import { TabIcon } from "./TabIcon";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
@@ -9,23 +11,29 @@ const contains = (value: string, search: string, keywords: string[] = []) =>
   [value, ...keywords].some((word) => word.toLowerCase().includes(search.trim().toLowerCase())) ? 1 : 0;
 
 /**
- * ⌘K: every teammate, found by its name, its role or its id, and *Hire a
- * teammate*. Focus goes back where it was when it closes without a pick.
+ * ⌘K: every teammate, found by its name, its role or its id, each plugin's tab
+ * on the rail by its title, and *Hire a teammate*. Focus goes back where it was when it closes without a pick.
  */
 export function Switcher({
   open,
   onOpenChange,
   teammates,
+  tabs = [],
+  onPickTab,
   onPick,
   onHire,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   teammates: RosterEntry[];
+  /** The rail's tabs; the team's own is left out, as its teammates are listed. */
+  tabs?: readonly RailTab[];
+  onPickTab?: (tab: RailTab) => void;
   onPick: (worker: string) => void;
   onHire: () => void;
 }) {
   const focus = useFocusReturn(open);
+  const plugins = tabs.filter((tab) => tab !== TEAM_TAB);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -37,9 +45,9 @@ export function Switcher({
         <DialogTitle className="sr-only">Switch to a teammate</DialogTitle>
         <DialogDescription className="sr-only">Find a teammate by name or role, or hire one.</DialogDescription>
         <Command label="Switch to a teammate" filter={contains}>
-          <CommandInput placeholder="A teammate…" />
+          <CommandInput placeholder={plugins.length === 0 ? "A teammate…" : "A teammate or a page…"} />
           <CommandList>
-            <CommandEmpty>No teammate matches.</CommandEmpty>
+            <CommandEmpty>{plugins.length === 0 ? "No teammate matches." : "Nothing matches."}</CommandEmpty>
             <CommandGroup heading="Teammates">
               {teammates.map((w) => (
                 <CommandItem
@@ -56,6 +64,24 @@ export function Switcher({
                 </CommandItem>
               ))}
             </CommandGroup>
+            {plugins.length === 0 ? null : (
+              <CommandGroup heading="Pages">
+                {plugins.map((tab) => (
+                  <CommandItem
+                    key={`${tab.kind}:${tab.key}`}
+                    value={`${tab.kind}:${tab.key}`}
+                    keywords={[tab.title]}
+                    onSelect={() => {
+                      focus.picked();
+                      onPickTab?.(tab);
+                    }}
+                  >
+                    <TabIcon icon={tab.icon} title={tab.title} />
+                    <span className="truncate">{tab.title}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
             <CommandGroup heading="Actions">
               <CommandItem
                 value="Hire a teammate"
