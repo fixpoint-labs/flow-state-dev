@@ -163,6 +163,8 @@ describe("the agents' GitHub account as a subscription's self", () => {
     const real = globalThis.fetch;
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       posters.push(new Headers(init?.headers).get("authorization") ?? "");
+      // A post that never ended could land after another session took its head.
+      expect(init?.signal, "a post is timed out").toBeInstanceOf(AbortSignal);
       return new Response("{}", { status: 200 });
     }) as typeof globalThis.fetch;
     try {

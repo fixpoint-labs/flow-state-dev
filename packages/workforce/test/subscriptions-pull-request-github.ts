@@ -49,8 +49,13 @@ export function scriptedGitHub() {
   /** What GitHub does to a review's text as it stores it: nothing, unless a test says so. */
   const stored: { as: (body: string) => string } = { as: (body) => body };
   const posts: Array<{ path: string; body: Record<string, unknown> }> = [];
-  const loginOf = (ctx: BlockContext) => `${(ctx.session.identity as { userId: string }).userId}-gh`;
+  /** One account every user's reviews are posted as, as an install's agents' account is. Unset: each user's own. */
+  const accounts: { shared?: string } = {};
+  const loginOf = (ctx: BlockContext) => accounts.shared ?? `${(ctx.session.identity as { userId: string }).userId}-gh`;
+  /** Runs as each POST leaves, before GitHub has it: a test holds one here, or drops it by throwing. */
+  const leaving: { post?: () => Promise<void> } = {};
   const post = async (ctx: BlockContext, path: string, body: unknown) => {
+    await leaving.post?.();
     const sent = body as { commit_id: string; event: string; body: string };
     posts.push({ path, body: sent as never });
     const number = Number(/^\/repos\/acme\/api\/pulls\/(\d+)\/reviews$/.exec(path)?.[1]);
@@ -111,6 +116,8 @@ export function scriptedGitHub() {
     self: (ctx: BlockContext) => loginOf(ctx),
     /** Every POST made, whatever came of it. */
     posts,
+    accounts,
+    leaving,
     failing,
     stored,
     pr,
@@ -127,7 +134,7 @@ export function scriptedGitHub() {
 }
 
 /** A reviewer that answers with `say`, and what each review handed it. */
-export function scriptedReviewer(say: (diff: PullRequestDiff) => PullRequestReview = () => ({ summary: "Fine.", findings: [] })) {
+export function scriptedReviewer(say: (diff: PullRequestDiff) => PullRequestReview | Promise<PullRequestReview> = () => ({ summary: "Fine.", findings: [] })) {
   const read: PullRequestDiff[] = [];
   const review = handler({
     name: "scripted-reviewer",

@@ -27,10 +27,10 @@ afterEach(async () => {
 });
 
 /** A host on Teammates' wiring, its reviewer saying `says`. */
-function boot(says: PullRequestReview = FINDING, options: { poll?: {}; answerLost?: boolean } = {}) {
+function boot(says: PullRequestReview | (() => PullRequestReview) = FINDING, options: { poll?: {}; answerLost?: boolean } = {}) {
   const gh = scriptedGitHub();
   if (options.answerLost === true) gh.failing.posts = "dropped";
-  const { review } = scriptedReviewer(() => says);
+  const { review, read } = scriptedReviewer(typeof says === "function" ? says : () => says);
   // Nobody is listed. The one permission endpoint it would ask doesn't exist, so asking it fails the screen.
   const reviewers = githubTrustedReviewers({ operator: "alice", judgeModel: "test/judge", holders: ["eng.lead"], env: {} });
   const { screens } = operatorGitHub({ operator: "alice", token: "operator-token", apiUrl: "http://127.0.0.1:1", reviewers });
@@ -44,7 +44,7 @@ function boot(says: PullRequestReview = FINDING, options: { poll?: {}; answerLos
     kitsOf: (installation) => [workstreams({ workstreams: [workstream], onMessageReceived: workstreamMessages(installation) })],
   });
   hosts.push(host);
-  return { host, gh };
+  return { host, gh, read };
 }
 
 /** A run of `userId` working `task` in `session` records pull request `n`: it follows it, and its workstream reviews the head. */
@@ -184,6 +184,88 @@ describe("what isn't exactly that review wakes nobody", () => {
     expect(review.body).toContain("No findings.");
     await host.route(reviewEvent(412, review));
     expect(await heardOf(host, task, "Nothing to fix.")).toEqual([]);
+  });
+});
+
+describe("two coding tasks whose workstreams review one head at once", () => {
+  /** A reviewer that words each review differently, as a model does. */
+  const reworded = () => {
+    let n = 0;
+    return (): PullRequestReview => ({ ...FINDING, summary: `Wording ${(n += 1)}.` });
+  };
+  const until = async (done: () => boolean | Promise<boolean>) => {
+    for (let i = 0; i < 800 && !(await done()); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await done()).toBe(true);
+  };
+  const workstreamsOf = async (host: SubscriptionsHost, userId: string) => {
+    const ids = [...new Set((await host.subscriptionRows(userId)).filter((r) => r.flow === WORKSTREAM_FLOW).map((r) => r.sessionId as string))];
+    return Promise.all(ids.map(async (id) => (await host.session(id)).state as { milestone: string; question: string | null; rounds: Record<string, number> }));
+  };
+  const starts = (host: SubscriptionsHost, userId: string, session: string, task: string) =>
+    host.act(userId, session, "respond", { message: `opened it [follow-pr:412] [run-task:${task}]` }, "follower");
+
+  /** Alice's two sessions, both past the reviewer, with the first POST held as it leaves until `release`. */
+  async function racing() {
+    const { host, gh, read } = boot(reworded());
+    const held: Array<{ land: () => void; drop: () => void }> = [];
+    gh.leaving.post = () => new Promise<void>((resolve, reject) => void held.push({ land: resolve, drop: () => reject(new Error("socket hang up")) }));
+    const sessions = [await host.follower("alice"), await host.follower("alice")];
+    await Promise.all(sessions.map((session, i) => starts(host, "alice", session, `task-${i + 7}`)));
+    await until(() => held.length > 0 && read.length === 2);
+    // Long enough for the second to have posted, were nothing holding it back.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return { host, gh, held, sessions };
+  }
+
+  it("posts one review of the head, which both tasks hear, and asks nobody", async () => {
+    const { host, gh, held, sessions } = await racing();
+    expect(held, "reviews on their way").toHaveLength(1);
+    // No review exists yet, so neither may count the head as reviewed.
+    expect((await workstreamsOf(host, "alice")).map((w) => [w.milestone, w.question])).toEqual([["reviewed", null], ["reviewed", null]]);
+    held[0]!.land();
+    await until(async () => (await workstreamsOf(host, "alice")).every((w) => w.milestone === "checksGreen"));
+    await host.settled();
+    expect(gh.pr(412).reviews).toHaveLength(1);
+    expect((await workstreamsOf(host, "alice")).map((w) => [w.question, w.rounds.reviewed])).toEqual([[null, 1], [null, 1]]);
+    await host.route(reviewEvent(412, gh.pr(412).reviews[0]!));
+    for (const session of sessions) expect(await heardOf(host, session)).toHaveLength(1);
+  });
+
+  it("reviews the head all the same when the one that went first never posts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { host, gh, held, sessions } = await racing();
+    expect(held).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 61_000);
+    await until(() => held.length === 2);
+    held[1]!.land();
+    await until(() => gh.pr(412).reviews.length === 1);
+    // The first learns only now that its post never landed: the head is reviewed, so it asks nothing.
+    held[0]!.drop();
+    await until(async () => (await workstreamsOf(host, "alice")).every((w) => w.milestone === "checksGreen"));
+    await host.settled();
+    expect(gh.pr(412).reviews).toHaveLength(1);
+    expect((await workstreamsOf(host, "alice")).map((w) => w.question)).toEqual([null, null]);
+    await host.route(reviewEvent(412, gh.pr(412).reviews[0]!));
+    for (const session of sessions) expect(await heardOf(host, session)).toHaveLength(1);
+  }, 20_000);
+
+  // D1: a review on record wakes only the task of the user whose workstream posted it, so each user's posts its own.
+  it("of two users, posts one for each, though one account posts both, and each task hears its own", async () => {
+    const { host, gh, read } = boot(reworded());
+    gh.accounts.shared = "agents-gh";
+    const held: Array<() => void> = [];
+    gh.leaving.post = () => new Promise<void>((resolve) => void held.push(resolve));
+    const [alice, bob] = [await host.follower("alice"), await host.follower("bob")];
+    await Promise.all([starts(host, "alice", alice, "task-7"), starts(host, "bob", bob, "task-8")]);
+    await until(() => held.length === 2 && read.length === 2);
+    held.forEach((land) => land());
+    await until(async () => [...(await workstreamsOf(host, "alice")), ...(await workstreamsOf(host, "bob"))].every((w) => w.milestone === "checksGreen" && w.question === null));
+    await host.settled();
+    expect(gh.pr(412).reviews.map((r) => r.user.login)).toEqual(["agents-gh", "agents-gh"]);
+    for (const review of gh.pr(412).reviews) await host.route(reviewEvent(412, review));
+    const heard = [await heardOf(host, alice), await heardOf(host, bob)];
+    expect(heard.map((m) => m.length)).toEqual([1, 1]);
+    expect(heard[0]![0]).not.toBe(heard[1]![0]);
   });
 });
 

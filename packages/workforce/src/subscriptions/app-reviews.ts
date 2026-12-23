@@ -18,7 +18,7 @@
  * nothing an event or a run's input carries can set it.
  */
 import { defineResourceCollection } from "@flow-state-dev/core";
-import { collectionAt, retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import { collectionAt, readCommitted, retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { sha256Hex } from "../sha256-hex";
@@ -38,7 +38,10 @@ const appReviewSchema = z.object({
   /** Whether it has findings: one without is posted and wakes nobody. */
   findings: z.boolean(),
   /** The object id of the review it was matched to (`review:<id>`), or null before one was. */
-  object: z.string().min(1).nullable()
+  object: z.string().min(1).nullable(),
+  /** The workstream session posting it, and when it put it on record: its claim on the head ({@link claimAppReview}). */
+  by: z.string().min(1),
+  at: z.number()
 });
 
 export type AppReview = z.infer<typeof appReviewSchema>;
@@ -47,6 +50,9 @@ const appReviewsSchema = z.object({ reviews: z.array(appReviewSchema).default([]
 
 /** How many reviews a thread's record keeps, the oldest forgotten first. */
 const MAX_APP_REVIEWS = 100;
+
+/** How long an unmatched review holds its head for the session posting it: past any post's own timeout. */
+const CLAIM_MS = 60_000;
 
 const appReviewsCollection = defineResourceCollection({
   pattern: APP_REVIEWS_PATTERN,
@@ -64,22 +70,34 @@ const recordsOf = (ctx: BlockContext) =>
 
 const digestOf = (text: string) => sha256Hex(text, 32);
 
-/** The reviews on record for `thread`, oldest first. */
+/** The reviews on record for `thread`, oldest first, as committed now: another session may have posted since this run began. */
 export async function appReviewsOf(ctx: BlockContext, thread: string): Promise<readonly AppReview[]> {
-  return (await recordsOf(ctx).getOptional(indexKeyOf(thread)))?.state.reviews ?? [];
+  const ref = await recordsOf(ctx).getOptional(indexKeyOf(thread));
+  return (ref && (await readCommitted(ref, (s) => s.reviews))) ?? [];
 }
 
 /**
- * Put a review on record, before it is posted. It replaces what the same user has on record unmatched:
- * a post that failed must not leave a text that some later review could match.
+ * Put a review on record, before it is posted: the claim on its head, one per user, since two of a
+ * user's sessions may each review it. Refused, answering false, while the head has a review matched, or
+ * another session's was put on record under {@link CLAIM_MS} ago and may be on its way. Older, that
+ * session failed or died, and the head is free again.
+ *
+ * It replaces what the user has on record unmatched, but for another head's still on its way: a post
+ * that failed must not leave a text that some later review could match.
  */
-export async function recordAppReview(ctx: BlockContext, thread: string, review: { readonly userId: string; readonly head: string; readonly account: string; readonly text: string; readonly findings: boolean }): Promise<void> {
+export async function claimAppReview(ctx: BlockContext, thread: string, review: Omit<AppReview, "digest" | "object" | "at"> & { readonly text: string }): Promise<boolean> {
   const { text, ...rest } = review;
-  const entry: AppReview = { ...rest, digest: await digestOf(text), object: null };
+  const entry: AppReview = { ...rest, digest: await digestOf(text), object: null, at: Date.now() };
   const ref = await recordsOf(ctx).getOrCreate(indexKeyOf(thread));
-  await retryOnConflict(() =>
-    ref.updateState((s) => ({ ...s, reviews: [...s.reviews.filter((r) => r.userId !== entry.userId || r.object !== null), entry].slice(-MAX_APP_REVIEWS) }))
+  const posting = (r: AppReview) => r.object === null && r.by !== entry.by && r.at > entry.at - CLAIM_MS;
+  const claimed = await retryOnConflict(() =>
+    updateStateWith<z.infer<typeof appReviewsSchema>, boolean>(ref, (s) => {
+      const its = s.reviews.filter((r) => r.userId === entry.userId);
+      if (its.some((r) => r.head === entry.head && (r.object !== null || posting(r)))) return { state: s, result: false };
+      return { state: { ...s, reviews: [...s.reviews.filter((r) => r.userId !== entry.userId || r.object !== null || posting(r)), entry].slice(-MAX_APP_REVIEWS) }, result: true };
+    })
   );
+  return claimed === true;
 }
 
 /** A review as GitHub holds it, or as its event carries it. */

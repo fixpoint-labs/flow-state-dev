@@ -16,8 +16,12 @@ export interface GitHubRequest {
   readonly signal?: AbortSignal;
 }
 
+/** How long a POST may take. A review's claim on its head outlasts it (`app-reviews.ts`), so no post lands after another took the head. */
+const POST_TIMEOUT_MS = 30_000;
+
 /** Send one request: a GET, or with `body` a POST of it as JSON. @throws when GitHub can't be reached, the token taken out of the message. */
 export async function githubRequest(to: GitHubRequest, path: string, options: { readonly body?: unknown; readonly etag?: string } = {}): Promise<Response> {
+  const signal = to.signal ?? (options.body === undefined ? undefined : AbortSignal.timeout(POST_TIMEOUT_MS));
   try {
     return await (to.fetch ?? fetch)(`${to.api}${path}`, {
       headers: {
@@ -28,7 +32,7 @@ export async function githubRequest(to: GitHubRequest, path: string, options: { 
         ...(options.body === undefined ? {} : { "content-type": "application/json" })
       },
       ...(options.body === undefined ? {} : { method: "POST", body: JSON.stringify(options.body) }),
-      ...(to.signal === undefined ? {} : { signal: to.signal })
+      ...(signal === undefined ? {} : { signal })
     });
   } catch (error) {
     // Fetch failures may carry request headers; neither poll diagnostics nor stored errors may keep the bearer.

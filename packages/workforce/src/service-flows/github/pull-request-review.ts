@@ -17,12 +17,12 @@
  * ({@link MAX_SUBSCRIPTION_EVENT_TEXT}), so the text on record is the text the task reads.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { errorText, sleep } from "@flow-state-dev/core/helpers";
 import { MAX_SUBSCRIPTION_EVENT_TEXT, type BlockContext, type BlockDefinition } from "@flow-state-dev/core/types";
 import { MAX_DIFF_FILES, MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { milestoneInputSchema, type ActBlock, type MilestoneInput } from "@flow-state-dev/workstreams";
 import { z } from "zod";
-import { appReviewResources, appReviewsOf, matchAppReview, recordAppReview } from "../../subscriptions/app-reviews";
+import { appReviewResources, appReviewsOf, claimAppReview, matchAppReview } from "../../subscriptions/app-reviews";
 import type { SubscriptionProvider } from "../../subscriptions/subscribe";
 import { githubLoginId, githubThreadKey } from "./normalize";
 import { MAX_PAGES, type GitHubCall } from "./poll";
@@ -238,6 +238,9 @@ export const reviewFailed = (did: string | null): did is string => did?.startsWi
 /** The most of a failure's reason its line carries: it is asked of the user, and kept in the history. */
 const MAX_REASON_CHARS = 300;
 
+/** How long the act waits before it looks again at a head another of the user's sessions is posting a review on. */
+const CLAIMED_WAIT_MS = 2_000;
+
 /** What the act keeps from step to step. */
 const actStateSchema = z.object({
   pr: z.object({ owner: z.string(), name: z.string(), number: z.number() }).nullable().default(null),
@@ -280,15 +283,20 @@ export function pullRequestReviewAct(options: { readonly review: PullRequestRevi
       const { pr, head, unread, unlisted } = ctx.sequencer!.state as z.infer<typeof actStateSchema>;
       const { userId } = ctx.session.identity;
       if (pr === null || userId === undefined) throw new Error("no pull request to review");
-      const now = await readPullRequest(read, ctx, pr);
-      if (now.state !== "open") return `posted nothing: the pull request is ${now.state}`;
-      if (now.head !== head) return `posted nothing: the head moved from ${shortSha(head)} to ${shortSha(now.head)} while it was reviewed`;
-      // Run again after a stop: what it posted before counts.
-      if (await appReviewed(read, ctx, pr, head)) return `head ${shortSha(head)} was already reviewed`;
-      const account = await patiently(ctx, () => github.self?.(ctx, { sessionId: ctx.session.identity.id }), (login) => login === undefined);
-      if (account === undefined) throw new Error("GitHub didn't say whose account posts the review");
+      const by = ctx.session.identity.id;
       const { body, shown } = reviewBody({ reviewer, head, review: judged, unread, unlisted });
-      await recordAppReview(ctx, threadOf(pr), { userId, head, account, text: body, findings: shown > 0 });
+      for (;;) {
+        const now = await readPullRequest(read, ctx, pr);
+        if (now.state !== "open") return `posted nothing: the pull request is ${now.state}`;
+        if (now.head !== head) return `posted nothing: the head moved from ${shortSha(head)} to ${shortSha(now.head)} while it was reviewed`;
+        // Run again after a stop, or another session's landed: what was posted before counts.
+        if (await appReviewed(read, ctx, pr, head)) return `head ${shortSha(head)} was already reviewed`;
+        const account = await patiently(ctx, () => github.self?.(ctx, { sessionId: by }), (login) => login === undefined);
+        if (account === undefined) throw new Error("GitHub didn't say whose account posts the review");
+        if (await claimAppReview(ctx, threadOf(pr), { userId, head, account, text: body, findings: shown > 0, by })) break;
+        // Another session is posting its own: wait until that one is on GitHub, or its claim lapses.
+        await sleep(CLAIMED_WAIT_MS, ctx.signal, { onAbort: () => new Error("the review was stopped") });
+      }
       const res = await github.post(ctx, `${pathOf(pr)}/reviews`, { commit_id: head, event: "COMMENT", body });
       if (res === undefined) throw new Error("no GitHub token for this user");
       if (!res.ok) throw new Error(`GitHub answered ${res.status} to the review`);
