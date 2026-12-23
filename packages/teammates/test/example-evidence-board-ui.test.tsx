@@ -96,12 +96,12 @@ describe("evidence-board screens", () => {
     const { app, show } = await open();
     await edit(app, AS_STORED);
     let down = false;
-    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
     const standings = await screen.findByRole("region", { name: "Standings" });
     down = true;
     fireEvent.click(within(standings).getByRole("button", { name: "Cut “Full from 9 to 11”" }));
     expect(screen.getByText("“A bad deploy” leads")).toBeTruthy();
-    expect(await screen.findByText(/didn't confirm that change/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/didn't confirm that change.*Teammates isn't answering/, {}, later)).toBeTruthy();
     await waitFor(() => expect(screen.getByText("“The queue filled up” leads, 3 to 1")).toBeTruthy());
     // Nothing changed, so there is nothing to take back.
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -188,6 +188,19 @@ describe("evidence-board screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pin it" }));
     fireEvent.click(screen.getByRole("button", { name: "Add a clue" }));
     expect((screen.getByLabelText("What you found") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("leaves full window on Escape after the focused control went away", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Full window" }));
+    const exit = screen.getByRole("button", { name: "Exit full window" });
+    exit.focus();
+    exit.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Exit full window" })).toBeNull();
   });
 
   it("shows the answer without the link where Teammates can't open one", async () => {
