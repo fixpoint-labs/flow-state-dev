@@ -1,9 +1,9 @@
 /** The open question: what the answer is, where it comes from, and the user's yes. */
 import { useEffect, useRef, useState } from "react";
 import { type One, useAct } from "./api";
-import { Choices, dayText, Field, Twice, useDoing, Words } from "./bits";
+import { Asked, Choices, dayText, Field, Twice, useDoing, Words } from "./bits";
 import type { Go } from "./places";
-import { beyond, type Choice, isBlank, type Item, isDay, later, type Library, LONGEST, needsReview, type Questionnaire, type Standing } from "./rules";
+import { beyond, type Choice, isBlank, type Item, isDay, later, type Library, LONGEST, needsReview, type Questionnaire, type Standing, wordingFor } from "./rules";
 import { Button } from "./shared/parts";
 import { joined } from "./table";
 
@@ -19,13 +19,16 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
   const [choice, setChoice] = useState<Choice>(item.choice);
   const [text, setText] = useState(item.answer);
   const [touched, setTouched] = useState(false);
+  /** The library answer the user had before them when they began to write; undefined to take the one shown now. */
+  const read = useRef<Item["from"] | undefined>(undefined);
   // What another window or a look writes shows here, unless the user is writing.
   useEffect(() => {
     if (!touched) {
+      read.current = item.from;
       setChoice(item.choice);
       setText(item.answer);
     } else if (item.choice === choice && item.answer === text) setTouched(false); // Saved, and nothing typed since.
-  }, [item.choice, item.answer, touched, choice, text]);
+  }, [item.choice, item.answer, item.from, touched, choice, text]);
 
   const same = known !== undefined && known.choice === choice && known.answer.trim() === text.trim();
   const [keepIt, setKeepIt] = useState<boolean>();
@@ -60,7 +63,15 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
 
   const approve = () =>
     void run("approve", async () => {
-      await act("approve", { ...at, choice, answer: text, keep, owner: owner ?? known?.owner ?? one.owner, reviewBy: until, source: source ?? known?.source?.name ?? "" });
+      const from = read.current === undefined ? item.from : read.current;
+      // Turned down, the next try goes by what the page shows by then.
+      read.current = undefined;
+      try {
+        await act("approve", { ...at, choice, answer: text, from, keep, owner: owner ?? known?.owner ?? one.owner, reviewBy: until, source: source ?? known?.source?.name ?? "" });
+      } catch (error) {
+        refresh();
+        throw error;
+      }
       setTouched(false);
       leave.current = () => undefined;
       refresh();
@@ -170,7 +181,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
       {now === "match" && known !== undefined ? (
         <div className="qn-aside">
           <span className="qn-label">From your library, written for</span>
-          <p>{known.wordings[0]!.says}</p>
+          <p><Asked one={wordingFor(known, item.question)} /></p>
           <small>{[known.owner, review === "source" ? "its source words have left the document" : review === "date" ? `was due for review by ${dayText(known.reviewBy)}` : `review by ${dayText(known.reviewBy)}`].filter(Boolean).join(" · ")}</small>
         </div>
       ) : null}
@@ -178,7 +189,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
       {now === "gap" && near !== undefined && !touched ? (
         <div className="qn-aside">
           <span className="qn-label">Nearest in your library</span>
-          <p>{near.wordings[0]!.says}</p>
+          <p><Asked one={wordingFor(near, item.question)} /></p>
           <p className="qn-quiet">{joined(near)}</p>
           <div className="qn-actions">
             <Button disabled={busy} onClick={() => step("useNear")}>

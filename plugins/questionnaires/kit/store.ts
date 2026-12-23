@@ -7,7 +7,7 @@ import { CHOICES, EMPTY, type Library, type Questionnaire, Refused } from "../ui
 
 export const id = z.string().regex(/^[\w-]{1,80}$/);
 export const choice = z.enum(CHOICES).nullable().default(null);
-const wording = z.object({ says: z.string(), after: z.string().nullable().default(null) });
+const wording = z.object({ says: z.string(), after: z.string().nullable().default(null), under: z.string() });
 export const source = z.object({ doc: z.string().nullable().default(null), name: z.string().max(300), words: z.string().max(4_000).nullable().default(null) }).nullable().default(null);
 const known = z.object({
   id,

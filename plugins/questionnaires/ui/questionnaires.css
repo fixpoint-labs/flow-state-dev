@@ -508,6 +508,9 @@
 .qn-question {
   overflow-wrap: anywhere;
 }
+.qn-under {
+  color: var(--ink3);
+}
 .qn-known,
 .qn-preview {
   grid-column: 1;

@@ -80,7 +80,7 @@ const load = act(
 
 /** Put answers the user already gave elsewhere into the library. The button says they are approved by adding them. */
 const learnInput = z.object({
-  answers: z.array(z.object({ id, question: z.string().min(1).max(LONGEST.question), before: z.string().max(LONGEST.question).nullable(), ...words })).min(1).max(MOST.items),
+  answers: z.array(z.object({ id, section: z.string().max(300), question: z.string().min(1).max(LONGEST.question), before: z.string().max(LONGEST.question).nullable(), ...words })).min(1).max(MOST.items),
   owner: z.string().max(LONGEST.name),
   source: z.string().max(300),
   reviewBy: day,
@@ -99,11 +99,14 @@ const learn = {
           const tally = { added: 0, there: 0, differ: [] as string[] };
           let next = now;
           for (const one of input.answers) {
-            const wording = rules.wordingOf(one.question, one.before);
+            const wording = rules.askedBy(one);
             const there = rules.findKnown(next, wording);
-            if (there !== undefined) {
-              if (there.choice === one.choice && there.answer.trim() === one.answer.trim()) tally.there += 1;
-              else tally.differ.push(one.question.slice(0, 200));
+            if (there !== undefined && there.choice === one.choice && there.answer.trim() === one.answer.trim()) {
+              tally.there += 1;
+              continue;
+            }
+            if (rules.findExact(next, wording) !== undefined) {
+              tally.differ.push(one.question.slice(0, 200));
               continue;
             }
             next = rules.keep(next, { id: one.id, wordings: [wording], choice: one.choice, answer: one.answer, owner: input.owner, source: input.source.trim() === "" ? null : { doc: null, name: input.source.trim(), words: null }, reviewBy: input.reviewBy }, Date.now());
@@ -124,25 +127,34 @@ const madeBy = (questionnaire: string, item: string) => `${questionnaire}_${item
 
 const approve = act(
   "approve",
-  z.object({ ...at, ...words, keep: z.boolean(), owner: z.string().max(LONGEST.name), reviewBy: day, source: z.string().max(300) }),
+  /** `from`: the library answer the user had before them. */
+  z.object({ ...at, ...words, from: z.object({ id, version: z.number().int() }).nullable(), keep: z.boolean(), owner: z.string().max(LONGEST.name), reviewBy: day, source: z.string().max(300) }),
   async (input, ctx) => {
     const now = await freshQuestionnaire(ctx, input.questionnaire);
     const item = now.items.find((one) => one.id === input.item);
     // The rules' own refusals first, before the library is touched.
     rules.approve(now, input.item, input, null, 0);
+    if (item!.from?.id !== input.from?.id || item!.from?.version !== input.from?.version) throw new Refused("This was answered in another window. Read it, then approve it again.");
     // Without the library, it still rests on the answer it came from, at the version the user read.
     let from: Item["from"] = item!.from;
     const quote = item!.quotes[0];
+    // When the document was put in, read before its text: a change after this shows in it.
+    const putAt = (library: Library) => library.documents.find((one) => one.id === quote?.doc)?.at;
+    const readAt = putAt(await freshLibrary(ctx));
     const document = quote === undefined ? undefined : (await held(ctx).texts.getOptional(quote.doc))?.state.text;
     if (input.keep) {
-      const wording = rules.wordingOf(item!.question, item!.before);
+      const wording = rules.askedBy(item!);
       from = await tellLibrary(ctx, (was) => {
         const mine = was.answers.find((one) => one.id === (item!.from?.id ?? madeBy(input.questionnaire, input.item)));
-        const used = mine ?? rules.findKnown(was, wording);
+        const used = mine ?? rules.findExact(was, wording);
         const same = used !== undefined && used.choice === input.choice && used.answer.trim() === input.answer.trim();
         if (used !== undefined && mine === undefined && !same) throw new Refused("Your library now has another answer to this question. Untick “Keep in the library” to use these words here only.");
-        // The library moved on while the user was reading, and they only said yes: that mustn't put the old words back.
-        if (used !== undefined && !same && item!.from !== null && item!.from.version !== used.version && item!.choice === input.choice && item!.answer.trim() === input.answer.trim()) return { state: was, result: item!.from };
+        if (putAt(was) !== readAt) throw new Refused("The document behind this just changed. Look again before you approve it.");
+        // The library moved on while the user was reading. A plain yes mustn't put the old words back, and new words mustn't go over ones they haven't seen.
+        if (used !== undefined && !same && item!.from !== null && item!.from.version !== used.version) {
+          if (item!.choice === input.choice && item!.answer.trim() === input.answer.trim()) return { state: was, result: item!.from };
+          throw new Refused("Your library's answer to this has changed since. Untick “Change the library’s answer too” to use these words here only.");
+        }
         const named = input.source.trim();
         const kept = {
           id: used?.id ?? madeBy(input.questionnaire, input.item),
@@ -155,8 +167,9 @@ const approve = act(
           reviewBy: input.reviewBy,
         };
         const next = rules.keep(was, kept, Date.now());
-        // The document may have changed since the draft was made.
-        const state = quote === undefined ? next : rules.recheck(next, quote.doc, document);
+        // The document may have changed since the draft was made. Only this answer was checked against it here.
+        const lost = quote !== undefined && (document === undefined || rules.findWords(document, quote.words) === undefined);
+        const state = lost ? { ...next, answers: next.answers.map((one) => (one.id === kept.id ? { ...one, lost } : one)) } : next;
         return { state, result: { id: kept.id, version: state.answers.find((one) => one.id === kept.id)!.version } };
       });
     }
@@ -182,7 +195,7 @@ const approveMatches = act("approveMatches", z.object({ questionnaire: id, items
   const library = await changeLibrary(ctx, (was) =>
     asked.reduce((next, item) => {
       const known = usable(next, item);
-      const wording = rules.wordingOf(item.question, item.before);
+      const wording = rules.askedBy(item);
       return known === undefined || rules.findKnown(next, wording) !== undefined ? next : { ...rules.keep(next, { ...known, wordings: [...known.wordings, wording] }, Date.now()), owner: next.owner };
     }, was),
   );
@@ -243,7 +256,7 @@ const simple = {
 };
 
 const known = {
-  saveAnswer: act("saveAnswer", z.object({ id, wordings: z.array(z.object({ says: z.string().max(LONGEST.question), after: z.string().max(LONGEST.question).nullable() })).min(1).max(LONGEST.wordings), ...words, owner: z.string().max(LONGEST.name), source, reviewBy: day, version: z.number().nullable() }), async ({ version, ...input }, ctx) => {
+  saveAnswer: act("saveAnswer", z.object({ id, wordings: z.array(z.object({ says: z.string().max(LONGEST.question), after: z.string().max(LONGEST.question).nullable(), under: z.string().max(300) })).min(1).max(LONGEST.wordings), ...words, owner: z.string().max(LONGEST.name), source, reviewBy: day, version: z.number().nullable() }), async ({ version, ...input }, ctx) => {
     if (version === null) await clearSample(ctx);
     await changeLibrary(ctx, (now) => {
       const before = now.answers.find((one) => one.id === input.id);

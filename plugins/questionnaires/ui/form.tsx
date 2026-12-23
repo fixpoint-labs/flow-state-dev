@@ -1,12 +1,12 @@
 /** One questionnaire: its questions, the open one's answer, and giving it back. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Home, type One, useAct, useOne } from "./api";
-import { Chips, dayText, Field, plural, Twice, useDoing, useWide } from "./bits";
+import { Asked, Chips, dayText, Field, plural, Twice, useDoing, useWide } from "./bits";
 import { Answer } from "./answer";
 import { Bar } from "./forms";
 import { GiveBack } from "./give-back";
 import type { Go } from "./places";
-import { isBlank, type Item, LONGEST, needsReview, type Questionnaire, type Standing, standing, type Tally, tally } from "./rules";
+import { isBlank, type Item, LONGEST, needsReview, type Questionnaire, type Standing, standing, type Tally, tally, wordingFor } from "./rules";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { joined } from "./table";
 
@@ -238,7 +238,7 @@ function List({ items, it, standings, chosen, brought, onChoose, matches, runnin
   return (
     <ul ref={list} className="qn-plain qn-items" onKeyDown={(event) => (event.key === "ArrowDown" ? move(event, 1) : event.key === "ArrowUp" ? move(event, -1) : undefined)}>
       {items.map((item) => {
-        const here = [it.tabs.length > 1 ? it.tabs[item.tab]?.name : "", item.section].filter(Boolean).join(" · ");
+        const here = item.section;
         const heading = here === place ? null : here;
         place = here;
         const now = standings.get(item.id)!;
@@ -251,7 +251,7 @@ function List({ items, it, standings, chosen, brought, onChoose, matches, runnin
             <button type="button" className="qn-item" aria-expanded={chosen === item.id} data-standing={now} onClick={() => onChoose(item.id)}>
               <span className="qn-question">{item.question}</span>
               {/* Side by side with what it would say yes to, so a yes to several is read and not guessed. */}
-              {known === undefined ? null : <span className="qn-known">Library: {known.wordings[0]!.says}</span>}
+              {known === undefined ? null : <span className="qn-known">Library: <Asked one={wordingFor(known, item.question)} /></span>}
               {out === null || isBlank(out) ? null : <span className="qn-preview" data-whole={known === undefined ? undefined : ""}>{joined(out)}</span>}
               <span className="qn-mark" data-standing={now}>
                 {sent ? (item.sent === null ? "Left blank" : "Sent") : now === "todo" && running ? "Looking" : now === "ready" && item.by === "library" && item.approvedAt === null ? "From library" : WORDS[now]}

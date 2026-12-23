@@ -1,7 +1,7 @@
 /** The approved answers: find one, fix one, renew one. */
 import { useMemo, useState } from "react";
 import { type Home, TurnedDown, useAct } from "./api";
-import { Chips, Choices, dayText, download, Field, plural, Twice, useDoing, Words } from "./bits";
+import { Asked, Chips, Choices, dayText, download, Field, plural, Twice, useDoing, Words } from "./bits";
 import type { Go } from "./places";
 import { type Choice, isBlank, isDay, type Known, later, LONGEST, needsReview, plain } from "./rules";
 import { Button } from "./shared/parts";
@@ -68,7 +68,7 @@ export function LibraryPlace({ home, refresh, go, start }: { home: Home; refresh
               return (
                 <li key={one.id}>
                   <button type="button" className="qn-item" aria-expanded={open === one.id} onClick={() => setOpen(open === one.id ? undefined : one.id)}>
-                    <span className="qn-question">{one.wordings[0]!.says}</span>
+                    <span className="qn-question"><Asked one={one.wordings[0]!} /></span>
                     <span className="qn-preview">{joined(one)}</span>
                     <span className="qn-mark" data-standing={why === null ? "none" : "match"}>
                       {why === "source" ? "Source gone" : why === "date" ? "Review due" : one.owner}
@@ -114,7 +114,7 @@ function Entry({ known, home, refresh, go, onClose }: { known?: Known; home: Hom
       try {
         await act("saveAnswer", {
           id: from?.id ?? newId("a"),
-          wordings: [{ says: question.trim(), after: from?.wordings[0]!.after ?? null }, ...others],
+          wordings: [{ says: question.trim(), after: from?.wordings[0]!.after ?? null, under: from?.wordings[0]!.under ?? "" }, ...others],
           choice,
           answer,
           owner,
@@ -139,9 +139,9 @@ function Entry({ known, home, refresh, go, onClose }: { known?: Known; home: Hom
           <span>Also asked as</span>
           <ul className="qn-plain">
             {others.map((one) => (
-              <li key={`${one.says} ${one.after}`} className="qn-wording">
+              <li key={`${one.says} ${one.after} ${one.under}`} className="qn-wording">
                 <span>
-                  {one.says}
+                  <Asked one={one} />
                   {one.after ? <small> after “{one.after}”</small> : null}
                 </span>
                 <Button look="quiet" aria-label={`Remove the wording ${one.says}`} onClick={() => setOthers(others.filter((other) => other !== one))}>

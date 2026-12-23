@@ -38,7 +38,7 @@ describe("which question it is", () => {
     for (const same of ["1.2 Do you encrypt data at rest", "Q7: do you encrypt DATA at rest?", "a) Do you encrypt data at rest ?"]) expect(findKnown(library, wordingOf(same, null))?.id).toBe("a");
     for (const other of ["Do you encrypt data in transit?", "Do you not encrypt data at rest?", "Do you encrypt all data at rest?"]) expect(findKnown(library, wordingOf(other, null))).toBeUndefined();
     // Symbols, marks and quarters are part of what is asked.
-    for (const [one, other] of [["Is cover at least $5 million?", "Is cover at least €5 million?"], ["Is uptime ≥ 99.9%?", "Is uptime ≤ 99.9%?"], ["Q1 2026 turnover for the group?", "Q2 2026 turnover for the group?"], ["क्या आप कल आए थे जी?", "क्या आप काल आए थे जी?"]] as const) expect(findKnown(kept(one), wordingOf(other, null))).toBeUndefined();
+    for (const [one, other] of [["Is cover at least $5 million?", "Is cover at least €5 million?"], ["Is uptime ≥ 99.9%?", "Is uptime ≤ 99.9%?"], ["Is the recovery objective 0.5 hours?", "Is the recovery objective 0–5 hours?"], ["Is it stored at -5 degrees or less?", "Is it stored at 5 degrees or less?"], ["Q1 2026 turnover for the group?", "Q2 2026 turnover for the group?"], ["क्या आप कल आए थे जी?", "क्या आप काल आए थे जी?"]] as const) expect(findKnown(kept(one), wordingOf(other, null))).toBeUndefined();
     // A number that belongs to the question isn't its numbering.
     expect(findKnown(kept("5 years of logs are kept?"), wordingOf("7 years of logs are kept?", null))).toBeUndefined();
   });
@@ -47,6 +47,9 @@ describe("which question it is", () => {
     expect(findKnown(library, wordingOf("If yes, please describe.", "Do you encrypt backups?"))?.id).toBe("a");
     expect(findKnown(library, wordingOf("If yes, please describe.", "Have you had a breach?"))).toBeUndefined();
     expect(findKnown(kept("How often is this reviewed?", "Do you have an access policy?"), wordingOf("How often is this reviewed?", "Do you have a firewall policy?"))).toBeUndefined();
+    const long = "Please provide details of the process used to maintain this control.";
+    expect(findKnown(kept(long, "Is MFA required for all staff?"), wordingOf(long, "Are all laptops encrypted at rest?"))).toBeUndefined();
+    expect(wordingOf("Do you have an IT security policy?", "x").after).toBeNull();
     // With nothing before it, it can still be kept, and is never taken for another's.
     const alone = kept("Company name");
     expect(alone.answers).toHaveLength(1);

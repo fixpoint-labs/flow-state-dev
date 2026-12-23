@@ -7,10 +7,15 @@
 export const CHOICES = ["Yes", "No", "Partly", "N/A"] as const;
 export type Choice = (typeof CHOICES)[number] | null;
 
-/** One way a question was asked. `after` is the question before it, kept only when this one means nothing alone ("If yes, describe"). */
+/**
+ * One way a question was asked. `after` is the question before it, kept only when this one means nothing
+ * alone ("If yes, describe"). `under` is the heading it stood under, "" when it had none: the same words
+ * under "At rest" and "In transit" ask for different things.
+ */
 export interface Wording {
   readonly says: string;
   readonly after: string | null;
+  readonly under: string;
 }
 /** Where an answer comes from: words the user typed, or words found in one of their documents. */
 export interface Source {
@@ -71,6 +76,7 @@ export interface Item {
   readonly tab: number;
   /** Its row in the original, from 0. */
   readonly row: number;
+  /** The heading it stands under, after its sheet's name when the form has several. */
   readonly section: string;
   readonly question: string;
   readonly before: string | null;
@@ -132,6 +138,8 @@ export class Refused extends Error {}
 
 /** `Q12:`, `3.`, `1.2.3 Do`, `a)` and `(iv)` before a question say where it stands, not what it asks. A bare "5 years" or "Q1 2026" stays. */
 const NUMBERING = /^\s*(?:[Qq](?:uestion)?\s*\d+[.:)](?=\s)|\d+(?:\.\d+)*[.:)](?=\s)|\d+(?:\.\d+)+(?=\s+\p{Lu})|\(?[A-Za-z]\)|\(?[ivx]+\))\s*/u;
+/** Punctuation that is part of a number: 0.5, 0-5, 24/7, and the sign or point before one. The rest is dropped. */
+const CUT = /((?<=\d)[.,:/-](?=\d)|(?<![^\s(-])[-.](?=[\d\p{Sc}.]))|[^\p{L}\p{M}\p{N}\p{Sc}\p{Sm}%#]/gu;
 /** A question without what doesn't change its meaning: numbering, case, spacing, punctuation. */
 export const plain = (text: string): string =>
   text
@@ -139,21 +147,28 @@ export const plain = (text: string): string =>
     .replace(NUMBERING, "")
     .replace(NUMBERING, "")
     .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Sc}\p{Sm}%#]+/gu, " ")
+    .replace(/[‐-―−]/g, "-")
+    .replace(/(?<=\d)\s*-\s*(?=\d)/g, "-")
+    .replace(CUT, (_, kept?: string) => kept ?? " ")
+    .replace(/ +/g, " ")
     .trim();
 
-/** Whether a question can't be understood without the one before it. */
+/** Whether a question may not be understood without the one before it. When in doubt it is: that costs a yes, and the other way sends a wrong answer. */
 export function leans(question: string): boolean {
   const words = plain(question).split(" ");
   const text = words.join(" ");
-  if (words.length < 4 || /^if (yes|no|so|not|applicable|you answered)\b/.test(text) || /\b(the|as) above\b/.test(text)) return true;
-  if (words.length <= 9 && /\b(this|these|those|they|them)\b/.test(text)) return true;
-  return words.length <= 9 && /^(please )?(describe|explain|provide|specify|attach|list|give|add|include)\b/.test(text) && /\b(details?|evidence|this|it|these|they|comments?|copy|reasons?|examples?|how|why)\b/.test(text);
+  if (words.length < 4 || /^if (yes|no|so|not|applicable|you answered)\b/.test(text) || /\b(above|previous|preceding)\b/.test(text)) return true;
+  // "IT" is a department, unless the whole question is in capitals.
+  if (/\b(this|these|those|they|them|it|its)\b/.test(/\p{Ll}/u.test(question) ? plain(question.replace(/\bIT\b/g, "")) : text)) return true;
+  return /^(please )?(describe|explain|provide|specify|attach|list|give|add|include)\b/.test(text) && /\b(details?|evidence|this|it|these|they|comments?|copy|reasons?|examples?|how|why)\b/.test(text);
 }
-export const wordingOf = (question: string, before: string | null): Wording => ({ says: question.trim(), after: leans(question) ? (before?.trim() ?? "") : null });
-const repeats = (a: Wording, b: Wording): boolean => plain(a.says) === plain(b.says) && (a.after === null) === (b.after === null) && plain(a.after ?? "") === plain(b.after ?? "");
+export const wordingOf = (question: string, before: string | null, under = ""): Wording => ({ says: question.trim(), after: leans(question) ? (before?.trim() ?? "") : null, under: under.trim() });
+export const askedBy = (item: Pick<Item, "question" | "before" | "section">): Wording => wordingOf(item.question, item.before, item.section);
+const sameUnder = (a: Wording, b: Wording): boolean => plain(a.under) === plain(b.under);
+const sameWords = (a: Wording, b: Wording): boolean => plain(a.says) === plain(b.says) && (a.after === null) === (b.after === null) && plain(a.after ?? "") === plain(b.after ?? "");
+const repeats = (a: Wording, b: Wording): boolean => sameWords(a, b) && sameUnder(a, b);
 /** One that leans on a question nobody knows is never the same as another. */
-const sameWording = (a: Wording, b: Wording): boolean => repeats(a, b) && (a.after === null || plain(a.after) !== "");
+const stands = (one: Wording): boolean => one.after === null || plain(one.after) !== "";
 
 /** Compares answers as a reader does: spacing at line ends isn't a change. */
 const tidy = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
@@ -215,7 +230,14 @@ export const isDay = (text: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(text)
 /** Why an answer mustn't be used without another look. */
 export const needsReview = (known: Known, today: string): "date" | "source" | null => (known.lost ? "source" : known.reviewBy < today ? "date" : null);
 
-export const findKnown = (library: Library, wording: Wording): Known | undefined => library.answers.find((known) => known.wordings.some((one) => sameWording(one, wording)));
+const findBy = (library: Pick<Library, "answers">, wording: Wording, fits: (one: Wording) => boolean): Known | undefined =>
+  stands(wording) ? library.answers.find((known) => known.wordings.some((one) => sameWords(one, wording) && fits(one))) : undefined;
+/** The answer to these words under this very heading. */
+export const findExact = (library: Pick<Library, "answers">, wording: Wording): Known | undefined => findBy(library, wording, (one) => sameUnder(one, wording));
+/** The answer that may be used without asking: to these words under this heading, else to these words on their own. */
+export const findKnown = (library: Pick<Library, "answers">, wording: Wording): Known | undefined => findExact(library, wording) ?? findBy(library, wording, (one) => plain(one.under) === "");
+/** The wording of an answer nearest to a question, for reading the two side by side. */
+export const wordingFor = (known: Known, question: string): Wording => known.wordings.find((one) => plain(one.says) === plain(question)) ?? known.wordings[0]!;
 
 const withKnown = (library: Library, known: Known): Library => ({ ...library, answers: library.answers.some((one) => one.id === known.id) ? library.answers.map((one) => (one.id === known.id ? known : one)) : [known, ...library.answers] });
 
@@ -234,7 +256,7 @@ export function keep(library: Library, kept: Kept, now: number): Library {
   const wordings = kept.wordings.filter((one, at, all) => plain(one.says) !== "" && !all.slice(0, at).some((other) => repeats(other, one)));
   if (wordings.length === 0) throw new Refused("Write the question first.");
   if (!isDay(kept.reviewBy)) throw new Refused("Choose a review date.");
-  const taken = library.answers.find((known) => known.id !== kept.id && known.wordings.some((one) => wordings.some((other) => sameWording(one, other))));
+  const taken = library.answers.find((known) => known.id !== kept.id && wordings.some((one) => findExact({ answers: [known] }, one) !== undefined));
   if (taken !== undefined) throw new Refused(`The library already answers “${taken.wordings[0]!.says}”. Change that answer instead.`);
   const before = library.answers.find((known) => known.id === kept.id);
   if (before === undefined && library.answers.length >= MOST.answers) throw new Refused(`The library holds ${MOST.answers} answers. Remove some first.`);
@@ -274,18 +296,22 @@ export const recheck = (library: Library, document: string, text: string | undef
 
 export const FRESH = { status: "todo", by: null, choice: null, answer: "", from: null, quotes: [], missing: null, near: null, failed: false, not: [], approvedAt: null, sent: null, seen: null } as const satisfies Partial<Item>;
 
-/** Fill what the library answers word for word. One past its review waits for the user, and so does one the form asks again under another heading, where the same words may ask for something else. */
+/** Fill what the library answers word for word. It waits for the user's yes when it is past its review, and when the same words stand under another heading, in the library or on this form. */
 export function fillKnown(items: readonly Item[], library: Library, today: string): Item[] {
   const places = new Map<string, Set<string>>();
   for (const item of items) {
     const words = plain(item.question);
-    places.set(words, (places.get(words) ?? new Set()).add(`${item.tab} ${item.section}`));
+    places.set(words, (places.get(words) ?? new Set()).add(plain(item.section)));
   }
   return items.map((item) => {
     if (item.status !== "todo") return item;
-    const known = findKnown(library, wordingOf(item.question, item.before));
-    if (known === undefined || item.not.includes(known.id)) return item;
-    return { ...item, status: needsReview(known, today) === null && places.get(plain(item.question))!.size === 1 ? "ready" : "match", by: "library", choice: known.choice, answer: known.answer, from: { id: known.id, version: known.version }, failed: false };
+    const wording = askedBy(item);
+    const left = { answers: library.answers.filter((one) => !item.not.includes(one.id)) };
+    const sure = findKnown(left, wording);
+    const known = sure ?? findBy(left, wording, () => true);
+    if (known === undefined) return item;
+    const once = places.get(plain(item.question))!.size === 1 || (item.section !== "" && findExact(left, wording) !== undefined);
+    return { ...item, status: sure !== undefined && once && needsReview(known, today) === null ? "ready" : "match", by: "library", choice: known.choice, answer: known.answer, from: { id: known.id, version: known.version }, failed: false };
   });
 }
 

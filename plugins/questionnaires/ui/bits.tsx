@@ -1,6 +1,6 @@
 /** Small parts the screens share. */
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { CHOICES, type Choice } from "./rules";
+import { CHOICES, type Choice, type Wording } from "./rules";
 import { Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/page";
 
@@ -43,6 +43,14 @@ export function Twice({ children, sure, onSure, disabled }: { children: string; 
     </Button>
   );
 }
+
+/** A question as the library knows it, with the heading it stood under. */
+export const Asked = ({ one }: { one: Wording }) => (
+  <>
+    {one.says}
+    {one.under === "" ? null : <small className="qn-under"> {one.under}</small>}
+  </>
+);
 
 export function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId();

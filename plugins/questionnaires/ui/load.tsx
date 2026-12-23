@@ -14,6 +14,8 @@ interface Sheet extends Read {
   readonly on: boolean;
 }
 const letter = (column: number): string => (column < 26 ? "" : String.fromCharCode(64 + Math.floor(column / 26))) + String.fromCharCode(65 + (column % 26));
+/** With several sheets, a heading alone could stand on more than one. */
+const headed = (sheet: string, section: string): string => [sheet, section].filter(Boolean).join(" · ").slice(0, 300);
 /** A sheet is taken when it seems to hold questions; the user can take the others. */
 const toSheets = (read: readonly Read[]): Sheet[] =>
   read.flatMap((one) => {
@@ -58,7 +60,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
     });
   };
 
-  const asked = useMemo(() => (sheets ?? []).map((sheet) => ({ sheet, questions: sheet.on ? questionsOf(sheet.rows, sheet.columns) : [] })), [sheets]);
+  const asked = useMemo(() => (sheets ?? []).map((sheet) => ({ sheet, questions: sheet.on ? questionsOf(sheet.rows, sheet.columns).map((one) => ({ ...one, section: headed((sheets ?? []).filter((other) => other.on).length > 1 ? sheet.name : "", one.section) })) : [] })), [sheets]);
   const answered = asked.flatMap(({ questions }) => questions.filter((one) => one.answer !== "" || one.choice !== null));
   const count = into === "form" ? asked.reduce((sum, one) => sum + one.questions.length, 0) : answered.length;
   const tooLong = asked.some(({ questions }) => questions.some((one) => one.question.length > LONGEST.question || (into === "library" && one.answer.length > LONGEST.answer)));
@@ -67,7 +69,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
     void run("load", async () => {
       if (into === "library") {
         const told = await act<{ added: number; there: number; differ: string[] }>("learn", {
-          answers: answered.map((one) => ({ id: newId("a"), question: one.question, before: one.before, choice: one.choice, answer: one.answer })),
+          answers: answered.map((one) => ({ id: newId("a"), section: one.section, question: one.question, before: one.before, choice: one.choice, answer: one.answer })),
           owner,
           source: name,
           reviewBy,
@@ -84,7 +86,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
         name: name.trim() || "Questionnaire",
         customer,
         due: isDay(due) ? due : null,
-        tabs: asked.filter((one) => one.questions.length > 0).map(({ sheet, questions }) => ({ name: sheet.name.slice(0, LONGEST.name), columns: sheet.columns, rows: sheet.rows, questions: questions.map(({ row, section, question, before }) => ({ row, section: section.slice(0, 300), question, before })) })),
+        tabs: asked.filter((one) => one.questions.length > 0).map(({ sheet, questions }) => ({ name: sheet.name.slice(0, LONGEST.name), columns: sheet.columns, rows: sheet.rows, questions: questions.map(({ row, section, question, before }) => ({ row, section, question, before })) })),
       });
       refresh();
       // With nothing to look in, the look would only say so once per question.

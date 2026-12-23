@@ -90,7 +90,7 @@ async function gather(input: Part, ctx: BlockContext): Promise<Brief | null> {
     .join("\n");
   return { ...input, items: items.map((item) => item.id), form, library: closest(entries, asked, ROOM.library), passages: closest(passages, asked, ROOM.documents).map((one) => ({ ...one, text: `${names.get(one.doc)}\n${one.text}` })) };
 }
-const entryText = (known: Known): string => [`Question: ${known.wordings.map((one) => one.says).join(" / ")}`, `Answer: ${known.choice === null ? "" : `${known.choice}. `}${known.answer.slice(0, 700)}`].join("\n");
+const entryText = (known: Known): string => [`Question: ${known.wordings.map((one) => (one.under === "" ? one.says : `${one.says} (under "${one.under}")`)).join(" / ")}`, `Answer: ${known.choice === null ? "" : `${known.choice}. `}${known.answer.slice(0, 700)}`].join("\n");
 
 const looker = generator({
   name: "questionnaires-look",
