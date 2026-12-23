@@ -1,7 +1,7 @@
 /** The plan's flow: `show` is what the screens read. Starting a plan, running it fixed and trying again each run models. */
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
-import { type Edit, LONGEST, open, type Plan, PROPS, type Ruling, settle } from "../ui/rules";
+import { type Edit, HOW, LONGEST, open, type Plan, PROPS, type Ruling, settle } from "../ui/rules";
 import { playing, READING, reading, RULING, ruling } from "./players";
 import { change, planSchema, readPlan, resources } from "./store";
 
@@ -20,7 +20,7 @@ const toPlay = (plan: Plan, run: string): Cue => ({ run, steps: plan.run === run
 const turn = z.object({ run: z.string(), step: z.string() });
 const need = z.object({ what: z.string(), from: z.string(), have: z.boolean(), waiting: z.string() });
 const reply = z.object({ needs: z.array(need), doing: z.string() });
-const rulingSchema = z.object({ stops: z.boolean(), step: z.number(), who: z.string(), what: z.string(), task: z.string(), after: z.number() });
+const rulingSchema = z.object({ how: z.enum(HOW), step: z.number(), who: z.string(), what: z.string(), task: z.string(), after: z.number() });
 
 /** The plan and the step's place in it. Throws when another run has taken over. */
 function at(plan: Plan, { run, step }: z.infer<typeof turn>): { plan: Plan; index: number } {
@@ -175,7 +175,7 @@ const again = sequencer({ name: "again", inputSchema: z.object({}) })
 
 const edit = handler({
   name: "edit",
-  inputSchema: z.object({ edit: z.discriminatedUnion("do", [z.object({ do: z.literal("cover"), step: z.string(), on: z.boolean() }), z.object({ do: z.literal("clear") })]) }),
+  inputSchema: z.object({ edit: z.discriminatedUnion("do", [z.object({ do: z.literal("cover"), step: z.string(), on: z.boolean() }), z.object({ do: z.literal("clear"), id: z.string() })]) }),
   outputSchema: changed,
   resources,
   execute: async (input, ctx) => (await change(ctx, () => input.edit)) as never,

@@ -25,14 +25,14 @@ the plan in; you start it.
 ## What it does
 
 - A model reads the plan and plays each role, giving it only its own earlier steps and what the plan's words told it. This uses the model your teammates use: one call to read, one a step, and one for each thing a role asks for.
-- A step turns red only when no step in the plan provides what it needs, or when one does but too late. Anything less certain is a small note.
+- A step turns red when nothing in the plan provides what it can't go on without, or only a later step does. Anything you'd sort out on the way is a small note.
 - The fix adds the missing step or moves the late one, and changes nothing else. **Act out the fixed plan** plays only the steps that know something new.
-- **That's covered** tells it something is taken care of that the plan doesn't mention.
+- **Already taken care of** tells it something is taken care of that the plan doesn't mention.
 
 ## Good to know
 
-- It can miss things, and it can stop at something you'd shrug at. A plan that runs to the end isn't proven.
-- One plan at a time, up to 12 steps and 7 roles. It is kept for you only, and is still there after a restart.
+- It can miss things, and it can stop at something you'd shrug at, most of all in plans about building work or permits. A plan that runs to the end isn't proven.
+- One plan at a time, up to 24 steps, with up to 10 people doing them. It is kept for you only, and is still there after a restart.
 - It only acts. Nobody is messaged and no task is made.
 
 ## Remove it

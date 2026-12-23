@@ -11,7 +11,7 @@
   --light-dark: #b9c9ff;
   --paper: #fffdf8;
   --paper-ink: #1b1a15;
-  --stuck: #d9482d;
+  --stuck: #cf4027;
 }
 :root[data-theme="night"] .dr-root,
 .dark .dr-root {
@@ -69,9 +69,9 @@
 /* --- The stage ------------------------------------------------------------------------- */
 .dr-stage {
   --edge: 7%;
-  --tall: min(calc(150px - (var(--count) - 5) * 8px), 150px);
+  --tall: clamp(84px, calc(150px - (var(--count) - 5) * 8px), 150px);
   position: relative;
-  height: 372px;
+  height: 384px;
   overflow: hidden;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   background: var(--stage-deep);
@@ -172,11 +172,6 @@
   background: var(--paper);
   color: var(--paper-ink);
 }
-.dr-stage:not([data-ended]) .dr-peg[data-lit] span,
-.dr-peg[data-unasked] span {
-  z-index: 1;
-  max-width: none;
-}
 .dr-peg[data-lit],
 .dr-peg[data-unasked] {
   z-index: 3;
@@ -217,6 +212,10 @@
   animation: dr-speak var(--move) var(--ease) both;
 }
 .dr-words strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   color: #5f5b50;
 }
@@ -243,6 +242,13 @@
 .dr-stage[data-stuck] > .dr-tail {
   background: var(--stuck);
 }
+/* Clear of the other bubble, however close the two stand. */
+.dr-stage[data-found] > .dr-words:not(.dr-words-dark) {
+  bottom: calc(var(--tall) * 1.1 + 86px);
+}
+.dr-stage[data-found] > .dr-tail:not(.dr-tail-dark) {
+  bottom: calc(var(--tall) * 1.1 + 71px);
+}
 .dr-stage[data-stuck] > .dr-tail-dark {
   bottom: calc(var(--tall) * 1.1 + 19px);
   left: calc(var(--edge) + (100% - 2 * var(--edge)) * var(--dark));
@@ -262,6 +268,7 @@
 }
 .dr-words-dark p {
   font-size: 15px;
+  line-height: 1.25;
 }
 @keyframes dr-speak {
   from {
@@ -335,14 +342,14 @@
 
 /* --- The planks ------------------------------------------------------------------------- */
 .dr-planks {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
   gap: 4px;
   padding: 6px 8px 16px;
   border-radius: 0 0 var(--radius-xl) var(--radius-xl);
   background: var(--stage-deep);
 }
 .dr-planks button {
-  flex: 1;
   min-width: 0;
   height: 34px;
   padding: 0;
@@ -414,20 +421,26 @@
   background: var(--redbg);
   animation: dr-appear var(--move) both;
 }
-.dr-stopped > div:first-child {
+.dr-stopped > div:first-child,
+.dr-stopped > .dr-hint {
   grid-column: 1 / -1;
-  padding-right: 130px;
 }
-.dr-stopped > .dr-btn {
-  position: absolute;
-  justify-self: end;
+.dr-stopped .dr-put {
+  margin-top: var(--s2);
+  color: var(--ink);
 }
-.dr-stopped {
-  position: relative;
+.dr-stopped .dr-acts {
+  margin-top: var(--s3);
 }
-.dr-stopped > .dr-btn {
-  top: var(--s4);
-  right: var(--s4);
+.dr-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 .dr-stopped h3 {
   font-size: 17px;
@@ -576,12 +589,12 @@
 @media (max-width: 560px) {
   .dr-stage {
     --edge: 13%;
-    --tall: calc(118px - (var(--count) - 4) * 9px);
-    height: 352px;
+    --tall: clamp(60px, calc(108px - (var(--count) - 4) * 9px), 108px);
+    height: 350px;
   }
   .dr-peg span {
     visibility: hidden;
-    max-width: none;
+    max-width: 78px;
   }
   .dr-peg[data-lit] span,
   .dr-peg[data-unasked] span {
@@ -591,6 +604,7 @@
     visibility: hidden;
   }
   .dr-words-dark {
+    max-width: 190px;
     left: auto;
     right: 14px;
     width: auto;
@@ -599,39 +613,41 @@
     width: 10px;
   }
   .dr-words:not(.dr-words-dark) {
-    bottom: calc(var(--tall) * 1.1 + 84px);
     left: 14px;
     width: calc(100% - 28px);
   }
-  .dr-stage > .dr-tail:not(.dr-tail-dark) {
-    bottom: calc(var(--tall) * 1.1 + 69px);
-  }
+
   .dr-words p {
-    font-size: 15px;
+    font-size: 14px;
   }
   .dr-planks {
+    grid-template-columns: repeat(auto-fit, minmax(30px, 1fr));
     gap: 3px;
     padding-inline: 6px;
   }
   .dr-planks button {
-    height: 44px;
+    height: 38px;
     font-size: 12px;
+  }
+  .dr-intro h2 {
+    font-size: 18px;
+  }
+  .dr-wide {
+    display: none;
   }
   .dr-controls {
     flex-wrap: wrap;
   }
   .dr-controls p {
+    order: 1;
     flex-basis: 100%;
+    min-height: 0;
+  }
+  .dr-controls .dr-btn {
+    flex: 1;
   }
   .dr-stopped {
     grid-template-columns: 1fr;
-  }
-  .dr-stopped > div:first-child {
-    padding-right: 0;
-  }
-  .dr-stopped > .dr-btn {
-    position: static;
-    justify-self: start;
   }
 }
 @media (pointer: coarse) {

@@ -2,7 +2,7 @@
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef } from "react";
 import { Announce, Button } from "./shared/parts";
 import { type Mood, Peg } from "./people";
-import { called, falls, fromTheDark, isCovered, type Plan, reason, roleOf, sceneOf, YOU } from "./rules";
+import { called, falls, fromTheDark, isCovered, onStage, type Plan, reason, roleOf, sceneOf, YOU } from "./rules";
 import type { useShow } from "./show";
 
 export function Stage({ plan, control, reading = false, primary = false }: { plan: Plan; control: ReturnType<typeof useShow>; reading?: boolean; primary?: boolean }) {
@@ -11,8 +11,9 @@ export function Stage({ plan, control, reading = false, primary = false }: { pla
   const scene = step && sceneOf(plan, step.id);
   const fall = falls(plan).find((one) => one.index === show.at);
   const found = fall !== undefined && show.found;
-  // Somebody the plan never mentions walks on only when the light finds them.
-  const roles = plan.roles.filter((role) => role.planned || (found && role.id === fall.stop.role));
+  // Somebody who does no step walks on only when the light finds them.
+  const usual = onStage(plan);
+  const roles = plan.roles.filter((role) => usual.includes(role) || (found && role.id === fall.stop.role));
   const place = (id: string) => (roles.findIndex((role) => role.id === id) + 0.5) / roles.length;
   const actor = step && roleOf(plan, step.who);
   const covered = step !== undefined && isCovered(plan, step.id);
@@ -31,7 +32,8 @@ export function Stage({ plan, control, reading = false, primary = false }: { pla
     const timers = [60, 250].map((ms) => setTimeout(see, ms));
     return () => timers.forEach(clearTimeout);
   }, [show.playing]);
-  const fresh = show.seen < 0 && !show.playing;
+  // Nothing left to play from here, or a stop it opened on: then it starts over.
+  const over = show.ended || (show.found && (show.at === last || (show.rested && show.at > 0)));
 
   return (
     <div className="dr-show" ref={top}>
@@ -50,7 +52,7 @@ export function Stage({ plan, control, reading = false, primary = false }: { pla
             {found ? <i className="dr-light dr-light-dark" /> : null}
             <ul className="dr-cast" aria-label="Who is on stage">
               {roles.map((role) => (
-                <li key={role.id} className="dr-peg" data-lit={role.id === actor?.id || (show.ended && fall === undefined) || undefined} data-unasked={(found && role.id === fall.stop.role) || undefined} data-new={!role.planned || undefined} style={{ "--x": place(role.id) } as CSSProperties}>
+                <li key={role.id} className="dr-peg" data-lit={role.id === actor?.id || (show.ended && fall === undefined) || undefined} data-unasked={(found && role.id === fall.stop.role) || undefined} data-new={!usual.includes(role) || undefined} style={{ "--x": place(role.id) } as CSSProperties}>
                   <Peg prop={role.prop} seat={plan.roles.indexOf(role)} mood={mood(role.id)} />
                   <span>{role.name}</span>
                 </li>
@@ -74,6 +76,7 @@ export function Stage({ plan, control, reading = false, primary = false }: { pla
             {found ? (
               <>
                 <div className="dr-words dr-words-dark">
+                  <strong>{roleOf(plan, fall.stop.role).name}</strong>
                   <p>{fromTheDark(plan, fall)}</p>
                 </div>
                 <i className="dr-tail dr-tail-dark" />
@@ -105,17 +108,15 @@ export function Stage({ plan, control, reading = false, primary = false }: { pla
             <Button aria-label="Previous step" disabled={show.at === 0} onClick={() => go(show.at - 1)}>
               Back
             </Button>
-            {show.playing ? (
+            {show.playing || !over ? (
               <Button look={primary ? "primary" : undefined} onClick={toggle}>
-                Pause
-              </Button>
-            ) : show.told && (show.at === last || fall !== undefined || show.ended) ? (
-              <Button look={primary ? "primary" : undefined} onClick={play}>
-                Play from the start
+                {show.playing ? "Pause" : "Play on"}
               </Button>
             ) : (
-              <Button look={primary ? "primary" : undefined} onClick={toggle}>
-                {fresh ? "Play" : "Play on"}
+              <Button look={primary ? "primary" : undefined} onClick={play} aria-label="Play from the start">
+                <span>
+                  Play<span className="dr-wide"> from the start</span>
+                </span>
               </Button>
             )}
             <Button aria-label="Next step" disabled={show.at === last} onClick={() => go(show.at + 1)}>

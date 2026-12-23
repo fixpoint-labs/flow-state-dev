@@ -14,8 +14,6 @@ export interface Role {
   /** "Marketing", or a name the plan uses. `You` for whoever the plan belongs to. */
   readonly name: string;
   readonly prop: Prop;
-  /** False for one the plan never mentions, brought in by a stop. */
-  readonly planned: boolean;
 }
 export interface Step {
   /** Stays the same when the step moves. */
@@ -77,15 +75,16 @@ export interface Plan {
   readonly scenes: readonly Scene[];
   readonly facts: readonly Fact[];
   /** Where it stopped the time before. */
-  readonly before: { readonly step: string; readonly number: number } | null;
+  readonly before: string | null;
   /** Goes up by one with every change, so a late read is told from a newer one. */
   readonly version: number;
 }
 
-export const LONGEST = { text: 6000, title: 70, step: 180, name: 28, said: 170, what: 90, task: 110 } as const;
-export const MOST = { steps: 12, roles: 7 } as const;
+export const LONGEST = { text: 6000, title: 70, step: 600, name: 60, said: 150, what: 90, task: 110 } as const;
+/** What one plan may have: steps, and roles that do one. */
+export const MOST = { steps: 24, roles: 10 } as const;
 export const FEWEST_STEPS = 2;
-/** After this long without its last answer, a run has died (the app was closed in the middle). */
+/** After this long without an answer, a run has died (the app was closed in the middle). */
 export const TOO_LONG = 180_000;
 export const YOU = "you";
 export const NO_PLAN: Plan = { id: "", title: "", text: "", phase: "none", problem: "", model: "", run: "", since: 0, roles: [], steps: [], scenes: [], facts: [], before: null, version: 0 };
@@ -100,13 +99,12 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 export function fit(text: string, most: number): string {
   const clean = oneLine(text).replace(/^["“](.*)["”]$/, "$1");
   if (clean.length <= most) return clean;
-  let kept = "";
-  for (const sentence of clean.match(/[^.!?]+(?:[.!?]+["”’)]*|$)\s*/g) ?? []) {
-    if ((kept + sentence).trim().length > most) break;
-    kept += sentence;
-  }
-  return kept.trim() !== "" ? kept.trim() : `${clean.slice(0, most - 1).replace(/\s+\S*$/, "")}…`;
+  const sentences = /^.*[.!?]["”’)]*(?=\s)/.exec(clean.slice(0, most + 1))?.[0] ?? "";
+  // A short piece is likelier an “e.g.” than a sentence.
+  return sentences.length * 2 > most ? sentences : `${clean.slice(0, most - 1).replace(/\s+\S*$/, "")}…`;
 }
+/** A name as it is kept: whole, unless it is absurdly long. */
+const nameOf = (text: string) => oneLine(text).slice(0, LONGEST.name).trim().replace(/^the /i, "");
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** Whether `words` are really in `text`, whatever the case and punctuation. */
 export const isIn = (words: string, text: string): boolean => plain(words) !== "" && ` ${plain(text)} `.includes(` ${plain(words)} `);
@@ -114,11 +112,11 @@ export const isIn = (words: string, text: string): boolean => plain(words) !== "
 const SMALL = new Set("a an and are as at be by for from has have in is it its of off on or our that the their them they this to up was we what when will with you your".split(" "));
 const stem = (word: string) => word.replace(/(ing|ed|es|s|al|e)$/, "");
 const telling = (text: string) => new Set(plain(text).split(" ").filter((word) => word.length > 2 && !SMALL.has(word)).map(stem));
-/** Whether two texts are about the same thing: they share half the telling words of the shorter. */
+/** Whether two texts are about the same thing: they share most of the telling words of the shorter. */
 export function alike(a: string, b: string): boolean {
   const [left, right] = [telling(a), telling(b)];
   const shared = [...left].filter((word) => right.has(word)).length;
-  return shared > 0 && shared * 2 >= Math.min(left.size, right.size);
+  return shared > 0 && shared * 2 > Math.min(left.size, right.size);
 }
 
 const isYou = (name: string) => ["", "you", "i", "me", "we", "us", "everyone", "the team", "team", "owner", "plan owner"].includes(plain(name));
@@ -126,12 +124,12 @@ const nameKey = (name: string) => plain(name).replace(/^the /, "").replace(/ (te
 /** The role called `name`, whether or not "the" or "team" goes with it. */
 export const roleNamed = (roles: readonly Role[], name: string): Role | undefined => (isYou(name) ? roles.find((role) => role.id === YOU) : roles.find((role) => nameKey(role.name) === nameKey(name)));
 /** The role with this id. */
-export const roleOf = (plan: Pick<Plan, "roles">, id: string): Role => plan.roles.find((role) => role.id === id) ?? { id, name: "Someone", prop: "clipboard", planned: true };
+export const roleOf = (plan: Pick<Plan, "roles">, id: string): Role => plan.roles.find((role) => role.id === id) ?? { id, name: "Someone", prop: "clipboard" };
 
 /** "Marketing" or "you", as it reads inside a sentence. */
 export const called = (role: Role): string => (role.id === YOU ? "you" : COMMON.test(role.name) ? `the ${role.name.toLowerCase()}` : role.name);
 /** Names that are only a kind of place or job, which need an article: "the licensing office". */
-const COMMON = /^[\p{L}\p{Lu}\s'’-]*\b(team|staff|contact|editor|office|company|authority|council|venue|supplier|agency|inspector|owner|crew|department|provider|landlord|bank|board|warehouse|organi[sz]er|manager|client|printer|caterer|carpenter|electrician|plumber|builder|bakery|lawyer|accountant|city)s?$/iu;
+const COMMON = /^[\p{L}\p{Lu}\s'’-]*\b(team|staff|contact|editor|office|company|authority|council|venue|supplier|agency|inspector|owner|crew|department|provider|landlord|bank|board|warehouse|organi[sz]er|manager|client|printer|caterer|carpenter|electrician|plumber|builder|bakery|lawyer|accountant|city|coordinator|engineer|attendee|neighbou?r|volunteer|school|hospital|hotel|church|court|architect|doctor|electricity company|director|driver|photographer|librarian|household|resident|guest)s?$/iu;
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const list = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]!}`);
 
@@ -151,7 +149,12 @@ export function known(plan: Plan, who: string, index: number): Known[] {
   ];
 }
 /** What a step is played with. The same page gives the same scene, whatever else in the plan changed. */
-export const pageOf = (plan: Plan, index: number): string => [plan.steps[index]!.text, ...known(plan, plan.steps[index]!.who, index).map((one) => `${one.how}: ${one.text}`)].join("\n");
+export function pageOf(plan: Plan, index: number): string {
+  const step = plan.steps[index]!;
+  // What was said of this very step doesn't count: it keeps its answer, so that can be taken back.
+  const others = { ...plan, facts: plan.facts.filter((fact) => fact.step !== step.id) };
+  return [step.text, ...known(others, step.who, index).map((one) => `${one.how}: ${one.text}`)].join("\n");
+}
 
 // --- What stops the plan --------------------------------------------------------------------
 
@@ -168,9 +171,11 @@ export interface Reply {
   /** What only somebody else can give, the gravest first; whether its page shows it, and its line when it isn't there. */
   readonly needs: readonly Need[];
 }
+export const HOW = ["breaks", "check", "fine"] as const;
 /** What the model that sees the whole plan says about that need. Step numbers count from 1; 0 is none. */
 export interface Ruling {
-  readonly stops: boolean;
+  /** What going ahead without it does. */
+  readonly how: (typeof HOW)[number];
   readonly who: string;
   readonly what: string;
   readonly task: string;
@@ -191,14 +196,17 @@ export const open = (plan: Plan, index: number, reply: Reply): readonly Need[] =
 export function settle(plan: Plan, index: number, reply: Reply, rulings: readonly Ruling[]): { readonly said: string; readonly verdict: Verdict } {
   const verdicts = rulings.map((ruling) => judge(plan, index, ruling));
   const stopped = verdicts.findIndex((one) => one.stop !== null);
-  if (stopped === -1) return { said: reply.doing, verdict: verdicts.find((one) => one.note !== "") ?? FINE };
-  const verdict = verdicts[stopped]!;
+  // A role that isn't stopped mustn't say that it is.
+  if (stopped === -1) return { said: STUCK.test(reply.doing) ? "Done. On we go." : reply.doing, verdict: verdicts.find((one) => one.note !== "") ?? FINE };
+  const also = verdicts.slice(stopped + 1).find((one) => one.stop !== null)?.stop;
+  const verdict = also == null ? verdicts[stopped]! : { ...verdicts[stopped]!, note: `It may also need ${also.what}.` };
   const role = verdict.role ?? roleOf(plan, verdict.stop!.role);
   const { waiting } = open(plan, index, reply)[stopped]!;
   // It must be waiting on whom the stop names.
   const names = role.id === YOU ? /\byou\b/i.test(waiting) : [...telling(role.name)].some((word) => telling(waiting).has(word));
   return { said: names ? waiting : `I can't do this yet. I'm waiting on ${called(role)}.`, verdict };
 }
+const STUCK = /\b(?:can['’]t(?! wait)|cannot|waiting (?:on|for)|not yet)\b/i;
 /**
  * What comes of a need at step `index`. Red only when the plan itself bears it out: nothing hands the
  * thing over, or only a later step does. Where the plan may cover it, it passes with a note.
@@ -207,9 +215,9 @@ export function judge(plan: Plan, index: number, ruling: Ruling): Verdict {
   const step = plan.steps[index]!;
   const actor = roleOf(plan, step.who);
   const what = fit(ruling.what, LONGEST.what).replace(/[.!]+$/, "");
-  const name = fit(ruling.who, LONGEST.name).replace(/^the /i, "");
+  const name = nameOf(ruling.who);
   const task = fit(ruling.task, LONGEST.task).replace(/[.!]+$/, "");
-  if (!ruling.stops || what === "" || (isYou(name) && actor.id === YOU)) return FINE;
+  if (ruling.how === "fine" || what === "" || (isYou(name) && actor.id === YOU)) return FINE;
   const role = roleNamed(plan.roles, name);
   if (role?.id === actor.id) return FINE;
 
@@ -221,21 +229,23 @@ export function judge(plan: Plan, index: number, ruling: Ruling): Verdict {
   // The step it is stuck at can't be where it comes from.
   if (giver !== undefined && giver !== step) {
     // Somebody else's later step may cover it, but that isn't sure enough to stop the plan.
-    if (role === undefined || giver.who !== role.id) return { ...FINE, note: `Needs ${what}. Step ${ruling.step} may come too late for it.` };
+    if (role === undefined || giver.who !== role.id || ruling.how === "check") return { ...FINE, note: `Needs ${what}. Step ${ruling.step} may come too late for it.` };
     return { stop: { kind: "later", role: role.id, what, task, later: giver.id, after: null }, note: "", role: null };
   }
+
+  if (ruling.how === "check") return { ...FINE, note: `Worth a check: ${what}.` };
 
   // The model found nothing. If an earlier step has that role on the same thing, the plan has a say too.
   const earlier = plan.steps.slice(0, index).findIndex((one) => (role !== undefined && (one.who === role.id || one.tells.includes(role.id)) && alike(what, one.text)) || (!isYou(name) && isIn(nameKey(name), one.text) && alike(what, one.text)));
   if (earlier !== -1) return { ...FINE, note: `Needs ${what}. Check that step ${earlier + 1} covers it.` };
-  const newcomer: Role | null = role === undefined ? { id: isYou(name) ? YOU : `role-${plain(name).replaceAll(" ", "-")}`, name: isYou(name) ? "You" : upper(name), prop: propFor(name), planned: false } : null;
+  const newcomer: Role | null = role === undefined ? { id: isYou(name) ? YOU : `role-${plain(name).replaceAll(" ", "-")}`, name: isYou(name) ? "You" : upper(name), prop: propFor(name) } : null;
   const after = Number.isInteger(ruling.after) && ruling.after >= 1 && ruling.after - 1 < index ? plan.steps[ruling.after - 1]!.id : null;
   return { stop: { kind: "never", role: (role ?? newcomer!).id, what, task: task === "" ? `take care of ${what}` : task, later: null, after }, note: "", role: newcomer };
 }
 
 const HINTS: readonly (readonly [RegExp, Prop])[] = [
   [/legal|law|complian|privacy|court|counsel/, "scales"],
-  [/market|press|pr|comms|social|event|host/, "megaphone"],
+  [/market|press|pr\b|comms|social|event|host/, "megaphone"],
   [/design|brand|art|photo|decor/, "brush"],
   [/engineer|develop|dev|it|tech|ops|data|electric|plumb|build|facilit|secur/, "wrench"],
   [/financ|billing|account|bank|payroll|sales|procure/, "coin"],
@@ -248,12 +258,15 @@ const HINTS: readonly (readonly [RegExp, Prop])[] = [
 export const propFor = (name: string): Prop => HINTS.find(([words]) => new RegExp(`\\b(?:${words.source})`).test(plain(name)))?.[1] ?? "clipboard";
 
 export const sceneOf = (plan: Plan, step: string): Scene | undefined => plan.scenes.find((scene) => scene.step === step);
-export const isCovered = (plan: Plan, step: string): boolean => plan.facts.some((fact) => fact.step === step);
+/** Whether the user said that what stops `step` is taken care of. */
+export const isCovered = (plan: Plan, step: string): boolean => plan.facts.some((fact) => fact.step === step && fact.what === sceneOf(plan, step)?.stop?.what);
 export interface Fall {
   readonly step: Step;
   readonly index: number;
   readonly stop: Stop;
 }
+/** The roles that belong on stage: whoever does a step. */
+export const onStage = (plan: Pick<Plan, "roles" | "steps">): Role[] => plan.roles.filter((role) => plan.steps.some((step) => step.who === role.id));
 /** Every step the plan stops at, in order. */
 export const falls = (plan: Plan): Fall[] =>
   plan.steps.flatMap((step, index) => {
@@ -294,11 +307,11 @@ export function fixed(plan: Plan): Fixed {
   let steps = [...plan.steps];
   const changes: { step: string; kind: "added" | "moved"; forSteps: string[] }[] = [];
   const at = (id: string | null) => steps.findIndex((step) => step.id === id);
-  const move = (id: string, to: (rest: readonly Step[]) => number) => {
-    const moving = { ...steps[at(id)]!, change: "moved" as const };
-    const rest = steps.filter((step) => step.id !== id);
+  const move = (ids: readonly string[], to: (rest: readonly Step[]) => number) => {
+    const moving = steps.filter((step) => ids.includes(step.id)).map((step): Step => ({ ...step, change: step.change ?? "moved" }));
+    const rest = steps.filter((step) => !ids.includes(step.id));
     const place = to(rest);
-    steps = [...rest.slice(0, place), moving, ...rest.slice(place)];
+    steps = [...rest.slice(0, place), ...moving, ...rest.slice(place)];
   };
   for (const { step, stop } of falls(plan)) {
     if (stop.kind === "later") {
@@ -307,8 +320,9 @@ export function fixed(plan: Plan): Fixed {
       const giver = steps[there]!;
       // Moving it up is only safe if its doer isn't told or doing anything in between that it may build on.
       const free = !steps.slice(here, there).some((one) => one.who === giver.who || one.tells.includes(giver.who));
-      if (free) move(giver.id, (rest) => rest.findIndex((one) => one.id === step.id));
-      else move(step.id, (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
+      if (free) move([giver.id], (rest) => rest.findIndex((one) => one.id === step.id));
+      // What else its doer does before that may build on it, so that goes along.
+      else move(steps.slice(here, there).filter((one) => one.who === step.who).map((one) => one.id), (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
       changes.push({ step: free ? giver.id : step.id, kind: "moved", forSteps: [step.id] });
       continue;
     }
@@ -354,24 +368,27 @@ export interface Reading {
 /** Roles and steps from a reading. A hand-over stays only if its words are in the plan. Throws {@link Refused} when there is nothing to play. */
 export function cast(text: string, reading: Reading): Pick<Plan, "title" | "roles" | "steps"> {
   const lines = reading.steps.filter((step) => oneLine(step.text) !== "");
+  if (lines.length === 0) throw new Refused("The model found no steps in that. Write one step a line, and who does it.");
   if (lines.length < FEWEST_STEPS) throw new Refused("There aren't enough steps in that to act out. Write one step a line.");
-  if (lines.length > MOST.steps) throw new Refused(`That plan has ${lines.length} steps. The stage holds ${MOST.steps}, so try one part of it.`);
+  if (lines.length > MOST.steps) throw new Refused(`That plan has ${lines.length} steps. Dry Run can play ${MOST.steps}, so try one part of it.`);
   const roles: Role[] = [];
-  const taking = (name: string): string => {
+  const taking = (said: string): string => {
+    const name = nameOf(said);
     const found = roleNamed(roles, name);
     if (found !== undefined) return found.id;
     const role: Role = isYou(name)
-      ? { id: YOU, name: "You", prop: "clipboard", planned: true }
-      : { id: `role-${nameKey(name).replaceAll(" ", "-")}`, name: upper(fit(name, LONGEST.name).replace(/^the /i, "")), prop: reading.roles.find((one) => nameKey(one.name) === nameKey(name))?.prop ?? propFor(name), planned: true };
+      ? { id: YOU, name: "You", prop: "clipboard" }
+      : { id: `role-${nameKey(name).replaceAll(" ", "-")}`, name: upper(name), prop: reading.roles.find((one) => nameKey(nameOf(one.name)) === nameKey(name))?.prop ?? propFor(name) };
     roles.push(role);
     return role.id;
   };
   const steps = lines.map((line, i): Step => {
     const who = taking(line.who);
     const tells = line.tells.filter((one) => isIn(one.words, text)).map((one) => taking(one.who));
-    return { id: `s${i + 1}`, text: fit(line.text.replace(/^\s*(?:\d{1,2}[.)]|[-*•])\s*/, ""), LONGEST.step), who, tells: [...new Set(tells)].filter((id) => id !== who), named: who !== YOU || /\b(i|we|you|me|my)\b/i.test(line.text), change: null };
+    return { id: `s${i + 1}`, text: fit(line.text.replace(/^\s*(?:\d{1,2}[.)](?!\d)|[-*•])\s*/, ""), LONGEST.step), who, tells: [...new Set(tells)].filter((id) => id !== who), named: who !== YOU || /\b(i|we|you|me|my|us|our|team|everyone|owner)\b/i.test(line.text), change: null };
   });
-  if (roles.length > MOST.roles) throw new Refused(`That plan has ${roles.length} roles. The stage holds ${MOST.roles}, so try one part of it.`);
+  const doers = onStage({ roles, steps });
+  if (doers.length > MOST.roles) throw new Refused(`${doers.length} people do something in that plan: ${list(doers.map((role) => role.name))}. Dry Run can play ${MOST.roles}, so try one part of it.`);
   return { title: fit(reading.title, LONGEST.title).replace(/[.]$/, "") || "Your plan", roles, steps };
 }
 
@@ -387,7 +404,7 @@ export type Edit =
   /** Take the fixes into the plan, and play what they change. `seen` is the version they were shown for. */
   | { readonly do: "rerun"; readonly run: string; readonly seen: number }
   | { readonly do: "cover"; readonly step: string; readonly on: boolean }
-  | { readonly do: "clear" };
+  | { readonly do: "clear"; readonly id: string };
 
 const waiting = (step: string): Scene => ({ step, state: "waiting", said: "", stop: null, note: "", page: "" });
 
@@ -428,6 +445,7 @@ function after(plan: Plan, edit: Edit, now: number): Plan {
       const newcomer = verdict?.role ?? null;
       return {
         ...plan,
+        since: now,
         roles: newcomer === null || plan.roles.some((role) => role.id === newcomer.id) ? plan.roles : [...plan.roles, newcomer],
         scenes: plan.scenes.map((one) => (one.step === edit.step ? scene : one)),
       };
@@ -444,14 +462,13 @@ function after(plan: Plan, edit: Edit, now: number): Plan {
       const stops = falls(plan);
       const { steps } = fixed(plan);
       if (stops.length === 0) throw new Refused("There is nothing to fix.");
-      if (steps.length > MOST.steps + 6) throw new Refused("The plan has grown too long for the stage. Copy it and try one part.");
-      const next: Plan = { ...plan, steps, roles: plan.roles.map((role) => (steps.some((step) => step.who === role.id) ? { ...role, planned: true } : role)), run: edit.run, since: now, before: { step: stops[0]!.step.id, number: stops[0]!.index + 1 } };
-      // A step that knows nothing new keeps its answer.
+      const next: Plan = { ...plan, steps, run: edit.run, since: now, before: stops[0]!.step.id };
+      // A step that knows nothing new keeps its answer, unless a note in it names a step by number.
       return {
         ...next,
         scenes: steps.map((step, i) => {
           const scene = sceneOf(plan, step.id);
-          return scene !== undefined && scene.state === "done" && !stops.some((fall) => fall.step.id === step.id) && scene.page === pageOf(next, i) ? scene : waiting(step.id);
+          return scene !== undefined && scene.state === "done" && scene.note === "" && !stops.some((fall) => fall.step.id === step.id) && scene.page === pageOf(next, i) ? scene : waiting(step.id);
         }),
       };
     }
@@ -459,12 +476,14 @@ function after(plan: Plan, edit: Edit, now: number): Plan {
       busy();
       const index = plan.steps.findIndex((step) => step.id === edit.step);
       const stop = sceneOf(plan, edit.step)?.stop;
+      if (!edit.on) return { ...plan, facts: plan.facts.filter((fact) => fact.step !== edit.step) };
       if (index === -1 || stop == null) throw new Refused("That step doesn't stop the plan any more.");
-      if (isCovered(plan, edit.step) === edit.on) return plan;
-      const facts = edit.on ? [...plan.facts, { step: edit.step, role: plan.steps[index]!.who, what: stop.what }] : plan.facts.filter((fact) => fact.step !== edit.step);
-      return { ...plan, facts };
+      if (isCovered(plan, edit.step)) return plan;
+      return { ...plan, facts: [...plan.facts, { step: edit.step, role: plan.steps[index]!.who, what: stop.what }] };
     }
     case "clear":
-      return plan.id === "" ? plan : NO_PLAN;
+      busy();
+      if (edit.id !== plan.id) throw new Refused("Another plan went on stage meanwhile. Have a look at it first.");
+      return NO_PLAN;
   }
 }

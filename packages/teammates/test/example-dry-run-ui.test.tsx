@@ -45,7 +45,7 @@ describe("dry-run screens", () => {
     // It starts from the step that was added.
     expect(await screen.findByText("I read all of it. Two commas moved. Approved.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Step 10" }));
-    expect(screen.getByRole("heading", { name: "Step 7 goes ahead now. It runs to the end." })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Marketing can go ahead now. It runs to the end." })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
     expect(screen.queryByText("Sample.")).toBeNull();
@@ -80,23 +80,23 @@ describe("dry-run screens", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Act out the fixed plan" }, later));
     fireEvent.click(await plank("Step 9"));
-    expect(await screen.findByRole("heading", { name: "Step 7 goes ahead now. It runs to the end." }, later)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Marketing can go ahead now. It runs to the end." }, later)).toBeTruthy();
     expect((await stored(app)).steps).toHaveLength(9);
   }, 30_000);
 
-  it("takes “That's covered” and its Undo, and follows another window", async () => {
+  it("takes “Already taken care of” and its Undo, and follows another window", async () => {
     const { app, show } = await open();
     const { plan } = await start(app);
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "That's covered" }));
-    expect(screen.getByText("You said this is covered: the terms approved.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Already taken care of" }));
+    expect(screen.getByText("You said this is taken care of: the terms approved.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(screen.getByRole("button", { name: "That's covered" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Already taken care of" })).toBeTruthy();
     await waitFor(async () => expect((await stored(app)).facts).toEqual([]), later);
     await waitFor(async () => expect((await stored(app)).version).toBe(plan.version + 2), later);
 
     await send(app, "edit", { edit: { do: "cover", step: "s7", on: true } });
-    expect(await screen.findByText("You said this is covered: the terms approved.", {}, later)).toBeTruthy();
+    expect(await screen.findByText("You said this is taken care of: the terms approved.", {}, later)).toBeTruthy();
   }, 20_000);
 
   it("says so and shows what is stored when a change can't be saved", async () => {
@@ -104,11 +104,11 @@ describe("dry-run screens", () => {
     await start(app);
     let down = false;
     show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
-    const covered = await screen.findByRole("button", { name: "That's covered" });
+    const covered = await screen.findByRole("button", { name: "Already taken care of" });
     down = true;
     fireEvent.click(covered);
     expect(await screen.findByText(/That wasn't confirmed/, {}, later)).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "That's covered" }, later)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Already taken care of" }, later)).toBeTruthy();
   });
 
   it("offers a step without an answer again, and a plan that couldn't be read for a change", async () => {
@@ -126,8 +126,8 @@ describe("dry-run screens", () => {
     await start(app, (await stored(app)).id, "Some other plan");
     show();
     expect(await screen.findByText(/couldn't be read/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Change the plan" }));
-    expect(await screen.findByDisplayValue("Some other plan")).toBeTruthy();
+    // The plan is there to change at once.
+    expect(document.activeElement).toBe(screen.getByDisplayValue("Some other plan"));
   }, 20_000);
 
   it("adds its button only under a reply that holds a plan, and fills the form in without starting it", async () => {

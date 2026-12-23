@@ -4,9 +4,10 @@
  * `example-dry-run-ui.test.tsx`.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { apply, asText, cast, type Edit, falls, fixed, fromTheDark, judge, known, looksLikePlan, LONGEST, MOST, NO_PLAN, type Plan, reason, Refused, type Ruling, running, sceneOf, settle, TOO_LONG, unanswered, type Verdict } from "../../../plugins/dry-run/ui/rules";
+import { createWorkforceClient } from "@flow-state-dev/workforce/client";
+import { apply, asText, cast, type Edit, falls, fixed, fromTheDark, judge, known, looksLikePlan, LONGEST, MOST, NO_PLAN, onStage, type Plan, reason, Refused, type Ruling, running, sceneOf, settle, TOO_LONG, unanswered, type Verdict } from "../../../plugins/dry-run/ui/rules";
 import { SAMPLE } from "../../../plugins/dry-run/ui/sample";
-import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 import { NEED, players, READING, RULING, send, start, stored, TEXT } from "./example-dry-run-model";
 
 const SLUG = "dry-run";
@@ -21,7 +22,7 @@ const plan = (...lines: Line[]): Plan => {
   const reading = { title: "T", roles: [], steps: lines.map(([who, words, tells]) => ({ who, text: words, tells: tells === undefined ? [] : [{ who: tells, words: tells }] })) };
   return apply(put, { do: "read", run: "r", reading }, 0);
 };
-const ruling = (over: Partial<Ruling> = {}): Ruling => ({ stops: true, who: "Legal", what: "the terms approved", task: "approve the terms", step: 0, after: 0, ...over });
+const ruling = (over: Partial<Ruling> = {}): Ruling => ({ how: "breaks", who: "Legal", what: "the terms approved", task: "approve the terms", step: 0, after: 0, ...over });
 /** `now` with every waiting step played: as `rulings` says for a step's number, else fine. */
 const played = (now: Plan, rulings: Record<number, Ruling> = {}): Plan =>
   now.steps.reduce((held, step, i) => {
@@ -58,8 +59,18 @@ describe("what a role knows", () => {
     const many = plan(...Array.from({ length: MOST.steps + 2 }, (_, i): Line => ["Ana", `Ana does thing ${i}`]));
     expect(many).toMatchObject({ phase: "unread", problem: expect.stringContaining(`has ${MOST.steps + 2} steps`) });
     const crowd = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => [`Person${i}`, `Thing ${i}`]));
-    expect(crowd.problem).toContain(`has ${MOST.roles + 1} roles`);
+    expect(crowd.problem).toContain(`${MOST.roles + 1} people do something in that plan: Person0`);
     expect(plan(["Ana", "Ana does it"]).problem).toContain("aren't enough steps");
+    // Somebody who only hears of things isn't one of them.
+    const told = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => ["Ana", `Ana tells Person${i}`, `Person${i}`]));
+    expect(told.phase).toBe("acting");
+    expect(onStage(told).map((role) => role.name)).toEqual(["Ana"]);
+  });
+  it("keeps the plan's own words: long names and steps whole, a time that isn't a number of a step", () => {
+    const long = `Ana leaves the keys ${"and so on ".repeat(20)}on the hook`;
+    const now = plan(["Interdepartmental Marketing and Communications", "9.30 the doors open"], ["Interdepartmental Marketing and Communications", "2) Hang the banner"], ["Ana", long]);
+    expect(now.roles.map((role) => role.name)).toEqual(["Interdepartmental Marketing and Communications", "Ana"]);
+    expect(now.steps.map((step) => step.text)).toEqual(["9.30 the doors open", "Hang the banner", long]);
   });
 });
 
@@ -67,7 +78,7 @@ describe("what stops a plan", () => {
   const now = plan(...LAUNCH);
   it("is something the plan never asks for", () => {
     const verdict = judge(now, 3, ruling({ after: 1 }));
-    expect(verdict).toMatchObject({ stop: { kind: "never", what: "the terms approved", after: "s1" }, role: { name: "Legal", prop: "scales", planned: false } });
+    expect(verdict).toMatchObject({ stop: { kind: "never", what: "the terms approved", after: "s1" }, role: { name: "Legal", prop: "scales" } });
     const [fall] = falls(played(now, { 4: ruling() }));
     expect(reason(played(now, { 4: ruling() }), fall!)).toBe("The plan never asks Legal.");
   });
@@ -89,8 +100,10 @@ describe("what stops a plan", () => {
     expect(judge(now, 3, ruling({ who: "Billing", what: "the loaded prices" }))).toEqual({ ...FINE, note: "Needs the loaded prices. Check that step 3 covers it." });
     // Another role's later step isn't sure enough.
     expect(judge(now, 1, ruling({ step: 4 })).stop).toBeNull();
-    expect(judge(now, 3, ruling({ stops: false }))).toEqual(FINE);
+    expect(judge(now, 3, ruling({ how: "fine" }))).toEqual(FINE);
     expect(judge(now, 3, ruling({ who: "Marketing" }))).toEqual(FINE);
+    // What anybody would sort out on the way is worth a word, not a stop.
+    expect(judge(now, 3, ruling({ how: "check", what: "the customer list" }))).toEqual({ ...FINE, note: "Worth a check: the customer list." });
   });
   it("counts even when the model points at the very step that is stuck", () => {
     expect(judge(now, 3, ruling({ step: 4 })).stop?.kind).toBe("never");
@@ -99,7 +112,10 @@ describe("what stops a plan", () => {
     const reply = (waiting: string) => ({ doing: "Sent.", needs: [{ ...NEED, have: true }, { ...NEED, waiting }] });
     expect(settle(now, 3, reply("I'm waiting on Legal."), [ruling()]).said).toBe("I'm waiting on Legal.");
     expect(settle(now, 3, reply("I'm waiting on the boss."), [ruling()]).said).toBe("I can't do this yet. I'm waiting on Legal.");
-    expect(settle(now, 3, reply("I'm waiting on Legal."), [ruling({ stops: false })])).toEqual({ said: "Sent.", verdict: FINE });
+    expect(settle(now, 3, reply("I'm waiting on Legal."), [ruling({ how: "fine" })])).toEqual({ said: "Sent.", verdict: FINE });
+    // And the other way round: nobody says they are stuck when they aren't.
+    expect(settle(now, 3, { doing: "I can't send it yet. I'm waiting on Billing.", needs: [] }, []).said).toBe("Done. On we go.");
+    expect(settle(now, 3, { doing: "I can't wait to send it.", needs: [] }, []).said).toBe("I can't wait to send it.");
   });
 });
 
@@ -113,7 +129,7 @@ describe("the fixed plan", () => {
     expect(known(again, again.steps[4]!.who, 4).map((one) => one.text)).toContain("Legal: approve the terms, then tell Marketing");
     const end = played(again);
     expect(falls(end)).toEqual([]);
-    expect(end.before).toEqual({ step: "s4", number: 4 });
+    expect(end.before).toBe("s4");
   });
   it("answers two stops on the same thing with one step, before both, and two things with two", () => {
     const now = plan(["Ana", "Ana mails it"], ["Ben", "Ben prints it"]);
@@ -122,6 +138,8 @@ describe("the fixed plan", () => {
     expect(fixed(one).changes).toEqual([{ step: "for-s1", kind: "added", forSteps: ["s1", "s2"] }]);
     const two = played(now, { 1: ruling({ who: "Supplier", what: "the tiles", task: "deliver the tiles" }), 2: ruling({ who: "Supplier", what: "the cabinets", task: "deliver the cabinets" }) });
     expect(fixed(two).changes).toHaveLength(2);
+    const papers = played(now, { 1: ruling({ what: "the signed lease", task: "sign the lease" }), 2: ruling({ what: "the signed contract", task: "sign the contract" }) });
+    expect(fixed(papers).changes).toHaveLength(2);
   });
   it("moves a late step up, unless it builds on something in between: then the stuck one waits", () => {
     const late = (between: Line) => played(plan(["Builder", "Builder closes the walls"], between, ["Inspector", "Inspector checks the wiring"]), { 1: ruling({ who: "Inspector", step: 3 }) });
@@ -130,12 +148,36 @@ describe("the fixed plan", () => {
     expect(texts(waits)).toEqual(["Electrician hands the papers to Inspector", "Inspector checks the wiring", "Builder closes the walls"]);
     expect(fixed(waits).changes).toEqual([{ step: "s1", kind: "moved", forSteps: ["s1"] }]);
   });
+  it("keeps a doer's steps in their order when they have to wait", () => {
+    const now = plan(["Builder", "Builder closes the walls"], ["Builder", "Builder paints the walls"], ["Electrician", "Electrician hands the papers to Inspector", "Inspector"], ["Inspector", "Inspector checks the wiring"]);
+    const order = ["Electrician hands the papers to Inspector", "Inspector checks the wiring", "Builder closes the walls", "Builder paints the walls"];
+    expect(texts(played(now, { 1: ruling({ who: "Inspector", step: 4 }) }))).toEqual(order);
+    expect(texts(played(now, { 1: ruling({ who: "Inspector", step: 4 }), 2: ruling({ who: "Inspector", step: 4 }) }))).toEqual(order);
+  });
+  it("plays a step with a note again, since the note names a step by its number", () => {
+    const now = plan(["Ana", "Ana writes the menu"], ["Ben", "Ben prints the menu"], ["Cleo", "Cleo opens"]);
+    const stopped = played(now, { 2: ruling({ who: "Ana", what: "the menu", step: 1 }), 3: ruling({ who: "City", what: "the permit", task: "issue the permit" }) });
+    expect(sceneOf(stopped, "s2")!.note).toBe("The plan doesn't say how step 1 reaches Ben.");
+    const again = apply(stopped, { do: "rerun", run: "r2", seen: stopped.version }, 0);
+    expect(sceneOf(again, "s2")!.state).toBe("waiting");
+  });
   it("leaves alone what the user says is covered, tells the role, and can take that back", () => {
     const stopped = played(plan(...LAUNCH), { 4: ruling() });
     const covered = apply(stopped, { do: "cover", step: "s4", on: true }, 0);
     expect(falls(covered)).toEqual([]);
     expect(known(covered, covered.steps[3]!.who, 3).at(-1)).toEqual({ number: null, how: "covered", text: "the terms approved" });
     expect(falls(apply(covered, { do: "cover", step: "s4", on: false }, 0))).toHaveLength(1);
+  });
+  it("covers only what the user said is covered, not the next thing that step stops at", () => {
+    const now = plan(["Ana", "Ana mails it"], ["Ana", "Ana prints it"]);
+    const stopped = played(now, { 1: ruling(), 2: ruling({ who: "Printer", what: "the paper", task: "deliver the paper" }) });
+    const covered = apply(stopped, { do: "cover", step: "s1", on: true }, 0);
+    // The covered step keeps its answer over the rerun, so it can still be taken back.
+    const again = apply(covered, { do: "rerun", run: "r2", seen: covered.version }, 0);
+    expect(again.scenes.filter((scene) => scene.state === "waiting").map((scene) => scene.step)).toEqual(["for-s2", "s2"]);
+    expect(falls(apply(played(again), { do: "cover", step: "s1", on: false }, 0))).toHaveLength(1);
+    const other = { ...covered, scenes: covered.scenes.map((scene) => (scene.step === "s1" ? { ...scene, stop: { ...scene.stop!, what: "the mailing list" } } : scene)) };
+    expect(falls(other).map((fall) => fall.stop.what)).toEqual(["the mailing list", "the paper"]);
   });
   it("reads as text that can be acted out again", () => {
     const now = plan(["Ana", "Ana writes it"], ["Ben", "Print it"], ["You", "Hang it on the door"]);
@@ -158,6 +200,8 @@ describe("a run", () => {
     const again = apply(half, { do: "again", run: "r2" }, TOO_LONG);
     expect(sceneOf(again, "s1")!.state).toBe("done");
     expect(running(again, TOO_LONG)).toBe(true);
+    // Every answer shows the run is alive.
+    expect(running(apply(now, { ...late, run: "r" }, TOO_LONG - 1), TOO_LONG + 1)).toBe(true);
   });
   it("refuses in words: nothing to act out, too long, or a plan that changed in another window", () => {
     const put = (over: Partial<Extract<Edit, { do: "start" }>>): Edit => ({ do: "start", id: "q", over: "", text: "x", model: "m", run: "q", ...over });
@@ -167,6 +211,9 @@ describe("a run", () => {
     expect(() => apply(stopped, put({}), 0)).toThrow("Another plan went on stage");
     expect(apply(stopped, put({ over: "p" }), 0)).toMatchObject({ id: "q", phase: "reading", scenes: [], facts: [] });
     expect(() => apply(stopped, { do: "rerun", run: "x", seen: stopped.version - 1 }, 0)).toThrow("another window");
+    expect(() => apply(stopped, { do: "clear", id: "older" }, 0)).toThrow("Another plan went on stage");
+    expect(() => apply(plan(...LAUNCH), { do: "clear", id: "p" }, 0)).toThrow("Wait for it to finish");
+    expect(apply(stopped, { do: "clear", id: "p" }, 0).phase).toBe("none");
   });
 });
 
@@ -257,5 +304,20 @@ describe("dry-run plugin", () => {
     script.ruling = { ...RULING, who: "Product", step: 2 };
     const app = await openPlugin(SLUG, { model: resolver });
     expect(falls((await start(app)).plan)).toEqual([]);
+  });
+
+  it("gives no teammate a tool, and none can touch the plan by asking for one", async () => {
+    const { resolver: plays } = players();
+    const script = scriptedModel([callTool("rerun", {}), say("Hello.")]);
+    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (id === "maker/one" ? plays : script.resolver)(id), { resolveId: (id: string) => id }) as typeof plays });
+    const { plan: before } = await start(app);
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
+    const { requestId } = await workforce.send(session.id, "Hi");
+    await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+    const offered = script.calls.flatMap((call) => call.tools);
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered.filter((tool) => /dry|plan$|^(start|rerun|again|edit)$/i.test(tool))).toEqual([]);
+    expect(await stored(app)).toEqual(before);
   });
 });

@@ -37,7 +37,7 @@ const SAID: Readonly<Record<string, string>> = {
   "for-s7": "I read all of it. Two commas moved. Approved.",
 };
 const WAITING = "I can't send this. I'm waiting on Legal, and nobody asked them.";
-const RULING: Ruling = { stops: true, who: "Legal", what: "the new terms approved", task: "approve the new terms", step: 0, after: 1 };
+const RULING: Ruling = { how: "breaks", who: "Legal", what: "the new terms approved", task: "approve the new terms", step: 0, after: 1 };
 
 /** How step `id` goes: only the email, and only until the plan has Legal in it, is short of anything. */
 function played(plan: Plan, id: string): Edit {

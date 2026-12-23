@@ -19,11 +19,11 @@ export const planSchema = z.object({
   model: z.string(),
   run: z.string(),
   since: z.number(),
-  roles: z.array(z.object({ id, name: z.string(), prop, planned: z.boolean() })),
+  roles: z.array(z.object({ id, name: z.string(), prop })),
   steps: z.array(z.object({ id, text: z.string(), who: id, tells: z.array(id), named: z.boolean(), change: z.enum(["added", "moved"]).nullable() })),
   scenes: z.array(z.object({ step: id, state: z.enum(["waiting", "done", "failed"]), said: z.string(), stop: stop.nullable(), note: z.string(), page: z.string() })),
   facts: z.array(z.object({ step: id, role: id, what: z.string() })),
-  before: z.object({ step: id, number: z.number() }).nullable(),
+  before: id.nullable(),
   version: z.number(),
 });
 

@@ -21,9 +21,9 @@ export const READING: Reading = {
   steps: LINES.map(([who, text, tells]) => ({ who, text, tells: tells === undefined ? [] : [{ who: tells, words: `to ${tells}` }] })),
 };
 export const NEED = { what: "the terms approved", from: "Legal", have: false, waiting: "I can't send this. I'm waiting on Legal." };
-export const RULING: Ruling = { stops: true, who: "Legal", what: "the terms approved", task: "approve the terms", step: 0, after: 1 };
+export const RULING: Ruling = { how: "breaks", who: "Legal", what: "the terms approved", task: "approve the terms", step: 0, after: 1 };
 
-export type Call = { readonly kind: "read" | "play" | "rule"; readonly model: string; readonly prompt: string };
+type Call = { readonly kind: "read" | "play" | "rule"; readonly model: string; readonly prompt: string };
 /** Marketing can't send the email without Legal; everybody else gets on with it. */
 export function players() {
   const calls: Call[] = [];

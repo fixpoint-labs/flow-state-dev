@@ -3,7 +3,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { useStartAtTop } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
 import { DRAFT, type Held, useKept, useModel, useSamplePlan, useStoredPlan, WRITING } from "./api";
-import { asText, called, type Fall, falls, fixed, isCovered, known, type Known, LONGEST, type Plan, reason, roleOf, running, sceneOf, type Step, unanswered, whoFor } from "./rules";
+import { asText, called, type Fall, falls, fixed, isCovered, known, type Known, LONGEST, MOST, type Plan, reason, roleOf, running, sceneOf, type Step, unanswered, whoFor } from "./rules";
 import { useShow } from "./show";
 import { Stage } from "./stage";
 import "./dry-run.css";
@@ -39,12 +39,12 @@ export default function StageSheet() {
         ) : null
       ) : plan.phase === "none" ? (
         <Start held={held} onStarted={() => setWriting("no")} />
+      ) : plan.phase !== "acting" && !running(plan, Date.now()) ? (
+        <Unread held={held} />
       ) : writing === "yes" && !running(plan, Date.now()) ? (
         <Write held={held} onStarted={() => setWriting("no")} onBack={() => setWriting("no")} />
-      ) : plan.phase === "acting" || running(plan, Date.now()) ? (
-        <Own held={held} onWrite={again} />
       ) : (
-        <Unread held={held} onWrite={again} />
+        <Own held={held} onWrite={again} />
       )}
     </div>
   );
@@ -73,7 +73,14 @@ function Start({ held, onStarted }: { held: Stored; onStarted: () => void }) {
     <>
       <header className="dr-intro">
         <h2>See where your plan falls apart, before you do it</h2>
-        <p>Each role acts out its steps, knowing only what the plan tells it.</p>
+        <p>
+          Each role acts out its steps, knowing only what the plan tells it.{" "}
+          {shown ? (
+            <button type="button" className="dr-link" onClick={() => document.getElementById("dr-plan")?.focus()}>
+              Try your own plan
+            </button>
+          ) : null}
+        </p>
       </header>
       {shown ? <Sample primary={!written} onHide={() => setHidden("hidden")} /> : null}
       <Form held={held} onStarted={onStarted} onWritten={setWritten}>
@@ -91,10 +98,10 @@ function Sample({ primary, onHide }: { primary: boolean; onHide: () => void }) {
     <>
       <p className="dr-sample">
         <span>
-          <strong>Sample.</strong> A price launch. We wrote the lines.
+          <strong>Sample.</strong> A made-up price launch.
         </span>
-        <Button look="quiet" onClick={onHide}>
-          Hide sample
+        <Button look="quiet" onClick={onHide} aria-label="Hide sample">
+          Hide
         </Button>
       </p>
       <Acted held={useSamplePlan()} primary={primary ? "play" : "none"} />
@@ -118,7 +125,7 @@ function Write({ held, onStarted, onBack }: { held: Stored; onStarted: () => voi
     </>
   );
 }
-function Form({ held, onStarted, onWritten, children }: { held: Stored; onStarted: () => void; onWritten?: (written: boolean) => void; children?: React.ReactNode }) {
+function Form({ held, onStarted, onWritten, focus = false, children }: { held: Stored; focus?: boolean; onStarted: () => void; onWritten?: (written: boolean) => void; children?: React.ReactNode }) {
   const [text, setText] = useKept(DRAFT, "");
   const model = useModel();
   const some = text.trim() !== "";
@@ -128,15 +135,16 @@ function Form({ held, onStarted, onWritten, children }: { held: Stored; onStarte
     if (!some || model === undefined) return;
     const taken = held.start(text, model.id);
     onStarted();
-    if (await taken) localStorage.removeItem(DRAFT);
+    // Another draft may have been put there meanwhile.
+    if ((await taken) && localStorage.getItem(DRAFT) === text) localStorage.removeItem(DRAFT);
   };
   const over = text.trim().length - LONGEST.text;
   return (
     <form className="dr-form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="dr-plan">What's your plan?</label>
-      <textarea id="dr-plan" className="dr-field" rows={6} value={text} aria-describedby="dr-plan-hint" placeholder={"1. Nora picks the date and tells Piet\n2. Piet books the hall\n3. Nora sends the invitations"} onChange={(event) => setText(event.target.value)} />
+      <textarea id="dr-plan" autoFocus={focus} className="dr-field" rows={6} value={text} aria-describedby="dr-plan-hint" placeholder={"1. Nora picks the date and tells Piet\n2. Piet books the hall\n3. Nora sends the invitations"} onChange={(event) => setText(event.target.value)} />
       <p id="dr-plan-hint" className="dr-hint" data-over={over > 0 || undefined}>
-        {over > 0 ? `${over} characters too long.` : "One step a line, and who does it. Up to 12 steps."}
+        {over > 0 ? `${over} characters too long. Try one part of it.` : `One step a line, and who does it. Up to ${MOST.steps} steps.`}
       </p>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       {model?.ready === false ? <Problem>The model your teammates use isn't set up yet. Add its key in Settings first.</Problem> : null}
@@ -151,19 +159,23 @@ function Form({ held, onStarted, onWritten, children }: { held: Stored; onStarte
 }
 
 /** The plan couldn't be read. */
-function Unread({ held, onWrite }: { held: Stored; onWrite: (text: string) => void }) {
+function Unread({ held }: { held: Stored }) {
   const { plan } = held;
+  // The form opens with the draft, so the plan goes there unless something newer is in it.
+  useState(() => {
+    if ((localStorage.getItem(DRAFT) ?? "").trim() === "") localStorage.setItem(DRAFT, plan.text);
+  });
   return (
     <>
-      <Problem>{plan.phase === "unread" ? plan.problem : "Reading the plan stopped halfway."}</Problem>
-      <div className="dr-acts">
-        <Button look="primary" onClick={() => onWrite(plan.text)}>
-          Change the plan
-        </Button>
+      <header className="dr-top">
+        <h2>This plan needs a change</h2>
+      </header>
+      <Problem>{plan.phase === "unread" ? plan.problem : "Reading the plan stopped halfway. Try it again."}</Problem>
+      <Form held={held} onStarted={() => {}} focus>
         <Button look="quiet" onClick={held.clear}>
           Clear it
         </Button>
-      </div>
+      </Form>
     </>
   );
 }
@@ -198,34 +210,39 @@ function Acted({ held, primary, onEdit }: { held: Held; primary: "play" | "fix" 
   return (
     <div className="dr-acted">
       <Stage plan={plan} control={control} reading={plan.phase === "reading"} primary={primary === "play"} />
-      {here !== undefined && show.found ? <Stopped plan={plan} fall={here} onCover={() => held.cover(here.step.id, true)} /> : null}
+      {here !== undefined && show.found ? <Stopped held={held} fall={here} primary={primary === "fix"} ready={show.told && !busy && missing.length === 0} /> : null}
       {step !== undefined && isCovered(plan, step.id) ? (
         <div className="dr-note">
-          <span>You said this is covered: {plan.facts.find((fact) => fact.step === step.id)!.what}.</span>
+          <span>You said this is taken care of: {sceneOf(plan, step.id)!.stop!.what}.</span>
           <Button onClick={() => held.cover(step.id, false)}>Undo</Button>
         </div>
       ) : null}
       {missing.length === 0 ? null : (
-        <Problem onRetry={held.again}>{missing.length === 1 ? `Step ${plan.steps.indexOf(missing[0]!) + 1} got no answer.` : `${missing.length} steps got no answer.`}</Problem>
+        <Problem onRetry={held.again}>{`${missing.length === 1 ? "Step" : "Steps"} ${missing.map((one) => plan.steps.indexOf(one) + 1).join(", ")} got no answer.`}</Problem>
       )}
       {!show.told ? null : busy ? (
         <p className="dr-hint" role="status">
           The rest is still being played.
         </p>
-      ) : stops.length > 0 ? (
-        <Fixes held={held} primary={primary === "fix"} at={show.at} go={go} onEdit={onEdit} />
-      ) : missing.length === 0 ? (
+      ) : missing.length > 0 ? null : stops.length > 0 ? (
+        <Fixes held={held} primary={primary === "fix"} at={show.found && here !== undefined ? show.at : null} go={go} onEdit={onEdit} />
+      ) : (
         <Clear plan={plan} onEdit={onEdit} />
-      ) : null}
+      )}
     </div>
   );
 }
 
-/** Why it stops: the reason, and what the two of them knew. */
-function Stopped({ plan, fall, onCover }: { plan: Plan; fall: Fall; onCover: () => void }) {
+/** Why it stops, what puts it right, and what the two of them knew. `ready`: every step has its answer, so the fix is known. */
+function Stopped({ held, fall, primary, ready }: { held: Held; fall: Fall; primary: boolean; ready: boolean }) {
+  const { plan } = held;
   const actor = roleOf(plan, fall.step.who);
   const other = roleOf(plan, fall.stop.role);
   const number = fall.index + 1;
+  const pages = [actor, other].map((role) => ({ role, lines: known(plan, role.id, fall.index) }));
+  const { steps, changes } = fixed(plan);
+  const change = changes.find((one) => one.forSteps.includes(fall.step.id));
+  const put = steps.find((one) => one.id === change?.step);
   return (
     <section className="dr-stopped" aria-label={`Why it stops at step ${number}`}>
       <div>
@@ -235,10 +252,25 @@ function Stopped({ plan, fall, onCover }: { plan: Plan; fall: Fall; onCover: () 
         <p>
           Missing: {fall.stop.what}.
         </p>
+        {ready && put !== undefined ? (
+          <p className="dr-put">
+            <strong>The fix:</strong> {change!.kind === "added" ? `a new step ${steps.indexOf(put) + 1}. ${put.text}.` : `do “${put.text}” as step ${steps.indexOf(put) + 1}.`}
+          </p>
+        ) : null}
+        <div className="dr-acts">
+          {ready ? (
+            <Button look={primary ? "primary" : undefined} onClick={held.rerun}>
+              Act out the fixed plan
+            </Button>
+          ) : null}
+          <Button onClick={() => held.cover(fall.step.id, true)}>Already taken care of</Button>
+        </div>
       </div>
-      <Button onClick={onCover}>That's covered</Button>
-      <Page title={`What ${called(actor)} knew by then`} lines={known(plan, actor.id, fall.index)} />
-      <Page title={`What ${called(other)} knew by then`} lines={known(plan, other.id, fall.index)} />
+      {pages.every((page) => page.lines.length === 0) ? (
+        <p className="dr-hint">Nobody has been told anything by then.</p>
+      ) : (
+        pages.map(({ role, lines }) => <Page key={role.id} title={`What ${called(role)} knew by then`} lines={lines} />)
+      )}
     </section>
   );
 }
@@ -262,12 +294,13 @@ function Page({ title, lines }: { title: string; lines: readonly Known[] }) {
 }
 
 /** The plan with its fixes in, and the button that plays it again. */
-function Fixes({ held, primary, at, go, onEdit }: { held: Held; primary: boolean; at: number; go: (at: number) => void; onEdit?: (text: string) => void }) {
+function Fixes({ held, primary, at, go, onEdit }: { held: Held; primary: boolean; at: number | null; go: (at: number) => void; onEdit?: (text: string) => void }) {
   const { plan } = held;
   const { steps, changes } = fixed(plan);
   const stops = falls(plan);
   const others = stops.filter((fall) => fall.index !== at);
-  const numberOf = (id: string) => plan.steps.findIndex((step) => step.id === id) + 1;
+  // As numbered in the list below, not as they were.
+  const numberOf = (id: string) => steps.findIndex((step) => step.id === id) + 1;
   return (
     <section className="dr-fixed" aria-label="The fixed plan">
       {others.length === 0 ? null : (
@@ -286,9 +319,11 @@ function Fixes({ held, primary, at, go, onEdit }: { held: Held; primary: boolean
       </header>
       <Steps plan={plan} steps={steps} note={(step) => changes.find((change) => change.step === step.id && change.forSteps.length > 0)} numberOf={numberOf} />
       <div className="dr-acts">
-        <Button look={primary ? "primary" : undefined} onClick={held.rerun}>
-          Act out the fixed plan
-        </Button>
+        {at !== null ? null : (
+          <Button look={primary ? "primary" : undefined} onClick={held.rerun}>
+            Act out the fixed plan
+          </Button>
+        )}
         <Copy text={asText(plan, steps)} />
         {onEdit === undefined ? null : (
           <Button look="quiet" onClick={() => onEdit(asText(plan, steps))}>
@@ -323,12 +358,13 @@ function Steps({ plan, steps, note, numberOf }: { plan: Plan; steps: readonly St
 
 /** Nothing stops it. */
 function Clear({ plan, onEdit }: { plan: Plan; onEdit?: (text: string) => void }) {
-  const covered = plan.facts.filter((fact) => sceneOf(plan, fact.step)?.stop != null).length;
+  const freed = plan.steps.find((step) => step.id === plan.before);
+  const who = freed && called(roleOf(plan, freed.who));
   return (
     <section className="dr-fixed" aria-label="The plan">
       <div className="dr-clear">
-        <h3>{plan.before === null ? "It runs to the end." : `Step ${plan.before.number} goes ahead now. It runs to the end.`}</h3>
-        <p>{covered > 0 ? "That counts what you said is covered. " : ""}Nobody was left waiting for something the plan forgot. Real life can still surprise you.</p>
+        <h3>{who === undefined ? "" : `${who.charAt(0).toUpperCase()}${who.slice(1)} can go ahead now. `}It runs to the end.</h3>
+        <p>{plan.facts.length > 0 ? "That counts what you said is taken care of. " : ""}Nobody was left waiting for something the plan forgot. Real life can still surprise you.</p>
       </div>
       <Steps plan={plan} steps={plan.steps} />
       <div className="dr-acts">

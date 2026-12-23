@@ -13,6 +13,8 @@ export interface Show {
   /** The stop or the end has been shown, so the screen may talk about it. */
   readonly told: boolean;
   readonly ended: boolean;
+  /** Not played or walked yet since the screen opened. */
+  readonly rested: boolean;
 }
 
 /** How long a line stays up: time to read it. */
@@ -22,9 +24,9 @@ const lineTime = (said: string) => Math.min(5_200, Math.max(1_700, 1_000 + said.
 function atRest(plan: Plan): Show {
   const [first] = falls(plan);
   const at = first?.index ?? Math.max(0, plan.steps.length - 1);
-  return { at, seen: at, found: true, playing: false, told: true, ended: first === undefined };
+  return { at, seen: at, found: true, playing: false, told: true, ended: first === undefined, rested: true };
 }
-const from = (at: number): Show => ({ at, seen: at - 1, found: false, playing: true, told: false, ended: false });
+const from = (at: number): Show => ({ at, seen: at - 1, found: false, playing: true, told: false, ended: false, rested: false });
 
 export function useShow(plan: Plan) {
   const [show, setShow] = useState<Show>(() => (running(plan, Date.now()) ? from(0) : atRest(plan)));
@@ -62,12 +64,12 @@ export function useShow(plan: Plan) {
   const go = useCallback(
     (at: number) => {
       const to = Math.min(last_, Math.max(0, at));
-      setShow((now) => ({ ...now, at: to, seen: Math.max(now.seen, to), found: true, playing: false, told: now.told || falls(plan).some((fall) => fall.index <= to) || to === last_, ended: false }));
+      setShow((now) => ({ ...now, at: to, seen: Math.max(now.seen, to), found: true, playing: false, told: now.told || falls(plan).some((fall) => fall.index <= to) || to === last_, ended: false, rested: false }));
     },
     [plan, last_],
   );
   const play = useCallback(() => setShow(from(0)), []);
-  /** Pause, or go on from here. */
-  const toggle = useCallback(() => setShow((now) => (now.playing ? { ...now, playing: false } : now.at >= last_ || (stops && now.found) ? from(0) : { ...now, playing: true, ...(stops ? {} : { at: now.found ? now.at + 1 : now.at, found: false }) })), [stops, last_]);
+  /** Pause, or go on from here: with the next step once this one has been told, stop or not. */
+  const toggle = useCallback(() => setShow((now) => (now.playing ? { ...now, playing: false } : { ...now, playing: true, found: false, rested: false, at: now.found && now.at < last_ ? now.at + 1 : now.at })), [last_]);
   return { show, go, play, toggle };
 }

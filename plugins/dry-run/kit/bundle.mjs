@@ -9,8 +9,8 @@ import { z as z2 } from "zod";
 
 // ../../plugins/dry-run/ui/rules.ts
 var PROPS = ["pen", "megaphone", "brush", "wrench", "coin", "headset", "scales", "box", "lens", "clipboard"];
-var LONGEST = { text: 6e3, title: 70, step: 180, name: 28, said: 170, what: 90, task: 110 };
-var MOST = { steps: 12, roles: 7 };
+var LONGEST = { text: 6e3, title: 70, step: 600, name: 60, said: 150, what: 90, task: 110 };
+var MOST = { steps: 24, roles: 10 };
 var FEWEST_STEPS = 2;
 var TOO_LONG = 18e4;
 var YOU = "you";
@@ -21,13 +21,10 @@ var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 function fit(text, most) {
   const clean = oneLine(text).replace(/^["“](.*)["”]$/, "$1");
   if (clean.length <= most) return clean;
-  let kept = "";
-  for (const sentence of clean.match(/[^.!?]+(?:[.!?]+["”’)]*|$)\s*/g) ?? []) {
-    if ((kept + sentence).trim().length > most) break;
-    kept += sentence;
-  }
-  return kept.trim() !== "" ? kept.trim() : `${clean.slice(0, most - 1).replace(/\s+\S*$/, "")}\u2026`;
+  const sentences = /^.*[.!?]["”’)]*(?=\s)/.exec(clean.slice(0, most + 1))?.[0] ?? "";
+  return sentences.length * 2 > most ? sentences : `${clean.slice(0, most - 1).replace(/\s+\S*$/, "")}\u2026`;
 }
+var nameOf = (text) => oneLine(text).slice(0, LONGEST.name).trim().replace(/^the /i, "");
 var plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var isIn = (words, text) => plain(words) !== "" && ` ${plain(text)} `.includes(` ${plain(words)} `);
 var SMALL = new Set("a an and are as at be by for from has have in is it its of off on or our that the their them they this to up was we what when will with you your".split(" "));
@@ -36,14 +33,14 @@ var telling = (text) => new Set(plain(text).split(" ").filter((word) => word.len
 function alike(a, b) {
   const [left, right] = [telling(a), telling(b)];
   const shared = [...left].filter((word) => right.has(word)).length;
-  return shared > 0 && shared * 2 >= Math.min(left.size, right.size);
+  return shared > 0 && shared * 2 > Math.min(left.size, right.size);
 }
 var isYou = (name) => ["", "you", "i", "me", "we", "us", "everyone", "the team", "team", "owner", "plan owner"].includes(plain(name));
 var nameKey = (name) => plain(name).replace(/^the /, "").replace(/ (team|department|dept)$/, "");
 var roleNamed = (roles, name) => isYou(name) ? roles.find((role) => role.id === YOU) : roles.find((role) => nameKey(role.name) === nameKey(name));
-var roleOf = (plan, id2) => plan.roles.find((role) => role.id === id2) ?? { id: id2, name: "Someone", prop: "clipboard", planned: true };
+var roleOf = (plan, id2) => plan.roles.find((role) => role.id === id2) ?? { id: id2, name: "Someone", prop: "clipboard" };
 var called = (role) => role.id === YOU ? "you" : COMMON.test(role.name) ? `the ${role.name.toLowerCase()}` : role.name;
-var COMMON = /^[\p{L}\p{Lu}\s'’-]*\b(team|staff|contact|editor|office|company|authority|council|venue|supplier|agency|inspector|owner|crew|department|provider|landlord|bank|board|warehouse|organi[sz]er|manager|client|printer|caterer|carpenter|electrician|plumber|builder|bakery|lawyer|accountant|city)s?$/iu;
+var COMMON = /^[\p{L}\p{Lu}\s'’-]*\b(team|staff|contact|editor|office|company|authority|council|venue|supplier|agency|inspector|owner|crew|department|provider|landlord|bank|board|warehouse|organi[sz]er|manager|client|printer|caterer|carpenter|electrician|plumber|builder|bakery|lawyer|accountant|city|coordinator|engineer|attendee|neighbou?r|volunteer|school|hospital|hotel|church|court|architect|doctor|electricity company|director|driver|photographer|librarian|household|resident|guest)s?$/iu;
 var upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 var list = (names) => names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 function known(plan, who, index) {
@@ -52,26 +49,33 @@ function known(plan, who, index) {
     ...plan.facts.filter((fact) => fact.role === who).map((fact) => ({ number: null, how: "covered", text: fact.what }))
   ];
 }
-var pageOf = (plan, index) => [plan.steps[index].text, ...known(plan, plan.steps[index].who, index).map((one) => `${one.how}: ${one.text}`)].join("\n");
+function pageOf(plan, index) {
+  const step = plan.steps[index];
+  const others = { ...plan, facts: plan.facts.filter((fact) => fact.step !== step.id) };
+  return [step.text, ...known(others, step.who, index).map((one) => `${one.how}: ${one.text}`)].join("\n");
+}
+var HOW = ["breaks", "check", "fine"];
 var FINE = { stop: null, note: "", role: null };
 var open = (plan, index, reply2) => plan.steps[index].change === "added" ? [] : reply2.needs.filter((need2) => !need2.have).slice(0, 2);
 function settle(plan, index, reply2, rulings) {
   const verdicts = rulings.map((ruling2) => judge(plan, index, ruling2));
   const stopped = verdicts.findIndex((one) => one.stop !== null);
-  if (stopped === -1) return { said: reply2.doing, verdict: verdicts.find((one) => one.note !== "") ?? FINE };
-  const verdict = verdicts[stopped];
+  if (stopped === -1) return { said: STUCK.test(reply2.doing) ? "Done. On we go." : reply2.doing, verdict: verdicts.find((one) => one.note !== "") ?? FINE };
+  const also = verdicts.slice(stopped + 1).find((one) => one.stop !== null)?.stop;
+  const verdict = also == null ? verdicts[stopped] : { ...verdicts[stopped], note: `It may also need ${also.what}.` };
   const role = verdict.role ?? roleOf(plan, verdict.stop.role);
   const { waiting: waiting2 } = open(plan, index, reply2)[stopped];
   const names = role.id === YOU ? /\byou\b/i.test(waiting2) : [...telling(role.name)].some((word) => telling(waiting2).has(word));
   return { said: names ? waiting2 : `I can't do this yet. I'm waiting on ${called(role)}.`, verdict };
 }
+var STUCK = /\b(?:can['’]t(?! wait)|cannot|waiting (?:on|for)|not yet)\b/i;
 function judge(plan, index, ruling2) {
   const step = plan.steps[index];
   const actor = roleOf(plan, step.who);
   const what = fit(ruling2.what, LONGEST.what).replace(/[.!]+$/, "");
-  const name = fit(ruling2.who, LONGEST.name).replace(/^the /i, "");
+  const name = nameOf(ruling2.who);
   const task = fit(ruling2.task, LONGEST.task).replace(/[.!]+$/, "");
-  if (!ruling2.stops || what === "" || isYou(name) && actor.id === YOU) return FINE;
+  if (ruling2.how === "fine" || what === "" || isYou(name) && actor.id === YOU) return FINE;
   const role = roleNamed(plan.roles, name);
   if (role?.id === actor.id) return FINE;
   const giver = Number.isInteger(ruling2.step) ? plan.steps[ruling2.step - 1] : void 0;
@@ -80,18 +84,19 @@ function judge(plan, index, ruling2) {
     return { ...FINE, note: hears ? "" : `The plan doesn't say how step ${ruling2.step} reaches ${called(actor)}.` };
   }
   if (giver !== void 0 && giver !== step) {
-    if (role === void 0 || giver.who !== role.id) return { ...FINE, note: `Needs ${what}. Step ${ruling2.step} may come too late for it.` };
+    if (role === void 0 || giver.who !== role.id || ruling2.how === "check") return { ...FINE, note: `Needs ${what}. Step ${ruling2.step} may come too late for it.` };
     return { stop: { kind: "later", role: role.id, what, task, later: giver.id, after: null }, note: "", role: null };
   }
+  if (ruling2.how === "check") return { ...FINE, note: `Worth a check: ${what}.` };
   const earlier = plan.steps.slice(0, index).findIndex((one) => role !== void 0 && (one.who === role.id || one.tells.includes(role.id)) && alike(what, one.text) || !isYou(name) && isIn(nameKey(name), one.text) && alike(what, one.text));
   if (earlier !== -1) return { ...FINE, note: `Needs ${what}. Check that step ${earlier + 1} covers it.` };
-  const newcomer = role === void 0 ? { id: isYou(name) ? YOU : `role-${plain(name).replaceAll(" ", "-")}`, name: isYou(name) ? "You" : upper(name), prop: propFor(name), planned: false } : null;
+  const newcomer = role === void 0 ? { id: isYou(name) ? YOU : `role-${plain(name).replaceAll(" ", "-")}`, name: isYou(name) ? "You" : upper(name), prop: propFor(name) } : null;
   const after2 = Number.isInteger(ruling2.after) && ruling2.after >= 1 && ruling2.after - 1 < index ? plan.steps[ruling2.after - 1].id : null;
   return { stop: { kind: "never", role: (role ?? newcomer).id, what, task: task === "" ? `take care of ${what}` : task, later: null, after: after2 }, note: "", role: newcomer };
 }
 var HINTS = [
   [/legal|law|complian|privacy|court|counsel/, "scales"],
-  [/market|press|pr|comms|social|event|host/, "megaphone"],
+  [/market|press|pr\b|comms|social|event|host/, "megaphone"],
   [/design|brand|art|photo|decor/, "brush"],
   [/engineer|develop|dev|it|tech|ops|data|electric|plumb|build|facilit|secur/, "wrench"],
   [/financ|billing|account|bank|payroll|sales|procure/, "coin"],
@@ -102,7 +107,8 @@ var HINTS = [
 ];
 var propFor = (name) => HINTS.find(([words]) => new RegExp(`\\b(?:${words.source})`).test(plain(name)))?.[1] ?? "clipboard";
 var sceneOf = (plan, step) => plan.scenes.find((scene2) => scene2.step === step);
-var isCovered = (plan, step) => plan.facts.some((fact) => fact.step === step);
+var isCovered = (plan, step) => plan.facts.some((fact) => fact.step === step && fact.what === sceneOf(plan, step)?.stop?.what);
+var onStage = (plan) => plan.roles.filter((role) => plan.steps.some((step) => step.who === role.id));
 var falls = (plan) => plan.steps.flatMap((step, index) => {
   const stop2 = sceneOf(plan, step.id)?.stop;
   return stop2 == null || isCovered(plan, step.id) ? [] : [{ step, index, stop: stop2 }];
@@ -113,11 +119,11 @@ function fixed(plan) {
   let steps = [...plan.steps];
   const changes = [];
   const at2 = (id2) => steps.findIndex((step) => step.id === id2);
-  const move = (id2, to) => {
-    const moving = { ...steps[at2(id2)], change: "moved" };
-    const rest = steps.filter((step) => step.id !== id2);
+  const move = (ids, to) => {
+    const moving = steps.filter((step) => ids.includes(step.id)).map((step) => ({ ...step, change: step.change ?? "moved" }));
+    const rest = steps.filter((step) => !ids.includes(step.id));
     const place = to(rest);
-    steps = [...rest.slice(0, place), moving, ...rest.slice(place)];
+    steps = [...rest.slice(0, place), ...moving, ...rest.slice(place)];
   };
   for (const { step, stop: stop2 } of falls(plan)) {
     if (stop2.kind === "later") {
@@ -125,8 +131,8 @@ function fixed(plan) {
       if (there < here2) continue;
       const giver = steps[there];
       const free = !steps.slice(here2, there).some((one) => one.who === giver.who || one.tells.includes(giver.who));
-      if (free) move(giver.id, (rest) => rest.findIndex((one) => one.id === step.id));
-      else move(step.id, (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
+      if (free) move([giver.id], (rest) => rest.findIndex((one) => one.id === step.id));
+      else move(steps.slice(here2, there).filter((one) => one.who === step.who).map((one) => one.id), (rest) => rest.findIndex((one) => one.id === giver.id) + 1);
       changes.push({ step: free ? giver.id : step.id, kind: "moved", forSteps: [step.id] });
       continue;
     }
@@ -147,22 +153,25 @@ function fixed(plan) {
 var worded = (plan, step, stop2) => ({ ...step, text: `${upper(called(roleOf(plan, step.who)))}: ${stop2.task}, then tell ${list(step.tells.map((id2) => called(roleOf(plan, id2))))}` });
 function cast(text, reading2) {
   const lines = reading2.steps.filter((step) => oneLine(step.text) !== "");
+  if (lines.length === 0) throw new Refused("The model found no steps in that. Write one step a line, and who does it.");
   if (lines.length < FEWEST_STEPS) throw new Refused("There aren't enough steps in that to act out. Write one step a line.");
-  if (lines.length > MOST.steps) throw new Refused(`That plan has ${lines.length} steps. The stage holds ${MOST.steps}, so try one part of it.`);
+  if (lines.length > MOST.steps) throw new Refused(`That plan has ${lines.length} steps. Dry Run can play ${MOST.steps}, so try one part of it.`);
   const roles = [];
-  const taking = (name) => {
+  const taking = (said) => {
+    const name = nameOf(said);
     const found = roleNamed(roles, name);
     if (found !== void 0) return found.id;
-    const role = isYou(name) ? { id: YOU, name: "You", prop: "clipboard", planned: true } : { id: `role-${nameKey(name).replaceAll(" ", "-")}`, name: upper(fit(name, LONGEST.name).replace(/^the /i, "")), prop: reading2.roles.find((one) => nameKey(one.name) === nameKey(name))?.prop ?? propFor(name), planned: true };
+    const role = isYou(name) ? { id: YOU, name: "You", prop: "clipboard" } : { id: `role-${nameKey(name).replaceAll(" ", "-")}`, name: upper(name), prop: reading2.roles.find((one) => nameKey(nameOf(one.name)) === nameKey(name))?.prop ?? propFor(name) };
     roles.push(role);
     return role.id;
   };
   const steps = lines.map((line, i) => {
     const who = taking(line.who);
     const tells = line.tells.filter((one) => isIn(one.words, text)).map((one) => taking(one.who));
-    return { id: `s${i + 1}`, text: fit(line.text.replace(/^\s*(?:\d{1,2}[.)]|[-*•])\s*/, ""), LONGEST.step), who, tells: [...new Set(tells)].filter((id2) => id2 !== who), named: who !== YOU || /\b(i|we|you|me|my)\b/i.test(line.text), change: null };
+    return { id: `s${i + 1}`, text: fit(line.text.replace(/^\s*(?:\d{1,2}[.)](?!\d)|[-*•])\s*/, ""), LONGEST.step), who, tells: [...new Set(tells)].filter((id2) => id2 !== who), named: who !== YOU || /\b(i|we|you|me|my|us|our|team|everyone|owner)\b/i.test(line.text), change: null };
   });
-  if (roles.length > MOST.roles) throw new Refused(`That plan has ${roles.length} roles. The stage holds ${MOST.roles}, so try one part of it.`);
+  const doers = onStage({ roles, steps });
+  if (doers.length > MOST.roles) throw new Refused(`${doers.length} people do something in that plan: ${list(doers.map((role) => role.name))}. Dry Run can play ${MOST.roles}, so try one part of it.`);
   return { title: fit(reading2.title, LONGEST.title).replace(/[.]$/, "") || "Your plan", roles, steps };
 }
 var waiting = (step) => ({ step, state: "waiting", said: "", stop: null, note: "", page: "" });
@@ -202,6 +211,7 @@ function after(plan, edit2, now) {
       const newcomer = verdict?.role ?? null;
       return {
         ...plan,
+        since: now,
         roles: newcomer === null || plan.roles.some((role) => role.id === newcomer.id) ? plan.roles : [...plan.roles, newcomer],
         scenes: plan.scenes.map((one) => one.step === edit2.step ? scene2 : one)
       };
@@ -218,13 +228,12 @@ function after(plan, edit2, now) {
       const stops = falls(plan);
       const { steps } = fixed(plan);
       if (stops.length === 0) throw new Refused("There is nothing to fix.");
-      if (steps.length > MOST.steps + 6) throw new Refused("The plan has grown too long for the stage. Copy it and try one part.");
-      const next = { ...plan, steps, roles: plan.roles.map((role) => steps.some((step) => step.who === role.id) ? { ...role, planned: true } : role), run: edit2.run, since: now, before: { step: stops[0].step.id, number: stops[0].index + 1 } };
+      const next = { ...plan, steps, run: edit2.run, since: now, before: stops[0].step.id };
       return {
         ...next,
         scenes: steps.map((step, i) => {
           const scene2 = sceneOf(plan, step.id);
-          return scene2 !== void 0 && scene2.state === "done" && !stops.some((fall) => fall.step.id === step.id) && scene2.page === pageOf(next, i) ? scene2 : waiting(step.id);
+          return scene2 !== void 0 && scene2.state === "done" && scene2.note === "" && !stops.some((fall) => fall.step.id === step.id) && scene2.page === pageOf(next, i) ? scene2 : waiting(step.id);
         })
       };
     }
@@ -232,13 +241,15 @@ function after(plan, edit2, now) {
       busy();
       const index = plan.steps.findIndex((step) => step.id === edit2.step);
       const stop2 = sceneOf(plan, edit2.step)?.stop;
+      if (!edit2.on) return { ...plan, facts: plan.facts.filter((fact) => fact.step !== edit2.step) };
       if (index === -1 || stop2 == null) throw new Refused("That step doesn't stop the plan any more.");
-      if (isCovered(plan, edit2.step) === edit2.on) return plan;
-      const facts = edit2.on ? [...plan.facts, { step: edit2.step, role: plan.steps[index].who, what: stop2.what }] : plan.facts.filter((fact) => fact.step !== edit2.step);
-      return { ...plan, facts };
+      if (isCovered(plan, edit2.step)) return plan;
+      return { ...plan, facts: [...plan.facts, { step: edit2.step, role: plan.steps[index].who, what: stop2.what }] };
     }
     case "clear":
-      return plan.id === "" ? plan : NO_PLAN;
+      busy();
+      if (edit2.id !== plan.id) throw new Refused("Another plan went on stage meanwhile. Have a look at it first.");
+      return NO_PLAN;
   }
 }
 
@@ -261,12 +272,13 @@ function playing(plan, index) {
   const step = plan.steps[index];
   const role = roleOf(plan, step.who);
   const page = known(plan, step.who, index);
+  const added = step.change === "added";
   return [
     `You play ${role.id === YOU ? "the person whose plan this is" : `\u201C${quoted(role.name)}\u201D`} in a rehearsal. The plan is called \u201C${quoted(plan.title)}\u201D. You haven't seen the plan. It is your turn, and you know your own job, plus what is on your page.`,
     `Your page:
 ${page.length === 0 ? "(blank: you haven't done or been told anything yet)" : page.map((one) => `- You ${one.how === "did" ? "did this" : one.how === "heard" ? "were part of this or told about it" : "know this is taken care of"}: ${quoted(one.text)}`).join("\n")}`,
     `Your step now: ${quoted(step.text)}`,
-    [
+    added ? "needs: always empty. Whatever this step takes, you have it." : [
       "needs: before you start, think about what a careful person in your job checks first. Name up to two things this step can't rightly go ahead without that only somebody else can give: an approval or permit that the law, a contract or safety asks for, a delivery, access, equipment, a booking, a piece of work, a figure only they have. Go through what your job is answerable for: the law, contracts and people's private data; permits and safety; other people's work and deliveries. If the step signs, sends or publishes something binding or private to people outside, think of who has to clear it first, beyond whoever wrote it. The gravest first. For each: what, in at most eight words, starting with \u201Cthe\u201D or \u201Ca\u201D; from, the job, team or office that would give it, in one or two words; have, true when your page or the step itself shows it is there or was done; waiting, what you say on stage when it isn't there.",
       "Leave out what you can make, decide, look up or get yourself, what is only nice to have, and money or a manager's blessing nobody would ask for in a step this size. For many steps there is nothing, and needs is empty."
     ].join("\n"),
@@ -280,8 +292,11 @@ ${page.length === 0 ? "(blank: you haven't done or been told anything yet)" : pa
 }
 var RULING = [
   "A plan is being rehearsed. Whoever does one of its steps asks for something. You see the whole plan. Settle it.",
-  "stops: true when going ahead without it would break a law or a contract, put somebody in danger, or simply not work because the thing isn't there. False when it would only be wiser, tidier or nicer to have, when people normally do a step of this size without it, when somebody in the plan already decides or makes that very thing, or when it comes with the doer's own job. False too when it was surely settled before the plan began: what to make or write comes with being given the step, the event exists, a company has its tools and its people their logins. Whoever wrote something binding hasn't cleared it: a lawyer or an authority does that.",
-  "step: the number of the step that provides it, asks for it or clearly includes it, before or after, even in other words. 0 when no other step does: the step they are stuck at doesn't count. Read every step before you say 0.",
+  "how: what happens at this step without it. Choose with care: most plans leave small things out and go well, and in a plan of ten steps one or two break.",
+  "\u201Cbreaks\u201D: whoever goes ahead gets stopped that day. It is against the law or a contract, or somebody could be hurt, or a thing others must bring or build isn't there; and arranging it takes somebody else's time, so it can't be put right on the spot. Think of the permit nobody applied for, the lawyer who never saw the terms, the inspection before the wall is closed.",
+  "\u201Ccheck\u201D: a sensible person sorts it out on the way with a question, a call or an errand: facts, details, lists, figures, dates, keys, supplies, somebody's usual okay.",
+  "\u201Cfine\u201D: it comes with the doer's own job, an earlier step already decides, makes or gives it, even under another name (\u201CProduct decides the prices\u201D covers \u201Cthe approved price list from Pricing\u201D), or it was surely settled before the plan began. Whoever wrote something binding hasn't cleared it: a lawyer or an authority does that. What only a later step gives isn't fine: it comes too late, so choose \u201Cbreaks\u201D or \u201Ccheck\u201D.",
+  "step: the number of the step that provides it, asks for it or clearly includes it, before or after, even in other words or by somebody else than they think: \u201CPriya picks the date\u201D provides the date. 0 when no other step does: the step they are stuck at doesn't count. Read every step before you say 0.",
   "who: the one job, team or office that would provide it, in one or two words. Use the plan's own name for it when it has one.",
   "what: the thing, in at most eight words, starting with \u201Cthe\u201D or \u201Ca\u201D.",
   "task: what they have to do so that it is there, at most ten words, starting with a plain verb, like \u201Capprove the new terms\u201D or \u201Cdeliver the chairs\u201D. Leave out who it is for.",
@@ -314,11 +329,11 @@ var planSchema = z.object({
   model: z.string(),
   run: z.string(),
   since: z.number(),
-  roles: z.array(z.object({ id, name: z.string(), prop, planned: z.boolean() })),
+  roles: z.array(z.object({ id, name: z.string(), prop })),
   steps: z.array(z.object({ id, text: z.string(), who: id, tells: z.array(id), named: z.boolean(), change: z.enum(["added", "moved"]).nullable() })),
   scenes: z.array(z.object({ step: id, state: z.enum(["waiting", "done", "failed"]), said: z.string(), stop: stop.nullable(), note: z.string(), page: z.string() })),
   facts: z.array(z.object({ step: id, role: id, what: z.string() })),
-  before: z.object({ step: id, number: z.number() }).nullable(),
+  before: id.nullable(),
   version: z.number()
 });
 var resources = {
@@ -347,7 +362,7 @@ var toPlay = (plan, run) => ({ run, steps: plan.run === run ? plan.scenes.filter
 var turn = z2.object({ run: z2.string(), step: z2.string() });
 var need = z2.object({ what: z2.string(), from: z2.string(), have: z2.boolean(), waiting: z2.string() });
 var reply = z2.object({ needs: z2.array(need), doing: z2.string() });
-var rulingSchema = z2.object({ stops: z2.boolean(), step: z2.number(), who: z2.string(), what: z2.string(), task: z2.string(), after: z2.number() });
+var rulingSchema = z2.object({ how: z2.enum(HOW), step: z2.number(), who: z2.string(), what: z2.string(), task: z2.string(), after: z2.number() });
 function at(plan, { run, step }) {
   const index = plan.steps.findIndex((one) => one.id === step);
   if (plan.run !== run || index === -1) throw new Error("Another run has started.");
@@ -474,7 +489,7 @@ var rerun = sequencer({ name: "rerun", inputSchema: rerunInput }).step(cueFor("t
 var again = sequencer({ name: "again", inputSchema: z2.object({}) }).step(cueFor("playAgain", z2.object({}), (_input, run) => ({ do: "again", run }))).step(everyone);
 var edit = handler({
   name: "edit",
-  inputSchema: z2.object({ edit: z2.discriminatedUnion("do", [z2.object({ do: z2.literal("cover"), step: z2.string(), on: z2.boolean() }), z2.object({ do: z2.literal("clear") })]) }),
+  inputSchema: z2.object({ edit: z2.discriminatedUnion("do", [z2.object({ do: z2.literal("cover"), step: z2.string(), on: z2.boolean() }), z2.object({ do: z2.literal("clear"), id: z2.string() })]) }),
   outputSchema: changed,
   resources,
   execute: async (input, ctx) => await change(ctx, () => input.edit)

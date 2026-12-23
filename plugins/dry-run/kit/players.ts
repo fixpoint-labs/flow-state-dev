@@ -20,14 +20,17 @@ export function playing(plan: Plan, index: number): string {
   const step = plan.steps[index]!;
   const role = roleOf(plan, step.who);
   const page = known(plan, step.who, index);
+  const added = step.change === "added";
   return [
     `You play ${role.id === YOU ? "the person whose plan this is" : `“${quoted(role.name)}”`} in a rehearsal. The plan is called “${quoted(plan.title)}”. You haven't seen the plan. It is your turn, and you know your own job, plus what is on your page.`,
     `Your page:\n${page.length === 0 ? "(blank: you haven't done or been told anything yet)" : page.map((one) => `- You ${one.how === "did" ? "did this" : one.how === "heard" ? "were part of this or told about it" : "know this is taken care of"}: ${quoted(one.text)}`).join("\n")}`,
     `Your step now: ${quoted(step.text)}`,
-    [
-      "needs: before you start, think about what a careful person in your job checks first. Name up to two things this step can't rightly go ahead without that only somebody else can give: an approval or permit that the law, a contract or safety asks for, a delivery, access, equipment, a booking, a piece of work, a figure only they have. Go through what your job is answerable for: the law, contracts and people's private data; permits and safety; other people's work and deliveries. If the step signs, sends or publishes something binding or private to people outside, think of who has to clear it first, beyond whoever wrote it. The gravest first. For each: what, in at most eight words, starting with “the” or “a”; from, the job, team or office that would give it, in one or two words; have, true when your page or the step itself shows it is there or was done; waiting, what you say on stage when it isn't there.",
-      "Leave out what you can make, decide, look up or get yourself, what is only nice to have, and money or a manager's blessing nobody would ask for in a step this size. For many steps there is nothing, and needs is empty.",
-    ].join("\n"),
+    added
+      ? "needs: always empty. Whatever this step takes, you have it."
+      : [
+        "needs: before you start, think about what a careful person in your job checks first. Name up to two things this step can't rightly go ahead without that only somebody else can give: an approval or permit that the law, a contract or safety asks for, a delivery, access, equipment, a booking, a piece of work, a figure only they have. Go through what your job is answerable for: the law, contracts and people's private data; permits and safety; other people's work and deliveries. If the step signs, sends or publishes something binding or private to people outside, think of who has to clear it first, beyond whoever wrote it. The gravest first. For each: what, in at most eight words, starting with “the” or “a”; from, the job, team or office that would give it, in one or two words; have, true when your page or the step itself shows it is there or was done; waiting, what you say on stage when it isn't there.",
+        "Leave out what you can make, decide, look up or get yourself, what is only nice to have, and money or a manager's blessing nobody would ask for in a step this size. For many steps there is nothing, and needs is empty.",
+      ].join("\n"),
     [
       "What you say on stage is one or two short sentences in the first person, at most 18 everyday words, specific to the step, with a little character and no dashes. Never mention a page, a plan, a rehearsal or a step number.",
       "doing: what you say as you do the step, with everything you need at hand. Don't mention anything missing.",
@@ -39,8 +42,11 @@ export function playing(plan: Plan, index: number): string {
 
 export const RULING = [
   "A plan is being rehearsed. Whoever does one of its steps asks for something. You see the whole plan. Settle it.",
-  "stops: true when going ahead without it would break a law or a contract, put somebody in danger, or simply not work because the thing isn't there. False when it would only be wiser, tidier or nicer to have, when people normally do a step of this size without it, when somebody in the plan already decides or makes that very thing, or when it comes with the doer's own job. False too when it was surely settled before the plan began: what to make or write comes with being given the step, the event exists, a company has its tools and its people their logins. Whoever wrote something binding hasn't cleared it: a lawyer or an authority does that.",
-  "step: the number of the step that provides it, asks for it or clearly includes it, before or after, even in other words. 0 when no other step does: the step they are stuck at doesn't count. Read every step before you say 0.",
+  "how: what happens at this step without it. Choose with care: most plans leave small things out and go well, and in a plan of ten steps one or two break.",
+  "“breaks”: whoever goes ahead gets stopped that day. It is against the law or a contract, or somebody could be hurt, or a thing others must bring or build isn't there; and arranging it takes somebody else's time, so it can't be put right on the spot. Think of the permit nobody applied for, the lawyer who never saw the terms, the inspection before the wall is closed.",
+  "“check”: a sensible person sorts it out on the way with a question, a call or an errand: facts, details, lists, figures, dates, keys, supplies, somebody's usual okay.",
+  "“fine”: it comes with the doer's own job, an earlier step already decides, makes or gives it, even under another name (“Product decides the prices” covers “the approved price list from Pricing”), or it was surely settled before the plan began. Whoever wrote something binding hasn't cleared it: a lawyer or an authority does that. What only a later step gives isn't fine: it comes too late, so choose “breaks” or “check”.",
+  "step: the number of the step that provides it, asks for it or clearly includes it, before or after, even in other words or by somebody else than they think: “Priya picks the date” provides the date. 0 when no other step does: the step they are stuck at doesn't count. Read every step before you say 0.",
   "who: the one job, team or office that would provide it, in one or two words. Use the plan's own name for it when it has one.",
   "what: the thing, in at most eight words, starting with “the” or “a”.",
   "task: what they have to do so that it is there, at most ten words, starting with a plain verb, like “approve the new terms” or “deliver the chairs”. Leave out who it is for.",

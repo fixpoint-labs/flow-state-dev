@@ -1,7 +1,7 @@
 /** The plan as the screens hold it: the stored one with changes not yet answered on top, or the sample, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, newId, useLive, useRun } from "./shared/page";
-import { apply, type Edit, NO_PLAN, type Plan, Refused, running } from "./rules";
+import { apply, type Edit, NO_PLAN, type Plan, Refused, running, TOO_LONG } from "./rules";
 import { playSample, SAMPLE } from "./sample";
 
 export interface Held {
@@ -15,6 +15,17 @@ export interface Held {
   readonly cover: (step: string, on: boolean) => void;
 }
 type Changed = { plan: Plan; refused?: string };
+
+/** Draws once more when a run that never answered counts as dead: nothing else changes then. */
+export function useGivenUp(plan: Plan) {
+  const [, draw] = useState(0);
+  useEffect(() => {
+    const left = plan.since + TOO_LONG - Date.now();
+    if (!running(plan, Date.now())) return;
+    const timer = setTimeout(() => draw((now) => now + 1), left + 50);
+    return () => clearTimeout(timer);
+  }, [plan]);
+}
 
 /** The user's own plan. */
 export function useStoredPlan() {
@@ -44,6 +55,7 @@ export function useStoredPlan() {
 
   // Steps are answered one by one: read more often while they are.
   const reading = running(plan, Date.now());
+  useGivenUp(plan);
   useEffect(() => {
     if (!reading) return;
     const timer = setInterval(refresh, 700);
@@ -82,6 +94,16 @@ export function useStoredPlan() {
     [run, refresh],
   );
 
+  /** A second press while the first is on its way does nothing. */
+  const sentAt = useRef(-1);
+  const sendOnce = useCallback(
+    async (action: string, input: Record<string, unknown>, edit: Edit) => {
+      if (sentAt.current === shown.current.version) return;
+      sentAt.current = shown.current.version;
+      if (!(await send(action, input, edit, false))) sentAt.current = -1;
+    },
+    [send],
+  );
   const start = useCallback(
     (text: string, model: string) => {
       const input = { id: newId("plan"), over: shown.current.id, text, model };
@@ -89,8 +111,8 @@ export function useStoredPlan() {
     },
     [send],
   );
-  const rerun = useCallback(() => void send("rerun", { seen: shown.current.version }, { do: "rerun", run: "here", seen: shown.current.version }, false), [send]);
-  const again = useCallback(() => void send("again", {}, { do: "again", run: "here" }, false), [send]);
+  const rerun = useCallback(() => void sendOnce("rerun", { seen: shown.current.version }, { do: "rerun", run: "here", seen: shown.current.version }), [sendOnce]);
+  const again = useCallback(() => void sendOnce("again", {}, { do: "again", run: "here" }), [sendOnce]);
   const cover = useCallback(
     (step: string, on: boolean) => {
       const edit = { do: "cover", step, on } as const;
@@ -98,7 +120,10 @@ export function useStoredPlan() {
     },
     [send],
   );
-  const clear = useCallback(() => void send("edit", { edit: { do: "clear" } }, { do: "clear" }, true), [send]);
+  const clear = useCallback(() => {
+    const edit = { do: "clear", id: shown.current.id } as const;
+    void send("edit", { edit }, edit, true);
+  }, [send]);
   return { plan, loaded: base !== undefined, failed, refresh, problem, start, rerun, again, cover, clear };
 }
 
