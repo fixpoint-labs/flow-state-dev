@@ -44,4 +44,6 @@
 | 2026-12-23 | 4c943fe6b | openai/gpt-6-luna | PASS (legs h and i) | `h:handover` 5 of 5, `i:talk` 5 of 5 |
 | 2026-12-23 | 4c943fe6b | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five · `all-is-work`: `i:talk` missed three of five |
 | 2026-12-23 | 4c943fe6b + main gets only the user's typed line | scripted | PASS (legs a to e) | `d:theirs` is new |
-| 2026-12-23 | same | scripted | FAIL (expected) | `own-words`: d:theirs · `any-sender`: d:trusted, each alone. Legs h and i have not run on this text |
+| 2026-12-23 | same | scripted | FAIL (expected) | `own-words`: d:theirs · `any-sender`: d:trusted, each alone |
+| 2026-12-23 | 83e2247c3 | openai/gpt-6-luna | PASS (legs h and i) | `h:handover` 5 of 5, `i:talk` 5 of 5 |
+| 2026-12-23 | 83e2247c3 | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five · `all-is-work`: `i:talk` missed four of five |
