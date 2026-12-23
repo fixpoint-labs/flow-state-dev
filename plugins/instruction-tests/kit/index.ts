@@ -19,7 +19,7 @@ export default defineKit({
       mainScreen(input, {
         slug: "instruction-tests",
         title: "Instruction Tests",
-        icon: "list-checks",
+        icon: "flask",
         page: ui("main-page.tsx"),
         fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") },
       }),
