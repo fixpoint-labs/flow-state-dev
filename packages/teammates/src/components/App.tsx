@@ -289,8 +289,12 @@ export function App() {
 
   // Keep the address on what is open, once the roster is read.
   useEffect(() => {
-    if (!ready) return;
     const task = popup?.kind === "task" ? popup : undefined;
+    if (!ready) {
+      // A pick the address doesn't name (a plugin's sheet) leaves no step to the first write, which names the teammate the page landed on.
+      if (task === undefined && screen === undefined) how.current = "replace";
+      return;
+    }
     writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, screen }, how.current);
     how.current = "replace";
   }, [ready, selected, popup, screen]);
