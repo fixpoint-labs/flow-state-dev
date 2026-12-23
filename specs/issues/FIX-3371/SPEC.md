@@ -93,7 +93,7 @@ Plugin Manager and Plugin Builder get no *Start thread*: a plugin's brief can't 
 
 | Already here | What this does with it |
 |---|---|
-| [FIX-3365](https://github.com/fixpoint-labs/flow-state-dev/pull/6758): plugin buttons under a reply | **Builds on.** The one thing it waits for |
+| [FIX-3365](https://github.com/fixpoint-labs/flow-state-dev/pull/6758): plugin buttons under a reply | **Builds on.** On main since 2026-12-23 |
 | `app-ui-slots` · `panelTabs` and `sheets`, as [FIX-3319 D2](../FIX-3319/DECISIONS.md#d2) and [D4](../FIX-3319/DECISIONS.md#d4) settled them | **Builds on** |
 | `workforce.uses`: a plugin adds to a teammate's turn | **Builds on**, for the two briefs |
 | `tell`, to `{ session }`: a teammate can message its own other conversation | **Builds on**, for work passed on |
@@ -127,4 +127,4 @@ that nobody goes back to.
 
 **Open: none.** D1 is the one to weigh.
 
-Feature · `plugins/threads` · medium · no epic · blocked by FIX-3365
+Feature · `plugins/threads` · medium · no epic · nothing blocks it
