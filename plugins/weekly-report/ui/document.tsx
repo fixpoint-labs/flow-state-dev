@@ -14,7 +14,7 @@ interface Shared {
   readonly openTask: Links["openTask"];
 }
 
-export function Document({ report, held, facts, until, history, nameOf, openTask, onForget }: Shared & { report: Report; held: Held; /** What is on record for its stretch, up to `until`. */ facts: readonly Fact[]; until: number; onForget?: (fact: Fact) => void }) {
+export function Document({ report, held, facts, until, history, nameOf, openTask, onForget, inSheet }: Shared & { inSheet: boolean; report: Report; held: Held; /** What is on record for its stretch, up to `until`. */ facts: readonly Fact[]; until: number; onForget?: (fact: Fact) => void }) {
   const { act } = held;
   const draft = report.status === "draft";
   const [removed, setRemoved] = useState<{ line: Line; at: number }>();
@@ -28,9 +28,9 @@ export function Document({ report, held, facts, until, history, nameOf, openTask
   const root = useCallback(
     (node: HTMLElement | null) => {
       sheet.current = node;
-      hold(node);
+      if (inSheet) hold(node);
     },
-    [hold],
+    [hold, inSheet],
   );
   const approve = () => {
     if (open.length > 0) {

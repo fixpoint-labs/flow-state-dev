@@ -3,12 +3,12 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { useHold, useShelf } from "./api";
 import { type Fact, LONGEST, weekOf } from "./rules";
 import { short } from "./history";
+import { type MainScreenLinks, mainScreenOpener } from "./shared/main-screen";
 
-interface Props {
+interface Props extends MainScreenLinks {
   readonly workerId: string;
   readonly replyId: string;
   readonly text: string;
-  readonly openSheet: (key: string, item?: string) => void;
   readonly ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }>;
 }
 
@@ -19,13 +19,20 @@ export function opening(text: string): string {
   return short(sentence.replace(/[.:]$/, ""), LONGEST.line);
 }
 
-export default function KeepButton({ workerId, replyId, text, openSheet, ReplyButton }: Props) {
+export default function KeepButton({ workerId, replyId, text, ReplyButton, ...links }: Props) {
   const { value, refresh } = useShelf();
   const hold = useHold();
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   if (value === undefined || text.trim() === "") return null;
   const key = `reply:${replyId}`;
-  if (value.held.some((one) => one.fact.key === key)) return <ReplyButton onClick={() => openSheet("weekly-report/main")}>In weekly report</ReplyButton>;
+  if (value.held.some((one) => one.fact.key === key)) {
+    const open = mainScreenOpener(links, "weekly-report");
+    return (
+      <ReplyButton disabled={open === undefined} onClick={() => open?.()}>
+        In weekly report
+      </ReplyButton>
+    );
+  }
   const keep = async () => {
     setState("busy");
     const fact: Fact = { key, kind: "reply", at: Date.now(), title: opening(text), words: short(text, LONGEST.words), who: workerId, times: 1, task: null };

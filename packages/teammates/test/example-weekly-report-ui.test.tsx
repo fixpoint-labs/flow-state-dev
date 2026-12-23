@@ -7,6 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
+import { shift, weekOf } from "../../../plugins/weekly-report/ui/rules";
 import { readingModelOf } from "./example-weekly-report-model";
 
 const SLUG = "weekly-report";
@@ -99,6 +100,16 @@ describe("weekly-report screens", () => {
     expect((await app.client().view(viewRef(SLUG, "shelf"), {} as never)).value).toEqual({ reports: [], held: [] });
   });
 
+  it("opens the week its address names on a page, and moves by address", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
+    const openPage = vi.fn();
+    const current = weekOf(Date.now());
+    const { container } = page(app, <Page item={shift(current, -1)} openPage={openPage} />);
+    expect(await within(container).findByRole("heading", { name: /^Last week/ }, SLOW)).toBeTruthy();
+    press("Later week");
+    expect(openPage).toHaveBeenCalledWith(SLUG, current);
+  });
+
   it("shows a change made in another window, and says so when a save fails", async () => {
     // Loaded twice: each window has a copy of the plugin's code to itself.
     const [app, Sheet, Other] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx"), loadScreen(SLUG, "report-sheet.tsx")]);
@@ -126,7 +137,7 @@ describe("weekly-report screens", () => {
     page(app, <Keep workerId="teammates.writer" sessionId="s" replyId="r1" text={"## Result\n\nThe **contract** is signed."} openSheet={openSheet} ReplyButton={ReplyButton} />);
     fireEvent.click(await screen.findByRole("button", { name: "Add to weekly report" }));
     fireEvent.click(await screen.findByRole("button", { name: "In weekly report" }, SLOW));
-    expect(openSheet).toHaveBeenCalledWith("weekly-report/main");
+    expect(openSheet).toHaveBeenCalledWith("weekly-report/main", undefined);
     page(app, <Sheet />);
     expect(await screen.findByText(/This week: 1 reply you kept\./, undefined, SLOW)).toBeTruthy();
   });

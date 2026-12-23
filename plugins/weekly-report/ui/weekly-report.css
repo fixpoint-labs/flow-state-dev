@@ -22,6 +22,13 @@
   gap: var(--s2);
 }
 
+/* In the main content area: a document's width, in the middle. */
+.wk-page {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: var(--s5, 24px) 20px 48px;
+}
+
 /* Which week */
 .wk-weeks {
   display: flex;
@@ -96,9 +103,8 @@
   background: var(--card);
 }
 .wk-bar {
-  /* The sheet scrolls with this much space above. */
   position: sticky;
-  top: -16px;
+  top: 0;
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
@@ -110,6 +116,10 @@
   border-bottom: 1px solid var(--line);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--card);
+}
+/* A sheet scrolls with this much space above. */
+[data-sheet] .wk-bar {
+  top: -16px;
 }
 .wk-bar small {
   display: block;

@@ -383,18 +383,53 @@ var createFlow = () => defineFlow({
   views: { shelf, report }
 })({ id: "weekly-report" });
 
+// ../../plugins/weekly-report/kit/main-screen.ts
+var MAIN_SCREEN_SLOTS = {
+  pages: "teammates.pages",
+  sidebars: "teammates.sidebars",
+  sectionItems: "teammates.sectionItems",
+  sheets: "teammates.sheets"
+};
+function hasPages(input) {
+  const { hasSlot } = input;
+  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
+}
+function mainScreen(input, screen) {
+  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
+  if (!hasPages(input)) {
+    return {
+      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
+      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
+    };
+  }
+  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
+  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
+  return {
+    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
+    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
+  };
+}
+function fills(...sets) {
+  const all = {};
+  for (const set of sets) {
+    for (const [slot, given] of Object.entries(set)) {
+      const had = all[slot];
+      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
+    }
+  }
+  return all;
+}
+
 // ../../plugins/weekly-report/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets", replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "weekly-report",
   requires: [TEAMMATES],
-  contributes: () => ({
-    // An item of Teammates' own Team section: no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/weekly-report": { opens: "weekly-report/main", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "weekly-report/main": { title: "Weekly Report", entry: ui("report-sheet.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "weekly-report/keep": { title: "Add to weekly report", entry: ui("reply-button.tsx") } }
-  }),
+  contributes: (input) => fills(
+    { [TEAMMATES.slots.replyButtons]: { "weekly-report/keep": { title: "Add to weekly report", entry: ui("reply-button.tsx") } } },
+    mainScreen(input, { slug: "weekly-report", title: "Weekly Report", icon: "clipboard-check", page: ui("main-page.tsx"), fallback: { sheet: ui("report-sheet.tsx"), row: ui("launch.tsx") } })
+  ),
   install: () => ({ flows: [createFlow()] })
 });
 export {

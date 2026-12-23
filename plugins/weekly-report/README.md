@@ -16,7 +16,7 @@ You edit it like a document, approve it, and press **Copy**. It pastes with its 
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/weekly-report --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Weekly Report** in the sidebar, then **Show me a sample**. Press **Approve**: it stops, because one promise has no answer yet. Answer it, and approve again.
+3. Press **Weekly Report**, on the left rail or in the Team list, then **Show me a sample**. Press **Approve**: it stops, because one promise has no answer yet. Answer it, and approve again.
 4. **Remove sample**. If a teammate has finished anything this week, press **Draft the report** for your own. If not, start a blank one.
 5. In any conversation, press **Add to weekly report** under a reply worth passing on.
 
