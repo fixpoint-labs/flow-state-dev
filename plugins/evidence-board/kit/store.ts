@@ -11,12 +11,13 @@ const weight = z.enum(["strong", "weak"]);
 const side = z.enum(["for", "against", "out"]);
 const marks = z.record(id, side);
 const doubt = z.object({ by, why: z.string().max(LONGEST.why), kept: z.boolean().optional() }).nullable();
+const must = z.object({ quote: z.string().max(LONGEST.quote), source: z.string().max(LONGEST.source) }).nullable();
 const at = z.number().int().min(0).max(MOST.evidence);
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/);
 const text = (most: number) => z.string().max(most);
 
 const answer = z.object({ id, text: text(LONGEST.answer), by });
-const evidence = z.object({ id, text: text(LONGEST.evidence), source: text(LONGEST.source), quote: text(LONGEST.quote), weight, by, marks, aside: z.boolean(), doubt });
+const evidence = z.object({ id, text: text(LONGEST.evidence), source: text(LONGEST.source), quote: text(LONGEST.quote), must, weight, by, marks, aside: z.boolean(), doubt });
 const reply = z.object({ from: by, text: text(LONGEST.reply) });
 const question = z.object({
   id,
@@ -42,7 +43,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({
     do: z.literal("addEvidence"),
     question: id,
-    evidence: z.object({ id, text: z.string(), source: z.string().optional(), quote: z.string().optional(), weight: weight.optional(), by: by.optional(), marks: marks.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
+    evidence: z.object({ id, text: z.string(), source: z.string().optional(), quote: z.string().optional(), must: must.optional(), weight: weight.optional(), by: by.optional(), marks: marks.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
     at: at.optional(),
   }),
   z.object({ do: z.literal("changeEvidence"), question: id, id, text: z.string().optional(), source: z.string().optional(), quote: z.string().optional(), weight: weight.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),

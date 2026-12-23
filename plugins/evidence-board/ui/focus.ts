@@ -35,21 +35,23 @@ export function useFocusKept() {
 
 /**
  * A ref for a form. Escape there would close the whole sheet, with what was typed. It closes the form
- * instead, and one with something typed in it only by its own buttons.
+ * instead, and one with something typed in it only by its own buttons. A form that can't be closed leaves
+ * `close` out.
  */
-export function useEscape(typed: boolean, close: () => void) {
+export function useEscape(typed: boolean, close?: () => void) {
   const form = useRef<HTMLFormElement>(null);
   const now = useRef({ typed, close });
   now.current = { typed, close };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
+      if (!now.current.typed && now.current.close === undefined) return;
       // The page beside the board keeps its own Escape.
       const at = event.target as Node;
       if (at !== document.body && !(form.current!.closest("[role=dialog], dialog") ?? form.current!.closest(".eb-root")!).contains(at)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!now.current.typed) now.current.close();
+      if (!now.current.typed) now.current.close!();
     };
     // Before the sheet hears it.
     window.addEventListener("keydown", onKey, true);

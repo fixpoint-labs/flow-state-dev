@@ -565,6 +565,21 @@
   }
 }
 
+/* The answers' names stick below what the last change did, so that has one line. */
+@container eb (min-width: 621px) {
+  .eb-said[data-shown] {
+    height: 48px;
+  }
+  .eb-said > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .eb-said[data-shown] ~ .eb-weighing .eb-answers {
+    top: 48px;
+  }
+}
+
 /* Too narrow for columns: the answers go above, and each cell names its answer by letter. */
 @container eb (max-width: 620px) {
   .eb-row {

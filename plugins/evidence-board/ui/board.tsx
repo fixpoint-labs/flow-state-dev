@@ -1,7 +1,7 @@
 /** The Evidence Board: the user's questions, one of them opened, or a reply waiting to be put to one. The page and the sheet both draw it. */
 import { type FormEvent, type Ref, useMemo, useState } from "react";
 import { type Held, useKept, useSampleBoard, useStoredBoard } from "./api";
-import { useFocusKept } from "./focus";
+import { useEscape, useFocusKept } from "./focus";
 import { heldReply } from "./held-reply";
 import { TooLong, tooLong } from "./field";
 import { FromReply } from "./from-reply";
@@ -44,6 +44,7 @@ function Home({ held, onShow }: { held: Held; onShow: (id: string) => void }) {
   const { questions } = held.board;
   const [text, setText] = useState("");
   const bad = text.trim() === "" || tooLong(text, LONGEST.question);
+  const form = useEscape(text !== "");
   const start = (event: FormEvent) => {
     event.preventDefault();
     if (bad) return;
@@ -52,7 +53,7 @@ function Home({ held, onShow }: { held: Held; onShow: (id: string) => void }) {
   };
   return (
     <>
-      <form className="eb-new" onSubmit={start}>
+      <form ref={form} className="eb-new" onSubmit={start}>
         <label htmlFor="eb-question">What do you need to decide or work out?</label>
         <div className="eb-line">
           <input id="eb-question" className="eb-field" placeholder="Which… or why did…" value={text} onChange={(event) => setText(event.target.value)} />

@@ -1,6 +1,7 @@
 /** A teammate's reply on its way to the board: as one piece of evidence, or for Analyst to check. */
 import { useState } from "react";
 import { type Held, useAnalyst } from "./api";
+import { useEscape } from "./focus";
 import type { HeldReply } from "./held-reply";
 import { TooLong, tooLong } from "./field";
 import { freshId, LONGEST } from "./rules";
@@ -28,13 +29,15 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
   const [target, setTarget] = useState("");
   const [fresh] = useState(() => freshId("q"));
   const [title, setTitle] = useState("");
-  const [text, setText] = useState(() => opening(marked(reply) || reply.text, LONGEST.evidence));
+  const [first] = useState(() => opening(marked(reply) || reply.text, LONGEST.evidence));
+  const [text, setText] = useState(first);
+  const form = useEscape(title !== "" || text !== first);
   const id = target === "" ? fresh : target;
   const analyst = useAnalyst(id);
   const ready = target !== "" || (title.trim() !== "" && !tooLong(title, LONGEST.question));
   const opens = target === "" ? [{ do: "open" as const, id, text: title }] : [];
   const add = () => {
-    if (held.edit([...opens, { do: "addEvidence", question: id, evidence: { id: freshId("e"), text, source: `${from}'s reply` } }])) onDone(id);
+    if (held.edit([...opens, { do: "addEvidence", question: id, evidence: { id: freshId("e"), text, source: `${from}'s reply`, by: from.slice(0, 40) } }])) onDone(id);
   };
   const check = () => {
     const text = reply.text.length <= LONGEST.reply ? reply.text : `${reply.text.slice(0, LONGEST.reply - 20)}… (cut here)`;
@@ -45,6 +48,7 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
   };
   return (
     <form
+      ref={form}
       className="eb-form"
       aria-label="Weigh this reply"
       onSubmit={(event) => {

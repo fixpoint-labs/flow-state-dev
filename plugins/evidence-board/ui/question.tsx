@@ -259,7 +259,7 @@ export function Said({ held, question }: { held: Held; question?: string }) {
       <div role="status" className="eb-said" data-shown={undo !== undefined || undefined}>
         {undo === undefined ? null : (
           <>
-            <span>{undo.said}</span>
+            <span title={undo.said}>{undo.said}</span>
             {undo.edits.length === 0 ? null : <Button onClick={held.takeBack}>Undo</Button>}
           </>
         )}

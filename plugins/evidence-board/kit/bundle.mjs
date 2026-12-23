@@ -55,11 +55,11 @@ function changed(question2, edit2) {
       return { ...question2, answers: answers.filter((one) => one !== answer2), evidence: evidence2.map((one) => ({ ...one, marks: without(one.marks, answer2.id) })) };
     }
     case "addEvidence": {
-      const { id: id2, text: text2, source = "", quote = "", weight: weight2 = "weak", by: by2 = "You", marks: marks2 = {}, aside = false, doubt: doubt2 = null } = edit2.evidence;
+      const { id: id2, text: text2, source = "", quote = "", must: must2 = null, weight: weight2 = "weak", by: by2 = "You", marks: marks2 = {}, aside = false, doubt: doubt2 = null } = edit2.evidence;
       if (evidence2.some((one) => one.id === id2)) return question2;
       if (evidence2.length >= MOST.evidence) throw new Refused(`A question holds ${MOST.evidence} pieces of evidence. Remove one first.`);
       for (const answer2 of Object.keys(marks2)) found(answers, answer2, "answer");
-      return { ...question2, evidence: put(evidence2, { id: id2, text: words(text2, LONGEST.evidence, "Evidence"), source: optional(source, LONGEST.source, "The source"), quote: optional(quote, LONGEST.quote, "The quote"), weight: weight2, by: by2, marks: marks2, aside, doubt: doubt2 }, edit2.at) };
+      return { ...question2, evidence: put(evidence2, { id: id2, text: words(text2, LONGEST.evidence, "Evidence"), source: optional(source, LONGEST.source, "The source"), quote: optional(quote, LONGEST.quote, "The quote"), must: must2, weight: weight2, by: by2, marks: marks2, aside, doubt: doubt2 }, edit2.at) };
     }
     case "changeEvidence": {
       const piece = found(evidence2, edit2.id, "evidence");
@@ -153,10 +153,10 @@ function dependsOn(question2) {
 }
 var RULED_OUT = -1e3;
 function margin(question2, answer2) {
-  const { all } = standings(question2);
+  const { all, leader } = standings(question2);
   const own = all.find((one) => one.answer.id === answer2);
   if (own.ruledOutBy.length > 0) return RULED_OUT;
-  return own.score - Math.max(0, ...all.filter((one) => one !== own && one.ruledOutBy.length === 0).map((one) => one.score));
+  return Math.max(leader === own.answer ? 1 : -Infinity, own.score - Math.max(0, ...all.filter((one) => one !== own && one.ruledOutBy.length === 0).map((one) => one.score)));
 }
 function overtaken(question2) {
   const { decision } = question2;
@@ -181,11 +181,12 @@ var weight = z.enum(["strong", "weak"]);
 var side = z.enum(["for", "against", "out"]);
 var marks = z.record(id, side);
 var doubt = z.object({ by, why: z.string().max(LONGEST.why), kept: z.boolean().optional() }).nullable();
+var must = z.object({ quote: z.string().max(LONGEST.quote), source: z.string().max(LONGEST.source) }).nullable();
 var at = z.number().int().min(0).max(MOST.evidence);
 var day = z.string().regex(/^\d{4}-\d\d-\d\d$/);
 var text = (most) => z.string().max(most);
 var answer = z.object({ id, text: text(LONGEST.answer), by });
-var evidence = z.object({ id, text: text(LONGEST.evidence), source: text(LONGEST.source), quote: text(LONGEST.quote), weight, by, marks, aside: z.boolean(), doubt });
+var evidence = z.object({ id, text: text(LONGEST.evidence), source: text(LONGEST.source), quote: text(LONGEST.quote), must, weight, by, marks, aside: z.boolean(), doubt });
 var reply = z.object({ from: by, text: text(LONGEST.reply) });
 var question = z.object({
   id,
@@ -207,7 +208,7 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({
     do: z.literal("addEvidence"),
     question: id,
-    evidence: z.object({ id, text: z.string(), source: z.string().optional(), quote: z.string().optional(), weight: weight.optional(), by: by.optional(), marks: marks.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
+    evidence: z.object({ id, text: z.string(), source: z.string().optional(), quote: z.string().optional(), must: must.optional(), weight: weight.optional(), by: by.optional(), marks: marks.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
     at: at.optional()
   }),
   z.object({ do: z.literal("changeEvidence"), question: id, id, text: z.string().optional(), source: z.string().optional(), quote: z.string().optional(), weight: weight.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
@@ -301,15 +302,51 @@ import { z as z4 } from "zod";
 import { z as z3 } from "zod";
 var file = z3.object({ kind: z3.literal("read"), path: z3.string(), status: z3.literal("ok"), content: z3.string() });
 var page = z3.object({ url: z3.string(), markdown: z3.string(), metadata: z3.object({ statusCode: z3.number() }) });
-var bare = (text2) => ` ${(text2.normalize("NFKC").toLowerCase().match(/[-−]?\d+(?:[.,:]\d+)*|[\p{L}\p{M}]+|[%€$£]/gu) ?? []).join(" ")} `;
-function whereQuoted(ctx, quote) {
-  const wanted = bare(quote);
+var PIECE = /[-−]?(?:\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:[.:]\d+)*)|[\p{L}\p{M}]+|[%€$£<>≤≥≠=+#]/gu;
+function pieces(text2) {
+  let said2 = " ";
+  const places = /* @__PURE__ */ new Map();
+  for (const found2 of text2.replace(/^[ \t]*(?:>|#{1,6})(?=\s+(?!\d))/gm, (marks2) => " ".repeat(marks2.length)).matchAll(PIECE)) {
+    places.set(said2.length, { start: found2.index, end: found2.index + found2[0].length });
+    said2 += `${found2[0].normalize("NFKC").toLowerCase()} `;
+  }
+  return { said: said2, places };
+}
+var BREAK = /\n\s*\n|\n(?=\s*(?:[-*+>#]|\d+[.)])\s)|(?<=[.!?]["'”’)*_]*)\s+/g;
+function around(text2, start, end) {
+  const cut = (breaks) => {
+    let [from, to] = [0, text2.length];
+    for (const { index, 0: { length } } of text2.matchAll(breaks)) {
+      if (index + length <= start) from = index + length;
+      else if (index >= end) {
+        to = index;
+        break;
+      }
+    }
+    return text2.slice(from, to).trim().replace(/\s+/g, " ");
+  };
+  const whole = [cut(BREAK), cut(/\n/g)].find((one) => one.length <= LONGEST.quote);
+  if (whole === void 0) throw new Refused(`The sentence around those words is longer than ${LONGEST.quote} characters. Quote a shorter one.`);
+  return whole;
+}
+function findQuote(ctx, quote) {
+  const wanted = pieces(quote).said;
   if (wanted.trim().split(" ").length < 3) throw new Refused("That quote is too short to find. Copy the whole line or sentence.");
+  const within = (text2) => {
+    const { said: said2, places } = pieces(text2);
+    const at2 = said2.indexOf(wanted);
+    if (at2 === -1) return void 0;
+    const last = [...places].findLast(([place]) => place < at2 + wanted.length - 1)[1];
+    return around(text2, places.get(at2 + 1).start, last.end);
+  };
   for (const item of [...ctx.session.items.selectForContext({ itemTypes: ["tool_output"] })].reverse()) {
     if (item.status !== "completed") continue;
     const [own, web] = [file.safeParse(item.payload), page.safeParse(item.payload)];
-    if (own.success && bare(own.data.content).includes(wanted)) return own.data.path;
-    if (web.success && web.data.metadata.statusCode < 400 && !bare(web.data.url.replace(/%20|\+/g, " ")).includes(wanted) && bare(web.data.markdown).includes(wanted)) return web.data.url;
+    const [text2, source] = own.success ? [own.data.content, own.data.path] : web.success && web.data.metadata.statusCode < 400 ? [web.data.markdown, web.data.url] : [];
+    if (text2 === void 0 || source === void 0) continue;
+    if (web.success && pieces(source.replace(/%20|\+/g, " ")).said.includes(wanted)) continue;
+    const found2 = within(text2);
+    if (found2 !== void 0) return { quote: found2, source };
   }
   throw new Refused("Those words aren't in any file or page you opened in this conversation. Open it and copy one unbroken piece, or leave the quote empty: the board then shows the evidence as not confirmed.");
 }
@@ -334,7 +371,7 @@ function inWords(question2) {
   ].join("\n");
 }
 var asHeading = (text2) => {
-  if (/^(it |that )?depends\b|^((choose|decide|pick) )?(based|depending) on\b|^(either|both)\b/i.test(text2.trim())) throw new Refused(`\u201C${text2.trim()}\u201D isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
+  if (/^(it |that )?depends\b|^((choose|decide|pick) )?(based|depending) on\b|^(either|both)\b|\b(per|by) (the )?(workload|use case|needs?|situation|case)\b/i.test(text2.trim())) throw new Refused(`\u201C${text2.trim()}\u201D isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
   return text2.trim().replace(/\.$/, "");
 };
 var plain = (text2) => text2.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -406,7 +443,8 @@ var addEvidence = handler2({
     weight: z4.enum(["strong", "weak"]).describe("strong: first-hand, and it matters enough to change the choice by itself. weak: everything else, such as second-hand, partial, an opinion, a small difference, or only a coincidence in time."),
     supports: z4.array(z4.string()).describe("The ids of the answers it makes more likely. Empty for none."),
     against: z4.array(z4.string()).describe("The ids of the answers it makes worse or less likely by itself. A point for one answer is not a point against the others. Empty for none."),
-    rulesOut: z4.array(z4.string()).describe("The ids of the answers that can't be, because of this fact: it proves them false, or they break something the user or the project's own requirements call a must. Then the text names that must. Never for a drawback, and never on a seller's word about a rival. Empty for none.")
+    rulesOut: z4.array(z4.string()).describe("The ids of the answers that can't be, because of this fact: it proves them false, or they break something the user or the project's own requirements call a must. Then the text names that must, and `must` quotes it. Not when the source leaves it open, such as a question nobody answered yet: argue against instead. Never for a drawback, and never on a seller's word about a rival. Empty for none."),
+    must: z4.string().describe("Only with rulesOut: the words of the requirement the answer breaks, copied exactly from a file or page you opened. Empty when no requirement is written down, or when the fact itself proves the answer false.")
   }),
   outputSchema: result,
   resources,
@@ -418,12 +456,13 @@ var addEvidence = handler2({
         if (input.source.trim() === "") throw new Refused("Evidence needs its source.");
         const quote = input.quote.trim();
         if (quote === "" && input.rulesOut.length > 0) throw new Refused("Only evidence with its source's own words can rule an answer out. Open the source and quote it, or argue against the answer instead.");
-        const source = quote === "" ? input.source : whereQuoted(ctx, quote);
+        const words2 = quote === "" ? { quote, source: input.source } : findQuote(ctx, quote);
+        const must2 = input.rulesOut.length === 0 || input.must.trim() === "" ? null : findQuote(ctx, input.must);
         const judged = [...input.supports.map((one) => [one, "for"]), ...input.against.map((one) => [one, "against"]), ...input.rulesOut.map((one) => [one, "out"])];
         if (judged.length === 0) throw new Refused("Evidence has to do something to at least one answer. Leave this out.");
         const marks2 = Object.fromEntries(judged);
         if (Object.keys(marks2).length < judged.length) throw new Refused("Evidence does one thing to each answer. Name each answer once.");
-        return [{ do: "addEvidence", question: input.question, evidence: { id: id2, text: input.text, source, quote, weight: input.weight, by: BY, marks: marks2 } }];
+        return [{ do: "addEvidence", question: input.question, evidence: { id: id2, text: input.text, ...words2, must: must2, weight: input.weight, by: BY, marks: marks2 } }];
       },
       (board) => `Added as evidence ${id2}. ${now(board, input.question)}.`
     );
@@ -437,7 +476,11 @@ var doubtEvidence = handler2({
   resources,
   execute: (input, ctx) => said(
     ctx,
-    () => [{ do: "changeEvidence", question: input.question, id: input.evidence, doubt: { by: BY, why: input.why } }],
+    ({ questions }) => {
+      const piece = questions.find((one) => one.id === input.question)?.evidence.find((one) => one.id === input.evidence);
+      if (piece?.aside) throw new Refused("The user set that evidence aside already, so it doesn't count.");
+      return [{ do: "changeEvidence", question: input.question, id: input.evidence, doubt: { by: BY, why: input.why } }];
+    },
     () => "Your doubt is on the board. The user decides whether to set the evidence aside."
   )
 });

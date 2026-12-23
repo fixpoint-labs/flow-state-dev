@@ -25,6 +25,8 @@ export interface Evidence {
   readonly source: string;
   /** The source's own words. A teammate's were found there, or this is empty. */
   readonly quote: string;
+  /** The requirement an answer breaks, in the words and place it was found, when this rules one out for that. */
+  readonly must: { readonly quote: string; readonly source: string } | null;
   readonly weight: Weight;
   readonly by: string;
   /** What it does to each answer, by the answer's id. One it says nothing about is left out. */
@@ -134,11 +136,11 @@ function changed(question: Question, edit: WithinQuestion): Question {
       return { ...question, answers: answers.filter((one) => one !== answer), evidence: evidence.map((one) => ({ ...one, marks: without(one.marks, answer.id) })) };
     }
     case "addEvidence": {
-      const { id, text, source = "", quote = "", weight = "weak", by = "You", marks = {}, aside = false, doubt = null } = edit.evidence;
+      const { id, text, source = "", quote = "", must = null, weight = "weak", by = "You", marks = {}, aside = false, doubt = null } = edit.evidence;
       if (evidence.some((one) => one.id === id)) return question;
       if (evidence.length >= MOST.evidence) throw new Refused(`A question holds ${MOST.evidence} pieces of evidence. Remove one first.`);
       for (const answer of Object.keys(marks)) found(answers, answer, "answer");
-      return { ...question, evidence: put(evidence, { id, text: words(text, LONGEST.evidence, "Evidence"), source: optional(source, LONGEST.source, "The source"), quote: optional(quote, LONGEST.quote, "The quote"), weight, by, marks, aside, doubt }, edit.at) };
+      return { ...question, evidence: put(evidence, { id, text: words(text, LONGEST.evidence, "Evidence"), source: optional(source, LONGEST.source, "The source"), quote: optional(quote, LONGEST.quote, "The quote"), must, weight, by, marks, aside, doubt }, edit.at) };
     }
     case "changeEvidence": {
       const piece = found(evidence, edit.id, "evidence");
@@ -249,7 +251,7 @@ export const doubted = (question: Question): readonly Evidence[] => question.evi
 export const ruledOut = (question: Question): readonly string[] =>
   standings(question)
     .all.filter((one) => one.ruledOutBy.length > 0)
-    .map((one) => `“${one.answer.text}” is ruled out: ${one.ruledOutBy.map((piece) => asQuote(piece)).join("; ")}.`);
+    .map((one) => `“${one.answer.text}” is ruled out: ${one.ruledOutBy.map((piece) => `${asQuote(piece)}${piece.must === null ? "" : ` (the requirement: “${piece.must.quote}”)`}`).join("; ")}.`);
 /** Its words inside a sentence, without a full stop of their own. */
 const asQuote = (piece: Evidence): string => piece.text.replace(/\.$/, "");
 /** What the lead depends on, in a sentence. Empty while nothing leads. */
@@ -267,6 +269,11 @@ export const saysNothing = (question: Question, piece: Evidence): boolean => que
 /** Whether a teammate added it without words that were found in its source. */
 export const unconfirmed = (piece: Evidence): boolean => piece.by !== "You" && piece.quote === "";
 
+const withoutAll = (question: Question, pieces: readonly Evidence[]): string => leads(standings({ ...question, evidence: question.evidence.filter((one) => !pieces.includes(one)) }));
+/** Whether some of `doubts` holding, and the rest not, would change what leads. Beyond eight there are too many ways to try, and it says they could. */
+const someChange = (question: Question, doubts: readonly Evidence[], now: string): boolean =>
+  doubts.length > 8 || Array.from({ length: 2 ** doubts.length }, (_, some) => doubts.filter((_, at) => (some >> at) & 1)).some((some) => withoutAll(question, some) !== now);
+
 /** What is still missing before this is worth deciding on. */
 export function missing(question: Question): readonly string[] {
   const { all, leader } = standings(question);
@@ -277,15 +284,17 @@ export function missing(question: Question): readonly string[] {
   if (counted.length === 0) return found;
   const bare = all.filter((one) => one.supports + one.against + one.ruledOutBy.length === 0);
   if (bare.length > 0) found.push(`No evidence yet on ${bare.map((one) => one.letter).join(", ")}.`);
-  if (leader !== null && all.find((one) => one.answer === leader)!.against === 0) found.push(`Nothing argues against “${leader.text}”. Has anyone looked?`);
+  if (leader !== null && all.find((one) => one.answer === leader)!.against === 0) found.push(`Nothing here argues against “${leader.text}”.`);
   const doubts = doubted(question);
   if (doubts.length > 0) {
-    const then = standings({ ...question, evidence: question.evidence.filter((piece) => !doubts.includes(piece)) });
-    const same = then.leader?.id === leader?.id && then.tied === standings(question).tied;
-    found.push(`${plain(doubts.length, "doubt isn't", "doubts aren't")} settled. ${same ? "The answer stays the same either way." : `If ${doubts.length === 1 ? "it holds" : "they hold"}, ${leads(then)}.`}`);
+    const now = leads(standings(question));
+    const all = withoutAll(question, doubts);
+    const what = all !== now ? `If ${doubts.length === 1 ? "it holds" : "they all hold"}, ${all}.` : someChange(question, doubts, now) ? "Some of them alone could change the answer." : `The answer stays the same ${doubts.length === 1 ? "either way" : "whichever of them hold"}.`;
+    found.push(`${plain(doubts.length, "doubt isn't", "doubts aren't")} settled. ${what}`);
   }
   const unproven = counted.filter(unconfirmed).length;
   if (unproven > 0) found.push(`${plain(unproven, "piece of evidence isn't", "pieces of evidence aren't")} confirmed: no words from the source back ${unproven === 1 ? "it" : "them"} up.`);
+  for (const one of all) if (one.ruledOutBy.length > 0 && one.ruledOutBy.every((piece) => piece.by !== "You" && piece.must === null)) found.push(`“${one.answer.text}” is ruled out without a quoted requirement. Check that it really can't be.`);
   const bareSource = counted.filter((piece) => piece.source === "").length;
   if (bareSource > 0) found.push(`${plain(bareSource, "piece of evidence has", "pieces of evidence have")} no source.`);
   return found;
@@ -293,12 +302,13 @@ export function missing(question: Question): readonly string[] {
 
 /** Further behind than any score can be. */
 const RULED_OUT = -1_000;
-/** By how much `answer` is ahead of the best other one still in the running, or of zero when they are all below it. */
+/** By how much `answer` is ahead of the best other one still in the running, or of zero when they are all below it. Above zero whenever it leads. */
 export function margin(question: Question, answer: string): number {
-  const { all } = standings(question);
+  const { all, leader } = standings(question);
   const own = all.find((one) => one.answer.id === answer)!;
   if (own.ruledOutBy.length > 0) return RULED_OUT;
-  return own.score - Math.max(0, ...all.filter((one) => one !== own && one.ruledOutBy.length === 0).map((one) => one.score));
+  // The only one left leads with nothing to its name.
+  return Math.max(leader === own.answer ? 1 : -Infinity, own.score - Math.max(0, ...all.filter((one) => one !== own && one.ruledOutBy.length === 0).map((one) => one.score)));
 }
 
 /** What the evidence says now, when it no longer backs the decision, or speaks against it more than it did that day. Empty otherwise. */
@@ -349,6 +359,7 @@ export function writeUp(question: Question): string {
     return [
       `- ${piece.text} (${piece.weight}; ${does}${piece.by === "You" ? "" : `; added by ${piece.by}`}). ${piece.source === "" ? "No source given." : `Source: ${piece.source}`}`,
       ...(piece.quote === "" ? (unconfirmed(piece) ? ["  - Not confirmed: no words from the source were found there."] : []) : [`  - The source says: “${piece.quote}”`]),
+      ...(piece.must === null ? [] : [`  - The requirement: “${piece.must.quote}” (${piece.must.source})`]),
       ...(doubt === null ? (aside ? ["  - Set aside without a reason."] : []) : [`  - ${aside ? "Set aside" : doubt.kept ? "Doubted, and kept" : "Doubted, not settled"}: ${doubt.why}${doubt.by === "You" ? "" : ` (${doubt.by})`}`]),
     ].join("\n");
   };

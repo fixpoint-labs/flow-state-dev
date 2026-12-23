@@ -3,7 +3,7 @@ import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Board, dependsOn, type Edit, freshId, LONGEST, type Question, Refused, type Side, signed, standings, verdict } from "../ui/rules";
-import { whereQuoted } from "./quote";
+import { findQuote } from "./quote";
 import { editBoard, readBoard, resources } from "./store";
 
 const BY = "Analyst";
@@ -30,7 +30,7 @@ export function inWords(question: Question): string {
 
 /** An answer as the board shows it: a heading, so without a full stop. Models like to add a way out of choosing, which then collects every point. */
 const asHeading = (text: string) => {
-  if (/^(it |that )?depends\b|^((choose|decide|pick) )?(based|depending) on\b|^(either|both)\b/i.test(text.trim())) throw new Refused(`“${text.trim()}” isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
+  if (/^(it |that )?depends\b|^((choose|decide|pick) )?(based|depending) on\b|^(either|both)\b|\b(per|by) (the )?(workload|use case|needs?|situation|case)\b/i.test(text.trim())) throw new Refused(`“${text.trim()}” isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
   return text.trim().replace(/\.$/, "");
 };
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -109,7 +109,8 @@ const addEvidence = handler({
     weight: z.enum(["strong", "weak"]).describe("strong: first-hand, and it matters enough to change the choice by itself. weak: everything else, such as second-hand, partial, an opinion, a small difference, or only a coincidence in time."),
     supports: z.array(z.string()).describe("The ids of the answers it makes more likely. Empty for none."),
     against: z.array(z.string()).describe("The ids of the answers it makes worse or less likely by itself. A point for one answer is not a point against the others. Empty for none."),
-    rulesOut: z.array(z.string()).describe("The ids of the answers that can't be, because of this fact: it proves them false, or they break something the user or the project's own requirements call a must. Then the text names that must. Never for a drawback, and never on a seller's word about a rival. Empty for none."),
+    rulesOut: z.array(z.string()).describe("The ids of the answers that can't be, because of this fact: it proves them false, or they break something the user or the project's own requirements call a must. Then the text names that must, and `must` quotes it. Not when the source leaves it open, such as a question nobody answered yet: argue against instead. Never for a drawback, and never on a seller's word about a rival. Empty for none."),
+    must: z.string().describe("Only with rulesOut: the words of the requirement the answer breaks, copied exactly from a file or page you opened. Empty when no requirement is written down, or when the fact itself proves the answer false."),
   }),
   outputSchema: result,
   resources,
@@ -122,12 +123,13 @@ const addEvidence = handler({
         const quote = input.quote.trim();
         if (quote === "" && input.rulesOut.length > 0) throw new Refused("Only evidence with its source's own words can rule an answer out. Open the source and quote it, or argue against the answer instead.");
         // The place the words were found counts, not the one that was named.
-        const source = quote === "" ? input.source : whereQuoted(ctx, quote);
+        const words = quote === "" ? { quote, source: input.source } : findQuote(ctx, quote);
+        const must = input.rulesOut.length === 0 || input.must.trim() === "" ? null : findQuote(ctx, input.must);
         const judged = [...input.supports.map((one) => [one, "for"] as const), ...input.against.map((one) => [one, "against"] as const), ...input.rulesOut.map((one) => [one, "out"] as const)];
         if (judged.length === 0) throw new Refused("Evidence has to do something to at least one answer. Leave this out.");
         const marks: Record<string, Side> = Object.fromEntries(judged);
         if (Object.keys(marks).length < judged.length) throw new Refused("Evidence does one thing to each answer. Name each answer once.");
-        return [{ do: "addEvidence", question: input.question, evidence: { id, text: input.text, source, quote, weight: input.weight, by: BY, marks } }];
+        return [{ do: "addEvidence", question: input.question, evidence: { id, text: input.text, ...words, must, weight: input.weight, by: BY, marks } }];
       },
       (board) => `Added as evidence ${id}. ${now(board, input.question)}.`,
     );
@@ -143,7 +145,11 @@ const doubtEvidence = handler({
   execute: (input, ctx) =>
     said(
       ctx,
-      () => [{ do: "changeEvidence", question: input.question, id: input.evidence, doubt: { by: BY, why: input.why } }],
+      ({ questions }) => {
+        const piece = questions.find((one) => one.id === input.question)?.evidence.find((one) => one.id === input.evidence);
+        if (piece?.aside) throw new Refused("The user set that evidence aside already, so it doesn't count.");
+        return [{ do: "changeEvidence", question: input.question, id: input.evidence, doubt: { by: BY, why: input.why } }];
+      },
       () => "Your doubt is on the board. The user decides whether to set the evidence aside.",
     ),
 });

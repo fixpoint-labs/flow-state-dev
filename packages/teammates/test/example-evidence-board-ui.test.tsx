@@ -278,6 +278,12 @@ describe("evidence-board screens", () => {
     const closesSheet = vi.fn();
     window.addEventListener("keydown", closesSheet);
     const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    press("← All questions");
+    fill("What do you need to decide or work out?", "Half a thought");
+    escape();
+    expect(closesSheet).not.toHaveBeenCalled();
+    fill("What do you need to decide or work out?", "");
+    await enter();
     press("Add evidence");
     fill("What you found", "x".repeat(250));
     escape();
@@ -370,7 +376,7 @@ describe("evidence-board screens", () => {
     expect(calls[0]!.prompt).not.toContain("Postgres");
   }, 15_000);
 
-  it("adds a reply to an open question as weak evidence, in the words the user kept", async () => {
+  it("adds a reply as weak evidence, in the words the user kept, without guessing the question", async () => {
     const { app, show } = await open();
     await edit(app, AS_STORED);
     sessionStorage.setItem("evidence-board.reply", JSON.stringify({ replyId: "r2", workerId: "teammates.writer", text: "Long story. The **disk** was full.", picked: "The disk was full" }));
@@ -380,6 +386,22 @@ describe("evidence-board screens", () => {
     expect(screen.getByRole("button", { name: "Add as weak evidence" })).toHaveProperty("disabled", true);
     fireEvent.change(await screen.findByLabelText("Which question is it about?"), { target: { value: "q" } });
     expect(screen.getByDisplayValue("The disk was full")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Which question is it about?"), { target: { value: "" } });
+    fill("The question", "What broke?");
+    press("Add as weak evidence");
+    // Shown at once, though the new question has no answers yet, and as the teammate's word, not the user's.
+    expect(await screen.findByRole("button", { name: "The disk was full" })).toBeTruthy();
+    expect(screen.getByText("Not confirmed")).toBeTruthy();
+    await waitFor(async () => expect((await stored(app)).questions[0]).toMatchObject({ text: "What broke?", evidence: [{ by: "Writer" }] }), later);
+  });
+
+  it("adds a reply to an open question", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    sessionStorage.setItem("evidence-board.reply", JSON.stringify({ replyId: "r2", workerId: "teammates.writer", text: "The disk was full.", picked: "The disk was full" }));
+    show(app.fetcher, { item: "r2" });
+    await screen.findByText("Weigh what Writer said", {}, later);
+    fireEvent.change(await screen.findByLabelText("Which question is it about?"), { target: { value: "q" } });
     press("Add as weak evidence");
     expect(await screen.findByRole("button", { name: "The disk was full" })).toBeTruthy();
     await waitFor(async () => expect((await stored(app)).questions[0]!.evidence[2]).toMatchObject({ text: "The disk was full", weight: "weak", source: expect.stringContaining("Writer's reply") }), later);

@@ -60,7 +60,7 @@ describe("what the evidence says", () => {
 
   it("lists what is missing, and stops listing it once it's there", () => {
     const thin = asked(fact("1", "strong", { a: "for" }, ""));
-    expect(missing(thin)).toEqual(["No evidence yet on B.", "Nothing argues against “Answer a”. Has anyone looked?", "1 piece of evidence has no source."]);
+    expect(missing(thin)).toEqual(["No evidence yet on B.", "Nothing here argues against “Answer a”.", "1 piece of evidence has no source."]);
     expect(missing(asked(fact("1", "strong", { a: "for" }), fact("2", "weak", { a: "against", b: "for" })))).toEqual([]);
     const [same, telling] = asked(fact("1", "strong", { a: "for", b: "for" }), fact("2", "strong", { a: "for" })).evidence;
     expect([same!, telling!].map((piece) => saysNothing(thin, piece))).toEqual([true, false]);
@@ -77,6 +77,10 @@ describe("what the evidence says", () => {
     expect(after({ do: "mark", question: "q", evidence: "2", answer: "a", side: "out" })).toBe("The evidence rules this out now");
     // Every rival is ruled out, so what is left can't have been overtaken by them.
     expect(after({ do: "mark", question: "q", evidence: "2", answer: "b", side: "out" }, aside("1"))).toBe("");
+    // It led only because its rival was out, and then the rival came back.
+    const alone = [fact("1", "weak", { b: "out" }), fact("2", "weak", { b: "for" })];
+    expect(margin(asked(...alone), "a")).toBe(1);
+    expect(overtaken(asked(...alone, decide("a", 1), aside("1")))).toBe("The evidence now favors “Answer b”");
     // Whoever decided against the evidence knew it then, but not what came after.
     const against = asked(fact("1", "strong", { a: "for" }), decide("b", -3));
     expect(overtaken(against)).toBe("");
@@ -130,6 +134,10 @@ describe("what the evidence says", () => {
     expect(missing(asked(...facts, doubt("1")))).toContain("1 doubt isn't settled. If it holds, “Answer b” leads.");
     expect(missing(asked(...facts, doubt("3")))).toContain("1 doubt isn't settled. The answer stays the same either way.");
     expect(writeUp(asked(...facts, doubt("1")))).toContain("- Fact 1 (strong; supports A). Source: notes.md\n  - Doubted, not settled: Same as fact 2. (Analyst)");
+    // Both doubts together leave A in front, and one of them alone doesn't: the claim that they don't matter was false.
+    const two = [fact("1", "strong", { a: "for" }), fact("2", "weak", { a: "for" }), fact("3", "strong", { b: "for" }), doubt("1"), doubt("3")];
+    expect(missing(asked(...two))).toContain("2 doubts aren't settled. Some of them alone could change the answer.");
+    expect(missing(asked(...two, fact("4", "strong", { a: "for" }), fact("5", "strong", { a: "for" })))).toContain("2 doubts aren't settled. The answer stays the same whichever of them hold.");
     const kept = board(...facts, doubt("1", true));
     expect([missing(kept.questions[0]!), waiting(kept)]).toEqual([[], 0]);
     expect(writeUp(kept.questions[0]!)).toContain("  - Doubted, and kept: Same as fact 2. (Analyst)");
@@ -187,7 +195,7 @@ describe("evidence-board plugin", () => {
   });
 
   it("lets Analyst add evidence with its source and doubt it, and leaves counting and deciding to the user", async () => {
-    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: [], rulesOut: ["a"], quote: "the queue was full from 9 to 11" };
+    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: [], rulesOut: ["a"], quote: "the queue was full from 9 to 11", must: "" };
     const real = { ...found, source: "logs/worker.txt" };
     const { resolver, calls } = scriptedModel([
       callTool("readEvidenceBoard", { question: "q" }),
@@ -198,14 +206,15 @@ describe("evidence-board plugin", () => {
       callTool("addEvidence", { ...real, supports: [], rulesOut: [] }),
       callTool("addEvidence", { ...real, quote: "the queue was full from 9 to 1" }),
       callTool("addEvidence", { ...real, quote: "" }),
-      callTool("addEvidence", { ...found, source: "somewhere/else.txt" }),
+      callTool("addEvidence", { ...found, source: "somewhere/else.txt", must: "answers within 5 seconds" }),
       callTool("addEvidence", { ...real, text: "It felt slow", quote: "", rulesOut: [] }),
       callTool("doubtEvidence", { question: "q", evidence: "1", why: "That is a guess." }),
+      callTool("doubtEvidence", { question: "q", evidence: "2", why: "Mine is better." }),
       say("It favors B."),
     ]);
     let app = await openPlugin(SLUG, { model: resolver });
-    write("logs/worker.txt", "# Tuesday\n\nThe queue was **full**\nfrom 9 to 11. Then it drained.\n");
-    await edit(app, [OPEN, answer("a"), answer("b"), fact("1", "weak", { a: "for" })]);
+    write("logs/worker.txt", "# Tuesday\n\nThe queue was **full**\nfrom 9 to 11. Then it drained.\n\n- Must: answers within 5 seconds.\n- Nice: blue\n");
+    await edit(app, [OPEN, answer("a"), answer("b"), fact("1", "weak", { a: "for" }), fact("2", "weak", {}), { do: "changeEvidence", question: "q", id: "2", aside: true, doubt: { by: "You", why: "Never a must." } }]);
     expect((await turn(app, ANALYST, "Question q")).status).toBe("completed");
 
     expect(calls[1]!.prompt).toContain("Answer a, score +1: Answer a");
@@ -223,12 +232,14 @@ describe("evidence-board plugin", () => {
     const [question] = (await shown(app)).questions;
     expect(question!.evidence).toMatchObject([
       { id: "1", aside: false, doubt: { by: "Analyst", why: "That is a guess." } },
-      // The file the words stand in, not the one that was named.
-      { text: "The queue was full", source: "logs/worker.txt", quote: "the queue was full from 9 to 11", by: "Analyst", marks: { a: "out", b: "for" } },
+      // The user's own reason stands.
+      { id: "2", aside: true, doubt: { by: "You", why: "Never a must." } },
+      // The file the words stand in, not the one that was named, and its own whole sentence.
+      { text: "The queue was full", source: "logs/worker.txt", quote: "The queue was **full** from 9 to 11.", must: { quote: "- Must: answers within 5 seconds.", source: "logs/worker.txt" }, by: "Analyst", marks: { a: "out", b: "for" } },
       { text: "It felt slow", quote: "", marks: { b: "for" } },
     ]);
     expect(missing(question!)).toContain("1 piece of evidence isn't confirmed: no words from the source back it up.");
-    expect(writeUp(question!)).toContain("  - The source says: “the queue was full from 9 to 11”");
+    expect(writeUp(question!)).toContain("  - The source says: “The queue was **full** from 9 to 11.”");
     expect(writeUp(question!)).toContain("  - Not confirmed: no words from the source were found there.");
     // Another user of the same app has a board of their own.
     expect((await shown(app, "bob")).questions).toEqual([]);
@@ -247,6 +258,28 @@ describe("evidence-board plugin", () => {
     expect(calls[5]!.prompt).toContain(`Question ${question!.id}: Why was it slow? Now: No evidence yet.`);
     await turn(app, "teammates.writer", "Hi");
     expect(calls.at(-1)!.tools.filter((name) => /Evidence|PossibleAnswer/.test(name))).toEqual([]);
+  });
+
+  it("shows what the source says, not what was made of it", async () => {
+    // By URL: this package's typecheck can't resolve what a plugin's kit imports.
+    const kit: string = new URL("../../../plugins/evidence-board/kit/quote.ts", import.meta.url).href;
+    const { findQuote } = (await import(/* @vite-ignore */ kit)) as { findQuote: (ctx: unknown, quote: string) => { quote: string } };
+    const content = ["# Trial", "", "Postway p95: < 10 seconds in all 5 runs", "", "No EU region is available today. It costs", "890 EUR a month.", "", "vendor,p95", "Northmail,14.8,97.2", "Postway,6.2,99.4", "", "> 12 vendors were asked", "", `${"Long ".repeat(100)}and it ends here.`].join("\n");
+    const ctx = { session: { items: { selectForContext: () => [{ status: "completed", payload: { kind: "read", path: "trial.md", status: "ok", content } }] } } };
+    const find = (quote: string) => {
+      try {
+        return findQuote(ctx, quote).quote;
+      } catch (error) {
+        return (error as Error).message.slice(0, 18);
+      }
+    };
+    expect(find("Postway p95: > 10 seconds in all 5 runs")).toBe("Those words aren't");
+    expect(find("Postway p95: < 10 seconds")).toBe("Postway p95: < 10 seconds in all 5 runs");
+    expect(find("EU region is available today")).toBe("No EU region is available today.");
+    expect(find("it costs 890")).toBe("It costs 890 EUR a month.");
+    expect(find("Northmail,14.8,97.2")).toBe("vendor,p95 Northmail,14.8,97.2 Postway,6.2,99.4");
+    expect(find("< 12 vendors were asked")).toBe("Those words aren't");
+    expect(find("and it ends here")).toBe("The sentence aroun");
   });
 
   it("lets Analyst open no second question from the conversation of the first, whatever it calls it", async () => {

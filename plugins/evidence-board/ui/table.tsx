@@ -18,9 +18,8 @@ export function Table({ held, question }: Props) {
   const done = () => setAdding(undefined);
   return (
     <section className="eb-weighing" aria-label="Answers and evidence">
-      {all.length === 0 ? (
-        <p className="eb-empty">Start with the answers you are choosing between, two or more.</p>
-      ) : (
+      {all.length > 0 ? null : <p className="eb-empty">Start with the answers you are choosing between, two or more.</p>}
+      {all.length === 0 && question.evidence.length === 0 ? null : (
         <div role="table" aria-label="Evidence for and against each answer" className="eb-table" style={{ "--answers": all.length } as CSSProperties}>
           <div role="row" className="eb-row eb-answers">
             <span role="columnheader" className="eb-corner">
@@ -55,7 +54,7 @@ export function Table({ held, question }: Props) {
           </Button>
         )}
       </div>
-      {question.evidence.length === 0 ? null : (
+      {question.evidence.length === 0 || all.length === 0 ? null : (
         <p className="eb-soft">
           Press a cell to change what the evidence does to that answer. Strong evidence counts {COUNTS.strong}, weak evidence {COUNTS.weak}. An answer that is ruled out can't lead.
         </p>
@@ -247,8 +246,13 @@ function Line({ held, question, all, piece, decides }: Props & { all: readonly S
             </span>
             {piece.quote === "" ? null : (
               <details className="eb-words">
-                <summary title="These words were found in the source. Whether they prove the point is yours to judge.">Words from the source</summary>
+                <summary title="This is what the source says. Whether it proves the point is yours to judge.">Words from the source</summary>
                 <q>{piece.quote}</q>
+                {piece.must === null ? null : (
+                  <span>
+                    The requirement, from {piece.must.source}: <q>{piece.must.quote}</q>
+                  </span>
+                )}
               </details>
             )}
             {piece.doubt === null ? null : <Doubt piece={piece} change={change} />}
@@ -340,7 +344,7 @@ function AddEvidence({ held, question, onDone }: Props & { onDone: () => void })
   const [source, setSource] = useState("");
   const [weight, setWeight] = useState<Weight>("weak");
   const [marks, setMarks] = useState<Readonly<Record<string, Side>>>({});
-  const form = useEscape(text !== "" || source !== "", onDone);
+  const form = useEscape(text !== "" || source !== "" || weight !== "weak" || Object.keys(marks).length > 0, onDone);
   const bad = text.trim() === "" || tooLong(text, LONGEST.evidence) || tooLong(source, LONGEST.source);
   useEffect(() => {
     form.current!.scrollIntoView?.({ block: "nearest" });
