@@ -294,6 +294,7 @@
   [data-plugin-row] { @apply flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0; }
   [data-plugin-row] > span:first-child { @apply mr-auto font-medium text-foreground; }
   [data-plugin-row] > span + span { @apply basis-full text-xs text-destructive; }
+  [data-waits-for-approval] { @apply basis-full text-xs text-text-3; }
   [data-plugin-install] { @apply flex flex-col gap-3; }
   [data-plugin-install] > button { @apply self-start; }
   [data-plugin-install] form { @apply flex items-end gap-2; }
