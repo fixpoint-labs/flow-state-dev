@@ -1,0 +1,41 @@
+/* The Threads plugin's parts, in Teammates' own colours. */
+.threads-tab { display: grid; gap: 8px; font-size: 13px; }
+.threads-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.threads-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
+.threads-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--ink3); }
+.threads-meta time { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; }
+.threads-state { color: var(--blue); }
+/* The app's highlighter: it means you need to act, and only that. */
+.threads-state[data-state="waiting"] { padding: 0 6px; border-radius: 999px; background: var(--hl); color: var(--onhl); font-weight: 500; }
+.threads-empty { display: grid; justify-items: center; gap: 6px; max-width: 34ch; margin: 0 auto; padding: 32px 8px; text-align: center; font-size: 13px; line-height: 1.5; color: var(--ink3); }
+.threads-empty strong { font-weight: 600; color: var(--ink); }
+.threads-empty p { margin: 0; }
+.threads-icon { width: 28px; height: 28px; margin-bottom: 4px; color: var(--blue); }
+.threads-note { margin: 0; font-size: 13px; color: var(--ink3); }
+.threads-tab summary, .threads-quote summary, .threads-steps summary { cursor: pointer; padding: 4px 0; font-size: 12px; font-weight: 600; color: var(--ink3); }
+
+.threads-sheet { display: flex; min-height: 100%; flex-direction: column; gap: 16px; }
+.threads-quote { padding: 6px 12px; border-left: 3px solid var(--line2); background: var(--wash); }
+.threads-quote blockquote { max-height: 14em; margin: 0; padding: 4px 0; overflow: auto; color: var(--ink2); }
+.threads-lines { display: flex; flex: 1; flex-direction: column; gap: 16px; }
+.threads-steps p, .threads-answering { margin: 0; font-size: 13px; color: var(--ink3); }
+.threads-answering { color: var(--blue); animation: threads-breathe 1.6s ease-in-out infinite alternate; }
+@keyframes threads-breathe { to { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .threads-answering { animation: none; } }
+/* The cards that wait on the user come from the framework undressed. */
+.threads-lines [data-suspension]:not([data-resolved]) { padding: 12px 14px; border: 1px solid var(--line2); border-left: 3px solid var(--hl); border-radius: 8px; font-size: 14px; }
+.threads-lines [data-suspension] :is(textarea, input:not([type="radio"], [type="checkbox"]), select) { width: 100%; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 8px; background: transparent; color: var(--ink); }
+.threads-lines [data-suspension] :is(textarea, input, select):focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
+/* The sheet's own padding is 16px: the foot covers it, so nothing scrolls into view below the composer. */
+.threads-foot { position: sticky; bottom: -16px; display: grid; gap: 8px; margin-bottom: -16px; padding: 8px 0 16px; background: var(--card); }
+.threads-foot textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 8px; resize: vertical; background: transparent; color: var(--ink); font-size: 14px; }
+.threads-foot textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
+.threads-actions { display: flex; align-items: center; gap: 8px; }
+.threads-gap { flex: 1; }
+.threads-actions button:not(.threads-quiet), .threads-lines [data-suspension] button { padding: 4px 12px; border: 1px solid var(--line2); border-radius: 6px; font-size: 13px; color: var(--ink); }
+.threads-actions button:disabled, .threads-lines [data-suspension] button:disabled { opacity: 0.5; cursor: not-allowed; }
+.threads-actions button[data-primary], .threads-lines [data-suspension] div > button:first-child { border-color: var(--ink); background: var(--ink); color: var(--card); }
+.threads-quiet { align-self: start; padding: 4px 0; border: 0; font-size: 13px; color: var(--ink3); }
+.threads-quiet:hover { color: var(--ink); text-decoration: underline; }
+.threads-problem { margin: 0; font-size: 13px; color: var(--red); }
+.threads-sheet button:focus-visible, .threads-sheet summary:focus-visible, .threads-tab summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }

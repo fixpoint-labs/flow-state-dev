@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Threads">
+  <rect width="64" height="64" rx="14" fill="#2f6fde"/>
+  <path d="M14 16h28a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H26l-8 7v-7h-4a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4z" fill="#fff"/>
+  <path d="M34 39h16a4 4 0 0 0 4-4v-7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>
+  <path d="M30 46h20" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".6"/>
+</svg>

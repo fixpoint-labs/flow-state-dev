@@ -1,0 +1,37 @@
+# Threads
+
+Take one topic from a teammate's reply into a conversation of its own, and find it again later. Your main conversation stays as it is.
+
+![A thread about one reply, with the Threads tab beside it](./screenshot.png)
+
+## What it adds
+
+- **Start thread**, under every reply of a teammate, beside *Copy*. It opens a sheet with that reply at the top and a message box. The same teammate answers. Once a reply has a thread, the button reads **Open thread**.
+- **The Threads tab** in the right panel: this teammate's threads, newest first. A thread that is answering says so, and one that waits on you says *Needs you*. **Close thread** folds a thread under *Closed*. A new message opens it again.
+
+You can approve things and answer questions inside a thread. If you ask for work there, the teammate passes it to your main conversation, so the task shows on the board you already watch.
+
+## Try it in two minutes
+
+Pack the folder:
+
+```bash
+pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../examples/plugins/threads --out ../../examples/plugins/threads
+```
+
+1. Add `threads-0.1.0.fsd-plugin`: drop it on the Teammates window, upload it under **Settings → Plugins**, or run `teammates add examples/plugins/threads/threads-0.1.0.fsd-plugin`. Restart when it asks.
+2. Ask Chief of Staff for two short ideas.
+3. Point at the reply and press **Start thread**. Ask about one of them.
+4. Close the sheet, then press **T** in the right panel's rail to find the thread again.
+
+## Good to know
+
+- Threads are saved with your account in Teammates, so they survive a restart and show in every window.
+- A thread knows the reply it started from, not the rest of the main conversation.
+- Retrying a reply writes a new one. The thread stays in the tab, and the new reply offers *Start thread*.
+- Plugin Manager and Plugin Builder have no *Start thread*: they work differently from the other teammates.
+- Removing the plugin takes the buttons and the tab away and leaves your main conversations untouched.
+
+## How it is built
+
+It uses only public slots: `teammates.replyButtons`, `teammates.panelTabs`, `teammates.sheets` and `workforce.uses`. It adds no tools. `kit/brief.ts` holds the two short notes that tell a teammate how a thread and its main conversation work together. The main conversation gets its note only when the server recorded that the message came from one of the user's own threads.

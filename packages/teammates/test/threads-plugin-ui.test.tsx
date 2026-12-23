@@ -1,0 +1,146 @@
+// @vitest-environment happy-dom
+/**
+ * The Threads plugin's screens (`examples/plugins/threads/ui`), built as Teammates builds them and drawn over the
+ * plugin's own `threads` flow: a reply's *Start thread*, the first message, and the thread found again. Its server
+ * half is `threads-plugin.test.ts`. The roster and the teammate are stand-ins that answer what the screens read.
+ */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { useState, type ComponentType, type ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import { bundleEntry } from "@flow-state-dev/app/kit";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import * as core from "@flow-state-dev/core";
+import * as coreHelpers from "@flow-state-dev/core/helpers";
+import type { FlowInstance } from "@flow-state-dev/core/types";
+import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
+import { FlowProvider } from "@flow-state-dev/react";
+import * as zod from "zod";
+
+const { defineFlow, defineView, handler } = core;
+const { z } = zod;
+const PLUGIN_DIR = resolve(import.meta.dirname, "../../../examples/plugins/threads");
+const HOST_LIBRARIES_GLOBAL = "__FLOW_STATE_HOST_LIBRARIES__";
+const LEAD = "teammates.chief-of-staff";
+/** Two paragraphs, so the quote has a blank line in it. */
+const REPLY = "Two things are open.\n\nPrice: keep one plan.";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  cleanup();
+  for (const undo of cleanups.splice(0).reverse()) await undo();
+});
+
+/** Build one of the plugin's files as a host does, and load it. */
+async function load(root: string, file: string): Promise<Record<string, unknown>> {
+  const built = await bundleEntry({ entry: join(PLUGIN_DIR, file), platform: "browser", outDir: join(root, file) });
+  if (!built.ok) throw new Error(`${file}: ${built.error}`);
+  const js = readFileSync(built.files.find((each) => each.endsWith(".js"))!, "utf8");
+  return (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`)) as Record<string, unknown>;
+}
+
+/** The plugin's three screens over its own flow, and what the teammate was sent. */
+async function boot() {
+  const root = mkdtempSync(join(tmpdir(), "threads-ui-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const table = globalThis as Record<string, unknown>;
+  table[HOST_LIBRARIES_GLOBAL] = { "@flow-state-dev/core": core, "@flow-state-dev/core/helpers": coreHelpers, zod };
+  const { threadsFlow } = (await load(root, "kit/flow.ts")) as { threadsFlow: FlowInstance };
+  delete table[HOST_LIBRARIES_GLOBAL];
+  provideHostLibraries({});
+  const [Button, Tab, Sheet] = (await Promise.all(["ui/thread-button.tsx", "ui/threads-tab.tsx", "ui/thread.tsx"].map((file) => load(root, file)))).map((mod) => mod.default as ComponentType<Record<string, unknown>>);
+
+  const sent: string[] = [];
+  const respond = handler({
+    name: "respond",
+    inputSchema: z.object({ message: z.string() }),
+    outputSchema: z.null(),
+    execute: ({ message }) => {
+      sent.push(message);
+      return null;
+    },
+  });
+  const view = (name: string, value: object[]) => defineView({ scope: "user", block: handler({ name, inputSchema: z.object({ sessionId: z.string().optional() }), outputSchema: z.array(z.object({}).passthrough()), execute: () => value }) });
+  const flowState = createFlowState({
+    flows: [
+      threadsFlow,
+      defineFlow({ kind: "agent", session: { stateSchema: z.object({ workerId: z.string().default("") }) }, actions: { respond: { inputSchema: respond.inputSchema, userMessage: (input: { message: string }) => input.message, block: respond } } })({ id: "agent" }),
+      defineFlow({
+        kind: "workforce-roster",
+        actions: {},
+        views: { roster: view("roster", [{ id: LEAD, flow: "agent" }, { id: "teammates.plugin-manager", flow: "plugin-manager" }]), sessionTurns: view("sessionTurns", []) },
+      })({ id: "workforce-roster" }),
+    ] as never,
+    stores: { default: { primary: inMemoryStores() } },
+    resolvePrincipal: () => ({ userId: "alice", orgId: "test-org" }),
+  });
+  cleanups.push(() => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
+  const fetcher = createInProcessFetch(flowState as never) as unknown as typeof fetch;
+
+  /** Two replies of Chief of Staff's, one of Plugin Manager's, the tab and the sheet, as Teammates places them. */
+  function Page() {
+    const [item, setItem] = useState<string>();
+    const openSheet = (_key: string, opened?: string) => setItem(opened);
+    const ReplyButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => <button onClick={onClick}>{children}</button>;
+    const SheetItem = ({ item: opens, children }: { item: string; children: ReactNode }) => <button onClick={() => setItem(opens)}>{children}</button>;
+    const reply = (replyId: string, workerId: string) => (
+      <section aria-label={replyId}>
+        <Button workerId={workerId} sessionId="main" replyId={replyId} text={REPLY} openSheet={openSheet} ReplyButton={ReplyButton} />
+      </section>
+    );
+    return (
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        {reply("older", LEAD)}
+        {reply("newer", LEAD)}
+        {reply("manager", "teammates.plugin-manager")}
+        <aside aria-label="Threads">
+          <Tab workerId={LEAD} SheetItem={SheetItem} />
+        </aside>
+        {item === undefined ? null : (
+          <div role="dialog">
+            <button onClick={() => setItem(undefined)}>Dismiss</button>
+            <Sheet key={item} item={item} />
+          </div>
+        )}
+      </FlowProvider>
+    );
+  }
+  render(<Page />);
+  return { sent };
+}
+
+it("takes one reply into a thread, sends it along, and finds the thread again from the reply and the tab", async () => {
+  const { sent } = await boot();
+  const reply = (name: string) => within(screen.getByRole("region", { name }));
+  const tab = within(screen.getByRole("complementary", { name: "Threads" }));
+
+  await tab.findByText("No threads yet");
+  fireEvent.click(await reply("older").findByRole("button", { name: "Start thread" }));
+  // Plugin Manager runs on a flow the plugin can't brief, so its replies offer nothing.
+  expect(reply("manager").queryByRole("button")).toBeNull();
+
+  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  fireEvent.change(box, { target: { value: "Why not two plans?" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+
+  // The teammate is sent the reply, then the question.
+  await waitFor(() => expect(sent).toEqual(["About this reply of yours:\n\n> Two things are open.\n> \n> Price: keep one plan.\n\nWhy not two plans?"]), { timeout: 4_000 });
+  // The reply now opens its thread; the other still starts one.
+  await reply("older").findByRole("button", { name: "Open thread" }, { timeout: 4_000 });
+  expect(reply("newer").getByRole("button").textContent).toBe("Start thread");
+
+  // Found again from the tab: the question reads as it was typed, with the reply folded above it.
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  fireEvent.click(await tab.findByRole("button", { name: /Why not two plans\?/ }));
+  const sheet = within(screen.getByRole("dialog"));
+  expect(await sheet.findByText("Why not two plans?", {}, { timeout: 4_000 })).toBeTruthy();
+  expect(sheet.queryByText(/About this reply of yours/)).toBeNull();
+  expect(sheet.getByText("About this reply")).toBeTruthy();
+
+  // Closed, it folds away in the tab, and its reply still opens it.
+  fireEvent.click(sheet.getByRole("button", { name: "Close thread" }));
+  await tab.findByText("Closed · 1", {}, { timeout: 4_000 });
+  expect(reply("older").getByRole("button").textContent).toBe("Open thread");
+}, 20_000);
