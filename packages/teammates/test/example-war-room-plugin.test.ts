@@ -286,7 +286,11 @@ describe("war-room plugin", () => {
     await soon(async () => expect((await now(app)).theories.find((one) => one.id === tracer.id)).toMatchObject({ verdict: "holds", ended: true }));
 
     const { id } = await now(app);
+    // The count on the page's tab: it is the user's turn, until they call the cause.
+    const waiting = async () => (await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value;
+    expect(await waiting()).toBe(1);
     expect((await act(app, id, { do: "cause", key: "cause", theory: tracer.id })).output.refused).toBeUndefined();
+    expect(await waiting()).toBe(0);
     app = await app.restart();
     const closed = await now(app);
     expect(score(closed)).toBe("Cause found");

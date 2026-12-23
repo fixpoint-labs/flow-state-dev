@@ -47,7 +47,7 @@ export function roomInWords(room: Room, mine: string): string {
   ].join("\n");
 }
 
-const NOT_HERE = "You have no theory in a war room. The user opens one with War Room in the sidebar.";
+const NOT_HERE = "You have no theory in a war room. The user opens a room in War Room.";
 const say = async (ctx: BlockContext, plan: (post: Post, now: Rooms) => readonly Planned[], done: (rooms: Rooms, post: Post) => string) => {
   const post = postOf(ctx);
   if (post === undefined) return { said: `Not done. ${NOT_HERE}` };

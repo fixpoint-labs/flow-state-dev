@@ -137,6 +137,7 @@ function roomOfTask(all, task, desk) {
 }
 var theoryId = (task) => task.replace(/-f\d+$/, "");
 var freshId = (prefix) => prefix + Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+var waitsOnUser = (room2) => room2.closedAt === null && room2.theories.length > 0 && room2.theories.every((one) => one.verdict !== "open" || one.ended);
 
 // ../../plugins/war-room/kit/store.ts
 var id = z.string().min(1).max(160);
@@ -233,7 +234,49 @@ var pasted = defineView({
     execute: async ({ entry: entry2 }, ctx) => ({ text: await readPastedText(ctx, entry2) ?? null })
   })
 });
-var createFlow = () => defineFlow({ kind: "war-room", actions: { act: { inputSchema: actInput, block: act } }, views: { show, pasted } })({ id: "war-room" });
+var waiting = defineView({
+  scope: "user",
+  description: "How many open rooms wait for the user: every theory is settled or its teammate is done, and nobody called the cause. A teammate's question is counted by the Inbox.",
+  block: handler({ name: "waiting", inputSchema: z2.object({}), outputSchema: z2.number(), resources, execute: (_input, ctx) => readRooms(ctx).rooms.filter(waitsOnUser).length })
+});
+var createFlow = () => defineFlow({ kind: "war-room", actions: { act: { inputSchema: actInput, block: act } }, views: { show, pasted, waiting } })({ id: "war-room" });
+
+// ../../plugins/war-room/kit/main-screen.ts
+var MAIN_SCREEN_SLOTS = {
+  pages: "teammates.pages",
+  sidebars: "teammates.sidebars",
+  sectionItems: "teammates.sectionItems",
+  sheets: "teammates.sheets"
+};
+function hasPages(input) {
+  const { hasSlot } = input;
+  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
+}
+function mainScreen(input, screen) {
+  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
+  if (!hasPages(input)) {
+    return {
+      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
+      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
+    };
+  }
+  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
+  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
+  return {
+    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
+    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
+  };
+}
+function fills(...sets) {
+  const all = {};
+  for (const set of sets) {
+    for (const [slot, given] of Object.entries(set)) {
+      const had = all[slot];
+      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
+    }
+  }
+  return all;
+}
 
 // ../../plugins/war-room/kit/mixin.ts
 import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
@@ -265,7 +308,7 @@ function roomInWords(room2, mine) {
     ...room2.log.filter((entry2) => entry2.kind === "finding" || entry2.kind === "note" || entry2.kind === "pasted").map((entry2) => entry2.kind === "note" ? `- The user says: ${entry2.text}` : entry2.kind === "pasted" ? `- The user pasted ${entry2.source}, starting \u201C${entry2.text}\u201D. Read them with \`readPasted\`, id ${entry2.id}.` : `- ${entry2.by}, on \u201C${name(entry2.theory)}\u201D: ${entry2.text} (${entry2.source})`)
   ].join("\n");
 }
-var NOT_HERE = "You have no theory in a war room. The user opens one with War Room in the sidebar.";
+var NOT_HERE = "You have no theory in a war room. The user opens a room in War Room.";
 var say = async (ctx, plan, done) => {
   const post = postOf(ctx);
   if (post === void 0) return { said: `Not done. ${NOT_HERE}` };
@@ -393,20 +436,27 @@ var onSettled = handler2({
 });
 
 // ../../plugins/war-room/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } };
+var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", started: "workforce.hooks.requestStarted", settled: "workforce.hooks.taskSettled" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "war-room",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: () => ({
-    [WORKFORCE.slots.uses]: [mixin],
-    [WORKFORCE.slots.started]: [onStarted],
-    [WORKFORCE.slots.settled]: [onSettled],
-    // An item of Teammates' own Team section: one row, no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/war-room": { opens: "war-room/room", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "war-room/room": { title: "War Room", entry: ui("room-sheet.tsx") } }
-  }),
+  contributes: (input) => fills(
+    {
+      [WORKFORCE.slots.uses]: [mixin],
+      [WORKFORCE.slots.started]: [onStarted],
+      [WORKFORCE.slots.settled]: [onSettled]
+    },
+    mainScreen(input, {
+      slug: "war-room",
+      title: "War Room",
+      icon: "flag",
+      waiting: "war-room/waiting",
+      page: ui("main-page.tsx"),
+      fallback: { sheet: ui("room-sheet.tsx"), row: ui("launch.tsx") }
+    })
+  ),
   install: () => ({ flows: [createFlow()] })
 });
 export {

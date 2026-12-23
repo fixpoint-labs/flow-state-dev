@@ -223,6 +223,9 @@ export const freshId = (prefix: string): string => prefix + Array.from(crypto.ge
 
 export const ruledOut = (room: Room): number => room.theories.filter((one) => one.verdict === "out").length;
 
+/** Nobody is at work in it any more, and the user hasn't called the cause. */
+export const waitsOnUser = (room: Room): boolean => room.closedAt === null && room.theories.length > 0 && room.theories.every((one) => one.verdict !== "open" || one.ended);
+
 /** Where the room stands, in a few words. */
 export function score(room: Room): string {
   if (room.cause !== null) return "Cause found";

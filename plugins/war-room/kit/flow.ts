@@ -2,6 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { actSchema, changeByUser, readPastedText, readRooms, resources, roomsSchema } from "./store";
+import { waitsOnUser } from "../ui/rules";
 
 const actInput = z.object({ room: z.string().min(1).max(160), act: actSchema });
 
@@ -32,4 +33,10 @@ const pasted = defineView({
   }),
 });
 
-export const createFlow = () => defineFlow({ kind: "war-room", actions: { act: { inputSchema: actInput, block: act } }, views: { show, pasted } })({ id: "war-room" });
+const waiting = defineView({
+  scope: "user",
+  description: "How many open rooms wait for the user: every theory is settled or its teammate is done, and nobody called the cause. A teammate's question is counted by the Inbox.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readRooms(ctx).rooms.filter(waitsOnUser).length }),
+});
+
+export const createFlow = () => defineFlow({ kind: "war-room", actions: { act: { inputSchema: actInput, block: act } }, views: { show, pasted, waiting } })({ id: "war-room" });

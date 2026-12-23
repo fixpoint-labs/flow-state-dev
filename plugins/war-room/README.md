@@ -2,13 +2,13 @@
 
 Say what's broken, paste the error or the log you have, and three teammates each check a different cause. You see what they found and where, rule causes out, and call the one it was. The timeline and the postmortem are written from the record while you work.
 
-![Two causes ruled out, one called, and the postmortem below them](screenshot.png)
+![A closed room: the cause that was called, the postmortem and the timeline](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/war-room --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/war-room-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **War Room** in the sidebar. **Show me a sample** plays a made-up incident in about twelve seconds.
+3. Open **War Room**: its tab on the left rail, or its row in the sidebar on a Teammates without plugin pages. **Show me a sample** plays a made-up incident in about twelve seconds.
 4. Type what's broken in your project, paste an error or a log, and press **Open the room**. Or tell Chief of Staff, "Checkout is down."
 5. When a theory holds up, press **Call it the cause**. The postmortem is there. **Copy as text** takes it with you. Before that, **Copy status update** gives you a few lines for whoever is waiting.
 

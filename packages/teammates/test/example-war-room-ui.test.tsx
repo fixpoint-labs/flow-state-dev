@@ -1,6 +1,7 @@
 /** The `war-room` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { type ComponentType, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
@@ -30,6 +31,22 @@ const windowOf = (app: OpenedPlugin, [Sheet, Launch]: Awaited<ReturnType<typeof 
     </FlowProvider>,
   );
   return within(container as HTMLElement);
+};
+/** The page of the main area, with the address Teammates keeps for it. `address` is what it holds now. */
+type Page = { item?: string; openPage: (key: string, item?: string) => void };
+const pageOf = (app: OpenedPlugin, Main: ComponentType<Page>, start?: string, fetcher = app.fetcher) => {
+  const address: { now: string | undefined } = { now: start };
+  function Address() {
+    const [item, setItem] = useState(start);
+    address.now = item;
+    return <Main item={item} openPage={(_key, next) => setItem(next)} />;
+  }
+  const { container } = render(
+    <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+      <Address />
+    </FlowProvider>,
+  );
+  return { at: within(container as HTMLElement), address };
 };
 type Window = ReturnType<typeof windowOf>;
 const card = (at: Window, words: string) => within(at.getByRole("heading", { name: new RegExp(words) }).closest("li")!);
@@ -312,5 +329,42 @@ describe("war-room screens", () => {
     await waitFor(async () => expect((await rooms(app)).rooms).toMatchObject([{ closedAt: expect.any(Number) }]), SOON);
     fireEvent.click(at.getByRole("button", { name: "Delete for good" }));
     await waitFor(async () => expect((await rooms(app)).rooms).toEqual([]), SOON);
+  }, 40_000);
+
+  it("keeps the open room in the page's address, and finds it again from there in a second window", async () => {
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    const { at, address } = pageOf(app, Main);
+    await openRoom(at);
+    expect(at.getByRole("heading", { name: "Checkout is down" })).toBeTruthy();
+    await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON);
+    const { id } = (await rooms(app)).rooms[0]!;
+    expect(address.now).toBe(id);
+    // It has the space already.
+    expect(at.queryByRole("button", { name: "Full window" })).toBeNull();
+    const second = pageOf(app, Main, id);
+    expect(await second.at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON)).toBeTruthy();
+
+    fireEvent.click(at.getByRole("button", { name: "All rooms" }));
+    expect(address.now).toBeUndefined();
+    // One room at a time: the way to the open one stands where a new one is opened, and it can't be deleted.
+    expect(at.queryByLabelText("What’s broken?")).toBeNull();
+    expect(at.queryByRole("button", { name: /^Delete/ })).toBeNull();
+    fireEvent.click(at.getByRole("button", { name: "Go to the room" }));
+    fireEvent.click(await at.findByRole("button", { name: "Close without a cause" }, SOON));
+    // The room just closed stays up, with its postmortem.
+    expect(at.getByRole("region", { name: "Postmortem" })).toBeTruthy();
+    expect(address.now).toBe(id);
+    expect(await pageOf(app, Main, "gone").at.findByText("That room was deleted.", {}, SOON)).toBeTruthy();
+  }, 40_000);
+
+  it("comes back to the page's first screen with everything typed when the room isn't stored", async () => {
+    const [app, Main] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    const { at, address } = pageOf(app, Main, undefined, (input, init) => (/\/war-room\/[^/]+\/actions\/act/.test(String(input)) ? Promise.reject(new Error("no")) : app.fetcher(input, init)));
+    fireEvent.change(await at.findByLabelText(/^Paste an error/), { target: { value: "TypeError: x" } });
+    await openRoom(at);
+    expect(await at.findByDisplayValue("TypeError: x", {}, SOON)).toBeTruthy();
+    expect(at.getByDisplayValue("Checkout is down")).toBeTruthy();
+    expect(at.getByText(/didn’t confirm that change/)).toBeTruthy();
+    expect(address.now).toBeUndefined();
   }, 40_000);
 });
