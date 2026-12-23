@@ -446,7 +446,7 @@ var index_default = defineKit({
   name: "dry-run",
   requires: [TEAMMATES],
   contributes: (input) => fills(
-    mainScreen(input, { slug: "dry-run", title: "Dry Run", icon: "list-checks", waiting: "dry-run/waiting", page: ui("main-page.tsx"), fallback: { sheet: ui("plan-sheet.tsx"), row: ui("launch.tsx") } }),
+    mainScreen(input, { slug: "dry-run", title: "Dry Run", icon: "circle-help", waiting: "dry-run/waiting", page: ui("main-page.tsx"), fallback: { sheet: ui("plan-sheet.tsx"), row: ui("launch.tsx") } }),
     { [TEAMMATES.slots.replyButtons]: { "dry-run": { title: "Check this plan", entry: ui("reply-button.tsx") } } }
   ),
   install: () => ({ flows: [createFlow()] })
