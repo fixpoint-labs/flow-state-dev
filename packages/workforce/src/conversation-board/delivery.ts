@@ -32,6 +32,11 @@ import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
+/** The line said when the conversation that filed `task` can't be told how it ended. */
+export function undeliverableLine(task: Task, notice: TaskNotice, detail: string): string {
+  return `The conversation that filed task "${taskTitle(task)}" couldn't be told it ${notice.ending}: ${detail}`;
+}
+
 /** The conversation ledger's delivery. */
 export function conversationDelivery(): DeclaredDelivery {
   return {
@@ -49,7 +54,7 @@ export function conversationDelivery(): DeclaredDelivery {
     },
     onUndeliverable: async (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => {
       // The task's ending stands; the conversation that filed it can't be told.
-      ctx.emit.message(`The conversation that filed task "${taskTitle(row)}" couldn't be told it ${notice.ending}: ${detail}`);
+      ctx.emit.message(undeliverableLine(row, notice, detail));
     }
   };
 }

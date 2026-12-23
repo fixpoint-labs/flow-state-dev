@@ -44,6 +44,7 @@ import {
   undeliverableRecord
 } from "@flow-state-dev/orchestration/internal";
 import { DISPATCH_ENTRY } from "./board-entries";
+import { undeliverableLine } from "./delivery";
 import { conversationLedgerAt } from "./ledger";
 import { noteSeen } from "./task-settled";
 
@@ -146,7 +147,7 @@ async function settleOwedNotices(
       // A refused `dispatch` and a refused notice entry can read the same
       // notice at once (two concurrency keys): only the first says it.
       if ((await noteSeen(ctx as Parameters<typeof noteSeen>[0], noticeKey(notice))) === true) {
-        ctx.emit.message(`The conversation that filed task "${task.title ?? task.goal}" couldn't be told it ${notice.ending}: ${detail}`);
+        ctx.emit.message(undeliverableLine(task, notice, detail));
       }
     }
   }
