@@ -20,6 +20,7 @@ Say what's broken and a room opens. Three teammates each take a rival theory and
 - When only you can know something, the teammate asks on its card and goes on once you answer.
 - You decide the cause. You can also rule a theory out, put it back, or add your own.
 - The postmortem is put together from the timeline, not written by a model. You add what fixed it and what you'll change.
+- When every theory is out, press **Ask for new theories**. Chief of Staff starts from what was found.
 - Close a room and reopen it days later: the same timeline goes on.
 
 One room is open at a time. War Room keeps 12 rooms, each with up to 6 theories.

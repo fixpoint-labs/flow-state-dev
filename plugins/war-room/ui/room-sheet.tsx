@@ -54,9 +54,9 @@ function Start({ held, onOpen, onSee }: { held: Held; onOpen: (broken: string) =
   const [sample, setSample] = useKept("war-room.sample", "shown");
   const shown = past.length === 0 ? sample === "shown" : sample === "again";
   const field = useRef<HTMLInputElement>(null);
-  // Ready to type, unless that would bring a phone's keyboard up over the sample.
+  // Ready to type, unless the user is typing elsewhere or it would bring up a phone's keyboard.
   useEffect(() => {
-    if (window.matchMedia("(hover: hover)").matches) field.current?.focus({ preventScroll: true });
+    if (window.matchMedia("(hover: hover)").matches && document.activeElement?.closest("input, textarea, [contenteditable]") == null) field.current?.focus({ preventScroll: true });
   }, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -174,7 +174,7 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
   // This window ended the room, and that is stored. Work handed out just before turns up after.
   const [ended, setEnded] = useState(false);
   useEffect(() => {
-    if (ended && closed) desk.stop(room, (tasks ?? []).filter((task) => task.ownerSessionId === room.desk));
+    if (ended && closed) desk.stop(room, (tasks ?? []).filter((task) => task.ownerSessionId === room.desk && (room.own || (task.createdAt ?? 0) <= room.closedAt!)));
   }, [ended, closed, tasks]);
   const end = async (what: Parameters<Held["act"]>[1]) => {
     if (!act(what)) return;
@@ -230,7 +230,8 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
         </div>
       </Top>
       {[held.failed === undefined ? held.problem : undefined, desk.problem].map((one, index) => (one === undefined ? null : <Problem key={index}>{one}</Problem>))}
-      <Announce>{asking === undefined ? `${latest.by}: ${said(latest, room)}` : `${asking.by} asks: ${asking.ask!.prompt}`}</Announce>
+      <Announce>{`${latest.by}: ${said(latest, room)}`}</Announce>
+      <Announce>{asking === undefined ? "" : `${asking.by} asks: ${asking.ask!.prompt}`}</Announce>
       <div className="wr-halves">
         <div className="wr-half">
           {cards.length === 0 && !closed && !waiting ? <Nobody room={room} desk={desk} /> : <Wall room={room} cards={cards} hands={hands} waiting={waiting} />}
@@ -239,6 +240,7 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
               Chief of Staff is picking three rival theories. Know something already? Add it to the timeline.
             </p>
           ) : null}
+          {closed || cards.length === 0 || cards.some((card) => card.state !== "out") ? null : <AllOut room={room} desk={desk} />}
           {closed ? null : (
             <div className="wr-more">
               {cards.length === 0 || cards.length >= MOST.theories ? null : <AddTheory room={room} cards={cards} desk={desk} />}
@@ -314,8 +316,27 @@ function Nobody({ room, desk }: { room: Room; desk: Desk }) {
   return (
     <div className="wr-nobody">
       <p>Nobody is on it yet. {desk.answer === undefined || desk.answer === "" ? "" : `Chief of Staff said: ${desk.answer}`}</p>
-      <Button look="primary" onClick={() => desk.handOut(room, room.log.filter((entry) => entry.kind === "note").map((entry) => entry.text))}>
+      <Button look="primary" onClick={() => desk.handOut(room)}>
         Ask Chief of Staff for theories
+      </Button>
+    </div>
+  );
+}
+
+/** Every theory was struck. What was found on the way is what the next ones start from. */
+function AllOut({ room, desk }: { room: Room; desk: Desk }) {
+  if (desk.busy)
+    return (
+      <p className="wr-next" role="status">
+        Chief of Staff is picking new theories from what was found.
+      </p>
+    );
+  if (room.theories.length >= MOST.theories) return <p className="wr-next">None of these was it, and the room is full. Put one back, or close the room.</p>;
+  return (
+    <div className="wr-next">
+      <p>None of these was it. What was found still points somewhere.</p>
+      <Button look="primary" onClick={() => desk.handOut(room)}>
+        Ask for new theories
       </Button>
     </div>
   );

@@ -1,6 +1,6 @@
 /** Where the rooms live: one record per user, shared by the screen and the teammates' tools. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Act, apply, NO_ROOMS, Refused, type Rooms } from "../ui/rules";
@@ -57,7 +57,8 @@ export type Planned = { readonly room: string; readonly act: Act; readonly by?: 
 
 /** Do what `plan` asks on the rooms as they are now, in one step, all or none. A refusal comes back in words. */
 export async function change(ctx: BlockContext, by: string, plan: (now: Rooms) => readonly Planned[]): Promise<{ rooms: Rooms; refused?: string }> {
-  return (await updateStateWith(refOf(ctx) as never, (now: Rooms) => {
+  // Three teammates start at the same moment, and on a busy machine one can lose more often than a write's own retries.
+  const write = () => updateStateWith(refOf(ctx) as never, (now: Rooms) => {
     try {
       const at = Date.now();
       const rooms = plan(now).reduce((all, one) => apply(all, one.room, one.act, { by: one.by ?? by, at }), now);
@@ -66,5 +67,6 @@ export async function change(ctx: BlockContext, by: string, plan: (now: Rooms) =
       if (!(error instanceof Refused)) throw error;
       return { state: now, result: { rooms: now, refused: error.message } } as never;
     }
-  })) as { rooms: Rooms; refused?: string };
+  });
+  return (await retryOnConflict(write)) as { rooms: Rooms; refused?: string };
 }

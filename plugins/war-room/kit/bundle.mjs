@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/war-room/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/war-room/ui/rules.ts
@@ -174,7 +174,7 @@ var resources = {
 var refOf = (ctx) => ctx.resources.warRooms;
 var readRooms = (ctx) => refOf(ctx).state;
 async function change(ctx, by, plan) {
-  return await updateStateWith(refOf(ctx), (now) => {
+  const write = () => updateStateWith(refOf(ctx), (now) => {
     try {
       const at = Date.now();
       const rooms = plan(now).reduce((all, one) => apply(all, one.room, one.act, { by: one.by ?? by, at }), now);
@@ -184,6 +184,7 @@ async function change(ctx, by, plan) {
       return { state: now, result: { rooms: now, refused: error.message } };
     }
   });
+  return await retryOnConflict(write);
 }
 
 // ../../plugins/war-room/kit/flow.ts

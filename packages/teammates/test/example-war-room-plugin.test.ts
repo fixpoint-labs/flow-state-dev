@@ -140,6 +140,22 @@ describe("the rules of a room", () => {
   });
 });
 
+it("stores a change that lost to other teammates' more than once", async () => {
+  // By a path in a variable: `kit/` finds the framework's types only when it is packed.
+  const store = new URL("../../../plugins/war-room/kit/store.ts", import.meta.url).pathname;
+  const { change } = (await import(store)) as { change: (ctx: unknown, by: string, plan: () => unknown[]) => Promise<unknown> };
+  let losses = 5;
+  const warRooms = {
+    state: NO_ROOMS,
+    updateState: async (update: (now: Rooms) => Rooms) => {
+      if ((losses -= 1) >= 0) throw Object.assign(new Error("Lost"), { code: "concurrent_modification" });
+      return (warRooms.state = await update(warRooms.state));
+    },
+  };
+  await change({ resources: { warRooms } }, "You", () => [{ room: "r", act: OPEN }]);
+  expect(warRooms.state.rooms).toHaveLength(1);
+});
+
 describe("a card on the wall", () => {
   const task = (id: string, status: string, more: Partial<Task> = {}): Task => ({ id, ownerSessionId: "desk", title: `Theory ${id}`, status, assignee: "teammates.war-room-tracer", error: null, createdAt: 9e12, holds: [], ...more });
   const states = (all: Rooms, tasks: Task[]) => cardsOf(room(all), all.rooms, tasks).map((card) => [card.id, card.state]);
@@ -155,8 +171,9 @@ describe("a card on the wall", () => {
   });
 
   it("leaves out ended work the room never heard of, such as a deleted room's", () => {
-    const main = { ...started(), rooms: [{ ...room(started()), own: false, openedAt: 100 }] };
-    expect(states(main, [task("x", "done"), task("y", "failed", { createdAt: 50 }), task("z", "queued")]).map(([id]) => id)).toEqual(["a", "b", "z"]);
+    const HOUR = 3_600_000;
+    const main = { ...started(), rooms: [{ ...room(started()), own: false, openedAt: HOUR }] };
+    expect(states(main, [task("x", "done"), task("y", "failed", { createdAt: 50 }), task("z", "queued"), task("w", "failed", { createdAt: HOUR - 20_000 })])).toEqual([["a", "looking"], ["b", "looking"], ["w", "stopped"], ["z", "next"]]);
   });
 
   it("shows a question where it can be answered, and leaves another room's tasks out", () => {
@@ -284,11 +301,13 @@ describe("war-room plugin", () => {
     expect((await act(app, "r", { do: "take", key: "k", theory: "a", text: "x" })).status).toBe("failed");
   });
 
-  it("answers a refused act in words, and loses neither of two made at once", async () => {
+  it("answers a refused act in words, and loses none of twelve made at once", async () => {
     const app = await openPlugin(SLUG);
     expect(await act(app, "gone", { do: "note", key: "n", text: "Hi" })).toMatchObject({ status: "completed", output: { refused: "That room was deleted." } });
     await act(app, "r", OPEN);
-    await Promise.all(["1", "2", "3"].map((key) => act(app, "r", { do: "note", key, text: `Note ${key}` })));
-    expect((await now(app)).log.map((entry) => entry.id).sort()).toEqual(["1", "2", "3", "k0"]);
+    // More than one write's own three tries can settle.
+    const KEYS = Array.from({ length: 12 }, (_none, index) => `n${index}`);
+    await Promise.all(KEYS.map((key) => act(app, "r", { do: "note", key, text: `Note ${key}` })));
+    expect((await now(app)).log.map((entry) => entry.id).sort()).toEqual([...KEYS, "k0"].sort());
   });
 });

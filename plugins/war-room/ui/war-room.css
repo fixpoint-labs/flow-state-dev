@@ -315,6 +315,18 @@
   color: var(--ink);
 }
 
+.wr-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-lg);
+  background: var(--wash2);
+  color: var(--ink);
+}
+
 /* Before the first theory */
 .wr-nobody {
   display: flex;

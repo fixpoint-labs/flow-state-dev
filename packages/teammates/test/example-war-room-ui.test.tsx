@@ -222,6 +222,29 @@ describe("war-room screens", () => {
     await waitFor(() => expect(document.activeElement).toBe(at.getByRole("heading", { name: /The release broke coupons/ }).closest("li")));
   }, 40_000);
 
+  it("asks for new theories from what was found once every one is out", async () => {
+    const told: string[] = [];
+    const made = model()();
+    const step: GeneratorModel["generateStep"] = async (input) => {
+      const last = JSON.stringify(input.messages.at(-1));
+      if (last.includes("A war room is open")) told.push(last);
+      return made.generateStep!(input);
+    };
+    const heard: GeneratorModel = { modelId: "scripted/war-room", generate: step!, generateStep: step };
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: Object.assign(() => heard, { resolveId: (id: string) => id }) }), screens()]);
+    const at = windowOf(app, built);
+    await openRoom(at);
+    expect(await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON)).toBeTruthy();
+    expect(at.queryByRole("button", { name: "Ask for new theories" })).toBeNull();
+    const mine = card(at, "The release broke coupons");
+    fireEvent.click(await mine.findByRole("button", { name: /^Rule out/ }));
+    fireEvent.change(mine.getByLabelText("Why can’t this be the cause?"), { target: { value: "We rolled it back" } });
+    fireEvent.click(mine.getByRole("button", { name: "Rule it out" }));
+    fireEvent.click(await at.findByRole("button", { name: "Ask for new theories" }, SOON));
+    await waitFor(() => expect(told).toHaveLength(2), SOON);
+    for (const known of ["Already ruled out", "We rolled it back", "The disk is half empty (app.log)"]) expect(told[1]).toContain(known);
+  }, 40_000);
+
   it("deletes a past room only when told twice", async () => {
     const [app, built] = await Promise.all([openPlugin(SLUG, { model: model(() => say("No.")) }), screens()]);
     const at = windowOf(app, built);

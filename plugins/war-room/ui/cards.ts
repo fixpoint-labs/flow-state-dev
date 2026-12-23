@@ -20,6 +20,9 @@ export interface Task {
   readonly holds: readonly { readonly id: string; readonly actor?: string; readonly ask: { readonly kind: string; readonly prompt: string } }[];
 }
 
+/** Told in its own conversation, Chief of Staff files the tasks before the first teammate opens the room: this long before, at most. */
+const HANDED_OUT = 5 * 60_000;
+
 /** out, holds: a verdict. next, looking, asks: at work. stopped: it failed. unsettled: it ended with no verdict. */
 export type State = "out" | "holds" | "next" | "looking" | "asks" | "stopped" | "unsettled";
 export interface Card extends Pick<Theory, "id" | "text" | "by" | "verdict" | "why"> {
@@ -61,7 +64,7 @@ export function cardsOf(room: Room, rooms: readonly Room[], tasks: readonly Task
   const known = new Set([room, ...others].flatMap((one) => one.theories.map((theory) => theory.id)));
   const filed = [...latest.values()]
     // Work that ended without the room hearing of it was for another room, such as a deleted one.
-    .filter((task) => !known.has(theoryId(task.id)) && !["cancelled", "done"].includes(task.status) && (room.own || task.status !== "failed" || (task.createdAt ?? 0) > room.openedAt))
+    .filter((task) => !known.has(theoryId(task.id)) && !["cancelled", "done"].includes(task.status) && (room.own || task.status !== "failed" || (task.createdAt ?? 0) > room.openedAt - HANDED_OUT))
     .filter((task) => room.closedAt === null && (task.createdAt ?? 0) > before)
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
     .map((task) => card({ id: theoryId(task.id), text: task.title, by: TEAM.find((one) => one.id === task.assignee)?.name ?? "A teammate", verdict: "open", why: "", ended: false }));
