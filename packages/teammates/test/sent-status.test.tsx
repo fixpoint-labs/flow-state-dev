@@ -31,7 +31,8 @@ describe("a sent line's status", () => {
     const asked: string[][] = [];
     // The worker messages view as the server answers it: each asked id's row and its answer, nothing else (none are open).
     const client = {
-      view: async (_ref: unknown, input: { ids?: string[] }) => {
+      view: async (ref: { view: string }, input: { ids?: string[] }) => {
+        if (ref.view === "delegates") return { value: { delegates: [], fallback: null, max: 25, filingSessionId: "s1" }, topics: [] };
         asked.push(input.ids ?? []);
         const wanted = new Set(input.ids ?? []);
         return { value: log.filter((m) => wanted.has(m.id) || (m.inReplyTo !== undefined && wanted.has(m.inReplyTo))), topics: [] };

@@ -178,8 +178,10 @@ export function stubServer(data: StubData = {}) {
         const steps = data.plan?.[requestId];
         return json({ output: { plan: steps === undefined ? null : { rows: steps.map((r, i) => ({ id: `p${i}`, ...r })), truncated: false }, pullRequests: { rows: [], truncated: false } }, topics: [] });
       }
-      if (path.endsWith("/views/sessionTurns")) return json({ output: [], topics: [] });
+      if (/\/views\/(sessionTurns|workerMessages|workerSessions)$/.test(path)) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
+      // Nobody to hand work to: a test that needs delegates reads them off the scripted server.
+      if (path.endsWith("/views/delegates")) return json({ output: { delegates: [], fallback: null, max: 25, filingSessionId: "s1" }, topics: [] });
       const posted = { path, body };
       posts.push(posted);
       requests += 1;
