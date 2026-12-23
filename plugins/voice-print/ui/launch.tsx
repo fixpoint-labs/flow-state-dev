@@ -1,0 +1,16 @@
+/** The sidebar row that opens Voice Print (`teammates.sectionItems`). */
+import { Launch } from "./shared/parts";
+import { type Shown, useShown } from "./api";
+
+function line({ drafts, voice }: Shown): string {
+  const ready = drafts.filter((draft) => draft.state === "ready").length;
+  if (ready > 0) return ready === 1 ? "1 draft to edit" : `${ready} drafts to edit`;
+  if (drafts.some((draft) => draft.state === "writing" && draft.problem === null)) return "A draft is coming";
+  if (voice.rules.length > 0) return voice.rules.length === 1 ? "1 rule learned" : `${voice.rules.length} rules learned`;
+  return "Learns how you write";
+}
+
+export default function LaunchEntry() {
+  const { value } = useShown();
+  return <Launch name="Voice Print" line={value === undefined ? "" : line(value)} />;
+}

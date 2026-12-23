@@ -1,0 +1,60 @@
+/** Where Voice Print keeps things: the voice every writing teammate reads, and the drafts only the screens do. One of each per user. */
+import { defineResource } from "@flow-state-dev/core";
+import { updateStateWith } from "@flow-state-dev/core/helpers";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { z } from "zod";
+import { type Drafts, NO_DRAFTS, NO_VOICE, Refused, type Voice } from "../ui/rules";
+
+const proof = z.object({ draft: z.string(), title: z.string(), edit: z.number(), before: z.string(), after: z.string() });
+export const ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(400), learned: z.string().max(400).nullable(), proofs: z.array(proof).max(12) });
+export const voiceSchema = z.object({ rules: z.array(ruleSchema), dropped: z.array(z.string()), writers: z.array(z.string()), version: z.number() });
+export const draftSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  ask: z.string(),
+  by: z.string(),
+  turn: z.object({ flow: z.string(), request: z.string() }).nullable(),
+  state: z.enum(["writing", "ready", "done"]),
+  problem: z.string().nullable(),
+  rules: z.number().nullable(),
+  original: z.string(),
+  final: z.string(),
+  words: z.number(),
+  marks: z.array(z.object({ at: z.number(), size: z.number() })),
+  learning: z.enum(["no", "waiting", "reading", "read"]),
+  readingSince: z.number(),
+});
+const draftsSchema = z.object({ drafts: z.array(draftSchema), version: z.number() });
+
+/** What a teammate's turn loads: never the drafts' text. */
+export const voiceResources = {
+  voicePrint: defineResource({ scope: "user", flowIsolation: false, stateSchema: voiceSchema, default: NO_VOICE as z.infer<typeof voiceSchema> }),
+} as const;
+export const resources = {
+  ...voiceResources,
+  voicePrintDrafts: defineResource({ scope: "user", flowIsolation: false, stateSchema: draftsSchema, default: NO_DRAFTS as z.infer<typeof draftsSchema> }),
+} as const;
+
+type Refs = { voicePrint: { readonly state: Voice }; voicePrintDrafts: { readonly state: Drafts } };
+const refs = (ctx: BlockContext) => ctx.resources as unknown as Refs;
+export const readVoice = (ctx: BlockContext): Voice => refs(ctx).voicePrint.state;
+export const readDrafts = (ctx: BlockContext): Drafts => refs(ctx).voicePrintDrafts.state;
+
+/** Change one record in one step, so two windows never lose each other's change. A refusal is thrown, and nothing is stored. */
+const change = <T extends object>(ref: unknown, next: (now: T) => T): Promise<T> =>
+  updateStateWith(ref as never, (now: T) => {
+    const state = next(now);
+    return { state, result: state } as never;
+  }) as Promise<T>;
+export const changeVoice = (ctx: BlockContext, next: (now: Voice) => Voice) => change(refs(ctx).voicePrint, next);
+export const changeDrafts = (ctx: BlockContext, next: (now: Drafts) => Drafts) => change(refs(ctx).voicePrintDrafts, next);
+
+/** Run `make`; a refusal comes back in words instead of failing the request. */
+export async function told<T extends object>(make: () => Promise<T>): Promise<T | { refused: string }> {
+  try {
+    return await make();
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return { refused: error.message };
+  }
+}

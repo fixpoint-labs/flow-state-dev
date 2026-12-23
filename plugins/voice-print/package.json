@@ -1,0 +1,11 @@
+{
+  "name": "voice-print",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Edit a few drafts and your teammates learn to write like you. Every rule shows the edits behind it.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

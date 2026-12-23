@@ -1,0 +1,138 @@
+/** Voice Print's data as its screens read and change it, and asking a teammate for a draft. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { viewRef } from "@flow-state-dev/client";
+import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
+import type { Draft, Rule, Voice } from "./rules";
+
+const FLOW = "voice-print";
+/** A draft as the list reads it: without its text. */
+export type Line = Omit<Draft, "original" | "final"> & { readonly hasText: boolean };
+export interface Shown {
+  readonly voice: Omit<Voice, "dropped">;
+  readonly drafts: readonly Line[];
+  readonly version: number;
+}
+
+export const useShown = () => useLive<Shown>(FLOW, "show");
+export const useDraft = (id: string) => useLive<{ draft: Draft | null; version: number }>(FLOW, "draft", { id });
+
+export type Act = (action: string, input?: Record<string, unknown>) => Promise<{ id?: string } | undefined>;
+/** Run the plugin's actions one after another. Answers with undefined, and says why in `problem`, when one didn't hold. */
+export function useActs(refresh: () => void) {
+  const run = useRun(FLOW);
+  const [problem, setProblem] = useState<string>();
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  const act: Act = useCallback(
+    (action, input = {}) => {
+      const next = queue.current.then(async () => {
+        try {
+          const out = await run<{ refused?: string; id?: string }>(action, input);
+          setProblem(out?.refused);
+          return out?.refused === undefined ? (out ?? {}) : undefined;
+        } catch (error) {
+          // It may have been stored all the same: the next read says.
+          setProblem(`That wasn't confirmed. ${errorText(error)}`);
+          return undefined;
+        } finally {
+          latest.current();
+        }
+      });
+      queue.current = next;
+      return next;
+    },
+    [run],
+  );
+  return { act, problem, clear: useCallback(() => setProblem(undefined), []) };
+}
+
+/** Have a finished draft's edits read. Not in the queue of other changes: a model takes its time. */
+export function useLearn(refresh: () => void) {
+  const run = useRun(FLOW);
+  const model = useLive<{ model?: string }>("lab-context", "context").value?.model;
+  return useCallback(
+    async (id: string) => {
+      try {
+        if (model === undefined) throw new Error("Teammates hasn't said which model it uses yet. Try again in a moment.");
+        const going = run("learn", { id, model });
+        // Show that it is being read as soon as that is stored.
+        setTimeout(refresh, 250);
+        await going;
+        return undefined;
+      } catch (error) {
+        return errorText(error);
+      } finally {
+        refresh();
+      }
+    },
+    [run, model, refresh],
+  );
+}
+
+export interface Mate {
+  readonly id: string;
+  readonly name: string;
+  readonly flow: string;
+}
+/** The teammates who can write by the rules: those who converse. The coding ones work another way and never see them. */
+export function useMates(): readonly Mate[] | undefined {
+  const { value } = useLive<{ id: string; name: string | null; flow: string }[]>("workforce-roster", "roster");
+  return useMemo(() => value?.filter((one) => one.flow === "agent" || one.flow === "coordinator").map((one) => ({ id: one.id, flow: one.flow, name: one.name ?? one.id })), [value]);
+}
+
+/** Ask `mate` for a draft, in a conversation of its own, so only the rules carry over from earlier drafts. */
+export function useAskFor(act: Act) {
+  const client = usePageClient();
+  return useCallback(
+    async (mate: Mate, ask: string, rules: number): Promise<string | undefined> => {
+      const flow = client.flow(mate.flow);
+      const { id: sessionId } = await flow.createSession({ state: { workerId: mate.id } });
+      const sent = await flow.send("respond", { message: `Write this for me to send: ${ask}\n\nAnswer with the draft alone, as plain text: nothing before or after it, and only one version. Don't ask me anything. Where a fact is missing, leave a gap in [brackets].` }, { sessionId });
+      const id = newId("draft");
+      return (await act("asked", { id, ask, by: mate.name, rules, turn: { flow: mate.flow, request: sent.id } })) === undefined ? undefined : id;
+    },
+    [client, act],
+  );
+}
+
+/** Fetch each draft being written when it is ready, whichever window asked for it, and after a reload. */
+export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
+  const client = usePageClient();
+  const waiting = useRef(new Set<string>());
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  useEffect(() => {
+    for (const { id, turn, state, problem } of drafts ?? []) {
+      if (state !== "writing" || turn === null || problem !== null || waiting.current.has(id)) continue;
+      waiting.current.add(id);
+      void client
+        .flow(turn.flow)
+        .request(turn.request)
+        .result({ pollMs: 600 })
+        .then(
+          (done) => {
+            if (gone.current) return;
+            const text = typeof done.output === "string" ? done.output.trim() : "";
+            return act("arrived", done.status === "completed" && text !== "" ? { id, text } : { id, problem: `The draft didn't come. ${done.error?.message ?? "The conversation says why."}`.slice(0, 400) });
+          },
+          // Teammates isn't answering: the next read of the list tries again.
+          () => undefined,
+        )
+        .finally(() => waiting.current.delete(id));
+    }
+  }, [client, drafts, act]);
+}
+
+/** Everything the reply button needs: whether this reply is a draft here already, and taking it. */
+export const replyDraft = (replyId: string): string => `reply-${replyId}`.slice(0, 80);
+export const nameOfMate = async (client: ReturnType<typeof usePageClient>, id: string): Promise<string> => {
+  const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; name: string | null }[];
+  return roster.find((one) => one.id === id)?.name ?? "A teammate";
+};
+export type { Rule };
