@@ -7,11 +7,11 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
-import { threadsMixin } from "./brief";
+import { keepUserLine, threadsMixin } from "./brief";
 import { threadsFlow } from "./flow";
 
 const TEAMMATES = { kitName: "teammates", slots: { replyButtons: "teammates.replyButtons", panelTabs: "teammates.panelTabs", sheets: "teammates.sheets" } } as const;
-const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
+const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestStarted: "workforce.hooks.requestStarted" } } as const;
 
 /** The path of a UI fill in this plugin's `ui/`. */
 const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
@@ -21,6 +21,7 @@ export default defineKit({
   requires: [TEAMMATES, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [threadsMixin],
+    [WORKFORCE.slots.requestStarted]: [keepUserLine],
     [TEAMMATES.slots.replyButtons]: { threads: { title: "Start thread", entry: ui("thread-button.tsx") } },
     [TEAMMATES.slots.panelTabs]: { threads: { title: "Threads", entry: ui("threads-tab.tsx") } },
     [TEAMMATES.slots.sheets]: { "threads/thread": { title: "Thread", entry: ui("thread.tsx") } },

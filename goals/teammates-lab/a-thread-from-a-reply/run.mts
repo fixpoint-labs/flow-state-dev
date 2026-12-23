@@ -39,9 +39,12 @@ const PATCHES: Record<string, { file: string; from: string; to: string }[]> = {
     { file: "ui/api.ts", from: "value as readonly Thread[] | undefined, stale", to: '(value as readonly Thread[] | undefined)?.filter((each) => (localStorage.getItem("threads") ?? "").includes(each.replyId)), stale' },
     { file: "ui/api.ts", from: "return result.output as Thread;", to: 'const { replyId } = result.output as Thread;\n    localStorage.setItem("threads", `${localStorage.getItem("threads") ?? ""} ${replyId}`);\n    return result.output as Thread;' },
   ],
-  "no-quote": [{ file: "ui/api.ts", from: 'export const withQuote = (reply: string, message: string) => `', to: "export const withQuote = (reply: string, message: string) => true ? message : `" }],
+  "no-quote": [{ file: "ui/quote.ts", from: 'export const withQuote = (reply: string, message: string) => `', to: "export const withQuote = (reply: string, message: string) => true ? message : `" }],
   "newest-only": [{ file: "ui/thread-button.tsx", from: "threads.some((thread) => thread.replyId === replyId)", to: "false" }],
-  "any-sender": [{ file: "kit/brief.ts", from: "return threads.some((each) => each.sessionId === sender && each.mainId === here) ? FROM_THREAD : undefined;", to: "return sender === undefined ? undefined : FROM_THREAD;" }],
+  "any-sender": [
+    { file: "kit/brief.ts", from: "if (message === undefined || !threads.some((each) => each.sessionId === message.fromSession && each.mainId === here)) return undefined;", to: "if (message === undefined) return undefined;" },
+    { file: "kit/brief.ts", from: "return said.length === 0 ? undefined : fromThread(said);", to: "return fromThread(said);" },
+  ],
   "no-handover": [{ file: "kit/brief.ts", from: "const here = ctx.session.identity.id;", to: "const here = ctx.session.identity.id;\n  if (here !== '') return undefined;" }],
 };
 
@@ -73,7 +76,7 @@ const threadsTab = async (page: Page) => {
 
 /** What the scripted model was sent, one entry per worker turn. */
 type Sent = { line: string; sent: string };
-const FROM_THREAD = "It is the user's own request";
+const FROM_THREAD = "from a side conversation the user has with you";
 
 await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-luna", issue: "FIX-3371" })
   .control("browser-list", { mustFail: ["c:kept"], legs: ["a", "b", "c"] })

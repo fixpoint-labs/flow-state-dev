@@ -19,11 +19,14 @@ export const threadSchema = z.object({
 });
 export type Thread = z.infer<typeof threadSchema>;
 
-/** As it is kept: with the reply's words, which its first message quotes. They are read on their own, since the list is read often. */
-const keptSchema = threadSchema.extend({ reply: z.string() });
+/**
+ * As it is kept: with the reply's words, which its first message quotes, and `said`, the last lines the
+ * user typed in it, each with the message chain its turn started. They stay out of the list, which is read often.
+ */
+const keptSchema = threadSchema.extend({ reply: z.string(), said: z.array(z.object({ chain: z.string(), text: z.string() })).default([]) });
 
 /** What `open` takes: a thread, before the list dates it. */
-export const openSchema = keptSchema.omit({ createdAt: true, closedAt: true });
+export const openSchema = keptSchema.omit({ createdAt: true, closedAt: true, said: true });
 
 const stateSchema = z.object({ threads: z.array(keptSchema) });
 type State = z.infer<typeof stateSchema>;
@@ -35,7 +38,7 @@ export const threadResources = {
 
 const listOf = (ctx: BlockContext) => (ctx.resources as unknown as { threadsPlugin: UpdateStateRunner<State> & { readonly state: State } }).threadsPlugin;
 
-const listed = ({ reply: _reply, ...thread }: z.infer<typeof keptSchema>): Thread => thread;
+const listed = ({ reply: _reply, said: _said, ...thread }: z.infer<typeof keptSchema>): Thread => thread;
 
 /** The user's threads, oldest first. */
 export const readThreads = (ctx: BlockContext): Thread[] => listOf(ctx).state.threads.map(listed);
@@ -48,7 +51,7 @@ export async function openThread(ctx: BlockContext, input: z.infer<typeof openSc
   const now = Date.now();
   const opened = await updateStateWith(listOf(ctx), ({ threads }) => {
     const had = threads.find((thread) => thread.replyId === input.replyId);
-    const thread = had === undefined ? { ...input, createdAt: now, closedAt: null } : { ...had, closedAt: null };
+    const thread = had === undefined ? { ...input, createdAt: now, closedAt: null, said: [] } : { ...had, closedAt: null };
     return { state: { threads: had === undefined ? [...threads, thread] : threads.map((each) => (each === had ? thread : each)) }, result: listed(thread) };
   });
   return opened!;
@@ -64,4 +67,25 @@ export async function closeThread(ctx: BlockContext, replyId: string): Promise<T
     return { state: { threads: threads.map((each) => (each === had ? thread : each)) }, result: listed(thread) };
   });
   return closed ?? null;
+}
+
+/** How much of what the user typed in a thread is kept: enough to tell what a "yes, do that" is about. */
+const SAID = { lines: 5, chars: 2_000 };
+
+/** Keep a line the user typed in the thread `sessionId`. Once per chain, since a turn that resumes comes here again. */
+export async function keepSaid(ctx: BlockContext, sessionId: string, line: { chain: string; text: string }): Promise<void> {
+  await updateStateWith(listOf(ctx), ({ threads }) => ({
+    state: {
+      threads: threads.map((each) =>
+        each.sessionId !== sessionId || each.said.some(({ chain }) => chain === line.chain) ? each : { ...each, said: [...each.said, { ...line, text: line.text.slice(0, SAID.chars) }].slice(-SAID.lines) },
+      ),
+    },
+    result: null,
+  }));
+}
+
+/** What the user had typed in the thread `sessionId` when its turn on `chain` ran, oldest first; empty when no line of theirs started that chain. */
+export function readSaid(ctx: BlockContext, sessionId: string, chain: string): string[] {
+  const said = listOf(ctx).state.threads.find((thread) => thread.sessionId === sessionId)?.said ?? [];
+  return said.slice(0, said.findIndex((line) => line.chain === chain) + 1).map(({ text }) => text);
 }

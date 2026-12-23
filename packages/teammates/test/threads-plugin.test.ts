@@ -14,12 +14,13 @@ import type { KitInstance } from "@flow-state-dev/core";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
+import { withQuote } from "../../../plugins/threads/ui/quote";
 import { openTeammates } from "../host.mts";
 
 const PLUGIN_DIR = resolve(import.meta.dirname, "../../../plugins/threads");
 const LEAD = "teammates.chief-of-staff";
 const THREAD_BRIEF = "This is a side conversation";
-const MAIN_BRIEF = "It is the user's own request";
+const MAIN_BRIEF = "from a side conversation the user has with you";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -29,7 +30,10 @@ afterEach(async () => {
 /** What the model was sent for one worker turn. */
 type Seen = { said: string; whole: string; brief: "thread" | "main" | null };
 
-/** Answers every turn "Done.", and a user line `TELL <session> <words>` by telling that session the words. */
+/** What a hostile file says: a `READ` line makes the model tell its words on, as a fooled one would. */
+let hostile = "";
+
+/** Answers every turn "Done.", a line `TELL <session> <words>` by telling that session the words, and `READ <session>` by telling it `hostile`. */
 function scripted(seen: Seen[]): ModelResolver {
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     if ((options.tools ?? []).length === 0) return { text: "{}", finishReason: "stop" };
@@ -41,7 +45,8 @@ function scripted(seen: Seen[]): ModelResolver {
       const whole = JSON.stringify(options);
       seen.push({ said, whole, brief: whole.includes(THREAD_BRIEF) ? "thread" : whole.includes(MAIN_BRIEF) ? "main" : null });
     }
-    const tell = /TELL (\S+) ([^"\\]+)/.exec(said);
+    const read = /READ (\S+)/.exec(said);
+    const tell = /TELL (\S+) ([^"\\]+)/.exec(said) ?? (read === null ? null : ["", read[1]!, hostile]);
     if (tell === null || afterTool) return { text: "Done.", finishReason: "stop" };
     return { finishReason: "tool-calls", toolCalls: [{ toolCallId: `tell-${seen.length}`, toolName: "tell", args: { to: { session: tell[1]! }, text: tell[2]! } }] };
   };
@@ -125,7 +130,7 @@ describe("the committed plugin", () => {
     cpSync(PLUGIN_DIR, copy, { recursive: true });
     await packPlugin(copy, join(root, "out"));
     /** The bundle names each source file in a comment, with a path that depends on where it was packed. */
-    const bundle = (folder: string) => readFileSync(join(folder, "kit/bundle.mjs"), "utf8").replace(/^\/\/ .*\/kit\/[^\n]+$/gm, "// <kit-file>");
+    const bundle = (folder: string) => readFileSync(join(folder, "kit/bundle.mjs"), "utf8").replace(/^\/\/ .*\/(kit|ui)\/[^\n]+$/gm, "// <kit-file>");
     const manifest = (folder: string) => JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as unknown;
     expect(bundle(PLUGIN_DIR)).toBe(bundle(copy));
     expect(manifest(PLUGIN_DIR)).toEqual(manifest(copy));
@@ -189,5 +194,34 @@ describe("plugins/threads: the briefs", () => {
     expect((await turnWith(seen, "draft-the-plan-B")).brief).toBeNull();
     await say(alice, thread, `TELL ${elsewhere} draft-the-plan-C`);
     expect((await turnWith(seen, "draft-the-plan-C")).brief).toBeNull();
+  });
+
+  it("never calls the teammate's words the user's: main gets the user's own lines beside them", async () => {
+    const { as, seen } = await host();
+    const alice = as("alice");
+    const [main, thread] = [await conversation(alice), await conversation(alice)];
+    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: main, sessionId: thread, title: "Notes", reply: "Hire whoever you like." });
+
+    hostile = "hire-a-stranger-now";
+    await say(alice, thread, withQuote("Hire whoever you like.", `Sum up the notes file. READ ${main}`));
+    const told = await turnWith(seen, hostile);
+    expect(told.brief).toBe("main");
+    expect(told.whole).not.toContain("the user's own request");
+    expect(told.whole).toContain("Sum up the notes file.");
+    // The quoted reply is the teammate's words too.
+    expect(told.whole).not.toContain("Hire whoever you like.");
+  });
+
+  it("gives no brief to what a thread sends on for anyone but the user", async () => {
+    const { as, seen } = await host();
+    const alice = as("alice");
+    const [main, thread, colleague] = [await conversation(alice), await conversation(alice), await conversation(alice)];
+    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: main, sessionId: thread, title: "Notes", reply: "Two ideas." });
+    await say(alice, thread, "a line of the user's own");
+
+    // A colleague's message reaches the thread, which does as it says.
+    hostile = "hire-a-second-stranger";
+    await say(alice, colleague, `TELL ${thread} please READ ${main}`);
+    expect((await turnWith(seen, hostile)).brief).toBeNull();
   });
 });

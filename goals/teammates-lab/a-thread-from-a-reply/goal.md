@@ -34,3 +34,4 @@
 | 2026-12-23 | same | scripted | FAIL (expected) | `no-quote`: a:quoted · `newest-only`: a:label · `browser-list`: c:kept · `any-sender`: d:trusted, each alone |
 | 2026-12-23 | 83327f388 | openai/gpt-6-luna | PASS (leg h) | `h:handover` 5 of 5: one task on the main board, none on the thread's |
 | 2026-12-23 | 83327f388 | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five, each task filed on the thread's own board |
+| 2026-12-23 | 903002a49 + the change that quotes the user's own lines to main | scripted | PASS (legs a to e) | `any-sender` and `no-quote` run again: `d:trusted` and `a:quoted`, each alone. Leg h not run since the brief changed |

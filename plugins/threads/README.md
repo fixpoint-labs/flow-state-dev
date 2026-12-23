@@ -34,4 +34,4 @@ pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/t
 
 ## How it is built
 
-It uses only public slots: `teammates.replyButtons`, `teammates.panelTabs`, `teammates.sheets` and `workforce.uses`. It adds no tools. `kit/brief.ts` holds the two short notes that tell a teammate how a thread and its main conversation work together. The main conversation gets its note only when the server recorded that the message came from one of the user's own threads.
+It uses only public slots: `teammates.replyButtons`, `teammates.panelTabs`, `teammates.sheets`, `workforce.uses` and `workforce.hooks`. It adds no tools. `kit/brief.ts` holds the two short notes that tell a teammate how a thread and its main conversation work together. The main conversation gets its note only when the server recorded that the message came from one of the user's own threads, in a turn the user started. The note quotes what the user typed there, and says to go by that: the teammate wrote the message itself, and may have read something hostile first.

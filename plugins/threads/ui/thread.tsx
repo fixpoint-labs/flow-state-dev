@@ -22,8 +22,9 @@ import {
   type ItemLine,
 } from "@flow-state-dev/react";
 import "./threads.css";
-import { readItem, useReply, useThreadAction, useThreads, withoutQuote, withQuote, WORKER_FLOW, type Reply, type Thread } from "./api";
+import { readItem, useReply, useThreadAction, useThreads, WORKER_FLOW, type Reply, type Thread } from "./api";
 import { NotYet, ThreadsIcon } from "./parts";
+import { withoutQuote, withQuote } from "./quote";
 
 const TURNS = viewRef("workforce-roster", "sessionTurns");
 
