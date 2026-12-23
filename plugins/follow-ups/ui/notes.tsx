@@ -1,6 +1,7 @@
 /** The notes themselves: one meeting's text with a sentence marked, and the list of all of them with the ways out. */
 import { useEffect, useRef, useState } from "react";
 import { Button, Loading, Problem } from "./shared/parts";
+import type { Done } from "./confirm";
 import { copy, download, type Held, useEscape, useNoteText } from "./api";
 import { type Book, dayText, locate, type Said, toCsv, toMarkdown } from "./rules";
 
@@ -23,7 +24,7 @@ export function Source({ said, book, today, onBack }: { said: Said; book: Book; 
       </div>
       {failed === undefined || value !== undefined ? null : <Problem onRetry={refresh}>These notes didn't load.</Problem>}
       {value === undefined ? failed === undefined ? <Loading /> : null : text === undefined ? (
-        <p className="fu-empty">You deleted these notes. The sentence is kept: “{said.quote}”</p>
+        <p className="fu-empty">You deleted these notes. {said.quote === "" ? "" : `The sentence is kept: “${said.quote}”`}</p>
       ) : (
         <p className="fu-text">
           {place === undefined ? (
@@ -42,9 +43,10 @@ export function Source({ said, book, today, onBack }: { said: Said; book: Book; 
 }
 
 /** Everything read so far, export, and deleting. */
-export function Library({ book, today, held, open }: { book: Book; today: string; held: Held; open: boolean }) {
+export function Library({ book, today, held, open, onOpen, onDone }: { book: Book; today: string; held: Held; open: boolean; onOpen: (said: Said) => void; onDone: Done }) {
   const [asking, setAsking] = useState<string>();
   const [said, setSaid] = useState("");
+  const closed = book.promises.filter((one) => one.status === "done" || one.status === "dropped").length;
   const kept = book.promises.filter((one) => one.status !== "proposed" && one.status !== "skipped").length;
   return (
     <details className="fu-library" open={open}>
@@ -63,9 +65,9 @@ export function Library({ book, today, held, open }: { book: Book; today: string
       <ul className="fu-notes">
         {[...book.notes].sort((a, b) => b.day.localeCompare(a.day)).map((note) => (
           <li key={note.id}>
-            <span>
-              {note.title} <span className="fu-faint">{dayText(note.day, today)}</span>
-            </span>
+            <button type="button" className="fu-link" onClick={() => onOpen({ note: note.id, day: note.day, quote: "" })}>
+              {note.title}, {dayText(note.day, today)}
+            </button>
             {asking === note.id ? (
               <>
                 <span className="fu-faint">Your list keeps its promises and their sentences.</span>
@@ -87,7 +89,7 @@ export function Library({ book, today, held, open }: { book: Book; today: string
       <div className="fu-actions">
         {asking === "all" ? (
           <>
-            <span>Delete every promise and all notes? This can't be undone.</span>
+            <span>Take every promise and all notes off your list? This can't be undone. The app's own log of past requests keeps what you sent.</span>
             <Button look="danger" autoFocus disabled={held.busy} onClick={() => void held.act({ do: "clear" })}>
               Delete everything
             </Button>
@@ -95,10 +97,36 @@ export function Library({ book, today, held, open }: { book: Book; today: string
               Cancel
             </Button>
           </>
+        ) : asking === "closed" ? (
+          <>
+            <span>Delete {closed === 1 ? "the closed promise" : `all ${closed} closed promises`}? This can't be undone.</span>
+            <Button
+              look="danger"
+              autoFocus
+              disabled={held.busy}
+              onClick={async () => {
+                if ((await held.act({ do: "prune" })) === undefined) return;
+                setAsking(undefined);
+                onDone(`Deleted ${closed} closed.`);
+              }}
+            >
+              Delete closed
+            </Button>
+            <Button look="quiet" onClick={() => setAsking(undefined)}>
+              Cancel
+            </Button>
+          </>
         ) : (
-          <Button look="quiet" onClick={() => setAsking("all")}>
-            Delete everything
-          </Button>
+          <>
+            {closed === 0 ? null : (
+              <Button look="quiet" onClick={() => setAsking("closed")}>
+                Delete closed
+              </Button>
+            )}
+            <Button look="quiet" onClick={() => setAsking("all")}>
+              Delete everything
+            </Button>
+          </>
         )}
       </div>
     </details>

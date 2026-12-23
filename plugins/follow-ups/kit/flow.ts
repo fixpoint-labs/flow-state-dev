@@ -2,7 +2,7 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Act, isDay, LONGEST, oldLines, type Reading, Refused, waiting, weigh } from "../ui/rules";
+import { type Act, clean, isDay, LONGEST, oldLines, type Reading, Refused, waiting, weigh } from "../ui/rules";
 import { sampleBook, sampleTexts } from "../ui/sample";
 import { readingModel } from "./models";
 import { notesInWords, readingSchema, TASK } from "./reader";
@@ -30,7 +30,8 @@ const begin = handler({
   inputSchema: readInput,
   outputSchema: begun,
   resources,
-  execute: async ({ text, ...input }, ctx) => {
+  execute: async ({ text: pasted, ...input }, ctx) => {
+    const text = clean(pasted);
     if (text.trim() === "") return { id: input.id, at: 0, refused: "Paste some notes first." };
     const { notes, sample } = readBook(ctx);
     if (!sample && notes.length > 0) {
@@ -38,9 +39,10 @@ const begin = handler({
       if (oldLines(text, earlier.filter((one) => one !== undefined)).every((old) => old) || earlier.some((one) => one?.trim() === text.trim())) return { id: input.id, at: 0, refused: "You added these notes before. Nothing in them is new." };
     }
     // The text first: notes on the list always have one.
-    if (!notes.some((one) => one.id === input.id)) await keepText(ctx, input.id, text);
+    const isNew = !notes.some((one) => one.id === input.id);
+    if (isNew) await keepText(ctx, input.id, text);
     const done = await change(ctx, { do: "read", ...input });
-    if (done.refused !== undefined) await dropTexts(ctx, [input.id]);
+    if (done.refused !== undefined) await dropTexts(ctx, isNew ? [input.id] : []);
     else if (sample) await dropTexts(ctx, notes.map((one) => one.id));
     return started(input.id, done);
   },
@@ -126,14 +128,15 @@ const who = some.nullable();
 const actSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("forget"), id }),
   z.object({ do: z.literal("add"), who, what: some, due: day.nullable(), day }),
-  z.object({ do: z.literal("edit"), id, who, what: some, due: day.nullable() }),
+  z.object({ do: z.literal("edit"), id, who: who.optional(), what: some.optional(), due: day.nullable().optional() }),
   z.object({ do: z.literal("confirm"), ids: z.array(id).max(600) }),
   z.object({ do: z.literal("skip"), id }),
-  z.object({ do: z.literal("accept"), change: id }),
+  z.object({ do: z.literal("accept"), change: id, as: z.enum(["done", "dropped"]).optional() }),
   z.object({ do: z.literal("dismiss"), change: id }),
   z.object({ do: z.literal("close"), id, as: z.enum(["done", "dropped"]), day }),
   z.object({ do: z.literal("reopen"), id }),
-  z.object({ do: z.literal("unmove"), id }),
+  z.object({ do: z.literal("undo"), of: z.number() }),
+  z.object({ do: z.literal("prune") }),
   z.object({ do: z.literal("nudged"), ids: z.array(id).max(600), day }),
   z.object({ do: z.literal("rename"), from: some, to: some }),
   z.object({ do: z.literal("clear") }),

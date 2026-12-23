@@ -1,60 +1,65 @@
 /** The list: what is late, due and open, by you and by others, and what is closed. */
 import { useState } from "react";
 import { Button } from "./shared/parts";
-import { copy, focusOn, type Held, useEscape } from "./api";
-import type { Undo } from "./confirm";
-import { EntryForm, Owner, Quote } from "./entry";
-import { type Book, capital, closedOf, dayText, dueText, groupOf, isWhose, listed, ME, nudge, people, type Promised, type Said, toNudge, type Whose } from "./rules";
+import { copy, focusOn, useEscape } from "./api";
+import { News, type Props } from "./confirm";
+import { changedIn, EntryForm, Owner, plainQuote, Quote } from "./entry";
+import { type Book, capital, closedOf, dayText, dueText, groupOf, isWhose, listed, ME, nudge, people, type Promised, settled, toNudge, type Whose } from "./rules";
 
-interface Props {
-  readonly book: Book;
-  readonly today: string;
-  readonly held: Held;
-  readonly onDone: Undo;
-  readonly onOpen: (said: Said) => void;
-}
-type Tab = "all" | "mine" | "theirs" | "closed";
+export type Tab = "all" | "mine" | "theirs" | "nobody" | "closed";
 const TABS: readonly (readonly [Tab, string])[] = [
   ["all", "All open"],
   ["mine", "You owe"],
-  ["theirs", "Waiting on others"],
+  ["theirs", "Others owe"],
+  ["nobody", "No owner"],
   ["closed", "Closed"],
 ];
+
+/** Up to this many, the eye is quicker than a search. */
+const FEW = 12;
 
 export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab) => void; onPerson: (person: string) => void; opened: string | undefined; onOpened: (id?: string) => void }) {
   const { book, today, held, tab, onTab, onPerson, opened, onOpened } = props;
   const names = people(book);
   const person = names.includes(props.person) ? props.person : "";
   const [renaming, setRenaming] = useState(false);
-  const within = book.promises.filter((one) => person === "" || isWhose(one, { person }));
-  const narrowed: Book = person === "" ? book : { ...book, promises: within };
+  const [find, setFind] = useState("");
+  const wanted = find.trim().toLowerCase();
+  const within = book.promises.filter((one) => (person === "" || isWhose(one, { person })) && (wanted === "" || `${one.what} ${one.who ?? ""} ${one.to ?? ""}`.toLowerCase().includes(wanted)));
+  const narrowed: Book = { ...book, promises: within };
   const count = (which: Tab) => (which === "closed" ? closedOf(narrowed, "all").length : within.filter((one) => one.status === "open" && isWhose(one, which as Whose)).length);
-  const groups = tab === "closed" ? [] : listed(narrowed, tab, today);
+  const groups = tab === "closed" ? [] : listed(settled(narrowed), tab, today);
+  const news = tab === "closed" ? [] : book.changes.filter((change) => within.some((one) => one.id === change.promise && isWhose(one, tab)));
   const closed = tab === "closed" ? closedOf(narrowed, "all") : [];
-  const entry = (one: Promised) => <Entry key={one.id} promise={one} {...props} open={opened === one.id} onToggle={() => onOpened(opened === one.id ? undefined : one.id)} />;
+  const entry = (one: Promised) => <Entry key={one.id} promise={one} {...props} open={opened === one.id} onToggle={(to = ".fu-main") => (onOpened(opened === one.id ? undefined : one.id), focusOn(`[data-id="${one.id}"] ${to}`))} />;
   return (
     <section className="fu-section" data-list-of aria-label="Your list">
       <div className="fu-filters">
         <div className="fu-tabs" role="group" aria-label="Show">
-          {TABS.map(([which, name]) => (
+          {TABS.filter(([which]) => which !== "nobody" || tab === which || count(which) > 0).map(([which, name]) => (
             <button key={which} type="button" aria-pressed={tab === which} onClick={() => onTab(which)}>
               {name} <span className="fu-count">{count(which)}</span>
             </button>
           ))}
         </div>
-        {names.length === 0 ? null : (
-          <select className="fu-field fu-select" aria-label="Person" value={person} onChange={(event) => onPerson(event.target.value)}>
-            <option value="">Everyone</option>
-            {names.map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
-        )}
-        {person === "" ? null : (
-          <Button look="quiet" onClick={() => setRenaming(!renaming)}>
-            Rename
-          </Button>
-        )}
+        <div className="fu-narrow">
+          {book.promises.length <= FEW && find === "" ? null : (
+            <input type="search" className="fu-field fu-find" aria-label="Find in the list" placeholder="Find" value={find} onChange={(event) => setFind(event.target.value)} />
+          )}
+          {names.length === 0 ? null : (
+            <select className="fu-field fu-select" aria-label="Person" value={person} onChange={(event) => onPerson(event.target.value)}>
+              <option value="">Everyone</option>
+              {names.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          )}
+          {person === "" ? null : (
+            <Button look="quiet" onClick={() => setRenaming(!renaming)}>
+              Rename
+            </Button>
+          )}
+        </div>
       </div>
       {person === "" || !renaming ? null : (
         <Rename
@@ -62,11 +67,23 @@ export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab
           person={person}
           onClose={() => setRenaming(false)}
           onRename={async (to) => {
-            if (!(await held.act({ do: "rename", from: person, to }))) return;
+            if ((await held.act({ do: "rename", from: person, to })) === undefined) return;
             setRenaming(false);
             onPerson(to.trim());
           }}
         />
+      )}
+      {news.length === 0 ? null : (
+        <div className="fu-group">
+          <h3>
+            Updates from your notes <span className="fu-count">{news.length}</span>
+          </h3>
+          <ul className="fu-cards" data-cards="news">
+            {news.map((change, at) => (
+              <News key={change.id} change={change} at={at} {...props} />
+            ))}
+          </ul>
+        </div>
       )}
       {groups.map(({ group, promises }) => (
         <div key={group} className="fu-group" data-late={group === "Late" || undefined}>
@@ -77,9 +94,9 @@ export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab
         </div>
       ))}
       {closed.length === 0 ? null : <ul className="fu-list">{closed.map(entry)}</ul>}
-      {groups.length + closed.length > 0 ? null : (
+      {groups.length + closed.length + news.length > 0 ? null : (
         <p className="fu-empty">
-          {tab === "closed" ? "Nothing closed yet." : tab === "mine" ? "You owe nobody anything." : tab === "theirs" ? "You aren't waiting on anyone." : "Nothing is open."}
+          {wanted !== "" || person !== "" ? "Nothing here matches." : tab === "closed" ? "Nothing closed yet." : tab === "mine" ? "You owe nobody anything." : tab === "theirs" ? "You aren't waiting on anyone." : tab === "nobody" ? "Everything has an owner." : "Nothing is open."}
         </p>
       )}
     </section>
@@ -113,7 +130,7 @@ function Rename({ person, onRename, onClose }: { person: string; onRename: (to: 
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
-function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: Props & { promise: Promised; open: boolean; onToggle: () => void }) {
+function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: Props & { promise: Promised; open: boolean; onToggle: (to?: string) => void }) {
   const [mode, setMode] = useState<"edit" | "nudge">();
   const { id, who, due, moves, nudged, said, closed, status } = promise;
   const what = capital(promise.what);
@@ -121,14 +138,14 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
   const late = isOpen && groupOf(promise, today) === "Late";
   const theirs = who !== null && who !== ME;
   const close = async (as: "done" | "dropped") => {
-    if (!(await held.act({ do: "close", id, as, day: today }))) return;
-    onDone(`${as === "done" ? "Closed" : "Dropped"}: ${what}.`, { do: "reopen", id });
+    const after = await held.act({ do: "close", id, as, day: today });
+    if (after === undefined) return;
+    onDone(`${as === "done" ? "Closed" : "Dropped"}: ${what}.`, after);
     focusOn("[data-undo]");
   };
-  const openWith = (next: "nudge") => {
-    setMode(next);
-    onToggle();
-  };
+  // Said again since, with nothing changed: often the thing to know.
+  const lately = isOpen && said.length > 1 ? said.at(-1)! : undefined;
+  const nudgedToday = nudged.at(-1) === today;
   return (
     <li className="fu-entry" data-open={open || undefined} data-id={id}>
       <div className="fu-line">
@@ -138,9 +155,7 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
               <path d="M4 8.500l2.700 2.700L12 5.500" />
             </svg>
           </button>
-        ) : (
-          <span className="fu-mark">{status === "done" ? "Done" : "Dropped"}</span>
-        )}
+        ) : null}
         <button
           type="button"
           className="fu-main"
@@ -152,14 +167,20 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
         >
           <span className="fu-what">{what}</span>
           <span className="fu-meta">
+            {isOpen ? null : <span>{status === "done" ? "Done" : "Dropped"}</span>}
             <Owner who={who} />
             {moves.length === 0 ? null : <span>moved {times(moves.length)}</span>}
-            {!isOpen || nudged.length === 0 ? null : <span>nudged {dayText(nudged.at(-1)!, today)}</span>}
+            {!isOpen || nudged.length === 0 ? null : <span>nudged {nudgedToday ? "today" : dayText(nudged.at(-1)!, today)}</span>}
             {!isOpen || due !== null ? null : <span>since {dayText(promise.day, today)}</span>}
           </span>
+          {lately === undefined || open ? null : (
+            <span className="fu-lately">
+              {dayText(lately.day, today)}: “{plainQuote(lately.quote)}”
+            </span>
+          )}
         </button>
-        {late && theirs && !open ? (
-          <Button className="fu-nudge" aria-label={`Nudge ${who} about: ${what}`} onClick={() => openWith("nudge")}>
+        {late && theirs && !open && !nudgedToday ? (
+          <Button className="fu-nudge" aria-label={`Nudge ${who} about: ${what}`} onClick={() => (setMode("nudge"), onToggle(".fu-message textarea"))}>
             Nudge
           </Button>
         ) : null}
@@ -177,7 +198,7 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
               setMode(undefined);
               focusOn(`[data-id="${id}"] .fu-main`);
             }}
-            onSubmit={(values) => held.act({ do: "edit", id, ...values })}
+            onSubmit={(values) => held.act({ do: "edit", id, ...changedIn(promise, values) })}
           />
         </div>
       ) : mode === "nudge" && who !== null ? (
@@ -206,7 +227,11 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
                 </Button>
               </>
             ) : (
-              <Button disabled={held.busy} onClick={async () => (await held.act({ do: "reopen", id })) && focusOn("[data-add]")}>
+              <Button disabled={held.busy} onClick={async () => {
+                  if ((await held.act({ do: "reopen", id })) === undefined) return;
+                  onDone(`Open again: ${what}.`);
+                  focusOn(`[data-id="${id}"] .fu-main`);
+                }}>
                 Reopen
               </Button>
             )}
@@ -244,8 +269,9 @@ function Nudge({ who, book, today, held, onDone, onClose }: Omit<Props, "onOpen"
         <Button
           disabled={held.busy}
           onClick={async () => {
-            if (!(await held.act({ do: "nudged", ids: about.map((one) => one.id), day: today }))) return;
-            onDone(`Noted: you nudged ${who} today.`);
+            const after = await held.act({ do: "nudged", ids: about.map((one) => one.id), day: today });
+            if (after === undefined) return;
+            onDone(`Noted: you nudged ${who} today.`, after);
             onClose();
           }}
         >

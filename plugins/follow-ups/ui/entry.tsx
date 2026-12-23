@@ -2,18 +2,20 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "./shared/parts";
 import { useEscape } from "./api";
-import { type Book, capital, dayText, LONGEST, ME, nameOf, people, type Said } from "./rules";
+import { type Book, capital, dayText, known, LONGEST, ME, nameOf, type Said } from "./rules";
 
+/** A quote without the list mark it was pasted with. */
+export const plainQuote = (quote: string) => quote.replace(/^\s*[-*•]\s+/, "");
 /** The words in the notes, with the day and a way to see them in place. */
 export function Quote({ said, today, onOpen, label }: { said: Said; today: string; onOpen: ((said: Said) => void) | undefined; label?: string }) {
   return (
     <figure className="fu-quote">
-      <blockquote>{said.quote}</blockquote>
+      <blockquote>{plainQuote(said.quote)}</blockquote>
       <figcaption>
         {label === undefined ? "" : `${label}, `}
         {dayText(said.day, today)}
         {onOpen === undefined ? null : (
-          <button type="button" className="fu-link" onClick={() => onOpen(said)}>
+          <button type="button" className="fu-link" aria-label={`Show in notes, ${dayText(said.day, today)}: ${plainQuote(said.quote)}`} onClick={() => onOpen(said)}>
             Show in notes
           </button>
         )}
@@ -27,8 +29,14 @@ export interface Values {
   readonly what: string;
   readonly due: string | null;
 }
+/** Only what the form changed in `from`: another window may have changed the rest meanwhile. */
+export const changedIn = (from: Values, to: Values): Partial<Values> => ({
+  ...(to.what === capital(from.what) ? {} : { what: to.what }),
+  ...(to.who === (from.who === null ? null : nameOf(from.who)) ? {} : { who: to.who }),
+  ...(to.due === from.due ? {} : { due: to.due }),
+});
 /** What, who and when, to add or to change. */
-export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Book; from?: Values; submit: string; onSubmit: (values: Values) => Promise<boolean>; onClose: () => void }) {
+export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Book; from?: Values; submit: string; onSubmit: (values: Values) => Promise<Book | undefined>; onClose: () => void }) {
   const [what, setWhat] = useState(from === undefined ? "" : capital(from.what));
   const [who, setWho] = useState(from === undefined ? "You" : from.who === null ? "" : nameOf(from.who));
   const [due, setDue] = useState(from?.due ?? "");
@@ -47,7 +55,7 @@ export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Boo
         setSending(true);
         const done = await onSubmit({ who: who.trim() === "" ? null : who, what, due: due === "" ? null : due });
         setSending(false);
-        if (done) onClose();
+        if (done !== undefined) onClose();
       }}
     >
       <label className="fu-wide">
@@ -58,7 +66,7 @@ export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Boo
         <span>Who</span>
         <input ref={second} className="fu-field" value={who} maxLength={LONGEST.who} list={names} placeholder="No owner" onChange={(event) => setWho(event.target.value)} />
         <datalist id={names}>
-          {["You", ...people(book)].map((name) => (
+          {["You", ...known(book)].map((name) => (
             <option key={name} value={name} />
           ))}
         </datalist>

@@ -2,8 +2,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "./shared/parts";
 import { newId } from "./shared/page";
-import { keepDraft, readDraft, type Draft, type Held } from "./api";
-import { type Book, LONGEST, plainTranscript } from "./rules";
+import { keepDraft, NONE, readDraft, type Draft, type Held } from "./api";
+import { type Book, LONGEST, plainTranscript, titleOf } from "./rules";
 
 export function PasteForm({ book, today, held, onSent, onClose, extra }: { book: Book; today: string; held: Held; onSent: () => void; onClose?: () => void; extra?: ReactNode }) {
   const [draft, setDraft] = useState(readDraft);
@@ -13,16 +13,25 @@ export function PasteForm({ book, today, held, onSent, onClose, extra }: { book:
   // The same notes sent twice, after an answer that got lost, are the same notes.
   const id = useRef(newId("n"));
   const file = useRef<HTMLInputElement>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const field = useId();
   const change = (part: Partial<Draft>) => {
     const next = { ...draft, ...part };
     setDraft(next);
     keepDraft(next);
     setTrouble(undefined);
+    id.current = newId("n");
   };
-  // A reply's button can add to the draft while this form is open.
+  // A reply's button, in another window, can add to the draft while this form is open. Anything else typed there stays there.
   useEffect(() => {
-    const onFocus = () => setDraft(readDraft());
+    const onFocus = () => {
+      const kept = readDraft();
+      setDraft((now) => (now.text === "" || kept.text.startsWith(now.text) ? { ...kept, title: now.title || kept.title, day: now.day ?? kept.day } : now));
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
@@ -39,12 +48,14 @@ export function PasteForm({ book, today, held, onSent, onClose, extra }: { book:
       return document.getElementById(`${field}-me`)?.focus();
     }
     setSending(true);
-    const going = held.send("read", { id: id.current, title: draft.title.trim(), day: draft.day ?? today, me, text: plainTranscript(draft.text) });
-    const done = await going;
+    // Sent notes are no draft. Notes typed in a new form meanwhile are.
+    keepDraft(NONE);
+    const text = plainTranscript(draft.text);
+    const done = await held.send("read", { id: id.current, title: draft.title.trim() || titleOf(text), day: draft.day ?? today, me, text });
+    if (done === undefined && readDraft().text === "") keepDraft(draft);
+    if (!here.current) return;
     setSending(false);
-    if (!done) return;
-    keepDraft({ text: "", title: "", day: null });
-    onSent();
+    if (done !== undefined) onSent();
   };
   const long = draft.text.length > LONGEST.text;
   return (
@@ -69,7 +80,7 @@ export function PasteForm({ book, today, held, onSent, onClose, extra }: { book:
           <input className="fu-field" type="date" value={draft.day ?? today} max={today} disabled={sending} onChange={(event) => change({ day: event.target.value === "" || event.target.value === today ? null : event.target.value })} />
         </label>
         <label>
-          <span>Your name in the notes</span>
+          <span>Your name in the notes (needed)</span>
           <input id={`${field}-me`} className="fu-field" value={me} placeholder="Alex, AK" disabled={sending} onChange={(event) => setMe(event.target.value)} />
         </label>
       </div>

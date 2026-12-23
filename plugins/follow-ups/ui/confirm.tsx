@@ -1,64 +1,58 @@
-/** What the notes say, waiting for a yes: news about promises on the list first, then new ones. */
+/** What waits for a yes: news about promises on the list, and new promises. */
 import { useState } from "react";
 import { Button } from "./shared/parts";
-import { focusOn, type Held } from "./api";
-import { EntryForm, Owner, Quote } from "./entry";
+import { focusOn, type Held, nextCard } from "./api";
+import { changedIn, EntryForm, Owner, plainQuote, Quote } from "./entry";
 import { type Book, capital, type Change, dayText, type Promised, type Said, waiting } from "./rules";
 
-export type Undo = (said: string, back?: Parameters<Held["act"]>[0]) => void;
-interface Props {
+/** Says what was done. With the record after it, the user can take it back. */
+export type Done = (said: string, after?: Book) => void;
+export interface Props {
   readonly book: Book;
   readonly today: string;
   readonly held: Held;
-  readonly onDone: Undo;
+  readonly onDone: Done;
   readonly onOpen: (said: Said) => void;
 }
-const NEXT = ["[data-confirm] [data-first]", "[data-undo]", "[data-add]"];
+/** More new promises than this, and the rest wait behind a press: the list below them matters too. */
+const AT_ONCE = 5;
 
-export function ToConfirm(props: Props) {
+export function NewPromises(props: Props) {
   const { book, held, onDone } = props;
-  const { changes, fresh } = waiting(book);
-  if (changes.length + fresh.length === 0) return null;
+  const [all, setAll] = useState(false);
+  const { fresh } = waiting(book);
+  if (fresh.length === 0) return null;
   const owned = fresh.filter((one) => one.who !== null);
+  const shown = all ? fresh : fresh.slice(0, AT_ONCE);
   return (
-    <section className="fu-section" data-confirm aria-label="To confirm">
-      {changes.length === 0 ? null : (
-        <>
-          <h3>
-            Updates from your notes <span className="fu-count">{changes.length}</span>
-          </h3>
-          <ul className="fu-cards">
-            {changes.map((change) => (
-              <News key={change.id} change={change} {...props} />
-            ))}
-          </ul>
-        </>
-      )}
-      {fresh.length === 0 ? null : (
-        <>
-          <div className="fu-head">
-            <h3>
-              New promises <span className="fu-count">{fresh.length}</span>
-            </h3>
-            {owned.length < 2 ? null : (
-              <Button
-                disabled={held.busy}
-                onClick={async () => {
-                  if (!(await held.act({ do: "confirm", ids: owned.map((one) => one.id) }))) return;
-                  onDone(`Added ${owned.length}.`);
-                  focusOn(...NEXT);
-                }}
-              >
-                {owned.length === fresh.length ? `Add all ${owned.length}` : `Add the ${owned.length} with an owner`}
-              </Button>
-            )}
-          </div>
-          <ul className="fu-cards">
-            {fresh.map((promise) => (
-              <Fresh key={promise.id} promise={promise} {...props} />
-            ))}
-          </ul>
-        </>
+    <section className="fu-section" data-confirm>
+      <div className="fu-head">
+        <h2>
+          New promises <span className="fu-count">{fresh.length}</span>
+        </h2>
+        {owned.length < 2 ? null : (
+          <Button
+            disabled={held.busy}
+            onClick={async () => {
+              const after = await held.act({ do: "confirm", ids: owned.map((one) => one.id) });
+              if (after === undefined) return;
+              onDone(`Added ${owned.length}.`, after);
+              focusOn(...nextCard("fresh", 0));
+            }}
+          >
+            {owned.length === fresh.length ? `Add all ${owned.length}` : `Add the ${owned.length} with an owner`}
+          </Button>
+        )}
+      </div>
+      <ul className="fu-cards" data-cards="fresh">
+        {shown.map((promise, at) => (
+          <Fresh key={promise.id} promise={promise} at={at} {...props} />
+        ))}
+      </ul>
+      {shown.length === fresh.length ? null : (
+        <button type="button" className="fu-link" onClick={() => (setAll(true), focusOn(...nextCard("fresh", AT_ONCE)))}>
+          Show {fresh.length - shown.length} more
+        </button>
       )}
     </section>
   );
@@ -66,21 +60,33 @@ export function ToConfirm(props: Props) {
 
 const SAYS = { done: "Looks done", dropped: "No longer needed", moved: "New date" } as const;
 
-function News({ change, book, today, held, onDone, onOpen }: Props & { change: Change }) {
+/** News about one promise, in place of its row: until it is answered, the row would say what may no longer be true. */
+export function News({ change, at, book, today, held, onDone, onOpen }: Props & { change: Change; at: number }) {
   const promise = book.promises.find((one) => one.id === change.promise);
   if (promise === undefined) return null;
   const { kind, due } = change;
   const what = capital(promise.what);
-  const [yes, no, said] = {
-    done: ["Close it", "Still open", "Closed"],
-    dropped: ["Drop it", "Keep it", "Dropped"],
-    moved: [`Move to ${due === null ? "" : dayText(due, today)}`, promise.due === null ? "Keep it without a date" : `Keep ${dayText(promise.due, today)}`, "Moved"],
-  }[kind] as [string, string, string];
+  const [yes, no] = {
+    done: ["Close it", "Still open"],
+    dropped: ["Drop it", "Keep it"],
+    moved: [`Move to ${due === null ? "" : dayText(due, today)}`, promise.due === null ? "Keep it without a date" : `Keep ${dayText(promise.due, today)}`],
+  }[kind] as [string, string];
+  // The model can take one for the other.
+  const other = { done: ["dropped", "No longer needed"], dropped: ["done", "It's done"], moved: undefined }[kind] as ["done" | "dropped", string] | undefined;
+  const answer = async (act: Parameters<Held["act"]>[0], said: string) => {
+    const after = await held.act(act);
+    if (after === undefined) return;
+    onDone(`${said}: ${what}.`, after);
+    focusOn(...nextCard("news", at));
+  };
+  const accept = (as?: "done" | "dropped") => answer({ do: "accept", change: change.id, ...(as === undefined ? {} : { as }) }, { done: "Closed", dropped: "Dropped", moved: "Moved" }[as ?? kind]);
   const first = promise.said[0];
   return (
-    <li className="fu-card" data-kind={kind}>
-      <p className="fu-says">{SAYS[kind]}</p>
-      <p className="fu-what">{what}</p>
+    <li className="fu-card" data-kind={kind} data-id={promise.id}>
+      <div className="fu-top">
+        <p className="fu-what">{what}</p>
+        <p className="fu-says">{SAYS[kind]}</p>
+      </div>
       <p className="fu-meta">
         <Owner who={promise.who} />
         {promise.due === null ? null : <span>due {dayText(promise.due, today)}</span>}
@@ -90,65 +96,61 @@ function News({ change, book, today, held, onDone, onOpen }: Props & { change: C
         <Quote said={change.said} today={today} onOpen={onOpen} label="Now" />
       </div>
       <div className="fu-actions">
-        <Button
-          data-first
-          disabled={held.busy}
-          onClick={async () => {
-            if (!(await held.act({ do: "accept", change: change.id }))) return;
-            onDone(`${said}: ${what}.`, { do: kind === "moved" ? "unmove" : "reopen", id: promise.id });
-            focusOn(...NEXT);
-          }}
-        >
+        <Button data-first aria-label={`${yes}: ${what}`} disabled={held.busy} onClick={() => void accept()}>
           {yes}
         </Button>
-        <Button look="quiet" disabled={held.busy} onClick={async () => (await held.act({ do: "dismiss", change: change.id })) && focusOn(...NEXT)}>
+        <Button look="quiet" aria-label={`${no}: ${what}`} disabled={held.busy} onClick={() => void answer({ do: "dismiss", change: change.id }, "Kept")}>
           {no}
         </Button>
+        {other === undefined ? null : (
+          <Button look="quiet" aria-label={`${other[1]}: ${what}`} disabled={held.busy} onClick={() => void accept(other[0])}>
+            {other[1]}
+          </Button>
+        )}
       </div>
     </li>
   );
 }
 
-function Fresh({ promise, book, today, held, onDone, onOpen }: Props & { promise: Promised }) {
+function Fresh({ promise, at, book, today, held, onDone, onOpen }: Props & { promise: Promised; at: number }) {
   const [editing, setEditing] = useState(false);
-  const { id, who, what, due, words, said } = promise;
+  const { id, who, due, words, said } = promise;
+  const what = capital(promise.what);
   if (editing)
     return (
       <li className="fu-card">
-        <EntryForm book={book} from={promise} submit="Save" onClose={() => setEditing(false)} onSubmit={(values) => held.act({ do: "edit", id, ...values })} />
+        <EntryForm
+          book={book}
+          from={promise}
+          submit="Save"
+          onClose={() => (setEditing(false), focusOn(...nextCard("fresh", at)))}
+          onSubmit={(values) => held.act({ do: "edit", id, ...changedIn(promise, values) })}
+        />
       </li>
     );
+  const answer = async (act: "confirm" | "skip") => {
+    const after = await held.act(act === "confirm" ? { do: "confirm", ids: [id] } : { do: "skip", id });
+    if (after === undefined) return;
+    onDone(`${act === "confirm" ? "Added" : "Skipped"}: ${what}.`, after);
+    focusOn(...nextCard("fresh", at));
+  };
   return (
     <li className="fu-card" data-fresh>
-      <p className="fu-what">{capital(what)}</p>
+      <p className="fu-what">{what}</p>
       <p className="fu-meta">
         <Owner who={who} />
         {due === null ? <span>no date</span> : <span>due {dayText(due, today)}</span>}
-        {due === null || words === null ? null : <span className="fu-faint">“{words}”</span>}
+        {due === null || words === null ? null : <span className="fu-faint">“{plainQuote(words)}”</span>}
       </p>
       {said[0] === undefined ? null : <Quote said={said[0]} today={today} onOpen={onOpen} />}
       <div className="fu-actions">
-        <Button
-          data-first
-          disabled={held.busy}
-          onClick={async () => {
-            if (await held.act({ do: "confirm", ids: [id] })) focusOn(...NEXT);
-          }}
-        >
+        <Button data-first aria-label={`Add: ${what}`} disabled={held.busy} onClick={() => void answer("confirm")}>
           Add
         </Button>
-        <Button look="quiet" onClick={() => setEditing(true)}>
+        <Button look="quiet" aria-label={`${who === null ? "Give it an owner" : "Edit"}: ${what}`} onClick={() => setEditing(true)}>
           {who === null ? "Give it an owner" : "Edit"}
         </Button>
-        <Button
-          look="quiet"
-          disabled={held.busy}
-          onClick={async () => {
-            if (!(await held.act({ do: "skip", id }))) return;
-            onDone(`Skipped: ${capital(what)}.`, { do: "reopen", id });
-            focusOn(...NEXT);
-          }}
-        >
+        <Button look="quiet" aria-label={`Skip: ${what}`} disabled={held.busy} onClick={() => void answer("skip")}>
           Skip
         </Button>
       </div>

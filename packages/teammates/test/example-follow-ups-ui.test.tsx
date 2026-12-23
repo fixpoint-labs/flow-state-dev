@@ -41,9 +41,9 @@ describe("follow-ups screens", () => {
     await press("Find follow-ups");
     // Whose promise "I" is depends on it, so it is asked for.
     expect((await screen.findByRole("alert")).textContent).toMatch(/Add your name/);
-    fireEvent.change(screen.getByLabelText("Your name in the notes"), { target: { value: "Alex" } });
+    fireEvent.change(screen.getByLabelText(/^Your name/), { target: { value: "Alex" } });
     await press("Find follow-ups");
-    await press("Add");
+    await press(/^Add: /);
     expect(await button(/^All open 1/)).toBeTruthy();
 
     await press("Add notes");
@@ -54,9 +54,11 @@ describe("follow-ups screens", () => {
     const card = screen.getByText("Looks done").closest("li")!;
     expect(within(card).getByText(promise)).toBeTruthy();
     expect(within(card).getByText(done)).toBeTruthy();
-    await press("Close it");
+    await press(/^Close it: /);
     expect(await button(/^Closed 1/)).toBeTruthy();
+    // Back as it was: open, with the news still to answer.
     await press("Undo");
+    expect(await screen.findByText("Looks done", {}, LONG)).toBeTruthy();
     expect(await button(/^All open 1/)).toBeTruthy();
   }, 60_000);
 
@@ -64,7 +66,7 @@ describe("follow-ups screens", () => {
     await open();
     await press("Show me a sample");
     expect(await screen.findByText("Sample.")).toBeTruthy();
-    fireEvent.click((await screen.findAllByRole("button", { name: "Show in notes" }))[1]!);
+    await press(/^Show in notes.*numbers went out/);
     expect((await screen.findByText(/the Q3 numbers went out to finance/, { selector: "mark" }, LONG)).tagName).toBe("MARK");
     await press("Back");
     await press("Remove sample");
@@ -75,8 +77,8 @@ describe("follow-ups screens", () => {
   it("works as a page too: the address says which promise is open, and a link finds one that is closed", async () => {
     const [app, Page] = await Promise.all([openedFollowUps(reader([])), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
     await app.run("loadSample", { today: "2026-12-22" });
-    const { promises } = await app.show();
-    const [here, closed] = [promises.find((one) => one.status === "open")!, promises.find((one) => one.status === "done")!];
+    const { promises, changes } = await app.show();
+    const [here, closed] = [promises.find((one) => one.status === "open" && !changes.some((change) => change.promise === one.id))!, promises.find((one) => one.status === "done")!];
     const went: unknown[] = [];
     const page = (item?: string) => (
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
@@ -99,9 +101,38 @@ describe("follow-ups screens", () => {
     expect(went.at(-1)).toEqual([SLUG, undefined]);
   }, 60_000);
 
+  it("says once what a promise is now: news stands in place of its row, with no nudge", async () => {
+    await open();
+    await press("Show me a sample");
+    const card = (await screen.findByText("Looks done")).closest("li")!;
+    expect(within(card).getByText("Send the Q3 numbers to finance")).toBeTruthy();
+    expect(screen.getAllByText("Send the Q3 numbers to finance")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /^Nudge Dana/ })).toBeNull();
+    // Still late once the user says so.
+    await press(/^Still open: Send the Q3 numbers/);
+    expect(await button(/^Nudge Dana about/)).toBeTruthy();
+  }, 60_000);
+
+  it("keeps the meeting's day while the notes are fetched from another window, and what is typed while others are read", async () => {
+    const model = reader([{ promises: [], updates: [] }]);
+    const { app } = await open(model);
+    fireEvent.change(await screen.findByLabelText("Held on", {}, LONG), { target: { value: "2026-12-01" } });
+    fireEvent(window, new Event("focus"));
+    expect((screen.getByLabelText("Held on") as HTMLInputElement).value).toBe("2026-12-01");
+    fireEvent.change(screen.getByLabelText(/^Your name/), { target: { value: "Alex" } });
+    fireEvent.change(screen.getByLabelText("Meeting notes or transcript"), { target: { value: "Notes A" } });
+    await press("Find follow-ups");
+    expect(localStorage.getItem("follow-ups.draft")).toBeNull();
+    localStorage.setItem("follow-ups.draft", JSON.stringify({ text: "Notes B", title: "", day: null }));
+    await waitFor(async () => expect((await app.show()).notes).toMatchObject([{ state: "read", day: "2026-12-01", title: "Notes A" }]), LONG);
+    await press("Add notes");
+    expect((screen.getByLabelText("Meeting notes or transcript") as HTMLTextAreaElement).value).toBe("Notes B");
+  }, 60_000);
+
   it("writes one nudge for everything a person owes, and records it only when the user says it went out", async () => {
     const { app } = await open();
     await press("Show me a sample");
+    await press(/^Keep .*: Get the Brightline/);
     await press(/^Nudge Sam about/);
     const text = (await screen.findByLabelText(/Nothing is sent from here/)) as HTMLTextAreaElement;
     expect(text.value).toMatch(/^Hi Sam,[^]*Get the Brightline contract signed \(was due/);

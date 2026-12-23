@@ -1,14 +1,14 @@
 /** Follow-ups' screen, drawn by the page and by the sheet. */
-import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Button, Loading, Problem, SampleNote } from "./shared/parts";
 import { PluginIcon } from "./shared/icon";
 import { focusOn, type Held, useHeld, useToday } from "./api";
-import { ToConfirm } from "./confirm";
+import { type Done, NewPromises } from "./confirm";
 import { EntryForm } from "./entry";
-import { List } from "./list";
+import { List, type Tab } from "./list";
 import { Library, Source } from "./notes";
 import { PasteForm } from "./paste";
-import { type Act, type Book, isReading, isStuck, type Note as Notes, type Said } from "./rules";
+import { type Book, isReading, isStuck, type Note as Notes, pressing, type Said } from "./rules";
 import "./follow-ups.css";
 
 interface Shown {
@@ -21,25 +21,32 @@ interface Shown {
 export function FollowUps({ item, onItem, top }: Shown & { top?: Ref<HTMLDivElement> }) {
   const held = useHeld();
   const today = useToday();
-  const { book, failed, refresh, problem } = held;
+  const { book, failed, refresh } = held;
   const empty = book !== undefined && book.notes.length === 0 && book.promises.length === 0;
+  // One screen gave way to the other, and took what had the keyboard with it.
+  const was = useRef<boolean>(undefined);
+  useEffect(() => {
+    if (book === undefined) return;
+    if (was.current !== undefined && was.current !== empty) focusOn(...(empty ? ["[data-paste]"] : ["[data-cards=\"news\"] [data-first]", "[data-cards] [data-first]", "[data-add]"]));
+    was.current = empty;
+  }, [book === undefined, empty]);
   return (
     // A new element when the first screen gives way, so the next one starts at its beginning too.
     <div key={empty ? "first" : "desk"} className="fu-root" ref={top}>
       {failed === undefined ? null : <Problem onRetry={refresh}>{book === undefined ? "This didn't load." : "This may be out of date."}</Problem>}
-      {book === undefined ? failed === undefined ? <Loading /> : null : empty ? <First book={book} today={today} held={held} problem={problem} /> : <Desk book={book} today={today} held={held} item={item} onItem={onItem} />}
+      {book === undefined ? failed === undefined ? <Loading /> : null : empty ? <First book={book} today={today} held={held} /> : <Desk book={book} today={today} held={held} item={item} onItem={onItem} />}
     </div>
   );
 }
 
-function First({ book, today, held, problem }: { book: Book; today: string; held: Held; problem: string | undefined }) {
+function First({ book, today, held }: { book: Book; today: string; held: Held }) {
   const [adding, setAdding] = useState(false);
   return (
     <div className="fu-first">
       <PluginIcon size={52} />
       <h2>Keep track of what people promised in your meetings</h2>
       <p>Paste your notes. You see who promised what and by when, and later notes tell you what is done.</p>
-      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      <Trouble held={held} />
       <PasteForm
         book={book}
         today={today}
@@ -67,67 +74,105 @@ function Desk({ book, today, held: whole, item, onItem }: Shown & { book: Book; 
   const open = onItem === undefined ? kept : item;
   const setOpen = onItem ?? setKept;
   const adding = item === "add";
-  const [form, setForm] = useState<"notes" | "one" | undefined>(adding ? "notes" : undefined);
+  const [form, setForm] = useState<"notes" | "one">();
   const [source, setSource] = useState<Said>();
-  const [done, setDone] = useState<{ said: string; back?: Act }>();
-  const [tab, setTab] = useState<"all" | "mine" | "theirs" | "closed">("all");
+  const [done, setDone] = useState<{ said: string; of: number | undefined }>();
+  const [tab, setTab] = useState<Tab>("all");
   const [person, setPerson] = useState("");
-  useEffect(() => {
-    if (adding) setForm("notes");
-  }, [adding]);
+  const now = Date.now();
+  const reading = book.notes.some((note) => isReading(note, now));
   const closeNotes = () => {
     setForm(undefined);
     if (open === "add") setOpen(undefined);
   };
-  // A link can open a promise that the list doesn't show as it is now.
-  const status = book.promises.find((one) => one.id === open)?.status;
   useEffect(() => {
-    if (status === undefined) return;
-    setTab((now) => (status === "open" ? (now === "closed" ? "all" : now) : "closed"));
-  }, [open, status]);
+    // Sent from the first screen, which this one has just replaced.
+    if (adding && reading) closeNotes();
+    else if (adding) setForm("notes");
+  }, [adding]);
+  // A link can open a promise that the list doesn't show as it is now. Not when the user closes the one that is open.
+  const status = book.promises.find((one) => one.id === open)?.status;
+  const there = status !== undefined;
+  useEffect(() => {
+    if (there) setTab((now) => (status === "open" ? (now === "closed" ? "all" : now) : "closed"));
+  }, [open, there]);
+  const onDone: Done = (said, after) => setDone({ said, of: after?.undo?.of });
+  // Nothing to take back: it was read, so it goes by itself.
+  useEffect(() => {
+    if (done === undefined || done.of !== undefined) return;
+    const timer = setTimeout(() => setDone(undefined), 6_000);
+    return () => clearTimeout(timer);
+  }, [done]);
   // What was said about the last change goes when the next one is made.
-  const held: Held = { ...whole, act: (act) => (setDone(undefined), whole.act(act)) };
-  const onDone = (said: string, back?: Act) => setDone({ said, back });
-  if (source !== undefined) return <Source said={source} book={book} today={today} onBack={() => (setSource(undefined), focusOn("[data-add]"))} />;
-  const parts = { book, today, held, onDone, onOpen: setSource };
-  const now = Date.now();
-  const listing = book.promises.some((one) => one.status !== "proposed" && one.status !== "skipped");
+  const held: Held = { ...whole, act: (act) => (setDone(undefined), whole.act(act)), send: (action, input) => (setDone(undefined), whole.send(action, input)) };
+  const opener = useRef<HTMLElement>(null);
+  const onOpen = (said: Said) => {
+    opener.current = document.activeElement as HTMLElement | null;
+    setSource(said);
+  };
+  const parts = { book, today, held, onDone, onOpen };
+  const listing = book.changes.length > 0 || book.promises.some((one) => one.status !== "proposed" && one.status !== "skipped");
+  const summary = pressing(book, today);
   return (
     <>
-      {book.sample ? <SampleNote busy={held.busy} onRemove={() => void held.act({ do: "clear" })}>Three made-up meetings. Your own notes replace them.</SampleNote> : null}
-      <div className="fu-actions">
-        <Button data-add look="primary" aria-expanded={form === "notes"} onClick={() => (form === "notes" ? closeNotes() : (setForm("notes"), focusOn("[data-paste]")))}>
-          Add notes
-        </Button>
-        <Button aria-expanded={form === "one"} onClick={() => setForm(form === "one" ? undefined : "one")}>
-          Add one by hand
-        </Button>
-      </div>
-      {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
-      {form === "notes" ? <PasteForm book={book} today={today} held={held} onSent={() => (closeNotes(), focusOn("[data-confirm] [data-first]", "[data-add]"))} onClose={closeNotes} /> : null}
-      {form === "one" ? <EntryForm book={book} submit="Add" onClose={() => (setForm(undefined), focusOn("[data-add]"))} onSubmit={(values) => held.act({ do: "add", ...values, day: today })} /> : null}
-      <Reads book={book} now={now} held={held} />
-      <div className="fu-desk" data-list={listing || undefined}>
-        <ToConfirm {...parts} />
-        {listing ? <List {...parts} tab={tab} person={person} onTab={setTab} onPerson={setPerson} opened={open} onOpened={setOpen} /> : null}
-        <Library book={book} today={today} held={held} open={onItem !== undefined} />
-      </div>
-      <div role="status" className="fu-done" data-shown={done !== undefined || undefined}>
-        {done === undefined ? null : (
-          <>
-            <span>{done.said}</span>
-            {done.back === undefined ? null : (
-              <Button data-undo disabled={held.busy} onClick={async () => (await held.act(done.back!)) && (setDone(undefined), focusOn("[data-confirm] [data-first]", "[data-add]"))}>
-                Undo
-              </Button>
-            )}
-            <Button look="quiet" onClick={() => (setDone(undefined), focusOn("[data-add]"))}>
-              Dismiss
-            </Button>
-          </>
+      {source === undefined ? null : <Source said={source} book={book} today={today} onBack={() => (setSource(undefined), setTimeout(() => opener.current?.focus(), 30))} />}
+      {/* Kept while notes are open, so Back lands where the user was. */}
+      <div className="fu-all" hidden={source !== undefined}>
+        {book.sample ? <SampleNote busy={held.busy} onRemove={() => void held.act({ do: "clear" })}>Three made-up meetings. Your own notes replace them.</SampleNote> : null}
+        <div className="fu-actions">
+          <Button data-add look="primary" aria-expanded={form === "notes"} onClick={() => (form === "notes" ? closeNotes() : (setForm("notes"), focusOn("[data-paste]")))}>
+            Add notes
+          </Button>
+          <Button aria-expanded={form === "one"} onClick={() => setForm(form === "one" ? undefined : "one")}>
+            Add one by hand
+          </Button>
+        </div>
+        <Trouble held={held} />
+        {form === "notes" ? <PasteForm book={book} today={today} held={held} onSent={() => (closeNotes(), focusOn("[data-cards=\"news\"] [data-first]", "[data-cards] [data-first]", "[data-add]"))} onClose={() => (closeNotes(), focusOn("[data-add]"))} /> : null}
+        {form === "one" ? <EntryForm book={book} submit="Add" onClose={() => (setForm(undefined), focusOn("[data-add]"))} onSubmit={(values) => held.act({ do: "add", ...values, day: today })} /> : null}
+        <Reads book={book} now={now} held={held} />
+        {!listing || summary === "" ? null : (
+          <button type="button" className="fu-link fu-summary" onClick={() => (document.querySelector(".fu-root [data-list-of]")?.scrollIntoView({ block: "start" }), focusOn("[data-list-of] .fu-tabs button"))}>
+            {summary}
+          </button>
         )}
+        <div className="fu-desk" data-list={listing || undefined}>
+          {/* Beside the list where there is room; else new promises come first and the notes last. */}
+          <div className="fu-aside">
+            <NewPromises {...parts} />
+            <Library book={book} today={today} held={held} open={onItem !== undefined} onOpen={onOpen} onDone={onDone} />
+          </div>
+          {listing ? <List {...parts} tab={tab} person={person} onTab={setTab} onPerson={setPerson} opened={open} onOpened={setOpen} /> : null}
+        </div>
+        <div role="status" className="fu-done" data-shown={done !== undefined || undefined}>
+          {done === undefined ? null : (
+            <>
+              <span>{done.said}</span>
+              {done.of === undefined ? null : (
+                <Button data-undo disabled={held.busy} onClick={async () => (await held.act({ do: "undo", of: done.of! })) !== undefined && focusOn("[data-cards=\"news\"] [data-first]", "[data-cards] [data-first]", "[data-add]")}>
+                  Undo
+                </Button>
+              )}
+              <Button look="quiet" onClick={() => (setDone(undefined), focusOn("[data-add]"))}>
+                Dismiss
+              </Button>
+            </>
+          )}
+        </div>
       </div>
     </>
+  );
+}
+
+/** Why the last thing wasn't done. Not beside "this may be out of date", which says it already. */
+function Trouble({ held: { problem, refused, failed } }: { held: Held }) {
+  if (problem === undefined || (failed !== undefined && !refused)) return null;
+  return refused ? (
+    <p role="alert" className="fu-note">
+      {problem}
+    </p>
+  ) : (
+    <Problem>{problem}</Problem>
   );
 }
 
@@ -139,7 +184,7 @@ function Reads({ book, now, held }: { book: Book; now: number; held: Held }) {
   return (
     <>
       <div role="status" className="fu-reads">
-        {reading !== undefined ? <Note reading>Reading “{reading.title}”. You can close this, it carries on.</Note> : last?.state === "read" && now - last.at < 3_600_000 ? <Outcome note={last} /> : null}
+        {reading !== undefined ? <p className="fu-note fu-reading">Reading “{reading.title}”. It carries on if you leave.</p> : last?.state === "read" && now - last.at < 3_600_000 ? <Outcome note={last} /> : null}
       </div>
       {stuck.map((note) => (
         <Problem key={note.id} onRetry={() => void held.send("again", { id: note.id })}>
@@ -149,11 +194,6 @@ function Reads({ book, now, held }: { book: Book; now: number; held: Held }) {
     </>
   );
 }
-const Note = ({ children, reading }: { children: ReactNode; reading?: boolean }) => (
-  <p className="fu-faint" data-reading={reading || undefined}>
-    {children}
-  </p>
-);
 function Outcome({ note }: { note: Notes }) {
   const { fresh, changes, again, left } = note.found!;
   const parts = [
@@ -162,8 +202,8 @@ function Outcome({ note }: { note: Notes }) {
     left > 0 ? `${left} left out, because the words weren't in the notes` : "",
   ].filter((part) => part !== "");
   return (
-    <Note>
+    <p className="fu-faint">
       Last read, “{note.title}”: {parts.join(", ")}.
-    </Note>
+    </p>
   );
 }

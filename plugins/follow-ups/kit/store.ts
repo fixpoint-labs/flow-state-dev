@@ -7,6 +7,22 @@ import { type Act, apply, type Book, CHANGES, EMPTY, Refused } from "../ui/rules
 
 const day = z.string().nullable();
 const said = z.object({ note: z.string(), day: z.string(), quote: z.string() });
+const promise = z.object({
+  id: z.string(),
+  who: z.string().nullable(),
+  what: z.string(),
+  to: z.string().nullable(),
+  due: day,
+  words: z.string().nullable(),
+  status: z.enum(["proposed", "open", "done", "dropped", "skipped"]),
+  day: z.string(),
+  said: z.array(said),
+  moves: z.array(z.object({ from: day, to: day, said: said.nullable() })),
+  closed: z.object({ day: z.string(), said: said.nullable() }).nullable(),
+  nudged: z.array(z.string()),
+});
+const news = z.object({ id: z.string(), promise: z.string(), kind: z.enum(CHANGES), due: day, words: z.string().nullable(), said });
+/** `Book` as it is stored. The last line has the compiler hold the two together. */
 export const bookSchema = z.object({
   me: z.array(z.string()),
   notes: z.array(
@@ -19,27 +35,13 @@ export const bookSchema = z.object({
       found: z.object({ fresh: z.number(), changes: z.number(), again: z.number(), left: z.number() }).nullable(),
     }),
   ),
-  promises: z.array(
-    z.object({
-      id: z.string(),
-      who: z.string().nullable(),
-      what: z.string(),
-      to: z.string().nullable(),
-      due: day,
-      words: z.string().nullable(),
-      status: z.enum(["proposed", "open", "done", "dropped", "skipped"]),
-      day: z.string(),
-      said: z.array(said),
-      moves: z.array(z.object({ from: day, to: day, said: said.nullable() })),
-      closed: z.object({ day: z.string(), said: said.nullable() }).nullable(),
-      nudged: z.array(z.string()),
-    }),
-  ),
-  changes: z.array(z.object({ id: z.string(), promise: z.string(), kind: z.enum(CHANGES), due: day, words: z.string().nullable(), said })),
+  promises: z.array(promise),
+  changes: z.array(news),
+  undo: z.object({ of: z.number(), promises: z.array(promise), changes: z.array(news) }).nullable(),
   sample: z.boolean(),
   last: z.number(),
   version: z.number(),
-});
+}) satisfies z.ZodType<Book, z.ZodTypeDef, unknown>;
 const textSchema = z.object({ text: z.string() });
 
 export const resources = {
