@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
+import { plusDays } from "../../../plugins/follow-ups/ui/rules";
 import { openedFollowUps, promised, reader, update } from "./example-follow-ups-reader";
 import { closePlugins, loadScreen } from "./example-plugin-host";
 
@@ -145,6 +146,23 @@ describe("follow-ups screens", () => {
     expect((await app.show()).promises.find((one) => one.who === "Sam" && one.status === "open")!.nudged).toEqual([]);
     await press("I sent it");
     await waitFor(async () => expect((await app.show()).promises.find((one) => one.who === "Sam" && one.status === "open")!.nudged).toHaveLength(1), LONG);
+  }, 60_000);
+
+  it("saves only what this form changed, whatever another window changed while it was open", async () => {
+    const { app } = await open();
+    await press("Show me a sample");
+    await press(/^Share the pricing one-pager/);
+    await press("Edit");
+    const { id, due: before } = (await app.show()).promises.find((one) => /pricing one-pager/.test(one.what))!;
+    const due = plusDays(before!, 2);
+    const shown = () => document.querySelector(`[data-id="${id}"] .fu-due`)!.textContent;
+    const was = shown();
+    await app.run("act", { act: { do: "edit", id, due } });
+    // This window has seen it: only the form still has the old day.
+    await waitFor(() => expect(shown()).not.toBe(was), LONG);
+    fireEvent.change(screen.getByLabelText(/^Who/), { target: { value: "Bob" } });
+    await press("Save");
+    await waitFor(async () => expect((await app.show()).promises.find((one) => one.id === id)).toMatchObject({ who: "Bob", due }), LONG);
   }, 60_000);
 
   it("keeps two windows in step", async () => {

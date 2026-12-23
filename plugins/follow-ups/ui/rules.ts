@@ -136,9 +136,8 @@ interface Place {
   readonly start: number;
   readonly end: number;
 }
-/** Everywhere `quote` stands in `text`, word for word. Its lines, and parts joined by "...", must follow one another closely. */
-function* places(text: string, quote: string): Generator<Place> {
-  const hay = bare(text);
+/** Everywhere `quote` stands in the text `hay` was made of, word for word. Its lines, and parts joined by "...", must follow one another closely. */
+function* places(hay: ReturnType<typeof bare>, quote: string): Generator<Place> {
   const parts = quote
     .normalize("NFC")
     .replace(/\[old\]/g, " ")
@@ -163,7 +162,7 @@ function* places(text: string, quote: string): Generator<Place> {
   }
 }
 /** The first place `quote` stands in `text`. */
-export const locate = (text: string, quote: string): Place | undefined => places(text, quote).next().value ?? undefined;
+export const locate = (text: string, quote: string): Place | undefined => places(bare(text), quote).next().value ?? undefined;
 
 const lineOf = (line: string) => bare(line).words.trim();
 /**
@@ -244,8 +243,9 @@ export function nameIn(book: Book, name: string | null): string | null {
 /** Keep of `reading` only what the notes bear out. */
 export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, old: readonly boolean[], reading: Reading): Weighed {
   let left = 0;
+  const hay = bare(text);
   const said = (one: { quote: string; section_day: string }): { said: Said; place: Place } | undefined => {
-    const found = [...places(text, one.quote)];
+    const found = [...places(hay, one.quote)];
     if (found.length === 0) left += 1;
     // The same sentence can stand in the old part and again in the new one.
     const place = found.find((each) => touchesNew(text, old, each));
@@ -257,7 +257,9 @@ export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, 
     const [first, last] = [place.start, place.end].map((to) => text.slice(0, to).split("\n").length - 1) as [number, number];
     const near = text.split("\n").slice(Math.max(0, first - 10), last + 3).join("\n");
     const words = one.due_words.trim() === "" ? undefined : locate(near, one.due_words);
-    if (words === undefined || !isDay(one.due) || Math.abs(daysBetween(said.day, one.due)) > 366) return { due: null, words: null };
+    // Promised already late can be true. Long before the promise, the model took the wrong year.
+    const ahead = isDay(one.due) ? daysBetween(said.day, one.due) : NaN;
+    if (words === undefined || !(ahead >= -31 && ahead <= 366)) return { due: null, words: null };
     return { due: one.due, words: line(near.slice(words.start, words.end), LONGEST.words) };
   };
   const live = book.promises.filter(isLive);
@@ -402,9 +404,7 @@ function decided(book: Book, act: Act, now: number): Book {
       const again = act.weighed.again.filter((one) => live(one.promise));
       let last = book.last;
       const added = fresh.map((one) => ({ ...one, id: `p${(last += 1)}` }));
-      // Newer notes that speak of it as still open outweigh an older closing nobody has confirmed.
-      const outdated = (before: Change) => before.kind !== "moved" && again.some((one) => one.promise === before.promise && one.said.day > before.said.day);
-      const kept = book.changes.filter((before) => !outdated(before) && !changes.some((one) => one.promise === before.promise));
+      const kept = book.changes.filter((before) => !changes.some((one) => one.promise === before.promise));
       return next({
         promises: [
           ...book.promises.map((one) => {
@@ -478,7 +478,7 @@ function decided(book: Book, act: Act, now: number): Book {
     case "undo": {
       const { undo } = book;
       if (undo === null || undo.of !== act.of) throw new Refused("Something else has changed since, so that can't be undone.");
-      return next({ promises: book.promises.map((one) => undo.promises.find((was) => was.id === one.id) ?? one), changes: [...book.changes, ...undo.changes] });
+      return next({ promises: book.promises.map((one) => undo.promises.find((was) => was.id === one.id) ?? one), changes: [...book.changes, ...undo.changes].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))) });
     }
     case "prune": {
       const kept = book.promises.filter((one) => isLive(one));
@@ -511,18 +511,22 @@ function decided(book: Book, act: Act, now: number): Book {
 
 // --- What the screens show -----------------------------------------------------------------------
 
-/** "JB + Marta" is two people. */
-export const ownersOf = (who: string): string[] => who.split(/\s*[+&,]\s*|\s+and\s+/i).filter((one) => one !== "");
+/** "JB + Marta" is two people. "Smith, John", "R&D" and "Sales and Marketing" are one name each. */
+export const ownersOf = (who: string): string[] => who.split(/\s+\+\s+/).filter((one) => one !== "");
 const sorted = (names: readonly string[]) => [...new Set(names)].sort((a, b) => a.localeCompare(b));
 const isName = (who: string | null): who is string => who !== null && who !== ME;
 /** Every name the record writes, to write the next one the same way. */
 export const known = (book: Book): string[] => sorted(book.promises.filter((one) => one.status !== "skipped").flatMap((one) => [one.who, one.to]).filter(isName));
-/** Who promised something, one by one. */
-export const people = (book: Book): string[] => sorted(book.promises.filter((one) => one.status !== "skipped").map((one) => one.who).filter(isName).flatMap(ownersOf));
+/** Who promised something, one by one. "marta" and "Marta" are the same one. */
+export function people(book: Book): string[] {
+  const names = sorted(book.promises.filter((one) => one.status !== "skipped").map((one) => one.who).filter(isName).flatMap(ownersOf));
+  const best = (name: string) => names.filter((one) => same(one, name)).find((one) => one !== one.toLowerCase()) ?? name;
+  return [...new Set(names.map(best))];
+}
 
 export type Whose = "all" | "mine" | "theirs" | "nobody" | { readonly name: string };
 export function isWhose({ who, to }: Promised, whose: Whose): boolean {
-  if (typeof whose === "object") return to === whose.name || (isName(who) && ownersOf(who).includes(whose.name));
+  if (typeof whose === "object") return [...(isName(to) ? [to] : []), ...(isName(who) ? ownersOf(who) : [])].some((one) => same(one, whose.name));
   return whose === "all" || (whose === "mine" ? who === ME : whose === "nobody" ? who === null : isName(who));
 }
 /** The record without the promises that have news waiting: what those are now is the news. */
@@ -551,11 +555,16 @@ export function dueText(due: string, today: string): string {
   if (days === -1) return "1 day late";
   return days < 0 ? `${-days} days late` : dayText(due, today);
 }
-/** What presses most, in one line. */
-export function pressing(book: Book, today: string): string {
-  const count = (group: Group) => listed(settled(book), "all", today).find((one) => one.group === group)?.promises.length ?? 0;
+/** What presses most, each with the part of the list it is in. */
+export function pressing(book: Book, today: string): { group: Group | "Updates"; text: string }[] {
+  const groups = listed(settled(book), "all", today);
+  const count = (group: Group) => groups.find((one) => one.group === group)?.promises.length ?? 0;
   const [news, late, soon] = [book.changes.length, count("Late"), count("Next 7 days")];
-  return [news > 0 ? `${news} ${news === 1 ? "update" : "updates"} from your notes` : "", late > 0 ? `${late} late` : "", soon > 0 ? `${soon} due in the next 7 days` : ""].filter((part) => part !== "").join(", ");
+  return [
+    ...(news > 0 ? [{ group: "Updates" as const, text: `${news} ${news === 1 ? "update" : "updates"} from your notes` }] : []),
+    ...(late > 0 ? [{ group: "Late" as const, text: `${late} late` }] : []),
+    ...(soon > 0 ? [{ group: "Next 7 days" as const, text: `${soon} due in the next 7 days` }] : []),
+  ];
 }
 /** The sidebar row's second line. */
 export function inShort(book: Book, now: number, today: string): string {
@@ -571,11 +580,11 @@ export function inShort(book: Book, now: number, today: string): string {
 
 // --- Writing it out ------------------------------------------------------------------------------
 
-/** What `who` owes the user that is worth a word now: late or due within the week, else all that is open. */
-export function toNudge(book: Book, who: string, today: string): Promised[] {
+/** What `who` owes the user that is worth a word now: late or due within the week, else all that is open. Always with the one named by `about`. */
+export function toNudge(book: Book, who: string, today: string, about?: string): Promised[] {
   const open = listed(settled(book), "theirs", today).flatMap((one) => one.promises).filter((one) => one.who === who);
-  const pressing = open.filter((one) => one.due !== null && one.due <= plusDays(today, 7));
-  return pressing.length > 0 ? pressing : open;
+  const presses = (one: Promised) => one.due !== null && one.due <= plusDays(today, 7);
+  return open.some(presses) ? open.filter((one) => presses(one) || one.id === about) : open;
 }
 /** A message about `promises`, from the record's own words. No model writes it, so it says nothing that isn't recorded. */
 export function nudge(who: string, promises: readonly Promised[], today: string, from: string | undefined): string {

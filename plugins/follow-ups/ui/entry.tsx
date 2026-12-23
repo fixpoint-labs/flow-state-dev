@@ -35,11 +35,12 @@ export const changedIn = (from: Values, to: Values): Partial<Values> => ({
   ...(to.who === (from.who === null ? null : nameOf(from.who)) ? {} : { who: to.who }),
   ...(to.due === from.due ? {} : { due: to.due }),
 });
-/** What, who and when, to add or to change. */
-export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Book; from?: Values; submit: string; onSubmit: (values: Values) => Promise<Book | undefined>; onClose: () => void }) {
+/** What, who and when, to add or to change. `onSubmit` also gets `from` as it was when the form opened, which is what the user changed. */
+export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Book; from?: Values; submit: string; onSubmit: (values: Values, opened: Values | undefined) => Promise<Book | undefined>; onClose: () => void }) {
   const [what, setWhat] = useState(from === undefined ? "" : capital(from.what));
   const [who, setWho] = useState(from === undefined ? "You" : from.who === null ? "" : nameOf(from.who));
   const [due, setDue] = useState(from?.due ?? "");
+  const [opened] = useState(from);
   const [sending, setSending] = useState(false);
   const names = useId();
   const first = useRef<HTMLInputElement>(null);
@@ -53,7 +54,7 @@ export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Boo
       onSubmit={async (event) => {
         event.preventDefault();
         setSending(true);
-        const done = await onSubmit({ who: who.trim() === "" ? null : who, what, due: due === "" ? null : due });
+        const done = await onSubmit({ who: who.trim() === "" ? null : who, what, due: due === "" ? null : due }, opened);
         setSending(false);
         if (done !== undefined) onClose();
       }}

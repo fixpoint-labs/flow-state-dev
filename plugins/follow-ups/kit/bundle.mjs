@@ -42,8 +42,7 @@ function bare(text) {
   return { words: words2.trimEnd(), from };
 }
 var isWord = (char) => char !== void 0 && /[\p{L}\p{N}]/u.test(char);
-function* places(text, quote) {
-  const hay = bare(text);
+function* places(hay, quote) {
   const parts = quote.normalize("NFC").replace(/\[old\]/g, " ").split(/\s*(?:\.{3}|…|\n)\s*/).map((part) => bare(part.replace(/^[\s"“'‘]+|[\s"”'’]+$/g, "")).words).filter((part) => part !== "");
   if (parts.join("").length < 3) return;
   const next = (part, from) => {
@@ -61,7 +60,7 @@ function* places(text, quote) {
     if (end - start <= LONGEST.quote) yield { start: hay.from[start], end: hay.from[end - 1] + 1 };
   }
 }
-var locate = (text, quote) => places(text, quote).next().value ?? void 0;
+var locate = (text, quote) => places(bare(text), quote).next().value ?? void 0;
 var lineOf = (line2) => bare(line2).words.trim();
 function oldLines(text, earlier) {
   const filled = (from) => from.split("\n").map(lineOf).flatMap((line2, i) => line2 === "" ? [] : [{ line: line2, i }]);
@@ -99,8 +98,9 @@ function nameIn(book, name) {
 }
 function weigh(book, note2, text, old, reading) {
   let left = 0;
+  const hay = bare(text);
   const said2 = (one) => {
-    const found = [...places(text, one.quote)];
+    const found = [...places(hay, one.quote)];
     if (found.length === 0) left += 1;
     const place = found.find((each) => touchesNew(text, old, each));
     if (place === void 0) return void 0;
@@ -110,7 +110,8 @@ function weigh(book, note2, text, old, reading) {
     const [first, last] = [place.start, place.end].map((to) => text.slice(0, to).split("\n").length - 1);
     const near = text.split("\n").slice(Math.max(0, first - 10), last + 3).join("\n");
     const words2 = one.due_words.trim() === "" ? void 0 : locate(near, one.due_words);
-    if (words2 === void 0 || !isDay(one.due) || Math.abs(daysBetween(said3.day, one.due)) > 366) return { due: null, words: null };
+    const ahead = isDay(one.due) ? daysBetween(said3.day, one.due) : NaN;
+    if (words2 === void 0 || !(ahead >= -31 && ahead <= 366)) return { due: null, words: null };
     return { due: one.due, words: line(near.slice(words2.start, words2.end), LONGEST.words) };
   };
   const live = book.promises.filter(isLive);
@@ -217,8 +218,7 @@ function decided(book, act2, now) {
       const again = act2.weighed.again.filter((one) => live(one.promise));
       let last = book.last;
       const added = fresh.map((one) => ({ ...one, id: `p${last += 1}` }));
-      const outdated = (before) => before.kind !== "moved" && again.some((one) => one.promise === before.promise && one.said.day > before.said.day);
-      const kept = book.changes.filter((before) => !outdated(before) && !changes.some((one) => one.promise === before.promise));
+      const kept = book.changes.filter((before) => !changes.some((one) => one.promise === before.promise));
       return next({
         promises: [
           ...book.promises.map((one) => {
@@ -289,7 +289,7 @@ function decided(book, act2, now) {
     case "undo": {
       const { undo } = book;
       if (undo === null || undo.of !== act2.of) throw new Refused("Something else has changed since, so that can't be undone.");
-      return next({ promises: book.promises.map((one) => undo.promises.find((was) => was.id === one.id) ?? one), changes: [...book.changes, ...undo.changes] });
+      return next({ promises: book.promises.map((one) => undo.promises.find((was) => was.id === one.id) ?? one), changes: [...book.changes, ...undo.changes].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))) });
     }
     case "prune": {
       const kept = book.promises.filter((one) => isLive(one));
@@ -318,7 +318,7 @@ function decided(book, act2, now) {
       return { ...EMPTY, last: book.last, version: book.version + 1 };
   }
 }
-var ownersOf = (who2) => who2.split(/\s*[+&,]\s*|\s+and\s+/i).filter((one) => one !== "");
+var ownersOf = (who2) => who2.split(/\s+\+\s+/).filter((one) => one !== "");
 var sorted = (names) => [...new Set(names)].sort((a, b) => a.localeCompare(b));
 var isName = (who2) => who2 !== null && who2 !== ME;
 var known = (book) => sorted(book.promises.filter((one) => one.status !== "skipped").flatMap((one) => [one.who, one.to]).filter(isName));
@@ -426,7 +426,7 @@ Where there is nothing to say in a field, give an empty string: "". A promise wi
 
 For each new promise, in "promises":
 - quote: the words that make the promise, copied exactly from the notes. When they are a few lines apart, copy each part and put " ... " between them. Include the speaker's label when there is one, and the request when the answer alone says too little ("Can you send it?" / "Sure, Thursday"). At most ${LONGEST.quote} characters. Copy; don't tidy or correct.
-- who: the one who will do it, as the list of people writes the name when it is there. "${ME}" for the user. In a transcript, "I" is the speaker. In notes without speakers, "I" is the user. "" when the notes say it must be done and don't say by whom, or say only "we" or "someone".
+- who: the one who will do it, as the list of people writes the name when it is there. "${ME}" for the user. In a transcript, "I" is the speaker. In notes without speakers, "I" is the user. "" when the notes say it must be done and don't say by whom, or say only "we" or "someone". When two do it together, write "A + B".
 - what: what they will do, starting with a verb, in the language of the notes and never translated, understandable weeks later without the notes: "send the Q3 numbers to finance", not "send it". Under 12 words when you can. No name of who does it, and no date.
 - to: the person it is for, or "".
 - due_words: the notes' own words for when, copied exactly ("by Friday", "EOD tomorrow"), or "". "Soon", "next sprint" or "when I get to it" isn't a date: "".

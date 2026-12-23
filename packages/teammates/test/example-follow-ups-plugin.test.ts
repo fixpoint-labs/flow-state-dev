@@ -184,13 +184,12 @@ describe("what a reading may claim", () => {
     expect(fresh.map((one) => one.who)).toEqual(["me", "Dana", null]);
   });
 
-  it("withdraws a closing nobody confirmed when newer notes say it is still open", () => {
+  it("keeps a closing that waits when later notes only mention the promise, and keeps what they said", () => {
     const looksDone = land(withNumbers, "n8", "2026-12-15", DONE, { updates: [update("p1", "done", DONE)] });
-    expect(looksDone.changes).toHaveLength(1);
-    const still = "Finance still doesn't have the Q3 numbers from Dana.";
-    const after = land(looksDone, "n9", LATER, still, { updates: [update("p1", "mentioned", still)] });
-    expect(after.changes).toEqual([]);
-    expect(after.promises[0]).toMatchObject({ status: "open" });
+    const liked = "Finance liked the Q3 numbers.";
+    const after = land(looksDone, "n9", LATER, liked, { updates: [update("p1", "mentioned", liked)] });
+    expect(after.changes).toMatchObject([{ kind: "done" }]);
+    expect(after.promises[0]!.said.at(-1)).toMatchObject({ day: LATER, quote: liked });
   });
 
   it("never lets older notes speak against newer ones", () => {
@@ -298,7 +297,21 @@ describe("the record's rules", () => {
     const settled = { ...more, notes: more.notes.map((one) => ({ ...one, state: "read" as const })) };
     expect(inShort(settled, NOW, today)).toBe("1 late, 1 due today");
     // Where the list is far down, the line that leads to it names the closings first.
-    expect(pressing(sampleBook(LATER), LATER)).toMatch(/^2 updates from your notes, /);
+    expect(pressing(sampleBook(LATER), LATER)[0]).toEqual({ group: "Updates", text: "2 updates from your notes" });
+  });
+
+  it("nudges about the promise it was opened from, beside what is late", () => {
+    const today = "2026-12-05";
+    const more = apply(withNumbers, { do: "add", who: "Dana", what: "follow up with legal", due: null, day: today }, NOW);
+    expect(toNudge(more, "Dana", today, "p2").map((one) => one.id)).toEqual(["p1", "p2"]);
+    expect(toNudge(more, "Dana", today, "p1").map((one) => one.id)).toEqual(["p1"]);
+  });
+
+  it("lists one name once however it is written, and never cuts one name in two", () => {
+    const today = "2026-12-05";
+    const book = ["marta", "JB + Marta", "Smith, John", "R&D", "Sales and Marketing"].reduce<Book>((all, who, i) => apply(all, { do: "add", who, what: `task ${i}`, due: null, day: today }, NOW), EMPTY);
+    expect(people(book)).toEqual(["JB", "Marta", "R&D", "Sales and Marketing", "Smith, John"]);
+    expect(book.promises.filter((one) => isWhose(one, { name: "Marta" }))).toHaveLength(2);
   });
 
   it("writes a nudge from the record alone, and exports without formulas", () => {

@@ -74,7 +74,7 @@ export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab
         />
       )}
       {news.length === 0 ? null : (
-        <div className="fu-group">
+        <div className="fu-group" data-group="Updates">
           <h3>
             Updates from your notes <span className="fu-count">{news.length}</span>
           </h3>
@@ -86,7 +86,7 @@ export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab
         </div>
       )}
       {groups.map(({ group, promises }) => (
-        <div key={group} className="fu-group" data-late={group === "Late" || undefined}>
+        <div key={group} className="fu-group" data-group={group} data-late={group === "Late" || undefined}>
           <h3>
             {group} <span className="fu-count">{promises.length}</span>
           </h3>
@@ -130,7 +130,7 @@ function Rename({ person, onRename, onClose }: { person: string; onRename: (to: 
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
-function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: Props & { promise: Promised; open: boolean; onToggle: (to?: string) => void }) {
+function Entry({ promise, book, today, held, onDone, onOpen, open, onTab, onToggle }: Props & { promise: Promised; open: boolean; onTab: (tab: Tab) => void; onToggle: (to?: string) => void }) {
   const [mode, setMode] = useState<"edit" | "nudge">();
   const { id, who, due, moves, nudged, said, closed, status } = promise;
   const what = capital(promise.what);
@@ -198,11 +198,11 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
               setMode(undefined);
               focusOn(`[data-id="${id}"] .fu-main`);
             }}
-            onSubmit={(values) => held.act({ do: "edit", id, ...changedIn(promise, values) })}
+            onSubmit={(values, opened) => held.act({ do: "edit", id, ...changedIn(opened!, values) })}
           />
         </div>
       ) : mode === "nudge" && who !== null ? (
-        <Nudge who={who} book={book} today={today} held={held} onDone={onDone} onClose={() => (setMode(undefined), focusOn(`[data-id="${id}"] .fu-main`))} />
+        <Nudge id={id} who={who} book={book} today={today} held={held} onDone={onDone} onClose={() => (setMode(undefined), focusOn(`[data-id="${id}"] .fu-main`))} />
       ) : (
         <div className="fu-more">
           {closed?.said == null ? null : <Quote said={closed.said} today={today} onOpen={onOpen} label={status === "done" ? "Done" : "Dropped"} />}
@@ -230,6 +230,7 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
               <Button disabled={held.busy} onClick={async () => {
                   if ((await held.act({ do: "reopen", id })) === undefined) return;
                   onDone(`Open again: ${what}.`);
+                  onTab("all");
                   focusOn(`[data-id="${id}"] .fu-main`);
                 }}>
                 Reopen
@@ -242,9 +243,9 @@ function Entry({ promise, book, today, held, onDone, onOpen, open, onToggle }: P
   );
 }
 
-/** One message about everything `who` should hear about. The user sends it; this only writes it. */
-function Nudge({ who, book, today, held, onDone, onClose }: Omit<Props, "onOpen"> & { who: string; onClose: () => void }) {
-  const [about] = useState(() => toNudge(book, who, today));
+/** One message about promise `id` and everything else `who` should hear about. The user sends it; this only writes it. */
+function Nudge({ id, who, book, today, held, onDone, onClose }: Omit<Props, "onOpen"> & { id: string; who: string; onClose: () => void }) {
+  const [about] = useState(() => toNudge(book, who, today, id));
   const [text, setText] = useState(() => nudge(who, about, today, book.me[0]));
   const [copied, setCopied] = useState<boolean>();
   const mail = `mailto:?subject=${encodeURIComponent("Checking in")}&body=${encodeURIComponent(text)}`;

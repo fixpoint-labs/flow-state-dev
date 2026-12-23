@@ -24,13 +24,17 @@ export function NewPromises(props: Props) {
   if (fresh.length === 0) return null;
   const owned = fresh.filter((one) => one.who !== null);
   const shown = all ? fresh : fresh.slice(0, AT_ONCE);
+  const isAll = shown.length === fresh.length;
   return (
     <section className="fu-section" data-confirm>
       <div className="fu-head">
         <h2>
           New promises <span className="fu-count">{fresh.length}</span>
         </h2>
-        {owned.length < 2 ? null : (
+        {/* Nothing is added that the user hasn't had in front of them. */}
+        {owned.length < 2 ? null : !isAll ? (
+          <Button onClick={() => setAll(true)}>Show all {fresh.length}</Button>
+        ) : (
           <Button
             disabled={held.busy}
             onClick={async () => {
@@ -49,7 +53,7 @@ export function NewPromises(props: Props) {
           <Fresh key={promise.id} promise={promise} at={at} {...props} />
         ))}
       </ul>
-      {shown.length === fresh.length ? null : (
+      {isAll ? null : (
         <button type="button" className="fu-link" onClick={() => (setAll(true), focusOn(...nextCard("fresh", AT_ONCE)))}>
           Show {fresh.length - shown.length} more
         </button>
@@ -81,6 +85,8 @@ export function News({ change, at, book, today, held, onDone, onOpen }: Props & 
   };
   const accept = (as?: "done" | "dropped") => answer({ do: "accept", change: change.id, ...(as === undefined ? {} : { as }) }, { done: "Closed", dropped: "Dropped", moved: "Moved" }[as ?? kind]);
   const first = promise.said[0];
+  // Later notes that spoke of it without settling it.
+  const since = promise.said.at(-1);
   return (
     <li className="fu-card" data-kind={kind} data-id={promise.id}>
       <div className="fu-top">
@@ -95,6 +101,7 @@ export function News({ change, at, book, today, held, onDone, onOpen }: Props & 
         {first === undefined ? null : <Quote said={first} today={today} onOpen={onOpen} label="Promised" />}
         <Quote said={change.said} today={today} onOpen={onOpen} label="Now" />
       </div>
+      {since === undefined || since.day <= change.said.day ? null : <Quote said={since} today={today} onOpen={onOpen} label="Said since" />}
       <div className="fu-actions">
         <Button data-first aria-label={`${yes}: ${what}`} disabled={held.busy} onClick={() => void accept()}>
           {yes}
@@ -124,7 +131,7 @@ function Fresh({ promise, at, book, today, held, onDone, onOpen }: Props & { pro
           from={promise}
           submit="Save"
           onClose={() => (setEditing(false), focusOn(...nextCard("fresh", at)))}
-          onSubmit={(values) => held.act({ do: "edit", id, ...changedIn(promise, values) })}
+          onSubmit={(values, opened) => held.act({ do: "edit", id, ...changedIn(opened!, values) })}
         />
       </li>
     );
@@ -135,7 +142,7 @@ function Fresh({ promise, at, book, today, held, onDone, onOpen }: Props & { pro
     focusOn(...nextCard("fresh", at));
   };
   return (
-    <li className="fu-card" data-fresh>
+    <li className="fu-card" data-fresh data-id={id}>
       <p className="fu-what">{what}</p>
       <p className="fu-meta">
         <Owner who={who} />

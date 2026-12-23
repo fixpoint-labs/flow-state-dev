@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Button, Loading, Problem, SampleNote } from "./shared/parts";
 import { PluginIcon } from "./shared/icon";
-import { focusOn, type Held, useHeld, useToday } from "./api";
+import { focusOn, type Held, useHeld, useToday, readDraft } from "./api";
 import { type Done, NewPromises } from "./confirm";
 import { EntryForm } from "./entry";
 import { List, type Tab } from "./list";
@@ -88,7 +88,7 @@ function Desk({ book, today, held: whole, item, onItem }: Shown & { book: Book; 
   const asked = useRef(false);
   useEffect(() => {
     // Sent from the first screen, which this one has just replaced.
-    if (adding && reading) closeNotes();
+    if (adding && reading && readDraft().text === "") closeNotes();
     else if (adding) setForm("notes");
     // Back leaves the form it opened. What was typed is kept.
     else if (asked.current) setForm((now) => (now === "notes" ? undefined : now));
@@ -117,6 +117,17 @@ function Desk({ book, today, held: whole, item, onItem }: Shown & { book: Book; 
   const parts = { book, today, held, onDone, onOpen };
   const listing = book.changes.length > 0 || book.promises.some((one) => one.status !== "proposed" && one.status !== "skipped");
   const summary = pressing(book, today);
+  const goTo = (group: string) => {
+    setTab("all");
+    setPerson("");
+    const part = `[data-group="${group}"]`;
+    focusOn(`${part} [data-first]`, `${part} .fu-main`, "[data-list-of] .fu-tabs button");
+    setTimeout(() => document.querySelector(`.fu-root ${part}`)?.scrollIntoView({ block: "start" }), 40);
+  };
+  const undo = async (of: number) => {
+    const back = book.undo?.changes[0]?.promise ?? book.undo?.promises[0]?.id;
+    if ((await held.act({ do: "undo", of })) !== undefined) focusOn(`[data-id="${back}"] [data-first]`, `[data-id="${back}"] .fu-main`, "[data-add]");
+  };
   return (
     <>
       {source === undefined ? null : <Source said={source} book={book} today={today} onBack={() => (setSource(undefined), setTimeout(() => opener.current?.focus(), 30))} />}
@@ -135,25 +146,27 @@ function Desk({ book, today, held: whole, item, onItem }: Shown & { book: Book; 
         {form === "notes" ? <PasteForm book={book} today={today} held={held} onSent={() => (closeNotes(), focusOn("[data-cards=\"news\"] [data-first]", "[data-cards] [data-first]", "[data-add]"))} onClose={() => (closeNotes(), focusOn("[data-add]"))} /> : null}
         {form === "one" ? <EntryForm book={book} submit="Add" onClose={() => (setForm(undefined), focusOn("[data-add]"))} onSubmit={(values) => held.act({ do: "add", ...values, day: today })} /> : null}
         <Reads book={book} now={now} held={held} />
-        {!listing || summary === "" ? null : (
-          <button type="button" className="fu-link fu-summary" onClick={() => (document.querySelector(".fu-root [data-list-of]")?.scrollIntoView({ block: "start" }), focusOn("[data-list-of] .fu-tabs button"))}>
-            {summary}
-          </button>
+        {!listing || summary.length === 0 ? null : (
+          <p className="fu-summary">
+            {summary.map(({ group, text }) => (
+              <button key={group} type="button" className="fu-link" onClick={() => goTo(group)}>
+                {text}
+              </button>
+            ))}
+          </p>
         )}
         <div className="fu-desk" data-list={listing || undefined}>
-          {/* Beside the list where there is room; else new promises come first and the notes last. */}
-          <div className="fu-aside">
-            <NewPromises {...parts} />
-            <Library book={book} today={today} held={held} open={onItem !== undefined} onOpen={onOpen} onDone={onDone} />
-          </div>
+          {/* In a column beside the list where there is room. */}
+          <NewPromises {...parts} />
           {listing ? <List {...parts} tab={tab} person={person} onTab={setTab} onPerson={setPerson} opened={open} onOpened={setOpen} /> : null}
+          <Library book={book} today={today} held={held} open={onItem !== undefined} onOpen={onOpen} onDone={onDone} />
         </div>
         <div role="status" className="fu-done" data-shown={done !== undefined || undefined}>
           {done === undefined ? null : (
             <>
               <span>{done.said}</span>
               {done.of === undefined ? null : (
-                <Button data-undo disabled={held.busy} onClick={async () => (await held.act({ do: "undo", of: done.of! })) !== undefined && focusOn("[data-cards=\"news\"] [data-first]", "[data-cards] [data-first]", "[data-add]")}>
+                <Button data-undo disabled={held.busy} onClick={() => void undo(done.of!)}>
                   Undo
                 </Button>
               )}

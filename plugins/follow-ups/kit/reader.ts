@@ -18,7 +18,7 @@ Where there is nothing to say in a field, give an empty string: "". A promise wi
 
 For each new promise, in "promises":
 - quote: the words that make the promise, copied exactly from the notes. When they are a few lines apart, copy each part and put " ... " between them. Include the speaker's label when there is one, and the request when the answer alone says too little ("Can you send it?" / "Sure, Thursday"). At most ${LONGEST.quote} characters. Copy; don't tidy or correct.
-- who: the one who will do it, as the list of people writes the name when it is there. "${ME}" for the user. In a transcript, "I" is the speaker. In notes without speakers, "I" is the user. "" when the notes say it must be done and don't say by whom, or say only "we" or "someone".
+- who: the one who will do it, as the list of people writes the name when it is there. "${ME}" for the user. In a transcript, "I" is the speaker. In notes without speakers, "I" is the user. "" when the notes say it must be done and don't say by whom, or say only "we" or "someone". When two do it together, write "A + B".
 - what: what they will do, starting with a verb, in the language of the notes and never translated, understandable weeks later without the notes: "send the Q3 numbers to finance", not "send it". Under 12 words when you can. No name of who does it, and no date.
 - to: the person it is for, or "".
 - due_words: the notes' own words for when, copied exactly ("by Friday", "EOD tomorrow"), or "". "Soon", "next sprint" or "when I get to it" isn't a date: "".

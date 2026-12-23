@@ -203,9 +203,9 @@ a.fu-btn {
   color: var(--ink3);
   font-size: 13px;
 }
-.fu-meta > * + *::before {
+.fu-meta > :not(:last-child)::after {
   content: "·";
-  margin-right: var(--s2);
+  margin-left: var(--s2);
 }
 .fu-owner {
   color: var(--ink2);
@@ -487,8 +487,9 @@ a.fu-btn {
     grid-template-columns: 1fr;
   }
   .fu-tabs {
-    gap: var(--s3);
-    overflow-x: auto;
+    flex-wrap: wrap;
+    column-gap: var(--s3);
+    row-gap: 0;
   }
   .fu-line {
     flex-wrap: wrap;
@@ -525,6 +526,13 @@ a.fu-btn {
     position: absolute;
     inset: -12px -6px;
   }
+  /* In rows close together, so each keeps to its own height. */
+  .fu-summary .fu-link {
+    min-height: 40px;
+  }
+  .fu-summary .fu-link::after {
+    inset: 0 -6px;
+  }
   .fu-tabs button,
   .fu-select,
   .fu-find {
@@ -542,14 +550,10 @@ a.fu-btn {
 .fu-all[hidden] {
   display: none;
 }
-.fu-aside {
-  display: contents;
-}
-.fu-library {
-  order: 1;
-}
 .fu-summary {
-  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s4);
   font-size: 13px;
 }
 
@@ -579,26 +583,20 @@ a.fu-btn {
   .fu-page .fu-desk[data-list] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+    grid-template-rows: auto 1fr;
     align-items: start;
-    gap: var(--s6);
+    gap: var(--s5) var(--s6);
   }
-  .fu-page .fu-desk[data-list] > .fu-aside {
-    display: flex;
-    flex-direction: column;
-    grid-row: 1;
+  .fu-page .fu-desk[data-list] > * {
     grid-column: 2;
-    gap: var(--s5);
   }
   .fu-page .fu-desk[data-list] > [data-list-of] {
-    grid-row: 1;
+    grid-row: 1 / span 2;
     grid-column: 1;
   }
   .fu-page .fu-desk[data-list] .fu-card[data-fresh] > .fu-actions {
     grid-row: auto;
     grid-column: 1 / -1;
     margin-top: 6px;
-  }
-  .fu-page .fu-summary {
-    display: none;
   }
 }
