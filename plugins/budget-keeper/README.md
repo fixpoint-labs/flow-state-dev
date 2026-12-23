@@ -2,7 +2,7 @@
 
 See what each teammate costs, find a cheaper model, and compare the two blind before you switch.
 
-![Writer costs 64% of your spend, with a cheaper model to compare](screenshot.png)
+![Writer costs 64% of your spend, with a cheaper model to compare. After a blind pick: You picked the one that costs 98% less.](screenshot.png)
 
 ## Try it in two minutes
 
