@@ -252,9 +252,9 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
   .leg("c", "server: off loopback `serve` refuses no password and plain HTTP unless allowed; the Docker image and install.sh + systemd each serve it behind the sign-in", async ({ machine, npx, dir, scratch, server: team, check, includes, evidence, say }) => {
     // One server on the folder at a time: `serve` opens the same store.
     await team.stop();
-    // `start` binds loopback only.
+    // `start` with no password hash binds loopback only.
     const wide = machine.run(`${npx} start ${TEAM} --host 0.0.0.0 --port ${await freePort()} --no-open`, { timeout: 120_000 });
-    check("start-loopback", wide.status !== 0 && /teammates serve/.test(wide.out), `start --host 0.0.0.0 exited ${wide.status}: ${tail(wide.out)}`);
+    check("start-loopback", wide.status !== 0 && /TEAMMATES_PASSWORD_HASH[\s\S]*loopback only/.test(wide.out), `start --host 0.0.0.0 exited ${wide.status}: ${tail(wide.out)}`);
     const port = await freePort();
     const serveCmd = `${npx} serve ${TEAM} --host 0.0.0.0 --port ${port}`;
     const noPassword = machine.run(serveCmd, { timeout: 120_000 });
