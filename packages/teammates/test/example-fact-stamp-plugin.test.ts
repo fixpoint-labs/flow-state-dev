@@ -1,0 +1,230 @@
+/**
+ * The `fact-stamp` example plugin in the real Teammates host: how a phrase is found, what makes a
+ * stamp, and what its teammate and its screens can and can't do. Its screens: `example-fact-stamp-ui.test.tsx`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import { apply, type Desk, EMPTY, endOf, find, fitting, inShort, linkTo, LONGEST, modelName, MOST, outline, prove, readable, Refused, type Stamp, tally } from "../../../plugins/fact-stamp/ui/rules";
+import { keyless, twoModels, write } from "./example-fact-stamp-host";
+import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say } from "./example-plugin-host";
+
+const SLUG = "fact-stamp";
+const CHECKER = "teammates.fact-stamp-checker";
+beforeEach(keyless);
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
+
+const TEXT = "The queue holds 500 jobs. It retries **three times**, and everyone loves it.";
+const STAMP: Stamp = { kind: "disputed", by: "x/y", why: "It retries five times.", source: { title: "notes.md", at: "notes.md" }, passage: "It retries five times", looked: [], wording: "five times, then stops" };
+const desk = (text = TEXT): Desk => apply(EMPTY, { do: "add", draft: { id: "d", text, writer: null, reply: null, conversation: "talk", stamper: { model: "x/y", same: false }, at: 1 } });
+const outlined = () => apply(desk(), { do: "outline", id: "d", claims: ["retries three times", "holds 500 jobs"] });
+
+describe("finding words in a text", () => {
+  it("sees a page as its reader does, whatever Markdown is around the words", () => {
+    const page = "On [July 20, 1969](/wiki/July_20 \"July 20\"), **Neil Armstrong**[\\[1\\]](#c1) took\n“one small step”[2] for [man](https://x.org/a_(b)).";
+    expect(readable(page).words).toBe("On July 20, 1969, Neil Armstrong took “one small step” for man.");
+    expect(find(page, 'neil armstrong took "one small step" for man')!.words).toBe("Neil Armstrong took “one small step” for man");
+  });
+
+  it("never finds a number inside a longer one, or a passage with a part left out", () => {
+    expect(find("It has 112 users and 120 seats.", "12 users")).toBeUndefined();
+    expect(find("It has 112 users and 120 seats.", "It has 12")).toBeUndefined();
+    expect(find("It is not, in any way, safe.", "It is safe")).toBeUndefined();
+  });
+
+  it("takes a passage only from what was opened", () => {
+    const opened = [{ title: "A page", at: "https://a.org/x", text: "The tower is [330 metres](/m) tall. More text." }];
+    expect(prove(opened, "The tower is 330 metres tall.")).toMatchObject({ passage: "The tower is 330 metres tall.", source: { at: "https://a.org/x" } });
+    expect(() => prove(opened, "The tower is 340 metres tall.")).toThrow("aren't on any page");
+    expect(() => prove([], "The tower is 330 metres tall.")).toThrow("No page or file has been opened");
+    expect(() => prove(opened, "x".repeat(LONGEST.passage + 1))).toThrow("too long");
+  });
+});
+
+describe("a draft's claims", () => {
+  it("stand in the draft word for word, in order, and never over one another", () => {
+    const { claims, missed } = outline(TEXT, ["retries three times", "holds 500 jobs", "500 jobs", "holds 900 jobs"]);
+    expect(claims.map((one) => [one.id, one.says])).toEqual([
+      ["c1", "holds 500 jobs"],
+      ["c2", "retries **three times"],
+    ]);
+    expect(missed).toEqual(["500 jobs", "holds 900 jobs"]);
+    expect(() => apply(desk(), { do: "outline", id: "d", claims: ["not in it at all"] })).toThrow(Refused);
+  });
+
+  it("lose their stamp when the suggested wording is used, and get it back with the old words", () => {
+    const text = "It retries three times. It holds 500 jobs.";
+    let now = apply(desk(text), { do: "outline", id: "d", claims: ["retries three times", "holds 500 jobs"] });
+    now = apply(now, { do: "stamp", id: "d", claim: "c1", says: "retries three times", stamp: { ...STAMP, wording: "retries five times, then stops" } });
+    const used = apply(now, { do: "reword", id: "d", claim: "c1" }).drafts[0]!;
+    expect(used.text).toBe("It retries five times, then stops. It holds 500 jobs.");
+    expect(tally(used)).toMatchObject({ disputed: 0, left: 2 });
+    for (const one of used.claims) expect(used.text.slice(one.start, endOf(one))).toBe(one.says);
+    const back = apply({ drafts: [used], version: 9 }, { do: "restore", id: "d", claim: "c1" }).drafts[0]!;
+    expect(back).toEqual(now.drafts[0]);
+  });
+
+  it("take a suggested wording in the claim's own shape", () => {
+    expect(fitting("it was meant to be temporary.", "It was permanent")).toBe("It was meant to be temporary");
+    expect(fitting("Retries five times.", "Retries three times.")).toBe("Retries five times.");
+    expect(fitting("the same words", "the same words")).toBeNull();
+    expect(fitting("x".repeat(LONGEST.claim + 1), "short")).toBeNull();
+  });
+
+  it("refuse a second stamp, and one for words that changed meanwhile", () => {
+    const now = apply(outlined(), { do: "stamp", id: "d", claim: "c1", says: "holds 500 jobs", stamp: STAMP });
+    expect(() => apply(now, { do: "stamp", id: "d", claim: "c1", says: "holds 500 jobs", stamp: STAMP })).toThrow("already stamped");
+    expect(() => apply(now, { do: "stamp", id: "d", claim: "c2", says: "old words", stamp: STAMP })).toThrow("reworded meanwhile");
+  });
+
+  it("keeps the newest drafts, and says why a text doesn't fit", () => {
+    let now = EMPTY;
+    for (let i = 0; i <= MOST.drafts; i += 1) now = apply(now, { do: "add", draft: { ...desk().drafts[0]!, id: `d${i}` } });
+    expect(now.drafts.map((one) => one.id)).toEqual(["d8", "d7", "d6", "d5", "d4", "d3", "d2", "d1"]);
+    expect(() => desk("Hi.")).toThrow("too short");
+    expect(() => desk("x".repeat(LONGEST.text + 1))).toThrow("at most 6,000");
+  });
+});
+
+describe("the model that decides", () => {
+  it("is another maker's than the writer's when there is a key for one, and says when there is no other", async () => {
+    const app = await openPlugin(SLUG);
+    const stamper = async (written: string, offered: string[]) => {
+      const id = `m${(calls += 1)}`;
+      return (await add(app, { id, writer: { name: "Writer", model: written }, offered })).output.desk.drafts.find((one) => one.id === id)!.stamper;
+    };
+    expect(await stamper("openai/gpt-6-luna", [])).toEqual({ model: "openai/gpt-6-luna", same: true });
+    vi.stubEnv("OPENAI_API_KEY", "k");
+    expect(await stamper("openai/gpt-6-luna", ["openai/gpt-6-sol"])).toEqual({ model: "openai/gpt-6-sol", same: false });
+    vi.stubEnv("AI_GATEWAY_API_KEY", "k");
+    expect((await stamper("openai/gpt-6-luna", ["openai/gpt-6-sol"])).model).toBe("anthropic/claude-haiku-5-5");
+    expect((await stamper("anthropic/claude-sonnet-5-6", [])).model).toBe("openai/gpt-6-luna");
+  });
+
+  it("has a name to show, and a source a link that opens at the passage", () => {
+    expect([modelName("anthropic/claude-haiku-5-5"), modelName("openai/gpt-6-luna")]).toEqual(["Claude Haiku 5.5", "GPT-6 Luna"]);
+    expect(linkTo({ source: { title: "", at: "https://a.org/x#top" }, passage: "one-two three" })).toBe("https://a.org/x#:~:text=one%2Dtwo%20three");
+    expect(linkTo({ source: { title: "", at: "javascript:alert(1)" }, passage: "x" })).toBeUndefined();
+    expect(linkTo({ source: { title: "", at: "docs/notes.md" }, passage: "x" })).toBeUndefined();
+  });
+});
+
+const shown = async (app: OpenedPlugin, user?: string) => (await app.client(user).view(viewRef(SLUG, "show"), {} as never)).value as Desk;
+let calls = 0;
+const edit = async (app: OpenedPlugin, input: Record<string, unknown>) => (await (await app.client().flow(SLUG).send("edit", input, { sessionId: `edit-${(calls += 1)}` })).result()) as { status: string; output: { desk: Desk; refused?: string } };
+const add = (app: OpenedPlugin, more: Record<string, unknown> = {}) => edit(app, { do: "add", id: "d", text: TEXT, writer: null, reply: null, conversation: "talk", team: "openai/gpt-6-luna", offered: [], ...more });
+const turn = async (app: OpenedPlugin, message = "Check draft d", worker = CHECKER, sessionId = "talk") => {
+  const roster = (await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { id: string; flow: string }[];
+  const flow = app.client().flow(roster.find((one) => one.id === worker)!.flow);
+  await flow.createSession({ sessionId, state: { workerId: worker } } as never).catch(() => undefined);
+  return (await flow.send("respond", { message }, { sessionId })).result();
+};
+const OUTLINE = callTool("outlineFactClaims", { draft: "d", claims: ["holds 500 jobs", "retries three times", "everyone loves it"] });
+const READ = callTool("readProjectSource", { path: "notes.md" });
+const put = (claim: string, passage: string) => callTool("stampFactClaim", { draft: "d", claim, passage });
+
+describe("fact-stamp plugin", () => {
+  it("is packed as committed", async () => {
+    const { files, committed, built } = await packExample(SLUG);
+    expect(built).toEqual(committed);
+    expect(files).toContain("icon.svg");
+    expect(files).not.toContain("screenshot.png");
+  });
+
+  it("lands checked, disputed and no source, each on a passage from the file it opened, decided by another model", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "k");
+    const { resolver, finder, judge } = twoModels(
+      [
+        callTool("readFactDraft", { draft: "d" }),
+        OUTLINE,
+        READ,
+        put("c1", "The queue holds 500 jobs"),
+        put("c2", "It retries five times"),
+        callTool("stampNoSource", { draft: "d", claim: "c3", why: "The notes don't say what people think of it." }),
+        say("One is disputed."),
+      ],
+      [
+        { verdict: "supports", why: "The notes give the same number.", wording: null },
+        { verdict: "contradicts", why: "The notes say five.", wording: "retries five times" },
+      ],
+    );
+    let app = await openPlugin(SLUG, { model: resolver });
+    write("notes.md", "# Notes\n\nThe queue holds **500 jobs**. It retries _five times_ before it stops.\n");
+    await add(app);
+    expect((await turn(app)).status).toBe("completed");
+
+    const [draft] = (await shown(app)).drafts;
+    expect(draft!.claims.map((one) => one.stamp?.kind)).toEqual(["checked", "disputed", "none"]);
+    expect(draft!.claims[0]!.stamp).toMatchObject({ by: "anthropic/claude-haiku-5-5", passage: "The queue holds 500 jobs", source: { at: "notes.md" } });
+    expect(draft!.claims[1]!.stamp!.wording).toBe("retries five times");
+    expect(draft!.claims[2]!.stamp).toMatchObject({ source: null, looked: ["notes.md"] });
+    expect(inShort(draft!)).toBe("1 disputed, 1 without a source, 1 checked");
+    expect(judge.map((call) => call.model)).toEqual(["anthropic/claude-haiku-5-5", "anthropic/claude-haiku-5-5"]);
+    // It decides on the passage in its surroundings, not on the finder's word.
+    expect(judge[1]!.prompt).toContain("before it stops");
+    expect(finder[0]!.tools).toEqual(expect.arrayContaining(["stampFactClaim", "stampNoSource", "search", "fetch", "readProjectSource"]));
+
+    await edit(app, { do: "reword", id: "d", claim: "c2" });
+    app = await app.restart();
+    expect((await shown(app)).drafts[0]).toMatchObject({ text: expect.stringContaining("It retries five times"), claims: [{}, { stamp: null, was: {} }, {}] });
+    expect((await shown(app, "bob")).drafts).toEqual([]);
+  });
+
+  it("gives no stamp for made-up words, for a claim nothing was opened for, or for a passage that doesn't settle it", async () => {
+    const { resolver, finder, judge } = twoModels(
+      [
+        OUTLINE,
+        callTool("stampNoSource", { draft: "d", claim: "c3", why: "Nothing." }),
+        put("c1", "The queue holds 500 jobs"),
+        callTool("grepProjectSource", { pattern: "500 jobs" }),
+        put("c1", "The queue holds 500 jobs"),
+        READ,
+        put("c1", "The queue holds exactly 500 jobs at once"),
+        put("c1", "The queue was painted blue"),
+        say("Stopped."),
+      ],
+      [{ verdict: "unclear", why: "It is about paint.", wording: null }],
+    );
+    const app = await openPlugin(SLUG, { model: resolver });
+    write("notes.md", "The queue was painted blue.\n");
+    write("other.md", "The queue holds 500 jobs\n");
+    await add(app);
+    await turn(app);
+    // The conversation only, not the instructions before it.
+    const told = (step: number) => finder[step]!.prompt.split("Check draft d").at(-1)!;
+    expect(told(2)).toContain("Nothing has been looked up yet");
+    expect(told(3)).toContain("No page or file has been opened yet");
+    // A search result names the words, but nobody opened that file.
+    expect(told(5).match(/No page or file has been opened yet/g)).toHaveLength(2);
+    expect(told(7)).toContain("aren't on any page or file you opened");
+    expect(told(8)).toContain("doesn't settle c1");
+    expect(judge).toHaveLength(1);
+    const [draft] = (await shown(app)).drafts;
+    expect(tally(draft!)).toEqual({ checked: 0, disputed: 0, none: 0, left: 3 });
+    // The only model there is wrote it too, and the draft says so.
+    expect(draft!.stamper).toEqual({ model: "openai/gpt-6-luna", same: true });
+  });
+
+  it("leaves a claim open, and says why, when the model that decides doesn't answer", async () => {
+    const { resolver, finder } = twoModels([OUTLINE, READ, put("c1", "The queue holds 500 jobs"), say("It didn't answer.")], [new Error("no such model")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    write("notes.md", "The queue holds 500 jobs\n");
+    await add(app);
+    expect((await turn(app)).status).toBe("completed");
+    expect(finder[3]!.prompt.split("Check draft d").at(-1)).toContain("The model that decides didn't answer");
+    expect((await shown(app)).drafts[0]).toMatchObject({ trouble: "The model that decides the stamps didn't answer.", claims: [{ stamp: null }, { stamp: null }, { stamp: null }] });
+  });
+
+  it("lets no screen set a stamp, and gives its tools to no other teammate", async () => {
+    const { resolver, finder } = twoModels([say("Hello.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await add(app);
+    const forged = await edit(app, { do: "stamp", id: "d", claim: "c1", says: "x", stamp: STAMP }).catch(() => ({ status: "refused" }));
+    expect(forged.status).not.toBe("completed");
+    expect(await edit(app, { do: "remove", id: "gone" })).toMatchObject({ status: "completed", output: { refused: "That draft isn't here any more." } });
+    await turn(app, "Hi", "teammates.writer", "other-talk");
+    expect(finder[0]!.tools.filter((name) => /Fact|NoSource/.test(name))).toEqual([]);
+  });
+});

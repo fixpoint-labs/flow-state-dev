@@ -1,0 +1,400 @@
+/* Fact Stamp: paper, ink and slips. Shared parts are in shared/shared.css. */
+.fs-root {
+  --fs-ok: #15803d;
+  --fs-no: #c81e1e;
+  --fs-none: #6b6a63;
+  --fs-sheet: #fffdf8;
+  --fs-edge: rgb(60 50 20 / 14%);
+  --fs-ink: #24231f;
+  /* Speckles, so a stamp looks inked and not printed. */
+  --fs-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='60'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -7 5.4'/%3E%3C/filter%3E%3Crect width='140' height='60' filter='url(%23g)'/%3E%3C/svg%3E");
+  container-type: inline-size;
+}
+.dark .fs-root {
+  --fs-ok: #5fd08a;
+  --fs-no: #ff7b72;
+  --fs-none: #a5a49b;
+  --fs-sheet: #262521;
+  --fs-edge: rgb(255 250 230 / 12%);
+  --fs-ink: #ece9df;
+}
+.fs-title {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  outline: none;
+}
+.fs-title[data-busy] {
+  color: var(--ink2);
+}
+.fs-title::first-letter {
+  text-transform: uppercase;
+}
+.fs-quiet {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.fs-quiet[data-over] {
+  color: var(--red);
+}
+.fs-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.fs-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.fs-gap {
+  flex: 1;
+}
+.fs-back {
+  margin-left: calc(-1 * var(--s3));
+}
+.fs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s1);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.fs-bar > span {
+  flex: 1 1 260px;
+}
+.fs-bar strong {
+  color: var(--ink);
+}
+
+/* Paper */
+.fs-paper {
+  position: relative;
+  padding: var(--s5) 172px var(--s5) var(--s5);
+  border: 1px solid var(--fs-edge);
+  border-radius: var(--radius-sm);
+  background: var(--fs-sheet);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 10px 28px -18px rgb(0 0 0 / 35%);
+  color: var(--fs-ink);
+}
+.fs-paper[data-shaken] {
+  animation: fs-shake var(--settle) var(--ease);
+}
+.fs-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  font-size: 16px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.fs-text > p[data-heading] {
+  font-weight: 600;
+}
+.fs-text > p[data-item] {
+  display: list-item;
+  margin-left: var(--s4);
+  list-style: disc;
+}
+.fs-text > p[data-item] + p[data-item] {
+  margin-top: calc(-1 * var(--s2));
+}
+.fs-claim {
+  border-radius: 3px;
+  padding: 2px 0;
+  text-decoration: underline dotted 1.5px;
+  text-decoration-color: var(--fs-none);
+  text-underline-offset: 5px;
+  cursor: pointer;
+  transition: background var(--move);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.fs-claim[data-state="checked"] {
+  text-decoration: underline solid 2px var(--fs-ok);
+}
+.fs-claim[data-state="disputed"] {
+  background: color-mix(in srgb, var(--fs-no) 13%, transparent);
+  text-decoration: underline solid 2px var(--fs-no);
+}
+.fs-claim[data-state="none"] {
+  text-decoration: underline dashed 2px var(--fs-none);
+}
+.fs-claim:hover,
+.fs-claim[data-near],
+.fs-claim[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--fs-none) 16%, transparent);
+}
+.fs-claim[data-state="disputed"]:is(:hover, [data-near], [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--fs-no) 22%, transparent);
+}
+.fs-number {
+  margin-left: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fs-none);
+}
+
+/* Stamps: in the margin, beside their claims. */
+.fs-spots {
+  display: contents;
+}
+.fs-spot {
+  position: absolute;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 134px;
+  transition: top var(--move) var(--ease);
+}
+.fs-spot > .fs-number {
+  position: absolute;
+  top: 14px;
+  left: -10px;
+}
+.fs-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 9px;
+  border: 3px double currentColor;
+  border-radius: 6px;
+  color: var(--fs-none);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: rotate(var(--turn));
+  -webkit-mask-image: var(--fs-grain);
+  mask-image: var(--fs-grain);
+}
+.fs-stamp svg {
+  width: 15px;
+  height: 15px;
+}
+.fs-stamp[data-kind="checked"] {
+  color: var(--fs-ok);
+}
+.fs-stamp[data-kind="disputed"] {
+  border: 3px solid;
+  color: var(--fs-no);
+  font-size: 15px;
+}
+.fs-stamp[data-kind="none"] {
+  border: 2px dashed;
+  font-size: 13px;
+}
+.fs-stamp[data-fell] {
+  animation: fs-land var(--settle) cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+.fs-blank {
+  width: 112px;
+  height: 36px;
+  border: 1.5px dashed var(--fs-edge);
+  border-radius: 6px;
+}
+.fs-blank[data-busy] {
+  animation: fs-wait 1.8s ease-in-out infinite alternate;
+}
+.fs-site {
+  max-width: 100%;
+  margin-top: 5px;
+  overflow: hidden;
+  color: var(--fs-none);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+a.fs-site {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.fs-spot[data-near] .fs-site,
+a.fs-site:hover {
+  color: var(--fs-ink);
+}
+
+/* Slip */
+.fs-slip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3) var(--s3);
+  border-left: 3px solid var(--fs-none);
+  background: color-mix(in srgb, var(--fs-none) 8%, transparent);
+  font-size: 14px;
+  line-height: 1.5;
+  animation: fs-appear var(--move) both;
+}
+.fs-slip[data-kind="checked"] {
+  border-color: var(--fs-ok);
+}
+.fs-slip[data-kind="disputed"] {
+  border-color: var(--fs-no);
+}
+.fs-slip header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: calc(-1 * var(--s2));
+}
+.fs-slip figure,
+.fs-slip blockquote {
+  margin: 0;
+}
+.fs-slip blockquote {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15px;
+}
+.fs-slip blockquote::before {
+  content: "“";
+}
+.fs-slip blockquote::after {
+  content: "”";
+}
+.fs-slip figcaption {
+  font-size: 13px;
+}
+.fs-slip a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.fs-wording {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--fs-edge);
+}
+
+/* Send, and the list */
+.fs-send {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.fs-send label,
+.fs-list h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.fs-send textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.fs-list ul {
+  display: flex;
+  flex-direction: column;
+  margin: var(--s2) 0;
+  padding: 0;
+  list-style: none;
+}
+.fs-list li + li {
+  border-top: 1px solid var(--line);
+}
+.fs-list li button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--s4);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fs-list li button:hover {
+  background: var(--wash2);
+}
+.fs-tally {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.fs-tally[data-disputed] {
+  color: var(--fs-no);
+}
+
+/* Narrow: no margin, so the stamps stand under their paragraph. */
+@container (max-width: 520px) {
+  .fs-paper {
+    min-height: 0 !important;
+    padding: var(--s4);
+  }
+  .fs-text {
+    font-size: 15px;
+  }
+  .fs-spots {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: var(--s3) var(--s2);
+  }
+  .fs-spot {
+    position: relative;
+    right: auto;
+    top: auto !important;
+    align-items: flex-start;
+    width: auto;
+    padding-left: 14px;
+  }
+  .fs-spot > .fs-number {
+    left: 0;
+  }
+  .fs-slip {
+    margin: 0 calc(-1 * var(--s3));
+  }
+}
+
+@keyframes fs-land {
+  0% {
+    opacity: 0;
+    transform: rotate(calc(var(--turn) * 2.4)) scale(2.1);
+  }
+  45% {
+    opacity: 1;
+    transform: rotate(var(--turn)) scale(0.93);
+  }
+  62% {
+    transform: rotate(var(--turn)) scale(1.03);
+  }
+  100% {
+    transform: rotate(var(--turn)) scale(1);
+  }
+}
+/* The paper takes the blow of a red one. */
+@keyframes fs-shake {
+  0%,
+  40% {
+    transform: none;
+  }
+  52% {
+    transform: translate(2px, 2px) rotate(0.25deg);
+  }
+  72% {
+    transform: translate(-1px, 0) rotate(-0.12deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes fs-wait {
+  to {
+    border-color: var(--fs-none);
+  }
+}

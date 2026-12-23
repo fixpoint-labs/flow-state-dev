@@ -1,0 +1,257 @@
+/** A draft on paper: its claims outlined, their stamps in the margin, and a slip under the claim that is open. */
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useReducedMotion } from "./shared/page";
+import { Button } from "./shared/parts";
+import { type Claim, type Draft, endOf, type Kind, linkTo, readable, siteOf } from "./rules";
+
+export const WORDS: Readonly<Record<Kind, string>> = { checked: "Checked", disputed: "Disputed", none: "No source" };
+const MARKS: Readonly<Record<Kind, string>> = { checked: "M3 8.5l3.2 3.2L13 4.8", disputed: "M4 4l8 8M12 4l-8 8", none: "M5.2 5.6a2.8 2.8 0 1 1 4 2.6c-.8.4-1.2.9-1.2 1.8M8 12.6v.2" };
+const Mark = ({ kind }: { kind: Kind }) => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d={MARKS[kind]} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** How long after one stamp the next comes down. */
+const BEAT = 650;
+/** Which claims show their stamp. New ones come down one by one, in the order they stand, however many arrive at once. */
+function useLanding(claims: readonly Claim[], fromStart: boolean) {
+  const still = useReducedMotion();
+  const key = (claim: Claim) => `${claim.id} ${claim.says}`;
+  const stamped = claims.filter((claim) => claim.stamp !== null);
+  const [down, setDown] = useState<ReadonlySet<string>>(() => new Set(fromStart && !still ? [] : stamped.map(key)));
+  const [last, setLast] = useState<string>();
+  const next = stamped.find((claim) => !down.has(key(claim)));
+  const waiting = next === undefined ? undefined : key(next);
+  useEffect(() => {
+    if (waiting === undefined) return;
+    const timer = setTimeout(
+      () => {
+        setDown((now) => new Set([...now, waiting]));
+        setLast(waiting);
+      },
+      still ? 0 : BEAT,
+    );
+    return () => clearTimeout(timer);
+  }, [waiting, still]);
+  return { isDown: (claim: Claim) => claim.stamp !== null && down.has(key(claim)), fell: (claim: Claim) => last !== undefined && down.has(key(claim)), settled: waiting === undefined, landed: fromStart || last !== undefined };
+}
+
+/** The draft's lines, each with the claims that start in it. A claim that runs over a line break stays whole. */
+function linesOf({ text, claims }: Draft): { start: number; end: number; claims: Claim[] }[] {
+  const lines: { start: number; end: number; claims: Claim[] }[] = [];
+  let start = 0;
+  for (let i = 0; i <= text.length; i += 1) {
+    if (i < text.length && (text[i] !== "\n" || claims.some((claim) => claim.start <= i && i < endOf(claim)))) continue;
+    if (text.slice(start, i).trim() !== "") lines.push({ start, end: i, claims: claims.filter((claim) => claim.start >= start && claim.start < i) });
+    start = i + 1;
+  }
+  return lines;
+}
+/** Words as they read, with a space kept where the text went on. */
+const clean = (text: string) => (/^\s/.test(text) ? " " : "") + readable(text).words;
+
+export interface PaperProps {
+  readonly draft: Draft;
+  /** Checker is at work on it. */
+  readonly busy: boolean;
+  /** Let every stamp come down, not only those that arrive while it is open. */
+  readonly fromStart?: boolean;
+  readonly onReword: (claim: Claim) => void;
+  readonly onRestore: (claim: Claim) => void;
+  /** Told when the stamps that arrived have all come down. */
+  readonly onSettled?: (settled: boolean) => void;
+}
+
+export function Paper({ draft, busy, fromStart = false, onReword, onRestore, onSettled }: PaperProps) {
+  const { isDown, fell, settled, landed } = useLanding(draft.claims, fromStart);
+  const [open, setOpen] = useState<string | null>();
+  const [near, setNear] = useState<string>();
+  const paper = useRef<HTMLDivElement>(null);
+  const spots = useRef(new Map<string, HTMLElement>());
+  const [tops, setTops] = useState<Readonly<Record<string, number>>>({});
+  const [tall, setTall] = useState(0);
+  const all = draft.claims.every((claim) => claim.stamp !== null);
+
+  useEffect(() => onSettled?.(settled), [settled, onSettled]);
+  // The stamps are all down and nobody has opened anything: open what needs a look.
+  useEffect(() => {
+    if (settled && landed && all && open === undefined) setOpen(draft.claims.find((claim) => claim.stamp?.kind === "disputed")?.id ?? null);
+  }, [settled, landed, all, open, draft.claims]);
+
+  // Each stamp beside the line its claim starts on, or below the stamp before it when that is in the way.
+  useLayoutEffect(() => {
+    const place = () => {
+      let free = 0;
+      const next: Record<string, number> = {};
+      for (const claim of draft.claims) {
+        // Not getBoundingClientRect: the sheet may still be growing into place.
+        const top = Math.max(free, (spots.current.get(claim.id)?.offsetTop ?? 0) - 7);
+        next[claim.id] = top;
+        free = top + 66;
+      }
+      setTops((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+      setTall(free);
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    if (paper.current !== null) watch.observe(paper.current);
+    return () => watch.disconnect();
+  }, [draft.claims, draft.text, open]);
+
+  // Teammates follows a sheet's end as it grows. A slip opens in the middle of one, so stay where the reader is.
+  useLayoutEffect(() => {
+    const held: [HTMLElement, number][] = [];
+    for (let up = paper.current?.parentElement ?? null; up !== null; up = up.parentElement) held.push([up, up.scrollTop]);
+    let left = 12;
+    let frame = 0;
+    const stay = () => {
+      for (const [node, top] of held) if (node.scrollTop !== top) node.scrollTop = top;
+      if ((left -= 1) > 0) frame = requestAnimationFrame(stay);
+    };
+    stay();
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const toggle = (id: string) => setOpen((now) => (now === id ? null : id));
+  const onKey = (id: string) => (event: KeyboardEvent) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    toggle(id);
+  };
+  /** The claim whose stamp comes down next. */
+  const next = draft.claims.find((claim) => !isDown(claim));
+  const numberOf = (claim: Claim) => draft.claims.indexOf(claim) + 1;
+  const state = (claim: Claim) => (isDown(claim) ? claim.stamp!.kind : "open");
+
+  const spot = (claim: Claim) => {
+      const link = claim.stamp === null ? undefined : linkTo(claim.stamp);
+      const down = isDown(claim);
+      return (
+        <div key={claim.id} className="fs-spot" style={{ top: tops[claim.id] ?? 0 }} data-near={near === claim.id || open === claim.id || undefined} onMouseEnter={() => setNear(claim.id)} onMouseLeave={() => setNear(undefined)}>
+          <span className="fs-number" aria-hidden="true">
+            {numberOf(claim)}
+          </span>
+          {down ? (
+            <span className="fs-stamp" aria-hidden="true" data-kind={claim.stamp!.kind} data-fell={fell(claim) || undefined} style={{ "--turn": `${[-5, 3, -7, 4][(numberOf(claim) - 1) % 4]}deg` } as never} onClick={() => toggle(claim.id)}>
+              <Mark kind={claim.stamp!.kind} />
+              {WORDS[claim.stamp!.kind]}
+            </span>
+          ) : (
+            <span className="fs-blank" aria-hidden="true" data-busy={(busy && claim === next) || undefined} />
+          )}
+          {!down || claim.stamp!.source === null ? null : link === undefined ? (
+            <span className="fs-site" title={claim.stamp!.source.at}>
+              {siteOf(claim.stamp!.source)}
+            </span>
+          ) : (
+            <a className="fs-site" href={link} target="_blank" rel="noreferrer noopener" title={claim.stamp!.source.title}>
+              {siteOf(claim.stamp!.source)}
+            </a>
+          )}
+        </div>
+      );
+  };
+
+  return (
+    <div className="fs-paper" ref={paper} style={{ minHeight: tall + 12 }} data-shaken={draft.claims.some((claim) => fell(claim) && claim.stamp?.kind === "disputed") || undefined}>
+      <div className="fs-text">
+        {linesOf(draft).map((line) => {
+          const shown = line.claims.find((claim) => claim.id === open);
+          const item = /^\s*[-*+]\s+/.exec(draft.text.slice(line.start, line.claims[0]?.start ?? line.end));
+          let at = line.start + (item?.[0].length ?? 0);
+          const parts: ReactNode[] = line.claims.map((claim) => {
+            const before = clean(draft.text.slice(at, claim.start));
+            at = endOf(claim);
+            return (
+              <Fragment key={claim.id}>
+                {before}
+                <span
+                  ref={(node) => void (node === null ? spots.current.delete(claim.id) : spots.current.set(claim.id, node))}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={open === claim.id}
+                  className="fs-claim"
+                  data-state={state(claim)}
+                  data-near={near === claim.id || undefined}
+                  onClick={() => toggle(claim.id)}
+                  onKeyDown={onKey(claim.id)}
+                  onMouseEnter={() => setNear(claim.id)}
+                  onMouseLeave={() => setNear(undefined)}
+                >
+                  {readable(claim.says).words}
+                  <span className="fs-hidden">, {isDown(claim) ? WORDS[claim.stamp!.kind] : "not stamped yet"}</span>
+                </span>
+                <sup aria-hidden="true" className="fs-number">
+                  {numberOf(claim)}
+                </sup>
+              </Fragment>
+            );
+          });
+          return (
+            <Fragment key={line.start}>
+              <p data-heading={/^\s*#/.test(draft.text.slice(line.start, line.end)) || undefined} data-item={item !== null || undefined}>
+                {parts}
+                {clean(draft.text.slice(at, line.end))}
+              </p>
+              {line.claims.length === 0 ? null : <div className="fs-spots">{line.claims.map(spot)}</div>}
+              {shown === undefined ? null : <Slip claim={shown} down={isDown(shown)} busy={busy} onReword={onReword} onRestore={onRestore} onClose={() => (toggle(shown.id), spots.current.get(shown.id)?.focus())} />}
+            </Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** What stands behind one stamp. */
+function Slip({ claim, down, busy, onReword, onRestore, onClose }: { claim: Claim; down: boolean; busy: boolean; onClose: () => void } & Pick<PaperProps, "onReword" | "onRestore">) {
+  const stamp = down ? claim.stamp : null;
+  const link = stamp === null ? undefined : linkTo(stamp);
+  return (
+    <section className="fs-slip" aria-label="Why this stamp" data-kind={stamp?.kind}>
+      <header>
+        <strong>{stamp === null ? (busy ? "Checker is on it" : "Not checked") : WORDS[stamp.kind]}</strong>
+        <Button look="quiet" onClick={onClose}>
+          Close
+        </Button>
+      </header>
+      {stamp === null ? <p>{busy ? "Its stamp comes down when a source settles it." : "This claim has no stamp yet."}</p> : <p>{stamp.why}</p>}
+      {stamp?.kind === "none" ? <p className="fs-quiet">That doesn’t mean it’s wrong.{stamp.looked.length === 0 ? "" : ` Opened: ${stamp.looked.join(", ")}.`}</p> : null}
+      {stamp === null || stamp.source === null ? null : (
+        <figure>
+          <blockquote>{stamp.passage}</blockquote>
+          <figcaption>
+            {link === undefined ? (
+              <span>{stamp.source.at}, in your project</span>
+            ) : (
+              <a href={link} target="_blank" rel="noreferrer noopener">
+                {stamp.source.title}, {siteOf(stamp.source)}
+              </a>
+            )}
+          </figcaption>
+        </figure>
+      )}
+      {stamp?.wording == null ? null : (
+        <div className="fs-wording">
+          <p>
+            <span className="fs-quiet">Say instead</span> {stamp.wording}
+          </p>
+          <Button look="primary" disabled={busy} onClick={() => onReword(claim)}>
+            Use this and check again
+          </Button>
+        </div>
+      )}
+      {claim.was === null ? null : (
+        <div className="fs-wording">
+          <p>
+            <span className="fs-quiet">It said</span> {readable(claim.was.says).words}
+          </p>
+          <Button disabled={busy} onClick={() => onRestore(claim)}>
+            Put the old words back
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}

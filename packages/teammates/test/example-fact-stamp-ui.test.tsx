@@ -1,0 +1,150 @@
+/** The `fact-stamp` example plugin's screens, built as the page builds them, over the real host. Where stamps sit needs a real layout, so that is tried in a browser. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentType, ReactNode } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { viewRef } from "@flow-state-dev/client";
+import { FlowProvider } from "@flow-state-dev/react";
+import type { Desk } from "../../../plugins/fact-stamp/ui/rules";
+import { keyless, twoModels, write } from "./example-fact-stamp-host";
+import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
+
+const SLUG = "fact-stamp";
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => {
+  keyless();
+  localStorage.clear();
+});
+afterEach(async () => {
+  cleanup();
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
+
+const TEXT = "The queue holds 500 jobs. It retries three times. Everyone we know loves it.";
+type Sheet = { item?: string; openTeammate?: (id: string) => void };
+type Button = { workerId: string; sessionId: string; replyId: string; text: string; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }> };
+const open = async (models = twoModels([])) => {
+  const [app, Desk, Launch, Reply] = await Promise.all([openPlugin(SLUG, { model: models.resolver }), loadScreen<Sheet>(SLUG, "desk-sheet.tsx"), loadScreen(SLUG, "launch.tsx"), loadScreen<Button>(SLUG, "reply-button.tsx")]);
+  const page = (children: ReactNode, fetcher = app.fetcher) =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        {children}
+      </FlowProvider>,
+    );
+  return { app, Desk, Launch, Reply, page };
+};
+const stored = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Desk;
+const add = async (app: OpenedPlugin) => (await app.client().flow(SLUG).send("edit", { do: "add", id: "d", text: TEXT, writer: null, reply: null, conversation: "talk", team: "openai/gpt-6-luna", offered: [] }, { sessionId: "elsewhere" })).result();
+const later = { timeout: 8_000 };
+
+const idIn = (prompt: string) => [...prompt.matchAll(/Check draft (draft-\w+|d)\b/g)].at(-1)?.[1];
+const outline = (draft: string) => callTool("outlineFactClaims", { draft, claims: ["holds 500 jobs", "retries three times", "Everyone we know loves it"] });
+const put = (draft: string, claim: string, passage: string) => callTool("stampFactClaim", { draft, claim, passage });
+const READ = callTool("readProjectSource", { path: "notes.md" });
+const NOTES = "The queue holds 500 jobs. It retries five times.\n";
+const SAME = { verdict: "supports", why: "The notes say the same.", wording: null } as const;
+const FIVE = { verdict: "contradicts", why: "The notes say five.", wording: "retries five times" } as const;
+
+describe("fact-stamp screens", () => {
+  it("opens on a sample whose third stamp comes down red with its source open, and stores none of it", async () => {
+    const { app, Desk, page } = await open();
+    page(<Desk />);
+    await screen.findByText("Sample.");
+    expect(screen.getByRole("button", { name: /spot the Great Wall of China ?, not stamped yet/ })).toBeTruthy();
+    const slip = await screen.findByRole("region", { name: "Why this stamp" }, later);
+    expect(within(slip).getByText("Disputed")).toBeTruthy();
+    expect(within(slip).getByRole("link").getAttribute("href")).toMatch(/^https:\/\/www\.nasa\.gov\/image-article\/great-wall\/#:~:text=/);
+
+    fireEvent.click(within(slip).getByRole("button", { name: "Use this and check again" }));
+    expect(await screen.findByRole("button", { name: /you can't spot the Great Wall of China.*, Checked/ }, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
+    expect(screen.queryByText("Sample.")).toBeNull();
+    expect((await stored(app)).drafts).toEqual([]);
+  }, 15_000);
+
+  it("stamps a pasted draft, keeps what was typed until it is sent, and checks a new wording again", async () => {
+    const steps = (id: string) => [outline(id), READ, put(id, "c1", "The queue holds 500 jobs."), put(id, "c2", "It retries five times."), callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("One is disputed."), put(id, "c2", "It retries five times."), say("Settled.")];
+    const { app, Desk, Launch, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
+    write("notes.md", NOTES);
+    const first = page(<Desk />);
+    fireEvent.change(await screen.findByLabelText("Now yours"), { target: { value: TEXT } });
+    first.unmount();
+    page(
+      <>
+        <Launch />
+        <Desk />
+      </>,
+    );
+    expect(((await screen.findByLabelText("Now yours")) as HTMLTextAreaElement).value).toBe(TEXT);
+    fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
+    expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
+    expect(await screen.findByText("1 disputed", {}, later)).toBeTruthy();
+    // No other model has a key here, and the screen says so.
+    expect(screen.getByText("You pasted this. Stamps decided by GPT-6 Luna, the only model set up here.")).toBeTruthy();
+    expect(localStorage.getItem("fact-stamp.draft")).toBe("");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Use this and check again" }));
+    expect(await screen.findByRole("heading", { name: "1 without a source, 2 checked" }, { timeout: 12_000 })).toBeTruthy();
+    expect((await stored(app)).drafts[0]!.text).toBe("The queue holds 500 jobs. It retries five times. Everyone we know loves it.");
+    fireEvent.click(screen.getByRole("button", { name: "Put the old words back" }));
+    expect(await screen.findByRole("heading", { name: /^1 disputed/ }, later)).toBeTruthy();
+  }, 40_000);
+
+  it("says when a check stopped early, and goes on from there; a draft removed elsewhere leaves the list", async () => {
+    const { app, Desk, page } = await open(twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["holds 500 jobs"] }), say("I stopped."), READ, put("d", "c1", "The queue holds 500 jobs."), say("Done.")], [SAME]));
+    write("notes.md", NOTES);
+    await add(app);
+    const opened: string[] = [];
+    page(<Desk item="d" openTeammate={(id: string) => opened.push(id)} />);
+    // Kept, but Checker was never told.
+    fireEvent.click(await screen.findByRole("button", { name: "Check this draft" }, { timeout: 10_000 }));
+    await screen.findByText("Checker stopped before the end.", {}, { timeout: 12_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Open Checker" }));
+    expect(opened).toEqual(["teammates.fact-stamp-checker"]);
+    fireEvent.click(screen.getByRole("button", { name: "Check the rest" }));
+    expect(await screen.findByRole("heading", { name: "1 checked" }, { timeout: 12_000 })).toBeTruthy();
+
+    await (await app.client().flow(SLUG).send("edit", { do: "remove", id: "d" }, { sessionId: "elsewhere" })).result();
+    expect(await screen.findByText("That draft isn’t here any more.", {}, later)).toBeTruthy();
+  }, 45_000);
+
+  it("says so when a change can't be saved, and keeps the draft typed", async () => {
+    const { app, Desk, page } = await open();
+    let down = false;
+    page(<Desk />, (input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    fireEvent.change(await screen.findByLabelText("Now yours"), { target: { value: TEXT } });
+    down = true;
+    fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
+    expect((await screen.findByRole("alert", {}, later)).textContent).toMatch(/offline|answering/);
+    await waitFor(() => expect((screen.getByLabelText("Now yours") as HTMLTextAreaElement).value).toBe(TEXT));
+    expect((await stored(app)).drafts).toEqual([]);
+  });
+
+  it("sends a teammate's reply from the button under it, once, and then says how it came out", async () => {
+    const { app, Reply, page } = await open(twoModels((step, prompt) => [outline(idIn(prompt)!), say("Later.")][step]));
+    const sheets: (string | undefined)[][] = [];
+    const Plain: Button["ReplyButton"] = ({ children, ...rest }) => (
+      <button type="button" {...rest}>
+        {children}
+      </button>
+    );
+    const under = (replyId: string, text: string, workerId = "teammates.writer") => <Reply workerId={workerId} sessionId="s" replyId={replyId} text={text} openSheet={(...to) => sheets.push(to)} ReplyButton={Plain} />;
+    page(
+      <>
+        {under("r1", TEXT)}
+        {under("r2", "Done.")}
+        {under("r3", TEXT, "teammates.fact-stamp-checker")}
+      </>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Check the facts" }));
+    await waitFor(() => expect(sheets).toHaveLength(1), later);
+    const [draft] = (await stored(app)).drafts;
+    expect(sheets).toEqual([["fact-stamp/desk", draft!.id]]);
+    expect(draft).toMatchObject({ reply: "r1", writer: { name: "Writer", model: "openai/gpt-6-luna" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Open fact check" }, later));
+    expect(sheets).toHaveLength(2);
+    expect((await stored(app)).drafts).toHaveLength(1);
+  }, 20_000);
+});
