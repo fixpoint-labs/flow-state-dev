@@ -1,12 +1,12 @@
 /** Checking a text against the rules: one model call points at passages that break one, and only what is really there comes back. The rules stay as they are. */
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
-import { inUse, LONGEST, MOST, placed, Refused } from "../ui/rules";
+import { inUse, LONGEST, MOST, ownWords, placed, Refused } from "../ui/rules";
 import { pickReader } from "./models";
 import { readVoice, resources } from "./store";
 
 export const checkInput = z.object({ text: z.string().max(LONGEST.check), /** The app's own model: a wish, as in `learn`. */ model: z.string().min(1).max(200) });
-const job = z.object({ text: z.string(), model: z.string(), rules: z.array(z.string()) });
+const job = z.object({ text: z.string(), model: z.string(), rules: z.array(z.string()), /** Passages the rules were agreed on. */ own: z.array(z.string()) });
 const answer = z.object({
   suggestions: z.array(
     z.object({
@@ -20,6 +20,8 @@ const done = z.object({
   suggestions: z.array(z.object({ at: z.number(), before: z.string(), after: z.string(), rule: z.string() })),
   /** How many rules it was checked against. */
   rules: z.number(),
+  /** The most it can point at came back, so there may be more. */
+  more: z.boolean().optional(),
   problem: z.string().optional(),
 });
 
@@ -32,7 +34,7 @@ const begin = handler({
     const rules = inUse(readVoice(ctx).rules);
     if (input.text.trim() === "") throw new Refused("Paste a text first.");
     if (rules.length === 0) throw new Refused("There are no rules in use to check against yet.");
-    return { text: input.text, model: pickReader(input.model), rules: rules.map((rule) => rule.text) };
+    return { text: input.text, model: pickReader(input.model), rules: rules.map((rule) => rule.text), own: ownWords(rules) };
   },
 });
 
@@ -45,6 +47,11 @@ const checker = generator({
     "You check a text against one person's own style rules. You are not an editor: point only at passages that break one of the numbered rules, and leave everything else as it is, even if you would write it differently.",
     `- Go through the text once for each rule. List every passage that breaks it, in the order of the text, at most ${MOST.suggestions} in all.`,
     "- Copy the passage exactly, with its punctuation: a few words, or one sentence at most. Several sentences that break a rule are several passages. The replacement must fit where the passage stood, so that the sentence still reads right.",
+    "- Point only at clear breaks, ones the person themselves would call a mistake by their own rule. Their style is short and human: when a passage is fine to them either way, leave it.",
+    "- Follow what a rule means, not its letter. A rule about figures is about counts, amounts and dates, not words such as one, first or noon. A rule about several items, a list or a label is not broken by a single line: never number or label one.",
+    "- Spelling and grammar are not your job unless a rule names them. Never change who did or decided something.",
+    "- Each suggestion stands alone: the person may take one and skip the next. Never cut something in one and put it back in another.",
+    "- Leave code, commands, links, names and quotes from others as they are.",
     "- When one passage breaks several rules, give it once, with a replacement that follows them all. Passages never overlap.",
     "- The replacement says exactly what the passage says, by the rule: no new fact, no lost one, no label such as \"Update:\" or \"Action:\", nothing moved in from elsewhere in the text.",
     "- A rule about something this text has no need for is not broken by it. A text that lacks something is no reason for a suggestion.",
@@ -61,8 +68,9 @@ const place = handler({
   outputSchema: done,
   parentInputSchema: job,
   execute: (found, ctx) => {
-    const { text, rules } = ctx.parent!.input;
-    return { suggestions: placed(text, rules.map((rule) => ({ text: rule })), found.suggestions), rules: rules.length };
+    const { text, rules, own } = ctx.parent!.input;
+    const suggestions = placed(text, rules.map((rule) => ({ text: rule })), found.suggestions, own);
+    return { suggestions, rules: rules.length, ...(found.suggestions.length >= MOST.suggestions ? { more: true } : {}) };
   },
 });
 const lost = handler({ name: "checkFailed", inputSchema: z.unknown(), outputSchema: done, execute: () => ({ suggestions: [], rules: 0, problem: "The check didn't finish. Your text is still here. Try again in a moment." }) });

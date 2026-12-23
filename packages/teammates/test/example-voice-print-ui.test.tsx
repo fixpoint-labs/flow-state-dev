@@ -13,6 +13,7 @@ beforeAll(() => provideHostLibraries({}));
 afterEach(async () => {
   cleanup();
   await closePlugins();
+  sessionStorage.clear();
 });
 
 /** Teammates say `teammates` in order; reading edits finds that the first edit shows "No greeting.". */
@@ -91,11 +92,23 @@ describe("voice-print screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy as Markdown" }));
     await waitFor(() => expect(copied.at(-1)).toContain("- Write numbers as figures."));
 
+    // A pasted text and a half-typed rule outlast another tab.
+    fireEvent.click(screen.getByRole("button", { name: "Learn from your writing" }));
+    if (screen.queryByLabelText("Paste something you wrote") === null) fireEvent.click(screen.getByRole("button", { name: "Learn from your writing" }));
+    fireEvent.change(screen.getByLabelText("Paste something you wrote"), { target: { value: "A long memo" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Change “/ }));
+    fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Half a ru" } });
+    tab(/Check a text/);
+    tab(/Rules/);
+    expect((screen.getByLabelText("Paste something you wrote") as HTMLTextAreaElement).value).toBe("A long memo");
+    expect((screen.getByLabelText("The rule") as HTMLInputElement).value).toBe("Half a ru");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
     tab(/Check a text/);
     // Too long is said, never cut short.
-    const long = "word ".repeat(3_000);
+    const long = "word ".repeat(5_000);
     fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: long } });
-    expect(screen.getByText(/That is 15,000 characters/)).toBeTruthy();
+    expect(screen.getByText(/That is 25,000 characters/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Check against your rule" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText("Paste a text to check") as HTMLTextAreaElement).value).toBe(long);
     fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "We have two plans and three ideas." } });

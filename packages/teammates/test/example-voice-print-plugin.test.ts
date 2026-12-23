@@ -7,7 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compare } from "../../../plugins/voice-print/ui/edits";
-import { accepted, added, answered, applied, arrived, asGuide, asked, type Draft, type Drafts, dropped, finished, type Found, inUse, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, placed, plainText, putBack, read, reading, Refused, reworded, type Rule, sourceOf, studied, taken, typed, verdict, WRITER } from "../../../plugins/voice-print/ui/rules";
+import { accepted, added, answered, applied, arrived, asGuide, asked, type Draft, type Drafts, dropped, finished, type Found, inUse, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, placed, plainText, putBack, read, reading, Refused, reworded, type Rule, sourceOf, studied, taken, typed, verdict, type Voice, WRITER } from "../../../plugins/voice-print/ui/rules";
 import { SAMPLE } from "../../../plugins/voice-print/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -186,6 +186,14 @@ describe("learning from the user's own writing", () => {
     expect(asGuide(rules)).toBe("# How I write\n\n- Write numbers as figures. Example: “We found 2 bugs.”\n");
   });
 
+  it("says how many rules found no room", () => {
+    const full: Voice = { ...NO_VOICE, rules: Array.from({ length: MOST.rules - 1 }, (_, n) => ({ id: `r${n}`, text: `Rule ${n}.`, learned: null, on: true, proofs: [] })) };
+    let left = -1;
+    const habits = ["One.", "Two.", "Three."].map((rule) => ({ rule, quotes: [text.split(" ").slice(0, 2).join(" ")], again: "" }));
+    expect(studied(full, { id: "w", text }, habits, (count) => (left = count)).rules).toHaveLength(MOST.rules);
+    expect(left).toBe(2);
+  });
+
   it("doesn't bring back a deleted rule, but lets the user type it themselves", () => {
     const habit = [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: "" }];
     const now = studied(NO_VOICE, { id: "w", text }, habit);
@@ -217,6 +225,11 @@ describe("what a model wrote", () => {
     const yes = accepted(now, [now.rules[0]!.id]);
     expect(inWords(yes, WRITER)).toContain("1. Open with the news. For example, they wrote “The launch moves.”");
     // A later text shows it again: its words and its quote stay those the user agreed to.
+    // Nor does a rule they typed pass on a quote that came later.
+    const typedOne = added(NO_VOICE, "News first.");
+    const shownLater = studied(typedOne, { id: "w", text }, [{ rule: "News first.", quotes: [text.split(" ").slice(0, 2).join(" ")], again: typedOne.rules[0]!.id }]);
+    expect(shownLater.rules[0]!.proofs).toHaveLength(1);
+    expect(inWords(shownLater, WRITER)).not.toContain("For example");
     const more = Array.from({ length: 20 }, (_, at) => at).reduce((voice, at) => studied(voice, { id: `x${at}`, text: `Do number ${at} now.` }, habit(`Do number ${at} now.`, now.rules[0]!.id)), yes);
     expect(more.rules[0]!.proofs).toHaveLength(MOST.proofs);
     expect(inWords(more, WRITER)).toBe(inWords(yes, WRITER));
@@ -258,7 +271,28 @@ describe("checking a text", () => {
     expect(applied(text, got, (at) => at !== 2)).toBe("We are late, very.\n\nThe end.");
     const letter = "Hi team,\n\nWe ship.\n\nThanks!\n\nMore soon.\n\nBest, Al";
     expect(applied(letter, find(letter, [2, "Hi team,", ""], [2, "Thanks!", ""], [2, "Best, Al", ""]), () => true)).toBe("We ship.\n\nMore soon.");
+    // A line it empties goes with its list mark, and no other line moves.
+    const all = (words: string, ...quotes: string[]) => applied(words, find(words, ...quotes.map((quote): [number, string, string] => [2, quote, ""])), () => true);
+    expect(all("Notes:\n- Hope this helps!\n- Two items\n", "Hope this helps!")).toBe("Notes:\n- Two items\n");
+    expect(all("2. Ship the box\n    - Really!\n    - Tom signs", "- Really!")).toBe("2. Ship the box\n    - Tom signs");
+    expect(all("Just to say:\n    one\n    two", "Just to say:")).toBe("    one\n    two");
+    expect(all("> Hope you are well.\n> Thanks", "Hope you are well.")).toBe("> Thanks");
     expect(applied("It is very.", find("It is very.", [2, "very", ""]), () => true)).toBe("It is.");
+  });
+});
+
+describe("what a check leaves alone", () => {
+  const RULES = [{ text: "Write numbers as figures." }];
+  const at = (text: string, quote: string, own: string[] = []) => placed(text, RULES, [{ rule: 1, quote, better: "x" }], own).map((one) => one.at);
+
+  it("never changes code", () => {
+    expect(at("Run:\n```sh\necho two\n```\nThen two more.", "two")).toEqual([29]);
+    expect(at("Run `echo two` now.", "two")).toEqual([]);
+    expect(at("Run:\n```\necho two", "two")).toEqual([]);
+  });
+  it("never finds fault with the words a rule was agreed on", () => {
+    expect(at("Its one customer, again.", "one customer", ["Its one customer (Bellweather)"])).toEqual([]);
+    expect(at("We have one.", "one", ["Its one customer"])).toEqual([8]);
   });
 });
 

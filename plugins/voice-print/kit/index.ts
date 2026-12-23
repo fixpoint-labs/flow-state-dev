@@ -24,7 +24,7 @@ export default defineKit({
       mainScreen(input, {
         slug: "voice-print",
         title: "Voice Print",
-        icon: "quote",
+        icon: "pencil",
         waiting: "voice-print/waiting",
         page: ui("main-page.tsx"),
         fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") },

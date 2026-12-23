@@ -1,37 +1,29 @@
 /** Check any text against the rules: each passage that breaks one, with what to put there, to take or leave. */
-import { type FormEvent, useSyncExternalStore } from "react";
-import { Copy } from "./buttons";
+import { type FormEvent, useEffect, useRef } from "react";
+import { Copy, lostFocus } from "./buttons";
+import { keep } from "./kept";
 import { Change } from "./marked";
-import { applied, LONGEST, type Suggestion, tooLong } from "./rules";
+import { applied, LONGEST, MOST, type Suggestion, tooLong } from "./rules";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
 /** The text under check. */
 interface Checking {
   readonly text: string;
-  readonly found?: { readonly suggestions: readonly Suggestion[]; readonly rules: number };
+  readonly found?: { readonly suggestions: readonly Suggestion[]; readonly rules: number; readonly more?: boolean };
   readonly busy?: boolean;
   readonly problem?: string;
   /** What was decided on each suggestion. */
   readonly taken: Readonly<Record<number, boolean>>;
 }
 const NOTHING: Checking = { text: "", taken: {} };
-/** Held outside the screen: closing it, or looking at a conversation, loses neither the text nor a check on its way. */
-let held = NOTHING;
-const listeners = new Set<() => void>();
-const set = (next: Checking) => {
-  held = next;
-  for (const tell of listeners) tell();
-};
-const listen = (tell: () => void) => {
-  listeners.add(tell);
-  return () => void listeners.delete(tell);
-};
+const held = keep<Checking>("check", NOTHING, ({ text, found, taken }) => ({ text, taken, ...(found === undefined ? {} : { found }) }));
+const { set } = held;
 type Run = (text: string) => Promise<NonNullable<Checking["found"]>>;
 const rulesOf = (count: number) => (count === 1 ? "your rule" : `your ${count} rules`);
 
 export function Check({ rules, run }: { rules: number; run: Run }) {
-  const now = useSyncExternalStore(listen, () => held);
+  const now = held.use();
   if (rules === 0 && now.found === undefined) return <p className="vp-hint">There are no rules in use yet. Add some, or say yes to learned ones, under Rules.</p>;
   return now.found === undefined ? <Paste rules={rules} now={now} run={run} /> : <Found now={now} found={now.found} />;
 }
@@ -74,12 +66,19 @@ function Found({ now, found }: { now: Checking; found: NonNullable<Checking["fou
     const { [at]: _was, ...rest } = taken;
     set({ ...now, taken: yes === undefined ? rest : { ...rest, [at]: yes } });
   };
+  const heading = useRef<HTMLHeadingElement>(null);
+  const over = open === 0;
+  useEffect(() => {
+    // The button that brought this took the keyboard with it.
+    if (lostFocus()) heading.current?.focus({ preventScroll: true });
+  }, [over]);
   const all = () => set({ ...now, taken: Object.fromEntries(suggestions.map((_, at) => [at, taken[at] ?? true])) });
   return (
     <section className="vp-found" aria-label="What the check found">
-      <h3 role="status">
+      <h3 ref={heading} tabIndex={-1} role="status">
         {suggestions.length === 0 ? `Nothing found against ${rulesOf(found.rules)}.` : open === 0 ? "All decided." : `${open === 1 ? "1 place" : `${open} places`} to look at`}
       </h3>
+      {found.more === true ? <p className="vp-hint">It points at {MOST.suggestions} places at most. There may be more: decide on these, then press “Edit and check again”.</p> : null}
       <p className="vp-marked">
         {open === 0 ? (
           result

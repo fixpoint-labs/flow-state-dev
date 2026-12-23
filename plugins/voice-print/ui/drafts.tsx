@@ -97,7 +97,7 @@ export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rul
             ))}
           </select>
         )}
-        <span className="vp-hint">{loaded && mate === undefined ? (first ? "No teammate here can write it. Press “Edit as mine” under a teammate’s reply instead." : "Switch on a teammate under Rules first.") : first ? "Each change you make to it teaches a rule." : "Or press “Edit as mine” under any teammate’s reply."}</span>
+        <span className="vp-hint">{loaded && mate === undefined ? (first ? "No teammate here can write it. Press “Edit as mine” under a teammate’s reply instead." : "Switch on a teammate under Rules first.") : first ? "Changes you make can teach it rules." : "Or press “Edit as mine” under any teammate’s reply."}</span>
       </div>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </form>
@@ -167,13 +167,27 @@ export function Opened(props: OpenedProps) {
 
 function Text(props: OpenedProps & { remove: React.ReactNode }) {
   const { value, failed, refresh } = useDraft(props.draft.id);
+  /** What was typed in this window, until it is finished here. */
+  const mine = useRef<string | undefined>(undefined);
   if (value === undefined) return failed === undefined ? <Loading label="Loading the draft" /> : <Problem onRetry={refresh}>The draft didn’t load.</Problem>;
   // The list is read apart from the text, so either may be a moment behind.
   if (value.draft === null) return <Loading label="Loading the draft" />;
-  return props.draft.state === "done" || value.draft.state === "done" ? <Done {...props} text={value.draft} /> : <Editor {...props} text={value.draft} />;
+  if (props.draft.state !== "done" && value.draft.state !== "done") return <Editor {...props} text={value.draft} mine={mine} />;
+  const lost = value.draft.state === "done" && mine.current !== undefined && mine.current !== value.draft.final ? mine.current : undefined;
+  return (
+    <>
+      {lost === undefined ? null : (
+        <div className="vp-note">
+          <span>This draft was finished in another window, without your last changes here.</span>
+          <Copy text={lost}>Copy your text</Copy>
+        </div>
+      )}
+      <Done {...props} text={value.draft} />
+    </>
+  );
 }
 
-function Editor({ text, act, rules, onCount, onFinish, remove }: OpenedProps & { text: Draft; remove: React.ReactNode }) {
+function Editor({ text, act, rules, onCount, onFinish, remove, mine: here }: OpenedProps & { text: Draft; remove: React.ReactNode; mine: { current: string | undefined } }) {
   // What is typed here and not yet read back. A field left alone shows what another window stored.
   const [mine, setMine] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -242,6 +256,7 @@ function Editor({ text, act, rules, onCount, onFinish, remove }: OpenedProps & {
     setBusy(true);
     over.current = true;
     over.current = await onFinish(text.id, shown);
+    if (over.current) here.current = undefined;
     setBusy(false);
   };
   return (
@@ -249,6 +264,7 @@ function Editor({ text, act, rules, onCount, onFinish, remove }: OpenedProps & {
       <textarea ref={box} className="vp-field vp-editor" aria-label="The draft. Edit it until it sounds like you." spellCheck value={shown} disabled={busy} onChange={(event) => {
           failures.current = 0;
           setMine(event.target.value);
+          here.current = event.target.value;
         }}
       />
       <div className="vp-acts">
@@ -291,7 +307,7 @@ function Done({ draft, act, text, rules, onLearn, remove }: OpenedProps & { text
       <Marked id={draft.id} original={text.original} final={text.final} rules={rules} />
       <div role="status">
         {draft.learning === "reading" && !slow ? <p className="vp-reading">Reading your edits</p> : null}
-        {draft.learning === "read" && taught.length === 0 ? <p className="vp-hint">{rules.length >= MOST.rules ? `Nothing new was learned: ${MOST.rules} rules is the most it holds. Delete one to make space.` : "No rule came from these edits. They looked like facts or one-offs."}</p> : null}
+        {draft.learning === "read" && (taught.length === 0 || rules.length >= MOST.rules) ? <p className="vp-hint">{rules.length >= MOST.rules ? `${MOST.rules} rules is the most it holds, so something these edits show may be left out. Delete a rule to make space.` : "No rule came from these edits. They looked like facts or one-offs."}</p> : null}
       </div>
       {draft.learning === "waiting" || slow ? (
         <div className="vp-note" data-tone={draft.problem === null && !slow ? undefined : "problem"}>

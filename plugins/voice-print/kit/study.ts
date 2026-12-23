@@ -17,7 +17,7 @@ const answer = z.object({
   ),
 });
 /** How many rules it added, or why it couldn't be read. */
-const done = z.object({ added: z.number(), problem: z.string().optional() });
+const done = z.object({ added: z.number(), /** How many more it found, with no room for them. */ left: z.number().optional(), problem: z.string().optional() });
 
 const begin = handler({
   name: "beginStudy",
@@ -46,8 +46,12 @@ const reader = generator({
     "You learn how one person writes from something they wrote. Your rules are given to others who draft for them, so that the drafts sound like this person.",
     `Name the habits that set this writing apart from the usual polite business prose of an assistant, at most ${MOST.perWriting}, the most telling first. Look at how it opens and closes, sentence length, words it prefers, how it addresses people, numbers, lists, punctuation, and how direct it is.`,
     "- Each rule is a short instruction a writer can follow and check on any subject: \"Open with the date or the decision\", \"Write numbers as figures\", \"Sentences under 20 words\". Never \"Be concise\" or \"Use a friendly tone\".",
+    "- A rule is about how something is said, never about what is said: wording, order, length, punctuation, layout. It must be one a writer can follow on any subject without adding a fact, a promise, a deadline or a consequence. \"State what happens if a deadline is missed\" is not a rule; \"Put requests in a numbered list\" is.",
+    "- Rules never overlap: one rule for one habit, and only the clearest wording of it.",
+    "- Look at the punctuation mark by mark: which dashes, exclamation marks, contractions, colons, capitals. Unusual marks are what a reader notices first.",
+    "- A habit that only one kind of line shows, or one person or language, needs two passages. With one, leave it out.",
     "- What it leaves out is a habit too: no greeting, no sign-off, no apology, no exclamation marks. Say so when the piece is long enough to show it, and quote where it would have stood, such as the first sentence.",
-    "- Copy one to three passages that show it, exactly as written. A habit you can't quote is not a rule.",
+    "- Copy one to three passages that show it, exactly as written. Leave out what others wrote: quoted replies, signatures and legal lines. A habit you can't quote is not a rule.",
     "- Leave out what any careful writer does, such as correct spelling.",
     "- Never put this writing's own facts, names or subject in a rule.",
     "- When the writing shows a rule already held, give that rule's id in `again` with its text unchanged.",
@@ -68,13 +72,14 @@ const store = handler({
     const { text, cleared } = ctx.parent!.input;
     const id = freshId("w");
     let more = 0;
+    let left = 0;
     await changeVoice(ctx, (now) => {
       // Everything was deleted meanwhile: this teaches nothing any more.
-      const next = now.cleared === cleared ? studied(now, { id, text }, found.rules as Habit[]) : now;
+      const next = now.cleared === cleared ? studied(now, { id, text }, found.rules as Habit[], (count) => (left = count)) : now;
       more = next.rules.length - now.rules.length;
       return next;
     });
-    return { added: more };
+    return left === 0 ? { added: more } : { added: more, left };
   },
 });
 const lost = handler({ name: "studyFailed", inputSchema: z.unknown(), outputSchema: done, execute: () => ({ added: 0, problem: "Your writing couldn't be read. Try again in a moment." }) });

@@ -59,7 +59,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
   };
 
   const askStudy = useStudy(refresh);
-  const onStudy = useCallback(async (text: string) => (await askStudy(text)).added, [askStudy]);
+  const onStudy = useCallback((text: string) => askStudy(text), [askStudy]);
   const check = useCheck();
   const editing = drafts?.some((draft) => draft.id === open && draft.state === "ready") === true;
   // Until the first draft is here there is nothing to ask for next.

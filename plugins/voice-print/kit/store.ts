@@ -6,7 +6,7 @@ import { z } from "zod";
 import { type Drafts, LONGEST, MOST, NO_DRAFTS, NO_VOICE, Refused, type Voice } from "../ui/rules";
 
 const proof = z.object({ from: z.enum(["edit", "writing"]), draft: z.string().max(80), title: z.string().max(80), edit: z.number(), before: z.string().max(LONGEST.quote), after: z.string().max(LONGEST.quote) });
-export const ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(LONGEST.rule), learned: z.string().max(LONGEST.rule).nullable().default(null), on: z.boolean(), proofs: z.array(proof).max(MOST.proofs) });
+export const ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(LONGEST.rule), learned: z.string().max(LONGEST.rule).nullable().default(null), on: z.boolean(), typed: z.boolean().optional(), proofs: z.array(proof).max(MOST.proofs) });
 export const voiceSchema = z.object({ rules: z.array(ruleSchema), dropped: z.array(z.string()), writers: z.array(z.string()), cleared: z.number(), version: z.number() });
 export const draftSchema = z.object({
   id: z.string(),

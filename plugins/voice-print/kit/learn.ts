@@ -50,6 +50,8 @@ const reader = generator({
     "You learn how one person writes from the edits they made to a draft someone else wrote. Your rules are given to the writer of their next draft, so that it needs no edits.",
     `Name each habit the edits show, as a short instruction the writer can follow and check on any subject: "Open with the date or the decision", "No exclamation marks", "Write numbers as figures". At most ${MOST.perDraft} new rules.`,
     "- Be concrete. \"Be concise\" is useless; say what to cut or how long a sentence may be, as far as the edits show it.",
+    "- A rule is about how something is said, never about what is said: wording, order, length, punctuation, layout. It must be one a writer can follow on any subject without adding a fact, a promise, a deadline or a consequence. \"State what happens if a deadline is missed\" is not a rule; \"Put requests in a numbered list\" is.",
+    "- Rules never overlap: one rule for one habit, and only the clearest wording of it.",
     "- Join edits that show the same habit into one rule, and list every edit that shows it.",
     "- When an edit shows a rule already held, give that rule's id in `again` with its text unchanged.",
     "- An edit that corrects a fact, a name, a date or what is being said, or fills or removes a gap in [brackets], teaches nothing about style. Leave it out. Never put this draft's own facts in a rule.",

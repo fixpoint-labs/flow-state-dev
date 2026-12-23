@@ -2,14 +2,32 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Act, Mate } from "./api";
 import { Copy, lostFocus } from "./buttons";
-import { asGuide, inUse, LONGEST, type Proof, type Rule, sourceOf, tooLong } from "./rules";
+import { keep } from "./kept";
+import { asGuide, inUse, LONGEST, MOST, type Proof, type Rule, sourceOf, tooLong } from "./rules";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
+/** What is typed and not sent yet: a text to learn from, a new rule, and the rules being reworded. */
+interface Studying {
+  readonly text: string;
+  readonly busy?: boolean;
+  readonly said?: { readonly problem: boolean; readonly words: string };
+}
+const writing = keep<Studying>("writing", { text: "" }, ({ text }) => ({ text }));
+const typing = keep<Readonly<Record<string, string>>>("rules", {}, (was) => was);
+const NEW = "new";
+const type = (id: string, words: string | undefined) => {
+  const { [id]: _was, ...rest } = typing.get();
+  typing.set(words === undefined ? rest : { ...rest, [id]: words });
+};
+
 /** The style guide: its rules, the ways to add more, and who follows it. */
 export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonly Rule[]; act: Act; /** What was read last: its rules are new. */ fresh?: string; onStudy: Study; /** Who follows them. */ children: ReactNode }) {
-  const [gone, setGone] = useState<{ rule: Rule; at: number }>();
-  const [adding, setAdding] = useState<"rule" | "writing">();
+  const [deleted, setDeleted] = useState<readonly { rule: Rule; at: number }[]>([]);
+  // The newest deletion that still holds. Undo it, and the one before it is next.
+  const gone = deleted.filter((one) => !rules.some((rule) => rule.id === one.rule.id)).at(-1);
+  // Opens on what was left unfinished.
+  const [adding, setAdding] = useState<"rule" | "writing" | undefined>(() => (writing.get().busy === true || writing.get().text !== "" ? "writing" : typing.get()[NEW] !== undefined ? "rule" : undefined));
   const undo = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // The deleted rule took its button with it. The keyboard goes on from Undo.
@@ -26,7 +44,7 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
           fresh={fresh !== undefined && rule.proofs[0]?.draft === fresh}
           onDelete={async () => {
             const at = rules.indexOf(rule);
-            if ((await act("drop", { id: rule.id })) !== undefined) setGone({ rule, at });
+            if ((await act("drop", { id: rule.id })) !== undefined) setDeleted((now) => [...now.filter((one) => one.rule.id !== rule.id), { rule, at }]);
           }}
         />
       ))}
@@ -47,7 +65,7 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
       </div>
       {adding === "rule" ? <NewRule act={act} /> : adding === "writing" ? <FromWriting onStudy={onStudy} /> : null}
       <div className="vp-lists">
-        {gone === undefined || rules.some((rule) => rule.id === gone.rule.id) ? null : (
+        {gone === undefined ? null : (
           <p className="vp-undo" role="status">
             <span>Deleted “{gone.rule.text}” It won’t be learned again.</span>
             <button ref={undo} type="button" className="vp-btn" onClick={() => void act("putBack", gone)}>
@@ -61,7 +79,7 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
             <div className="vp-acts">
               <h3>{waiting.length === 1 ? "1 new rule" : `${waiting.length} new rules`}</h3>
               <span className="vp-hint">Nobody follows them until you say yes.</span>
-              <Button look="primary" onClick={() => void act("accept", { ids: waiting.map((rule) => rule.id) })}>
+              <Button onClick={() => void act("accept", { ids: waiting.map((rule) => rule.id) })}>
                 {waiting.length === 1 ? "Use it" : `Use all ${waiting.length}`}
               </Button>
             </div>
@@ -75,7 +93,8 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
 }
 
 function NewRule({ act }: { act: Act }) {
-  const [words, setWords] = useState("");
+  const words = typing.use()[NEW] ?? "";
+  const setWords = (next: string) => type(NEW, next === "" ? undefined : next);
   const add = async (event: FormEvent) => {
     event.preventDefault();
     if (words.trim() !== "" && (await act("add", { text: words })) !== undefined) setWords("");
@@ -90,32 +109,30 @@ function NewRule({ act }: { act: Act }) {
   );
 }
 
-/** Reads a text and answers with how many rules it added. Throws in words. */
-export type Study = (text: string) => Promise<number>;
+/** Reads a text and answers with how many rules it added, and how many had no room. Throws in words. */
+export type Study = (text: string) => Promise<{ readonly added: number; readonly left?: number }>;
 /** Paste something you wrote; its habits become rules. */
 export function FromWriting({ onStudy }: { onStudy: Study }) {
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ problem: boolean; words: string }>();
+  const { text, busy = false, said } = writing.use();
   const long = tooLong(text, LONGEST.writing);
   const learn = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || text.trim() === "") return;
-    setBusy(true);
-    setSaid(undefined);
+    writing.set({ text, busy: true });
     try {
-      const added = await onStudy(text);
-      setText("");
-      setSaid({ problem: false, words: added === 0 ? "Nothing new came from it." : `Added ${added === 1 ? "1 rule" : `${added} rules`}.` });
+      const { added, left = 0 } = await onStudy(text);
+      const more = `Added ${added === 1 ? "1 rule" : `${added} rules`}.`;
+      // No room for some: the text stays, to read again once a rule is deleted.
+      if (left > 0) writing.set({ text, said: { problem: true, words: `${added === 0 ? "" : `${more} `}${left === 1 ? "1 more rule" : `${left} more rules`} didn’t fit: ${MOST.rules} is the most it holds. Delete some, then learn from this again.` } });
+      else writing.set({ text: "", said: { problem: false, words: added === 0 ? "Nothing new came from it." : more } });
     } catch (error) {
-      setSaid({ problem: true, words: errorText(error) });
+      writing.set({ text, said: { problem: true, words: errorText(error) } });
     }
-    setBusy(false);
   };
   return (
     <form className="vp-ask" onSubmit={(event) => void learn(event)}>
       <label htmlFor="vp-writing">Paste something you wrote</label>
-      <textarea id="vp-writing" className="vp-field" rows={6} disabled={busy} placeholder="An email, a memo or a post you were happy with. Longer is better." value={text} onChange={(event) => setText(event.target.value)} />
+      <textarea id="vp-writing" className="vp-field" rows={6} disabled={busy} placeholder="An email, a memo or a post you were happy with. Longer is better." value={text} onChange={(event) => writing.set({ text: event.target.value })} />
       <div className="vp-acts">
         <Button type="submit" look="primary" disabled={busy || text.trim() === "" || long !== undefined}>
           {busy ? "Reading" : "Learn from it"}
@@ -130,7 +147,8 @@ export function FromWriting({ onStudy }: { onStudy: Study }) {
 }
 
 function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: boolean; onDelete: () => void }) {
-  const [words, setWords] = useState<string>();
+  const words = typing.use()[rule.id];
+  const setWords = (next: string | undefined) => type(rule.id, next);
   const [all, setAll] = useState(false);
   const change = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
