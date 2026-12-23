@@ -158,8 +158,12 @@ an earlier build, is ignored on read.
   `UnattributedOrgError`), with nothing written. Anyone else gets the
   unknown-id answer, and the request listings withhold it. Where nothing
   authenticates, the guard checks nothing, so each request route and listing
-  refuses it itself (`unattributedRequestResponse`). No migration is
-  built; such data is reset.
+  refuses it itself (`unattributedRequestResponse`). A session stored with
+  no organization is refused the same way, whether or not anything
+  authenticates: `409 migration-required` from every route that reads or
+  writes it by its id (`refuseUnattributedRecord`, `resolveOwnerFlow`), and an
+  action or view on it fails before its block runs. Only the debug routes, a
+  diagnostic, still read one. No migration is built; such data is reset.
 
 ---
 

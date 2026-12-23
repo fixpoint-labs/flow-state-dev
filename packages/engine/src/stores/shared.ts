@@ -1,6 +1,5 @@
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import type {
-  ActiveRequestEntry,
   ActiveRequestRegistry,
   RequestRecord,
   SessionRecord
@@ -40,20 +39,6 @@ export function applyOffsetLimit<TValue>(
   }
 
   return sliced.slice(0, Math.max(0, limit));
-}
-
-// FIX-438.
-/**
- * Backfill `source` on records persisted before the field existed.
- * New writes always carry it; this guard runs at every read site so callers
- * see a complete record without having to re-handle the historical default.
- */
-export function withRequestSourceDefault<T extends RequestRecord | undefined>(
-  record: T
-): T {
-  if (record === undefined) return record;
-  if (typeof (record as RequestRecord).source === "string") return record;
-  return { ...(record as RequestRecord), source: "http" } as T;
 }
 
 // FIX-1026.
@@ -110,14 +95,6 @@ export function withWriteOnceSessionFields<T extends SessionRecord>(
     if (was !== undefined && kept[field] !== was) kept = { ...kept, [field]: was };
   }
   return kept;
-}
-
-export function withActiveRequestSourceDefault<T extends ActiveRequestEntry | undefined>(
-  entry: T
-): T {
-  if (entry === undefined) return entry;
-  if (typeof (entry as ActiveRequestEntry).source === "string") return entry;
-  return { ...(entry as ActiveRequestEntry), source: "http" } as T;
 }
 
 // FIX-999.

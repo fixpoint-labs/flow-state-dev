@@ -29,7 +29,7 @@ import type { RequestStatus } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import type { RequestRecord, RequestStore, SessionRecord, StoreRegistry } from "../stores/types";
 import { toBareSessionId } from "../stores/scope-keys";
-import { jsonResponse, loadCheckedSession, unknownSessionResponse } from "./route-utils";
+import { jsonResponse, loadCheckedSession, refuseUnattributedRecord, unknownSessionResponse } from "./route-utils";
 import { DEFAULT_MAX_CHILD_SESSION_LIST_LIMIT } from "../runtime-config";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 
@@ -445,6 +445,8 @@ export async function handleListSessionChildren(
     // absent.
     return unknownSessionResponse(route.sessionId);
   }
+  const unattributed = refuseUnattributedRecord(ctx.registry, parent);
+  if (unattributed !== undefined) return unattributed;
 
   const url = new URL(request.url);
   const maxLimit = ctx.maxListLimit ?? CHILD_LIST_MAX_LIMIT;

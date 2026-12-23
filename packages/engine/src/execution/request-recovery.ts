@@ -336,9 +336,8 @@ export async function retryRequest(
   });
 
   // Preserve the original request's transport provenance on retry so the
-  // RequestRecord chain is consistent. Falls back to "http" for records
-  // persisted before FIX-438.
-  const retrySource = entry?.source ?? originalRecord?.source ?? "http";
+  // RequestRecord chain is consistent.
+  const retrySource = entry?.source ?? originalRecord?.source;
   // FIX-2942: the retry's resolver is the original's, read from its record,
   // never a payload. The new id has no record of its own to say it. A record
   // from before the field names no resolver (fail closed).

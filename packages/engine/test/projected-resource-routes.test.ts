@@ -270,13 +270,13 @@ describe("projected collection — org read for an unattributed session", () => 
     // session shared — so "nothing to return" held only while nobody had
     // written there (FIX-1442). It is a refusal now, and the read hook is still
     // never called: no query is built for a boundary nobody has established.
-    await expect(
-      handleGetCollectionResourceState(
-        makeReq("http://x/sessions/sess_1/resources/portfolio/AAPL"),
-        { kind: "get_collection_item_state", sessionId: "sess_1", ref: "portfolio", topic: "AAPL" },
-        { registry, stores }
-      )
-    ).rejects.toThrow(/organization/i);
+    const res = await handleGetCollectionResourceState(
+      makeReq("http://x/sessions/sess_1/resources/portfolio/AAPL"),
+      { kind: "get_collection_item_state", sessionId: "sess_1", ref: "portfolio", topic: "AAPL" },
+      { registry, stores }
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "migration-required" });
     expect(read).not.toHaveBeenCalled();
   });
 });

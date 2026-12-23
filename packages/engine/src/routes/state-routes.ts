@@ -1,7 +1,6 @@
 /**
  * Session state projection route handler.
  */
-import { isValidOrgId } from "@flow-state-dev/core";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type { FlowRegistry } from "../registry/flow-registry";
 import type { SessionRecord, StoreRegistry } from "../stores/types";
@@ -70,17 +69,12 @@ export async function handleGetSessionState(
   const flow = owner.flow;
 
   const url = new URL(request.url);
+  // Set: `resolveOwnerFlow` refuses a session with no organization.
+  const orgId = session.orgId!;
   // The user's cell in the session's stored org (FIX-1790), the one its runs
-  // wrote. A session with no org has no cell to read, never the cross-org one.
-  const user = isValidOrgId(session.orgId)
-    ? await ctx.stores.user.get(resolveUserStorageKey(session.userId, session.orgId, flow))
-    : undefined;
-  const org =
-    session.orgId === undefined
-      ? undefined
-      : await ctx.stores.org.get(
-          resolveOrgStorageKey(session.orgId, flow)
-        );
+  // wrote.
+  const user = await ctx.stores.user.get(resolveUserStorageKey(session.userId, orgId, flow));
+  const org = await ctx.stores.org.get(resolveOrgStorageKey(orgId, flow));
   const clientDataFilter = parseClientDataFilter(
     url.searchParams.get("clientData")
   );
@@ -135,9 +129,8 @@ export async function handleGetSessionState(
     getPersistedData(persistCtx, flow, route.sessionId, "user", ctx.tenantId, session),
     getPersistedData(persistCtx, flow, route.sessionId, "org", ctx.tenantId, session)
   ]);
-  // `undefined` is "this scope has no cell for this session" (org with no org
-  // binding); the projection below treats that as an empty scope, as it did
-  // when the walk produced an empty merge.
+  // `undefined` is "this scope has no cell for this session"; the projection
+  // below treats that as an empty scope.
   const sessionContent = sessionPersisted?.content ?? {};
   const userContent = userPersisted?.content ?? {};
   const orgContent = orgPersisted?.content ?? {};

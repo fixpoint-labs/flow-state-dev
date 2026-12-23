@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 import { z } from "zod";
-import { defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
 import { createFlowApiRouter, createFlowRegistry } from "@flow-state-dev/engine";
 import type { SessionRecord } from "@flow-state-dev/engine/host";
 import { gateNextStateRead } from "@flow-state-dev/engine/testing";
@@ -67,6 +67,7 @@ beforeEach(async () => {
     id: SESSION_ID,
     flowKind: "notes-flow",
     userId: "user_1",
+    orgId: DEFAULT_ORG_ID,
     state: {},
     version: 0,
     createdAt: Date.now(),
