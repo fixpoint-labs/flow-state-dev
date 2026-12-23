@@ -6,7 +6,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { editBoard } from "../../../plugins/evidence-board/kit/store";
 import { apply, before, type Board, COUNTS, type Edit, forecast, freeSpot, LONGEST, MOST, NO_BOARD, Refused, SIZE, standings, strengthOf, sum, TALL, verdict, WIDE } from "../../../plugins/evidence-board/ui/rules";
 import { SAMPLE } from "../../../plugins/evidence-board/ui/sample";
 import { onCard } from "../../../plugins/evidence-board/ui/strings";
@@ -231,12 +230,15 @@ describe("evidence-board plugin", () => {
   });
 
   it("keeps an edit that lost the race more often than one write retries", async () => {
+    // By URL: this package's typecheck can't resolve what a plugin's kit imports.
+    const kit: string = new URL("../../../plugins/evidence-board/kit/store.ts", import.meta.url).href;
+    const { editBoard } = (await import(/* @vite-ignore */ kit)) as { editBoard: (ctx: unknown, plan: (now: Board) => Edit[]) => Promise<unknown> };
     let [stored, lost] = [board(), 0];
     const updateState = async (change: (now: Board) => Board | Promise<Board>) => {
       if ((lost += 1) <= 4) throw Object.assign(new Error("Someone else wrote first."), { code: "concurrent_modification" });
       stored = await change(stored);
     };
-    await editBoard({ resources: { evidenceBoard: { state: stored, updateState } } } as never, () => [theory("a")]);
+    await editBoard({ resources: { evidenceBoard: { state: stored, updateState } } }, () => [theory("a")]);
     expect(stored.cards.map((card) => card.id)).toEqual(["a"]);
   });
 
