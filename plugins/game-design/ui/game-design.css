@@ -1,0 +1,921 @@
+/* The plugin's own styles. Every class starts with "gd-"; colours are Teammates' variables. */
+.gd-field-text {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+textarea.gd-field-text {
+  display: block;
+  resize: vertical;
+}
+.gd-field-text::placeholder {
+  color: var(--ink4);
+}
+.gd-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.gd-end {
+  margin-left: auto;
+}
+.gd-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.gd-root small,
+.gd-quiet {
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.gd-link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.gd-link:hover {
+  text-decoration: underline;
+}
+.gd-btn[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--bluebg);
+  color: var(--blue);
+}
+
+/* The sheet */
+.gd-games {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gd-games li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding-right: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.gd-games li:hover {
+  border-color: var(--line3);
+}
+.gd-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--s3) var(--s4);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gd-open strong {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.gd-open span {
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.gd-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.gd-new h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.gd-ask,
+.gd-notes form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  text-align: left;
+}
+.gd-ask label,
+.gd-notes label {
+  font-weight: 500;
+}
+
+/* The page */
+.gd-page {
+  height: 100%;
+  padding: var(--s4) var(--s5);
+  overflow: auto;
+}
+.gd-shelf > * {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+/* The workspace */
+.gd-workspace header h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.gd-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s3);
+  min-height: 0;
+  container: gd / inline-size;
+}
+.gd-versions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.gd-versions ol {
+  display: flex;
+  flex: 1;
+  gap: var(--s1);
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  overflow-x: auto;
+  list-style: none;
+}
+.gd-versions li button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 32px;
+  padding: 0 var(--s3) 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gd-versions li button:hover {
+  background: var(--wash2);
+}
+.gd-versions li button[aria-current] {
+  border-color: var(--line2);
+  background: var(--card);
+  color: var(--ink);
+}
+.gd-versions b {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+.gd-versions [aria-current] b {
+  background: var(--accent);
+  color: var(--bot-ink);
+}
+.gd-versions [data-state="building"] b {
+  animation: gd-breathe 1.6s ease-in-out infinite;
+}
+.gd-versions [data-state="failed"] {
+  color: var(--red) !important;
+}
+.gd-versions i {
+  margin-left: 6px;
+  font-size: 12px;
+  font-style: normal;
+  color: var(--blue);
+}
+/* At the foot, so the game doesn't move under the player. */
+.gd-news {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  order: 1;
+  border-color: var(--blue);
+  box-shadow: var(--shadow-card);
+  animation: gd-appear var(--move) var(--ease);
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* Wide: the document and the numbers stand beside the game, each scrolling by itself. */
+.gd-bench {
+  display: grid;
+  flex: 1;
+  grid-template:
+    "document middle middle numbers" auto
+    "document next notes numbers" minmax(190px, 1fr) / minmax(260px, 330px) minmax(0, 1fr) minmax(0, 1fr) minmax(250px, 310px);
+  gap: var(--s4) var(--s5);
+  min-height: 0;
+}
+.gd-middle {
+  grid-area: middle;
+}
+.gd-part {
+  overflow-y: auto;
+}
+.gd-part[data-part="document"] {
+  grid-area: document;
+  padding-right: var(--s4);
+  border-right: 1px solid var(--line);
+}
+.gd-part[data-part="numbers"] {
+  grid-area: numbers;
+  padding: 0 var(--s2) 0 var(--s4);
+  border-left: 1px solid var(--line);
+}
+.gd-part[data-part="next"] {
+  grid-area: next;
+}
+.gd-part[data-part="notes"] {
+  grid-area: notes;
+}
+.gd-bench > .gd-tabs {
+  display: none;
+}
+.gd-middle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+.gd-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.gd-part > h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* The game */
+.gd-stage {
+  width: 100%;
+  max-width: max(320px, calc((100dvh - 440px) * 1.6));
+  margin: 0 auto;
+}
+.gd-screen {
+  position: relative;
+  aspect-ratio: 8 / 5;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: #14161f;
+  touch-action: none;
+  user-select: none;
+}
+.gd-screen:focus-visible {
+  outline: 3px solid var(--blue) !important;
+}
+.gd-screen iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+}
+.gd-veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  padding: var(--s4);
+  background: var(--card);
+  text-align: center;
+}
+.gd-veil[data-clear] {
+  background: rgb(10 12 22 / 0.42);
+}
+.gd-veil .gd-line {
+  justify-content: center;
+}
+.gd-play {
+  min-height: 44px !important;
+  padding: 0 var(--s5) !important;
+  font-size: 15px !important;
+}
+.gd-result {
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  background: rgb(10 12 22 / 0.8);
+  color: #fff;
+  font-size: 16px;
+}
+.gd-how {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.gd-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.gd-tally {
+  margin-left: auto;
+}
+.gd-pad {
+  display: none;
+}
+@media (pointer: coarse) {
+  .gd-pad {
+    display: flex;
+    gap: var(--s2);
+    margin-top: var(--s2);
+  }
+  .gd-pad button {
+    flex: 1;
+    min-height: 52px;
+    border: 1px solid var(--line2);
+    border-radius: var(--radius-md);
+    background: var(--card);
+    color: var(--ink);
+    font: inherit;
+    touch-action: none;
+    user-select: none;
+  }
+}
+.gd-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  animation: gd-appear var(--move) var(--ease);
+}
+.gd-changes p {
+  flex: 1 0 100%;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.gd-changes input {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 0;
+  padding: 5px 10px;
+}
+
+/* The document */
+.gd-document {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  align-items: stretch;
+}
+.gd-document h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.gd-document p {
+  line-height: 1.75;
+  color: var(--ink2);
+  white-space: pre-line;
+  text-wrap: pretty;
+}
+.gd-edit {
+  margin-left: auto;
+  opacity: 0.65;
+}
+.gd-document section:hover .gd-edit,
+.gd-edit:focus-visible {
+  opacity: 1;
+}
+.gd-document section[data-ahead] {
+  padding-left: var(--s3);
+  border-left: 3px solid var(--blue);
+}
+.gd-ahead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--blue);
+}
+.gd-together {
+  white-space: nowrap;
+}
+.gd-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border: 0;
+  border-bottom: 2px solid var(--accent);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+  touch-action: pan-y;
+  user-select: none;
+  cursor: ew-resize;
+}
+button.gd-chip {
+  cursor: pointer;
+}
+.gd-chip[data-changed] {
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 500;
+}
+.gd-chip[data-looked] {
+  background: var(--accent);
+  color: var(--bot-ink);
+}
+.gd-add {
+  align-self: flex-start;
+}
+.gd-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.gd-insert {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.gd-insert select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* The numbers */
+.gd-dials {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 calc(-1 * var(--s2));
+  padding: 0;
+  list-style: none;
+}
+.gd-dial {
+  padding: 6px var(--s2);
+  border-radius: var(--radius-md);
+}
+.gd-dial[data-looked] {
+  background: var(--accent-soft);
+}
+.gd-dial-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  font-size: 13px;
+}
+.gd-dial-top > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.gd-typed {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink3);
+}
+.gd-typed input {
+  width: auto;
+  padding: 1px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-align: right;
+}
+.gd-dial:hover .gd-typed input,
+.gd-typed input:focus {
+  border-color: var(--line2);
+  background: var(--bg);
+}
+.gd-dial[data-changed] .gd-typed input {
+  color: var(--blue);
+  font-weight: 500;
+}
+.gd-dial input[type="range"] {
+  display: block;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  appearance: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+.gd-dial input[type="range"]:focus-visible {
+  outline-offset: 0;
+}
+.gd-dial input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--at), var(--line3) var(--at));
+}
+.gd-dial input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--at), var(--line3) var(--at));
+}
+.gd-dial input[type="range"]::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  appearance: none;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--ink);
+}
+.gd-dial input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--ink);
+}
+.gd-dial[data-changed] input[type="range"]::-webkit-slider-thumb {
+  background: var(--blue);
+}
+.gd-was {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  font-size: 12px;
+  color: var(--ink3);
+}
+.gd-bars {
+  display: flex;
+  gap: 3px;
+  height: 64px;
+  margin-top: 4px;
+  touch-action: none;
+  cursor: ns-resize;
+}
+.gd-bars span {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  border-radius: 3px;
+  background: var(--wash2);
+}
+.gd-bars i {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.gd-bars [data-changed] i {
+  background: var(--blue);
+}
+.gd-bar-words {
+  display: flex;
+  gap: 3px;
+}
+.gd-bar-words span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--ink4);
+}
+.gd-bar-words b {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Notes */
+.gd-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.gd-notes ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gd-notes li {
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--accent);
+}
+
+/* Tabs, where there is no width for three columns */
+.gd-tabs {
+  display: flex;
+  flex: none;
+  gap: var(--s1);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+.gd-tabs button {
+  padding: 8px var(--s3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gd-tabs button[aria-selected="true"] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+/* Building, or failed */
+.gd-unfinished {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+  margin: auto;
+  padding: var(--s6) var(--s4);
+  text-align: center;
+}
+.gd-unfinished h3 {
+  font-size: 22px;
+  font-weight: 600;
+}
+.gd-unfinished blockquote {
+  max-width: 60ch;
+  max-height: 30vh;
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+  color: var(--ink2);
+  text-align: left;
+  white-space: pre-line;
+}
+.gd-busy {
+  width: 160px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--wash2) 30%, var(--accent) 50%, var(--wash2) 70%) 0 0 / 300% 100%;
+  animation: gd-slide 1.6s linear infinite;
+}
+
+/* Side by side */
+.gd-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.gd-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s4);
+}
+.gd-two section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+.gd-two .gd-tally {
+  margin: 0;
+}
+.gd-differs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.gd-differs h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.gd-differs table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.gd-differs th,
+.gd-differs td {
+  width: 40%;
+  padding: 7px var(--s3) 7px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.gd-differs th:first-child {
+  width: 20%;
+}
+.gd-differs th {
+  font-weight: 500;
+}
+.gd-differs td.gd-num {
+  font-size: 13px;
+}
+
+/* The export menu */
+.gd-more {
+  position: relative;
+}
+.gd-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 250px;
+  padding: var(--s2);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.gd-menu p {
+  padding: 2px var(--s2);
+  font-size: 12px;
+  color: var(--ink3);
+}
+.gd-menu .gd-btn {
+  justify-content: flex-start;
+  border-color: transparent;
+}
+
+/* The card in a conversation */
+.gd-card {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.gd-card > div[role="status"] {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+}
+.gd-card span {
+  color: var(--ink3);
+}
+
+/* Middling: the game beside one column of tabs. */
+@container gd (max-width: 1159.98px) {
+  .gd-bench {
+    display: grid;
+    grid-template:
+      "middle middle tabs" auto
+      "middle middle part" auto
+      "next notes part" minmax(190px, 1fr) / minmax(0, 1fr) minmax(0, 1fr) 320px;
+    gap: var(--s3) var(--s4);
+  }
+  .gd-middle {
+    grid-area: middle;
+  }
+  .gd-bench > .gd-tabs {
+    display: flex;
+    grid-area: tabs;
+  }
+  .gd-stage {
+    max-width: max(320px, calc((100dvh - 300px) * 1.6));
+  }
+  .gd-bench > :is([data-part="document"], [data-part="numbers"]) {
+    display: none;
+    grid-area: part;
+    padding: 0 var(--s2);
+    border: 0;
+  }
+  .gd-tabs :is([data-for="next"], [data-for="notes"]) {
+    display: none;
+  }
+  :is([data-part="document"], [data-part="numbers"]) > h3 {
+    display: none;
+  }
+  .gd-bench[data-tab="document"] > [data-part="document"],
+  .gd-bench:not([data-tab="document"]) > [data-part="numbers"] {
+    display: flex;
+  }
+}
+/* Larger: the game by itself. */
+.gd-bench[data-large] {
+  display: block;
+}
+.gd-bench[data-large] > :is(.gd-part, .gd-tabs) {
+  display: none !important;
+}
+.gd-bench[data-large] .gd-stage {
+  max-width: calc((100dvh - 230px) * 1.6);
+}
+/* Narrow: the game stays on top while its numbers move beneath. */
+@container gd (max-width: 760px) {
+  .gd-versions {
+    flex-wrap: wrap;
+  }
+  .gd-versions ol {
+    flex-basis: 100%;
+  }
+  .gd-bench {
+    display: flex;
+    flex-direction: column;
+  }
+  .gd-middle {
+    display: contents;
+  }
+  .gd-middle > .gd-stage {
+    position: sticky;
+    top: calc(-1 * var(--s4));
+    z-index: 2;
+  }
+  .gd-tabs button {
+    display: block !important;
+  }
+  .gd-bench[data-tab] > .gd-part {
+    display: none;
+    flex: none;
+    overflow: visible;
+  }
+  .gd-bench > .gd-part > h3 {
+    display: none;
+  }
+  .gd-bench[data-tab="document"] > [data-part="document"],
+  .gd-bench[data-tab="numbers"] > [data-part="numbers"],
+  .gd-bench[data-tab="next"] > [data-part="next"],
+  .gd-bench[data-tab="notes"] > [data-part="notes"] {
+    display: flex;
+  }
+  .gd-two {
+    grid-template-columns: 1fr;
+  }
+  .gd-larger {
+    display: none;
+  }
+}
+@keyframes gd-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes gd-slide {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}

@@ -1,0 +1,1 @@
+`teammates.game-design-maker` runs Game Design. When the user wants a game, or a game mechanic to try and tune, file it one task with the idea in their words. It builds a playable prototype with a design document.

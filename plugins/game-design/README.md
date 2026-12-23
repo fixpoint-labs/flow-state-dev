@@ -1,0 +1,32 @@
+# Game Design
+
+A design document, a playable prototype and the numbers between them, on one screen. Describe a game and Game Maker builds a small working version of it. Then you find the fun: drag a speed, a cost or a wave's health while the game runs, and the game and the document follow at once.
+
+![A sample game being played between its design document and its numbers](screenshot.png)
+
+- **Numbers you can tune.** Every number that matters is a slider beside the game and a value in the document's sentences. Lists, such as health per wave, are bars you drag.
+- **Versions that stay.** Save the numbers you like as a new version, ask for a change in words, or rewrite a rule in the document and have it built. The version you started from stays as it was, and a number you set yourself survives the next build.
+- **Compare.** Play two versions one after the other with the same luck, or both at once with the same keys, and see every number and rule that differs.
+- **Playtest notes.** A note stays with the version it was made on, with the moment in the round and the numbers you had set. Game Maker reads them for the next version.
+- **Take it along.** Export the game as one web page, the design document as Markdown, or the numbers as JSON.
+
+It makes prototypes: 2D, on one screen, with simple shapes and no sound.
+
+## Try it in two minutes
+
+1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/game-design --out /tmp`
+2. In Teammates, open **Settings → Plugins**, add `/tmp/game-design-1.0.0.fsd-plugin`, approve it and restart.
+3. Press **Game Design** in the sidebar, then **Try a sample game first**.
+4. Press **Play**. While you walk, drag **Wolf speed** up, or **Fire burns down** to zero.
+5. Press **Compare**, then **Play both at once**.
+6. Back in the list, press **Remove sample** and describe a game of your own. A version takes about a minute.
+
+You can also ask Game Maker in a conversation. It puts a card there that opens the game.
+
+## Where a game's code runs
+
+Game Maker writes the code, so it is treated as untrusted. It runs in a worker inside a sandboxed frame that can reach neither Teammates nor the network, and draws on one canvas. The page sends it key presses and numbers, and hears back only that a round ended or the code failed. A game that hangs is stopped after three seconds, and the page stays usable.
+
+## Remove it
+
+**Settings → Plugins → Remove**.
