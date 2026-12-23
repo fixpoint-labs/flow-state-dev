@@ -77,6 +77,8 @@ export interface ScriptedOptions {
   unreachableReads?: number;
   /** A host's own request sources the engine also retries (its `publicReentrySources`). */
   retrySources?: readonly string[];
+  /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
+  plugins?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
   historyUnreadable?: boolean;
 }
@@ -594,7 +596,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return rosterEntries();
     },
-    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
+    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: { [LEAD]: "all" as const }, plugins: options.plugins ?? {} }),
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
