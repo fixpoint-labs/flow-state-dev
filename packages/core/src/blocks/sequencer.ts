@@ -28,7 +28,7 @@ import { stashEvaluatorModelResult } from "./internal/evaluator-model-result";
 import { cacheTokensOf } from "../helpers/cache-tokens";
 import { isInlineConfig, resolveCallShape } from "./internal/arg-shapes";
 import type { StepOutcome } from "./internal/arg-shapes";
-import { runSideChain, runChild } from "./internal/sequencer-kernel";
+import { runSideChain, runChild, type RunChildResult } from "./internal/sequencer-kernel";
 import { refuseRetiredBlockFields } from "../hooks/lifecycle";
 import type { DeclaredResources } from "../types/block";
 import { getEmitterItemCount, isBlockDefinition, matchesRescueHandler, toError } from "./internal/utils";
@@ -2276,94 +2276,33 @@ function createSequencer<
               return { value: output, descriptor };
             }
 
-            // Create a derived abort controller to cancel losers once a winner is found.
-            const controller = new AbortController();
-            const onParentAbort = (): void => { controller.abort(); };
-            ctx.signal?.addEventListener("abort", onParentAbort);
-
-            const derivedCtx = { ...ctx, signal: controller.signal } as BlockContext;
-
+            // One controller per block: a win aborts every other block, never
+            // the winner, whose own `.sideChain()` work may still be running.
+            const controllers = blocks.map(() => new AbortController());
             const errors: Error[] = [];
-            let resolved = false;
-            let resolvedValue: unknown;
-            let winnerPath: string | undefined;
+            const wins: Array<RunChildResult & { path: string }> = [];
 
-            try {
-              if (options?.maxConcurrency !== undefined) {
-                // Worker-pool approach: concurrency-limited, first success wins.
-                const limit = Math.max(1, options.maxConcurrency);
-                let nextIndex = 0;
-
-                const worker = async (): Promise<void> => {
-                  while (nextIndex < blocks.length && !resolved) {
-                    const currentIndex = nextIndex;
-                    nextIndex += 1;
-                    try {
-                      const branchPath = extendBlockPath(basePath, blockPathSegment("branch", currentIndex));
-                      stashInputHint(derivedCtx, branchInputHint);
-                      const output = await executeBlock(blocks[currentIndex], value, derivedCtx, branchPath);
-                      if (!resolved) {
-                        resolved = true;
-                        resolvedValue = output;
-                        winnerPath = branchPath;
-                        controller.abort();
-                      }
-                    } catch (error) {
-                      errors.push(toError(error));
-                    }
-                  }
-                };
-
-                const workers: Promise<void>[] = [];
-                for (let i = 0; i < Math.min(limit, blocks.length); i += 1) {
-                  workers.push(worker());
-                }
-                await Promise.all(workers);
-              } else {
-                // Full parallelism — fire all, first success wins.
-                await new Promise<void>((resolve) => {
-                  let remaining = blocks.length;
-
-                  for (let i = 0; i < blocks.length; i += 1) {
-                    const block = blocks[i];
-                    const branchPath = extendBlockPath(basePath, blockPathSegment("branch", i));
-                    stashInputHint(derivedCtx, branchInputHint);
-                    executeBlock(block, value, derivedCtx, branchPath).then(
-                      (output) => {
-                        if (!resolved) {
-                          resolved = true;
-                          resolvedValue = output;
-                          winnerPath = branchPath;
-                          controller.abort();
-                        }
-                        remaining -= 1;
-                        if (remaining === 0) resolve();
-                      },
-                      (error) => {
-                        errors.push(toError(error));
-                        remaining -= 1;
-                        if (remaining === 0) resolve();
-                      }
-                    );
-                  }
+            await mapLimit(blocks, options?.maxConcurrency, async (block, index) => {
+              if (wins.length > 0) return;
+              const path = extendBlockPath(basePath, blockPathSegment("branch", index));
+              try {
+                const result = await runChild(ctx, { block }, path, value, branchInputHint, controllers[index].signal);
+                if (wins.length > 0) return;
+                wins.push({ ...result, path });
+                controllers.forEach((controller, other) => {
+                  if (other !== index) controller.abort();
                 });
+              } catch (error) {
+                errors.push(toError(error));
               }
-            } finally {
-              ctx.signal?.removeEventListener("abort", onParentAbort);
-            }
+            });
 
-            if (!resolved) {
+            const winner = wins[0];
+            if (winner === undefined) {
               throw new AggregateError(errors, "All blocks in race failed");
             }
-
-            if (winnerPath !== undefined) {
-              runtime.lastChildPath = winnerPath;
-              runtime.lastChildInputHint = undefined;
-            }
-            return {
-              value: resolvedValue,
-              descriptor: winnerPath !== undefined ? refDescriptorForPath(ctx, winnerPath) : { kind: "inline" }
-            };
+            recordSequentialChild(runtime, winner.path);
+            return { value: winner.value, descriptor: winner.descriptor };
           }
         },
         undefined,
