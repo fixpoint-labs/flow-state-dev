@@ -11,7 +11,7 @@ import "./war-room.css";
 
 export default function RoomSheet({ openTask }: Links) {
   const held = useRooms();
-  const tasks = useTasks();
+  const tasks = useTasks(true);
   const top = useStartAtTop();
   const live = held.rooms.find((room) => room.closedAt === null);
   // A room just closed stays up, so its postmortem is there without a click.

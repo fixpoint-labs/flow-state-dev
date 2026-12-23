@@ -77,9 +77,9 @@ export function useRooms(): Held {
   return { rooms: shown.rooms, loaded: base !== undefined, failed, refresh, act, problem, stored: () => line.current };
 }
 
-/** Every War Room task there is, whichever conversation filed it. */
-export function useTasks(): readonly Task[] | undefined {
-  const { value } = useLive<{ tasks: Task[] }>("workforce-roster", "inbox", { done: true });
+/** The War Room tasks at work, whichever conversation filed them. `done`: finished ones too, which takes the server longer to read. */
+export function useTasks(done = false): readonly Task[] | undefined {
+  const { value } = useLive<{ tasks: Task[] }>("workforce-roster", "inbox", { done });
   return useMemo(() => value?.tasks.filter((task) => TEAM.some((one) => one.id === task.assignee)), [value]);
 }
 
