@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 436" role="img" aria-label="D1: what happens when a user or folder worker claims a built-in&#x27;s name or privilege. Chosen: reserved, refused at start, naming the file. Instead of: the later folder wins. Decides it: whether a trusted repository inherits chief-of-staff&#x27;s delegation and reviewers&#x27; tool by name. Price: a repository can&#x27;t rewrite a built-in&#x27;s brief in place. Locks in the built-in names and the two privileges. Flips if a folder worker needs a privilege, through an explicit grant"
+<svg viewBox="0 0 940 436" role="img" aria-label="D1: what happens when a user or folder worker claims a built-in&#x27;s name or privilege. Chosen: reserved, refused at start, naming the file. Instead of: the later folder wins. Decides it: whether a trusted repository inherits chief-of-staff&#x27;s reviewers&#x27; tool by name. Price: a repository can&#x27;t rewrite a built-in&#x27;s brief in place. Locks in the built-in names and the host&#x27;s privileges. Flips if a folder worker needs a privilege, through an explicit grant"
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -36,7 +36,7 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
-    <text class="t-q" x="32" y="52">A user or folder worker claims a built-in&#x27;s name, or delegates, or the reviewers&#x27; tool</text>
+    <text class="t-q" x="32" y="52">A user or folder worker claims a built-in&#x27;s name, or the reviewers&#x27; tool</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
@@ -56,7 +56,7 @@
     <text class="t-b" x="248" y="161">Refused, naming the file</text>
     <text class="t-s" x="248" y="179">the privileges stay the package&#x27;s</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Inherits delegates: all</text>
+    <text class="t-b" x="612" y="161">Inherits chief-of-staff&#x27;s place</text>
     <text class="t-s" x="612" y="179">and the reviewers&#x27; tool, by its file name</text>
   </g>
   <g id="row-1">
@@ -84,8 +84,8 @@
   <g id="locks">
     <rect class="foot" x="16" y="356" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="377">LOCKS IN</text>
-    <text class="t-b" x="32" y="397">The built-in names and two privileges</text>
-    <text class="t-s" x="32" y="415">delegates and the reviewers&#x27; tool, from the built-in team</text>
+    <text class="t-b" x="32" y="397">The built-in names and the host&#x27;s privileges</text>
+    <text class="t-s" x="32" y="415">the reviewers&#x27; tool and Plugin Manager&#x27;s, from the built-in team</text>
   </g>
   <g id="flips">
     <rect class="foot" x="478" y="356" width="446" height="74" rx="5"/>
