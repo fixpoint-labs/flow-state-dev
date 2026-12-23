@@ -35,6 +35,7 @@ var theoryOf = (room2, id2) => {
   return theory2;
 };
 function changed(room2, act2, { by, at }) {
+  if ("key" in act2 && room2.log.some((entry2) => entry2.id === act2.key)) return room2;
   const log = (kind, text, more = {}) => [...room2.log, { id: "key" in act2 ? act2.key : "", at, by, kind, text, source: "", theory: null, ...more }];
   const mark = (id2, more) => room2.theories.map((one) => one.id === id2 ? { ...one, ...more } : one);
   if (act2.do === "write") {
@@ -246,6 +247,7 @@ var readWarRoom = handler2({
     ctx,
     (post, now) => {
       if (roomOfTask(now, post.theory, post.desk) !== void 0) return inMyRoom(post, now);
+      if (post.desk.startsWith("war-room-")) throw new Refused("That room was deleted. There is nothing left to do.");
       const room2 = freshId("r");
       return [
         { room: room2, act: { do: "open", key: freshId("e"), broken: input.broken, desk: post.desk, own: false }, by: "Chief of Staff" },

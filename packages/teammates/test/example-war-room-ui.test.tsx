@@ -22,9 +22,9 @@ afterEach(async () => {
 type Links = { openTask?: (task: { sessionId: string; taskId: string }) => void };
 const screens = () => Promise.all([loadScreen<Links>(SLUG, "room-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
 /** One window of the app. Two of them are two readers of the same rooms. */
-const windowOf = (app: OpenedPlugin, [Sheet, Launch]: Awaited<ReturnType<typeof screens>>, links: Links = {}) => {
+const windowOf = (app: OpenedPlugin, [Sheet, Launch]: Awaited<ReturnType<typeof screens>>, links: Links = {}, fetcher = app.fetcher) => {
   const { container } = render(
-    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+    <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
       <Launch />
       <Sheet {...links} />
     </FlowProvider>,
@@ -70,8 +70,8 @@ describe("war-room screens", () => {
     expect(sample.getByText("Sample.")).toBeTruthy();
     expect(await sample.findByText("One left standing", {}, SOON)).toBeTruthy();
     expect(await sample.findByRole("region", { name: "Postmortem" }, SOON)).toBeTruthy();
-    // Nothing in a sample can be pressed but the playing itself.
-    expect(sample.getAllByRole("button").map((button) => button.textContent)).toEqual(["Play again", "Hide sample"]);
+    // Nothing in a sample can be decided. A narrow screen folds the reasons away.
+    expect(sample.getAllByRole("button").map((button) => button.textContent)).toEqual(["Play again", "Hide sample", "Show why", "Show why"]);
     expect((await rooms(app)).rooms).toEqual([]);
     fireEvent.click(sample.getByRole("button", { name: "Hide sample" }));
     expect(at.queryByRole("region", { name: "Sample" })).toBeNull();
@@ -98,7 +98,7 @@ describe("war-room screens", () => {
     // Without the link there is no dead button.
     expect(second.queryByRole("button", { name: "Open task" })).toBeNull();
 
-    fireEvent.click(at.getByRole("button", { name: "Call it the cause" }));
+    fireEvent.click(at.getByRole("button", { name: /^Call it the cause/ }));
     const post = within(at.getByRole("region", { name: "Postmortem" }));
     expect(post.getByText("A field was renamed")).toBeTruthy();
     fireEvent.change(post.getByLabelText("What fixed it"), { target: { value: "Put the name back." } });
@@ -134,8 +134,8 @@ describe("war-room screens", () => {
       const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { title: string; status: string }[] };
       expect(tasks.find((task) => task.title === "The release broke coupons")!.status).toBe("cancelled");
     }, SOON);
-    fireEvent.click(mine().getByRole("button", { name: "Put it back" }));
-    expect(await mine().findByRole("button", { name: "Look again" }, SOON)).toBeTruthy();
+    fireEvent.click(mine().getByRole("button", { name: /^Put it back/ }));
+    expect(await mine().findByRole("button", { name: /^Look again/ }, SOON)).toBeTruthy();
   }, 40_000);
 
   it("says so when Chief of Staff hands nothing out, and asks again", async () => {
@@ -159,12 +159,75 @@ describe("war-room screens", () => {
     expect(await at.findByRole("heading", { name: /Someone changed the prices/ }, SOON)).toBeTruthy();
   }, 40_000);
 
+  it("stops nobody and hands nothing out when the save behind it fails", async () => {
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    let down = false;
+    const fetcher: typeof app.fetcher = (input, init) => (down && /\/war-room\/[^/]+\/actions\/act/.test(String(input)) ? Promise.reject(new Error("no")) : app.fetcher(input, init));
+    const at = windowOf(app, built, {}, fetcher);
+    const inbox = async () => ((await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { status: string }[] }).tasks;
+    down = true;
+    await openRoom(at);
+    expect(await at.findByText(/didn’t confirm that change/, {}, SOON)).toBeTruthy();
+    // What was typed is still there, and nobody was put to work.
+    expect((at.getByLabelText("What’s broken?") as HTMLInputElement).value).toBe("Checkout is down");
+    expect(await inbox()).toEqual([]);
+
+    down = false;
+    fireEvent.click(at.getByRole("button", { name: "Open the room" }));
+    await at.findByLabelText("Your answer to Tracer", {}, SOON);
+    down = true;
+    fireEvent.click(at.getByRole("button", { name: "Close without a cause" }));
+    expect(await at.findByText(/didn’t confirm that change/, {}, SOON)).toBeTruthy();
+    expect(at.getByRole("button", { name: "Close without a cause" })).toBeTruthy();
+    expect((await inbox()).map((task) => task.status).sort()).toEqual(["done", "waiting"]);
+  }, 40_000);
+
+  it("stops work that was still being handed out when the room closed, and a deleted room stays deleted", async () => {
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    const made = model()();
+    const slow: GeneratorModel["generateStep"] = async (input) => {
+      if (!(input.tools ?? []).some((tool) => tool.name === "settleTheory")) await held;
+      return made.generateStep!(input);
+    };
+    const late: GeneratorModel = { modelId: "scripted/war-room", generate: slow!, generateStep: slow };
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: Object.assign(() => late, { resolveId: (id: string) => id }) }), screens()]);
+    const at = windowOf(app, built);
+    await openRoom(at);
+    fireEvent.click(await at.findByRole("button", { name: "Close without a cause" }));
+    fireEvent.click(await at.findByRole("button", { name: "All rooms" }));
+    await waitFor(async () => expect((await rooms(app)).rooms).toMatchObject([{ closedAt: expect.any(Number) }]), SOON);
+    fireEvent.click(await at.findByRole("button", { name: "Delete “Checkout is down”" }));
+    fireEvent.click(at.getByRole("button", { name: "Delete for good" }));
+    await waitFor(async () => expect((await rooms(app)).rooms).toEqual([]), SOON);
+    go();
+    await waitFor(async () => {
+      const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { status: string }[] };
+      expect(tasks).toHaveLength(2);
+      expect(tasks.every((task) => !["queued", "running"].includes(task.status))).toBe(true);
+    }, SOON);
+    expect((await rooms(app)).rooms).toEqual([]);
+  }, 40_000);
+
+  it("keeps the keyboard's place when a button goes away", async () => {
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    const at = windowOf(app, built);
+    (await at.findByLabelText("What’s broken?")).focus();
+    await openRoom(at);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Checkout is down"));
+    const answer = await at.findByLabelText("Your answer to Tracer", {}, SOON);
+    answer.focus();
+    fireEvent.change(answer, { target: { value: "On Friday" } });
+    fireEvent.click(at.getByRole("button", { name: "Answer" }));
+    await waitFor(() => expect(document.activeElement).toBe(at.getByRole("heading", { name: /The release broke coupons/ }).closest("li")));
+  }, 40_000);
+
   it("deletes a past room only when told twice", async () => {
     const [app, built] = await Promise.all([openPlugin(SLUG, { model: model(() => say("No.")) }), screens()]);
     const at = windowOf(app, built);
     await openRoom(at, "The site is slow");
-    fireEvent.click(at.getByRole("button", { name: "Close without a cause" }));
-    fireEvent.click(at.getByRole("button", { name: "All rooms" }));
+    fireEvent.click(await at.findByRole("button", { name: "Close without a cause" }));
+    fireEvent.click(await at.findByRole("button", { name: "All rooms" }));
     fireEvent.click(await at.findByRole("button", { name: "Delete “The site is slow”" }));
     await waitFor(async () => expect((await rooms(app)).rooms).toMatchObject([{ closedAt: expect.any(Number) }]), SOON);
     fireEvent.click(at.getByRole("button", { name: "Delete for good" }));

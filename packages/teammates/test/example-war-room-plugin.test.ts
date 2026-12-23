@@ -41,7 +41,7 @@ const on = (all: Rooms, by: string, ...acts: Act[]) => acts.reduce((now, act) =>
 const OPEN: Act = { do: "open", key: "k0", broken: "Checkout is down", desk: "desk", own: true };
 const take = (theory: string): Act => ({ do: "take", key: `take-${theory}`, theory, text: `Theory ${theory}` });
 const find = (theory: string): Act => ({ do: "find", key: `find-${theory}`, theory, text: `Fact ${theory}`, source: "app.log" });
-const settle = (theory: string, verdict: "out" | "holds"): Act => ({ do: "settle", key: `settle-${theory}`, theory, verdict, why: `Reason ${theory}` });
+const settle = (theory: string, verdict: "out" | "holds"): Act => ({ do: "settle", key: `settle-${theory}-${verdict}`, theory, verdict, why: `Reason ${theory}` });
 const room = (all: Rooms): Room => all.rooms.find((one) => one.id === "r")!;
 const started = () => on(on(on(NO_ROOMS, "You", OPEN), "Tracer", take("a")), "Digger", take("b"));
 
@@ -52,7 +52,7 @@ describe("the rules of a room", () => {
     const end = postmortem(sampleAt(STEPS.length, 0));
     expect(end.cause).toMatchObject({ text: "Today’s release broke coupon codes", findings: [{ source: "src/checkout/coupon.ts" }] });
     expect(end.out.map((one) => one.why)).toEqual(["It never came close to its limit.", "Cards are going through on every other page."]);
-    expect(end.summary).toBe("The cause was called in 6 min. 3 teammates checked 3 theories and ruled out 2.");
+    expect(end.summary).toBe("It took 6 min to call the cause. 3 theories, 2 ruled out.");
   });
 
   it("lets a teammate settle a theory only on something it found, and the user on their word", () => {
@@ -94,12 +94,25 @@ describe("the rules of a room", () => {
   it("refuses what is too long or too much, and still takes verdicts on a full timeline", () => {
     let now = on(started(), "Tracer", find("a"));
     expect(() => on(now, "You", { do: "note", key: "n", text: "x".repeat(LONGEST.note + 1) })).toThrow("too long");
-    expect(() => on(now, "Tracer", { ...find("a"), source: " " } as Act)).toThrow("Where you found it needs");
+    expect(() => on(now, "Tracer", { ...find("a"), key: "f2", source: " " } as Act)).toThrow("Where you found it needs");
     for (let i = room(now).log.length; i < MOST.log; i += 1) now = on(now, "You", { do: "note", key: `n${i}`, text: "More" });
     expect(() => on(now, "You", { do: "note", key: "last", text: "More" })).toThrow("full");
     expect(room(on(now, "Tracer", settle("a", "holds"))).theories[0]!.verdict).toBe("holds");
     const six = ["c", "d", "e", "f"].reduce((all, id) => on(all, "Digger", take(id)), started());
     expect(() => on(six, "Digger", take("g"))).toThrow(`holds ${MOST.theories} theories`);
+  });
+
+  it("counts only the time it was open, however long it was closed", () => {
+    const at = (all: Rooms, when: number, act: Act) => apply(all, "r", act, { by: "You", at: when * 60_000 });
+    const DAY = 24 * 60;
+    const closed = at(at(at(NO_ROOMS, 0, OPEN), 1, take("a")), 6, { do: "close", key: "c" });
+    const again = at(at(closed, 3 * DAY, { do: "reopen", key: "o" }), 3 * DAY + 2, { do: "cause", key: "d", theory: "a" });
+    expect(postmortem(room(again)).summary).toBe("It took 8 min to call the cause. One theory, none ruled out. It was reopened once.");
+  });
+
+  it("does an act once, though it is laid over a read that has it already", () => {
+    const noted = on(started(), "You", { do: "note", key: "n", text: "Since Friday" });
+    expect(on(noted, "You", { do: "note", key: "n", text: "Since Friday" })).toBe(noted);
   });
 
   it("keeps text from teammates to one plain line", () => {
@@ -139,6 +152,11 @@ describe("a card on the wall", () => {
     expect(states(on(now, "", { do: "ended", theory: "a" }), [])[0]).toEqual(["a", "unsettled"]);
     // The follow-up is newer than the task it follows.
     expect(states(now, [task("a-f1", "running", { createdAt: 9e12 + 1 }), task("a", "done")])[0]).toEqual(["a", "looking"]);
+  });
+
+  it("leaves out ended work the room never heard of, such as a deleted room's", () => {
+    const main = { ...started(), rooms: [{ ...room(started()), own: false, openedAt: 100 }] };
+    expect(states(main, [task("x", "done"), task("y", "failed", { createdAt: 50 }), task("z", "queued")]).map(([id]) => id)).toEqual(["a", "b", "z"]);
   });
 
   it("shows a question where it can be answered, and leaves another room's tasks out", () => {

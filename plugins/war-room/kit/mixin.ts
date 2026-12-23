@@ -58,6 +58,8 @@ const readWarRoom = handler({
       ctx,
       (post, now) => {
         if (roomOfTask(now, post.theory, post.desk) !== undefined) return inMyRoom(post, now);
+        // The conversation of a room the user opened and has since deleted.
+        if (post.desk.startsWith("war-room-")) throw new Refused("That room was deleted. There is nothing left to do.");
         // Told to Chief of Staff in its own conversation: the first teammate in opens the room.
         const room = freshId("r");
         return [

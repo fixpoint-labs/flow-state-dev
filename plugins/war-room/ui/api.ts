@@ -62,9 +62,9 @@ export function useRooms(): Held {
           setAnswered(done.rooms);
           kept = done.refused === undefined;
           if (!kept) setProblem(done.refused);
-        } catch (error) {
+        } catch {
           // It may have been stored and only the answer lost, so the next read decides.
-          setProblem(`Teammates didn't confirm that change. This shows what is saved. ${errorText(error)}`);
+          setProblem("Teammates didn’t confirm that change. This shows what is saved.");
           refresh();
         }
         setWaiting((now) => now.filter((one) => one !== entry));
@@ -103,9 +103,10 @@ export interface Desk {
   readonly handOut: (room: Pick<Room, "broken" | "desk" | "own">, notes?: readonly string[]) => void;
   /** Put a teammate on a theory of the user's own. True once it is filed. */
   readonly add: (room: Room, theory: string, assignee: string) => Promise<boolean>;
-  readonly again: (room: Room, card: Card) => void;
+  readonly again: (room: Room, card: Card) => Promise<boolean>;
   readonly reply: (room: Room, card: Card, hold: string, words: string) => Promise<boolean>;
-  readonly stop: (room: Room, cards: readonly Card[]) => void;
+  /** Stop those of `tasks` still at work. */
+  readonly stop: (room: Room, tasks: readonly (Task | undefined)[]) => void;
 }
 
 /** The conversation behind a room: Chief of Staff hands theories out there, and its tasks are worked from there. */
@@ -174,7 +175,7 @@ export function useDesk(room: Room | undefined): Desk {
   );
   const again = useCallback<Desk["again"]>(
     (at, { task }) =>
-      void attempt("That didn't start.", async () => {
+      attempt("That didn't start.", async () => {
         if (task === undefined) throw new Error("Its task is gone.");
         if (task.status === "failed" || task.status === "cancelled") await board(at.desk, "retryTask", { id: task.id });
         else await board(at.desk, "createTask", { followUpOf: task.id, goal: `War room: ${at.broken}. Your theory isn't settled. Read the room again, look at what is still missing, and settle it if you can.` });
@@ -183,8 +184,8 @@ export function useDesk(room: Room | undefined): Desk {
   );
   const reply = useCallback<Desk["reply"]>((at, { task }, hold, words) => attempt("Your answer didn't arrive.", () => board(at.desk, "updateTask", { id: task!.id, answers: hold, message: words })), [attempt, board]);
   const stop = useCallback<Desk["stop"]>(
-    (at, cards) => {
-      for (const { task } of cards) {
+    (at, tasks) => {
+      for (const task of tasks) {
         // It may have ended meanwhile, and then there is nothing to stop.
         if (task !== undefined && ["queued", "running", "waiting"].includes(task.status)) void board(at.desk, "updateTask", { id: task.id, status: "cancelled" }).catch(() => {});
       }

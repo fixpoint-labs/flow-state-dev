@@ -101,6 +101,8 @@ const theoryOf = (room: Room, id: string): Theory => {
 type Who = { readonly by: string; readonly at: number };
 
 function changed(room: Room, act: Exclude<Act, { do: "open" | "remove" }>, { by, at }: Who): Room {
+  // Done already: a read can bring an act back before its own answer does.
+  if ("key" in act && room.log.some((entry) => entry.id === act.key)) return room;
   const log = (kind: Kind, text: string, more: Partial<Entry> = {}): Entry[] => [...room.log, { id: "key" in act ? act.key : "", at, by, kind, text, source: "", theory: null, ...more }];
   const mark = (id: string, more: Partial<Theory>) => room.theories.map((one) => (one.id === id ? { ...one, ...more } : one));
 
@@ -226,6 +228,20 @@ export function score(room: Room): string {
   return out === 0 ? `${all} ${all === 1 ? "theory" : "theories"} open` : `${out} of ${all} ruled out`;
 }
 
+/** How long `room` has been open by `now`, without the time it was closed. */
+export function openFor(room: Room, now: number): number {
+  let total = 0;
+  let from: number | undefined;
+  for (const { kind, at } of room.log) {
+    if (kind === "opened" || kind === "reopened") from = at;
+    if ((kind === "cause" || kind === "closed") && from !== undefined) {
+      total += at - from;
+      from = undefined;
+    }
+  }
+  return from === undefined ? total : total + Math.max(0, now - from);
+}
+
 /** A length of time as people say it. */
 export function lasted(ms: number): string {
   const minutes = Math.round(ms / 60_000);
@@ -252,14 +268,15 @@ export function postmortem(room: Room): Postmortem {
   const left = room.theories.filter((one) => one.verdict !== "out" && one !== cause);
   const reopened = room.log.filter((entry) => entry.kind === "reopened").length;
   const times = reopened === 0 ? "" : ` It was reopened ${reopened === 1 ? "once" : `${reopened} times`}.`;
-  const people = new Set(room.theories.map((one) => one.by)).size;
-  const looked = room.theories.length === 0 ? "" : ` ${people === 1 ? "One teammate" : `${people} teammates`} checked ${room.theories.length === 1 ? "one theory" : `${room.theories.length} theories`} and ruled out ${out.length}.`;
+  const count = room.theories.length;
+  const looked = count === 0 ? "" : ` ${count === 1 ? "One theory" : `${count} theories`}, ${out.length === 0 ? "none" : out.length} ruled out.`;
+  const took = lasted(openFor(room, room.closedAt ?? room.openedAt));
   const end =
     room.closedAt === null
       ? "The room is still open."
       : cause === undefined
-        ? `The room was open for ${lasted(room.closedAt - room.openedAt)} and closed without a cause.`
-        : `The cause was called in ${lasted(room.closedAt - room.openedAt)}.`;
+        ? `The room was open for ${took} and closed without a cause.`
+        : `It took ${took} to call the cause.`;
   return {
     summary: `${end}${looked}${times}`,
     cause: cause === undefined ? null : { text: cause.text, why: cause.why, findings: found(cause) },

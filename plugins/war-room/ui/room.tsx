@@ -1,8 +1,9 @@
 /** One room on screen: the wall of theories, the timeline and the postmortem. The sample draws the same parts with nothing to press. */
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "./shared/parts";
-import type { Card, State } from "./cards";
-import { asText, type Entry, lasted, LONGEST, postmortem, type Room, said } from "./rules";
+import { useKept } from "./api";
+import { type Card, type State, TEAM } from "./cards";
+import { asText, type Entry, lasted, LONGEST, openFor, postmortem, type Room, said } from "./rules";
 
 const STATES: Readonly<Record<State, string>> = { out: "Ruled out", holds: "Holds up", next: "Up next", looking: "Is looking", asks: "Asks you", stopped: "Stopped", unsettled: "Not settled" };
 
@@ -11,35 +12,62 @@ export interface Hands {
   readonly cause: (card: Card) => void;
   readonly out: (card: Card, why: string) => boolean;
   readonly back: (card: Card) => void;
-  readonly again: (card: Card) => void;
+  readonly again: (card: Card) => Promise<boolean>;
   readonly reply: (card: Card, words: string) => Promise<boolean>;
   readonly openTask?: (card: Card) => void;
 }
 
-/** The theories side by side, each with its teammate. */
-export function Wall({ room, cards, hands }: { room: Room; cards: readonly Card[]; hands?: Hands }) {
+/** The theories side by side, each with its teammate. `waiting`: teammates without one are about to get one. */
+export function Wall({ room, cards, hands, waiting = false }: { room: Room; cards: readonly Card[]; hands?: Hands; waiting?: boolean }) {
+  const card = (one: Card) => <One key={one.id} room={room} card={one} last={one.id === last} only={holding.length === 1 && holding[0] === one} hands={hands} />;
   const left = cards.filter((card) => card.state !== "out");
   const holding = cards.filter((card) => card.state === "holds");
   const last = cards.length > 1 && left.length === 1 ? left[0]!.id : undefined;
   return (
-    <ul className="wr-wall" aria-label="Theories">
-      {cards.map((card) => (
-        <One key={card.id} room={room} card={card} last={card.id === last} only={holding.length === 1 && holding[0] === card} hands={hands} />
-      ))}
+    <ul className="wr-wall" aria-label="Theories" data-hands={hands !== undefined || undefined}>
+      {!waiting
+        ? cards.map(card)
+        : TEAM.map(({ name, does }) => {
+            const own = cards.find((one) => one.by === name);
+            return own !== undefined ? (
+              card(own)
+            ) : (
+              <li key={name} className="wr-card" data-state="waiting">
+                <p className="wr-who">
+                  <span className="wr-dot" aria-hidden="true" />
+                  <strong>{name}</strong> <span>is waiting</span>
+                </p>
+                <p className="wr-why">{does[0]!.toUpperCase() + does.slice(1)}.</p>
+              </li>
+            );
+          })}
     </ul>
   );
 }
 
-function One({ room, card, last, only, hands }: { room: Room; card: Card; last: boolean; only: boolean; hands?: Hands }) {
+function One({ room, card: given, last, only, hands }: { room: Room; card: Card; last: boolean; only: boolean; hands?: Hands }) {
+  // Once answered it isn't asking any more, though the next read is still to come.
+  const [answered, setAnswered] = useState<string>();
+  const card: Card = given.state === "asks" && given.ask!.hold === answered ? { ...given, state: "looking" } : given;
+  const [busy, setBusy] = useState(false);
+  // On a narrow screen a struck theory is one line until it is opened.
+  const [more, setMore] = useState(false);
   const cause = room.cause === card.id;
   const [ruling, setRuling] = useState(false);
   const act = useRef<HTMLButtonElement>(null);
   const found = room.log.filter((entry) => entry.kind === "finding" && entry.theory === card.id);
   const newest = found.at(-1);
   const closed = room.closedAt !== null;
+  // The stamp comes down when it happens, not again each time the room is drawn anew.
+  const now = `${card.state} ${cause}`;
+  const before = useRef<string | undefined>(now);
+  useEffect(() => {
+    if (before.current !== now) before.current = undefined;
+  }, [now]);
+  const still = before.current === now;
   const says = closed && card.verdict === "open" ? "Not settled" : STATES[card.state];
   return (
-    <li className="wr-card" data-state={closed && card.verdict === "open" ? "unsettled" : card.state} data-last={(last && !closed) || undefined} data-cause={cause || undefined}>
+    <li tabIndex={-1} className="wr-card" data-more={more || undefined} data-state={closed && card.verdict === "open" ? "unsettled" : card.state} data-last={(last && !closed) || undefined} data-cause={cause || undefined}>
       <p className="wr-who">
         <span className="wr-dot" aria-hidden="true" />
         <strong>{card.by}</strong> <span>{!cause ? says.toLowerCase() : card.verdict === "holds" ? "found it" : "was on it"}</span>
@@ -49,10 +77,15 @@ function One({ room, card, last, only, hands }: { room: Room; card: Card; last: 
         {card.state === "out" ? <span className="wr-hidden"> (ruled out)</span> : null}
       </h3>
       {card.why !== "" ? <p className="wr-why">{card.why}</p> : newest !== undefined ? <p className="wr-why" key={newest.id}>{newest.text}</p> : null}
-      {cause ? <Stamp tone="cause">The cause</Stamp> : card.state === "out" ? <Stamp tone="out">Ruled out</Stamp> : null}
-      {card.state === "stopped" && !closed ? <p className="wr-why">{card.task?.error ? `It failed: ${card.task.error}` : "Its work was stopped."}</p> : null}
+      {cause ? <Stamp tone="cause" still={still}>The cause</Stamp> : card.state === "out" ? <Stamp tone="out" still={still}>Ruled out</Stamp> : null}
+      {card.state === "stopped" && !closed ? <p className="wr-why">{card.task?.status === "failed" ? `${card.by} ran into a problem and stopped.` : "Its work was stopped."}</p> : null}
       {card.state === "unsettled" && !closed && newest === undefined ? <p className="wr-why">Ended without finding proof either way.</p> : null}
-      {card.state === "asks" && !closed && hands !== undefined ? <Asked card={card} reply={hands.reply} /> : null}
+      {card.state === "asks" && !closed && hands !== undefined ? <Asked card={card} reply={hands.reply} onAnswered={setAnswered} /> : null}
+      {card.state === "out" && !more ? (
+        <Button look="quiet" className="wr-narrow-only" aria-label={`Show why: “${card.text}”`} onClick={() => setMore(true)}>
+          Show why
+        </Button>
+      ) : null}
       {hands === undefined || closed ? null : ruling ? (
         <Reason
           onDone={(why) => {
@@ -63,14 +96,25 @@ function One({ room, card, last, only, hands }: { room: Room; card: Card; last: 
       ) : (
         <div className="wr-acts">
           {card.state === "out" ? (
-            <Button look="quiet" onClick={() => hands.back(card)}>
+            <Button look="quiet" aria-label={`Put it back: “${card.text}”`} onClick={() => hands.back(card)}>
               Put it back
             </Button>
           ) : (
             <>
-              {card.state === "stopped" || card.state === "unsettled" ? <Button onClick={() => hands.again(card)}>Look again</Button> : null}
+              {card.state === "stopped" || card.state === "unsettled" ? (
+                <Button
+                  aria-label={`Look again: “${card.text}”`}
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void hands.again(card).then(() => setBusy(false));
+                  }}
+                >
+                  Look again
+                </Button>
+              ) : null}
               {card.state === "holds" || last ? (
-                <Button look={only ? "primary" : undefined} onClick={() => hands.cause(card)}>
+                <Button className="wr-call" look={only ? "primary" : undefined} aria-label={`Call it the cause: “${card.text}”`} onClick={() => hands.cause(card)}>
                   Call it the cause
                 </Button>
               ) : null}
@@ -90,8 +134,8 @@ function One({ room, card, last, only, hands }: { room: Room; card: Card; last: 
   );
 }
 
-const Stamp = ({ tone, children }: { tone: "out" | "cause"; children: string }) => (
-  <span className="wr-stamp" data-tone={tone} aria-hidden="true">
+const Stamp = ({ tone, still, children }: { tone: "out" | "cause"; still: boolean; children: string }) => (
+  <span className="wr-stamp" data-tone={tone} data-still={still || undefined} aria-hidden="true">
     {children}
   </span>
 );
@@ -134,18 +178,16 @@ function Reason({ onDone, back }: { onDone: (why: string | undefined) => void; b
 }
 
 /** What a teammate needs from the user, answered where it is asked. */
-function Asked({ card, reply }: { card: Card; reply: Hands["reply"] }) {
-  const [words, setWords] = useState("");
-  const [sent, setSent] = useState<string>();
+function Asked({ card, reply, onAnswered }: { card: Card; reply: Hands["reply"]; onAnswered: (hold: string | undefined) => void }) {
+  const [words, setWords] = useKept(`war-room.answer.${card.ask!.hold}`, "");
   const { hold, prompt, here } = card.ask!;
-  // The same question stays up until the next read, so it says it was answered.
-  if (sent === hold) return <p className="wr-why">Answered. {card.by} goes on.</p>;
   const send = async (event: FormEvent) => {
     event.preventDefault();
     if (words.trim() === "") return;
-    setSent(hold);
-    if (!(await reply(card, words.trim()))) setSent(undefined);
-    else setWords("");
+    // The question goes at once. It comes back, with these words in it, if they don't arrive.
+    onAnswered(hold);
+    if (await reply(card, words.trim())) localStorage.removeItem(`war-room.answer.${hold}`);
+    else onAnswered(undefined);
   };
   return (
     <form className="wr-asked" onSubmit={(event) => void send(event)}>
@@ -174,6 +216,9 @@ function sourceName(source: string): string {
   } catch {
     // Not an address after all.
   }
+  // Many places in the logs: the first one, and how many more. All of them are in the tooltip.
+  const [first, ...others] = source.split(/[;,]\s*/);
+  if (others.length > 0 && /:\d/.test(first!)) return `${sourceName(first!)} and ${others.length} more`;
   const parts = source.split("/");
   return parts.length > 3 && !source.includes(" ") ? `…/${parts.slice(-2).join("/")}` : source;
 }
@@ -190,9 +235,9 @@ function Source({ of }: { of: string }) {
   );
 }
 
-/** Everything that happened, newest first while the room is open and in order once it is closed. */
+/** Everything that happened, newest first. The copied text has it in order. */
 export function Timeline({ room, children }: { room: Room; children?: ReactNode }) {
-  const log = room.closedAt === null ? [...room.log].reverse() : room.log;
+  const log = [...room.log].reverse();
   const days = new Set(room.log.map((entry) => day(entry.at))).size > 1;
   return (
     <section className="wr-timeline" aria-label="Timeline">
@@ -330,13 +375,13 @@ function Part({ label, draft, value, onSave }: { label: string; draft: string; v
 }
 
 /** How long a room has been open, ticking. */
-export function Clock({ since }: { since: number }) {
+export function Clock({ room }: { room: Room }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(tick);
   }, []);
-  const seconds = Math.max(0, Math.floor((now - since) / 1_000));
+  const seconds = Math.max(0, Math.floor(openFor(room, now) / 1_000));
   const hours = Math.floor(seconds / 3_600);
   return <span className="wr-clock">{hours >= 24 ? lasted(seconds * 1_000) : `${hours > 0 ? `${hours}:` : ""}${String(Math.floor(seconds / 60) % 60).padStart(hours > 0 ? 2 : 1, "0")}:${String(seconds % 60).padStart(2, "0")}`}</span>;
 }

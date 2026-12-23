@@ -39,7 +39,7 @@ const stateOf = (theory: Pick<Theory, "verdict" | "ended">, task: Task | undefin
 };
 
 /**
- * The cards of `room`, theories first and then tasks filed for it that nobody has started. `rooms`
+ * The cards of `room`: its theories, and tasks filed for it that nobody has started. `rooms`
  * are all of them: a conversation that ran an earlier room has that room's tasks too.
  */
 export function cardsOf(room: Room, rooms: readonly Room[], tasks: readonly Task[] = []): Card[] {
@@ -60,8 +60,13 @@ export function cardsOf(room: Room, rooms: readonly Room[], tasks: readonly Task
   const before = Math.max(0, ...others.map((one) => one.closedAt ?? 0));
   const known = new Set([room, ...others].flatMap((one) => one.theories.map((theory) => theory.id)));
   const filed = [...latest.values()]
-    .filter((task) => !known.has(theoryId(task.id)) && task.status !== "cancelled" && room.closedAt === null && (task.createdAt ?? 0) > before)
+    // Work that ended without the room hearing of it was for another room, such as a deleted one.
+    .filter((task) => !known.has(theoryId(task.id)) && !["cancelled", "done"].includes(task.status) && (room.own || task.status !== "failed" || (task.createdAt ?? 0) > room.openedAt))
+    .filter((task) => room.closedAt === null && (task.createdAt ?? 0) > before)
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
     .map((task) => card({ id: theoryId(task.id), text: task.title, by: TEAM.find((one) => one.id === task.assignee)?.name ?? "A teammate", verdict: "open", why: "", ended: false }));
-  return [...room.theories.map(card), ...filed];
+  const cards = [...room.theories.map(card), ...filed];
+  // Each teammate keeps its place on the wall, whoever starts first. Second theories follow.
+  const first = TEAM.flatMap(({ name }) => cards.find((one) => one.by === name) ?? []);
+  return [...first, ...cards.filter((one) => !first.includes(one))];
 }
