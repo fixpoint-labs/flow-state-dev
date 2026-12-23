@@ -8,7 +8,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, type Book, EMPTY, groupOf, inShort, listed, locate, nudge, oldLines, plainTranscript, plusDays, toCsv, toMarkdown, toNudge, weigh, type Reading } from "../../../plugins/follow-ups/ui/rules";
 import { sampleBook, sampleTexts } from "../../../plugins/follow-ups/ui/sample";
 import { openedFollowUps, promised, reader, update } from "./example-follow-ups-reader";
-import { closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "follow-ups";
 const FIRST = "2026-12-01";
@@ -26,7 +26,8 @@ describe("follow-ups plugin", () => {
     expect(built).toEqual(committed);
     expect(files).toContain("icon.svg");
     expect(files).not.toContain("screenshot.png");
-    const { resolver, calls } = scriptedModel([say("Hello.")]);
+    // A teammate that tries anyway: the plugin's action isn't a tool, so nothing reaches the list.
+    const { resolver, calls } = scriptedModel([callTool("loadSample", {}), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     for (const [slot, key] of [["sectionItems", "workers/follow-ups"], ["sheets", "follow-ups/main"], ["replyButtons", "follow-ups"]] as const) {
       const fill = (await app.fills(slot)).find((entry) => entry.key === key);
@@ -37,7 +38,8 @@ describe("follow-ups plugin", () => {
     const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
     const { requestId } = await workforce.send(session.id, "Hi");
     await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
-    expect(calls[0]!.tools.filter((tool) => /follow|promise/i.test(tool))).toEqual([]);
+    expect(calls[0]!.tools.filter((tool) => /follow|promise|sample/i.test(tool))).toEqual([]);
+    expect((await app.client().view(viewRef(SLUG, "show"), {} as never)).value).toEqual(EMPTY);
   });
 
   it("closes a promise made three weeks ago from today's notes, once the user says so, and keeps it over a restart", async () => {
