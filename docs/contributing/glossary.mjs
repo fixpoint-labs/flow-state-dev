@@ -1388,7 +1388,7 @@ const EXEMPTIONS = [
   },
   {
     // The docs-revamp pages that describe the Teammates lab name its worker as the lab does.
-    path: /^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/(?:start\/(?:run-a-starter|what-flow-state-is)|catalog\/starters\/teammates|catalog\/workforce\/messaging)(?:\.facts|\.record)?\.md$|^apps\/docs\/docs\/(?:start\/figures\/what-just-started|catalog\/starters\/figures\/what-it-installs|catalog\/workforce\/figures\/messaging-two-ways)\.svg$/,
+    path: /^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/(?:start\/(?:run-a-starter|what-flow-state-is)|catalog\/starters\/teammates|catalog\/workforce\/messaging)(?:\.facts|\.record)?\.md$|^apps\/docs\/docs\/(?:start\/figures\/what-just-started|catalog\/workforce\/figures\/messaging-two-ways)\.svg$/,
     rules: ["shift-coordinator-names", "shift-coordinator-prose"],
     why: "FIX-2696: pages about the Teammates lab, and the Messaging page whose example is that lab, name its Chief of Staff worker and its `teammates.chief-of-staff` id as the lab ships them; FIX-2244 retires the name for Shift Manager's coordinator, not for this lab",
   },
