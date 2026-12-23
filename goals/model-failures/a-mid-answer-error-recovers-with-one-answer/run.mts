@@ -62,6 +62,8 @@ const scripts: Record<string, Script> = {
   },
   async twice(n, say) {
     await half(say, n);
+    // The second call holds its half answer a moment, so the stored view can be read mid-stream.
+    if (n === 2) await say.wait(1500);
     say.error("overloaded");
   },
   async fatal(n, say) {
@@ -132,6 +134,8 @@ interface HostTurn {
   stored: CapturedItem[];
   storedAll: string;
   error?: string;
+  /** `twice`: the stored assistant text read while the second call's half answer streamed. */
+  midStream?: string;
   /** The next turn's request body, as the server got it. */
   next?: Record<string, unknown>;
 }
@@ -155,11 +159,23 @@ async function hostTurn(http: ReturnType<typeof actingAs>, server: { bodies: Map
   const store = createRequestStreamStore();
   const frames: string[] = [];
   let scheduled: ReturnType<typeof setTimeout> | undefined;
+  let midStream: Promise<string> | undefined;
   const flush = () => {
     scheduled = undefined;
     store.flushDeltas();
     const text = assistant(store.getSorted() as CapturedItem[]);
     if (frames.at(-1) !== text) frames.push(text);
+    if (leg === "twice" && midStream === undefined && text.includes(`${HALF}-2`)) midStream = readMidStream();
+  };
+  // Read the stored items while the request runs, until they show the second half answer.
+  const readMidStream = async (): Promise<string> => {
+    let text = "";
+    for (let i = 0; i < 40 && !text.includes(`${HALF}-2`); i += 1) {
+      const listed = await http.client.sessions.requests(sessionId, { includeItems: true, limit: 10 });
+      text = assistant(((listed[0] as unknown as { items?: CapturedItem[] })?.items ?? []));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return text;
   };
   await new Promise<void>((resolve) => {
     createSSEClientFromResponse({
@@ -181,6 +197,7 @@ async function hostTurn(http: ReturnType<typeof actingAs>, server: { bodies: Map
     stored,
     storedAll: JSON.stringify(stored),
     error: errorOf(stored)?.message,
+    ...(midStream === undefined ? {} : { midStream: await midStream }),
   };
   if (WITH_NEXT.has(leg) && store.status === "completed") {
     const id = `${MODELS[leg]![0]}.host`;
@@ -291,6 +308,8 @@ await goal("model-failures › it a mid-answer error recovers with one answer", 
     includes("named", host.error, "server overloaded", "the stored error item");
     const text = assistant(host.stored);
     check("stored", text.includes(`${HALF}-2`) && !text.includes(`${HALF}-1`), `stored "${text}"`);
+    const mid = host.midStream ?? "";
+    check("stored-mid-stream", mid.includes(`${HALF}-2`) && !mid.includes(`${HALF}-1`), `stored mid-stream "${mid}"`);
     check("calls", server.calls.get("twice.host") === 2, `the server saw ${server.calls.get("twice.host")} calls`);
     evidence(`failed with "${host.error}", holding the second half answer only`);
   })

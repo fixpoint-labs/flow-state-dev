@@ -46,11 +46,11 @@ export type TTSPipeline = {
   /** Called when the stream finishes to flush remaining buffered text. */
   flush(itemId: string): Promise<void>;
   /**
-   * The item's text was taken back (a model step started again, FIX-3375):
-   * drop its buffered text and every sentence not emitted yet. Audio already
-   * emitted stays.
+   * The item's text was re-placed with `text` (a model step started again
+   * and took back what it streamed, FIX-3375): drop what is buffered or
+   * queued past it, and speak what it keeps. Audio already emitted stays.
    */
-  reset(itemId: string): void;
+  reset(itemId: string, text: string): void;
   /** Wait for all pending synthesis to complete (success path). */
   drain(): Promise<void>;
   /**
@@ -60,6 +60,10 @@ export type TTSPipeline = {
    */
   cancel(): Promise<void>;
 };
+
+/** A queued sentence's place in its item's text. */
+type Span = { start: number; end: number; withdrawn: boolean };
+type ItemText = { fed: string; consumed: number; queued: Span[] };
 
 /** Error raised when a slot is requested after the pipeline was cancelled. */
 class PipelineCancelledError extends Error {
@@ -82,10 +86,24 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
   const streaming = canSpeakStream(options.provider);
   const buffers = new Map<string, SentenceBuffer>();
   const contentIndexes = new Map<string, number>();
-  // Bumped by `reset`: a sentence enqueued under an older value was withdrawn.
-  const generations = new Map<string, number>();
-  const isWithdrawn = (itemId: string, generation: number): boolean =>
-    (generations.get(itemId) ?? 0) !== generation;
+  // Each item's text so far, where its sentence buffer starts in it, and the
+  // sentences queued from it by their span, so `reset` can withdraw exactly
+  // the sentences that run past the text it keeps.
+  const texts = new Map<string, ItemText>();
+  const textOf = (itemId: string): ItemText => {
+    let t = texts.get(itemId);
+    if (t === undefined) {
+      t = { fed: "", consumed: 0, queued: [] };
+      texts.set(itemId, t);
+    }
+    return t;
+  };
+  /** Emit this sentence now? False once `reset` withdrew it. */
+  const speakNow = (itemId: string, span: Span): boolean => {
+    const t = textOf(itemId);
+    t.queued = t.queued.filter((q) => q !== span);
+    return !span.withdrawn;
+  };
 
   // Per-item emission chain ensures audio is emitted in sentence order even
   // though synthesis calls run concurrently.
@@ -212,8 +230,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
    * slot is released as soon as the call settles (emission is chained
    * separately and ordered).
    */
-  function enqueueBatch(itemId: string, text: string): void {
-    const generation = generations.get(itemId) ?? 0;
+  function enqueueBatch(itemId: string, text: string, span: Span): void {
     const resultPromise = (async () => {
       await acquireSlot();
       try {
@@ -248,7 +265,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
     const next = prev.then(async () => {
       try {
         const result = await resultPromise;
-        if (isWithdrawn(itemId, generation)) return;
+        if (!speakNow(itemId, span)) return;
         const audioContent = buildAudioContent(
           uint8ArrayToBase64(result.audio),
           result.mediaType,
@@ -272,8 +289,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
    * closes the part. The slot is held for the whole drain (head-of-line
    * blocking across sentences is intrinsic and accepted).
    */
-  function enqueueStreaming(itemId: string, text: string): void {
-    const generation = generations.get(itemId) ?? 0;
+  function enqueueStreaming(itemId: string, text: string, span: Span): void {
     // Kick the stream + first-chunk pull concurrently (subject to the slot
     // limit). Resolves to the live iterator and its first chunk, or rejects.
     const startPromise = (async (): Promise<{
@@ -355,7 +371,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
       const { iterator, first } = started;
       // Cancelled (or withdrawn) between first-chunk pull and our turn in the
       // chain — bail without emitting; the finally still returns the iterator.
-      if (cancelled || isWithdrawn(itemId, generation)) {
+      if (cancelled || !speakNow(itemId, span)) {
         void iterator.return?.().catch(() => {});
         activeIterators.delete(iterator);
         releaseSlot();
@@ -435,27 +451,56 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
     emitChains.set(itemId, next);
   }
 
-  function enqueue(itemId: string, text: string): void {
+  function enqueue(itemId: string, text: string, span: Span): void {
     if (cancelled) return;
+    textOf(itemId).queued.push(span);
     if (streaming) {
-      enqueueStreaming(itemId, text);
+      enqueueStreaming(itemId, text, span);
     } else {
-      enqueueBatch(itemId, text);
+      enqueueBatch(itemId, text, span);
     }
+  }
+
+  /** Feed `delta` to the item's buffer and queue each sentence it completes, with its span. */
+  function feed(itemId: string, delta: string): void {
+    const t = textOf(itemId);
+    const buffer = getBuffer(itemId);
+    t.fed += delta;
+    const sentences = buffer.append(delta);
+    const consumedTo = t.fed.length - buffer.pending().length;
+    sentences.forEach((sentence, i) => {
+      const at = t.fed.indexOf(sentence, t.consumed);
+      let end = i === sentences.length - 1 ? consumedTo : at + sentence.length;
+      while (end < consumedTo && /\s/.test(t.fed[end]!)) end++;
+      enqueue(itemId, sentence, { start: t.consumed, end, withdrawn: false });
+      t.consumed = end;
+    });
+    t.consumed = consumedTo;
   }
 
   return {
     onContentDelta(itemId: string, _contentIndex: number, delta: string) {
-      const buffer = getBuffer(itemId);
-      const sentences = buffer.append(delta);
-      for (const sentence of sentences) {
-        enqueue(itemId, sentence);
-      }
+      feed(itemId, delta);
     },
 
-    reset(itemId: string) {
-      buffers.get(itemId)?.clear();
-      generations.set(itemId, (generations.get(itemId) ?? 0) + 1);
+    reset(itemId: string, text: string) {
+      const t = textOf(itemId);
+      // Withdraw every queued sentence that runs past the kept text, and
+      // buffer again from where the first of them started. A spoken sentence
+      // is no longer queued and ends before any queued one starts, so it is
+      // never spoken again.
+      let restart = Math.min(t.consumed, text.length);
+      for (const span of t.queued) {
+        if (span.end > text.length) {
+          span.withdrawn = true;
+          restart = Math.min(restart, span.start);
+        }
+      }
+      t.queued = t.queued.filter((span) => !span.withdrawn);
+      t.fed = text.slice(0, restart);
+      t.consumed = restart;
+      getBuffer(itemId).clear();
+      feed(itemId, text.slice(restart));
     },
 
     async flush(itemId: string) {
@@ -466,10 +511,12 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
 
       const remaining = buffer.flush();
       if (remaining !== undefined) {
-        enqueue(itemId, remaining);
+        const t = textOf(itemId);
+        enqueue(itemId, remaining, { start: t.consumed, end: t.fed.length, withdrawn: false });
       }
 
       buffers.delete(itemId);
+      texts.delete(itemId);
 
       const chain = emitChains.get(itemId);
       if (chain !== undefined) {

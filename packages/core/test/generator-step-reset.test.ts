@@ -199,6 +199,47 @@ describe("generator — step_reset", () => {
     expect(text.get(messageId(events))).toBe("A");
   });
 
+  it("withdraws a later step's reasoning without touching an earlier step's finished reasoning", async () => {
+    const { events, ctx } = harness();
+    const lookup = handler({
+      name: "lookup",
+      inputSchema: z.object({ q: z.string() }),
+      outputSchema: z.object({ a: z.string() }),
+      execute: () => ({ a: "x" }),
+    });
+    const model = streamStepModel([
+      [
+        { type: "reasoning_delta", reasoningDelta: "r1" },
+        { type: "text_delta", textDelta: "One." },
+        {
+          type: "finish",
+          finishReason: "tool-calls",
+          fullResult: { text: "One.", finishReason: "tool-calls", toolCalls: [{ toolCallId: "c1", toolName: "lookup", args: { q: "x" } }] },
+        },
+      ],
+      [
+        { type: "reasoning_delta", reasoningDelta: "BAD" },
+        { type: "step_reset" },
+        { type: "text_delta", textDelta: "good" },
+        finish("good"),
+      ],
+    ]);
+    await run(model, ctx, [lookup]);
+    const text = readerText(events);
+    const reasoningIds = events
+      .filter((e) => e.type === "item.added" && e.item?.type === "reasoning")
+      .map((e) => e.item!.id as string);
+    expect(text.get(reasoningIds[0]!)).toBe("r1");
+    for (const id of reasoningIds) expect(text.get(id)).not.toContain("BAD");
+    // Every reasoning delta lands on an item that was added and not yet done.
+    const open = new Set<string>();
+    for (const e of events) {
+      if (e.type === "item.added" && e.item?.type === "reasoning") open.add(e.item.id as string);
+      if (e.type === "item.done" && e.item?.type === "reasoning") open.delete(e.item.id as string);
+      if (e.type === "content.delta" && reasoningIds.includes(e.itemId!)) expect(open.has(e.itemId!)).toBe(true);
+    }
+  });
+
   it("holds a step's citations to its finish and drops the withdrawn attempt's", async () => {
     const { events, ctx } = harness();
     const source = (url: string): GeneratorModelStreamChunk => ({

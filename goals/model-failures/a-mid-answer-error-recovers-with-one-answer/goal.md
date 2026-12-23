@@ -13,7 +13,7 @@ Every leg runs its turn twice, at once: on an in-process host through `@flow-sta
 **Signal:**
 - **retry**: half a sentence, then a retryable error; the second call answers. The turn completes. Stored, ndjson and the last live frame equal the answer exactly; no frame holds the half and the answer together; the answer arrives over at least two frames; next carries the answer, not the half.
 - **multi-step**: step 1 says a sentence and calls a tool; step 2 sends half, then the error. Step 1's sentence and its tool result stay in stored, ndjson and next; only step 2's half is gone; the tool ran once.
-- **twice**: both calls fail. The turn fails naming `server overloaded`; stored holds the second call's half only; two calls.
+- **twice**: both calls fail. The turn fails naming `server overloaded`; stored holds the second call's half only, read after the turn and while the second half streams; two calls.
 - **fatal**: the not-retryable error. One call; the turn fails naming `invalid request`, half kept.
 - **fallback**: `model: [failing, answering]`, the first fails mid-answer on every call. The turn completes; stored, live and ndjson hold the second model's sentence only.
 - **fallback-429**: the first answers HTTP 429 before any output. The turn completes with the second model's sentence.
@@ -26,12 +26,13 @@ Every leg runs its turn twice, at once: on an in-process host through `@flow-sta
 **Run:** `pnpm --dir goals exec tsx model-failures/a-mid-answer-error-recovers-with-one-answer/run.mts` (about 15 seconds)
 **Controls:** `GOAL_CONTROL=no-withdraw` builds each generator with a model that drops the `step_reset` chunk, so the step still starts again but nothing takes the half answer back. It runs `retry` and `fallback` and must fail `retry:stored`, `retry:live`, `retry:ndjson`, `fallback:stored`, `fallback:live` and `fallback:ndjson`. `retry:next` goes red with them: the next turn's history is built from the stored message.
 
-Differs from the spec's goal in two ways. `ran-inside` uses a search the provider runs, not a bash tool through `providerTools`: on `ai` 7.1.16 a tool with an `execute` runs only after the model's stream ends without error, so it can't run inside a failing attempt (a probe against this server showed `tool-call` then the error, and no `execute`). And `twice` reads stored after the turn only, not also mid-stream.
+Differs from the spec's goal in one way. `ran-inside` uses a search the provider runs, not a bash tool through `providerTools`: on `ai` 7.1.16 a tool with an `execute` runs only after the model's stream ends without error, so it can't run inside a failing attempt (a probe against this server showed `tool-call` then the error, and no `execute`).
 
-Checks with no before-state, each shown able to fail (core rebuilt per probe, then restored): counting a provider `tool_result` as not run reddened only `ran-inside:ran-once` (2 calls); retrying a not-retryable error reddened only `fatal:one-call` and `fatal:kept`; keeping the failed attempt's citations reddened only `sources:stored` and `sources:live`.
+Checks with no before-state, each shown able to fail (core rebuilt per probe, then restored): counting a provider `tool_result` as not run reddened only `ran-inside:ran-once` (2 calls); retrying a not-retryable error reddened only `fatal:one-call` and `fatal:kept`; keeping the failed attempt's citations reddened only `sources:stored` and `sources:live`; `no-withdraw` run on `twice` reddened only `twice:stored` and `twice:stored-mid-stream`.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
 | 2026-12-23 | 0352b8165+goal | n/a (local server, ai 7.1.16, @ai-sdk/openai 4.0.84) | PASS | all nine legs; retry streamed over 7 live frames, none mixed |
 | 2026-12-23 | 0352b8165+goal | n/a | FAIL (expected), CONTROL HELD | GOAL_CONTROL=no-withdraw: retry and fallback red on stored, live and ndjson (also red: retry:next) |
+| 2026-12-23 | review fixes (reasoning re-arm, TTS keeps kept text), twice mid-stream read added | n/a (same) | PASS | all nine legs |

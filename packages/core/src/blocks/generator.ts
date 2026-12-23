@@ -2214,7 +2214,6 @@ function createStreamEmissionState(
     // item list matches the natural stream order (reasoning before text).
     reasoningItemId: `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     reasoningContentIndex: 0,
-    reasoningStarted: false,
     /** The reasoning item is emitted and not yet closed. */
     reasoningOpen: false,
     reasoningAccumulated: "",
@@ -2226,7 +2225,7 @@ function createStreamEmissionState(
     /** The step's citations, held until its `finish` so a withdrawn attempt's never show. */
     heldSources: [] as GeneratorModelSource[],
     /** What the step had shown when it began: a `step_reset` rewinds to it. */
-    stepStart: { textLength: 0, paragraphBreak: false, reasoningLength: 0, reasoningStarted: false, reasoningOpen: false },
+    stepStart: { textLength: 0, paragraphBreak: false, reasoningLength: 0 },
     resolvedIdentity,
     finalResult: undefined as GeneratorModelResult | undefined,
   };
@@ -2241,8 +2240,6 @@ function markStepStart(s: StreamEmissionState): void {
     textLength: s.accumulated.length,
     paragraphBreak: s.paragraphBreak,
     reasoningLength: s.reasoningAccumulated.length,
-    reasoningStarted: s.reasoningStarted,
-    reasoningOpen: s.reasoningOpen,
   };
 }
 
@@ -2252,8 +2249,8 @@ function markStepStart(s: StreamEmissionState): void {
  * the step's start, re-placed on the same part with `content.added` (every
  * reader replaces the part); the paragraph break is armed again; open
  * reasoning rewinds the same way, while reasoning the attempt finished stays
- * finished and the next attempt's opens a new item; held citations are
- * dropped. Nothing to re-place when the step had shown no text.
+ * finished (closing it armed a new item for the next reasoning); held
+ * citations are dropped. Nothing to re-place when the step had shown no text.
  */
 async function rewindToStepStart(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
   const start = s.stepStart;
@@ -2280,12 +2277,6 @@ async function rewindToStepStart(s: StreamEmissionState, ctx: BlockContext): Pro
         content: { type: "reasoning_text", text: s.reasoningAccumulated }
       });
     }
-  } else if (s.reasoningStarted && (start.reasoningOpen || !start.reasoningStarted)) {
-    // Finished during the withdrawn attempt: it stays, and the next
-    // attempt's reasoning opens its own item.
-    s.reasoningItemId = `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-    s.reasoningStarted = false;
-    s.reasoningAccumulated = "";
   }
 }
 
@@ -2308,8 +2299,7 @@ async function handleGeneratorStreamChunk(
   }
   if (chunk.type === "reasoning_delta" && chunk.reasoningDelta !== undefined) {
     if (emit) {
-      if (!s.reasoningStarted) {
-        s.reasoningStarted = true;
+      if (!s.reasoningOpen) {
         s.reasoningOpen = true;
         const reasoningItem = {
           id: s.reasoningItemId,
@@ -2449,7 +2439,11 @@ async function handleGeneratorStreamChunk(
   }
 }
 
-/** Close the streamed reasoning item: `content.done` with its text, then `item.done` as completed. */
+/**
+ * Close the streamed reasoning item: `content.done` with its text, then
+ * `item.done` as completed. Later reasoning (a later step's, or a restarted
+ * attempt's) opens a new item: a closed one never takes more deltas.
+ */
 async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
   const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
   s.reasoningOpen = false;
@@ -2478,6 +2472,8 @@ async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext)
       summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
     }
   });
+  s.reasoningItemId = `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+  s.reasoningAccumulated = "";
 }
 
 // FIX-480.

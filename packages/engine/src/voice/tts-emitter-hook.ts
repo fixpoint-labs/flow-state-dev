@@ -5,9 +5,10 @@
  * The hook intercepts three event types:
  *   - item.added    → registers assistant message items for TTS
  *   - content.delta  → feeds text into the sentence buffer → enqueues on boundaries
- *   - content.added  → on a text part, drops what is buffered or queued: a
- *                       re-placed part means a model step started again and
- *                       took its text back (FIX-3375)
+ *   - content.added  → on a text part, re-places the item's text: a model
+ *                       step that started again took back what it streamed
+ *                       (FIX-3375), so what runs past the kept text is
+ *                       dropped from the buffer and the queue
  *   - content.done   → flushes remaining buffered text so the last sentence
  *                       starts synthesis as soon as text streaming ends (not when
  *                       the entire action completes)
@@ -64,7 +65,7 @@ export function createTTSEmitterHook(options: {
       if (event.type === "content.added") {
         const addedEvent = event as any;
         if (assistantMessageIds.has(addedEvent.itemId) && addedEvent.content?.type === "output_text") {
-          pipeline.reset(addedEvent.itemId);
+          pipeline.reset(addedEvent.itemId, addedEvent.content.text ?? "");
         }
       }
 
