@@ -302,13 +302,26 @@ export async function importKit(url: string, plugin: string, file: string): Prom
 }
 
 let hooksRegistered = false;
+let appUrl: string | undefined;
 
-/** Register `host-library-hooks` with node, once per process; host libraries resolve from this package. */
+/**
+ * Name the app that runs plugins, by a URL inside its package (`import.meta.url`): a plugin's import of an
+ * `@flow-state-dev/*` package this one doesn't depend on, such as a kit the app runs, then resolves from the app.
+ * Call it where the app's module loads: the first plugin kit imported in the process fixes the answer.
+ *
+ * @throws Error when a kit was already imported without this app named.
+ */
+export function hostLibrariesFrom(url: string): void {
+  if (hooksRegistered && url !== appUrl) throw new Error("hostLibrariesFrom was called after a plugin's kit was imported. Call it where the app's module loads.");
+  appUrl = url;
+}
+
+/** Register `host-library-hooks` with node, once per process; host libraries resolve from this package, then from the app's. */
 function registerHostLibraryHooks(): void {
   if (hooksRegistered) return;
   // `.ts` from source, `.js` once built: the sibling files carry this file's own extension.
   const ext = extname(fileURLToPath(import.meta.url));
-  const data: HostLibraryHooksData = { hostUrl: import.meta.url, contractUrl: new URL(`../../ui/contract${ext}`, import.meta.url).href };
+  const data: HostLibraryHooksData = { hostUrl: import.meta.url, appUrl, contractUrl: new URL(`../../ui/contract${ext}`, import.meta.url).href };
   register(new URL(`./host-library-hooks${ext}`, import.meta.url), { data });
   hooksRegistered = true;
 }

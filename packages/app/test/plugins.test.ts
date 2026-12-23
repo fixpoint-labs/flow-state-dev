@@ -893,10 +893,37 @@ describe("a plugin's import of one of its libraries, under plain node", () => {
   });
 });
 
-/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME`. */
-function runInstalled(): { status: number | null; stdout: string; stderr: string } {
+describe("a plugin's import of a host library only the app depends on, under plain node", () => {
+  /** An app with a kit of its own that this package doesn't depend on, and a plugin that imports it. */
+  async function installed(): Promise<string> {
+    const app = join(box.root, "an-app");
+    box.plant(app, {
+      "server.js": "",
+      "node_modules/@flow-state-dev/only-the-app/package.json": JSON.stringify({ name: "@flow-state-dev/only-the-app", version: "1.0.0", type: "module", exports: "./index.js" }),
+      "node_modules/@flow-state-dev/only-the-app/index.js": `export const from = "the app";\n`,
+    });
+    const dir = join(box.home, ".flow-state/plugins/notes-extra");
+    box.plant(dir, {
+      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "kit/bundle.mjs": `import { from } from "@flow-state-dev/only-the-app";\nexport default Object.assign(() => ({}), { kitName: "notes-extra", values: { from } });\n`,
+    });
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", "notes-extra", await treeHash(dir));
+    return pathToFileURL(join(app, "server.js")).href;
+  }
+
+  it("resolves from the app that named itself, and fails naming the package when none did", async () => {
+    const appUrl = await installed();
+    const host = runInstalled({ APP_URL: appUrl });
+    expect(host.stderr).toBe("");
+    expect(JSON.parse(host.stdout)).toEqual([{ name: "notes-extra", imports: {}, values: { from: "the app" } }]);
+    expect(runInstalled().stderr).toMatch(/Cannot find package '@flow-state-dev\/only-the-app'/);
+  });
+});
+
+/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME` and `env`. */
+function runInstalled(env: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
   const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
-  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home, ...env }, encoding: "utf8" });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
