@@ -8,7 +8,7 @@ import { treeHash } from "@flow-state-dev/engine/folder";
 import { readLastFailure } from "../src/host/server/last-failure";
 import { restartPutBack } from "../src/host/server/put-back";
 import { z } from "zod";
-import { enablePlugin, grantTrust, readEnables, resolveTrust } from "../src/trust";
+import { disablePlugin, enablePlugin, grantTrust, readEnables, resolveTrust } from "../src/trust";
 import { isKitConfirmed } from "../src/where";
 import { useSandbox } from "./helpers";
 
@@ -131,6 +131,49 @@ describe("a failed restart's settings", () => {
     expect(readFileSync(folderFile(), "utf8")).toBe(saved);
     expect(readLastFailure(dataRoot())).toMatchObject({ plugins: [{ scope: "folder", name: "applied", outcome: "off" }] });
     expect(readLastFailure(dataRoot())!.rolledBack).toBeUndefined();
+  });
+
+  it.each([
+    ["an enable it deleted", async () => writeFileSync(join(box.home, ".flow-state", "trust.json"), "{}\n")],
+    ["a grant it made", async () => grantTrust(join(box.home, "elsewhere"), [])],
+    ["an allow file it left unreadable", async () => writeFileSync(join(box.home, ".flow-state", "trust.json"), "not json")],
+  ])("keeps a saved setting when the failing child's only write was %s: that is what goes back", async (_what, childWrites) => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    box.plant(join(box.home, "elsewhere"), { ".flow-state/settings.json": "{}\n" });
+    await grantTrust(box.root, []);
+    await installPlugin("kept", "{}");
+    const hooks = putBack();
+    await hooks.onReady();
+    const saved = `{"note-app":{"title":"B"}}\n`;
+    writeFileSync(folderFile(), saved);
+    await hooks.onOldChildExited();
+    await childWrites();
+
+    await hooks.onRestartFailed("the plugin threw");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(saved);
+    expect(Object.keys(await readEnables(folderFlowState()))).toEqual(["kept"]);
+    expect((await resolveTrust(join(box.home, "elsewhere"), [])).trusted).toBe(false);
+  });
+
+  it("goes back to the last start that worked when a plugin was removed beside the bad setting: the removal is no undo", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const good = `{"note-app":{"title":"A"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": good });
+    await grantTrust(box.root, []);
+    await installPlugin("gone", "{}");
+    const hooks = putBack();
+    await hooks.onReady();
+    // The page removes the plugin, tree and enable, and saves a setting the app can't start with.
+    await disablePlugin(trusted(), "folder", "gone");
+    rmSync(join(folderFlowState(), "plugins", "gone"), { recursive: true });
+    writeFileSync(folderFile(), `{"note-app":{"title":-5}}\n`);
+    await hooks.onOldChildExited();
+
+    await hooks.onRestartFailed("title must be a string");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(good);
   });
 
   it("names nothing when no settings file changed", async () => {

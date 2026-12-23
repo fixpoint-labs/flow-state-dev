@@ -160,7 +160,7 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
       const scopeOf = new Map(files.map((file) => [file.folder, file.scope]));
       const errors: unknown[] = [];
       try {
-        const off = await putBackEnables(
+        const { off, changed } = await putBackEnables(
           enables,
           allowFile,
           async (scopePath, name, enable) => {
@@ -171,8 +171,8 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
           () => putBackSettings(atExit, rolledBack, errors),
         );
         for (const [scopePath, names] of off) for (const name of names) plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome: "off" });
-        // Nothing went back: the settings saved since the last ready are what this start couldn't run on.
-        if (rolledBack.length === 0 && plugins.length === 0 && errors.length === 0) await putBackSettings(atReady, rolledBack, errors);
+        // Nothing went back, so the next start would be this one again: the settings saved since the last ready are what it couldn't run on.
+        if (rolledBack.length === 0 && !changed && errors.length === 0) await putBackSettings(atReady, rolledBack, errors);
       } catch (caught) {
         errors.push(caught);
       }
