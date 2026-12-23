@@ -387,11 +387,8 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     }
     // File one coding task on the coder through the public client, and read its row until it holds or ends.
     const me = createClient({ userId: "u_goal", baseUrl: origin });
-    const workforce = createWorkforceClient(me);
-    const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
+    const session = await createWorkforceClient(me).ensureWorkerSession({ worker: "teammates.chief-of-staff" });
     const flow = session.flowId ?? session.flowKind;
-    // A coding task is filed only where a person picked the coding agent.
-    await workforce.setSessionFields(session.id, { codeWith: { harness: "claude-code" } });
     const sent = await me.flow(flow).send("createTask_tasks", { assignee: "teammates.coder", title: "Ask about the release", goal: "Ask which release this targets." }, { sessionId: session.id });
     const ended = (await sent.wait()) as { id?: string };
     const requests = await me.sessions.requests(session.id, { limit: 50, includeResultOutput: true });
