@@ -110,7 +110,7 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
   let installed: InstalledPlugin[] | undefined;
   for (const [at, plugin] of listed.entries()) {
     if (plugin.state === "untrusted") continue;
-    installed ??= await installedPlugins(from.workingRoot, "folder");
+    installed ??= await installedPlugins(from, "folder");
     const { stopsLoading, offers } = await removalOffer(from, plugin.scope, plugin.name, installed);
     listed[at] = { ...plugin, ...(stopsLoading.length === 0 ? {} : { stopsLoading }), ...(offers.length === 0 ? {} : { removeOffers: offers }) };
   }

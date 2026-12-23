@@ -36,7 +36,8 @@ import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
-import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
+import { inside } from "../real-path";
+import { dataFolder, resolveScopes, scopeFolderOf, startWhere } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
 import { addPlugin, installedPlugins, resolvePluginDependencies, showLibraries } from "../host/plugins/add";
 import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/fetch-tree";
@@ -288,7 +289,7 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
     const scope = slot.scope ?? "folder";
-    const resolved = await stageDependencies(from.workingRoot, manifest, scope);
+    const resolved = await stageDependencies(from, manifest, scope);
     const shown = await showLibraries({ tree: slot.tree, files, hash, manifest, label: "The staged plugin" }, resolved.dependencies, { workingRoot: from.workingRoot, scope });
     const answer = {
       ok: true as const,
@@ -330,12 +331,12 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
  * Resolve what the staged plugin (`manifest`) pulls in for a `scope` install, fetching each tree
  * into the slot's `dependencies/` (emptied first), and write the plan Apply installs from.
  */
-async function stageDependencies(workingRoot: string, manifest: PluginManifest, scope: SettingsScope): Promise<ResolvedDependencies> {
-  const slot = stageSlot(workingRoot);
+async function stageDependencies(from: ReadFrom, manifest: PluginManifest, scope: SettingsScope): Promise<ResolvedDependencies> {
+  const slot = stageSlot(from.workingRoot);
   const work = join(slot, DEPENDENCIES);
   await rm(work, { recursive: true, force: true });
   await rm(join(slot, PLAN_FILE), { force: true });
-  const resolved = await resolvePluginDependencies(manifest, { workingRoot, scope, work });
+  const resolved = await resolvePluginDependencies(manifest, { where: startWhere(from.workingRoot, from.principals), scope, work });
   await writeFile(join(slot, PLAN_FILE), JSON.stringify({ scope, dependencies: resolved.dependencies }));
   return resolved;
 }
@@ -359,7 +360,7 @@ function stagedPlan(workingRoot: string, scope: SettingsScope, hashes: readonly 
   // Only trees the preview fetched into this slot: a plan is the host's own file, and is held to it.
   const fetched = join(slot, DEPENDENCIES);
   for (const dependency of plan.dependencies) {
-    if (dependency.tree !== undefined && !dependency.tree.startsWith(`${fetched}/`)) throw new Error("The staged plan names a tree outside its slot. Preview it again.");
+    if (dependency.tree !== undefined && !inside(fetched, dependency.tree)) throw new Error("The staged plan names a tree outside its slot. Preview it again.");
   }
   return plan.dependencies;
 }
@@ -511,7 +512,7 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
  *   when absent, so a caller asking for many plugins reads them once.
  */
 export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: string, all?: readonly InstalledPlugin[]): Promise<{ stopsLoading: string[]; offers: string[] }> {
-  all ??= await installedPlugins(from.workingRoot, "folder");
+  all ??= await installedPlugins(from, "folder");
   const needs = (plugin: InstalledPlugin) => (plugin.manifest === undefined ? [] : pluginNeeds(plugin.manifest).map((need) => need.name));
   const others = all.filter((plugin) => !(plugin.name === name && plugin.scope === scope));
   const enabled = others.filter((plugin) => plugin.enabled !== undefined);

@@ -38,7 +38,7 @@ import { restartPutBack } from "../server/put-back";
 import { launcherPrompt, reportStartFailed, signInFromParent } from "../server/restart-parent";
 import { DEFAULT_HOST, runAppHost, type AppHostSignIn } from "../server/serve-host";
 import { START_SECRET_FILE } from "../../admin/start-secret";
-import { dataDir } from "../../scopes";
+import { dataDir, startWhere } from "../../scopes";
 import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
 
 /** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
@@ -431,7 +431,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!trust.trusted) line("off", "Trust", "not trusted: its settings that run commands, and its .env, are unused", `To use them: ${app} init --trust`);
     else if (changed) line("warn", "Trust", "trusted, but values only a trusted folder may set changed since", `Confirm them: ${app} init`);
     else line("ok", "Trust", "trusted");
-    const where = { workingRoot, trust, ...(principals === "multi" ? { principal: null, principals: "multi" as const } : {}) };
+    const where = { ...startWhere(workingRoot, principals), trust };
     try {
       await kitSettings(options.kit).read(where);
       line("ok", "Settings", `${SETTINGS_FILE} reads`);

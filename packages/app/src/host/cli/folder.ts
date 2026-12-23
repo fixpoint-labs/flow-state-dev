@@ -15,7 +15,7 @@ import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { FLOW_STATE_DIR, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { installKeyFile, launchEnv, readKeys, type ReadKeysResult } from "../../keys";
-import { dataDir } from "../../scopes";
+import { dataDir, startWhere } from "../../scopes";
 import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
@@ -149,9 +149,8 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const oldLayout = oldLayoutProblem(workingRoot, o.oldLayout);
   if (oldLayout !== undefined) throw new AppHostError(oldLayout);
   const trust = await resolveTrust(workingRoot, [o.kit]);
-  const multi = o.principals === "multi";
   // Start-up reads no principal's user scope on a multi-principal host (`principal: null`).
-  const where = { workingRoot, trust, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
+  const where = { ...startWhere(workingRoot, o.principals), trust };
   const keys = await readKeys(where, { dotenv: o.dotenv ?? [] });
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
   for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
