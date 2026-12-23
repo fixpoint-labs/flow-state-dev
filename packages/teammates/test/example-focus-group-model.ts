@@ -1,8 +1,8 @@
 /** What the two `focus-group` tests share: a model that plays the six customers, three releases, and the calls that show them. */
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
-import { PEOPLE } from "../../../examples/plugins/focus-group/ui/people";
-import type { Group, Reply } from "../../../examples/plugins/focus-group/ui/rules";
+import { PEOPLE } from "../../../plugins/focus-group/ui/people";
+import type { Group, Reply } from "../../../plugins/focus-group/ui/rules";
 import { type OpenedPlugin, say } from "./example-plugin-host";
 
 export const SHOWS = {

@@ -6,9 +6,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, deal, type Edit, fit, type Group, isIn, LONGEST, modelName, mood, NO_GROUP, PATIENCE, Refused, type Reply, TOO_LONG, withoutWrongMonths } from "../../../examples/plugins/focus-group/ui/rules";
-import { PEOPLE } from "../../../examples/plugins/focus-group/ui/people";
-import { sampleGroup, sampleReplies, sampleShow } from "../../../examples/plugins/focus-group/ui/sample";
+import { apply, deal, type Edit, fit, type Group, isIn, LONGEST, modelName, mood, NO_GROUP, PATIENCE, Refused, type Reply, TOO_LONG, withoutWrongMonths } from "../../../plugins/focus-group/ui/rules";
+import { PEOPLE } from "../../../plugins/focus-group/ui/people";
+import { sampleGroup, sampleReplies, sampleShow } from "../../../plugins/focus-group/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 import { customers, SHOWS, startGroup, showThem, stored } from "./example-focus-group-model";
 

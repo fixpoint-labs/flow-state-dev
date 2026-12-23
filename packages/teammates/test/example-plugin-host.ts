@@ -16,7 +16,7 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { openTeammates } from "../host.mts";
 
-const EXAMPLES = resolve(import.meta.dirname, "../../../examples/plugins");
+const PLUGINS = resolve(import.meta.dirname, "../../../plugins");
 const cleanups: Array<() => Promise<unknown> | void> = [];
 
 /** Close what the test opened. Call it in `afterEach`. */
@@ -35,7 +35,7 @@ function sandbox(slug: string) {
   const repo = join(root, "repo");
   execFileSync("git", ["init", "-q", repo]);
   const copy = join(root, slug);
-  cpSync(join(EXAMPLES, slug), copy, { recursive: true, filter: (src) => !src.endsWith(".fsd-plugin") });
+  cpSync(join(PLUGINS, slug), copy, { recursive: true, filter: (src) => !src.endsWith(".fsd-plugin") });
   return { root, repo, copy, folder: join(repo, ".flow-state") };
 }
 
@@ -50,7 +50,7 @@ export async function packExample(slug: string) {
   const of = (folder: string) => ({ manifest: manifest(folder), bundle: bundle(folder) });
   return {
     files: execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n").sort(),
-    committed: of(join(EXAMPLES, slug)),
+    committed: of(join(PLUGINS, slug)),
     built: of(box.copy),
   };
 }
@@ -157,7 +157,7 @@ let evaluated = 0;
 export async function loadScreen<P extends object>(slug: string, file: string): Promise<ComponentType<P>> {
   const outDir = mkdtempSync(join(tmpdir(), `teammates-${slug}-ui-`));
   cleanups.push(() => rmSync(outDir, { recursive: true, force: true }));
-  const built = await bundleEntry({ entry: join(EXAMPLES, slug, "ui", file), platform: "browser", outDir });
+  const built = await bundleEntry({ entry: join(PLUGINS, slug, "ui", file), platform: "browser", outDir });
   if (!built.ok) throw new Error(`${file}: ${built.error}`);
   const source = readFileSync(built.files.find((name) => name.endsWith(".js"))!, "utf8");
   const module = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(`${source}\n// ${(evaluated += 1)}`).toString("base64")}`)) as { default: ComponentType<P> };

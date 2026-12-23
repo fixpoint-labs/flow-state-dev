@@ -292,7 +292,7 @@ function Room({ group, heard, held, models, sample = false, children }: { group:
                     <span className="fg-said">
                       <strong>{nameOf(one.id)}</strong> <span>{ready ? said.said : said?.state === "failed" || (said !== undefined && !thinking(said, Date.now()) && said.state === "thinking") ? "Didn’t answer." : "Reading it…"}</span>
                     </span>
-                    {ready ? <Outcome answer={said} left={one.left === latest.id} /> : null}
+                    {ready ? <Outcome answer={said} person={one} show={latest.id} /> : null}
                   </button>
                 </li>
               );
@@ -305,10 +305,11 @@ function Room({ group, heard, held, models, sample = false, children }: { group:
 }
 const feelingLook = (answer: Answer): Look => ((answer.grudge?.passed.length ?? 0) >= 2 ? "cross" : ({ keen: "glad", fine: "easy", unsure: "unsure", against: "sour" } as const)[answer.feeling]);
 
-function Outcome({ answer, left }: { answer: Answer; left: boolean }) {
+function Outcome({ answer, person, show }: { answer: Answer; person: Person; show: string }) {
   if (answer.settled !== null) return <span className="fg-tag" data-tone="good">Got {answer.settled.topic}</span>;
-  if (left) return <span className="fg-tag" data-tone="bad">Walked out</span>;
-  if (answer.grudge !== null && answer.grudge.passed.length > 0) return <span className="fg-tag" data-tone="bad">Waiting: {answer.grudge.topic}</span>;
+  if (person.left === show) return <span className="fg-tag" data-tone="bad">Walked out</span>;
+  if (answer.grudge !== null && answer.grudge.passed.length > 0)
+    return person.waiting?.showId === answer.grudge.showId ? <span className="fg-tag" data-tone="bad">Waiting: {answer.grudge.topic}</span> : <span className="fg-tag" data-tone="good">Settled: {answer.grudge.topic}</span>;
   if (answer.asked !== null) return <span className="fg-tag">Asks: {answer.asked.topic}</span>;
   return null;
 }
@@ -346,6 +347,7 @@ function Word({ group, person, answer, heard, held }: { group: Group; person: Pe
     );
   }
   const loud = answer.grudge !== null && answer.grudge.passed.length > 0;
+  const undo = held?.undo?.edit.do === "unsettle" && held.undo.edit.who === person.id ? held.undo : undefined;
   // Settled by hand since: the record moved on, the words stay.
   const still = person.waiting !== null && person.waiting.showId === answer.grudge?.showId;
   return (
@@ -369,12 +371,25 @@ function Word({ group, person, answer, heard, held }: { group: Group; person: Pe
           {held === undefined ? null : <Settle held={held} person={person} ask={person.waiting} />}
         </p>
       ) : null}
-      {held?.undo?.edit.do === "unsettle" && held.undo.edit.who === person.id ? (
+      {held === undefined || undo === undefined ? null : (
         <p className="fg-now" role="status">
-          {held.undo.said} <Button onClick={held.takeBack}>Undo</Button>
+          {undo.said} <Takeover onClick={held.takeBack}>Undo</Takeover>
         </p>
-      ) : null}
+      )}
     </Speech>
+  );
+}
+
+/** A button that stands in for the one just pressed, and takes the keyboard on from it. */
+function Takeover({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body) box.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <span ref={box}>
+      <Button onClick={onClick}>{children}</Button>
+    </span>
   );
 }
 
@@ -397,7 +412,7 @@ function Settle({ held, person, ask }: { held: Held; person: Person; ask: Ask })
     );
   return (
     <span className="fg-settle">
-      <Button onClick={() => settle("fixed")}>We fixed it</Button>
+      <Takeover onClick={() => settle("fixed")}>We fixed it</Takeover>
       <Button onClick={() => settle("have")}>We already have it</Button>
     </span>
   );

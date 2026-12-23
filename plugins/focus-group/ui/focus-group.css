@@ -11,6 +11,9 @@
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
+.fg-intro p {
+  text-wrap: pretty;
+}
 .fg-intro p,
 .fg-top p,
 .fg-hint {
@@ -336,7 +339,7 @@
   gap: var(--s2);
 }
 .fg-line > .fg-field {
-  flex: 1 1 200px;
+  flex: 1 1 130px;
   width: auto;
 }
 .fg-end {
@@ -530,6 +533,12 @@
   }
   .fg-everyone button {
     flex-wrap: wrap;
+  }
+  .fg-everyone button {
+    align-items: flex-start;
+  }
+  .fg-said {
+    flex-basis: calc(100% - 52px);
   }
   .fg-everyone .fg-tag {
     margin-left: 52px;

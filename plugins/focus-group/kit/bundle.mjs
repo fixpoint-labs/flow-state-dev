@@ -1,13 +1,13 @@
-// ../../examples/plugins/focus-group/kit/index.ts
+// ../../plugins/focus-group/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../examples/plugins/focus-group/kit/flow.ts
+// ../../plugins/focus-group/kit/flow.ts
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../examples/plugins/focus-group/ui/people.ts
+// ../../plugins/focus-group/ui/people.ts
 var PEOPLE = [
   { id: "marge", name: "Marge", temper: "Keeps receipts" },
   { id: "theo", name: "Theo", temper: "Wants it faster" },
@@ -18,7 +18,7 @@ var PEOPLE = [
 ];
 var nameOf = (id2) => PEOPLE.find((one) => one.id === id2)?.name ?? "A customer";
 
-// ../../examples/plugins/focus-group/ui/rules.ts
+// ../../plugins/focus-group/ui/rules.ts
 var NO_GROUP = { product: "", people: [], shows: [], facts: [], version: 0 };
 var LONGEST = { product: 200, name: 60, text: 4e3, said: 260, topic: 24, want: 110, talk: 300, job: 48, uses: 110 };
 var MOST = { shows: 12, talk: 4, facts: 12 };
@@ -186,7 +186,7 @@ function react(group, show2, answer3, reply) {
 var COUNT = ["no", "one", "two", "three", "four", "five", "six"];
 var count = (n) => COUNT[n] ?? String(n);
 
-// ../../examples/plugins/focus-group/kit/store.ts
+// ../../plugins/focus-group/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
@@ -249,7 +249,7 @@ async function change(ctx, edit2, now = Date.now()) {
   });
 }
 
-// ../../examples/plugins/focus-group/kit/voices.ts
+// ../../plugins/focus-group/kit/voices.ts
 var VOICES = {
   marge: {
     nature: "Orderly, dry, fair. She writes everything down and quotes it back.",
@@ -399,7 +399,7 @@ var CASTING = [
 ${Object.entries(VOICES).map(([id2, voice]) => `- ${id2}: ${voice.nature} Cares about: ${voice.cares}`).join("\n")}`
 ].join("\n\n");
 
-// ../../examples/plugins/focus-group/kit/flow.ts
+// ../../plugins/focus-group/kit/flow.ts
 var changed = z2.object({ group: groupSchema, refused: z2.string().optional() });
 var startInput = z2.object({
   product: z2.string().min(1).max(LONGEST.product),
@@ -577,7 +577,7 @@ function groupInWords(group) {
   ].join("\n");
 }
 
-// ../../examples/plugins/focus-group/kit/mixin.ts
+// ../../plugins/focus-group/kit/mixin.ts
 import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
 import { z as z3 } from "zod";
 var readFocusGroup = handler2({
@@ -590,7 +590,7 @@ var readFocusGroup = handler2({
 });
 var mixin = defineMixin({ name: "focusGroup", resources, presets: { tools: { tools: [readFocusGroup] }, default: ["tools"] } });
 
-// ../../examples/plugins/focus-group/kit/index.ts
+// ../../plugins/focus-group/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
