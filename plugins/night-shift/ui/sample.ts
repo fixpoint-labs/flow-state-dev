@@ -3,7 +3,7 @@ import type { Job, Night, Verdict } from "./rules";
 
 const START = new Date(2026, 0, 5, 18, 4).getTime();
 const HOUR = 3_600_000;
-const job = (id: string, toName: string, text: string, as: Verdict, line: string, after: number, said: string): Job => ({ id, text, to: id, toName, codeWith: null, turn: 1, handedAt: null, taskId: id, refused: null, ending: { how: "completed", said, at: START + after * HOUR }, signed: { as, line } });
+const job = (id: string, toName: string, text: string, as: Verdict, line: string, after: number, said: string): Job => ({ id, text, to: id, toName, codeWith: null, turn: 1, next: "", handedAt: null, taskId: id, refused: null, ending: { how: "completed", said, at: START + after * HOUR }, signed: { as, line } });
 
 export const SAMPLE: Night = {
   startedAt: START,

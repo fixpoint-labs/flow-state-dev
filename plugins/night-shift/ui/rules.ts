@@ -19,6 +19,11 @@ export interface Job {
   readonly codeWith: string | null;
   /** How many times it was handed over: 1 at the start, one more for each answer or new try. */
   readonly turn: number;
+  /**
+   * Made by the server for the next hand-over, and good for that one only. Its task carries it, so an ending or a
+   * label counts only on a task the user's screen filed: a teammate can file tasks too, and mark them as it likes.
+   */
+  readonly next: string;
   /** When a window took it to hand over; `null` once that is through. Only one window at a time does. */
   readonly handedAt: number | null;
   /** Its latest task. `null` until handed over. */
@@ -40,6 +45,7 @@ export interface Night {
 
 export const NO_NIGHT: Night = { startedAt: null, jobs: [], version: 0 };
 export const MOST_JOBS = 8;
+/** Most characters kept: a job's `text`, the one `line` on the card, all a teammate `said` at the end, and why a hand-over was `refused`. The first two are refused when longer, the others cut. */
 export const LONGEST = { text: 600, line: 140, said: 12_000, refused: 400 } as const;
 /** How long Owl gets to read an answer before the card says nobody has checked it. */
 export const CHECK_MS = 3 * 60_000;
@@ -61,7 +67,7 @@ export type Edit =
   | { readonly do: "clear" };
 /** What only the server writes: a task's ending, and Owl's reading of it. */
 export type Heard =
-  | { readonly do: "ended"; readonly id: string; readonly turn: number; readonly taskId: string; readonly ending: NonNullable<Job["ending"]> }
+  | { readonly do: "ended"; readonly id: string; readonly key: string; readonly taskId: string; readonly ending: NonNullable<Job["ending"]> }
   | { readonly do: "sign"; readonly taskId: string; readonly as: Verdict; readonly line: string };
 
 /** An edit that can't be made, in words for whoever made it. */
@@ -74,7 +80,7 @@ export const isOpen = (job: Job): boolean => job.taskId !== null && job.ending =
 
 const isHanded = (job: Job, now: number): boolean => job.handedAt !== null && now - job.handedAt < HAND_OVER_MS;
 
-function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
+function changed(night: Night, edit: Edit | Heard, fresh: string): Omit<Night, "version"> {
   const jobOf = (id: string): Job => {
     const job = night.jobs.find((one) => one.id === id);
     if (job === undefined) throw new Refused("That job isn't on the card any more.");
@@ -89,7 +95,7 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
       if (night.jobs.some((one) => one.id === edit.job.id)) return night;
       if (night.jobs.length >= MOST_JOBS) throw new Refused(`A night holds ${MOST_JOBS} jobs.`);
       if (night.jobs.some((one) => one.to === edit.job.to && oneLine(one.text).toLowerCase() === oneLine(text).toLowerCase())) throw new Refused(`${edit.job.toName} already has that job.`);
-      return { ...night, jobs: [...night.jobs, { ...edit.job, text, turn: 0, handedAt: night.startedAt === null ? null : edit.at, taskId: null, refused: null, ending: null, signed: null }] };
+      return { ...night, jobs: [...night.jobs, { ...edit.job, text, turn: 0, next: fresh, handedAt: night.startedAt === null ? null : edit.at, taskId: null, refused: null, ending: null, signed: null }] };
     }
     case "drop": {
       const jobs = night.jobs.filter((one) => one.id !== edit.id);
@@ -110,11 +116,10 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
     }
     case "filed": {
       const job = jobOf(edit.id);
-      if (edit.turn < job.turn) return night;
+      if (edit.taskId === job.taskId) return put({ ...job, handedAt: null, refused: null });
       // The first task of a turn is the job's. A window that filed a second one sees it isn't named here, and stops it.
-      if (edit.turn === job.turn && job.taskId !== edit.taskId) return night;
-      if (edit.turn === job.turn) return put({ ...job, taskId: edit.taskId, handedAt: null, refused: null });
-      return put({ ...job, turn: edit.turn, taskId: edit.taskId, handedAt: null, refused: null, ending: null, signed: null });
+      if (edit.turn !== job.turn + 1) return night;
+      return put({ ...job, turn: edit.turn, next: fresh, taskId: edit.taskId, handedAt: null, refused: null, ending: null, signed: null });
     }
     case "refused":
       return put({ ...jobOf(edit.id), handedAt: null, refused: cut(oneLine(edit.why), LONGEST.refused) });
@@ -123,9 +128,11 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
       return NO_NIGHT;
     case "ended": {
       const job = night.jobs.find((one) => one.id === edit.id);
-      if (job === undefined || edit.turn < job.turn || (edit.turn === job.turn && edit.taskId !== job.taskId)) return night;
-      const { said } = edit.ending;
-      return put({ ...job, turn: edit.turn, taskId: edit.taskId, handedAt: null, refused: null, ending: { ...edit.ending, said: cut(said, LONGEST.said) }, signed: null });
+      if (job === undefined) return night;
+      const heard = { handedAt: null, refused: null, ending: { ...edit.ending, said: cut(edit.ending.said, LONGEST.said) }, signed: null };
+      if (edit.taskId === job.taskId) return put({ ...job, ...heard });
+      // A quick task ends before the screen has said which one it filed.
+      return edit.key === job.next ? put({ ...job, ...heard, turn: job.turn + 1, next: fresh, taskId: edit.taskId }) : night;
     }
     case "sign": {
       const job = night.jobs.find((one) => one.taskId === edit.taskId);
@@ -140,9 +147,9 @@ function changed(night: Night, edit: Edit | Heard): Omit<Night, "version"> {
   }
 }
 
-/** The night after `edit`. Throws {@link Refused}. An edit that changes nothing gives back the same night. */
-export function apply(night: Night, edit: Edit | Heard): Night {
-  const next = changed(night, edit);
+/** The night after `edit`; `fresh` is a new key, should a hand-over need one. Throws {@link Refused}. An edit that changes nothing gives back the same night. */
+export function apply(night: Night, edit: Edit | Heard, fresh: string): Night {
+  const next = changed(night, edit, fresh);
   return next === night ? night : { ...next, version: night.version + 1 };
 }
 
@@ -168,12 +175,12 @@ export interface Live {
   readonly waits: readonly Wait[];
 }
 
-/** The label a job's task carries, so its task is found even when the save that says which one was lost. */
-export const labelOf = (id: string, turn: number): string => `${id}:${turn}`;
+/** The label the next task of `job` carries, so it is found even when the save that says which one was lost. */
+export const labelOf = (job: Job): string => `${job.id}:${job.next}`;
 /** `job` with a hand-over the record missed: the page that made it closed, or its save was lost. */
 export function caughtUp(job: Job, tasks: readonly Live[]): Job {
-  const next = tasks.find((task) => task.labels.includes(labelOf(job.id, job.turn + 1)));
-  return next === undefined ? job : caughtUp({ ...job, turn: job.turn + 1, taskId: next.id, handedAt: null, refused: null, ending: null, signed: null }, tasks);
+  const missed = tasks.find((task) => task.labels.includes(labelOf(job)));
+  return missed === undefined ? job : { ...job, turn: job.turn + 1, taskId: missed.id, handedAt: null, refused: null, ending: null, signed: null };
 }
 
 /** Where a job stands. `needs`, `blocked`, `done` and `unchecked` are the morning's; the others are still moving. */
@@ -255,5 +262,5 @@ export const NIGHT_BRIEF =
   "If it can't be done without a decision only the user can make, ask one short question with askUser and stop there. " +
   "Do nothing outside this app: send no message to people, publish nothing and buy nothing. " +
   "Start your answer with the result in one plain sentence. If you couldn't do it, say so in that sentence, and why.";
-/** The words that send a finished job back to the same teammate, in the same conversation. */
-export const goOn = (job: Job, answer: string | undefined): string => (answer === undefined ? `Try this again. Last time it didn't get done: ${job.signed?.line ?? job.refused ?? "it stopped"}.\n\nThe job: ${job.text}` : `The user's answer: ${answer.trim()}\n\nGo on with the job: ${job.text}`);
+/** The words that send a finished job back to the same teammate, in the same conversation. They are an instruction, so they hold only the user's own words: never Owl's line, which comes from what a teammate read. */
+export const goOn = (job: Job, answer: string | undefined): string => (answer === undefined ? `Try this again: last time it didn't get done.\n\nThe job: ${job.text}` : `The user's answer: ${answer.trim()}\n\nGo on with the job: ${job.text}`);

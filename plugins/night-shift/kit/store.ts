@@ -1,4 +1,5 @@
 /** Where the night lives: one record per user, shared by the screens, the hook that hears endings, and Owl's tools. */
+import { randomUUID } from "node:crypto";
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -12,6 +13,7 @@ export const nightSchema = z.object({
   jobs: z.array(
     job.extend({
       turn: z.number(),
+      next: z.string(),
       handedAt: z.number().nullable(),
       taskId: z.string().nullable(),
       refused: z.string().nullable(),
@@ -43,10 +45,11 @@ export const readNight = (ctx: BlockContext): Night => refOf(ctx).state;
 
 /** Make one edit on the night as it is now. A refusal comes back in words and changes nothing. */
 export async function editNight(ctx: BlockContext, edit: Edit | Heard): Promise<{ night: Night; refused?: string }> {
+  const fresh = randomUUID();
   // Endings, Owl and the screens can write at once, and the write alone gives up after three tries.
   return (await retryOnConflict(() => updateStateWith(refOf(ctx) as never, (now: Night) => {
     try {
-      const night = apply(now, edit);
+      const night = apply(now, edit, fresh);
       return { state: night, result: { night } } as never;
     } catch (error) {
       if (!(error instanceof Refused)) throw error;

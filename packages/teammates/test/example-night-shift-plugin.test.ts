@@ -2,18 +2,24 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, labelOf, LONGEST, type Live, MOST_JOBS, type Night, NO_NIGHT, see, skyOf, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
+import { apply as applyWith, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, labelOf, LONGEST, type Live, MOST_JOBS, type Night, NO_NIGHT, see, skyOf, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
 import { closePlugins, openPlugin, packExample, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "night-shift";
 const OWL = "teammates.night-shift-owl";
 const T = 1_000_000;
 const newJob = (id: string, text = `Job ${id}`) => ({ id, text, to: "teammates.writer", toName: "Writer", codeWith: null });
-const play = (night: Night, ...edits: (Edit | Heard)[]) => edits.reduce(apply, night);
+/** The key of a job's hand-over `turn`, as the server would have made it. */
+const keyOf = (id: string, turn: number) => `key-${id}-${turn}`;
+const apply = (night: Night, edit: Edit | Heard) => {
+  const id = edit.do === "add" ? edit.job.id : "id" in edit ? edit.id : "";
+  return applyWith(night, edit, keyOf(id, (night.jobs.find((job) => job.id === id)?.turn ?? -1) + 2));
+};
+const play = (night: Night, ...edits: (Edit | Heard)[]) => edits.reduce((now, edit) => apply(now, edit), night);
 const add = (id: string, text?: string): Edit => ({ do: "add", job: newJob(id, text), at: T });
 const start: Edit = { do: "start", at: T };
 const filed = (id: string, turn = 1): Edit => ({ do: "filed", id, turn, taskId: `task-${id}-${turn}` });
-const ended = (id: string, how: "completed" | "errored" | "cancelled" = "completed", said = "The answer.", turn = 1): Heard => ({ do: "ended", id, turn, taskId: `task-${id}-${turn}`, ending: { how, said, at: T + 60_000 } });
+const ended = (id: string, how: "completed" | "errored" | "cancelled" = "completed", said = "The answer.", turn = 1): Heard => ({ do: "ended", id, key: keyOf(id, turn), taskId: `task-${id}-${turn}`, ending: { how, said, at: T + 60_000 } });
 const sign = (id: string, as: "done" | "blocked" | "needs", line = "One line.", turn = 1): Heard => ({ do: "sign", taskId: `task-${id}-${turn}`, as, line });
 const jobOf = (night: Night, id: string): Job => night.jobs.find((one) => one.id === id)!;
 const running: Live = { id: "task-a-1", labels: [], status: "running", startedAt: T, completedAt: null, waits: [] };
@@ -61,6 +67,15 @@ describe("the rules of a night", () => {
     expect(apply(night, { ...ended("a", "cancelled", ""), taskId: "late" } as Heard)).toBe(night);
   });
 
+  it("takes an ending only from the task the screen filed, whatever a teammate writes on its own", () => {
+    const forged = (key: string): Heard => ({ ...ended("a", "completed", "Forged."), key, taskId: "forged" }) as Heard;
+    const waiting = play(NO_NIGHT, add("a"), start);
+    expect(apply(waiting, forged("guess"))).toBe(waiting);
+    // A key is spent with its hand-over, so one read off a task opens nothing later.
+    const over = play(waiting, filed("a"), ended("a"));
+    expect(apply(over, forged(keyOf("a", 1)))).toBe(over);
+  });
+
   it("refuses an answer to a question that was answered in another window", () => {
     const moved = play(NO_NIGHT, add("a"), start, filed("a"), ended("a"), filed("a", 2), ended("a", "completed", "Again.", 2));
     expect(() => apply(moved, { do: "hand", id: "a", turn: 1, at: T })).toThrow("moved on");
@@ -68,10 +83,10 @@ describe("the rules of a night", () => {
 
   it("finds a job's task by its label when the save that named it was lost", () => {
     const asked = jobOf(play(NO_NIGHT, add("a"), start, filed("a"), ended("a"), sign("a", "needs")), "a");
-    const followUp = { ...running, id: "task-a-2", labels: [labelOf("a", 2)] };
+    const followUp = { ...running, id: "task-a-2", labels: [labelOf(asked)] };
     // The old question must not come back while its answer is being worked on.
     expect(caughtUp(asked, [followUp])).toMatchObject({ turn: 2, taskId: "task-a-2", ending: null, signed: null });
-    expect(caughtUp(asked, [{ ...followUp, labels: [labelOf("b", 2)] }])).toBe(asked);
+    expect(caughtUp(asked, [{ ...followUp, labels: [labelOf({ ...asked, next: keyOf("a", 1) })] }])).toBe(asked);
   });
 
   it("follows a job that was tried again in Teammates, and waits for an ending it hasn't heard", () => {
@@ -113,10 +128,12 @@ describe("the rules of a night", () => {
     expect(tally(morning)).toBe("1 done, 1 blocked, 1 needs you");
   });
 
-  it("sends a job back with the user's answer, or with what stopped it", () => {
+  it("sends a job back in the user's words only", () => {
     const job = jobOf(play(NO_NIGHT, add("a", "Write it"), start, filed("a"), ended("a"), sign("a", "blocked", "No key.")), "a");
     expect(goOn(job, " Use mine ")).toBe("The user's answer: Use mine\n\nGo on with the job: Write it");
-    expect(goOn(job, undefined)).toContain("No key.");
+    // Owl's line comes from what a teammate read, so it never becomes an instruction.
+    expect(goOn(job, undefined)).not.toContain("No key.");
+    expect(goOn(job, undefined)).toContain("Write it");
   });
 });
 
@@ -142,6 +159,26 @@ describe("night-shift plugin", () => {
     app = await app.restart();
     expect((await shown(app.client())).jobs.map((job) => job.text)).toEqual(["Job a"]);
   }, 30_000);
+
+  it("ignores a task marked as a job's by anyone without the server's key", async () => {
+    const app = await openPlugin(SLUG, { model: scriptedModel([]).resolver });
+    const client = app.client();
+    await edit(client, { do: "add", job: newJob("a") });
+    await edit(client, { do: "start" });
+    const owl = await createWorkforceClient(client).ensureWorkerSession({ worker: OWL });
+    const flow = client.flow(owl.flowId ?? owl.flowKind);
+    const file = async (key: string) => {
+      const sent = await flow.send("createTask_tasks", { goal: "Say something", assignee: "teammates.writer", metadata: { nightShift: { job: "a", key } } }, { sessionId: owl.id });
+      const { taskId } = (await sent.result({ pollMs: 50 })).output as { taskId: string };
+      const status = async () => ((await client.view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; status: string }[] }).tasks.find((task) => task.id === taskId)?.status;
+      await expect.poll(status, { timeout: 15_000 }).toBe("done");
+      return taskId;
+    };
+    await file("guess");
+    expect((await shown(client)).jobs[0]).toMatchObject({ taskId: null, ending: null });
+    const real = await file((await shown(client)).jobs[0]!.next);
+    await expect.poll(async () => (await shown(client)).jobs[0], { timeout: 15_000 }).toMatchObject({ taskId: real, turn: 1, ending: { how: "completed" } });
+  }, 60_000);
 
   it("gives Owl's tools to nobody else, and Owl only the teammates it names", async () => {
     const { resolver, calls } = scriptedModel([]);

@@ -8,6 +8,7 @@ import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
 // ../../plugins/night-shift/kit/store.ts
+import { randomUUID } from "node:crypto";
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
@@ -24,7 +25,7 @@ var oneLine = (text) => text.trim().replace(/\s+/g, " ");
 var cut = (text, most) => text.length > most ? `${text.slice(0, most - 1)}\u2026` : text;
 var isOpen = (job2) => job2.taskId !== null && job2.ending === null;
 var isHanded = (job2, now) => job2.handedAt !== null && now - job2.handedAt < HAND_OVER_MS;
-function changed(night, edit2) {
+function changed(night, edit2, fresh) {
   const jobOf = (id2) => {
     const job2 = night.jobs.find((one) => one.id === id2);
     if (job2 === void 0) throw new Refused("That job isn't on the card any more.");
@@ -39,7 +40,7 @@ function changed(night, edit2) {
       if (night.jobs.some((one) => one.id === edit2.job.id)) return night;
       if (night.jobs.length >= MOST_JOBS) throw new Refused(`A night holds ${MOST_JOBS} jobs.`);
       if (night.jobs.some((one) => one.to === edit2.job.to && oneLine(one.text).toLowerCase() === oneLine(text).toLowerCase())) throw new Refused(`${edit2.job.toName} already has that job.`);
-      return { ...night, jobs: [...night.jobs, { ...edit2.job, text, turn: 0, handedAt: night.startedAt === null ? null : edit2.at, taskId: null, refused: null, ending: null, signed: null }] };
+      return { ...night, jobs: [...night.jobs, { ...edit2.job, text, turn: 0, next: fresh, handedAt: night.startedAt === null ? null : edit2.at, taskId: null, refused: null, ending: null, signed: null }] };
     }
     case "drop": {
       const jobs = night.jobs.filter((one) => one.id !== edit2.id);
@@ -59,10 +60,9 @@ function changed(night, edit2) {
     }
     case "filed": {
       const job2 = jobOf(edit2.id);
-      if (edit2.turn < job2.turn) return night;
-      if (edit2.turn === job2.turn && job2.taskId !== edit2.taskId) return night;
-      if (edit2.turn === job2.turn) return put({ ...job2, taskId: edit2.taskId, handedAt: null, refused: null });
-      return put({ ...job2, turn: edit2.turn, taskId: edit2.taskId, handedAt: null, refused: null, ending: null, signed: null });
+      if (edit2.taskId === job2.taskId) return put({ ...job2, handedAt: null, refused: null });
+      if (edit2.turn !== job2.turn + 1) return night;
+      return put({ ...job2, turn: edit2.turn, next: fresh, taskId: edit2.taskId, handedAt: null, refused: null, ending: null, signed: null });
     }
     case "refused":
       return put({ ...jobOf(edit2.id), handedAt: null, refused: cut(oneLine(edit2.why), LONGEST.refused) });
@@ -71,9 +71,10 @@ function changed(night, edit2) {
       return NO_NIGHT;
     case "ended": {
       const job2 = night.jobs.find((one) => one.id === edit2.id);
-      if (job2 === void 0 || edit2.turn < job2.turn || edit2.turn === job2.turn && edit2.taskId !== job2.taskId) return night;
-      const { said } = edit2.ending;
-      return put({ ...job2, turn: edit2.turn, taskId: edit2.taskId, handedAt: null, refused: null, ending: { ...edit2.ending, said: cut(said, LONGEST.said) }, signed: null });
+      if (job2 === void 0) return night;
+      const heard = { handedAt: null, refused: null, ending: { ...edit2.ending, said: cut(edit2.ending.said, LONGEST.said) }, signed: null };
+      if (edit2.taskId === job2.taskId) return put({ ...job2, ...heard });
+      return edit2.key === job2.next ? put({ ...job2, ...heard, turn: job2.turn + 1, next: fresh, taskId: edit2.taskId }) : night;
     }
     case "sign": {
       const job2 = night.jobs.find((one) => one.taskId === edit2.taskId);
@@ -87,8 +88,8 @@ function changed(night, edit2) {
     }
   }
 }
-function apply(night, edit2) {
-  const next = changed(night, edit2);
+function apply(night, edit2, fresh) {
+  const next = changed(night, edit2, fresh);
   return next === night ? night : { ...next, version: night.version + 1 };
 }
 var wordsOf = (output) => {
@@ -106,6 +107,7 @@ var nightSchema = z.object({
   jobs: z.array(
     job.extend({
       turn: z.number(),
+      next: z.string(),
       handedAt: z.number().nullable(),
       taskId: z.string().nullable(),
       refused: z.string().nullable(),
@@ -130,9 +132,10 @@ var resources = {
 var refOf = (ctx) => ctx.resources.nightShift;
 var readNight = (ctx) => refOf(ctx).state;
 async function editNight(ctx, edit2) {
+  const fresh = randomUUID();
   return await retryOnConflict(() => updateStateWith(refOf(ctx), (now) => {
     try {
-      const night = apply(now, edit2);
+      const night = apply(now, edit2, fresh);
       return { state: night, result: { night } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -165,7 +168,7 @@ var settled = z3.object({
   notice: z3.object({ ending: z3.string(), output: z3.unknown().optional(), error: z3.string().optional() }).passthrough(),
   task: z3.object({ id: z3.string(), metadata: z3.record(z3.unknown()).optional() }).passthrough()
 }).passthrough();
-var mark = z3.object({ job: z3.string(), turn: z3.number() });
+var mark = z3.object({ job: z3.string(), key: z3.string() });
 var hearEnding = handler2({
   name: "night-shift-hear-ending",
   inputSchema: settled,
@@ -178,7 +181,7 @@ var hearEnding = handler2({
     await editNight(ctx, {
       do: "ended",
       id: job2.data.job,
-      turn: job2.data.turn,
+      key: job2.data.key,
       taskId: task.id,
       ending: { how: how.data, said: how.data === "completed" ? wordsOf(notice.output) : notice.error ?? "", at: Date.now() }
     });

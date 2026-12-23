@@ -98,13 +98,13 @@ async function handOver(client: Client, job: Job, answer: string | undefined): P
   const { flow, sessionId } = await conversationWith(client, OWL);
   if (job.codeWith !== null) await onBoard(client, "setSessionFields", { fields: { codeWith: { harness: job.codeWith } } });
   // An earlier hand-over may have gone through with only its answer lost. Never the same one twice.
-  const label = labelOf(job.id, job.turn + 1);
+  const label = labelOf(job);
   const already = (await tasksNow(client)).find((task) => task.labels.includes(label));
   if (already !== undefined) return already.id;
   const { delegates } = (await client.view(viewRef(flow, "delegates"), {} as never, { sessionId })).value as { delegates: { worker: string }[] };
   if (!delegates.some((one) => one.worker === job.to)) await onBoard(client, "addDelegate", { worker: job.to });
   const file = async (work: Record<string, unknown>) =>
-    String((await onBoard(client, "createTask_tasks", { context: NIGHT_BRIEF, labels: [label], metadata: { nightShift: { job: job.id, turn: job.turn + 1 } }, ...work })).taskId);
+    String((await onBoard(client, "createTask_tasks", { context: NIGHT_BRIEF, labels: [label], metadata: { nightShift: { job: job.id, key: job.next } }, ...work })).taskId);
   const afresh = { goal: job.text, assignee: job.to };
   if (job.taskId === null) return file(afresh);
   return file({ goal: goOn(job, answer), followUpOf: job.taskId }).catch((error: unknown) => {
@@ -257,7 +257,8 @@ export function useNight(): Held {
     send: (job, answer) =>
       during(job.id, async () => {
         await caught(job);
-        return (await edit({ do: "hand", id: job.id, turn: job.turn })) !== undefined && (await hand(job, answer));
+        const taken = (await edit({ do: "hand", id: job.id, turn: job.turn }))?.jobs.find((one) => one.id === job.id);
+        return taken !== undefined && (await hand(taken, answer));
       }),
     answer: (job, wait, answer) =>
       during(job.id, async () => {
