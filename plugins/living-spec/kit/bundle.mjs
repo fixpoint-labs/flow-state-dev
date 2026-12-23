@@ -316,7 +316,7 @@ function pastPattern(text, from) {
 var MOST_BYTES = 1e6;
 var APART = /^(?:\.git|\.flow-state|node_modules)$/;
 var BUILT = /^(?:dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-var SECRET = /^\.env(?!.*\.(?:example|sample|template)$)|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:credentials|secrets?)$|^(?:.*[-_.])?(?:credentials|secrets?)\.(?:json|ya?ml|toml|ini|txt)$|^client_secret|(?:gcp|service|account|private|api|admin)[-_]?key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
+var SECRET = /^\.env(?!.*\.(?:example|sample|template)$)|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|yarnrc(?:\.yml)?|netrc|pypirc|htpasswd|pgpass|git-credentials|vault-token|dockercfg|ssh|aws|azure|gnupg|docker|kube)$|^kubeconfig|^auth\.json$|^service[-_]?account.*\.json$|^(?:.*[-_.])?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$|^client_secret|(?:[-_]|api|private)key\.json$|\.(?:tfvars|tfstate)(?:\.|$)|^\.?my\.cnf$/i;
 var Missing = class extends Refused {
 };
 function projectFolder(ctx) {
