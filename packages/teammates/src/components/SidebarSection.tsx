@@ -14,25 +14,20 @@ const HEADING =
 export function SidebarSection({
   sectionId,
   title,
-  defaultOpen = true,
   testId,
-  panelId,
   folded,
   children,
 }: {
   sectionId: string;
   title: string;
-  defaultOpen?: boolean;
   testId?: string;
-  /** Id of the region the header's `aria-controls` names; defaults from `sectionId`. */
-  panelId?: string;
   /** Drawn beside the title while folded: what the hidden content would say. */
   folded?: ReactNode;
   children: ReactNode;
 }) {
-  const [open, toggle] = useSidebarSectionOpen(sectionId, defaultOpen);
-  const region = panelId ?? `sidebar-section-${sectionId}`;
+  const [open, toggle] = useSidebarSectionOpen(sectionId);
   const heading = `sidebar-section-${sectionId}`;
+  const region = `${heading}-body`;
   return (
     <section aria-labelledby={heading} data-testid={testId} data-sidebar-section={sectionId} className="mt-3 px-2 pb-2">
       <button type="button" id={heading} aria-expanded={open} aria-controls={region} onClick={toggle} className={HEADING}>

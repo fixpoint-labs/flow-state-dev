@@ -5,17 +5,9 @@
  * touched opens as its default says. A blocked or emptied store only forgets.
  */
 import { useCallback, useState } from "react";
+import { readRecord, writeEntry } from "./stored";
 
 const KEY = "teammates.taskSections";
-
-function load(): Record<string, Record<string, boolean>> {
-  try {
-    const read = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as unknown;
-    return typeof read === "object" && read !== null ? (read as Record<string, Record<string, boolean>>) : {};
-  } catch {
-    return {};
-  }
-}
 
 /**
  * Teammate `workerId`'s sections: whether section `id` is open (what you
@@ -24,7 +16,7 @@ function load(): Record<string, Record<string, boolean>> {
  */
 export function useOpenSections<K extends string>(workerId: string, defaults: Readonly<Record<K, boolean>>): [(id: K) => boolean, (id: K) => void] {
   const [kept, setKept] = useState<Record<string, boolean>>(() => {
-    const read = load()[workerId];
+    const read = readRecord<Record<string, boolean>>(KEY)[workerId];
     return typeof read === "object" && read !== null ? read : {};
   });
   const isOpen = (id: K) => (typeof kept[id] === "boolean" ? kept[id] : defaults[id]);
@@ -32,11 +24,7 @@ export function useOpenSections<K extends string>(workerId: string, defaults: Re
     (id: K) => {
       setKept((before) => {
         const next = { ...before, [id]: !(typeof before[id] === "boolean" ? before[id] : defaults[id]) };
-        try {
-          window.localStorage.setItem(KEY, JSON.stringify({ ...load(), [workerId]: next }));
-        } catch {
-          // Storage blocked: the sections keep their state until the page reloads.
-        }
+        writeEntry(KEY, workerId, next);
         return next;
       });
     },
