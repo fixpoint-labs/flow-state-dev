@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, type Board, COUNTS, type Edit, forecast, freeSpot, LONGEST, MOST, NO_BOARD, Refused, SIZE, standings, strengthOf, sum, TALL, verdict, WIDE } from "../../../examples/plugins/evidence-board/ui/rules";
+import { apply, before, type Board, COUNTS, type Edit, forecast, freeSpot, LONGEST, MOST, NO_BOARD, Refused, SIZE, standings, strengthOf, sum, TALL, verdict, WIDE } from "../../../examples/plugins/evidence-board/ui/rules";
 import { SAMPLE } from "../../../examples/plugins/evidence-board/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -61,10 +61,14 @@ describe("which theory stands", () => {
 
   it("takes back a string just tied without calling its theory fallen", () => {
     const tied = board(theory("a"), clue("1", "shaky"), tie("s", "1", "a"));
-    expect(standings(apply(tied, [{ do: "cut", id: "s", undo: true }])).ranked[0]!.fallen).toBe(false);
-    expect(standings(apply(tied, [{ do: "unpin", id: "1", undo: true }])).ranked[0]!.fallen).toBe(false);
+    expect(standings(apply(tied, [{ do: "cut", id: "s", unstood: true }])).ranked[0]!.fallen).toBe(false);
+    expect(standings(apply(tied, [{ do: "unpin", id: "1", unstood: true }])).ranked[0]!.fallen).toBe(false);
+    // One that had already fallen is still fallen when a new string is taken back.
+    const fell = apply(tied, [{ do: "cut", id: "s" }]);
+    const again: Edit = { do: "cut", id: "s3", ...before(fell.cards.find((card) => card.id === "a")) };
+    expect(standings(apply(fell, [tie("s3", "1", "a"), again])).ranked[0]!.fallen).toBe(true);
     // Another string that still holds it is why it falls later.
-    const twice = apply(tied, [clue("2", "shaky"), tie("s2", "2", "a"), { do: "cut", id: "s2", undo: true }, { do: "cut", id: "s" }]);
+    const twice = apply(tied, [clue("2", "shaky"), tie("s2", "2", "a"), { do: "cut", id: "s2", unstood: true }, { do: "cut", id: "s" }]);
     expect(standings(twice).ranked[0]!.fallen).toBe(true);
   });
 

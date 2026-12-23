@@ -2,7 +2,7 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Held } from "./api";
 import { type Chosen, retie, Scissors, sourceName } from "./cork";
-import { type Card, type Edit, forecast, freeSpot, freshId, LONGEST, MOST, pull, type Side, signed, standings, sum, type Tie, type Weight as Weighs } from "./rules";
+import { before, type Card, type Edit, forecast, freeSpot, freshId, LONGEST, MOST, pull, type Side, signed, standings, sum, type Tie, type Weight as Weighs } from "./rules";
 import { Button } from "./shared/parts";
 
 /** What is open beside the board: one card or string, or the form for a new card. */
@@ -235,7 +235,7 @@ function OneCard({ held, card, onOpen }: Props & { card: Card }) {
                 key={theory.id}
                 onClick={() => {
                   const id = freshId("s");
-                  edit([{ do: "tie", tie: { id, clue: card.id, theory: theory.id, side: "for" } }], { said: "Clue linked.", edits: [{ do: "cut", id, undo: true }] });
+                  edit([{ do: "tie", tie: { id, clue: card.id, theory: theory.id, side: "for" } }], { said: "Clue linked.", edits: [{ do: "cut", id, ...before(theory) }] });
                   onOpen({ kind: "tie", id });
                 }}
               >
@@ -268,7 +268,7 @@ function NewCard({ held, what, onOpen }: Props & { what: Card["kind"] }) {
     const near = tied ? theories.find((one) => one.id === theory) : undefined;
     const edits: Edit[] = [{ do: "pin", card: { id, kind: what, text, source, weight, ...freeSpot(board.cards, what, near) } }];
     if (tied) edits.push({ do: "tie", tie: { id: freshId("s"), clue: id, theory, side } });
-    edit(edits, { said: what === "theory" ? "Theory pinned." : "Clue pinned.", edits: [{ do: "unpin", id, undo: true }] });
+    edit(edits, { said: what === "theory" ? "Theory pinned." : "Clue pinned.", edits: [{ do: "unpin", id, ...before(near) }] });
     onOpen(undefined);
   };
   return (

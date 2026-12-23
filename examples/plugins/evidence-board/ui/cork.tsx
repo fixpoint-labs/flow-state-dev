@@ -1,7 +1,7 @@
 /** The board you touch: cards you drag, string you pull from a pin, and strings you cut. */
 import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Held } from "./api";
-import { type Board, type Card, type Edit, forecast, freshId, SIZE, signed, standings, TALL, type Tie, WIDE } from "./rules";
+import { before, type Board, type Card, type Edit, forecast, freshId, SIZE, signed, standings, TALL, type Tie, WIDE } from "./rules";
 import { useReducedMotion } from "./shared/page";
 import { along, crossing, endsOf, looseEnd, middle, near, pathOf, type Point, tagSide } from "./strings";
 
@@ -152,7 +152,7 @@ export function Cork({ held, chosen, onChoose }: { held: Held; chosen: Chosen; o
       const old = held.board.ties.find((tie) => tie.clue === clue.id && tie.theory === theory.id);
       if (old !== undefined) return onChoose({ kind: "tie", id: old.id });
       const id = freshId("s");
-      edit([{ do: "tie", tie: { id, clue: clue.id, theory: theory.id, side: "for" } }], { said: "Clue linked.", edits: [{ do: "cut", id, undo: true }] });
+      edit([{ do: "tie", tie: { id, clue: clue.id, theory: theory.id, side: "for" } }], { said: "Clue linked.", edits: [{ do: "cut", id, ...before(theory) }] });
       onChoose({ kind: "tie", id });
     } else if (slashed.current.length === 0 && Math.hypot(now.trail.at(-1)!.x - now.from.x, now.trail.at(-1)!.y - now.from.y) < 6) {
       onChoose(now.tapped === undefined ? undefined : { kind: "tie", id: now.tapped });

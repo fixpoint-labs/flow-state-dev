@@ -103,7 +103,7 @@ function changed(board, edit2) {
     }
     case "unpin": {
       const card = cardOf(board, edit2.id);
-      const held = edit2.undo ? board.ties.filter((tie2) => tie2.clue === card.id).map((tie2) => tie2.theory) : [];
+      const held = edit2.unstood ? board.ties.filter((tie2) => tie2.clue === card.id).map((tie2) => tie2.theory) : [];
       return { ...board, cards: unstood(board.cards, held).filter((one) => one.id !== card.id), ties: board.ties.filter((tie2) => tie2.clue !== card.id && tie2.theory !== card.id) };
     }
     case "tie": {
@@ -115,7 +115,7 @@ function changed(board, edit2) {
     }
     case "cut": {
       const tie2 = tieOf(board, edit2.id);
-      return { ...board, cards: edit2.undo ? unstood(board.cards, [tie2.theory]) : board.cards, ties: board.ties.filter((one) => one !== tie2) };
+      return { ...board, cards: edit2.unstood ? unstood(board.cards, [tie2.theory]) : board.cards, ties: board.ties.filter((one) => one !== tie2) };
     }
     case "doubt": {
       const tie2 = tieOf(board, edit2.id);
@@ -194,9 +194,9 @@ var editSchema = z.discriminatedUnion("do", [
   }),
   z.object({ do: z.literal("change"), id, text: z.string().optional(), source: z.string().optional(), weight: weight.optional() }),
   z.object({ do: z.literal("move"), id, x: place, y: place }),
-  z.object({ do: z.literal("unpin"), id, undo: z.literal(true).optional() }),
+  z.object({ do: z.literal("unpin"), id, unstood: z.literal(true).optional() }),
   z.object({ do: z.literal("tie"), tie: tie.partial({ doubt: true }) }),
-  z.object({ do: z.literal("cut"), id, undo: z.literal(true).optional() }),
+  z.object({ do: z.literal("cut"), id, unstood: z.literal(true).optional() }),
   z.object({ do: z.literal("doubt"), id, doubt })
 ]);
 var resources = {

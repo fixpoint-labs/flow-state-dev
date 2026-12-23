@@ -56,10 +56,10 @@ export type Edit =
   | { readonly do: "pin"; readonly card: NewCard }
   | { readonly do: "change"; readonly id: string; readonly text?: string; readonly source?: string; readonly weight?: Weight }
   | { readonly do: "move"; readonly id: string; readonly x: number; readonly y: number }
-  | { readonly do: "unpin"; readonly id: string; readonly undo?: true }
+  | { readonly do: "unpin"; readonly id: string; readonly unstood?: true }
   | { readonly do: "tie"; readonly tie: NewTie }
-  /** `undo` takes back a string just tied, so its theory never stood on it. */
-  | { readonly do: "cut"; readonly id: string; readonly undo?: true }
+  /** `unstood` takes back a string just tied to a theory that nothing had held up before: see {@link before}. */
+  | { readonly do: "cut"; readonly id: string; readonly unstood?: true }
   | { readonly do: "doubt"; readonly id: string; readonly doubt: Tie["doubt"] };
 
 /** An edit the board refuses, in words for the person or the teammate that made it. */
@@ -109,6 +109,8 @@ export function freeSpot(cards: readonly Card[], kind: Card["kind"], near?: Card
   return onBoard(kind, best.x, best.y);
 }
 
+/** What the edit that takes back a string to `theory` adds, so that the theory's past is what it was: one that had already stood, or fallen, stays so. */
+export const before = (theory: Card | undefined): { readonly unstood?: true } => (theory === undefined || theory.stood ? {} : { unstood: true });
 /** `cards` with `theories` as if nothing had held them up yet. {@link apply} marks again those something still does. */
 const unstood = (cards: readonly Card[], theories: readonly string[]) => cards.map((card) => (theories.includes(card.id) ? { ...card, stood: false } : card));
 
@@ -157,7 +159,7 @@ function changed(board: Board, edit: Edit): Omit<Board, "version"> {
     }
     case "unpin": {
       const card = cardOf(board, edit.id);
-      const held = edit.undo ? board.ties.filter((tie) => tie.clue === card.id).map((tie) => tie.theory) : [];
+      const held = edit.unstood ? board.ties.filter((tie) => tie.clue === card.id).map((tie) => tie.theory) : [];
       return { ...board, cards: unstood(board.cards, held).filter((one) => one.id !== card.id), ties: board.ties.filter((tie) => tie.clue !== card.id && tie.theory !== card.id) };
     }
     case "tie": {
@@ -170,7 +172,7 @@ function changed(board: Board, edit: Edit): Omit<Board, "version"> {
     }
     case "cut": {
       const tie = tieOf(board, edit.id);
-      return { ...board, cards: edit.undo ? unstood(board.cards, [tie.theory]) : board.cards, ties: board.ties.filter((one) => one !== tie) };
+      return { ...board, cards: edit.unstood ? unstood(board.cards, [tie.theory]) : board.cards, ties: board.ties.filter((one) => one !== tie) };
     }
     case "doubt": {
       const tie = tieOf(board, edit.id);

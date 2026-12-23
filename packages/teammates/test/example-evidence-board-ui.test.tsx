@@ -105,7 +105,39 @@ describe("evidence-board screens", () => {
     await waitFor(() => expect(screen.getByText("“The queue filled up” leads, 3 to 1")).toBeTruthy());
     // Nothing changed, so there is nothing to take back.
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-  });
+
+    // An Undo that isn't saved can be tried again.
+    down = false;
+    fireEvent.click(within(standings).getByRole("button", { name: "Cut “Full from 9 to 11”" }));
+    await waitFor(async () => expect((await stored(app)).ties).toHaveLength(1), later);
+    down = true;
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText(/didn't confirm that change/, {}, later)).toBeTruthy();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(async () => expect((await stored(app)).ties).toHaveLength(2), later);
+  }, 20_000);
+
+  it("pins nothing made for one question on the board another window started first", async () => {
+    const { app, show } = await open();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    show(async (input, init) => {
+      if (String(input).endsWith("/actions/edit")) await held;
+      return app.fetcher(input, init);
+    });
+    fireEvent.change(await screen.findByLabelText("What are you trying to work out?"), { target: { value: "Question A?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start a board" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a theory" })[0]!);
+    fireEvent.change(screen.getByLabelText("One possible answer"), { target: { value: "Meant for A" } });
+    fireEvent.click(screen.getByRole("button", { name: "Pin it" }));
+    await edit(app, [{ do: "start", question: "Question B?" }]);
+    release();
+    expect(await screen.findByRole("heading", { name: "Question B?" }, later)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await stored(app)).cards).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  }, 15_000);
 
   it("keeps newer words from another window when a field was only looked at, and a draft that doesn't fit", async () => {
     const { app, show } = await open();
