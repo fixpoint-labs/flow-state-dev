@@ -72,9 +72,14 @@ var stillAnswering = (group, now) => last(group.shows)?.answers.some((one) => th
 var begin = (who, run, now) => ({ who: who.id, state: "thinking", run, since: now, said: "", feeling: "unsure", model: who.model, grudge: null, settled: null, asked: null, talk: [] });
 var isDay = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date));
 function walkOut(group, show2) {
-  if (show2.kind !== "release" || show2.answers.some((one) => one.state === "thinking") || group.people.some((one) => one.left === show2.id)) return group;
+  if (show2.kind !== "release" || show2.answers.some((one) => one.state === "thinking") || show2.gone !== null) return group;
   const gone = group.people.filter((one) => one.left === null && one.waiting !== null && one.waiting.passed.length >= PATIENCE && one.waiting.passed.includes(show2.id)).sort((a, b) => b.waiting.passed.length - a.waiting.passed.length || a.waiting.date.localeCompare(b.waiting.date))[0];
-  return gone === void 0 ? group : { ...group, people: group.people.map((one) => one.id === gone.id ? { ...one, left: show2.id } : one) };
+  if (gone === void 0) return group;
+  return {
+    ...group,
+    people: group.people.map((one) => one.id === gone.id ? { ...one, left: show2.id } : one),
+    shows: group.shows.map((one) => one.id === show2.id ? { ...one, gone: gone.id } : one)
+  };
 }
 function apply(group, edit2, now) {
   const next = step(group, edit2, now);
@@ -110,7 +115,8 @@ function step(group, edit2, now) {
         text,
         at: now,
         answers: group.people.map((one) => begin(one, edit2.run, now)),
-        before: group.people.map(({ id: who, waiting: waiting2, left: left2 }) => ({ id: who, waiting: waiting2, left: left2 }))
+        before: group.people.map(({ id: who, waiting: waiting2, left: left2 }) => ({ id: who, waiting: waiting2, left: left2 })),
+        gone: null
       };
       return { ...group, shows: [...group.shows, show2].slice(-MOST.shows) };
     }
@@ -147,8 +153,8 @@ function step(group, edit2, now) {
       return {
         ...settled,
         facts: edit2.how === "have" ? [...group.facts.filter((fact) => fact !== ask2.want), ask2.want].slice(-MOST.facts) : group.facts,
-        // Taking back the last release mustn't bring back what was settled since.
-        shows: group.shows.map((show2) => show2 === latest ? { ...show2, before: show2.before.map((was) => was.id === edit2.who && was.waiting?.showId === ask2.showId ? { ...was, waiting: null, left: null } : was) } : show2)
+        // Taking releases back mustn't bring back what was settled since.
+        shows: group.shows.map((show2) => ({ ...show2, before: show2.before.map((was) => was.id === edit2.who && was.waiting?.showId === ask2.showId ? { ...was, waiting: null, left: null } : was) }))
       };
     }
     case "unsettle": {
@@ -158,10 +164,13 @@ function step(group, edit2, now) {
       return {
         ...back,
         facts: group.facts.filter((fact) => fact !== edit2.fact),
-        // As it stood before the last one, for taking that back.
-        shows: group.shows.map(
-          (show2) => show2 === latest && edit2.ask.showId !== show2.id ? { ...show2, before: show2.before.map((was) => was.id === edit2.who ? { ...was, waiting: { ...edit2.ask, passed: edit2.ask.passed.filter((id2) => id2 !== show2.id) }, left: edit2.left === show2.id ? null : edit2.left } : was) } : show2
-        )
+        // As it stood before each one since they asked, for taking those back.
+        shows: group.shows.map((show2, i) => {
+          if (i <= group.shows.findIndex((one) => one.id === edit2.ask.showId)) return show2;
+          const later = group.shows.slice(i).map((one) => one.id);
+          const was = { id: edit2.who, waiting: { ...edit2.ask, passed: edit2.ask.passed.filter((id2) => !later.includes(id2)) }, left: edit2.left !== null && later.includes(edit2.left) ? null : edit2.left };
+          return { ...show2, before: show2.before.map((one) => one.id === edit2.who ? was : one) };
+        })
       };
     }
     case "model":
@@ -228,7 +237,7 @@ var answer = z.object({
 var groupSchema = z.object({
   product: z.string(),
   people: z.array(seat.extend({ waiting, left })),
-  shows: z.array(z.object({ id, name: z.string(), date: z.string(), kind, text: z.string(), at: z.number(), answers: z.array(answer), before: z.array(z.object({ id, waiting, left })) })),
+  shows: z.array(z.object({ id, name: z.string(), date: z.string(), kind, text: z.string(), at: z.number(), answers: z.array(answer), before: z.array(z.object({ id, waiting, left })), gone: left })),
   facts: z.array(z.string()),
   version: z.number()
 });

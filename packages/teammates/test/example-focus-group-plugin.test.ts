@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, deal, type Edit, fit, type Group, isIn, LONGEST, modelName, mood, NO_GROUP, PATIENCE, Refused, type Reply, TOO_LONG, withoutWrongMonths } from "../../../plugins/focus-group/ui/rules";
+import { apply, deal, type Edit, fit, type Group, isIn, LONGEST, modelName, mood, NO_GROUP, PATIENCE, Refused, type Reply, TOO_LONG, withoutWrongMonths, unsettling } from "../../../plugins/focus-group/ui/rules";
 import { PEOPLE } from "../../../plugins/focus-group/ui/people";
 import { sampleGroup, sampleReplies, sampleShow } from "../../../plugins/focus-group/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -110,6 +110,30 @@ describe("what a customer may hold against you", () => {
     expect(who(apply(undone, { do: "takeBack", show: "december" }, NOW), "marge").waiting).toEqual({ ...held, passed: [] });
   });
 
+  it("keeps what was settled by hand settled, however many releases are taken back", () => {
+    const now = shown(shown(waiting, "november"), "december");
+    const held = who(now, "marge").waiting!;
+    const back = (group: Group) => apply(apply(group, { do: "takeBack", show: "december" }, NOW), { do: "takeBack", show: "november" }, NOW);
+    const settled = apply(now, { do: "settle", who: "marge", how: "fixed" }, NOW);
+    expect(who(back(settled), "marge").waiting).toBeNull();
+    const undone = apply(settled, { do: "unsettle", who: "marge", ask: held, left: null, fact: null }, NOW);
+    expect(who(apply(undone, { do: "takeBack", show: "december" }, NOW), "marge").waiting!.passed).toEqual(["november"]);
+    expect(who(back(undone), "marge").waiting!.passed).toEqual([]);
+  });
+
+  it("lets nobody else walk out after a release that already lost you one, even once that one is won back", () => {
+    let now = shown(apply(NO_GROUP, START, NOW), "first", { otto: { ask: wants("offline") }, bea: { ask: wants("sharing") } }, { date: "2026-08-01" });
+    for (let i = 1; i < PATIENCE; i += 1) now = shown(now, `r${i}`);
+    now = apply(now, { do: "show", run: "a", show: { id: "last", name: "Last", date: "2026-12-01", kind: "release", text: "Dark mode." } }, NOW);
+    for (const id of IDS) now = apply(now, { do: "answer", show: "last", who: id, run: "a", reply: id === "theo" ? null : reply() }, NOW);
+    const gone = now.people.filter((one) => one.left !== null);
+    expect(gone).toHaveLength(1);
+    now = apply(now, { do: "settle", who: gone[0]!.id, how: "fixed" }, NOW);
+    now = apply(now, { do: "again", show: "last", who: "theo", run: "b" }, NOW);
+    now = apply(now, { do: "answer", show: "last", who: "theo", run: "b", reply: reply() }, NOW);
+    expect(now.people.filter((one) => one.left !== null)).toEqual([]);
+  });
+
   it("remembers what you already have, and forgets it again on undo", () => {
     const ask = who(waiting, "marge").waiting!;
     const now = apply(waiting, { do: "settle", who: "marge", how: "have" }, NOW);
@@ -117,6 +141,12 @@ describe("what a customer may hold against you", () => {
     const undone = apply(now, { do: "unsettle", who: "marge", ask, left: null, fact: ask.want }, NOW);
     expect(undone.facts).toEqual([]);
     expect(who(undone, "marge").waiting).toEqual(ask);
+    // Said for two who want the same, and taken back for one: it still stands for the other.
+    const both = shown(waiting, "november", { theo: { ask: wants("export") } });
+    const one = apply(both, { do: "settle", who: "marge", how: "have" }, NOW);
+    const theo = who(one, "theo");
+    const back = apply(apply(one, { do: "settle", who: "theo", how: "have" }, NOW), unsettling(one, { ...theo, waiting: theo.waiting! }, "have"), NOW);
+    expect(back.facts).toEqual(["use export"]);
   });
 
   it("refuses in words: out of order, from the future, too long, or while they still read", () => {

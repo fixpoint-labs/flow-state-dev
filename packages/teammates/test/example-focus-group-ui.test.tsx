@@ -117,6 +117,17 @@ describe("focus-group screens", () => {
     expect(await screen.findByText(/^That wasn't confirmed\./, {}, later)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(await screen.findByRole("button", { name: "We already have it" })).toBeTruthy();
+    // An Undo that isn't stored can be pressed again.
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "We fixed it" }));
+    await waitFor(async () => expect((await stored(app)).people.find((one) => one.id === "marge")!.waiting).toBeNull(), later);
+    down = true;
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText(/^That wasn't confirmed\./, {}, later)).toBeTruthy();
+    down = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(async () => expect((await stored(app)).people.find((one) => one.id === "marge")!.waiting?.topic).toBe("export"), later);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("keeps the word with whom you settle, though you picked nobody, and puts the last release aside without replaying the one before", async () => {

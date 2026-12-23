@@ -129,11 +129,11 @@ export function useStoredGroup() {
       if (!allowed(one)) return;
       setUndo(back);
       void send("edit", { edit: one }, one).then((held) => {
-        // What didn't hold has nothing to take back.
-        if (!held) setUndo((now) => (now === back ? undefined : now));
+        // What didn't hold has nothing to take back, and what it replaced can be tried again.
+        if (!held) setUndo((now) => (now === back ? undo : now));
       });
     },
-    [allowed, send],
+    [allowed, send, undo],
   );
   const talk = useCallback(
     (show: string, who: string, message: string) => {

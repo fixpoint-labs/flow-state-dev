@@ -5,7 +5,7 @@ import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { type Held, type Model, useKept, useModels, useSampleGroup, useStoredGroup } from "./api";
 import { type Look, Portrait } from "./faces";
 import { nameOf, PEOPLE } from "./people";
-import { type Answer, type Ask, dayOf, deal, type Group, type Kind, LONGEST, modelName, type Person, settledSince, type Show, since, stillAnswering, thinking } from "./rules";
+import { type Answer, type Ask, dayOf, deal, type Group, type Kind, LONGEST, modelName, type Person, settledSince, type Show, since, stillAnswering, thinking, unsettling } from "./rules";
 import { day, sampleShow } from "./sample";
 import { lastWord, Proof, Stage, useHeard, useOpening } from "./stage";
 import "./focus-group.css";
@@ -371,7 +371,7 @@ function Word({ group, person, answer, heard, held, onHold }: { group: Group; pe
     );
   }
   const loud = answer.grudge !== null && answer.grudge.passed.length > 0;
-  const undo = held?.undo?.edit.do === "unsettle" && held.undo.edit.who === person.id ? held.undo : undefined;
+  const undo = person.waiting === null && held?.undo?.edit.do === "unsettle" && held.undo.edit.who === person.id ? held.undo : undefined;
   return (
     <Speech name={name} job={person.job} left={person.left !== null && person.left === latest?.id}>
       <blockquote>{answer.said}</blockquote>
@@ -432,7 +432,7 @@ function Settle({ held, person, ask, onHold }: { held: Held; person: Person; ask
     onHold();
     held.edit(
       { do: "settle", who: person.id, how },
-      { said: how === "fixed" ? `${name} takes your word for it.` : `Noted. Nobody will ask for it again.`, edit: { do: "unsettle", who: person.id, ask, left: person.left, fact: how === "have" ? ask.want : null } },
+      { said: how === "fixed" ? `${name} takes your word for it.` : `Noted. Nobody will ask for it again.`, edit: unsettling(held.group, { ...person, waiting: ask }, how) },
     );
   };
   return (

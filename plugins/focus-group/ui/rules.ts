@@ -60,6 +60,8 @@ export interface Show {
   readonly answers: readonly Answer[];
   /** What each was waiting for before it, so it can be taken back. */
   readonly before: readonly Pick<Person, "id" | "waiting" | "left">[];
+  /** Who walked out after it, kept even once they're back. */
+  readonly gone: string | null;
 }
 export interface Group {
   /** What the user makes. Empty until a group is started. */
@@ -169,11 +171,16 @@ const isDay = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNa
 
 /** Once everyone has answered a release, the one who has waited longest walks out, if their patience is gone. One a release at most. */
 function walkOut(group: Group, show: Show): Group {
-  if (show.kind !== "release" || show.answers.some((one) => one.state === "thinking") || group.people.some((one) => one.left === show.id)) return group;
+  if (show.kind !== "release" || show.answers.some((one) => one.state === "thinking") || show.gone !== null) return group;
   const gone = group.people
     .filter((one) => one.left === null && one.waiting !== null && one.waiting.passed.length >= PATIENCE && one.waiting.passed.includes(show.id))
     .sort((a, b) => b.waiting!.passed.length - a.waiting!.passed.length || a.waiting!.date.localeCompare(b.waiting!.date))[0];
-  return gone === undefined ? group : { ...group, people: group.people.map((one) => (one.id === gone.id ? { ...one, left: show.id } : one)) };
+  if (gone === undefined) return group;
+  return {
+    ...group,
+    people: group.people.map((one) => (one.id === gone.id ? { ...one, left: show.id } : one)),
+    shows: group.shows.map((one) => (one.id === show.id ? { ...one, gone: gone.id } : one)),
+  };
 }
 
 /** `group` after `edit`, made at `now`. Throws {@link Refused} in words when it can't be done. */
@@ -215,6 +222,7 @@ function step(group: Group, edit: Edit, now: number): Group {
         at: now,
         answers: group.people.map((one) => begin(one, edit.run, now)),
         before: group.people.map(({ id: who, waiting, left }) => ({ id: who, waiting, left })),
+        gone: null,
       };
       return { ...group, shows: [...group.shows, show].slice(-MOST.shows) };
     }
@@ -252,8 +260,8 @@ function step(group: Group, edit: Edit, now: number): Group {
       return {
         ...settled,
         facts: edit.how === "have" ? [...group.facts.filter((fact) => fact !== ask.want), ask.want].slice(-MOST.facts) : group.facts,
-        // Taking back the last release mustn't bring back what was settled since.
-        shows: group.shows.map((show) => (show === latest ? { ...show, before: show.before.map((was) => (was.id === edit.who && was.waiting?.showId === ask.showId ? { ...was, waiting: null, left: null } : was)) } : show)),
+        // Taking releases back mustn't bring back what was settled since.
+        shows: group.shows.map((show) => ({ ...show, before: show.before.map((was) => (was.id === edit.who && was.waiting?.showId === ask.showId ? { ...was, waiting: null, left: null } : was)) })),
       };
     }
     case "unsettle": {
@@ -263,12 +271,13 @@ function step(group: Group, edit: Edit, now: number): Group {
       return {
         ...back,
         facts: group.facts.filter((fact) => fact !== edit.fact),
-        // As it stood before the last one, for taking that back.
-        shows: group.shows.map((show) =>
-          show === latest && edit.ask.showId !== show.id
-            ? { ...show, before: show.before.map((was) => (was.id === edit.who ? { ...was, waiting: { ...edit.ask, passed: edit.ask.passed.filter((id) => id !== show.id) }, left: edit.left === show.id ? null : edit.left } : was)) }
-            : show,
-        ),
+        // As it stood before each one since they asked, for taking those back.
+        shows: group.shows.map((show, i) => {
+          if (i <= group.shows.findIndex((one) => one.id === edit.ask.showId)) return show;
+          const later = group.shows.slice(i).map((one) => one.id);
+          const was = { id: edit.who, waiting: { ...edit.ask, passed: edit.ask.passed.filter((id) => !later.includes(id)) }, left: edit.left !== null && later.includes(edit.left) ? null : edit.left };
+          return { ...show, before: show.before.map((one) => (one.id === edit.who ? was : one)) };
+        }),
       };
     }
     case "model":
@@ -311,6 +320,12 @@ function react(group: Group, show: Show, answer: Answer, reply: Reply): Group {
 
 /** Whether what an answer held against you has been settled since, by hand. */
 export const settledSince = (person: Person, answer: Answer): boolean => (answer.grudge?.passed.length ?? 0) > 0 && person.waiting?.showId !== answer.grudge!.showId;
+
+/** The edit that undoes settling `person`'s request by hand. It forgets the fact only if settling is what added it. */
+export function unsettling(group: Group, person: Person & { readonly waiting: Ask }, how: "fixed" | "have"): Extract<Edit, { do: "unsettle" }> {
+  const { want } = person.waiting;
+  return { do: "unsettle", who: person.id, ask: person.waiting, left: person.left, fact: how === "have" && !group.facts.includes(want) ? want : null };
+}
 
 /** How one looks at you: 0 at ease, 1 waiting, 2 arms crossed, 3 gone. */
 export function mood(person: Person): 0 | 1 | 2 | 3 {

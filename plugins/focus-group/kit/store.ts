@@ -29,7 +29,7 @@ const answer = z.object({
 export const groupSchema = z.object({
   product: z.string(),
   people: z.array(seat.extend({ waiting, left })),
-  shows: z.array(z.object({ id, name: z.string(), date: z.string(), kind, text: z.string(), at: z.number(), answers: z.array(answer), before: z.array(z.object({ id, waiting, left })) })),
+  shows: z.array(z.object({ id, name: z.string(), date: z.string(), kind, text: z.string(), at: z.number(), answers: z.array(answer), before: z.array(z.object({ id, waiting, left })), gone: left })),
   facts: z.array(z.string()),
   version: z.number(),
 });
