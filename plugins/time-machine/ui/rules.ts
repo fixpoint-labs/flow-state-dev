@@ -273,7 +273,7 @@ export function historyOf(records: readonly Records[]): History {
       for (const hold of list(task.holds)) {
         const ask = obj(hold.ask);
         const source = obj(hold.source);
-        const [at, prompt] = [time(hold.openedAt), text(ask?.title) ?? text(ask?.prompt)];
+        const [at, prompt] = [time(hold.openedAt), text(ask?.prompt) ?? text(ask?.title)];
         if (hold.actor !== "user" || at === undefined || prompt === undefined) continue;
         const stop = source?.kind === "suspension";
         const key = stop ? `stop:${String(source!.suspensionId)}` : `hold:${String(hold.id)}`;

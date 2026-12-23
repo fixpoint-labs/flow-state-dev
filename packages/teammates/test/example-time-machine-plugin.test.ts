@@ -37,7 +37,7 @@ const HOUR = 3_600_000;
 /** One copy of a task, in the item a conversation keeps it in. `ts` is the item's own time, which the rules must not trust. */
 const copy = (kind: string, task: Record<string, unknown>, turn = "r1", ts = T) => ({ type: "data", dataType: "task-change", requestId: turn, ts, value: { collectionId: "tasks", taskId: task.id, kind, task: { title: "Move it", goal: "Move it", assignee: "teammates.writer", createdAt: T, ...task } } });
 const message = (id: string, words: string, at: number, turn = "r1", more = {}) => ({ type: "message", role: "user", id, requestId: turn, ts: at, content: [{ type: "output_text", text: words }], ...more });
-const hold = (id: string, openedAt: number, kind = "question") => ({ id, actor: "user", openedAt, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind, prompt: `Ask ${id}?` } });
+const hold = (id: string, openedAt: number, kind = "question") => ({ id, actor: "user", openedAt, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind, title: "Short name", prompt: `Ask ${id}?` } });
 const steer = (id: string, at: number, answers: string | undefined, from = "user", words = "No, skip it.") => ({ id: `s-${id}`, message: words, from, at, ...(answers === undefined ? {} : { answers }) });
 const history = (...items: unknown[]) => historyOf([recordsOf("home", items, true, "teammates.chief-of-staff")]);
 
