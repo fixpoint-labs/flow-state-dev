@@ -106,7 +106,7 @@ describe("the day", () => {
 
   it("lists what is under way, the longest first, without what waits on you", () => {
     const open = (id: string, status: string, startedAt: number | null, over = {}) => taskOf({ id, title: id, status, startedAt, ...over });
-    const inbox: Inbox = { items: [], tasks: [open("next", "queued", null), open("new", "running", NOON), open("old", "running", NOON - HOUR), open("asks", "waiting", NOON - HOUR, { holds: [{ id: "h", ask: {} }] }), open("over", "done", NOON)] };
+    const inbox: Inbox = { items: [], tasks: [open("next", "queued", null), open("new", "running", NOON), open("old", "running", NOON - HOUR), open("mine", "waiting", NOON - HOUR, { holds: [{ id: "h", ask: {} }] }), open("over", "done", NOON)] };
     expect(ids(underWayOf(inbox))).toEqual(["old", "new", "next"]);
   });
 
