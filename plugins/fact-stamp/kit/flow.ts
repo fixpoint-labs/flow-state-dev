@@ -20,6 +20,7 @@ const editInput = z.discriminatedUnion("do", [
   }),
   z.object({ do: z.literal("remove"), id }),
   z.object({ do: z.literal("reword"), id, claim: id, wording: z.string().max(1_000).optional() }),
+  z.object({ do: z.literal("rewordAll"), id }),
   z.object({ do: z.literal("keep"), id, claim: id, note: z.string().max(1_000).nullable() }),
   z.object({ do: z.literal("restore"), id, claim: id }),
 ]);

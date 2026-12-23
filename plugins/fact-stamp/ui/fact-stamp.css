@@ -123,6 +123,18 @@
 .fs-claim[data-state="disputed"]:is(:hover, [data-near], [aria-expanded="true"]) {
   background: color-mix(in srgb, var(--fs-no) 22%, transparent);
 }
+/* Changes: what a claim said before, and the words that took its place. */
+.fs-text del {
+  color: var(--ink3);
+  text-decoration: line-through;
+}
+.fs-claim[data-changed] {
+  background: color-mix(in srgb, var(--fs-ok) 14%, transparent);
+}
+.fs-btn[aria-pressed="true"] {
+  border-color: var(--line3);
+  background: var(--wash2);
+}
 .fs-number {
   margin-left: 2px;
   font-family: var(--font-mono);

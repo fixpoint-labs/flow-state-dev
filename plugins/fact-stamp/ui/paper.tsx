@@ -60,11 +60,13 @@ export interface PaperProps {
   /** Keep it as it is, with a note; null takes that back. */
   readonly onKeep: (claim: Claim, note: string | null) => void;
   readonly onRestore: (claim: Claim) => void;
+  /** Show the words each changed claim had before, struck through. */
+  readonly changes?: boolean;
   /** Told when the stamps that arrived all show. */
   readonly onSettled?: (settled: boolean) => void;
 }
 
-export function Paper({ draft, busy, fromStart = false, onReword, onKeep, onRestore, onSettled }: PaperProps) {
+export function Paper({ draft, busy, fromStart = false, changes = false, onReword, onKeep, onRestore, onSettled }: PaperProps) {
   const { isDown, fell, latest, settled, landed } = useLanding(draft.claims, fromStart);
   const [open, setOpen] = useState<string | null>();
   const [near, setNear] = useState<string>();
@@ -98,7 +100,7 @@ export function Paper({ draft, busy, fromStart = false, onReword, onKeep, onRest
     const watch = new ResizeObserver(place);
     if (paper.current !== null) watch.observe(paper.current);
     return () => watch.disconnect();
-  }, [draft.claims, draft.text, draft.against, open]);
+  }, [draft.claims, draft.text, draft.against, open, changes]);
 
   // Teammates follows a sheet's end as it grows. Claims and slips open in the middle of one, so stay where the reader is.
   useLayoutEffect(() => {
@@ -186,6 +188,14 @@ export function Paper({ draft, busy, fromStart = false, onReword, onKeep, onRest
             return (
               <Fragment key={claim.id}>
                 {before}
+                {!changes || claim.was === null ? null : (
+                  <>
+                    <del>
+                      <span className="fs-hidden">Before: </span>
+                      {readable(claim.was.says).words}
+                    </del>{" "}
+                  </>
+                )}
                 <span
                   ref={(node) => void (node === null ? spots.current.delete(claim.id) : spots.current.set(claim.id, node))}
                   role="button"
@@ -194,6 +204,7 @@ export function Paper({ draft, busy, fromStart = false, onReword, onKeep, onRest
                   className="fs-claim"
                   data-state={state(claim)}
                   data-near={near === claim.id || undefined}
+                  data-changed={(changes && claim.was !== null) || undefined}
                   onClick={() => toggle(claim.id)}
                   onKeyDown={onKey(claim.id)}
                   onMouseEnter={() => setNear(claim.id)}

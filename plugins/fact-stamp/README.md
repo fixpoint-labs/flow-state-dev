@@ -18,7 +18,7 @@ Under a teammate's reply, **Check the facts** checks that reply against the web 
 ## Working through a draft
 
 - **Checked:** the source says the same. **Disputed:** it says something that can't be true if the claim is. **No source:** nothing found settles it, which doesn't mean it's wrong.
-- For a disputed claim, use the suggested words, write your own, or keep it as it is. New words are checked again, and only those.
+- For a disputed claim, use the suggested words, write your own, or keep it as it is. New words are checked again, and only those. With several suggestions waiting, one press uses them all. **Show changes** marks what changed in the draft.
 - **Keep as is** is for what you know and the source doesn't. You can note what it rests on. It is never shown as checked.
 - **Copy with sources** copies the draft with a number after each checked claim, the sentence behind it, and a list of every claim that isn't confirmed.
 

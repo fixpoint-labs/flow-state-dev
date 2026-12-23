@@ -4,7 +4,7 @@ import { errorText, type Links, useStartAtTop } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { CHECKER, useBusy, useCheck, useDesk, useKept, useSend, useStumble } from "./api";
 import { Paper } from "./paper";
-import { apply, type Claim, type Draft, inShort, LONGEST, modelName, MOST, nameOf, tally, withSources } from "./rules";
+import { apply, type Claim, type Draft, inShort, LONGEST, modelName, MOST, nameOf, suggested, tally, withSources } from "./rules";
 import { AFTER, OWN_WORDS, SAMPLE } from "./sample";
 import "./fact-stamp.css";
 
@@ -254,6 +254,7 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
   const [problem, setProblem] = useState<string>();
   const [settled, setSettled] = useState(true);
   const [copied, setCopied] = useState<"text" | "sources">();
+  const [changes, setChanges] = useState(false);
   const [sure, setSure] = useState<boolean>();
   const title = useFocused();
   // Just sent, here or in another window: Checker shows as at work a moment later.
@@ -307,6 +308,12 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
   }, [goOn]);
   const reword = async (claim: Claim, wording?: string) => {
     if (await attempt(() => held.edit({ do: "reword", id: draft.id, claim: claim.id, wording }))) await again();
+  };
+  const waiting = draft.claims.filter(suggested).length;
+  const rewordAll = async () => {
+    if (!(await attempt(() => held.edit({ do: "rewordAll", id: draft.id })))) return;
+    setChanges(true);
+    await again();
   };
   const copy = async (what: "text" | "sources") => {
     try {
@@ -367,7 +374,17 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
           </Button>
         </div>
       )}
-      <Paper draft={draft} busy={busy} onSettled={setSettled} onReword={(claim, wording) => void reword(claim, wording)} onKeep={(claim, note) => void attempt(() => held.edit({ do: "keep", id: draft.id, claim: claim.id, note }))} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
+      {(waiting < 2 || !done) && !draft.claims.some((claim) => claim.was !== null) ? null : (
+        <div className="fs-acts">
+          {waiting < 2 || !done ? null : <Button onClick={() => void rewordAll()}>Use all {waiting} suggestions and check again</Button>}
+          {!draft.claims.some((claim) => claim.was !== null) ? null : (
+            <Button aria-pressed={changes} onClick={() => setChanges(!changes)}>
+              Show changes
+            </Button>
+          )}
+        </div>
+      )}
+      <Paper draft={draft} busy={busy} changes={changes} onSettled={setSettled} onReword={(claim, wording) => void reword(claim, wording)} onKeep={(claim, note) => void attempt(() => held.edit({ do: "keep", id: draft.id, claim: claim.id, note }))} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
       {draft.read && !busy ? (
         <p className="fs-quiet">
           {draft.claims.length === 0 ? "Nothing here can be looked up: no numbers, dates, names or events." : `${left > 0 ? "" : "Only the underlined words were checked."}${draft.more ? ` This draft makes more claims than the ${MOST.claims} that are checked at a time.` : ""}`}

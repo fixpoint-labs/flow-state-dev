@@ -209,6 +209,8 @@ function whole(text: string, span: Span): Span {
 export const endOf = (claim: Claim): number => claim.start + claim.says.length;
 /** Whether the writer still has to do something about it. */
 export const toReview = ({ stamp, kept }: Claim): boolean => stamp !== null && stamp.kind !== "checked" && kept === null;
+/** Whether better words for it wait to be used. */
+export const suggested = (claim: Claim): boolean => toReview(claim) && claim.stamp!.wording !== null;
 /** How many claims stand where. A claim the writer keeps counts only as kept. */
 export const tally = (draft: Draft) => {
   const count = (kind: Kind) => draft.claims.filter((claim) => claim.stamp?.kind === kind && claim.kept === null).length;
@@ -231,6 +233,8 @@ export type Edit =
   | { readonly do: "remove"; readonly id: string }
   /** Put `wording`, or else the suggested one, in the draft. The claim is then to be checked again. */
   | { readonly do: "reword"; readonly id: string; readonly claim: string; readonly wording?: string }
+  /** Put every suggested wording that waits in the draft, in one go. */
+  | { readonly do: "rewordAll"; readonly id: string }
   /** Keep a claim that isn't confirmed, with a note, or with null take that back. */
   | { readonly do: "keep"; readonly id: string; readonly claim: string; readonly note: string | null }
   | { readonly do: "restore"; readonly id: string; readonly claim: string };
@@ -280,6 +284,9 @@ function reworded(draft: Draft, claim: Claim, says: string, stamp: Stamp | null,
   };
 }
 
+/** `draft` with other words for a stamped claim, which is then to be checked again. Its first words are kept. */
+const replaced = (draft: Draft, claim: Claim, wording: string): Draft => reworded(draft, claim, wording, null, claim.was ?? { says: claim.says, stamp: claim.stamp! });
+
 /** The draft on the desk that `sent` already is, if any. */
 export const sentBefore = (desk: Desk, sent: Pick<Draft, "id" | "reply">): Draft | undefined => desk.drafts.find((one) => one.id === sent.id || (sent.reply !== null && one.reply === sent.reply));
 
@@ -305,6 +312,12 @@ function changed(desk: Desk, work: Work): readonly Draft[] {
       if (claims.length === 0 && missed.length > 0) throw new Refused("None of those phrases stand in the draft. Copy each one exactly, word for word.");
       return { ...draft, read: true, claims, more: draft.more || more };
     }
+    if (work.do === "rewordAll") {
+      const waiting = draft.claims.filter(suggested);
+      if (waiting.length === 0) throw new Refused("No suggested wording is waiting any more.");
+      // Each one moves the claims after it, so each is read from the draft as it is by then.
+      return waiting.reduce((now, { id }) => replaced(now, claimOf(now, id), claimOf(now, id).stamp!.wording!), draft);
+    }
     const claim = claimOf(draft, work.claim);
     if (work.do === "stamp") {
       if (claim.stamp !== null) throw new Refused(`Claim ${claim.id} is already stamped.`);
@@ -317,7 +330,7 @@ function changed(desk: Desk, work: Work): readonly Draft[] {
       if (wording === null) throw new Refused("There is no other wording for that claim any more.");
       if (wording === oneLine(claim.says)) throw new Refused("Those are the words it has now.");
       if (wording.length < SHORTEST.claim || wording.length > LONGEST.claim) throw new Refused(`Use between ${SHORTEST.claim} and ${LONGEST.claim} characters.`);
-      return reworded(draft, claim, wording, null, claim.was ?? { says: claim.says, stamp: claim.stamp });
+      return replaced(draft, claim, wording);
     }
     if (work.do === "keep") {
       if (work.note !== null && !toReview(claim)) throw new Refused("That claim doesn't need keeping any more.");

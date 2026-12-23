@@ -137,6 +137,23 @@ describe("a draft's claims", () => {
     expect(() => apply(now, { do: "reword", id: "d", claim: "c1" })).toThrow("no other wording");
   });
 
+  it("take every suggested wording that waits in one go, and leave the rest to the writer", () => {
+    const text = "It holds 500 jobs. It retries three times. It is fast. It has two owners. It was built in May.";
+    let now = apply(desk(text), { do: "outline", id: "d", claims: ["holds 500 jobs", "retries three times", "It is fast", "has two owners", "built in May"] });
+    const put = (claim: string, says: string, stamp: Partial<Stamp>) => (now = apply(now, { do: "stamp", id: "d", claim, says, stamp: { ...STAMP, ...stamp } }));
+    put("c1", "holds 500 jobs", { wording: "holds no more than 400 jobs" });
+    put("c2", "retries three times", { wording: "retries once" });
+    put("c3", "It is fast", { kind: "none", source: null, passage: "", wording: null });
+    put("c4", "has two owners", { wording: "has one owner" });
+    put("c5", "built in May", { kind: "checked", wording: null });
+    now = apply(now, { do: "keep", id: "d", claim: "c4", note: "" });
+    const [all] = apply(now, { do: "rewordAll", id: "d" }).drafts;
+    expect(all!.text).toBe("It holds no more than 400 jobs. It retries once. It is fast. It has two owners. It was built in May.");
+    expect(all!.claims.map((one) => [one.stamp?.kind, one.was?.says])).toEqual([[undefined, "holds 500 jobs"], [undefined, "retries three times"], ["none", undefined], ["disputed", undefined], ["checked", undefined]]);
+    for (const one of all!.claims) expect(all!.text.slice(one.start, endOf(one))).toBe(one.says);
+    expect(() => apply({ drafts: [all!], version: 1 }, { do: "rewordAll", id: "d" })).toThrow("No suggested wording");
+  });
+
   it("can be kept unconfirmed, never as checked, until their words change", () => {
     let now = apply(outlined(), { do: "stamp", id: "d", claim: "c1", says: "holds 500 jobs", stamp: { ...STAMP, wording: "holds 400 jobs" } });
     expect(tally(now.drafts[0]!)).toMatchObject({ disputed: 1, review: 1 });

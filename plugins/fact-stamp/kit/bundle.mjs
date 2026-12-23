@@ -138,6 +138,7 @@ function whole(text, span) {
 }
 var endOf = (claim2) => claim2.start + claim2.says.length;
 var toReview = ({ stamp: stamp2, kept }) => stamp2 !== null && stamp2.kind !== "checked" && kept === null;
+var suggested = (claim2) => toReview(claim2) && claim2.stamp.wording !== null;
 var draftOf = (desk, id3) => {
   const draft2 = desk.drafts.find((one) => one.id === id3);
   if (draft2 === void 0) throw new Refused("That draft isn't here any more.");
@@ -172,6 +173,7 @@ function reworded(draft2, claim2, says, stamp2, was) {
     claims: draft2.claims.map((one) => one.id === claim2.id ? { ...one, says, stamp: stamp2, was, kept: null } : one.start > claim2.start ? { ...one, start: one.start + moved } : one)
   };
 }
+var replaced = (draft2, claim2, wording) => reworded(draft2, claim2, wording, null, claim2.was ?? { says: claim2.says, stamp: claim2.stamp });
 var sentBefore = (desk, sent) => desk.drafts.find((one) => one.id === sent.id || sent.reply !== null && one.reply === sent.reply);
 function changed(desk, work) {
   if (work.do === "add") {
@@ -194,6 +196,11 @@ function changed(desk, work) {
       if (claims.length === 0 && missed.length > 0) throw new Refused("None of those phrases stand in the draft. Copy each one exactly, word for word.");
       return { ...draft2, read: true, claims, more: draft2.more || more };
     }
+    if (work.do === "rewordAll") {
+      const waiting = draft2.claims.filter(suggested);
+      if (waiting.length === 0) throw new Refused("No suggested wording is waiting any more.");
+      return waiting.reduce((now, { id: id3 }) => replaced(now, claimOf(now, id3), claimOf(now, id3).stamp.wording), draft2);
+    }
     const claim2 = claimOf(draft2, work.claim);
     if (work.do === "stamp") {
       if (claim2.stamp !== null) throw new Refused(`Claim ${claim2.id} is already stamped.`);
@@ -206,7 +213,7 @@ function changed(desk, work) {
       if (wording === null) throw new Refused("There is no other wording for that claim any more.");
       if (wording === oneLine(claim2.says)) throw new Refused("Those are the words it has now.");
       if (wording.length < SHORTEST.claim || wording.length > LONGEST.claim) throw new Refused(`Use between ${SHORTEST.claim} and ${LONGEST.claim} characters.`);
-      return reworded(draft2, claim2, wording, null, claim2.was ?? { says: claim2.says, stamp: claim2.stamp });
+      return replaced(draft2, claim2, wording);
     }
     if (work.do === "keep") {
       if (work.note !== null && !toReview(claim2)) throw new Refused("That claim doesn't need keeping any more.");
@@ -319,6 +326,7 @@ var editInput = z2.discriminatedUnion("do", [
   }),
   z2.object({ do: z2.literal("remove"), id: id2 }),
   z2.object({ do: z2.literal("reword"), id: id2, claim: id2, wording: z2.string().max(1e3).optional() }),
+  z2.object({ do: z2.literal("rewordAll"), id: id2 }),
   z2.object({ do: z2.literal("keep"), id: id2, claim: id2, note: z2.string().max(1e3).nullable() }),
   z2.object({ do: z2.literal("restore"), id: id2, claim: id2 })
 ]);

@@ -143,6 +143,23 @@ describe("fact-stamp screens", () => {
     expect(await screen.findByRole("heading", { name: /^1 disputed/ }, later)).toBeTruthy();
   }, 40_000);
 
+  it("uses all the suggested words in one press, checks only those again, and shows what changed", async () => {
+    const TEN = { verdict: "contradicts", why: "The notes say 100.", wording: "holds 100 jobs" } as const;
+    const steps = (id: string) => [outline(id), put(id, "c1", "The queue holds 100 jobs."), put(id, "c2", "It retries five times."), callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("Two are disputed."), put(id, "c1", "The queue holds 100 jobs."), put(id, "c2", "It retries five times."), say("Settled.")];
+    const { Desk, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [TEN, FIVE, SAME, SAME]));
+    page(<Desk />);
+    fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: TEXT } });
+    fireEvent.click(screen.getByLabelText("A source of yours"));
+    fireEvent.change(screen.getByLabelText("The source"), { target: { value: "The queue holds 100 jobs. It retries five times." } });
+    fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use all 2 suggestions and check again" }, { timeout: 15_000 }));
+    expect(await screen.findByRole("heading", { name: "1 without a source, 2 checked" }, { timeout: 15_000 })).toBeTruthy();
+    const struck = () => [...document.querySelectorAll("del")].map((one) => one.textContent);
+    expect(struck()).toEqual(["Before: holds 500 jobs", "Before: retries three times"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show changes" }));
+    expect(struck()).toEqual([]);
+  }, 40_000);
+
   it("asks Checker to go on once when it stops early, then says so and leaves it to the user; a draft removed elsewhere leaves the list", async () => {
     const models = twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["holds 500 jobs"] }), say("I stopped."), say("I stopped again."), READ, put("d", "c1", "The queue holds 500 jobs."), say("Done.")], [SAME]);
     const { app, Desk, page } = await open(models);
