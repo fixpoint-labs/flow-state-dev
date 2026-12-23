@@ -33,7 +33,8 @@ npm install
 
 The `sed` line rewrites each `workspace:*` to `latest`. Skip it and `npm install` stops with an
 error naming `workspace:`. Then follow the example's README: `npm run typecheck`, `npm test`, and
-its `npx fsdev run …` lines all work from the copy. Starting from an empty folder instead? Follow
+its `npx fsdev run …` lines all work from the copy. A plugin under `plugins/` isn't an app: you install it
+into Teammates, as its README says. Starting from an empty folder instead? Follow
 the [quick start](https://flow-state.dev/docs/getting-started/quick-start).
 
 ## apps vs. examples vs. labs

@@ -1265,5 +1265,6 @@ function runMovedNameControl(work, dir) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  process.exit(main());
+  // Not `process.exit`: it ends the process with output still waiting on a pipe, so a long list hid the verdict after it.
+  process.exitCode = main();
 }

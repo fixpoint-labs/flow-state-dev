@@ -127,7 +127,8 @@ export function readmeRuns(readme) {
 /**
  * The example cells under `examplesDir`: every folder holding a
  * `package.json` (searched below folders that hold none, so `guides/*`
- * counts), named by its folder. Each has `typecheck`, `test` and `fsdev`;
+ * counts), named by its folder. A folder under `plugins/` is no app to copy out:
+ * a plugin is installed into Teammates, whose own tests read it. Each has `typecheck`, `test` and `fsdev`;
  * `build` when its manifest has a build script; `run` when its name is in
  * `keyless`, the examples whose README runs need no model key.
  *
@@ -139,6 +140,7 @@ export function exampleCells(examplesDir, keyless) {
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory() || entry.name === "node_modules") continue;
       const at = join(dir, entry.name);
+      if (at === join(examplesDir, "plugins")) continue;
       if (!existsSync(join(at, "package.json"))) {
         visit(at);
         continue;
