@@ -1,4 +1,4 @@
-/** Focus Group: a row in the sidebar that opens the group, Moderator's tool, and the flow the six customers answer in. */
+/** Focus Group: a row in the sidebar that opens the record of what customers asked for, Moderator's tool, and the flow that reads feedback and releases. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";

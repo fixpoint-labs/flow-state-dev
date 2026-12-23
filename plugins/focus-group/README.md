@@ -1,25 +1,30 @@
 # Focus Group
 
-Six invented customers who remember what they asked for. Show them each release and they react, each in their own voice. When a release doesn't have the thing they're waiting for, they say so: “You still haven't fixed export. I asked in October.”
+Keep what your customers ask for, in their own words, and check every release against it. Paste an email, call notes or reviews. Later, paste your release notes: Focus Group shows which requests they answer, which they only mention, which they skip, and which customers to tell.
 
-![Six customers at a table. Marge has her arms crossed and says you still haven't fixed export; the slip under her words shows when she asked. Otto's chair is empty.](screenshot.png)
+![A release checked against five requests: three answered, each with the line of the notes that says so, one only mentioned, one not covered, and a button to tell four customers. The customers are made up.](screenshot.png)
 
-- **The record is real, the people aren't.** What each one asked for, when, and how many releases went by is stored and shown under their words. Only the words come from a model.
-- **Nothing is settled without proof.** A customer lets go when the release really says so, in words you can see. “Planned for spring” doesn't count. You can also say you fixed it, or already have it.
-- **After three releases without it, one walks out.** At most one a release. Fix it, and they come back.
-- **Show them ideas too**, like a price or a plan. Nobody holds an idea against you.
-- **Moderator**, a teammate, reads it all and says what to fix first and who it wins back.
+- **Requests, not messages.** One paste can hold many messages. Each request is listed once, with everyone who wants it, how long they have waited and how many releases went by. When a later customer wants the same thing in other words, they join it.
+- **Nothing is taken on a model's word.** A quote is kept only if it is really in what you pasted, and a request ships only if the release notes really have the line that says so. “Planned for spring” is a mention. If the match is wrong, one press reopens the request.
+- **Check a draft before you ship it.** It changes nothing until you say it's out.
+- **Tell the customers.** When something ships, you get one drafted reply per customer, about everything of theirs. You send them yourself.
+- **Hand a request on.** Send any teammate the request, the quotes and the dates, and get a plan back. **Moderator**, a teammate, reads the whole list and says what to build next and why.
 
-The six answer on three small models, one each from OpenAI, Anthropic and Google, where the server has a key. With a key for only one, the screen says so. Showing them something makes six short model calls.
+Reading feedback, checking a release and drafting replies take one short model call each, on GPT-6 Luna, Claude Haiku 5.5 or Gemini 3.8 Flash, whichever your server has a key for first. What you paste goes to that model.
 
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/focus-group --out /tmp`
 2. In Teammates, open **Settings → Plugins**, add `/tmp/focus-group-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Focus Group** in the sidebar, then **Show them today's release**. This sample needs no model.
-4. Type what you make and press **Invite my six**.
-5. Show them an older release first, with the date it came out. Then show them today's.
+3. Press **Focus Group** in the sidebar, then **See it with sample data** and **Check a release**. The sample needs no model and stores nothing.
+4. Remove the sample, paste a real customer email and press **Find requests**.
+5. Press **Check a release** and paste your latest release notes.
+
+## Good to know
+
+- It holds 200 requests and the last 24 releases. Each user of a server has their own.
+- The counts are of the feedback you pasted, not of all your customers.
 
 ## Remove it
 
-**Settings → Plugins → Remove**. Nothing keeps running. To forget the group as well, press **Start over** in it first.
+**Settings → Plugins → Remove**. Nothing keeps running. What you stored stays on the server; to delete it too, remove the requests and releases first.

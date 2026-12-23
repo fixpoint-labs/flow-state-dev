@@ -2,7 +2,7 @@
   "name": "focus-group",
   "version": "1.0.0",
   "private": true,
-  "description": "Six invented customers who react to each release, and remember what they asked for.",
+  "description": "What your customers asked for, in their words, and which release answered it.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"

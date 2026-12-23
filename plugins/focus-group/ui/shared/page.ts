@@ -42,7 +42,7 @@ export function useRun(flow: string) {
   return useCallback(
     async <T = unknown>(action: string, input: Record<string, unknown> = {}): Promise<T> => {
       const sent = await client.flow(flow).send(action, input, { sessionId: newId(flow) });
-      const done = await sent.result({ pollMs: 100 });
+      const done = await sent.result({ pollMs: 250 });
       if (done.status !== "completed") throw new Error(done.error?.message ?? "That didn't work. Try again.");
       return done.output as T;
     },
@@ -97,24 +97,27 @@ export function useReducedMotion(): boolean {
 
 /** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
 export function useStartAtTop() {
-  const leave = useRef<() => void>(undefined);
+  const release = useRef<() => void>(undefined);
   return useCallback((node: HTMLElement | null) => {
-    leave.current?.();
-    leave.current = undefined;
+    release.current?.();
+    release.current = undefined;
     if (node === null) return;
     const toTop = () => {
       for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
     };
-    // What arrives late moves the sheet to its end again, so hold it until the user does something.
+    // What a slow read brings in moves the sheet to its end again, so hold it until the user does something.
+    // Not for ever: a screen reader or the browser's own menu can scroll without any of these.
     const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
     const stop = () => {
+      clearTimeout(limit);
       document.removeEventListener("scroll", toTop, true);
       for (const act of acts) document.removeEventListener(act, stop, true);
     };
+    const limit = setTimeout(stop, 10_000);
     document.addEventListener("scroll", toTop, true);
     for (const act of acts) document.addEventListener(act, stop, { capture: true, passive: true });
     toTop();
-    leave.current = stop;
+    release.current = stop;
   }, []);
 }
 

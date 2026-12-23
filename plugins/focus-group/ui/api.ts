@@ -1,171 +1,198 @@
-/** The group as the screen holds it: the stored one with changes not yet answered on top, or the sample, which only the page has. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, newId, useLive, useRun } from "./shared/page";
-import { PEOPLE } from "./people";
-import { apply, type Edit, type Group, type Kind, NO_GROUP, Refused, stillAnswering } from "./rules";
-import { sampleGroup, sampleReplies, sampleShow } from "./sample";
+/** What the screens do with the record: read it, change it at once, and store the change. */
+import { useCallback, useMemo, useRef, useState } from "react";
+import { errorText, useLive, useRun } from "./shared/page";
+import { apply, type Desk, type Edit, EMPTY, Refused } from "./rules";
+import { SAMPLE_NOTES, sampleChecked, sampleDesk, sampleReplies } from "./sample";
 
-type Sent = Extract<Edit, { do: "clear" | "takeBack" | "settle" | "unsettle" | "model" }>;
-export interface NewShow {
-  readonly name: string;
-  readonly date: string;
-  readonly kind: Kind;
-  readonly text: string;
-}
-/** The last change that can be taken back: what it did, and the edit that undoes it. */
+/** The changes the screen makes by itself. */
+export type Own = Exclude<Edit, { do: "add" | "check" | "replies" }>;
+/** What the last change did, and the change that takes it back, where there is one. */
 export interface Undo {
-  readonly said: string;
-  readonly edit: Sent;
+  readonly says: string;
+  readonly edit?: Own;
 }
+type Added = { readonly batch: string; readonly added: number; readonly joined: number; readonly dropped: number };
+export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+/** What was found in some feedback, in a sentence or two. */
+function foundIn({ added, joined, dropped }: Added): string {
+  const got = [added === 0 ? "" : many(added, "new request"), joined === 0 ? "" : `more on ${many(joined, "request")} you already had`].filter((one) => one !== "").join(", and ");
+  return `${got === "" ? "Nothing new was found in that." : `Found ${got}.`}${dropped === 0 ? "" : ` Left out ${many(dropped, "item")} whose quote wasn’t in the text.`}`;
+}
+export type Work = "reading" | "checking" | "writing";
+
 export interface Held {
-  readonly group: Group;
+  readonly desk: Desk;
+  readonly sample: boolean;
   readonly problem: string | undefined;
-  /** Put it in front of them. `undefined` when it can't be, with why in `problem`; else whether it was stored, once they've answered. */
-  readonly showThem: (show: NewShow) => Promise<boolean> | undefined;
-  readonly tryAgain: (show: string, who: string) => void;
-  readonly edit: (edit: Sent, undo?: Undo) => void;
-  /** Resolves with whether it was answered. */
-  readonly talk: (show: string, who: string, message: string) => Promise<boolean>;
+  /** What a model is at, started from this window. */
+  readonly work: Work | undefined;
+  readonly edit: (edit: Own, undo?: Undo) => void;
   readonly undo: Undo | undefined;
   readonly takeBack: () => void;
+  /** Whether it was read and stored. When not, `problem` says why. */
+  readonly add: (text: string, who: string, date: string) => Promise<boolean>;
+  /** The release's id, or `undefined` when it wasn't stored. */
+  readonly check: (release: { name: string; date: string; draft: boolean; text: string }) => Promise<string | undefined>;
+  readonly writeReplies: () => Promise<void>;
 }
 
-type Changed = { group: Group; refused?: string };
+type Changed = { desk: Desk; refused?: string };
 
-/** The user's own group. */
-export function useStoredGroup() {
-  const { value, failed, refresh } = useLive<Group>("focus-group", "show");
+/** The user's own record. */
+export function useDesk(): Held & { loaded: boolean; failed: string | undefined; refresh: () => void } {
+  const { value, failed, refresh } = useLive<Desk>("focus-group", "desk");
   const run = useRun("focus-group");
-  const [answered, setAnswered] = useState<Group>();
-  const [waiting, setWaiting] = useState<readonly Edit[]>([]);
+  const [answered, setAnswered] = useState<Desk>();
+  const [waiting, setWaiting] = useState<readonly Own[]>([]);
   const [problem, setProblem] = useState<string>();
+  const [work, setWork] = useState<Work>();
   const [undo, setUndo] = useState<Undo>();
 
   // The newer of the last read and the last answer: a read that started before a change can land after it.
   const base = answered !== undefined && (value === undefined || answered.version > value.version) ? answered : value;
-  const group = useMemo(
+  const desk = useMemo(
     () =>
       waiting.reduce((now, edit) => {
-        // Already in what was read.
-        if (edit.do === "show" && now.shows.some((show) => show.id === edit.show.id)) return now;
         try {
-          return apply(now, edit, Date.now());
+          return apply(now, edit);
         } catch {
-          return now;
+          return now; // Another window got there first. The server refuses it too, and its words are shown.
         }
-      }, base ?? NO_GROUP),
+      }, base ?? EMPTY),
     [base, waiting],
   );
-  const shown = useRef(group);
-  shown.current = group;
+  const shown = useRef(desk);
+  shown.current = desk;
 
-  // Answers land one by one: read more often while they do.
-  const reading = stillAnswering(group, Date.now());
-  useEffect(() => {
-    if (!reading) return;
-    const timer = setInterval(refresh, 600);
-    return () => clearInterval(timer);
-  }, [reading, refresh]);
-
-  /** Draw `edit` now if it can be done, and store it with `action`. */
   const send = useCallback(
-    async (action: string, input: Record<string, unknown>, edit?: Edit): Promise<boolean> => {
-      if (edit !== undefined) setWaiting((now) => (edit.do === "clear" ? [edit] : [...now, edit]));
+    async <T extends Changed>(action: string, input: Record<string, unknown>): Promise<T | undefined> => {
       try {
-        const done = await run<Changed>(action, input);
-        setAnswered((now) => (now === undefined || done.group.version >= now.version ? done.group : now));
-        if (done.refused !== undefined) setProblem(done.refused);
-        return done.refused === undefined;
+        const done = await run<T>(action, input);
+        setAnswered((now) => (now === undefined || done.desk.version >= now.version ? done.desk : now));
+        if (done.refused === undefined) return done;
+        setProblem(done.refused);
       } catch (error) {
+        const why = errorText(error);
         // It may have been stored and only the answer lost, so the next read decides.
-        setProblem(`That wasn't confirmed. ${errorText(error)}`);
+        setProblem(why.startsWith("Teammates isn't") ? `That wasn't confirmed. ${why}` : why);
         refresh();
-        return false;
-      } finally {
-        if (edit !== undefined) setWaiting((now) => now.filter((one) => one !== edit));
       }
+      return undefined;
     },
-    [run, refresh],
+    [refresh, run],
   );
-  /** Whether `edit` can be done to what is on screen; says why when it can't. */
-  const allowed = useCallback((edit: Edit): boolean => {
-    try {
-      apply(shown.current, edit, Date.now());
+  const store = useCallback(
+    async (edit: Own): Promise<boolean> => {
+      try {
+        apply(shown.current, edit);
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        setProblem(error.message);
+        return false;
+      }
       setProblem(undefined);
-      return true;
+      setWaiting((now) => [...now, edit]);
+      const done = await send("edit", { edit });
+      setWaiting((now) => now.filter((one) => one !== edit));
+      return done !== undefined;
+    },
+    [send],
+  );
+  const edit = useCallback(
+    (one: Own, back?: Undo) => {
+      setUndo(back);
+      void store(one).then((held) => {
+        // What wasn't stored has nothing to take back.
+        if (!held) setUndo((now) => (now === back ? undefined : now));
+      });
+    },
+    [store],
+  );
+  const takeBack = useCallback(() => {
+    if (undo?.edit === undefined) return;
+    setUndo(undefined);
+    // An Undo that wasn't stored is offered again, unless something newer can be taken back by then.
+    void store(undo.edit).then((held) => {
+      if (!held) setUndo((now) => now ?? undo);
+    });
+  }, [store, undo]);
+
+  const during = useCallback(async <T,>(what: Work, does: () => Promise<T>): Promise<T> => {
+    setProblem(undefined);
+    setUndo(undefined);
+    setWork(what);
+    try {
+      return await does();
+    } finally {
+      setWork(undefined);
+    }
+  }, []);
+  const add = useCallback(
+    (text: string, who: string, date: string) =>
+      during("reading", async () => {
+        const done = await send<Changed & Added>("add", { text, who, date });
+        if (done === undefined) return false;
+        setUndo({ says: foundIn(done), ...(done.added + done.joined === 0 ? {} : { edit: { do: "unadd", batch: done.batch } }) });
+        return true;
+      }),
+    [during, send],
+  );
+  const check = useCallback((release: Parameters<Held["check"]>[0]) => during("checking", async () => (await send<Changed & { release: string }>("check", release))?.release), [during, send]);
+  const writeReplies = useCallback(() => during("writing", async () => void (await send("replies", {}))), [during, send]);
+  return { desk, sample: false, loaded: base !== undefined, failed, refresh, problem, work, edit, undo, takeBack, add, check, writeReplies };
+}
+
+/** A record that lives in this page only, just before a release that answers some of it. */
+export function useSample(): Held {
+  const [now] = useState(() => Date.now());
+  const [desk, setDesk] = useState(() => sampleDesk(now));
+  const [undo, setUndo] = useState<Undo>();
+  const [problem, setProblem] = useState<string>();
+  const edit = (one: Own, back?: Undo) => {
+    try {
+      setDesk(apply(desk, one));
+      setProblem(undefined);
+      setUndo(back);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       setProblem(error.message);
-      return false;
     }
-  }, []);
-
-  const start = useCallback(
-    (product: string) => {
-      setProblem(undefined);
-      return send("start", { product });
+  };
+  return {
+    desk,
+    sample: true,
+    problem,
+    work: undefined,
+    edit,
+    undo,
+    takeBack: () => undo?.edit !== undefined && edit(undo.edit),
+    add: () => Promise.resolve(false),
+    check: () => {
+      const next = sampleChecked(desk, now);
+      setDesk(next);
+      return Promise.resolve(next.releases.at(-1)!.id);
     },
-    [send],
-  );
-  const showThem = useCallback(
-    (given: NewShow) => {
-      const show = { ...given, id: newId("show") };
-      const edit: Edit = { do: "show", show, run: "here" };
-      if (!allowed(edit)) return undefined;
-      setUndo(undefined);
-      return send("showThem", { show }, edit);
+    writeReplies: () => {
+      setDesk(apply(desk, { do: "replies", replies: sampleReplies(desk) }));
+      return Promise.resolve();
     },
-    [allowed, send],
-  );
-  const tryAgain = useCallback(
-    (show: string, who: string) => {
-      const edit: Edit = { do: "again", show, who, run: "here" };
-      if (allowed(edit)) void send("tryAgain", { show, who }, edit);
-    },
-    [allowed, send],
-  );
-  const edit = useCallback(
-    (one: Sent, back?: Undo) => {
-      if (!allowed(one)) return;
-      setUndo(back);
-      void send("edit", { edit: one }, one).then((held) => {
-        // What didn't hold has nothing to take back, and what it replaced can be tried again.
-        if (!held) setUndo((now) => (now === back ? undo : now));
-      });
-    },
-    [allowed, send, undo],
-  );
-  const talk = useCallback(
-    (show: string, who: string, message: string) => {
-      setProblem(undefined);
-      return send("talk", { show, who, message });
-    },
-    [send],
-  );
-  const takeBack = useCallback(() => undo !== undefined && edit(undo.edit), [edit, undo]);
-  return { group, loaded: base !== undefined, failed, refresh, problem, start, showThem, tryAgain, edit, talk, undo, takeBack };
+  };
 }
+export { SAMPLE_NOTES };
 
-/** A group that lives in this page only, one release before its best moment. `play` shows them that release. */
-export function useSampleGroup() {
-  const [group, setGroup] = useState(() => sampleGroup(Date.now()));
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const play = useCallback(() => {
-    const now = Date.now();
-    const show = sampleShow(now);
-    setGroup((held) => apply(held, { do: "show", show, run: "sample" }, now));
-    timers.current = PEOPLE.map(({ id }, i) => setTimeout(() => setGroup((held) => apply(held, { do: "answer", show: show.id, who: id, run: "sample", reply: sampleReplies(now)[id]! }, now)), 900 + i * 250));
-  }, []);
-  return { group, play };
-}
+/** Whether a model can read feedback. `undefined` until read. */
+export const useReady = () => useLive<boolean>("focus-group", "ready").value;
 
-/** The models a customer can answer on. `undefined` until read. */
-export const useModels = () => useLive<readonly string[]>("focus-group", "models").value;
-
-/** `value`, kept in this browser under `key`. */
-export function useKept(key: string, first: string): [string, (value: string) => void] {
-  const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
-  useEffect(() => localStorage.setItem(key, value), [key, value]);
-  return [value, setValue];
+/** Text kept in this browser under `key`, so closing the sheet loses nothing half-written. */
+export function useKept(key: string): [string, (value: string) => void] {
+  const [value, setValue] = useState(() => localStorage.getItem(key) ?? "");
+  const set = useCallback(
+    (next: string) => {
+      setValue(next);
+      if (next === "") localStorage.removeItem(key);
+      else localStorage.setItem(key, next);
+    },
+    [key],
+  );
+  return [value, set];
 }
