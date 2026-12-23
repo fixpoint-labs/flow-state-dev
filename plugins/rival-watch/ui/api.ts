@@ -5,16 +5,13 @@ import { errorText, messageTeammate, useLive, usePageClient, useRun, useTeam } f
 import { type Act, apply, type Change, LONGEST, messageFor, Refused, type Watch } from "./rules";
 
 const FLOW = "rival-watch";
-/** What the sidebar shows. */
 export interface Row {
   readonly pages: number;
   readonly fresh: number;
   readonly newest: string | null;
 }
-/** The sidebar's line, kept current. */
 export const useRow = () => useLive<Row>(FLOW, "row").value;
 
-/** A teammate a response can be handed to. */
 export interface Teammate {
   readonly id: string;
   readonly name: string;

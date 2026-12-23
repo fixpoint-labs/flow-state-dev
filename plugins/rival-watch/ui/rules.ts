@@ -13,9 +13,7 @@ export interface Edit {
   /** Lines of this edit that weren't kept, on each side. */
   readonly cut: { readonly before: number; readonly after: number };
 }
-/** What a change is about. */
 export const KINDS = ["price", "plan", "product", "message", "other"] as const;
-/** One of {@link KINDS}. */
 export type Kind = (typeof KINDS)[number];
 
 /** What the model made of a change. */
@@ -64,7 +62,6 @@ export interface Small {
   readonly after: string;
   readonly why: string;
 }
-/** Why a page has no reading this morning. `gone`: most of its text went, and the user has to say whether that is right. */
 export interface Trouble {
   /** `gone`: most of the text is missing, and only the user can say whether that is right. */
   readonly kind: "failed" | "gone";
@@ -86,7 +83,6 @@ export interface Page {
   /** A few telling lines of the page as it is, for the days before anything changed. */
   readonly facts: readonly string[];
 }
-/** The whole record of one user. */
 export interface Watch {
   readonly pages: readonly Page[];
   readonly changes: readonly Change[];
@@ -99,12 +95,10 @@ export interface Watch {
   readonly checking: number;
   readonly version: number;
 }
-/** The record before anything is watched. */
 export const NOTHING: Watch = { pages: [], changes: [], small: [], about: "", timeZone: "UTC", paused: false, checking: 0, version: 0 };
 
 /** How much is kept: pages, changes and small changes in all, edits in a change, lines in an edit, and lines of a page. */
 export const MOST = { pages: 10, changes: 120, small: 40, edits: 6, linesInEdit: 10, lines: 2000 } as const;
-/** The longest each text may be, in characters. */
 export const LONGEST = { rival: 40, url: 500, about: 200, headline: 80, why: 180, response: 320, request: 600, answer: 6000, line: 400 } as const;
 /** The hour each morning's check is due, in the user's own time zone. */
 export const HOUR = 8;
@@ -132,7 +126,6 @@ export const keyOf = (line: string): string =>
     .trim();
 
 const wordsIn = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.split(/\s+/).filter(Boolean).length, 0);
-/** How many words `lines` hold. */
 export const countWords = wordsIn;
 
 /** Words that make a line worth telling whatever else is true of it: money, limits, plans, time to try. */
@@ -364,7 +357,6 @@ function clock(at: number, timeZone: string): number {
   const of = (type: string) => Number(parts.find((part) => part.type === type)!.value);
   return ((of("hour") * 60 + of("minute")) * 60 + of("second")) * 1000 + (at % 1000);
 }
-/** Whether this machine knows the time zone `name`. */
 export function isTimeZone(name: string): boolean {
   try {
     new Intl.DateTimeFormat("en", { timeZone: name });
@@ -424,7 +416,6 @@ export function headlineOf(change: Change): string {
   return `${change.rival} changed ${quote(before)} to ${quote(after)}`;
 }
 
-/** Whether two names mean the same rival. */
 export const sameRival = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 const NTH = ["", "", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth"];
 const OF_KIND: Partial<Record<Kind, string>> = { price: "price change", plan: "change to its plans", product: "product change", message: "change of message" };
@@ -462,7 +453,6 @@ export function messageFor(change: Change, request: string, about = ""): string 
 
 // --- The record --------------------------------------------------------------------------------
 
-/** A rival's name taken from the address of its page. */
 export const freshRival = (url: string): string => {
   const host = new URL(url).hostname.replace(/^www\./, "");
   const labels = host.split(".");
@@ -508,7 +498,6 @@ export type Act =
 
 /** A handover nobody confirmed within this long can be tried again. */
 export const HANDING_ENDS = 60_000;
-/** Whether `change` can be handed over now. */
 export const canHandOver = (change: Change, now: number): boolean => change.handover === null || change.handover.state === "failed" || (change.handover.state === "sending" && now - change.handover.at > HANDING_ENDS);
 
 /** The record after `act`. Throws {@link Refused} when the rules turn it down. */
