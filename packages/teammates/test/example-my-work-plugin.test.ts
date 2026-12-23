@@ -16,11 +16,12 @@ describe("my-work plugin", () => {
     expect(files).not.toContain("screenshot.png");
   });
 
-  it("adds one row and one sheet, and no teammate", async () => {
+  it("adds one page, and no teammate", async () => {
     const app = await openPlugin(SLUG);
     const mine = async (slot: string) => (await app.fills(slot)).filter((fill) => fill.key.includes(SLUG));
-    expect(await mine("sectionItems")).toMatchObject([{ key: "workers/my-work", fields: { opens: "my-work/main" } }]);
-    expect(await mine("sheets")).toMatchObject([{ key: "my-work/main", title: "My Work" }]);
+    expect(await mine("pages")).toMatchObject([{ key: SLUG, title: "My Work" }]);
+    // The row and the sheet are for a Teammates without pages.
+    expect([...(await mine("sectionItems")), ...(await mine("sheets"))]).toEqual([]);
     const team = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string }[];
     expect(team.map((one) => one.id)).toContain(LEAD);
     expect(team.filter((one) => one.id.includes(SLUG))).toEqual([]);
