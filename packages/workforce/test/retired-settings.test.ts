@@ -85,17 +85,22 @@ describe("a setting the agent flow retired", () => {
   });
 
   // A stored value that still says something is never dropped untold.
-  it("a worker stored with a value its flow won't drop is out of order, naming the setting, and one it drops still runs", async () => {
+  it("a worker stored with a value its flow won't drop can't run, naming the setting, and one it drops still runs", async () => {
     const stores = await storedBeforeRetirement();
-    const read = async (drops: (value: unknown) => boolean) => {
+    const talk = async (drops: (value: unknown) => boolean) => {
       const after = host(stores, true, { name: "harness", drops });
       try {
-        return (await after.client("alice").roster()).find((worker) => worker.id === "scout");
+        const conv = await after.create("alice", "agent", { state: { workerId: "scout" } });
+        if (conv.body.session === undefined) return JSON.stringify(conv.body);
+        const turn = await after.act("alice", conv.body.session.id, "respond", { message: "hello" }, "agent");
+        return turn.error === undefined ? undefined : messageOf(turn.error);
+      } catch (refused) {
+        return messageOf(refused);
       } finally {
         await after.dispose();
       }
     };
-    expect((await read((value) => value === "codex"))?.problems ?? []).toEqual([]);
-    expect(JSON.stringify((await read((value) => value === "cursor"))?.problems)).toContain("harness");
+    expect(await talk((value) => value === "codex")).toBeUndefined();
+    expect(await talk((value) => value === "cursor")).toMatch(/Worker "scout" can't run: .*harness/);
   });
 });
