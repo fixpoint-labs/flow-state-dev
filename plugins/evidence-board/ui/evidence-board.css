@@ -447,6 +447,25 @@
   font-weight: 500;
   color: var(--ink2);
 }
+.eb-tag[data-tone="open"] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--red);
+  color: var(--red);
+}
+.eb-words {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.eb-words summary {
+  font-size: 12px;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.eb-words q {
+  display: block;
+  padding: var(--s1) 0 0 var(--s3);
+  overflow-wrap: anywhere;
+}
 .eb-doubt {
   display: flex;
   flex-wrap: wrap;

@@ -3,6 +3,9 @@
  * say what the evidence favors and what that depends on, and what Analyst can and can't do. Its
  * screens: `example-evidence-board-ui.test.tsx`.
  */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -159,6 +162,15 @@ const edit = async (app: OpenedPlugin, edits: Edit[], user?: string) => {
   const sent = await app.client(user).flow(SLUG).send("edit", { edits }, { sessionId: `edit-${(sessions += 1)}` });
   return (await sent.result()) as { status: string; output: { board: Board; refused?: string } };
 };
+/** Commit a file to the project of the app opened last: a project's files are read as committed. */
+const write = (path: string, text: string) => {
+  const repo = join(process.env.HOME!, "../repo");
+  const file = join(repo, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  execFileSync("git", ["-C", repo, "add", "-f", path]);
+  execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", path]);
+};
 const turn = async (app: OpenedPlugin, worker: string, message: string) => {
   const workforce = createWorkforceClient(app.client());
   const session = await workforce.ensureWorkerSession({ worker });
@@ -175,25 +187,35 @@ describe("evidence-board plugin", () => {
   });
 
   it("lets Analyst add evidence with its source and doubt it, and leaves counting and deciding to the user", async () => {
-    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: [], rulesOut: ["a"] };
+    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: [], rulesOut: ["a"], quote: "the queue was full from 9 to 11" };
+    const real = { ...found, source: "logs/worker.txt" };
     const { resolver, calls } = scriptedModel([
       callTool("readEvidenceBoard", { question: "q" }),
       callTool("addEvidence", { ...found, source: " " }),
-      callTool("addEvidence", { ...found, source: "logs/worker.txt", against: ["b"] }),
-      callTool("addEvidence", { ...found, source: "logs/worker.txt", supports: [], rulesOut: [] }),
-      callTool("addEvidence", { ...found, source: "logs/worker.txt" }),
+      callTool("addEvidence", real), // Not opened yet.
+      callTool("readProjectSource", { path: "logs/worker.txt" }),
+      callTool("addEvidence", { ...real, against: ["b"] }),
+      callTool("addEvidence", { ...real, supports: [], rulesOut: [] }),
+      callTool("addEvidence", { ...real, quote: "the queue was full from 9 to 1" }),
+      callTool("addEvidence", { ...real, quote: "" }),
+      callTool("addEvidence", { ...found, source: "somewhere/else.txt" }),
+      callTool("addEvidence", { ...real, text: "It felt slow", quote: "", rulesOut: [] }),
       callTool("doubtEvidence", { question: "q", evidence: "1", why: "That is a guess." }),
       say("It favors B."),
     ]);
     let app = await openPlugin(SLUG, { model: resolver });
+    write("logs/worker.txt", "# Tuesday\n\nThe queue was **full**\nfrom 9 to 11. Then it drained.\n");
     await edit(app, [OPEN, answer("a"), answer("b"), fact("1", "weak", { a: "for" })]);
     expect((await turn(app, ANALYST, "Question q")).status).toBe("completed");
 
     expect(calls[1]!.prompt).toContain("Answer a, score +1: Answer a");
     expect(calls[2]!.prompt).toContain("Not done. Evidence needs its source.");
-    expect(calls[3]!.prompt).toContain("Evidence does one thing to each answer. Name each answer once.");
-    expect(calls[4]!.prompt).toContain("Evidence has to do something to at least one answer.");
-    expect(calls[5]!.prompt).toContain("Favors “Answer b”");
+    expect(calls[3]!.prompt).toContain("Those words aren't in any file or page you opened");
+    expect(calls[5]!.prompt).toContain("Evidence does one thing to each answer. Name each answer once.");
+    expect(calls[6]!.prompt).toContain("Evidence has to do something to at least one answer.");
+    expect(calls[7]!.prompt.split("Those words aren't in any")).toHaveLength(3); // "9 to 1" isn't "9 to 11".
+    expect(calls[8]!.prompt).toContain("Only evidence with its source's own words can rule an answer out.");
+    expect(calls[9]!.prompt).toContain("Favors “Answer b”");
     expect(calls[0]!.tools).toEqual(expect.arrayContaining(["addEvidence", "doubtEvidence", "openEvidenceQuestion", "addPossibleAnswer"]));
     expect(calls[0]!.tools.filter((name) => /decide|aside/i.test(name))).toEqual([]);
 
@@ -201,8 +223,13 @@ describe("evidence-board plugin", () => {
     const [question] = (await shown(app)).questions;
     expect(question!.evidence).toMatchObject([
       { id: "1", aside: false, doubt: { by: "Analyst", why: "That is a guess." } },
-      { text: "The queue was full", source: "logs/worker.txt", by: "Analyst", marks: { a: "out", b: "for" } },
+      // The file the words stand in, not the one that was named.
+      { text: "The queue was full", source: "logs/worker.txt", quote: "the queue was full from 9 to 11", by: "Analyst", marks: { a: "out", b: "for" } },
+      { text: "It felt slow", quote: "", marks: { b: "for" } },
     ]);
+    expect(missing(question!)).toContain("1 piece of evidence isn't confirmed: no words from the source back it up.");
+    expect(writeUp(question!)).toContain("  - The source says: “the queue was full from 9 to 11”");
+    expect(writeUp(question!)).toContain("  - Not confirmed: no words from the source were found there.");
     // Another user of the same app has a board of their own.
     expect((await shown(app, "bob")).questions).toEqual([]);
   });
@@ -220,6 +247,19 @@ describe("evidence-board plugin", () => {
     expect(calls[5]!.prompt).toContain(`Question ${question!.id}: Why was it slow? Now: No evidence yet.`);
     await turn(app, "teammates.writer", "Hi");
     expect(calls.at(-1)!.tools.filter((name) => /Evidence|PossibleAnswer/.test(name))).toEqual([]);
+  });
+
+  it("lets Analyst open no second question from the conversation of the first, whatever it calls it", async () => {
+    const { resolver, calls } = scriptedModel([callTool("openEvidenceQuestion", { text: "In other words?", answers: ["One", "Two"] }), say("Fine.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await edit(app, [OPEN]);
+    const workforce = createWorkforceClient(app.client());
+    const { flowKind } = await workforce.ensureWorkerSession({ worker: ANALYST });
+    await app.client().flow(flowKind).createSession({ sessionId: "evidence-q-find", state: { workerId: ANALYST } } as never);
+    await (await workforce.send("evidence-q-find", "Find facts for question q")).requestId;
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1]!.prompt).toContain("That question is on the board already, as q.");
+    expect((await shown(app)).questions).toHaveLength(1);
   });
 
   it("shows Analyst a reply as quoted lines that can't pass for the board's own", async () => {
@@ -248,7 +288,7 @@ describe("evidence-board plugin", () => {
       addAnswer: [answer("a"), answer("b")],
       addEvidence: [fact("1", "strong", { a: "for" }), { do: "addEvidence", question: "q", evidence: { id: "2", text: "Two", by: "Analyst", aside: true, doubt }, at: 0 }],
       changeAnswer: [{ do: "changeAnswer", question: "q", id: "a", text: "The first" }],
-      changeEvidence: [{ do: "changeEvidence", question: "q", id: "1", text: "Uno", source: "log.txt", weight: "weak", doubt }, aside("2", false), { do: "changeEvidence", question: "q", id: "1", doubt: { ...doubt, kept: true } }, { do: "changeEvidence", question: "q", id: "1", doubt: null }],
+      changeEvidence: [{ do: "changeEvidence", question: "q", id: "1", text: "Uno", source: "log.txt", quote: "It says so.", weight: "weak", doubt }, aside("2", false), { do: "changeEvidence", question: "q", id: "1", doubt: { ...doubt, kept: true } }, { do: "changeEvidence", question: "q", id: "1", doubt: null }],
       mark: [{ do: "mark", question: "q", evidence: "2", answer: "b", side: "against" }, { do: "mark", question: "q", evidence: "1", answer: "a", side: "out" }, { do: "mark", question: "q", evidence: "1", answer: "a", side: null }],
       decide: [decide("a"), { do: "decide", question: "q", decision: null }, decide("a")],
       // Taking an answer away and putting it back keeps what the evidence did to it.

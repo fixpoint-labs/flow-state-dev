@@ -16,7 +16,7 @@ const day = z.string().regex(/^\d{4}-\d\d-\d\d$/);
 const text = (most: number) => z.string().max(most);
 
 const answer = z.object({ id, text: text(LONGEST.answer), by });
-const evidence = z.object({ id, text: text(LONGEST.evidence), source: text(LONGEST.source), weight, by, marks, aside: z.boolean(), doubt });
+const evidence = z.object({ id, text: text(LONGEST.evidence), source: text(LONGEST.source), quote: text(LONGEST.quote), weight, by, marks, aside: z.boolean(), doubt });
 const reply = z.object({ from: by, text: text(LONGEST.reply) });
 const question = z.object({
   id,
@@ -42,10 +42,10 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({
     do: z.literal("addEvidence"),
     question: id,
-    evidence: z.object({ id, text: z.string(), source: z.string().optional(), weight: weight.optional(), by: by.optional(), marks: marks.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
+    evidence: z.object({ id, text: z.string(), source: z.string().optional(), quote: z.string().optional(), weight: weight.optional(), by: by.optional(), marks: marks.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
     at: at.optional(),
   }),
-  z.object({ do: z.literal("changeEvidence"), question: id, id, text: z.string().optional(), source: z.string().optional(), weight: weight.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
+  z.object({ do: z.literal("changeEvidence"), question: id, id, text: z.string().optional(), source: z.string().optional(), quote: z.string().optional(), weight: weight.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
   z.object({ do: z.literal("dropEvidence"), question: id, id }),
   z.object({ do: z.literal("mark"), question: id, evidence: id, answer: id, side: side.nullable() }),
   z.object({ do: z.literal("decide"), question: id, decision: z.object({ answer: id, note: z.string(), on: day, margin: z.number() }).nullable() }),

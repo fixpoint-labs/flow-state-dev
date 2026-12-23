@@ -3,7 +3,7 @@ import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState 
 import type { Held } from "./api";
 import { TooLong, tooLong } from "./field";
 import { useEscape } from "./focus";
-import { COUNTS, type Edit, type Evidence, freshId, hinges, LONGEST, MOST, type Question, saysNothing, type Side, signed, type Standing, standings, type Weight, withoutIt } from "./rules";
+import { COUNTS, type Edit, type Evidence, freshId, hinges, LONGEST, MOST, type Question, saysNothing, type Side, signed, type Standing, standings, unconfirmed, type Weight, withoutIt } from "./rules";
 import { Button } from "./shared/parts";
 
 type Props = { held: Held; question: Question };
@@ -180,7 +180,7 @@ function SayWhy({ change, onDone }: { change: Change; onDone: () => void }) {
   );
 }
 
-type Change = (change: Partial<Pick<Evidence, "text" | "source" | "weight" | "aside" | "doubt">>, said: string) => boolean;
+type Change = (change: Partial<Pick<Evidence, "text" | "source" | "quote" | "weight" | "aside" | "doubt">>, said: string) => boolean;
 
 function Line({ held, question, all, piece, decides }: Props & { all: readonly Standing[]; piece: Evidence; decides: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -223,6 +223,11 @@ function Line({ held, question, all, piece, decides }: Props & { all: readonly S
                   Could change it
                 </span>
               ) : null}
+              {unconfirmed(piece) ? (
+                <span className="eb-tag" data-tone="open" title="No words from the source back this up. Open the source before you rely on it.">
+                  Not confirmed
+                </span>
+              ) : null}
               {!piece.aside && saysNothing(question, piece) ? <span className="eb-tag">Same for every answer</span> : null}
               {!piece.aside && (piece.doubt === null || piece.doubt.kept) ? (
                 <button type="button" className="eb-plain" onClick={() => change({ aside: true }, "Set aside.")}>
@@ -240,6 +245,12 @@ function Line({ held, question, all, piece, decides }: Props & { all: readonly S
                 </button>
               ) : null}
             </span>
+            {piece.quote === "" ? null : (
+              <details className="eb-words">
+                <summary title="These words were found in the source. Whether they prove the point is yours to judge.">Words from the source</summary>
+                <q>{piece.quote}</q>
+              </details>
+            )}
             {piece.doubt === null ? null : <Doubt piece={piece} change={change} />}
             {saying && piece.aside && piece.doubt === null ? <SayWhy change={change} onDone={() => setSaying(false)} /> : null}
           </>
@@ -265,7 +276,7 @@ function Line({ held, question, all, piece, decides }: Props & { all: readonly S
   );
 }
 
-function EditEvidence({ piece, onSave, onRemove, onClose }: { piece: Evidence; onSave: (next: { text: string; source: string }) => void; onRemove: () => void; onClose: () => void }) {
+function EditEvidence({ piece, onSave, onRemove, onClose }: { piece: Evidence; onSave: (next: { text: string; source: string; quote: string }) => void; onRemove: () => void; onClose: () => void }) {
   const [text, setText] = useState(piece.text);
   const [source, setSource] = useState(piece.source);
   const form = useEscape(text !== piece.text || source !== piece.source, onClose);
@@ -273,7 +284,7 @@ function EditEvidence({ piece, onSave, onRemove, onClose }: { piece: Evidence; o
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (text.trim() === piece.text && source.trim() === piece.source) onClose();
-    else onSave({ text, source });
+    else onSave({ text, source, quote: source.trim() === piece.source ? piece.quote : "" }); // The words were the old source's.
   };
   return (
     <form ref={form} className="eb-form" aria-label="Change the evidence" onSubmit={save}>

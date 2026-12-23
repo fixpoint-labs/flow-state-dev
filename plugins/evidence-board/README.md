@@ -27,12 +27,12 @@ Use it for a choice between options, or for a "why did this happen" with several
 
 One teammate comes with the plugin.
 
-- **Find evidence** has Analyst look in your project's files and on the web for facts that tell the answers apart, each with its source. Web search needs a search key in Teammates; without one, Analyst can still open pages it knows and read your project.
+- **Find evidence** has Analyst look in your project's files and on the web for facts that tell the answers apart, each with its source and the source's own words. Web search needs a search key in Teammates; without one, Analyst can still open pages it knows and read your project. It reads project files as they were last committed.
 - **Challenge the answer** has it try to prove the favored answer wrong, starting with the requirements it has to meet, in a conversation that hasn't seen the search, so it doesn't defend its own work.
 
 Analyst can add answers, evidence and doubts. Setting evidence aside and deciding stay with you. Chief of Staff knows about Analyst, and can hand it a question from the chat.
 
-How strong a piece of evidence is, what it says about an answer and whether it rules one out are judgments, Analyst's too. Nothing checks that a source says what Analyst wrote. Read the sources before you rely on it.
+How strong a piece of evidence is, what it says about an answer and whether it rules one out are judgments, Analyst's too. The words Analyst quotes are looked up in the file or page it opened, and evidence without them is marked **Not confirmed**. Whether those words prove the point is not checked. Read the sources before you rely on it.
 
 The board holds 20 questions, each with 5 answers and 30 pieces of evidence.
 

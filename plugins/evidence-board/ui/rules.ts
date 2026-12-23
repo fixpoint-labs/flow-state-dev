@@ -23,6 +23,8 @@ export interface Evidence {
   readonly text: string;
   /** Where it comes from: an address, a path or a few words. Empty when nobody said. */
   readonly source: string;
+  /** The source's own words. A teammate's were found there, or this is empty. */
+  readonly quote: string;
   readonly weight: Weight;
   readonly by: string;
   /** What it does to each answer, by the answer's id. One it says nothing about is left out. */
@@ -60,7 +62,7 @@ export interface Board {
 /** How many of each the board holds. */
 export const MOST = { questions: 20, answers: 5, evidence: 30 } as const;
 /** How long each text may be, in characters. */
-export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 2_000, why: 160, note: 600, reply: 6_000 } as const;
+export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 2_000, quote: 400, why: 160, note: 600, reply: 6_000 } as const;
 /** What a piece of evidence adds to an answer it supports, or takes from one it argues against. */
 export const COUNTS: Readonly<Record<Weight, number>> = { strong: 3, weak: 1 };
 export const EMPTY: Board = { questions: [], version: 0 };
@@ -77,7 +79,7 @@ export type Edit =
   | { readonly do: "changeAnswer"; readonly question: string; readonly id: string; readonly text: string }
   | { readonly do: "dropAnswer"; readonly question: string; readonly id: string }
   | { readonly do: "addEvidence"; readonly question: string; readonly evidence: NewEvidence; readonly at?: number }
-  | ({ readonly do: "changeEvidence"; readonly question: string; readonly id: string } & Partial<Pick<Evidence, "text" | "source" | "weight" | "aside" | "doubt">>)
+  | ({ readonly do: "changeEvidence"; readonly question: string; readonly id: string } & Partial<Pick<Evidence, "text" | "source" | "quote" | "weight" | "aside" | "doubt">>)
   | { readonly do: "dropEvidence"; readonly question: string; readonly id: string }
   | { readonly do: "mark"; readonly question: string; readonly evidence: string; readonly answer: string; readonly side: Side | null }
   | { readonly do: "decide"; readonly question: string; readonly decision: Decision | null }
@@ -132,19 +134,20 @@ function changed(question: Question, edit: WithinQuestion): Question {
       return { ...question, answers: answers.filter((one) => one !== answer), evidence: evidence.map((one) => ({ ...one, marks: without(one.marks, answer.id) })) };
     }
     case "addEvidence": {
-      const { id, text, source = "", weight = "weak", by = "You", marks = {}, aside = false, doubt = null } = edit.evidence;
+      const { id, text, source = "", quote = "", weight = "weak", by = "You", marks = {}, aside = false, doubt = null } = edit.evidence;
       if (evidence.some((one) => one.id === id)) return question;
       if (evidence.length >= MOST.evidence) throw new Refused(`A question holds ${MOST.evidence} pieces of evidence. Remove one first.`);
       for (const answer of Object.keys(marks)) found(answers, answer, "answer");
-      return { ...question, evidence: put(evidence, { id, text: words(text, LONGEST.evidence, "Evidence"), source: optional(source, LONGEST.source, "The source"), weight, by, marks, aside, doubt }, edit.at) };
+      return { ...question, evidence: put(evidence, { id, text: words(text, LONGEST.evidence, "Evidence"), source: optional(source, LONGEST.source, "The source"), quote: optional(quote, LONGEST.quote, "The quote"), weight, by, marks, aside, doubt }, edit.at) };
     }
     case "changeEvidence": {
       const piece = found(evidence, edit.id, "evidence");
-      const { text = piece.text, source = piece.source, weight = piece.weight, aside = piece.aside, doubt = piece.doubt } = edit;
+      const { text = piece.text, source = piece.source, quote = piece.quote, weight = piece.weight, aside = piece.aside, doubt = piece.doubt } = edit;
       const next: Evidence = {
         ...piece,
         text: words(text, LONGEST.evidence, "Evidence"),
         source: optional(source, LONGEST.source, "The source"),
+        quote: optional(quote, LONGEST.quote, "The quote"),
         weight,
         aside,
         doubt: doubt === null ? null : { ...doubt, why: words(doubt.why, LONGEST.why, "A doubt") },
@@ -261,6 +264,9 @@ export function dependsOn(question: Question): string {
 /** Whether `piece` says the same about every answer, so it can't help to choose between them. */
 export const saysNothing = (question: Question, piece: Evidence): boolean => question.answers.length > 1 && new Set(question.answers.map((answer) => piece.marks[answer.id])).size === 1 && Object.keys(piece.marks).length > 0;
 
+/** Whether a teammate added it without words that were found in its source. */
+export const unconfirmed = (piece: Evidence): boolean => piece.by !== "You" && piece.quote === "";
+
 /** What is still missing before this is worth deciding on. */
 export function missing(question: Question): readonly string[] {
   const { all, leader } = standings(question);
@@ -278,6 +284,8 @@ export function missing(question: Question): readonly string[] {
     const same = then.leader?.id === leader?.id && then.tied === standings(question).tied;
     found.push(`${plain(doubts.length, "doubt isn't", "doubts aren't")} settled. ${same ? "The answer stays the same either way." : `If ${doubts.length === 1 ? "it holds" : "they hold"}, ${leads(then)}.`}`);
   }
+  const unproven = counted.filter(unconfirmed).length;
+  if (unproven > 0) found.push(`${plain(unproven, "piece of evidence isn't", "pieces of evidence aren't")} confirmed: no words from the source back ${unproven === 1 ? "it" : "them"} up.`);
   const bareSource = counted.filter((piece) => piece.source === "").length;
   if (bareSource > 0) found.push(`${plain(bareSource, "piece of evidence has", "pieces of evidence have")} no source.`);
   return found;
@@ -340,6 +348,7 @@ export function writeUp(question: Question): string {
     const { doubt, aside } = piece;
     return [
       `- ${piece.text} (${piece.weight}; ${does}${piece.by === "You" ? "" : `; added by ${piece.by}`}). ${piece.source === "" ? "No source given." : `Source: ${piece.source}`}`,
+      ...(piece.quote === "" ? (unconfirmed(piece) ? ["  - Not confirmed: no words from the source were found there."] : []) : [`  - The source says: “${piece.quote}”`]),
       ...(doubt === null ? (aside ? ["  - Set aside without a reason."] : []) : [`  - ${aside ? "Set aside" : doubt.kept ? "Doubted, and kept" : "Doubted, not settled"}: ${doubt.why}${doubt.by === "You" ? "" : ` (${doubt.by})`}`]),
     ].join("\n");
   };

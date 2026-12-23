@@ -37,7 +37,7 @@ const AS_STORED: Edit[] = [
   { do: "open", id: "q", text: "Why was it slow?" },
   { do: "addAnswer", question: "q", answer: { id: "a", text: "The queue filled up" } },
   { do: "addAnswer", question: "q", answer: { id: "b", text: "A bad deploy" } },
-  { do: "addEvidence", question: "q", evidence: { id: "1", text: "Full from 9 to 11", source: "https://www.example.com/graph", weight: "strong", marks: { a: "for" }, doubt: { by: "Analyst", why: "Wrong server." } } },
+  { do: "addEvidence", question: "q", evidence: { id: "1", text: "Full from 9 to 11", source: "https://www.example.com/graph", quote: "Queue full, 9:00 to 11:00", by: "Analyst", weight: "strong", marks: { a: "for" }, doubt: { by: "Analyst", why: "Wrong server." } } },
   { do: "addEvidence", question: "q", evidence: { id: "2", text: "Deployed at 9", source: "https://[broken", marks: { b: "for" } } },
 ];
 const later = { timeout: 5_000 };
@@ -151,6 +151,13 @@ describe("evidence-board screens", () => {
     fill("What you found", "Deployed at 9:05");
     press("Save");
     expect(await screen.findByRole("button", { name: "Deployed at 9:05" })).toBeTruthy();
+    // Another source hasn't said the old one's words.
+    press("Full from 9 to 11");
+    fill("Where it comes from", "logs/other.txt");
+    press("Save");
+    expect(screen.getByText("Not confirmed")).toBeTruthy();
+    press("Undo");
+    expect(screen.queryByText("Not confirmed")).toBeNull();
     press("Keep counting it");
     await waitFor(async () => expect((await stored(app)).questions[0]!.evidence).toMatchObject([{ doubt: { kept: true }, marks: { a: "for" } }, { text: "Deployed at 9:05", weight: "weak" }]), later);
   });
