@@ -32,7 +32,7 @@ import { filingSessionIdOf } from "../conversation-board/filing-session";
 import { turnConfigOf, verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import type { WorkerInstallation } from "../workers/installation";
-import { readRosterEntries, type RosterEntry } from "../workers/roster-view";
+import { readRosterEntries, type RosterEntry, type RosterResources } from "../workers/roster-view";
 import { DELEGATE_TAKES, createDelegateCheck, flowTakes, type DelegateTakes } from "./delegate-check";
 import { declarationOfFlow } from "../task-input/declaration";
 import { ADD_DELEGATE, ALL_DELEGATES, LIST_DELEGATES, MAX_DELEGATES, REMOVE_DELEGATE, SET_FALLBACK } from "./delegate-keys";
@@ -185,7 +185,8 @@ export async function turnDelegates(installation: WorkerInstallation, ctx: Block
   const defaults = await withRoster(installation, ctx, delegateDefaultsOf(turnConfigOf(ctx)));
   const { delegates } = currentDelegates(ctx.session.state, defaults);
   if (delegates.length === 0) return [];
-  const roster = new Map((await readRosterEntries(ctx as never, installation)).map((entry) => [entry.id, entry]));
+  const resources = ctx.resources as unknown as RosterResources;
+  const roster = new Map((await readRosterEntries({ resources }, installation)).map((entry) => [entry.id, entry]));
   return delegates.map(({ worker }) => {
     const entry = roster.get(worker);
     return entry === undefined ? { worker } : { worker, entry };
