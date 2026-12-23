@@ -42,7 +42,7 @@ function Sample({ onHide, back }: { onHide: () => void; back: boolean }) {
       <p className="bk-sample">
         <PluginIcon size={28} />
         <span>
-          <strong>Sample.</strong> A made-up team, real prices.
+          <strong>Sample.</strong> A made-up team<span className="bk-wide">, real prices</span>.
         </span>
         <Button look="quiet" onClick={onHide}>
           {back ? "Back to your team" : "Hide sample"}

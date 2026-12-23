@@ -49,11 +49,13 @@ export interface Try {
   readonly at: number;
   readonly answers: Readonly<Record<Side, string>> | null;
   readonly used: Readonly<Record<Side, Tokens | null>>;
+  /** The UTC day `used` was counted on, once it was. */
+  readonly counted: string | null;
   readonly failed: string | null;
   readonly pick: Choice | null;
 }
 /** A try as the page gets it: until there is a pick, nothing that tells which model wrote which answer. */
-export interface ShownTry extends Omit<Try, "first" | "answers" | "used"> {
+export interface ShownTry extends Omit<Try, "first" | "answers" | "used" | "counted"> {
   readonly first: Side | null;
   readonly answers: readonly [string, string] | null;
   readonly used: Try["used"] | null;
@@ -105,7 +107,7 @@ export const plainId = (model: string): string =>
     .replace(/-20\d{6}$/, "");
 export const sameModel = (a: string, b: string): boolean => plainId(a) === plainId(b);
 
-/** A model's name for a person: `openai/gpt-6-luna` is "GPT 6 Luna". */
+/** A model's name as shown: `openai/gpt-6-luna` is "GPT 6 Luna". */
 export function modelName(model: string): string {
   const words = model.slice(model.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
@@ -149,6 +151,8 @@ export interface Cost extends Tokens {
   readonly sources: readonly SourceCost[];
   /** Its part of the whole, 0 to 1: of the money when any is known, else of the tokens. `null` when it has no price and others do. */
   readonly share: number | null;
+  /** `share` in words. Together they come to 100%. */
+  readonly part: string;
 }
 export interface Spend {
   readonly costs: readonly Cost[];
@@ -191,13 +195,23 @@ export function spendOf(usage: readonly Usage[], prices: Prices): Spend {
   });
   const usd = sumOf(bare.map((one) => one.usd));
   const tokens = bare.reduce((sum, one) => sum + tokensOf(one), 0);
-  const part = (one: (typeof bare)[number]): number | null => (usd !== null && usd > 0 ? (one.usd === null ? null : one.usd / usd) : tokens === 0 ? null : tokensOf(one) / tokens);
+  const shareOf = (one: (typeof bare)[number]): number | null => (usd !== null && usd > 0 ? (one.usd === null ? null : one.usd / usd) : tokens === 0 ? null : tokensOf(one) / tokens);
+  const costs = bare.map((one) => ({ ...one, share: shareOf(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a));
+  const parts = wholes(costs.map((one) => one.share ?? 0));
   return {
-    costs: bare.map((one) => ({ ...one, share: part(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a)),
+    costs: costs.map((one, at) => ({ ...one, part: one.share === null ? "" : said(parts[at]!, one.share) })),
     usd,
     tokens,
     unpriced: [...new Set(bare.flatMap((one) => one.sources.filter((source) => source.usd === null).map((source) => source.id)))],
   };
+}
+
+/** Shares as whole percents that come to 100, the largest remainders rounded up. */
+function wholes(shares: readonly number[]): readonly number[] {
+  const down = shares.map((share) => Math.floor(share * 100));
+  const left = Math.round(shares.reduce((sum, share) => sum + share * 100, 0)) - down.reduce((sum, one) => sum + one, 0);
+  const up = new Set(shares.map((share, at) => ({ at, rest: share * 100 - down[at]! })).sort((a, b) => b.rest - a.rest).slice(0, left).map((one) => one.at));
+  return down.map((one, at) => one + (up.has(at) ? 1 : 0));
 }
 
 /** What the tries used since `days` UTC days ago, today included, as usage of their own. */
@@ -224,23 +238,28 @@ export function triesUsage(spent: Kept["spent"], days: number, at: number): Usag
 export const TRIES = "budget-keeper/tries";
 
 /** "64%", never "0%" for something or "100%" for less than all. */
-export function percent(share: number): string {
-  const whole = Math.round(share * 100);
+export const percent = (share: number): string => said(Math.round(share * 100), share);
+function said(whole: number, share: number): string {
   if (whole === 0 && share > 0) return "under 1%";
   if (whole === 100 && share < 1) return "over 99%";
   return `${whole}%`;
 }
-/** Dollars for a person: "$15", "$3.40", "0.4¢". */
+/** Dollars in words: "$15", "$3.40", "0.4¢". */
 export function money(usd: number): string {
   if (usd === 0) return "$0";
   if (usd < 0.0001) return "under 0.01¢";
   if (usd < 0.01) return `${Number((usd * 100).toPrecision(usd < 0.001 ? 1 : 2))}¢`;
   return usd >= 1_000 ? `$${Math.round(usd).toLocaleString("en-US")}` : `$${usd.toFixed(Number.isInteger(usd) ? 0 : 2)}`;
 }
-/** What one job cost each model, for a person to compare: by the thousand when one of them is too little to read. */
-export function jobPrices(costs: readonly (number | null)[]): readonly string[] {
-  const small = costs.some((cost) => cost !== null && cost < 0.01);
-  return costs.map((cost) => (cost === null ? "cost not known" : small ? `${money(cost * 1_000)} for 1,000 like it` : money(cost)));
+export interface JobPrice {
+  readonly usd: string;
+  readonly per: string;
+}
+/** What one job cost each of two models, to compare: by the thousand when one of them is too little to read. */
+export function jobPrices(dear: number | null, cheap: number | null): readonly [JobPrice, JobPrice] {
+  const small = [dear, cheap].some((cost) => cost !== null && cost < 0.01);
+  const said = (cost: number | null): JobPrice => (cost === null ? { usd: "?", per: "cost not known" } : { usd: money(small ? cost * 1_000 : cost), per: small ? "for 1,000 jobs like this" : "for this job" });
+  return [said(dear), said(cheap)];
 }
 export function tokenCount(tokens: number): string {
   const short = (n: number) => n.toFixed(1).replace(/\.0$/, "");
@@ -251,12 +270,15 @@ export function tokenCount(tokens: number): string {
 
 /** The one line the screen opens with. */
 export function headline(spend: Spend, nameOf: (worker: string) => string): string {
-  const [top, second] = spend.costs;
+  const [top, second, third] = spend.costs;
   if (top === undefined || top.share === null) return "Nothing spent yet";
   const what = spend.usd === null || spend.usd === 0 ? "tokens" : spend.unpriced.length > 0 ? "priced spend" : "spend";
   if (second === undefined || top.share === 1) return `${nameOf(top.worker)} is all of your ${what}`;
-  if (second.share !== null && Math.round(second.share * 100) === Math.round(top.share * 100)) return `${nameOf(top.worker)} and ${nameOf(second.worker)} cost the most, ${percent(top.share)} each`;
-  return what === "tokens" ? `${nameOf(top.worker)} uses ${percent(top.share)} of your tokens` : `${nameOf(top.worker)} costs ${percent(top.share)} of your ${what}`;
+  if (second.share === top.share) {
+    if (third !== undefined && third.share === top.share) return `Your teammates share your ${what} evenly`;
+    return `${nameOf(top.worker)} and ${nameOf(second.worker)} are ${percent(top.share)} each of your ${what}`;
+  }
+  return `${nameOf(top.worker)} ${what === "tokens" ? "uses" : "costs"} ${top.part} of your ${what}`;
 }
 
 // ---- Tasks
@@ -303,9 +325,11 @@ export const heldBack = ({ judged, held }: Verdict): boolean => judged > 0 && he
 
 export interface Cheaper {
   readonly model: string;
-  /** The part of the cost that goes away, 0 to 1. */
+  /** How much less the same tokens cost on it, 0 to 1. */
   readonly saves: number;
+  /** What that comes to on this teammate's work, in dollars, and as a part of all it cost. */
   readonly usd: number;
+  readonly ofAll: number;
   readonly verdict: Verdict;
 }
 /** A cheaper model must save this much to be worth a try. */
@@ -315,7 +339,7 @@ export const WORTH = 0.3;
  * cheapest first, with those the user's picks spoke against last. Only `model`'s own tokens count:
  * a coding tool's work, or another model's, doesn't move.
  */
-export function cheaperFor(cost: Pick<Cost, "worker" | "sources">, model: string, available: readonly string[], prices: Prices, tries: readonly ShownTry[]): readonly Cheaper[] {
+export function cheaperFor(cost: Pick<Cost, "worker" | "sources" | "usd">, model: string, available: readonly string[], prices: Prices, tries: readonly ShownTry[]): readonly Cheaper[] {
   const now = prices(model)?.price;
   const work = cost.sources.find((source) => source.kind === "model" && sameModel(source.id, model));
   if (now === undefined || work === undefined) return [];
@@ -325,8 +349,9 @@ export function cheaperFor(cost: Pick<Cost, "worker" | "sources">, model: string
     .flatMap((other): Cheaper[] => {
       const price = prices(other)?.price;
       if (price === undefined || sameModel(other, model)) return [];
-      const saves = 1 - costAt(price, work) / costs;
-      return saves < WORTH ? [] : [{ model: other, saves, usd: costs - costAt(price, work), verdict: verdictOf(tries, cost.worker, model, other) }];
+      const usd = costs - costAt(price, work);
+      const saves = usd / costs;
+      return saves < WORTH ? [] : [{ model: other, saves, usd, ofAll: usd / (cost.usd ?? costs), verdict: verdictOf(tries, cost.worker, model, other) }];
     })
     .sort((a, b) => Number(heldBack(a.verdict)) - Number(heldBack(b.verdict)) || b.saves - a.saves);
 }
@@ -350,11 +375,11 @@ export type Edit =
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 
-export function apply(now: Kept, edit: Edit): Kept {
-  const next = change(now, edit);
+export function apply(now: Kept, edit: Edit, at: number = Date.now()): Kept {
+  const next = change(now, edit, at);
   return { ...next, version: now.version + 1 };
 }
-function change(now: Kept, edit: Edit): Kept {
+function change(now: Kept, edit: Edit, at: number): Kept {
   switch (edit.do) {
     case "budget":
       if (edit.usd !== null && !(edit.usd > 0 && edit.usd <= 1_000_000)) throw new Refused("A budget is an amount above $0.");
@@ -368,14 +393,14 @@ function change(now: Kept, edit: Edit): Kept {
     }
     case "pick": {
       const found = now.tries.find((one) => one.id === edit.id);
-      if (found === undefined) throw new Refused("That try is gone. Start another.");
+      if (found === undefined) throw new Refused("That comparison is gone. Start another.");
       if (found.answers === null) throw new Refused("Both answers aren't in yet.");
       // The first pick was the blind one. Another window's later one doesn't count.
       if (found.pick !== null) return now;
       return { ...now, tries: now.tries.map((one) => (one === found ? { ...one, pick: edit.pick } : one)) };
     }
     case "drop":
-      if (now.tries.some((one) => one.id === edit.id && one.answers === null && one.failed === null)) throw new Refused("That try is still running.");
+      if (now.tries.some((one) => one.id === edit.id && stateOf(one, at) === "running")) throw new Refused("That comparison is still running.");
       return { ...now, tries: now.tries.filter((one) => one.id !== edit.id) };
     case "switched": {
       const was = now.switches.find((one) => one.worker === edit.change.worker);
@@ -395,8 +420,8 @@ export function begin(now: Kept, asked: Pick<Try, "id" | "worker" | "name" | "jo
   if (job === "") throw new Refused("Say what the job is first.");
   if (job.length > LONGEST.job) throw new Refused(`That job is too long. Keep it under ${LONGEST.job.toLocaleString("en-US")} characters.`);
   if (sameModel(asked.from, asked.to)) throw new Refused("Pick two different models.");
-  if (now.tries.some((one) => stateOf(one, asked.at) === "running")) throw new Refused("Another try is still running. Wait for it to finish.");
-  const started: Try = { ...asked, name: oneLine(asked.name), job, answers: null, used: { from: null, to: null }, failed: null, pick: null };
+  if (now.tries.some((one) => stateOf(one, asked.at) === "running")) throw new Refused("Another comparison is still running. Wait for it to finish.");
+  const started: Try = { ...asked, name: oneLine(asked.name), job, answers: null, used: { from: null, to: null }, counted: null, failed: null, pick: null };
   // The oldest go first, but never one whose answers still wait for a pick.
   const tries = [...now.tries, started];
   while (tries.length > MOST_TRIES) tries.splice(Math.max(0, tries.findIndex((one) => stateOf(one, asked.at) !== "ready")), 1);
@@ -425,15 +450,24 @@ export function finish(now: Kept, id: string, came: { readonly answers: Record<S
     ...now,
     spent,
     version: now.version + 1,
-    tries: now.tries.map((one) => (one !== found ? one : { ...one, used: came.used, failed, answers: failed === null ? { from: cut(came.answers.from!), to: cut(came.answers.to!) } : null })),
+    tries: now.tries.map((one) => (one !== found ? one : { ...one, used: came.used, counted: dayOf(at), failed, answers: failed === null ? { from: cut(came.answers.from!), to: cut(came.answers.to!) } : null })),
   };
 }
 
-/** The record as the page may see it: which model wrote which answer only once there is a pick. */
+/**
+ * The record as the page may see it: which model wrote which answer only once there is a pick.
+ * What such a try used stays out of the total until then too, since the longer answer used more.
+ */
 export function shown(now: Kept): Shown {
+  const blind = now.tries.filter((one) => one.answers !== null && one.pick === null);
+  const hidden = (day: string, model: string, part: keyof Tokens) =>
+    blind.filter((one) => one.counted === day).reduce((sum, one) => sum + (one.from === model ? (one.used.from?.[part] ?? 0) : 0) + (one.to === model ? (one.used.to?.[part] ?? 0) : 0), 0);
   return {
     ...now,
-    tries: now.tries.map((one) => ({
+    spent: now.spent
+      .map((one) => ({ ...one, input: one.input - hidden(one.day, one.model, "input"), output: one.output - hidden(one.day, one.model, "output") }))
+      .filter((one) => tokensOf(one) > 0),
+    tries: now.tries.map(({ counted: _day, ...one }) => ({
       ...one,
       first: one.pick === null ? null : one.first,
       used: one.pick === null ? null : one.used,

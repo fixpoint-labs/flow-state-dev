@@ -19,6 +19,7 @@ const trySchema = askedSchema.extend({
   at: z.number(),
   answers: z.object({ from: z.string(), to: z.string() }).nullable(),
   used: z.object({ from: tokens.nullable(), to: tokens.nullable() }),
+  counted: z.string().nullable(),
   failed: z.string().nullable(),
   pick: choice.nullable(),
 });
@@ -31,7 +32,7 @@ const keptSchema = z.object({
   version: z.number(),
 });
 export const shownSchema = keptSchema.extend({
-  tries: z.array(trySchema.extend({ first: side.nullable(), answers: z.tuple([z.string(), z.string()]).nullable(), used: trySchema.shape.used.nullable() })),
+  tries: z.array(trySchema.omit({ counted: true }).extend({ first: side.nullable(), answers: z.tuple([z.string(), z.string()]).nullable(), used: trySchema.shape.used.nullable() })),
 });
 export const listSchema = z.object({ on: z.string(), prices: z.record(price) });
 

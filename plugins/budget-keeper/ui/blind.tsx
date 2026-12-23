@@ -1,8 +1,8 @@
 /** The blind try: one job, two answers with no names on them, your pick, and then what each cost. */
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { type Books, useKept } from "./api";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type Books, type Period, useKept } from "./api";
 import { heldUp } from "./overview";
-import { cheaperFor, costAt, heldBack, jobPrices, LONGEST, modelName, percent, pickedSide, sameModel, type ShownTry, spendOf, stateOf, verdictOf } from "./rules";
+import { cheaperFor, costAt, heldBack, type JobPrice, jobPrices, LONGEST, modelName, percent, pickedSide, sameModel, type ShownTry, spendOf, stateOf, verdictOf } from "./rules";
 import { SAMPLE_JOB } from "./sample";
 import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";
@@ -12,6 +12,8 @@ export interface Trying {
   readonly worker: string;
   readonly to?: string;
   readonly id?: string;
+  /** The period the offer was read from, so the form offers the same. */
+  readonly period: Period;
 }
 
 export function Blind({ books, trying, onClose }: { books: Books; trying: Trying; onClose: () => void }) {
@@ -45,7 +47,7 @@ export function Blind({ books, trying, onClose }: { books: Books; trying: Trying
   };
   const act = async (doing: () => Promise<string | undefined>) => setProblem(await doing());
 
-  const titles = { setup: `Try a cheaper model for ${name}`, running: "Both models are writing", ready: "Which answer is better?", judged: one === undefined || one.pick === null ? "" : verdictLine(one, books), failed: "That try didn't work" } as const;
+  const titles = { setup: `Compare a cheaper model for ${name}`, running: "Both models are writing", ready: "Which answer is better?", judged: one === undefined || one.pick === null ? "" : verdictLine(one, books), failed: "That comparison didn't work" } as const;
   return (
     <div className="bk-blind" data-state={state}>
       <Button look="quiet" className="bk-back" onClick={onClose}>
@@ -55,7 +57,7 @@ export function Blind({ books, trying, onClose }: { books: Books; trying: Trying
         {titles[state]}
       </h2>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
-      {state === "setup" ? <Setup books={books} worker={trying.worker} to={trying.to} onStart={start} /> : null}
+      {state === "setup" ? <Setup books={books} worker={trying.worker} to={trying.to} period={trying.period} onStart={start} /> : null}
       {state === "running" ? (
         <>
           <Announce>Both models are writing</Announce>
@@ -97,14 +99,13 @@ const Job = ({ children }: { children: string }) => (
   </div>
 );
 
-function Setup({ books, worker, to, onStart }: { books: Books; worker: string; to?: string; onStart: (job: string, to: string) => void }) {
+function Setup({ books, worker, to, period, onStart }: { books: Books; worker: string; to?: string; period: Period; onStart: (job: string, to: string) => void }) {
   const name = books.teamOf(worker).name;
   const from = books.modelOf(worker);
-  const usage = books.usage.month.some((one) => one.worker === worker) ? books.usage.month : books.usage.week;
-  const cost = spendOf(usage, books.prices).costs.find((one) => one.worker === worker);
+  const cost = spendOf(books.usage[period], books.prices).costs.find((one) => one.worker === worker);
   const options = cost === undefined ? [] : cheaperFor(cost, from, books.available, books.prices, books.shown.tries);
   const [model, setModel] = useState(() => to ?? options[0]?.model ?? "");
-  const [typed, setTyped] = useKept(books.sample ? "budget-keeper.sample-job" : `budget-keeper.job.${worker}`, "");
+  const [typed, setTyped] = useKept(books.sample ? "budget-keeper.sample-job" : `budget-keeper.job.${books.user}.${worker}`, "");
   const job = books.sample ? SAMPLE_JOB : typed;
   const jobs = books.tasks
     .filter((task) => task.assignee === worker && task.status === "done")
@@ -113,10 +114,10 @@ function Setup({ books, worker, to, onStart }: { books: Books; worker: string; t
     .filter((one, at, all) => all.findIndex((other) => other.job === one.job) === at)
     .slice(0, 4);
   const offered = jobs.length > 0 ? jobs : books.teamOf(worker).suggestions.slice(0, 3).map((one) => ({ label: one, job: one }));
-  const chosen = options.find((one) => sameModel(one.model, model));
+  const chosen = options.find((one) => sameModel(one.model, model)) ?? options[0];
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (job.trim() !== "" && model !== "") onStart(job, model);
+    if (job.trim() !== "" && chosen !== undefined) onStart(job, chosen.model);
   };
   if (options.length === 0) return <p>None of your team's models would do {name}'s work for much less.</p>;
   return (
@@ -130,10 +131,10 @@ function Setup({ books, worker, to, onStart }: { books: Books; worker: string; t
         <span aria-hidden>vs</span>
         <label>
           <span className="bk-dim">Cheaper</span>
-          <select className="bk-field" value={model} onChange={(event) => setModel(event.target.value)}>
+          <select className="bk-field" value={chosen?.model} onChange={(event) => setModel(event.target.value)}>
             {options.map((one) => (
               <option key={one.model} value={one.model}>
-                {modelName(one.model)}, up to {percent(one.saves)} less
+                {modelName(one.model)}, {percent(one.saves)} cheaper
               </option>
             ))}
           </select>
@@ -156,7 +157,7 @@ function Setup({ books, worker, to, onStart }: { books: Books; worker: string; t
           <textarea id="bk-job" className="bk-field" rows={4} maxLength={LONGEST.job} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Pick one above, or write your own. Paste in any text it needs." />
         </div>
       )}
-      <Button type="submit" look="primary" disabled={job.trim() === "" || model === ""}>
+      <Button type="submit" look="primary" disabled={job.trim() === ""}>
         Get both answers
       </Button>
       <p className="bk-dim bk-small">
@@ -181,7 +182,7 @@ function verdictLine(one: ShownTry, books: Books): string {
   const less = dear !== null && cheap !== null && cheap < dear ? percent(1 - cheap / dear) : null;
   if (picked === "same") return less === null ? "You couldn't tell them apart." : `You couldn't tell, and one costs ${less} less.`;
   if (picked === "to") return less === null ? `You picked ${modelName(one.to)}.` : `You picked the one that costs ${less} less.`;
-  return `You picked ${modelName(one.from)}.`;
+  return `You picked the pricier one, ${modelName(one.from)}.`;
 }
 
 function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: Books; act: (doing: () => Promise<string | undefined>) => Promise<void>; onAgain: () => void; onClose: () => void }) {
@@ -194,35 +195,31 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
   const judged = one.pick !== null && one.first !== null;
   const sides = judged ? ([one.first!, one.first === "from" ? "to" : "from"] as const) : null;
   const [dear, cheap] = costsOf(one, books);
-  const [dearSaid, cheapSaid] = jobPrices([dear, cheap]);
+  const [dearSaid, cheapSaid] = jobPrices(dear, cheap);
   const verdict = verdictOf(books.shown.tries, one.worker, one.from, one.to);
   const name = books.teamOf(one.worker).name;
   const on = books.modelOf(one.worker);
   const picked = judged ? pickedSide(one) : null;
   return (
     <>
-      <Job>{one.job}</Job>
-      <div className="bk-answers">
+      {judged ? null : <Job>{one.job}</Job>}
+      <div className="bk-answers" data-judged={judged || undefined}>
         {([0, 1] as const).map((at) => {
           const letter = at === 0 ? "A" : "B";
           const side = sides?.[at];
           const mine = one.pick === (at === 0 ? "first" : "second");
           return (
-            <article key={at} className="bk-answer" aria-label={side === undefined ? `Answer ${letter}` : `Answer ${letter}, by ${modelName(one[side])}`} data-mine={mine || undefined}>
+            <article key={at} className="bk-answer" aria-label={side === undefined ? `Answer ${letter}` : `Answer ${letter}, by ${modelName(one[side])}`} data-mine={mine || undefined} data-cheap={(side === "to" && picked !== "from") || undefined}>
               <header>
                 <b className="bk-letter">{letter}</b>
-                {side === undefined ? null : (
-                  <span className="bk-reveal" data-cheap={side === "to" || undefined}>
-                    <b>{modelName(one[side])}</b>
-                    <span className="bk-num">{side === "from" ? dearSaid : cheapSaid}</span>
-                  </span>
-                )}
-                {mine ? <span className="bk-mine">Your pick</span> : null}
+                {side === undefined ? <span className="bk-dim">Model hidden</span> : <Reveal model={one[side]} cost={side === "from" ? dearSaid : cheapSaid} />}
               </header>
-              <div className="bk-text" tabIndex={0} role="group" aria-label={`Answer ${letter}'s words`}>
+              <Scroll label={`Answer ${letter}'s words`}>
                 <Words>{one.answers![at]}</Words>
-              </div>
-              {judged ? null : (
+              </Scroll>
+              {judged ? (
+                <span className="bk-mine">{mine ? "Your pick" : ""}</span>
+              ) : (
                 <Button disabled={busy} onClick={() => void doing(() => books.edit({ do: "pick", id: one.id, pick: at === 0 ? "first" : "second" }))}>
                   {letter} is better
                 </Button>
@@ -239,9 +236,11 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
         <div className="bk-verdict">
           <p>
             {dear !== null && cheap !== null && cheap >= dear ? `On this job ${modelName(one.to)} wasn't cheaper: it used more tokens. ` : ""}
-            {picked === "from" ? `${verdict.judged > 1 ? `${heldUp(verdict)}. ` : ""}One job isn't much to go on. Try another before you decide.` : `${heldUp(verdict)}.`}
+            <strong>
+              {modelName(one.to)} was as good or better in {verdict.held} of {verdict.judged} {verdict.judged === 1 ? "comparison" : "comparisons"}.
+            </strong>{" "}
+            <span className="bk-dim">That's your judgement on {verdict.judged === 1 ? "this job" : "these jobs"}, not a test of quality.</span>
           </p>
-          <p className="bk-dim bk-small">“Held up” counts the tries where you picked the cheaper model or couldn't tell. It is your judgement on these jobs, not a test of quality.</p>
           <span className="bk-actions">
             {sameModel(on, one.to) ? (
               <span className="bk-onit" role="status">
@@ -252,10 +251,40 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
                 Switch {name} to {modelName(one.to)}
               </Button>
             ) : null}
-            {sameModel(on, one.to) ? <Button onClick={onClose}>Done</Button> : books.sample ? null : <Button onClick={onAgain}>Try another job</Button>}
+            {sameModel(on, one.to) ? <Button onClick={onClose}>Done</Button> : books.sample ? null : <Button onClick={onAgain}>Compare another job</Button>}
           </span>
+          <Job>{one.job}</Job>
         </div>
       )}
     </>
+  );
+}
+
+/** The moment: which model it was, and its price, large enough to read across a desk. */
+function Reveal({ model, cost }: { model: string; cost: JobPrice }) {
+  return (
+    <span className="bk-reveal">
+      <span className="bk-model">{modelName(model)}</span>
+      <span className="bk-price bk-num">{cost.usd}</span>
+      <span className="bk-dim">{cost.per}</span>
+    </span>
+  );
+}
+
+/** Text that scrolls when it is long, and only then is a stop for the keyboard. */
+function Scroll({ label, children }: { label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const node = box.current!;
+    const measure = () => setLong(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  return (
+    <div ref={box} className="bk-text" {...(long ? { tabIndex: 0, role: "group", "aria-label": label } : {})}>
+      {children}
+    </div>
   );
 }

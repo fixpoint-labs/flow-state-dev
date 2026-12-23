@@ -23,17 +23,18 @@ function modelName(model2) {
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
   return named.map((word) => /^(gpt|glm)$/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)).join(" ").replace(/(\d) (\d)/g, "$1.$2");
 }
+var tokensOf = ({ input, output }) => input + output;
 function stateOf(one, at) {
   if (one.failed !== null) return "failed";
   if (one.answers !== null) return one.pick === null ? "ready" : "judged";
   return at - one.at > LOST_AFTER ? "failed" : "running";
 }
 var oneLine = (text) => text.trim().replace(/\s+/g, " ");
-function apply(now, edit2) {
-  const next = change(now, edit2);
+function apply(now, edit2, at = Date.now()) {
+  const next = change(now, edit2, at);
   return { ...next, version: now.version + 1 };
 }
-function change(now, edit2) {
+function change(now, edit2, at) {
   switch (edit2.do) {
     case "budget":
       if (edit2.usd !== null && !(edit2.usd > 0 && edit2.usd <= 1e6)) throw new Refused("A budget is an amount above $0.");
@@ -47,13 +48,13 @@ function change(now, edit2) {
     }
     case "pick": {
       const found = now.tries.find((one) => one.id === edit2.id);
-      if (found === void 0) throw new Refused("That try is gone. Start another.");
+      if (found === void 0) throw new Refused("That comparison is gone. Start another.");
       if (found.answers === null) throw new Refused("Both answers aren't in yet.");
       if (found.pick !== null) return now;
       return { ...now, tries: now.tries.map((one) => one === found ? { ...one, pick: edit2.pick } : one) };
     }
     case "drop":
-      if (now.tries.some((one) => one.id === edit2.id && one.answers === null && one.failed === null)) throw new Refused("That try is still running.");
+      if (now.tries.some((one) => one.id === edit2.id && stateOf(one, at) === "running")) throw new Refused("That comparison is still running.");
       return { ...now, tries: now.tries.filter((one) => one.id !== edit2.id) };
     case "switched": {
       const was = now.switches.find((one) => one.worker === edit2.change.worker);
@@ -70,8 +71,8 @@ function begin(now, asked) {
   if (job === "") throw new Refused("Say what the job is first.");
   if (job.length > LONGEST.job) throw new Refused(`That job is too long. Keep it under ${LONGEST.job.toLocaleString("en-US")} characters.`);
   if (sameModel(asked.from, asked.to)) throw new Refused("Pick two different models.");
-  if (now.tries.some((one) => stateOf(one, asked.at) === "running")) throw new Refused("Another try is still running. Wait for it to finish.");
-  const started = { ...asked, name: oneLine(asked.name), job, answers: null, used: { from: null, to: null }, failed: null, pick: null };
+  if (now.tries.some((one) => stateOf(one, asked.at) === "running")) throw new Refused("Another comparison is still running. Wait for it to finish.");
+  const started = { ...asked, name: oneLine(asked.name), job, answers: null, used: { from: null, to: null }, counted: null, failed: null, pick: null };
   const tries = [...now.tries, started];
   while (tries.length > MOST_TRIES) tries.splice(Math.max(0, tries.findIndex((one) => stateOf(one, asked.at) !== "ready")), 1);
   return { ...now, tries, version: now.version + 1 };
@@ -99,13 +100,16 @@ function finish(now, id2, came, at) {
     ...now,
     spent,
     version: now.version + 1,
-    tries: now.tries.map((one) => one !== found ? one : { ...one, used: came.used, failed, answers: failed === null ? { from: cut(came.answers.from), to: cut(came.answers.to) } : null })
+    tries: now.tries.map((one) => one !== found ? one : { ...one, used: came.used, counted: dayOf(at), failed, answers: failed === null ? { from: cut(came.answers.from), to: cut(came.answers.to) } : null })
   };
 }
 function shown(now) {
+  const blind = now.tries.filter((one) => one.answers !== null && one.pick === null);
+  const hidden = (day, model2, part) => blind.filter((one) => one.counted === day).reduce((sum, one) => sum + (one.from === model2 ? one.used.from?.[part] ?? 0 : 0) + (one.to === model2 ? one.used.to?.[part] ?? 0 : 0), 0);
   return {
     ...now,
-    tries: now.tries.map((one) => ({
+    spent: now.spent.map((one) => ({ ...one, input: one.input - hidden(one.day, one.model, "input"), output: one.output - hidden(one.day, one.model, "output") })).filter((one) => tokensOf(one) > 0),
+    tries: now.tries.map(({ counted: _day, ...one }) => ({
       ...one,
       first: one.pick === null ? null : one.first,
       used: one.pick === null ? null : one.used,
@@ -154,6 +158,7 @@ var trySchema = askedSchema.extend({
   at: z2.number(),
   answers: z2.object({ from: z2.string(), to: z2.string() }).nullable(),
   used: z2.object({ from: tokens.nullable(), to: tokens.nullable() }),
+  counted: z2.string().nullable(),
   failed: z2.string().nullable(),
   pick: choice.nullable()
 });
@@ -166,7 +171,7 @@ var keptSchema = z2.object({
   version: z2.number()
 });
 var shownSchema = keptSchema.extend({
-  tries: z2.array(trySchema.extend({ first: side.nullable(), answers: z2.tuple([z2.string(), z2.string()]).nullable(), used: trySchema.shape.used.nullable() }))
+  tries: z2.array(trySchema.omit({ counted: true }).extend({ first: side.nullable(), answers: z2.tuple([z2.string(), z2.string()]).nullable(), used: trySchema.shape.used.nullable() }))
 });
 var listSchema = z2.object({ on: z2.string(), prices: z2.record(price) });
 var editSchema = z2.discriminatedUnion("do", [

@@ -2,7 +2,7 @@
   "name": "budget-keeper",
   "version": "1.0.0",
   "private": true,
-  "description": "See what each teammate costs, and try a cheaper model blind before you switch.",
+  "description": "See what each teammate costs, and compare a cheaper model blind before you switch.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"

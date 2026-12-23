@@ -1,6 +1,6 @@
 /**
  * The `budget-keeper` example plugin in the real Teammates host: what is packed, what its numbers
- * mean, and the blind try from the job to the switch. Its screens: `example-budget-keeper-ui.test.tsx`.
+ * mean, and the blind comparison from the job to the switch. Its screens: `example-budget-keeper-ui.test.tsx`.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
@@ -46,6 +46,14 @@ describe("what the numbers mean", () => {
     expect(headline(bare, name)).toBe("Ann uses 75% of your tokens");
   });
 
+  it("gives parts that come to 100%, and names nobody on a tie", () => {
+    const thirds = spendOf(["Ann", "Bo", "Cy"].map((worker) => by(worker, model(DEAR, 100))), prices);
+    expect(thirds.costs.map((one) => one.part)).toEqual(["34%", "33%", "33%"]);
+    expect(headline(thirds, name)).toBe("Your teammates share your spend evenly");
+    const halves = spendOf([by("Ann", model(DEAR, 100)), by("Bo", model(DEAR, 100))], prices);
+    expect(headline(halves, name)).toBe("Ann and Bo are 50% each of your spend");
+  });
+
   it("uses a charge a coding tool reported as it is", () => {
     const spend = spendOf([by("Coder", tool({ billing: "api-key", costUsd: 3, inputTokens: 1, outputTokens: 1 })), by("Ann", model(DEAR, 500_000))], prices);
     expect(spend.costs[0]).toMatchObject({ worker: "Coder", usd: 3, share: 0.75 });
@@ -76,23 +84,26 @@ describe("what the numbers mean", () => {
     expect(offers.map((one) => one.model)).toEqual([CHEAP, "x/mid"]);
     // Only the dear model's own $2 moves, not the $9 on the other.
     expect(offers[0]!.usd).toBeCloseTo(1.9);
+    // So 95% off that model's work is far less off all that Ann cost.
+    expect(offers[0]!.saves).toBeCloseTo(0.95);
+    expect(offers[0]!.ofAll).toBeCloseTo(1.9 / 11);
     const lost = judged(["from"]);
     expect(heldBack(verdictOf(shown(lost).tries, "Ann", DEAR, CHEAP))).toBe(true);
     expect(cheaperFor(cost!, DEAR, all, prices, shown(lost).tries).map((one) => one.model)).toEqual(["x/mid", CHEAP]);
   });
 
-  it("rounds without lying, and reads like a person wrote it", () => {
+  it("rounds without lying, and reads plainly", () => {
     expect([percent(0.004), percent(0.9999), percent(1), percent(0.64)]).toEqual(["under 1%", "over 99%", "100%", "64%"]);
     expect([money(15), money(3.4), money(0.0042), money(0.00001), money(0)]).toEqual(["$15", "$3.40", "0.42¢", "under 0.01¢", "$0"]);
-    expect(jobPrices([0.0026, 0.00006])).toEqual(["$2.60 for 1,000 like it", "$0.06 for 1,000 like it"]);
-    expect(jobPrices([0.2, null])).toEqual(["$0.20", "cost not known"]);
+    expect(jobPrices(0.0026, 0.00006)).toEqual([{ usd: "$2.60", per: "for 1,000 jobs like this" }, { usd: "$0.06", per: "for 1,000 jobs like this" }]);
+    expect(jobPrices(0.2, null)).toEqual([{ usd: "$0.20", per: "for this job" }, { usd: "?", per: "cost not known" }]);
     expect([modelName("openai/gpt-6-luna"), modelName("anthropic/claude-sonnet-5-6"), modelName("claude-haiku-5.5-20261001")]).toEqual(["GPT 6 Luna", "Sonnet 5.6", "Haiku 5.5"]);
     expect(daysThisMonth(Date.UTC(2026, 11, 1, 0, 5))).toBe(1);
   });
 
   it("reads the public list's per-token prices as per-million, and leaves out what isn't a priced language model", () => {
-    const row = (id: string, type: string, input: string | null) => ({ id, type, pricing: { input, output: "0.00001" } });
-    const read = readPrices({ data: [row("a/b", "language", "0.000002"), row("a/b-batch", "language", "0.000001"), row("a/pic", "image", "0.1"), { id: "a/none", type: "language" }] }, Date.UTC(2026, 11, 24));
+    const entry = (id: string, type: string, input: string | null) => ({ id, type, pricing: { input, output: "0.00001" } });
+    const read = readPrices({ data: [entry("a/b", "language", "0.000002"), entry("a/b-batch", "language", "0.000001"), entry("a/pic", "image", "0.1"), { id: "a/none", type: "language" }] }, Date.UTC(2026, 11, 24));
     expect(read).toEqual({ on: "2026-12-24", prices: { "a/b": [2, 10] } });
     expect(() => readPrices({ data: [] }, 0)).toThrow("empty");
   });
@@ -110,11 +121,15 @@ function judged(sides: ("from" | "to" | "same")[]): Kept {
   }, EMPTY);
 }
 
-describe("a blind try", () => {
+describe("a blind comparison", () => {
   it("keeps which model wrote which until there is a pick, and the first pick stands", () => {
     const ready = finish(begin(EMPTY, asked("t")), "t", came, T0);
     const [before] = shown(ready).tries;
     expect(before).toMatchObject({ answers: ["Cheap words", "Dear words"], first: null, used: null });
+    // The longer answer used more, so neither the day's total nor the record may tell the two apart.
+    expect(shown(ready).spent).toEqual([]);
+    expect(before).not.toHaveProperty("counted");
+    expect(shown(apply(ready, { do: "pick", id: "t", pick: "same" })).spent).toEqual(ready.spent);
     const picked = apply(ready, { do: "pick", id: "t", pick: "first" });
     expect(pickedSide(shown(picked).tries[0]!)).toBe("to");
     expect(apply(picked, { do: "pick", id: "t", pick: "second" }).tries[0]!.pick).toBe("first");
@@ -146,6 +161,12 @@ describe("a blind try", () => {
     expect(both.spent).toEqual([{ day: "2026-12-23", model: DEAR, input: 20, output: 10 }, { day: "2026-12-23", model: CHEAP, input: 10, output: 4 }]);
     expect(triesUsage(both.spent, 7, T0 + 6 * 86_400_000)!.bySource).toHaveLength(2);
     expect(triesUsage(both.spent, 7, T0 + 7 * 86_400_000)).toBeNull();
+  });
+
+  it("clears one that failed or was lost, never one still running", () => {
+    const running = begin(EMPTY, asked("t"));
+    expect(() => apply(running, { do: "drop", id: "t" }, T0 + 1)).toThrow("still running");
+    expect(apply(running, { do: "drop", id: "t" }, T0 + LOST_AFTER + 1).tries).toEqual([]);
   });
 
   it("drops the oldest past the limit, never one still waiting for a pick", () => {
@@ -224,11 +245,12 @@ describe("budget-keeper plugin", () => {
     const [ready] = output.shown.tries;
     expect([...ready!.answers!].sort()).toEqual(["Written by the first", "Written by the other"]);
     expect(ready).toMatchObject({ first: null, used: null });
-    expect(output.shown.spent).toEqual(expect.arrayContaining([expect.objectContaining({ model: DEAR, input: 1000, output: 100 }), expect.objectContaining({ model: CHEAP, input: 1000, output: 100 })]));
+    expect(output.shown.spent).toEqual([]);
 
     app = await app.restart();
     const cheapFirst = (await record(app)).tries[0]!.answers![0] === "Written by the other";
     const picked = (await edit(app, { do: "pick", id: "t1", pick: cheapFirst ? "first" : "second" })).output.shown;
+    expect(picked.spent).toEqual(expect.arrayContaining([expect.objectContaining({ model: DEAR, input: 1000, output: 100 }), expect.objectContaining({ model: CHEAP, input: 1000, output: 100 })]));
     expect(picked.tries[0]!.first).toBe(cheapFirst ? "to" : "from");
     expect(verdictOf(picked.tries, WRITER, DEAR, CHEAP)).toEqual({ judged: 1, held: 1 });
     expect((await record(app, "bob")).tries).toEqual([]);

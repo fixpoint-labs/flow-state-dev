@@ -23,6 +23,7 @@ export interface Task {
   readonly status: string;
   readonly assignee: string | null;
   readonly spend: TaskSpend | null;
+  readonly startedAt: number | null;
   readonly updatedAt: number | null;
   readonly completedAt: number | null;
 }
@@ -38,12 +39,16 @@ export interface Asked {
 type Done = Promise<string | undefined>;
 export interface Books {
   readonly sample: boolean;
+  /** Whose numbers these are: keeps two users of one browser apart. */
+  readonly user: string;
   readonly shown: Shown;
   readonly prices: Prices;
   readonly list: PriceList;
   readonly usage: Readonly<Record<Period, readonly Usage[]>>;
   readonly tasks: readonly Task[];
   readonly teamOf: (worker: string) => Teammate;
+  /** Whether `worker` is still on the team. */
+  readonly here: (worker: string) => boolean;
   /** What `worker`'s replies run on now. */
   readonly modelOf: (worker: string) => string;
   /** The model a teammate runs on when it has none of its own. */
@@ -107,7 +112,7 @@ export function useRecord() {
   const list = fetched.value?.list ?? LISTED;
   const own = shown?.own ?? EMPTY.own;
   const prices = useMemo(() => pricesOf(own, list), [own, list]);
-  return { shown, setAnswered, list, prices, failed: show.failed, refresh: () => (show.refresh(), fetched.refresh()) };
+  return { shown, setAnswered, list, prices, failed: show.failed ?? fetched.failed, refresh: () => (show.refresh(), fetched.refresh()) };
 }
 
 /** The user's own numbers. `books` is undefined until everything it needs was read once. */
@@ -152,18 +157,21 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
     const teamOf = teamFrom(team);
     const teamModel = context.value.model;
     const modelOf = (worker: string) => teamOf(worker).model ?? teamModel;
-    const setModel = async (worker: string, model: string, then: Edit): Done => {
+    const setModel = async (worker: string, model: string): Done => {
       try {
         await runRoster("edit", { id: worker, settingsPatch: { model } });
+        return undefined;
       } catch (error) {
-        return `${teamOf(worker).name} is still on the model it had. ${errorText(error)}`;
+        // It may have been made and only the answer lost: the next read shows which.
+        return `Teammates didn't confirm the switch. ${teamOf(worker).name}'s model is shown below. ${errorText(error)}`;
       } finally {
         roster.refresh();
       }
-      return says("edit", { edit: then });
     };
     return {
       sample: false,
+      user: client.userId,
+      here: (worker) => team.some((one) => one.id === worker),
       shown,
       prices,
       list,
@@ -183,16 +191,17 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
             const { instructions: core, additionalInstructions: more } = value as { instructions: string | null; additionalInstructions: string | null };
             instructions = [core, more].filter(Boolean).join("\n\n");
           } catch (error) {
-            return `The try didn't start. ${errorText(error)}`;
+            return `The comparison didn't start. ${errorText(error)}`;
           }
           return says("try", { ...asked, id, instructions });
         };
         return { id, done: ask() };
       },
-      move: (worker, to) => setModel(worker, to, { do: "switched", change: { worker, from: modelOf(worker), to } }),
+      // Written down first, so a lost answer or a closed tab never loses the way back. One that wasn't made is never shown.
+      move: async (worker, to) => (await says("edit", { edit: { do: "switched", change: { worker, from: modelOf(worker), to } } })) ?? setModel(worker, to),
       moveBack: async (worker) => {
         const made = shown.switches.find((one) => one.worker === worker);
-        return made === undefined ? undefined : setModel(worker, made.from, { do: "unswitched", worker });
+        return made === undefined ? undefined : ((await setModel(worker, made.from)) ?? says("edit", { edit: { do: "unswitched", worker } }));
       },
       refreshPrices: async () => {
         try {
@@ -233,6 +242,8 @@ export function useSampleBooks(): Books {
     };
     return {
       sample: true,
+      user: "",
+      here: () => true,
       shown: shownOf(kept),
       prices: pricesOf(kept.own, LISTED),
       list: LISTED,

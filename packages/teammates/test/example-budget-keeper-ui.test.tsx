@@ -32,8 +32,11 @@ vi.mock("../host.mts", async (original) => {
 });
 const later = { timeout: 5_000 };
 
+/** Models that don't answer. */
+const silent = new Set<string>();
 /** A model that says which it is, and counts tokens. */
 const generate = (id: string): NonNullable<GeneratorModel["generateStep"]> => async (options) => {
+  if (silent.has(id)) throw new Error("That model is asleep.");
   const blind = JSON.stringify(options.messages).includes("no tools or files here");
   const text = blind ? `Words from ${id === DEAR ? "one" : "another"}` : (options.tools ?? []).length === 0 ? '{"items":[]}' : "Done.";
   return { text, finishReason: "stop", usage: { promptTokens: 1000, completionTokens: 100, totalTokens: 1100 } } as never;
@@ -65,8 +68,8 @@ describe("budget-keeper screens", () => {
     const { app, show } = await open();
     show();
     await screen.findByText("Sample.");
-    expect(screen.getByRole("heading", { name: "Writer costs 65% of your spend." })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try it blind" }));
+    expect(screen.getByRole("heading", { name: "Writer costs 64% of your spend." })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Compare them blind" }));
     fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
     const better = await screen.findByRole("button", { name: "A is better" }, later);
     // No name anywhere while it is blind.
@@ -77,9 +80,9 @@ describe("budget-keeper screens", () => {
     expect(screen.getByRole("article", { name: "Answer A, by Haiku 5.5" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Switch Writer to Haiku 5.5" }));
     fireEvent.click(await screen.findByRole("button", { name: "Done" }));
-    expect(await screen.findByText("Writer moved from Opus 5.6 to Haiku 5.5.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Switch back" }));
-    await waitFor(() => expect(screen.queryByText(/moved from/)).toBeNull());
+    expect(await screen.findByText("Writer now runs on Haiku 5.5.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch Writer back to Opus 5.6" }));
+    await waitFor(() => expect(screen.queryByText(/now runs on/)).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
     expect(await screen.findByRole("heading", { name: "See what each teammate costs" })).toBeTruthy();
@@ -87,7 +90,7 @@ describe("budget-keeper screens", () => {
     expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBeUndefined();
   });
 
-  it("shows real usage instead of the sample, and says why there is nothing cheaper to try", async () => {
+  it("shows real usage instead of the sample, and says why there is nothing cheaper to compare", async () => {
     const { app, show } = await open();
     await work(app, WRITER);
     show();
@@ -99,14 +102,14 @@ describe("budget-keeper screens", () => {
     expect(await screen.findByRole("heading", { name: "Writer is all of your spend." })).toBeTruthy();
   });
 
-  it("tries a real teammate blind, switches it, and switches it back", async () => {
+  it("compares models for a real teammate blind, switches it, and switches it back", async () => {
     team.models = [CHEAP, DEAR];
     const { app, show } = await open();
     const setModel = async (model: string) => (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model } } as never, { sessionId: `set-${model}` })).result();
     await setModel(DEAR);
     await work(app, WRITER);
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "Try it blind" }, later));
+    fireEvent.click(await screen.findByRole("button", { name: "Compare them blind" }, later));
     fireEvent.change(screen.getByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
     fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
     fireEvent.click(await screen.findByRole("button", { name: "I can't tell" }, later));
@@ -115,9 +118,9 @@ describe("budget-keeper screens", () => {
     expect(await screen.findByText("Writer runs on GPT 6 Luna now.", {}, later)).toBeTruthy();
     expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    // The two calls of the try are in the total, on a line of their own.
+    // The two calls of the comparison are in the total, on a line of their own.
     expect(screen.getByText("What comparing models used")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Switch back" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Switch Writer back to GPT 6 Sol" }));
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(DEAR), later);
   });
 
@@ -138,7 +141,7 @@ describe("budget-keeper screens", () => {
   it("opens each teammate's models by keyboard and says what each cost", async () => {
     const { show } = await open();
     show();
-    const entry = await screen.findByRole("button", { name: /^Writer Runs on Opus/ });
+    const entry = await screen.findByRole("button", { name: /^Writer/ });
     expect(entry.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(entry);
     expect(within(screen.getByRole("list", { name: "Cheaper models for Writer" })).getAllByRole("listitem")).toHaveLength(2);
@@ -152,5 +155,46 @@ describe("budget-keeper screens", () => {
     down = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Sample.", {}, later)).toBeTruthy();
+  });
+
+  it("keeps the way back when the answer to a switch is lost", { timeout: 20_000 }, async () => {
+    team.models = [CHEAP, DEAR];
+    const { app, show } = await open();
+    await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: DEAR } } as never, { sessionId: "set" })).result();
+    await work(app, WRITER);
+    let lose = false;
+    show({
+      fetcher: async (input, init) => {
+        const answer = await app.fetcher(input, init);
+        // The server made the change; the page never hears.
+        if (lose && String(init?.body ?? "").includes("settingsPatch")) throw new Error("offline");
+        return answer;
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Compare them blind" }, later));
+    fireEvent.change(screen.getByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
+    fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
+    fireEvent.click(await screen.findByRole("button", { name: "I can't tell" }, later));
+    lose = true;
+    fireEvent.click(await screen.findByRole("button", { name: "Switch Writer to GPT 6 Luna" }, later));
+    await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }, later));
+    expect(await screen.findByRole("button", { name: "Switch Writer back to GPT 6 Sol" }, later)).toBeTruthy();
+  });
+
+  it("shows a comparison that didn't work until it is dismissed", async () => {
+    const { app, show } = await open();
+    await work(app, WRITER);
+    const send = async (action: string, input: object) => (await app.client().flow(SLUG).send(action, input as never, { sessionId: `s-${action}` })).result();
+    silent.add(DEAR);
+    try {
+      await send("try", { id: "t1", worker: WRITER, name: "Writer", job: "Write a note.", from: DEAR, to: CHEAP, instructions: "" });
+    } finally {
+      silent.delete(DEAR);
+    }
+    show();
+    expect(await screen.findByText("The comparison for Writer didn't work.", {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByText(/didn't work/)).toBeNull(), later);
   });
 });
