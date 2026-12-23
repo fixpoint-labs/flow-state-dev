@@ -45,3 +45,6 @@
 | 2026-12-14 | same | n/a | FAIL (expected) | `no-org-segment`: d:isolated (alice reads the other-org alice's value), also d:paths (3 folders) |
 | 2026-12-14 | same | n/a | FAIL (expected) | `user-file-layer`: d:app-key (all 9 calls carried `~/.flow-state/.env`'s key) |
 | 2026-12-14 | same | n/a | FAIL (expected) | `planted-fsdev`: r:spelling (the planted line named as an old folder) |
+| 2026-12-23 | main `963b5a73f7` | n/a | FAIL | The goal was out of date, not the app. c: `createTask` refused with `harness_unchosen`, because a coding task now needs a picked coding agent. d:app-key: `stub-model serves no POST /v1/decisions`, which an evaluator calls since the AI SDK upgrade |
+| 2026-12-23 | test/boot-goal-names-its-coder on main `963b5a73f7` (pre-push) | n/a | PASS | c picks Claude Code in the conversation, as a person would, and holds on the stamped question; d: 9 calls (4 evaluations, 1 from the second app), all on the install's key |
+| 2026-12-23 | same | n/a | FAIL (expected) | `gitignore-guard`: c:porcelain; `user-file-layer`: d:app-key (all 9 calls carried `~/.flow-state/.env`'s key) |

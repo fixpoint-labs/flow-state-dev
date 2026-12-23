@@ -7,7 +7,9 @@
  *
  * Serves the Responses API (`POST /v1/responses`, which `@ai-sdk/openai` calls
  * by default) and Chat Completions (`POST /v1/chat/completions`), each
- * streamed or not, as the request asks. Anything else is a 404.
+ * streamed or not, as the request asks, and the Decisions API
+ * (`POST /v1/decisions`, which an evaluator calls), where every yes-or-no
+ * question is a likely yes. Anything else is a 404.
  *
  * `handle` takes an `answer(model)` for a caller that grades which model a turn
  * asked for (the Teammates install goal), and hands `onServed` each call's
@@ -58,6 +60,10 @@ export function handle(req, res, onServed = () => {}, answer = () => STUB_ANSWER
     if (req.method === "POST" && path.endsWith("/chat/completions")) {
       onServed({ path, model, key, stream });
       return stream ? chatStream(res, model, text) : json(res, chatBody(model, text));
+    }
+    if (req.method === "POST" && path.endsWith("/decisions") && parsed.questions?.every((question) => question.type === "predicate")) {
+      onServed({ path, model, key, stream });
+      return json(res, { model, answers: parsed.questions.map(({ name }) => ({ type: "predicate", name, probability: 0.9 })), usage });
     }
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: { message: `stub-model serves no ${req.method} ${path}` } }));

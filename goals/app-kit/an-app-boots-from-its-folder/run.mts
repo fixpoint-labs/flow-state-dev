@@ -202,9 +202,7 @@ async function buildPages(control: string, dist: string): Promise<void> {
 /** A local OpenAI-compatible endpoint that answers every call and records the key each carried. */
 async function modelEndpoint(): Promise<{ base: string; calls: { path: string; model: string; key: string }[]; close: () => Promise<void> }> {
   const calls: { path: string; model: string; key: string }[] = [];
-  // The evaluator asks for one JSON value per question; the generator takes any text.
-  const answer = (model: string) => (model === EVALUATOR_MODEL.split("/")[1] ? JSON.stringify({ q0: 0.9 }) : "Hello from the goal's endpoint.");
-  const server = createServer((req, res) => handle(req, res, ({ path, model, key }: { path: string; model: string; key: string }) => calls.push({ path, model, key }), answer));
+  const server = createServer((req, res) => handle(req, res, ({ path, model, key }: { path: string; model: string; key: string }) => calls.push({ path, model, key })));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, calls, close: () => new Promise((resolve) => server.close(() => resolve())) };
 }
@@ -389,8 +387,11 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     }
     // File one coding task on the coder through the public client, and read its row until it holds or ends.
     const me = createClient({ userId: "u_goal", baseUrl: origin });
-    const session = await createWorkforceClient(me).ensureWorkerSession({ worker: "teammates.chief-of-staff" });
+    const workforce = createWorkforceClient(me);
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
     const flow = session.flowId ?? session.flowKind;
+    // A coding task is filed only where a person picked the coding agent.
+    await workforce.setSessionFields(session.id, { codeWith: { harness: "claude-code" } });
     const sent = await me.flow(flow).send("createTask_tasks", { assignee: "teammates.coder", title: "Ask about the release", goal: "Ask which release this targets." }, { sessionId: session.id });
     const ended = (await sent.wait()) as { id?: string };
     const requests = await me.sessions.requests(session.id, { limit: 50, includeResultOutput: true });
