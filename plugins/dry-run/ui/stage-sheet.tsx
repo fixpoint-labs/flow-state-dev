@@ -125,8 +125,8 @@ function Write({ held, onStarted, onBack }: { held: Stored; onStarted: () => voi
     </>
   );
 }
-function Form({ held, onStarted, onWritten, focus = false, children }: { held: Stored; focus?: boolean; onStarted: () => void; onWritten?: (written: boolean) => void; children?: React.ReactNode }) {
-  const [text, setText] = useKept(DRAFT, "");
+function Form({ held, first = "", onStarted, onWritten, focus = false, children }: { held: Stored; first?: string; focus?: boolean; onStarted: () => void; onWritten?: (written: boolean) => void; children?: React.ReactNode }) {
+  const [text, setText] = useKept(DRAFT, first);
   const model = useModel();
   const some = text.trim() !== "";
   useEffect(() => onWritten?.(some), [some, onWritten]);
@@ -161,17 +161,13 @@ function Form({ held, onStarted, onWritten, focus = false, children }: { held: S
 /** The plan couldn't be read. */
 function Unread({ held }: { held: Stored }) {
   const { plan } = held;
-  // The form opens with the draft, so the plan goes there unless something newer is in it.
-  useState(() => {
-    if ((localStorage.getItem(DRAFT) ?? "").trim() === "") localStorage.setItem(DRAFT, plan.text);
-  });
   return (
     <>
       <header className="dr-top">
         <h2>This plan needs a change</h2>
       </header>
       <Problem>{plan.phase === "unread" ? plan.problem : "Reading the plan stopped halfway. Try it again."}</Problem>
-      <Form held={held} onStarted={() => {}} focus>
+      <Form held={held} first={plan.text} onStarted={() => {}} focus>
         <Button look="quiet" onClick={held.clear}>
           Clear it
         </Button>

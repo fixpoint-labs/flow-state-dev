@@ -23,7 +23,7 @@ export const READING: Reading = {
 export const NEED = { what: "the terms approved", from: "Legal", have: false, waiting: "I can't send this. I'm waiting on Legal." };
 export const RULING: Ruling = { how: "breaks", who: "Legal", what: "the terms approved", task: "approve the terms", step: 0, after: 1 };
 
-type Call = { readonly kind: "read" | "play" | "rule"; readonly model: string; readonly prompt: string };
+type Call = { readonly kind: "read" | "play" | "rule"; readonly model: string; readonly prompt: string; readonly system: string };
 /** Marketing can't send the email without Legal; everybody else gets on with it. */
 export function players() {
   const calls: Call[] = [];
@@ -37,10 +37,12 @@ export function players() {
   };
   const model = (id: string): GeneratorModel => {
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
-      const prompt = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+      const words = (messages: readonly { content?: unknown }[]) => messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+      const prompt = words(options.messages);
+      const system = words(options.messages.filter((m) => m.role === "system"));
       const kind = prompt.includes("Someone wrote a plan") ? "read" : prompt.includes("in a rehearsal") ? "play" : prompt.includes("is being rehearsed") ? "rule" : undefined;
       if (kind === undefined) return say('{"items":[]}');
-      calls.push({ kind, model: id, prompt });
+      calls.push({ kind, model: id, prompt, system });
       if (kind === "read") {
         if (script.reading === "fails") throw new Error("No such model.");
         return say(JSON.stringify(script.reading));

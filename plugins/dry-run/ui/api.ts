@@ -44,7 +44,8 @@ export function useStoredPlan() {
         if (edit.do === "start" && now.id === edit.id) return now;
         try {
           return apply(now, edit, Date.now());
-        } catch {
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
           return now;
         }
       }, base ?? NO_PLAN),
@@ -156,9 +157,12 @@ export function useModel(): { id: string; ready: boolean } | undefined {
 /** Where a half-written plan is kept in this browser, and whether the form is open over a plan on stage. */
 export const DRAFT = "dry-run.draft";
 export const WRITING = "dry-run.writing";
-/** `value`, kept in this browser under `key`. */
+/** What is kept in this browser under `key`, or `first` when that is empty. */
 export function useKept(key: string, first: string): [string, (value: string) => void] {
-  const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
+  const [value, setValue] = useState(() => {
+    const kept = localStorage.getItem(key);
+    return kept !== null && kept.trim() !== "" ? kept : first;
+  });
   useEffect(() => localStorage.setItem(key, value), [key, value]);
   return [value, setValue];
 }

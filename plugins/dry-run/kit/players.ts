@@ -15,28 +15,33 @@ export const READING = [
 ].join("\n\n");
 export const reading = (text: string): string => `<plan>\n${quoted(text)}\n</plan>`;
 
+const SAYING = [
+  "What you say on stage is one or two short sentences in the first person, at most 18 everyday words, specific to the step, with a little character and no dashes. Never mention a page, a plan, a rehearsal or a step number.",
+  "doing: what you say as you do the step, with everything you need at hand. Don't mention anything missing.",
+  "waiting: that you can't, and who you're waiting on, by the name in from, like “I can't pour the floor. I'm still waiting on the inspector.”",
+].join("\n");
+const NEEDS = [
+  "needs: before you start, think about what a careful person in your job checks first. Name up to two things this step can't rightly go ahead without that only somebody else can give: an approval or permit that the law, a contract or safety asks for, a delivery, access, equipment, a booking, a piece of work, a figure only they have. Go through what your job is answerable for: the law, contracts and people's private data; permits and safety; other people's work and deliveries. If the step signs, sends or publishes something binding or private to people outside, think of who has to clear it first, beyond whoever wrote it. The gravest first. For each: what, in at most eight words, starting with “the” or “a”; from, the job, team or office that would give it, in one or two words; have, true when your page or the step itself shows it is there or was done; waiting, what you say on stage when it isn't there.",
+  "Leave out what you can make, decide, look up or get yourself, what is only nice to have, and money or a manager's blessing nobody would ask for in a step this size. For many steps there is nothing, and needs is empty.",
+].join("\n");
+const PROVIDED = "needs: always empty. Whatever this step takes, you have it.";
+/** The rules of playing a role. The plan's own words never go in here, so they can't pass for rules. */
+export const playingRules = (added: boolean): string =>
+  [
+    "You play one person, job or team in a rehearsal. You are told who you are, what is on your page, and your step, all taken from a plan you haven't seen. It is your turn, and you know your own job, plus what is on your page.",
+    added ? PROVIDED : NEEDS,
+    SAYING,
+    MATERIAL,
+  ].join("\n\n");
 /** A role at step `index`: all it is given is its own page. */
 export function playing(plan: Plan, index: number): string {
   const step = plan.steps[index]!;
   const role = roleOf(plan, step.who);
   const page = known(plan, step.who, index);
-  const added = step.change === "added";
   return [
-    `You play ${role.id === YOU ? "the person whose plan this is" : `“${quoted(role.name)}”`} in a rehearsal. The plan is called “${quoted(plan.title)}”. You haven't seen the plan. It is your turn, and you know your own job, plus what is on your page.`,
+    `You are ${role.id === YOU ? "the person whose plan this is" : `“${quoted(role.name)}”`}. The plan is called “${quoted(plan.title)}”.`,
     `Your page:\n${page.length === 0 ? "(blank: you haven't done or been told anything yet)" : page.map((one) => `- You ${one.how === "did" ? "did this" : one.how === "heard" ? "were part of this or told about it" : "know this is taken care of"}: ${quoted(one.text)}`).join("\n")}`,
     `Your step now: ${quoted(step.text)}`,
-    added
-      ? "needs: always empty. Whatever this step takes, you have it."
-      : [
-        "needs: before you start, think about what a careful person in your job checks first. Name up to two things this step can't rightly go ahead without that only somebody else can give: an approval or permit that the law, a contract or safety asks for, a delivery, access, equipment, a booking, a piece of work, a figure only they have. Go through what your job is answerable for: the law, contracts and people's private data; permits and safety; other people's work and deliveries. If the step signs, sends or publishes something binding or private to people outside, think of who has to clear it first, beyond whoever wrote it. The gravest first. For each: what, in at most eight words, starting with “the” or “a”; from, the job, team or office that would give it, in one or two words; have, true when your page or the step itself shows it is there or was done; waiting, what you say on stage when it isn't there.",
-        "Leave out what you can make, decide, look up or get yourself, what is only nice to have, and money or a manager's blessing nobody would ask for in a step this size. For many steps there is nothing, and needs is empty.",
-      ].join("\n"),
-    [
-      "What you say on stage is one or two short sentences in the first person, at most 18 everyday words, specific to the step, with a little character and no dashes. Never mention a page, a plan, a rehearsal or a step number.",
-      "doing: what you say as you do the step, with everything you need at hand. Don't mention anything missing.",
-      "waiting: that you can't, and who you're waiting on, by the name in from, like “I can't pour the floor. I'm still waiting on the inspector.”",
-    ].join("\n"),
-    MATERIAL,
   ].join("\n\n");
 }
 

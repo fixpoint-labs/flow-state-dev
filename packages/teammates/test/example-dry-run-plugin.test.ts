@@ -278,6 +278,8 @@ describe("dry-run plugin", () => {
     const marketing = calls.find((call) => call.kind === "play" && call.prompt.includes("Your step now: Marketing emails"))!.prompt;
     expect(marketing).toContain("Product hands the terms to Marketing");
     for (const other of ["secret discount table", "draws the price page", "prepares answers", "Legal is"]) expect(marketing).not.toContain(other);
+    // No words of the plan are among a model's rules, or a step could be written to change them.
+    for (const { system } of calls) for (const word of ["Marketing emails", "New prices", "hands the terms", "Legal: "]) expect(system).not.toContain(word);
     expect(calls.filter((call) => call.kind === "rule")).toHaveLength(1);
     expect(new Set(calls.map((call) => call.model))).toEqual(new Set([MODEL]));
 

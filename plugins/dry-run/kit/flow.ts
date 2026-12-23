@@ -3,7 +3,7 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import { z } from "zod";
 import { type Edit, HOW, LONGEST, open, type Plan, PROPS, type Ruling, settle } from "../ui/rules";
 import { allowed } from "./models";
-import { playing, READING, reading, RULING, ruling } from "./players";
+import { playing, playingRules, READING, reading, RULING, ruling } from "./players";
 import { change, planSchema, readPlan, resources } from "./store";
 
 /** The plan after a change, so the window that made it needn't wait for its next read. */
@@ -39,9 +39,12 @@ const play = generator({
   resources,
   prompt: (input, ctx) => {
     const { plan, index } = here(ctx, input);
+    return playingRules(plan.steps[index]!.change === "added");
+  },
+  user: (input, ctx) => {
+    const { plan, index } = here(ctx, input);
     return playing(plan, index);
   },
-  user: () => "Your turn.",
 });
 const asked = z.object({ turn, reply: reply.nullable() });
 const question = z.object({ turn, need });

@@ -166,6 +166,12 @@ describe("dry-run screens", () => {
     expect(await screen.findByText(/couldn't be read/)).toBeTruthy();
     // The plan is there to change at once.
     expect(document.activeElement).toBe(screen.getByDisplayValue("Some other plan"));
+
+    // Something newer already written there stays.
+    cleanup();
+    localStorage.setItem("dry-run.draft", "A newer draft");
+    show();
+    expect(await screen.findByDisplayValue("A newer draft")).toBeTruthy();
   }, 20_000);
 
   it("adds its button only under a reply that holds a plan, and fills the form in without starting it", async () => {

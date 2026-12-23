@@ -289,26 +289,31 @@ var READING = [
 var reading = (text) => `<plan>
 ${quoted(text)}
 </plan>`;
+var SAYING = [
+  "What you say on stage is one or two short sentences in the first person, at most 18 everyday words, specific to the step, with a little character and no dashes. Never mention a page, a plan, a rehearsal or a step number.",
+  "doing: what you say as you do the step, with everything you need at hand. Don't mention anything missing.",
+  "waiting: that you can't, and who you're waiting on, by the name in from, like \u201CI can't pour the floor. I'm still waiting on the inspector.\u201D"
+].join("\n");
+var NEEDS = [
+  "needs: before you start, think about what a careful person in your job checks first. Name up to two things this step can't rightly go ahead without that only somebody else can give: an approval or permit that the law, a contract or safety asks for, a delivery, access, equipment, a booking, a piece of work, a figure only they have. Go through what your job is answerable for: the law, contracts and people's private data; permits and safety; other people's work and deliveries. If the step signs, sends or publishes something binding or private to people outside, think of who has to clear it first, beyond whoever wrote it. The gravest first. For each: what, in at most eight words, starting with \u201Cthe\u201D or \u201Ca\u201D; from, the job, team or office that would give it, in one or two words; have, true when your page or the step itself shows it is there or was done; waiting, what you say on stage when it isn't there.",
+  "Leave out what you can make, decide, look up or get yourself, what is only nice to have, and money or a manager's blessing nobody would ask for in a step this size. For many steps there is nothing, and needs is empty."
+].join("\n");
+var PROVIDED = "needs: always empty. Whatever this step takes, you have it.";
+var playingRules = (added) => [
+  "You play one person, job or team in a rehearsal. You are told who you are, what is on your page, and your step, all taken from a plan you haven't seen. It is your turn, and you know your own job, plus what is on your page.",
+  added ? PROVIDED : NEEDS,
+  SAYING,
+  MATERIAL
+].join("\n\n");
 function playing(plan, index) {
   const step = plan.steps[index];
   const role = roleOf(plan, step.who);
   const page = known(plan, step.who, index);
-  const added = step.change === "added";
   return [
-    `You play ${role.id === YOU ? "the person whose plan this is" : `\u201C${quoted(role.name)}\u201D`} in a rehearsal. The plan is called \u201C${quoted(plan.title)}\u201D. You haven't seen the plan. It is your turn, and you know your own job, plus what is on your page.`,
+    `You are ${role.id === YOU ? "the person whose plan this is" : `\u201C${quoted(role.name)}\u201D`}. The plan is called \u201C${quoted(plan.title)}\u201D.`,
     `Your page:
 ${page.length === 0 ? "(blank: you haven't done or been told anything yet)" : page.map((one) => `- You ${one.how === "did" ? "did this" : one.how === "heard" ? "were part of this or told about it" : "know this is taken care of"}: ${quoted(one.text)}`).join("\n")}`,
-    `Your step now: ${quoted(step.text)}`,
-    added ? "needs: always empty. Whatever this step takes, you have it." : [
-      "needs: before you start, think about what a careful person in your job checks first. Name up to two things this step can't rightly go ahead without that only somebody else can give: an approval or permit that the law, a contract or safety asks for, a delivery, access, equipment, a booking, a piece of work, a figure only they have. Go through what your job is answerable for: the law, contracts and people's private data; permits and safety; other people's work and deliveries. If the step signs, sends or publishes something binding or private to people outside, think of who has to clear it first, beyond whoever wrote it. The gravest first. For each: what, in at most eight words, starting with \u201Cthe\u201D or \u201Ca\u201D; from, the job, team or office that would give it, in one or two words; have, true when your page or the step itself shows it is there or was done; waiting, what you say on stage when it isn't there.",
-      "Leave out what you can make, decide, look up or get yourself, what is only nice to have, and money or a manager's blessing nobody would ask for in a step this size. For many steps there is nothing, and needs is empty."
-    ].join("\n"),
-    [
-      "What you say on stage is one or two short sentences in the first person, at most 18 everyday words, specific to the step, with a little character and no dashes. Never mention a page, a plan, a rehearsal or a step number.",
-      "doing: what you say as you do the step, with everything you need at hand. Don't mention anything missing.",
-      "waiting: that you can't, and who you're waiting on, by the name in from, like \u201CI can't pour the floor. I'm still waiting on the inspector.\u201D"
-    ].join("\n"),
-    MATERIAL
+    `Your step now: ${quoted(step.text)}`
   ].join("\n\n");
 }
 var RULING = [
@@ -400,9 +405,12 @@ var play = generator({
   resources,
   prompt: (input, ctx) => {
     const { plan, index } = here(ctx, input);
-    return playing(plan, index);
+    return playingRules(plan.steps[index].change === "added");
   },
-  user: () => "Your turn."
+  user: (input, ctx) => {
+    const { plan, index } = here(ctx, input);
+    return playing(plan, index);
+  }
 });
 var asked = z2.object({ turn, reply: reply.nullable() });
 var question = z2.object({ turn, need });
