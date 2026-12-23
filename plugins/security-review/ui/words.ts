@@ -1,0 +1,35 @@
+/** Small wordings the screens and the report share. */
+import type { Entry, Finding, Severity } from "./rules";
+
+export const SEVERITY_WORDS: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
+export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** `openai/gpt-6-sol` as `GPT-6 Sol`. */
+export function modelName(id: string): string {
+  const name = id.split("/").at(-1)!.replace(/(\d)-(?=\d)/g, "$1.");
+  return name
+    .split("-")
+    .map((part) => (part === "gpt" ? "GPT" : `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`))
+    .join(" ")
+    .replace(/^GPT /, "GPT-");
+}
+/** Splits words at `code`: every second part is code. One that holds a tag stays plain, so no reader of the report can take it for one. */
+export const SPANS = /`([^`\n<>|]+)`/;
+export const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+export const moment = (at: number) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const DECIDED = { real: "You confirmed it", not: "You said it isn’t a problem", accepted: "You accepted the risk", fixed: "You marked it fixed", open: "You opened it again" } as const;
+/** A line of a finding's history. */
+export function entryWords(entry: Entry): { what: string; more: string } {
+  switch (entry.do) {
+    case "decided":
+      return { what: DECIDED[entry.is], more: entry.why };
+    case "again":
+      return { what: "A later review found it again", more: "" };
+    case "handed":
+      return { what: "You gave it to Coder", more: "" };
+    case "tested":
+      if (entry.sent !== null) return { what: { yes: "The request showed the hole", no: "The request didn’t show the hole", unclear: "The request showed nothing either way" }[entry.sent.result], more: `${entry.sent.request} → ${entry.sent.answer}. ${entry.sent.says}` };
+      return { what: { open: "Read again: still there", fixed: "Read again: looks fixed", unsure: "Read again: can’t tell" }[entry.read?.result ?? "unsure"], more: entry.read?.says ?? "" };
+  }
+}
+export const foundWords = (finding: Finding) => (finding.by === "" ? "Found by an exact rule" : `Found by ${modelName(finding.by)}`);

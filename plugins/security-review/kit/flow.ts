@@ -1,0 +1,460 @@
+/**
+ * The register's flow. `show` and `project` are what the screens read. `review` reads the files that are
+ * due, `test` looks at one finding again, `edit` is every other change.
+ *
+ * Blocks that carry source are transient, so the project's code isn't kept among the run's items. Teammates'
+ * own log of a run's events still holds the prompts. They are written after keys are hidden.
+ */
+import { basename } from "node:path";
+import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { z } from "zod";
+import { CHECKS, checkOf, type Edit, type Finding, type Found, guardOf, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
+import { around, lineOf, listSource, projectFolder, sourceOf, withImporters } from "./files";
+import { sendLive } from "./live";
+import { readers, secondFor } from "./models";
+import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing } from "./readers";
+import { change, forgetFiles, freshRegister, is, look, markRead, probe, readFiles, readRegister, registerSchema, resources, seenSchema, severity } from "./store";
+
+const refused = z.string().optional();
+const shown = z.object({ register: registerSchema, seen: seenSchema, running: z.boolean() });
+const answered = shown.extend({ refused });
+/** The reviews this server is running. One it doesn't know was cut off by a restart. */
+const running = new Set<string>();
+
+const show = async (ctx: BlockContext, register = readRegister(ctx)) => ({ register, seen: await look(ctx, register), running: register.review !== null && register.review.ended === null && running.has(register.review.run) }) as never;
+const words = (text: string, most: number) => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+};
+const nothing = (name: string) => handler({ name, transient: true, inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });
+const same = <T extends z.ZodTypeAny>(name: string, schema: T) => handler({ name, transient: true, inputSchema: schema, outputSchema: schema, execute: (input) => input as never });
+
+// --- Which files are due --------------------------------------------------------------------
+
+interface Due {
+  readonly changed: string[];
+  readonly unread: string[];
+  readonly skipped: { path: string; why: string }[];
+  readonly sources: Map<string, { hash: string; chars: number }>;
+  readonly tests: number;
+  readonly more: boolean;
+}
+/** The project's files against what the reviews so far have read. */
+async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due> {
+  const known = readFiles(ctx);
+  const { paths, tests, more } = await listSource(root, fresh);
+  const out: Due = { changed: [], unread: [], skipped: [], sources: new Map(), tests, more };
+  for (const path of paths) {
+    try {
+      const { hash, text } = await sourceOf(root, path);
+      out.sources.set(path, { hash, chars: text.length });
+      if (known[path] === undefined) out.unread.push(path);
+      else if (known[path].hash !== hash) out.changed.push(path);
+    } catch (error) {
+      out.skipped.push({ path, why: error instanceof Refused ? error.message : "It can’t be read." });
+    }
+  }
+  return out;
+}
+
+const project = handler({
+  name: "project",
+  inputSchema: z.object({}),
+  outputSchema: z.object({
+    folder: z.string(),
+    problem: z.string(),
+    files: z.number(),
+    /** The most files one review reads, and what this one would come to. */
+    next: z.object({ files: z.number(), chars: z.number() }),
+    changed: z.array(z.string()),
+    unread: z.array(z.string()),
+    changedCount: z.number(),
+    unreadCount: z.number(),
+    skipped: z.array(z.object({ path: z.string(), why: z.string() })),
+    tests: z.number(),
+    more: z.boolean(),
+    readers: z.array(z.object({ model: z.string(), second: z.string() })),
+  }),
+  resources,
+  execute: async (_input, ctx) => {
+    const models = readers().map((model) => ({ model, second: secondFor(model) }));
+    try {
+      const root = projectFolder(ctx);
+      const { changed, unread, skipped, sources, tests, more } = await due(ctx, root);
+      const next = [...changed, ...unread].slice(0, MOST.files);
+      return {
+        folder: basename(root),
+        problem: "",
+        files: sources.size,
+        next: { files: next.length, chars: next.reduce((sum, path) => sum + sources.get(path)!.chars, 0) },
+        changed: changed.slice(0, 200),
+        unread: unread.slice(0, 200),
+        changedCount: changed.length,
+        unreadCount: unread.length,
+        skipped: skipped.slice(0, 200),
+        tests,
+        more,
+        readers: models,
+      };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, more: false, readers: models };
+    }
+  },
+});
+
+// --- A review -------------------------------------------------------------------------------
+
+const batch = z.object({ run: z.string(), files: z.array(z.object({ path: z.string(), hash: z.string() })) });
+type Batch = z.infer<typeof batch>;
+const plan = z.object({ run: z.string(), batches: z.array(batch), refused });
+const reviewInput = z.object({ run: z.string().min(1).max(60), model: z.string().min(1).max(200), /** Read every file again. */ everything: z.boolean() });
+
+/** Neighbours together, so a route and its helper are read side by side. */
+function batches(run: string, paths: readonly string[], sources: Due["sources"]): Batch[] {
+  const out: Batch[] = [];
+  let size = 0;
+  for (const path of [...paths].sort()) {
+    const { hash, chars } = sources.get(path)!;
+    if (out.length === 0 || size + chars > 24_000 || out.at(-1)!.files.length >= 6) {
+      out.push({ run, files: [] });
+      size = 0;
+    }
+    out.at(-1)!.files.push({ path, hash });
+    size += chars;
+  }
+  return out;
+}
+const begin = handler({
+  name: "begin",
+  inputSchema: reviewInput,
+  outputSchema: plan,
+  resources,
+  execute: async ({ run, model, everything }, ctx) => {
+    const no = (why: string) => ({ run, batches: [], refused: why });
+    if (!readers().includes(model)) return no("That model can’t be used here. Choose another.");
+    const now = (await freshRegister(ctx)).review;
+    if (now !== null && now.ended === null && running.has(now.run)) return no("A review is already running.");
+    try {
+      const root = projectFolder(ctx);
+      if (everything) await forgetFiles(ctx);
+      const found = await due(ctx, root, true);
+      const { sources } = found;
+      const changed = everything ? [] : await withImporters(root, found.changed);
+      const paths = [...new Set(everything ? sources.keys() : [...changed, ...found.unread])].filter((path) => sources.has(path)).slice(0, MOST.files);
+      if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
+      // Before the record says so, or a window could read it as cut off.
+      running.add(run);
+      const { refused: why } = await change(ctx, { do: "start", run, reader: model, second: secondFor(model), files: paths.length });
+      if (why !== undefined) return no(why);
+      return { run, batches: batches(run, paths, sources) };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return no(error.message);
+    }
+  },
+});
+
+const claims = z.object({
+  findings: z.array(
+    z.object({ check: z.enum(CHECKS.map((check) => check.id) as [string, ...string[]]), severity, title: z.string(), path: z.string(), quote: z.string(), why: z.string(), steps: z.array(z.string()), fix: z.string(), route: z.string(), param: z.string() }),
+  ),
+});
+/** The files at `paths` that can still be read. */
+const load = async (root: string, paths: readonly string[]): Promise<File[]> =>
+  (await Promise.all(paths.map(async (path) => sourceOf(root, path).then(({ text }) => ({ path, text }), () => undefined)))).filter((file) => file !== undefined);
+
+const find = generator({
+  name: "find",
+  transient: true,
+  model: (_input: Batch, ctx) => readRegister(ctx as never).review!.reader,
+  inputSchema: batch,
+  outputSchema: claims,
+  resources,
+  prompt: FINDING,
+  user: async (input, ctx) => {
+    const root = projectFolder(ctx as never);
+    const paths = input.files.map((file) => file.path);
+    return finding(await load(root, paths), await around(root, paths, 24_000));
+  },
+});
+
+const one = z.object({ run: z.string(), id: z.string() });
+const recordFound = handler({
+  name: "recordFound",
+  transient: true,
+  inputSchema: z.object({ batch, claims: z.array(claims.nullable()) }),
+  outputSchema: z.array(one),
+  resources,
+  execute: async ({ batch: { run, files }, claims: [said] }, ctx) => {
+    const root = projectFolder(ctx);
+    const { review, findings: before } = await freshRegister(ctx);
+    if (review?.run !== run) return [];
+    const found: Found[] = [];
+    const read: Record<string, string> = {};
+    let dropped = 0;
+    const now = new Map<string, Awaited<ReturnType<typeof sourceOf>>>();
+    for (const { path, hash } of files) {
+      const source = await sourceOf(root, path).catch(() => undefined);
+      if (source === undefined) continue;
+      now.set(path, source);
+      // One that changed while it was read stays due.
+      if (said && source.hash === hash) read[path] = hash;
+      for (const { name, line } of source.keys) {
+        const quote = source.text.split("\n")[line - 1]!.trim();
+        found.push({ check: "key", title: `${name} written in the code`, severity: "high", why: "Anyone who can see the code, or its history, can use this key.", steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote, hash: source.hash, by: "", probe: null });
+      }
+    }
+    for (const claim of said?.findings ?? []) {
+      const source = now.get(claim.path);
+      const quote = claim.quote.split("\n").map((line) => line.replace(/^\s*\d+\|\s?/, "")).join("\n").trim();
+      // A reference file has its own turn.
+      if (source === undefined) continue;
+      if (lineOf(source.text, quote) === null) {
+        dropped += 1;
+        continue;
+      }
+      // The exact rule has this line already.
+      if (claim.check === "key" && source.keys.some((key) => lineOf(source.text, quote) === key.line)) continue;
+      const route = claim.route.trim().replace(/^GET\s+/i, "");
+      found.push({
+        check: claim.check,
+        title: words(claim.title, 100),
+        severity: claim.severity,
+        why: words(claim.why, 500),
+        steps: claim.steps.slice(0, 5).map((text) => words(text, 240)).filter((text) => text !== ""),
+        fix: words(claim.fix, 500),
+        path: claim.path,
+        quote: quote.slice(0, 900),
+        hash: source.hash,
+        by: review.reader,
+        probe: checkOf(claim.check).live !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null,
+      });
+    }
+    const { register, refused: stopped } = await change(ctx, { do: "found", run, found, files: files.length, dropped, failed: said === null || said === undefined ? files.map(({ path }) => ({ path, why: "The model didn’t answer." })) : [] });
+    if (stopped !== undefined) return [];
+    await markRead(ctx, read);
+    const old = new Set(before.map((item) => item.id));
+    const paths = new Set(files.map((file) => file.path));
+    return register.findings.filter((item) => !old.has(item.id) && item.by !== "" && item.second === null && paths.has(item.path)).map((item) => ({ run, id: item.id }));
+  },
+});
+
+const doubted = z.object({ says: z.enum(["holds", "wrong", "unsure"]), why: z.string(), path: z.string(), quote: z.string() });
+const itemOf = (ctx: unknown, id: string): Finding => {
+  const item = readRegister(ctx as never).findings.find((one) => one.id === id);
+  if (item === undefined) throw new Error("That finding isn’t here any more.");
+  return item;
+};
+const files = async (ctx: unknown, item: Finding) => {
+  const root = projectFolder(ctx as never);
+  const guard = guardOf(item);
+  const paths = [...new Set([item.path, ...(guard === null ? [] : [guard.path])])];
+  return [...(await load(root, paths)), ...(await around(root, paths, 40_000))];
+};
+/** A quote the code really holds, or null. */
+const held = async (ctx: BlockContext, said: Quote): Promise<Quote | null> => {
+  const quote = said.quote.split("\n").map((line) => line.replace(/^\s*\d+\|\s?/, "")).join("\n").trim();
+  const source = await sourceOf(projectFolder(ctx), said.path).catch(() => undefined);
+  return source !== undefined && lineOf(source.text, quote) !== null ? { path: said.path, quote: quote.slice(0, 600) } : null;
+};
+const doubt = generator({
+  name: "doubt",
+  transient: true,
+  model: (_input: z.infer<typeof one>, ctx) => readRegister(ctx as never).review!.second,
+  inputSchema: one,
+  outputSchema: doubted,
+  resources,
+  prompt: DOUBTING,
+  user: async (input, ctx) => {
+    const item = itemOf(ctx, input.id);
+    return doubting(item, await files(ctx, item));
+  },
+});
+const recordDoubt = handler({
+  name: "recordDoubt",
+  transient: true,
+  inputSchema: z.object({ one, said: z.array(doubted.nullable()) }),
+  outputSchema: z.null(),
+  resources,
+  execute: async ({ one: { run, id }, said: [said] }, ctx) => {
+    const by = readRegister(ctx).review!.second;
+    const guard = said?.says === "wrong" ? await held(ctx, said) : null;
+    // "It can't happen" counts only with the code that shows it.
+    const says = said === null || said === undefined || (said.says === "wrong" && guard === null) ? "unsure" : said.says;
+    await change(ctx, { do: "second", run, id, second: { by, says, why: said ? words(said.why, 400) : "It didn’t answer.", guard } });
+    return null;
+  },
+});
+const second = sequencer({ name: "secondReading", transient: true, inputSchema: one })
+  .parallel({ one: same("oneFinding", one), said: sequencer({ name: "doubted", transient: true, inputSchema: one }).forEach((input) => (running.has(input.run) ? [input] : []), doubt.rescue([{ block: nothing("noDoubt") }])) })
+  .step(recordDoubt);
+
+const readBatch = sequencer({ name: "readBatch", transient: true, inputSchema: batch })
+  .parallel({ batch: same("oneBatch", batch), claims: sequencer({ name: "claimed", transient: true, inputSchema: batch }).forEach((input) => (running.has(input.run) ? [input] : []), find.rescue([{ block: nothing("noClaims") }])) })
+  .step(recordFound)
+  .forEach((found) => found, second.rescue([{ block: nothing("noSecond") }]), { maxConcurrency: 3 });
+
+const finish = handler({
+  name: "finish",
+  inputSchema: z.object({ plan, read: z.unknown() }),
+  outputSchema: z.object({ refused }),
+  resources,
+  execute: async ({ plan: { run, refused: why } }, ctx) => {
+    if (running.delete(run)) await change(ctx, { do: "end", run });
+    return why === undefined ? {} : { refused: why };
+  },
+});
+const review = sequencer({ name: "review", inputSchema: reviewInput })
+  .step(begin)
+  .parallel({
+    plan: same("planned", plan),
+    read: sequencer({ name: "readAll", transient: true, inputSchema: plan }).forEach((input) => input.batches, readBatch.rescue([{ block: nothing("noBatch") }]), { maxConcurrency: 4 }),
+  })
+  .step(finish);
+
+const stop = handler({
+  name: "stop",
+  inputSchema: z.object({ run: z.string() }),
+  outputSchema: answered,
+  resources,
+  execute: async ({ run }, ctx) => {
+    running.delete(run);
+    return show(ctx, (await change(ctx, { do: "end", run })).register);
+  },
+});
+
+// --- Testing one finding again --------------------------------------------------------------
+
+const testInput = z.object({ id: z.string().min(1).max(60), /** Send the live request the user has on screen. */ send: z.boolean(), /** That request's address, so a changed one isn't sent unseen. */ url: z.string().max(600) });
+const sentSchema = z.object({ request: z.string(), answer: z.string(), result: z.enum(["yes", "no", "unclear"]), says: z.string() });
+const trial = z.object({ id: z.string(), sent: sentSchema.nullable(), read: z.boolean(), refused });
+const tried = z.object({ result: z.enum(["open", "fixed", "unsure"]), says: z.string(), path: z.string(), quote: z.string() });
+
+/** The file's fingerprint when the hole was last shown. */
+const lastShown = (item: Finding): string => item.log.reduce((hash, entry) => ("hash" in entry && (entry.do === "again" || entry.sent?.result === "yes") ? entry.hash : hash), item.hash);
+const request = handler({
+  name: "request",
+  inputSchema: testInput,
+  outputSchema: trial,
+  resources,
+  execute: async ({ id, send, url }, ctx) => {
+    const register = await freshRegister(ctx);
+    const item = register.findings.find((one) => one.id === id);
+    if (item === undefined) return { id, sent: null, read: false, refused: "That finding isn’t here any more." };
+    if (!send) return { id, sent: null, read: true };
+    const kind = checkOf(item.check).live;
+    if (kind === null || register.app === null || item.probe === null) return { id, sent: null, read: false, refused: "Say where your app answers first." };
+    const sent: Sent = await sendLive(kind, register.app, item.probe, url).catch((error) => {
+      if (!(error instanceof Refused)) throw error;
+      return { request: "", answer: "", result: "unclear", says: error.message };
+    });
+    if (sent.request === "") return { id, sent: null, read: false, refused: sent.says };
+    // A request that shows the hole says it all. Otherwise the code is read too, to put on record what closes it.
+    const { hash } = await sourceOf(projectFolder(ctx), item.path).catch(() => ({ hash: "" }));
+    return { id, sent, read: sent.result !== "yes" && hash !== lastShown(item) };
+  },
+});
+const reread = generator({
+  name: "reread",
+  transient: true,
+  model: (_input: z.infer<typeof trial>, ctx) => {
+    const usable = readers();
+    const { review: last } = readRegister(ctx as never);
+    return usable.find((model) => model === last?.reader) ?? usable[0]!;
+  },
+  inputSchema: trial,
+  outputSchema: tried,
+  resources,
+  prompt: TESTING,
+  user: async (input, ctx) => {
+    const item = itemOf(ctx, input.id);
+    return testing(item, await files(ctx, item));
+  },
+});
+const recordTest = handler({
+  name: "recordTest",
+  transient: true,
+  inputSchema: z.object({ trial, said: z.array(tried.nullable()) }),
+  outputSchema: answered,
+  resources,
+  execute: async ({ trial: { id, sent, read: wanted, refused: why }, said: [said] }, ctx) => {
+    if (why !== undefined) return { ...((await show(ctx, await freshRegister(ctx))) as object), refused: why } as never;
+    const item = (await freshRegister(ctx)).findings.find((one) => one.id === id);
+    if (item === undefined) return { ...((await show(ctx)) as object), refused: "That finding isn’t here any more." } as never;
+    const source = await sourceOf(projectFolder(ctx), item.path).catch(() => ({ text: "", hash: "", keys: [] }));
+    const there = lineOf(source.text, item.quote) !== null;
+    let read: Read | null = null;
+    if (wanted && item.by === "") {
+      // The exact rule answers for itself. The same line may have moved, or hold another key.
+      read = source.keys.length > 0 ? { result: "open", says: "There is still a key in this file.", guard: null } : { result: "fixed", says: "The key is no longer in the file. It is still in the project’s history, so replace the key itself.", guard: null };
+    } else if (wanted && said) {
+      const guard = said.result === "fixed" ? await held(ctx, said) : null;
+      // "Fixed" counts only with the code that does it, or when the old code is gone.
+      const result = said.result === "fixed" && guard === null && there ? "unsure" : said.result;
+      read = { result, says: words(said.says, 400), guard };
+    } else if (wanted) read = { result: "unsure", says: "The model didn’t answer. Try again.", guard: null };
+    const { register, refused: no } = await change(ctx, { do: "tested", id, hash: source.hash, changed: source.hash !== lastShown(item), sent, read });
+    return { ...((await show(ctx, register)) as object), ...(no === undefined ? {} : { refused: no }) } as never;
+  },
+});
+const test = sequencer({ name: "test", inputSchema: testInput })
+  .step(request)
+  .parallel({
+    trial: same("tried", trial),
+    said: sequencer({ name: "rereading", transient: true, inputSchema: trial }).forEach((input, ctx) => (input.read && itemOf(ctx, input.id).by !== "" && readers().length > 0 ? [input] : []), reread.rescue([{ block: nothing("noReread") }])),
+  })
+  .step(recordTest);
+
+// --- Everything else ------------------------------------------------------------------------
+
+const id = z.string().min(1).max(60);
+const editInput = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("decide"), id, is, why: z.string().max(2_000) }),
+  z.object({ do: z.literal("severity"), id, severity }),
+  z.object({ do: z.literal("probe"), id, probe }),
+  z.object({ do: z.literal("app"), app: z.string().max(200).nullable() }),
+  z.object({ do: z.literal("handed"), id, task: z.string().min(1).max(200) }),
+  z.object({ do: z.literal("clear") }),
+]);
+const edit = handler({
+  name: "edit",
+  inputSchema: editInput,
+  // The register after the change, so the window that made it needn't wait for its next read.
+  outputSchema: answered,
+  resources,
+  execute: async (input, ctx) => {
+    if (input.do === "clear") {
+      const { review: last } = readRegister(ctx);
+      if (last !== null) running.delete(last.run);
+      await forgetFiles(ctx);
+    }
+    const { register, refused: no } = await change(ctx, input as Edit);
+    return { ...((await show(ctx, register)) as object), ...(no === undefined ? {} : { refused: no }) } as never;
+  },
+});
+
+const showBlock = handler({ name: "show", inputSchema: z.object({}), outputSchema: shown, resources, execute: (_input, ctx) => show(ctx) });
+const waiting = handler({
+  name: "waiting",
+  inputSchema: z.object({}),
+  outputSchema: z.number(),
+  resources,
+  execute: async (_input, ctx) => {
+    const register = readRegister(ctx);
+    const seen = await look(ctx, register);
+    return waitingFor(register.findings.map((item) => stand(item, seen[item.id])));
+  },
+});
+const actions = { review, stop, test, edit };
+export const createFlow = () =>
+  defineFlow({
+    kind: "security-review",
+    actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])) as never,
+    views: {
+      show: defineView({ scope: "user", description: "The findings of the project's security reviews, and what the files say about each now.", block: showBlock }),
+      waiting: defineView({ scope: "user", description: "How many findings the user has something to do about.", block: waiting }),
+      project: defineView({ scope: "user", description: "The project's source files, and which of them a review has yet to read.", block: project }),
+    },
+  })({ id: "security-review" });

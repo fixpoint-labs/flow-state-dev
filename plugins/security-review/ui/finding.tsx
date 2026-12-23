@@ -1,0 +1,429 @@
+/** One finding: what state it is in and why, the one next step, its evidence, and its history. */
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { Held } from "./api";
+import { appAddress, checkOf, type Finding, type Is, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
+import { Said } from "./said";
+import { Button } from "./shared/parts";
+import { errorText, type Links, usePageClient } from "./shared/page";
+import { entryWords, foundWords, modelName, moment, SEVERITY_WORDS } from "./words";
+import { giveToCoder, useCoder, useTasks } from "./work";
+
+export function FindingPage({ held, finding, links, onBack }: { held: Held; finding: Finding; links: Links; onBack: (() => void) | undefined }) {
+  const { state, because, again } = held.standing.get(finding.id)!;
+  const check = checkOf(finding.check);
+  const seen = held.seen[finding.id];
+  const title = useRef<HTMLHeadingElement>(null);
+  // In the sheet the list went away with the press, so the keyboard moves here.
+  useEffect(() => {
+    if (onBack !== undefined) title.current?.focus();
+    // Only as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const open = state === "confirmed" || state === "unconfirmed" || state === "looksFixed";
+  const live = check.live !== null && (open || state === "fixed");
+  // Exactly one filled button: what moves this finding on.
+  const sent = finding.log.some((entry) => entry.do === "tested" && entry.sent !== null);
+  const next = (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
+  return (
+    <article className="sr-finding" aria-labelledby={`${finding.id}-title`}>
+      {onBack === undefined ? null : (
+        <Button look="quiet" className="sr-back" onClick={onBack}>
+          All findings
+        </Button>
+      )}
+      <header>
+        <div className="sr-tags">
+          <span className="sr-state" data-state={state}>
+            {STATE_WORDS[state]}
+          </span>
+          <label className="sr-pick">
+            <span className="sr-hidden">Severity</span>
+            <select value={finding.severity} onChange={(event) => void held.edit({ do: "severity", id: finding.id, severity: event.target.value as Severity })}>
+              {SEVERITIES.map((one) => (
+                <option key={one} value={one}>
+                  {SEVERITY_WORDS[one]} severity
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="sr-quiet">SR-{finding.n}</span>
+        </div>
+        <h2 id={`${finding.id}-title`} ref={title} tabIndex={-1}>
+          {finding.title}
+        </h2>
+        <p className="sr-because">
+          <Said>{because}</Said>
+        </p>
+        {again === null ? null : <p className="sr-again">{again} Test it again.</p>}
+      </header>
+
+      <Steps held={held} finding={finding} next={next} />
+      {live ? <Live held={held} finding={finding} main={next === "live"} /> : null}
+
+      <Part title="The code">
+        <Code path={finding.path} line={seen?.line ?? null} text={finding.quote} />
+        {seen !== undefined && seen.line === null ? <p className="sr-quiet">These lines aren’t in the file any more. This is what was found.</p> : null}
+      </Part>
+      <Part title="Why it matters">
+        <p>
+          <Said>{finding.why}</Said>
+        </p>
+      </Part>
+      {finding.steps.length === 0 ? null : (
+        <Part title="See it yourself">
+          <ol>
+            {finding.steps.map((step, at) => (
+              <li key={at}>
+                <Said>{step}</Said>
+              </li>
+            ))}
+          </ol>
+        </Part>
+      )}
+      {open || state === "fixed" ? <Fix held={held} finding={finding} links={links} main={next === "fix"} /> : null}
+      <Part title="Where this comes from">
+        <p>
+          {foundWords(finding)}, under “{check.name}” (
+          <a href={`https://cwe.mitre.org/data/definitions/${check.cwe}.html`} target="_blank" rel="noreferrer">
+            CWE-{check.cwe}
+          </a>
+          ).
+          <Said>{finding.second === null ? "" : ` ${modelName(finding.second.by)} tried to knock it down and ${{ holds: "couldn’t", wrong: "did", unsure: "couldn’t tell" }[finding.second.says]}: ${finding.second.why}`}</Said>
+        </p>
+        {finding.second?.guard ? <Code path={finding.second.guard.path} line={null} text={finding.second.guard.quote} /> : null}
+      </Part>
+      <History finding={finding} />
+    </article>
+  );
+}
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="sr-part">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
+/** The first line came without its indent, so take what the others share off them too. */
+function level(text: string): string {
+  const [first, ...rest] = text.split("\n");
+  const shared = Math.min(...rest.filter((line) => line.trim() !== "").map((line) => line.length - line.trimStart().length));
+  return Number.isFinite(shared) ? [first, ...rest.map((line) => line.slice(shared))].join("\n") : text;
+}
+function Code({ path, line, text }: { path: string; line: number | null; text: string }) {
+  return (
+    <figure className="sr-code">
+      <figcaption>
+        {path}
+        {line === null ? "" : `, line ${line}`}
+      </figcaption>
+      <pre tabIndex={0}>
+        {level(text).split("\n").map((one, at) => (
+          <span key={at}>
+            {line === null ? null : <i aria-hidden="true">{line + at}</i>}
+            {one}
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+    </figure>
+  );
+}
+
+/** The user's own decisions, and the test. */
+function Steps({ held, finding, next }: { held: Held; finding: Finding; next: string | null }) {
+  const { state, again } = held.standing.get(finding.id)!;
+  const [saying, setSaying] = useState<"not" | "accepted">();
+  const [why, setWhy] = useState("");
+  const decide = (is: Is, words = "") => held.edit({ do: "decide", id: finding.id, is, why: words });
+  const testing = held.testing === finding.id;
+  const closed = state === "not" || state === "accepted";
+  if (saying !== undefined)
+    return (
+      <form
+        className="sr-why"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void decide(saying, why).then((done) => done && (setSaying(undefined), setWhy("")));
+        }}
+      >
+        <label htmlFor={`${finding.id}-why`}>{saying === "not" ? "Why isn’t it a problem? Later reviews won’t raise it again." : "Why is the risk acceptable? The report shows this."}</label>
+        <textarea id={`${finding.id}-why`} className="sr-field" rows={2} maxLength={MOST.why} autoFocus value={why} onChange={(event) => setWhy(event.target.value)} />
+        <div>
+          <Button type="submit" look="primary" disabled={saying === "accepted" && why.trim() === ""}>
+            {saying === "not" ? "Not a problem" : "Accept the risk"}
+          </Button>
+          <Button look="quiet" onClick={() => setSaying(undefined)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
+  return (
+    <div className="sr-steps">
+      {closed || state === "aside" ? null : (
+        <Button look={next === "test" ? "primary" : undefined} disabled={held.testing !== undefined} onClick={() => held.test(finding.id, null)}>
+          {testing ? "Reading the code…" : "Test again"}
+        </Button>
+      )}
+      {state === "unconfirmed" || state === "aside" ? <Button onClick={() => void decide("real")}>It’s real</Button> : null}
+      {state === "looksFixed" || (state === "confirmed" && again !== null) ? <Button onClick={() => void decide("fixed")}>Mark fixed</Button> : null}
+      {state === "unconfirmed" || state === "confirmed" || state === "aside" ? (
+        <Button look="quiet" onClick={() => setSaying("not")}>
+          Not a problem
+        </Button>
+      ) : null}
+      {state === "confirmed" || state === "unconfirmed" ? (
+        <Button look="quiet" onClick={() => setSaying("accepted")}>
+          Accept the risk
+        </Button>
+      ) : null}
+      {closed || state === "fixed" || state === "looksFixed" ? (
+        <Button look={closed ? undefined : "quiet"} onClick={() => void decide("open")}>
+          Open it again
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The live request: where the app answers, the exact request, and a press that sends it once. */
+function Live({ held, finding, main }: { held: Held; finding: Finding; main: boolean }) {
+  const kind = checkOf(finding.check).live!;
+  const { app } = held.register;
+  const [address, setAddress] = useState("");
+  const [mine, setMine] = useState(false);
+  const [refused, setRefused] = useState<string>();
+  const [path, setPath] = useState(finding.probe?.path ?? "/");
+  const [param, setParam] = useState(finding.probe?.param ?? "");
+  const needsParam = kind === "unescaped" || kind === "redirect";
+  if (app === null)
+    return (
+      <Part title="Show it with a live request">
+        <p>One harmless GET request to your own app can show whether this is real. Nothing is sent until you press Send.</p>
+        <form
+          className="sr-app"
+          onSubmit={(event) => {
+            event.preventDefault();
+            try {
+              const origin = appAddress(address);
+              if (new URL(origin).port === location.port && location.hostname === new URL(origin).hostname) throw new Refused("That’s Teammates itself. Give the address of your own app.");
+              setRefused(undefined);
+              void held.edit({ do: "app", app: origin });
+            } catch (error) {
+              if (!(error instanceof Refused)) throw error;
+              setRefused(error.message);
+            }
+          }}
+        >
+          <label htmlFor={`${finding.id}-app`}>Where does your app answer on this computer?</label>
+          <input id={`${finding.id}-app`} className="sr-field" placeholder="localhost:3000" autoComplete="off" spellCheck={false} value={address} onChange={(event) => setAddress(event.target.value)} aria-describedby={refused === undefined ? undefined : `${finding.id}-app-no`} aria-invalid={refused !== undefined || undefined} />
+          <label className="sr-check">
+            <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} />
+            This is my own app, running here for testing
+          </label>
+          {refused === undefined ? null : (
+            <p role="alert" id={`${finding.id}-app-no`} className="sr-no">
+              {refused}
+            </p>
+          )}
+          <Button type="submit" look={main ? "primary" : undefined} disabled={!mine || address.trim() === ""}>
+            Use this address
+          </Button>
+        </form>
+      </Part>
+    );
+  const probe = { path: path.trim(), param: param.trim() };
+  let request: ReturnType<typeof requestFor> | undefined;
+  let why: string | undefined;
+  try {
+    request = requestFor(kind, app, probe);
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    why = error.message;
+  }
+  const last = finding.log.reduce<Extract<Finding["log"][number], { do: "tested" }>[]>((all, entry) => (entry.do === "tested" && entry.sent !== null ? [...all, entry] : all), []);
+  const before = last.length > 1 ? last.findLast((entry, at) => at < last.length - 1 && entry.sent!.result !== last.at(-1)!.sent!.result) : undefined;
+  const send = async () => {
+    if (finding.probe?.path !== probe.path || finding.probe.param !== probe.param) if (!(await held.edit({ do: "probe", id: finding.id, probe }))) return;
+    held.test(finding.id, request!.url);
+  };
+  const testing = held.testing === finding.id;
+  return (
+    <Part title="Show it with a live request">
+      <div className="sr-request">
+        <div className="sr-request-fields">
+          <label>
+            <span>Path</span>
+            <input className="sr-field" spellCheck={false} autoComplete="off" value={path} onChange={(event) => setPath(event.target.value)} />
+          </label>
+          {needsParam ? (
+            <label className="sr-param">
+              <span>Parameter</span>
+              <input className="sr-field" spellCheck={false} autoComplete="off" value={param} onChange={(event) => setParam(event.target.value)} />
+            </label>
+          ) : null}
+        </div>
+        {request === undefined ? (
+          <p className="sr-no">{why}</p>
+        ) : (
+          <>
+            <code className="sr-url">
+              GET {request.url}
+              {request.origin === null ? null : (
+                <>
+                  <br />
+                  Origin: {request.origin}
+                </>
+              )}
+            </code>
+            <p className="sr-quiet">{request.expects}</p>
+            {soundsRisky(path) ? <p className="sr-no">This address sounds like it changes something. Send it only if that is fine on your test app.</p> : null}
+          </>
+        )}
+        <div className="sr-steps">
+          <Button look={main ? "primary" : undefined} disabled={request === undefined || held.testing !== undefined} onClick={() => void send()}>
+            {testing ? "Testing…" : last.length === 0 ? "Send this request" : "Send it again"}
+          </Button>
+          <Button look="quiet" onClick={() => void held.edit({ do: "app", app: null })}>
+            Change the address
+          </Button>
+        </div>
+      </div>
+      {last.length === 0 ? null : (
+        <dl className="sr-answers" aria-live="polite">
+          {before === undefined ? null : <AnswerOf name="Before" entry={before} />}
+          <AnswerOf name={before === undefined ? "Last answer" : "Now"} entry={last.at(-1)!} />
+        </dl>
+      )}
+    </Part>
+  );
+}
+function AnswerOf({ name, entry }: { name: string; entry: Extract<Finding["log"][number], { do: "tested" }> }) {
+  const { answer, says, result } = entry.sent!;
+  return (
+    <div data-result={result}>
+      <dt>
+        {name} <span>{moment(entry.at)}</span>
+      </dt>
+      <dd>
+        <code>{answer}</code>
+        <span>{says}</span>
+      </dd>
+    </div>
+  );
+}
+
+/** What to change, and somebody to change it. */
+function Fix({ held, finding, links, main }: { held: Held; finding: Finding; links: Links; main: boolean }) {
+  const client = usePageClient();
+  const coder = useCoder();
+  const handed = finding.log.findLast((entry) => entry.do === "handed");
+  const tasks = useTasks(handed !== undefined);
+  const task = handed?.do === "handed" ? tasks.get(handed.task) : undefined;
+  const [looking, setLooking] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const { state } = held.standing.get(finding.id)!;
+  let work: ReturnType<typeof taskFor> | undefined;
+  try {
+    work = taskFor(finding, held.seen[finding.id]?.line ?? null);
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+  }
+  const give = async () => {
+    if (coder?.ready !== true || work === undefined) return;
+    setSending(true);
+    setFailed(undefined);
+    try {
+      const id = await giveToCoder(client, coder, work);
+      await held.edit({ do: "handed", id: finding.id, task: id });
+      setLooking(false);
+    } catch (error) {
+      setFailed(`Coder didn’t get it. ${errorText(error)}`);
+    }
+    setSending(false);
+  };
+  const busy = task !== undefined && !["done", "failed", "cancelled"].includes(task.status);
+  return (
+    <Part title={state === "fixed" ? "How it was to be fixed" : "Suggested fix"}>
+      <p>
+        <Said>{finding.fix}</Said>
+      </p>
+      {task === undefined ? null : (
+        <p className="sr-task">
+          {busy ? "Coder has this. " : task.status === "done" ? "Coder finished. Bring the change into your folder, restart your app, then test again. " : "Coder’s task ended without finishing. "}
+          {links.openTask === undefined ? null : (
+            <button type="button" className="sr-link" onClick={() => links.openTask!({ sessionId: task.ownerSessionId, taskId: task.id })}>
+              Open the task
+            </button>
+          )}
+        </p>
+      )}
+      {failed === undefined ? null : (
+        <p role="alert" className="sr-no">
+          {failed}
+        </p>
+      )}
+      {state === "fixed" || busy ? null : held.sample ? (
+        <p className="sr-quiet">In your own project, you can give this to Coder from here.</p>
+      ) : coder === undefined ? null : !coder.ready ? (
+        <p className="sr-quiet">Coding isn’t set up in Teammates, so nobody here can change the code. Change it yourself, then test again.</p>
+      ) : work === undefined ? (
+        <p className="sr-quiet">This file’s name can’t go into a task safely. Change it yourself, then test again.</p>
+      ) : looking ? (
+        <div className="sr-give">
+          <p>
+            Coder gets exactly this, and works with {coder.label}. It carries none of the code or the finding’s own words, so nothing in a file can steer the task.
+          </p>
+          <blockquote>
+            <strong>{work.title}</strong>
+            {work.goal.split("\n\n").map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+          </blockquote>
+          <div className="sr-steps">
+            <Button look="primary" autoFocus disabled={sending} onClick={() => void give()}>
+              {sending ? "Giving it to Coder…" : "Start the task"}
+            </Button>
+            <Button look="quiet" onClick={() => setLooking(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="sr-steps">
+          <Button look={main ? "primary" : undefined} onClick={() => setLooking(true)}>
+            Give it to Coder
+          </Button>
+        </div>
+      )}
+    </Part>
+  );
+}
+
+function History({ finding }: { finding: Finding }) {
+  return (
+    <Part title="History">
+      <ol className="sr-history">
+        <li>
+          <time>{moment(finding.at)}</time>
+          <span>{foundWords(finding)}</span>
+        </li>
+        {finding.log.map((entry, at) => {
+          const { what, more } = entryWords(entry);
+          return (
+            <li key={at}>
+              <time>{moment(entry.at)}</time>
+              <span>
+                {what}
+                {more === "" ? null : <small>{more}</small>}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </Part>
+  );
+}
