@@ -1,6 +1,7 @@
 /** One questionnaire: its questions, the open one's answer, and giving it back. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Home, type One, useAct, useOne } from "./api";
+import { useAct, useOne } from "./api";
+import type { Home, One } from "./shapes";
 import { Asked, Chips, dayText, Field, plural, Twice, useDoing, useWide } from "./bits";
 import { Answer } from "./answer";
 import { Bar } from "./forms";

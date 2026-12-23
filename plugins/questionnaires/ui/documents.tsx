@@ -1,6 +1,7 @@
 /** The documents drafts are written from. */
 import { useState } from "react";
-import { type Home, useAct, useSendPdf } from "./api";
+import { useAct, useSendPdf } from "./api";
+import type { Home } from "./shapes";
 import { dayText, Field, plural, Twice, useDoing } from "./bits";
 import { readWord } from "./files";
 import { begunName } from "./load";

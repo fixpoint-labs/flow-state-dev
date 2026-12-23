@@ -1,5 +1,6 @@
 /** Every questionnaire, and what changed in the library after one was sent. */
-import { type Home, type Line, type Moved, useAct } from "./api";
+import { useAct } from "./api";
+import type { Home, Line, Moved } from "./shapes";
 import { dayText, plural, useDoing } from "./bits";
 import type { Go } from "./places";
 import { Button, Welcome } from "./shared/parts";

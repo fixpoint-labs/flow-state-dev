@@ -1,6 +1,7 @@
 /** Bring in a questionnaire to answer, or a finished one whose answers belong in the library. */
 import { useEffect, useId, useMemo, useState } from "react";
-import { type Home, useAct } from "./api";
+import { useAct } from "./api";
+import type { Home } from "./shapes";
 import { Field, plural, useDoing } from "./bits";
 import { readWorkbook, toBase64 } from "./files";
 import type { Go } from "./places";

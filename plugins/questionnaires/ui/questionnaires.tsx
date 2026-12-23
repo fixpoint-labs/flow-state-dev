@@ -1,6 +1,7 @@
 /** The plugin's screen, for its page and its sheet: three lists, and what opens from them. */
 import { useEffect, useRef } from "react";
-import { type Home, useAct, useHome } from "./api";
+import { useAct, useHome } from "./api";
+import type { Home } from "./shapes";
 import { useDoing } from "./bits";
 import { Documents } from "./documents";
 import { Form } from "./form";

@@ -81,7 +81,7 @@ describe("a customer's file", () => {
   });
   it("asks before one answer fills the same words under two headings", () => {
     const library = kept("Do you encrypt our customer data?");
-    const one = (id: string, section: string) => ({ ...FRESH, id, tab: 0, row: 0, section, question: "Do you encrypt our customer data?", before: null });
+    const one = (id: string, section: string) => ({ ...FRESH, id, tab: 0, row: 0, section, question: "Do you encrypt our customer data?", before: null, also: [] });
     const fill = (...sections: string[]) => fillKnown(sections.map((section, at) => one(`q${at}`, section)), library, "2026-01-01").map((item) => item.status);
     expect(fill("At rest", "In transit")).toEqual(["match", "match"]);
     expect(fill("At rest", "At rest")).toEqual(["ready", "ready"]);

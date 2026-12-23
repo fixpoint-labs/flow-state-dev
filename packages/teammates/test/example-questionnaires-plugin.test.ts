@@ -1,7 +1,7 @@
 /** The `questionnaires` plugin in the real Teammates host: what is packed, and the rules its server keeps. Its screens: `example-questionnaires-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import type { Home, One } from "../../../plugins/questionnaires/ui/api";
+import type { Home, One } from "../../../plugins/questionnaires/ui/shapes";
 import { callTool, closePlugins, type ModelCall, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 import { answer, form, lookingModel, POLICY, read, run, SLUG } from "./example-questionnaires-host";
 

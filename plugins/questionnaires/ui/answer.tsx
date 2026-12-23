@@ -1,6 +1,7 @@
 /** The open question: what the answer is, where it comes from, and the user's yes. */
 import { useEffect, useRef, useState } from "react";
-import { type One, useAct } from "./api";
+import { useAct } from "./api";
+import type { One } from "./shapes";
 import { Asked, Choices, dayText, Field, Twice, useDoing, Words } from "./bits";
 import { Find } from "./find";
 import type { Go } from "./places";

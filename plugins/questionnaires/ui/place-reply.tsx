@@ -1,6 +1,7 @@
 /** Put a teammate's reply down as the draft answer to one open question. It still needs approving. */
 import { useState } from "react";
-import { heldReply, type Home, useAct, useOne } from "./api";
+import { heldReply, useAct, useOne } from "./api";
+import type { Home } from "./shapes";
 import { Field, useDoing } from "./bits";
 import type { Go } from "./places";
 import { Button, Loading } from "./shared/parts";

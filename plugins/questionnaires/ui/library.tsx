@@ -1,6 +1,7 @@
 /** The approved answers: find one, fix one, renew one. */
 import { useMemo, useState } from "react";
-import { type Home, TurnedDown, useAct } from "./api";
+import { TurnedDown, useAct } from "./api";
+import type { Home } from "./shapes";
 import { Asked, Chips, Choices, dayText, download, Field, plural, Twice, useDoing, Words } from "./bits";
 import type { Go } from "./places";
 import { type Choice, isBlank, isDay, type Known, later, LONGEST, needsReview, plain } from "./rules";

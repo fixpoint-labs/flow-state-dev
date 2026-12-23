@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import type { One } from "../../../plugins/questionnaires/ui/api";
+import type { One } from "../../../plugins/questionnaires/ui/shapes";
 import { readWorkbook } from "../../../plugins/questionnaires/ui/files";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
 import { answer, lookingModel, POLICY, read, run, SLUG, workbook, zip } from "./example-questionnaires-host";
