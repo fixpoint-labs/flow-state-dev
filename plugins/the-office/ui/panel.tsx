@@ -252,7 +252,13 @@ function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Tea
   );
 }
 
-const plain = (text: string) => text.replace(/\*\*|^#+ /gm, "").trim();
+/** Words without their Markdown: bold, slanted, headings, code fences, and links as the words they are on. */
+const plain = (text: string) =>
+  text
+    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1")
+    .replace(/\*\*|^#+ |^```.*$/gm, "")
+    .replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/gm, "$1$2")
+    .trim();
 
 type Said = { readonly requestId?: string; readonly role?: string; readonly content?: readonly { type: string; text?: string }[] };
 /** What was said for request `id`: its own reply, and what followed on its own once tasks finished. Not the replies to anything else you wrote. */

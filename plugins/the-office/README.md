@@ -9,7 +9,7 @@ A drawn office where every teammate has a desk. You see who is working, who is s
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/the-office --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/the-office-1.0.0.fsd-plugin`, approve it and restart.
 3. Press **The Office** in the sidebar. **Watch a sample** plays 25 seconds with an invented team.
-4. Type one big request, or press the one it suggests, and press **Hand it over**. The paper lands on Chief of Staff's desk, the work goes out desk by desk, and each lamp comes on as its paper arrives. When it is through, Chief of Staff's desk opens with the answer.
+4. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**. The paper lands on Chief of Staff's desk, the work goes out to Researcher and Writer, and each lamp comes on as its paper arrives. When it is through, Chief of Staff's desk opens with the answer. Your own requests work the same way.
 
 ## What a desk tells you
 

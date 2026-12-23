@@ -77,6 +77,8 @@ describe("the-office screens", () => {
     show();
     await desk(/^Researcher\. Free/);
     expect(screen.getByRole("heading", { name: "All quiet" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Try this one:.*Researcher.*Writer/ }));
+    expect(screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/).value).toMatch(/^Write a short welcome note/);
     expect(screen.getByText("See your team at work")).toBeTruthy();
 
     await request("Launch week");
@@ -229,14 +231,14 @@ describe("the-office screens", () => {
 
   it("keeps following a request that stops to ask you something, and opens its answer", async () => {
     const { show } = await open(
-      teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? callTool("askUser", { questions: [{ kind: "approval", prompt: "Launch on Friday?" }] }) : say("Friday it is."))),
+      teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? callTool("askUser", { questions: [{ kind: "approval", prompt: "Launch on Friday?" }] }) : say("**Friday** it is, says [the plan](https://example.com/plan)."))),
     );
     show();
     await request("Launch week");
     fireEvent.click(await desk(new RegExp(`^${CHIEF}\\. Needs your OK`)));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, go ahead" }));
     expect(await screen.findByRole("heading", { name: "Your answer is ready" }, later)).toBeTruthy();
-    expect(await screen.findByText("Friday it is.", {}, later)).toBeTruthy();
+    expect(await screen.findByText("Friday it is, says the plan.", {}, later)).toBeTruthy();
     expect(screen.queryByText(/couldn’t answer/)).toBeNull();
   }, 30_000);
 

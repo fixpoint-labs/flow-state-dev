@@ -218,7 +218,7 @@ function RealOffice({ office, facts, opened, request, full, sampleButton, onFull
         {lead === undefined ? (
           <p className="of-quiet">Chief of Staff isn’t on your team, so there is nobody to hand out work. Press a desk to ask that teammate directly.</p>
         ) : (
-          <RequestBox form={doorway} request={request} isNew={isNew} />
+          <RequestBox form={doorway} request={request} suggest={isNew && EXAMPLE_FOR.every((name) => facts.team.some((one) => one.name === name))} />
         )}
         <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} panel={full ? null : panel} />
       </div>
@@ -254,9 +254,11 @@ function Headline({ desks, answered = false, open, onOpen }: { desks: readonly D
   );
 }
 
-const EXAMPLE = "Compare tea, coffee and water as a morning drink, then write a short post about it";
+/** Separate pieces for two teammates, so several desks light up. Offered when both are on the team. */
+const EXAMPLE_FOR = ["Researcher", "Writer"];
+const EXAMPLE = "Write a short welcome note for a tea shop: Researcher names three kinds of tea, no web search needed, Writer drafts a warm opening line, then put both together";
 
-function RequestBox({ form, request, isNew }: { form: RefObject<HTMLFormElement | null>; request: ReturnType<typeof useRequest>; isNew: boolean }) {
+function RequestBox({ form, request, suggest }: { form: RefObject<HTMLFormElement | null>; request: ReturnType<typeof useRequest>; suggest: boolean }) {
   const { text, setText, busy, problem, send } = request;
   const field = useRef<HTMLInputElement>(null);
   return (
@@ -274,7 +276,7 @@ function RequestBox({ form, request, isNew }: { form: RefObject<HTMLFormElement 
         <Button type="submit" look="primary" disabled={busy || text.trim() === ""}>
           {busy ? "Handing it over" : "Hand it over"}
         </Button>
-        {isNew && text === "" ? (
+        {suggest && text === "" ? (
           <button
             type="button"
             className="of-example"
