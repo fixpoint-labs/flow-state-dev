@@ -1,0 +1,40 @@
+# Dry Run
+
+The team acts out your plan before you do it, and marks the step where it falls apart. Each role
+knows only what the plan tells it, so the thing nobody asked for shows up on stage, not on the day.
+
+![Marketing is stopped at step seven of a sample price launch: it is waiting on Legal, and no step asks Legal](screenshot.png)
+
+## Try it in two minutes
+
+1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/dry-run --out /tmp`
+2. In Teammates, open **Settings → Plugins**, add `/tmp/dry-run-1.0.0.fsd-plugin`, approve it and restart.
+3. Press **Dry Run** in the sidebar. A sample is on stage, stopped at step seven. Press **Play from the start** to watch it get there, then **Act out the fixed plan**.
+4. Write your own plan underneath, one step a line with who does it, and press **Act it out**. For example:
+
+   ```
+   1. Marketing writes the email about the new terms
+   2. Design makes the picture
+   3. Marketing sends the new terms to every customer
+   4. Support answers questions
+   ```
+
+A teammate's reply that holds a list of three steps or more gets a **Dry run this** button. It fills
+the plan in; you start it.
+
+## What it does
+
+- A model reads the plan and plays each role, giving it only its own earlier steps and what the plan's words told it. This uses the model your teammates use: one call to read, one a step, and one for each thing a role asks for.
+- A step turns red only when no step in the plan provides what it needs, or when one does but too late. Anything less certain is a small note.
+- The fix adds the missing step or moves the late one, and changes nothing else. **Act out the fixed plan** plays only the steps that know something new.
+- **That's covered** tells it something is taken care of that the plan doesn't mention.
+
+## Good to know
+
+- It can miss things, and it can stop at something you'd shrug at. A plan that runs to the end isn't proven.
+- One plan at a time, up to 12 steps and 7 roles. It is kept for you only, and is still there after a restart.
+- It only acts. Nobody is messaged and no task is made.
+
+## Remove it
+
+**Settings → Plugins → Remove**.
