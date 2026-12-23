@@ -2,7 +2,7 @@
 
 **Issue:** FIX-3371
 **Outcome:** You can take one topic from a teammate's reply into a side conversation, find it again whenever you want, and the main conversation carries on untouched.
-**Input:** Teammates served over a fresh git folder, with its own pages. `examples/plugins/threads` is packed and added to the user scope through the real `pack` and `add` (the driver of `a-folder-worker-joins-the-team`). Two finished replies from Chief of Staff, their words drawn per run; the thread starts on the older. Leg h draws a project name per try.
+**Input:** Teammates served over a fresh git folder, with its own pages. `plugins/threads` is packed and added to the user scope through the real `pack` and `add` (the driver of `a-folder-worker-joins-the-team`). Two finished replies from Chief of Staff, their words drawn per run; the thread starts on the older. Leg h draws a project name per try.
 **Signal:** What Chromium draws, what the model was sent, and what is stored.
 - `a:quoted`: the thread is answered by Chief of Staff, and its first turns are sent the clicked reply and nothing of the other. The sheet shows the reply it is about, and a reply in it offers no thread.
 - `a:apart`: after two answered thread turns, the main conversation is the same, stored and drawn.

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The Threads plugin's screens (`examples/plugins/threads/ui`), built as Teammates builds them and drawn over the
+ * The Threads plugin's screens (`plugins/threads/ui`), built as Teammates builds them and drawn over the
  * plugin's own `threads` flow: a reply's *Start thread*, the first message, and the thread found again. Its server
  * half is `threads-plugin.test.ts`. The roster and the teammate are stand-ins that answer what the screens read.
  */
@@ -21,7 +21,7 @@ import * as zod from "zod";
 
 const { defineFlow, defineView, handler } = core;
 const { z } = zod;
-const PLUGIN_DIR = resolve(import.meta.dirname, "../../../examples/plugins/threads");
+const PLUGIN_DIR = resolve(import.meta.dirname, "../../../plugins/threads");
 const HOST_LIBRARIES_GLOBAL = "__FLOW_STATE_HOST_LIBRARIES__";
 const LEAD = "teammates.chief-of-staff";
 /** Two paragraphs, so the quote has a blank line in it. */

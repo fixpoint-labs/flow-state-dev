@@ -16,10 +16,10 @@ You can approve things and answer questions inside a thread. If you ask for work
 Pack the folder:
 
 ```bash
-pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../examples/plugins/threads --out ../../examples/plugins/threads
+pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/threads --out ../../plugins/threads
 ```
 
-1. Add `threads-0.1.0.fsd-plugin`: drop it on the Teammates window, upload it under **Settings → Plugins**, or run `teammates add examples/plugins/threads/threads-0.1.0.fsd-plugin`. Restart when it asks.
+1. Add `threads-0.1.0.fsd-plugin`: drop it on the Teammates window, upload it under **Settings → Plugins**, or run `teammates add plugins/threads/threads-0.1.0.fsd-plugin`. Restart when it asks.
 2. Ask a teammate, such as Researcher, for two short ideas.
 3. Press **Start thread** under the reply. Ask about one of them.
 4. Close the sheet, then press **T** in the right panel's rail to find the thread again.

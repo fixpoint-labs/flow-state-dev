@@ -1,5 +1,5 @@
 /**
- * The server half of the Threads plugin (`examples/plugins/threads`), packed, added and run in a real
+ * The server half of the Threads plugin (`plugins/threads`), packed, added and run in a real
  * Teammates host with a scripted model: who the thread list belongs to and how it changes, and which
  * turns get a brief. What a person sees is `goals/teammates-lab/a-thread-from-a-reply`.
  */
@@ -16,7 +16,7 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { openTeammates } from "../host.mts";
 
-const PLUGIN_DIR = resolve(import.meta.dirname, "../../../examples/plugins/threads");
+const PLUGIN_DIR = resolve(import.meta.dirname, "../../../plugins/threads");
 const LEAD = "teammates.chief-of-staff";
 const THREAD_BRIEF = "This is a side conversation";
 const MAIN_BRIEF = "It is the user's own request";
@@ -132,7 +132,7 @@ describe("the committed plugin", () => {
   });
 });
 
-describe("examples/plugins/threads: the thread list", () => {
+describe("plugins/threads: the thread list", () => {
   it("keeps one thread per reply: the first session recorded wins, and closing keeps the entry", async () => {
     const { as } = await host();
     const alice = as("alice");
@@ -164,7 +164,7 @@ describe("examples/plugins/threads: the thread list", () => {
   });
 });
 
-describe("examples/plugins/threads: the briefs", () => {
+describe("plugins/threads: the briefs", () => {
   it("briefs a thread's turns and the turns its messages start, and no other", async () => {
     const { as, seen } = await host();
     const alice = as("alice");

@@ -1,12 +1,12 @@
-// ../../examples/plugins/threads/kit/index.ts
+// ../../plugins/threads/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../examples/plugins/threads/kit/brief.ts
+// ../../plugins/threads/kit/brief.ts
 import { defineMixin } from "@flow-state-dev/core";
 
-// ../../examples/plugins/threads/kit/store.ts
+// ../../plugins/threads/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
@@ -49,7 +49,7 @@ async function closeThread(ctx, replyId) {
   return closed ?? null;
 }
 
-// ../../examples/plugins/threads/kit/brief.ts
+// ../../plugins/threads/kit/brief.ts
 var inThread = (mainId) => `This is a side conversation. The user opened it to talk through one of your replies, quoted at its start, apart from your main conversation with them. Talk it through and answer here.
 
 Work is never done or tracked here, whatever your other instructions say about tasks. When the user wants something done, don't file a task, message a teammate or hire: call \`tell\` once, with \`to\` set to { session: "${mainId}" }, your main conversation. Here a tell does carry work. Write \`text\` as the user's request, with everything needed to act on it, since that conversation sees none of this one. Then say you passed it on to your main conversation.`;
@@ -75,7 +75,7 @@ var threadsMixin = defineMixin({
   presets: { brief: { context: (_input, ctx) => briefFor(ctx) }, default: ["brief"] }
 });
 
-// ../../examples/plugins/threads/kit/flow.ts
+// ../../plugins/threads/kit/flow.ts
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 var open = handler({
@@ -121,7 +121,7 @@ var threadsFlow = defineFlow({
   views: { list, reply }
 })({ id: "threads" });
 
-// ../../examples/plugins/threads/kit/index.ts
+// ../../plugins/threads/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: { replyButtons: "teammates.replyButtons", panelTabs: "teammates.panelTabs", sheets: "teammates.sheets" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);

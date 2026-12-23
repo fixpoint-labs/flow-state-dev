@@ -2,7 +2,7 @@
  * Goal check: with the Threads plugin added, you take one topic from a teammate's reply into a side
  * conversation, find it again, and the main conversation carries on untouched. See goal.md.
  *
- * `examples/plugins/threads` is packed and added through the real `pack` and `add`, and Teammates serves its
+ * `plugins/threads` is packed and added through the real `pack` and `add`, and Teammates serves its
  * own pages, built once from a copy of its source. Legs a to e run a scripted model
  * (`fixtures/lab.config.mts`); leg h runs the lab's own model. Headless Chromium presses, types and
  * reads. A control edits the plugin's copy before it is packed, and prints the edit.
@@ -84,7 +84,7 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
   .setup(async ({ scratch, control, say: tell, defer }) => {
     const pages = buildTeammatesPages(scratch);
     const plugin = join(scratch, "plugin");
-    cpSync(repoPath("examples", "plugins", "threads"), plugin, { recursive: true });
+    cpSync(repoPath("plugins", "threads"), plugin, { recursive: true });
     for (const { file, from, to } of PATCHES[control] ?? []) {
       const path = join(plugin, file);
       const before = readFileSync(path, "utf8");
