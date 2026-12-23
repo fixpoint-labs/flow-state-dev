@@ -94,9 +94,12 @@ function useRequest(conversation: string | undefined) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [sent, setSent] = useState<Sent>();
-  // The request the office follows. A newer one takes its place, and an older one's news is then ignored.
-  const followed = useRef<string>(undefined);
-  useEffect(() => () => void (followed.current = undefined), []);
+  // Aborted when a newer request takes its place, or the office closes. The request itself carries on.
+  const following = useRef<AbortController>(undefined);
+  useEffect(() => {
+    following.current = new AbortController();
+    return () => following.current?.abort();
+  }, []);
   const send = async () => {
     const message = text.trim();
     if (message === "" || busy) return;
@@ -107,27 +110,31 @@ function useRequest(conversation: string | undefined) {
       const mine: Sent = { id: requestId, title: message, replied: false, ...(still ? {} : { flight: { key: `ask/${requestId}`, title: message, from: "you", to: LEAD, kind: "handout" } }) };
       // Whatever was typed meanwhile stays.
       setText((now) => (now.trim() === message ? "" : now));
+      if (following.current?.signal.aborted) return;
       setSent(mine);
-      followed.current = requestId;
+      following.current?.abort();
+      following.current = new AbortController();
+      const { signal } = following.current;
       const reply = client.flow(flow).request(requestId);
       const ended = async () => {
-        let done = await reply.result({ pollMs: 500, timeoutMs: 60 * 60_000 });
+        const wait = { pollMs: 500, timeoutMs: 60 * 60_000, signal };
+        let done = await reply.result(wait);
         // It stopped to ask you something. Your answer sets it going again.
-        while (done.status === "suspended" && followed.current === requestId) {
+        while (done.status === "suspended" && !signal.aborted) {
           await new Promise((again) => setTimeout(again, 1_000));
-          done = await reply.result({ pollMs: 500, timeoutMs: 60 * 60_000 });
+          done = await reply.result(wait);
         }
         return done;
       };
       void ended().then(
         (done) => {
-          if (followed.current !== requestId) return;
+          if (signal.aborted) return;
           if (done.status === "completed") return setSent((now) => now && { ...now, replied: true });
           setSent(undefined);
           setProblem(`Chief of Staff couldn’t answer. ${done.error?.message ?? "Try again."}`);
         },
         // Teammates went away. The office says so itself, and shows the rest once it is back.
-        () => followed.current === requestId && setSent(undefined),
+        () => signal.aborted || setSent(undefined),
       );
     } catch (error) {
       setProblem(`Chief of Staff didn’t get that. ${errorText(error)}`);

@@ -242,6 +242,25 @@ describe("the-office screens", () => {
     expect(screen.queryByText(/couldn’t answer/)).toBeNull();
   }, 30_000);
 
+  it("stops asking after a request once the office closes, and leaves the request running", async () => {
+    const held = gate();
+    let through = false;
+    const { app, show } = await open(teamModel(async () => (await held.passed, (through = true), say("Noted."))));
+    let asked = 0;
+    const page = show((input, init) => {
+      if (/\/requests\/[^/]+\/status/.test(String(input))) asked += 1;
+      return app.fetcher(input, init);
+    });
+    await request("Launch week");
+    await waitFor(() => expect(asked).toBeGreaterThan(1), later);
+    page.unmount();
+    const before = asked;
+    await new Promise((soon) => setTimeout(soon, 1_600));
+    expect(asked - before).toBeLessThanOrEqual(1);
+    held.open();
+    await waitFor(() => expect(through).toBe(true), later);
+  }, 20_000);
+
   it("hands a request over once when the full window opens while it is on its way", async () => {
     const { resolver, calls } = scriptedModel([say("Noted.")]);
     const { app, show } = await open(resolver);
