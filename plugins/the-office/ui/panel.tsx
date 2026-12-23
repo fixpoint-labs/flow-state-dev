@@ -228,7 +228,8 @@ export function Question({ ask, about, name, sample, openTask, openTeammate }: {
 export function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Teammate[]; sample: boolean; silent: boolean }) {
   const client = usePageClient();
   const { busy, problem, sent, run } = useSend();
-  const helper = team.find((one) => one.id === from(task) && one.talks) ?? team.find((one) => one.id === LEAD);
+  // Whoever handed it out has it in its own conversation, so its id is enough. What a teammate wrote, its title and its error, isn't sent as your words.
+  const helper = team.find((one) => one.id === from(task) && one.talks);
   const why = task.error ?? "No reason was given.";
   return (
     <div className="of-question" data-bad>
@@ -243,7 +244,7 @@ export function Rescue({ task, team, sample, silent }: { task: Task; team: reado
         <p role="status">{helper.name} has it.</p>
       ) : (
         <span className="of-people">
-          <Button disabled={busy} onClick={() => void run(() => messageTeammate(client, helper.id, silent ? `The task “${task.title}” says it is running, but it has stopped responding. Check on it, and start it again if it is still needed.` : `The task “${task.title}” failed: ${why} Work out why, and try again if that makes sense.`, helper.id === from(task) ? task.ownerSessionId : undefined))}>
+          <Button disabled={busy} onClick={() => void run(() => messageTeammate(client, helper.id, silent ? `Task ${task.id} says it is running, but it has stopped responding. Check on it, and start it again if it is still needed.` : `Task ${task.id} failed. Work out why, and try again if that makes sense.`, task.ownerSessionId))}>
             Ask {helper.name} to sort it out
           </Button>
         </span>

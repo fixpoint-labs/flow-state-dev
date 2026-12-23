@@ -49,7 +49,7 @@ const hand = (tasks: readonly [assignee: string, title: string, goal: string][])
   ({ finishReason: "tool-calls", toolCalls: tasks.map(([assignee, title, goal], i) => ({ toolCallId: `call-${i}`, toolName: "createTask", args: { assignee, title, goal } })) }) as GeneratorModelResult;
 
 const open = async (model?: ModelResolver) => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model }), loadScreen(SLUG, "office-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model }), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
   const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
@@ -106,6 +106,11 @@ describe("the-office screens", () => {
     expect(await within(chief).findByText("Here’s your answer", {}, later)).toBeTruthy();
     expect(await within(chief).findByText(words("Launch week is ready."), {}, later)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Your answer is ready" })).toBeTruthy();
+    // It is still that answer in the full window, and back.
+    fireEvent.click(screen.getByRole("button", { name: "Full window" }));
+    expect(await screen.findByText("Here’s your answer", {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Exit full window" }));
+    expect(await screen.findByText("Here’s your answer", {}, later)).toBeTruthy();
 
     // What a desk finished can be read there.
     fireEvent.click(screen.getByLabelText(/^Researcher\. Just finished/));
@@ -194,7 +199,7 @@ describe("the-office screens", () => {
     expect(within(panel).getByText("The sheet is locked.")).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: `Ask ${CHIEF} to sort it out` }));
     expect(await within(panel).findByText(`${CHIEF} has it.`, {}, later)).toBeTruthy();
-    await waitFor(() => expect(heard.some((last) => last.includes("“Count sign-ups” failed: The sheet is locked."))).toBe(true), later);
+    await waitFor(() => expect(heard.some((last) => /Task \S+ failed\. Work out why/.test(last))).toBe(true), later);
   }, 60_000);
 
   it("says so when the teammate who hands out work can't answer", async () => {
@@ -390,6 +395,26 @@ describe("the-office screens", () => {
       expect(within(read).getByText(words("Launch week is ready."))).toBeTruthy();
     }, 60_000);
 
+    it("is a page of its own where Teammates has pages, with the open view in the address", async () => {
+      const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+      const openPage = vi.fn();
+      const page = (item?: string) => (
+        <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+          <Page item={item} openPage={openPage} />
+        </FlowProvider>
+      );
+      const { rerender } = render(page());
+      expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
+      // It is as wide as it gets already.
+      expect(screen.queryByRole("button", { name: "Full window" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Floor" }));
+      expect(openPage).toHaveBeenLastCalledWith(SLUG, "floor");
+      rerender(page("floor"));
+      await desk(/^Researcher\. Free/);
+      fireEvent.click(screen.getByRole("button", { name: "Work" }));
+      expect(openPage).toHaveBeenLastCalledWith(SLUG, undefined);
+    }, 20_000);
+
     it("takes a typed answer to a question a teammate stopped to ask", async () => {
       const heard: string[] = [];
       const { show } = await open(
@@ -425,7 +450,9 @@ describe("the-office screens", () => {
       expect(await screen.findByText("Monday it is.", {}, { timeout: 20_000 })).toBeTruthy();
       // The first answer went to Read, and what was sent says which work it is about.
       expect(screen.queryByText("Friday it is.")).toBeNull();
-      expect(told[0]).toMatch(/About your answer to “Launch week”.*“Friday it is.”.*make it Monday/);
+      expect(told[0]).toContain("about your answer to my request “Launch week”. Change that answer, not the request: make it Monday");
+      // Only your own words go out as yours.
+      expect(told[0]).not.toContain("Friday it is");
     }, 60_000);
   });
 });

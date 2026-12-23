@@ -1,4 +1,4 @@
-/** The Office (`teammates.sheets`): the request box, and under it the list of work or the drawn office. */
+/** The Office, on its own page or in a sheet: the request box, and under it the list of work or the drawn office. */
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion, useStartAtTop } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
@@ -11,16 +11,22 @@ import { Stage, useDesks } from "./stage";
 import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
 import "./the-office.css";
 
-export default function OfficeSheet(links: Links) {
+/** Its own page keeps the open view in the address, and is wide already. */
+interface Page {
+  readonly view: string;
+  readonly onView: (view: string) => void;
+}
+export function Office({ page, ...links }: Links & { page?: Page }) {
   const office = useOffice();
   const [sample, setSample] = useState(false);
   const [size, setSize] = useKept("the-office.size", "sheet");
-  const full = size === "full";
+  const full = page !== undefined || size === "full";
   const top = useStartAtTop();
   const { facts, failed, refresh, setPresence } = office;
   // Kept up here so they last when the office moves into the full window and back.
   const opened = useOpenDesk();
-  const [view, setView] = useKept("the-office.view", "work");
+  const [kept, keep] = useKept("the-office.view", "work");
+  const { view, onView } = page ?? { view: kept, onView: keep };
   const work = useWork(office, useNow(2_000));
   const request = useRequest(office.presence[LEAD]?.conversation, work.hand);
   const sampleButton = useRef<HTMLButtonElement>(null);
@@ -43,17 +49,17 @@ export default function OfficeSheet(links: Links) {
       ) : facts === undefined ? (
         failed === undefined ? <Loading label="Loading the office" /> : null
       ) : (
-        <RealOffice onFloor={view === "floor"} onView={setView} work={work} office={office} facts={facts} opened={opened} request={request} full={full} sampleButton={sampleButton} onFull={() => setSize("full")} onSample={() => setSample(true)} {...links} />
+        <RealOffice onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} full={full} sampleButton={sampleButton} onFull={() => setSize("full")} onSample={() => setSample(true)} {...links} />
       )}
     </>
   );
   return (
-    <div className="of-root" ref={top}>
+    <div className="of-root" ref={page === undefined ? top : undefined} data-page={page !== undefined || undefined}>
       {facts?.team.map((one) => <PresenceOf key={one.id} worker={one.id} onChange={setPresence} />)}
       {work.sessions.map((session) => (
         <Listen key={session} session={session} hear={work.hear} />
       ))}
-      {full ? (
+      {full && page === undefined ? (
         <>
           <p className="of-elsewhere">The office is open over the whole window.</p>
           <FullWindow title="The Office" onClose={() => setSize("sheet")}>
@@ -101,6 +107,8 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [sent, setSent] = useState<Sent>();
+  /** The request whose answer is on show. */
+  const [answered, setAnswered] = useState<string>();
   // Aborted when a newer request takes its place, or the office closes. The request itself carries on.
   const following = useRef<AbortController>(undefined);
   useEffect(() => {
@@ -153,7 +161,7 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
   };
   const land = useCallback(() => setSent((now) => now && { id: now.id, title: now.title, replied: now.replied }), []);
   const clear = useCallback(() => setSent(undefined), []);
-  return { text, setText, busy, problem, send, sent, land, clear };
+  return { text, setText, busy, problem, send, sent, land, clear, answered, setAnswered };
 }
 
 interface RealProps extends Links {
@@ -173,7 +181,7 @@ interface RealProps extends Links {
 function RealOffice({ onFloor, onView, work, office, facts, opened, request, full, sampleButton, onFull, onSample, ...links }: RealProps) {
   // Papers only fly over the drawing.
   const still = useReducedMotion() || !onFloor;
-  const { sent, land: landRequest, clear } = request;
+  const { sent, land: landRequest, clear, answered, setAnswered } = request;
   // Chief of Staff's lamp comes on when your paper lands, and stays on until its reply is through.
   const known = useMemo(() => {
     if (sent === undefined || (sent.flight === undefined && sent.replied)) return facts;
@@ -189,8 +197,6 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
     for (const flight of air) land(flight.key);
   }, [onFloor, sent, landRequest, air, land]);
   const { open, setOpen, choose, close, opener } = opened;
-  // The request whose answer is on show.
-  const [answered, setAnswered] = useState<string>();
   const doorway = useRef<HTMLFormElement>(null);
   const lead = working.find((desk) => desk.who.id === LEAD);
   const followedId = sent?.id;
@@ -206,10 +212,10 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
       setOpen(LEAD);
     }, 1_500);
     return () => clearTimeout(timer);
-  }, [through, followedId, onFloor, clear, setOpen]);
+  }, [through, followedId, onFloor, clear, setAnswered, setOpen]);
   useEffect(() => {
     if (sent !== undefined || (open !== LEAD && open !== undefined)) setAnswered(undefined);
-  }, [sent, open]);
+  }, [sent, open, setAnswered]);
   // Read on the desk is read in the list too.
   const { jobs, isRead, read } = work;
   useEffect(() => {

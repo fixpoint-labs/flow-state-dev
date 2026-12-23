@@ -144,7 +144,8 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
   };
   const nothing = asks.length + under.length + ended.length === 0;
   return (
-    <div className="of-work" ref={list} tabIndex={-1}>
+    <div className="of-work" ref={list} tabIndex={-1} data-empty={nothing || undefined}>
+      <div className="of-column">
       {asks.length === 0 ? null : (
         <Section title="Needs you" count={asks.length}>
           {asks.map(({ ask, task, who }) => (
@@ -172,6 +173,9 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
           ))}
         </Section>
       )}
+        {asks.length + ready.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing needs you right now.</p>}
+      </div>
+      <div className="of-column">
       {under.length === 0 ? null : (
         <Section title="Under way" count={under.length}>
           {under.map((job) => (
@@ -179,7 +183,6 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
           ))}
         </Section>
       )}
-      {nothing && jobs !== undefined ? <p className="of-quiet of-nothing">Nothing is open. Questions from your team, finished work and work under way all show up here, whichever conversation they are in.</p> : null}
       {past.length === 0 ? null : (
         <Section
           title="Earlier"
@@ -193,6 +196,9 @@ export function WorkList({ work, facts, desks, now, openTask, openTeammate }: Pr
           {earlier ? past.slice(0, 20).map((job) => <Finished key={job.key} job={job} {...shared} />) : null}
         </Section>
       )}
+        {under.length + past.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing else is under way.</p>}
+      </div>
+      {nothing && jobs !== undefined ? <p className="of-quiet of-nothing">Nothing is open. Questions from your team, finished work and work under way all show up here, whichever conversation they are in.</p> : null}
       <Announce>{[...(asks.length > 0 ? [`${asks.length} waiting for you.`] : []), ...(ready.length > 0 ? [`${ready.length} ready to read.`] : [])].join(" ")}</Announce>
     </div>
   );
@@ -362,7 +368,11 @@ function Copy({ text }: { text: string }) {
   );
 }
 
-const short = (text: string, most: number) => (text.length > most ? `${text.slice(0, most).trimEnd()}…` : text);
+/** Your words about an answer. Sent as yours, so it quotes only what you wrote yourself, never what a teammate did. */
+function aboutAnswer({ title, yours, pieces }: Job, message: string): string {
+  const which = yours ? `to my request “${title.length > 200 ? `${title.slice(0, 200).trimEnd()}…` : title}”` : `about task ${pieces[0]!.id}`;
+  return `This is about your answer ${which}. Change that answer, not the request: ${message}`;
+}
 /** What should be different. It goes to whoever put the work together, in the conversation that holds it. */
 function Change({ job, name, onSent }: { job: Job; name: string; onSent: (one: Handed) => void }) {
   const client = usePageClient();
@@ -374,7 +384,7 @@ function Change({ job, name, onSent }: { job: Job; name: string; onSent: (one: H
     if (message === "" || busy) return;
     void run(async () => {
       const at = Date.now();
-      const sent = await messageTeammate(client, job.lead, job.state === "lost" ? message : `About your answer to “${short(job.title, 160)}”${job.answer === undefined ? "" : `, the one that starts “${short(job.answer, 120)}”`}. Change that answer, not the request: ${message}`, job.session);
+      const sent = await messageTeammate(client, job.lead, job.state === "lost" ? message : aboutAnswer(job, message), job.session);
       onSent({ id: sent.requestId, session: sent.sessionId, lead: job.lead, title: message, at });
     });
   };

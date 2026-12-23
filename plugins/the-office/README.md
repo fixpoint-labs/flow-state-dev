@@ -8,7 +8,7 @@ One place for the work you hand to your team. It shows what needs you, what is r
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/the-office --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/the-office-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **The Office** in the sidebar. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
+3. Open **The Office**: a tab on the left rail where Teammates has pages for plugins, else a row in the sidebar. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, read it under **Ready for you**. Press **Ask for a change** to send it back, or **Done** to put it away.
 

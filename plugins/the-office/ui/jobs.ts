@@ -32,8 +32,10 @@ export interface Job {
   readonly session: string;
   /** The teammate who took the request and hands out the pieces. */
   readonly lead: string;
-  /** What you asked for, in your words. */
+  /** What you asked for, in your words. The first piece's title when nobody asked, as for a routine. */
   readonly title: string;
+  /** The title is your own words, not a teammate's. */
+  readonly yours: boolean;
   readonly at: number;
   readonly pieces: readonly Task[];
   readonly state: "open" | "ready" | "lost";
@@ -83,15 +85,15 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
   /** Your request that led to request `id`, step by step back through the tasks between them. */
   const origin = (id: string | undefined, steps = 0): string | undefined => (id === undefined || steps > 50 ? undefined : yours.has(id) ? id : origin(trail.filedIn[trail.about[id] ?? ""], steps + 1));
   const mine = tasks.filter((task) => task.ownerSessionId === session);
-  const groups = new Map<string, { title: string; at: number; pieces: Task[] }>();
+  const groups = new Map<string, { title: string; yours: boolean; at: number; pieces: Task[] }>();
   // Read from the office's own note first, so a request shows before the conversation was read again.
-  for (const one of handed) if (one.session === session) groups.set(one.id, { title: one.title, at: one.at, pieces: [] });
+  for (const one of handed) if (one.session === session) groups.set(one.id, { title: one.title, yours: true, at: one.at, pieces: [] });
   for (const task of mine) {
     const start = origin(trail.filedIn[task.id]);
     const ask = start === undefined ? asks.filter((line) => line.ts <= (task.createdAt ?? 0)).at(-1) : asks.find((line) => line.requestId === start);
     // Nobody asked for it here: a routine, say. It is a piece of work of its own.
     const key = ask?.requestId ?? keyOf(task);
-    const group = groups.get(key) ?? { title: ask?.text ?? task.title, at: ask?.ts ?? task.createdAt ?? 0, pieces: [] };
+    const group = groups.get(key) ?? { title: ask?.text ?? task.title, yours: ask !== undefined, at: ask?.ts ?? task.createdAt ?? 0, pieces: [] };
     group.pieces.push(task);
     groups.set(key, group);
   }
@@ -102,7 +104,7 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
   const workOf = (requestId: string | undefined, ts: number) => (requestId !== undefined && groups.has(requestId) ? requestId : (origin(requestId) ?? after(ts)));
   const asking = new Set(stopped.map((one) => workOf(one.requestId, one.at)));
   const newest = [...groups].sort(([, a], [, b]) => b.at - a.at)[0]?.[0];
-  return [...groups].map(([key, { title, at, pieces }]): Job => {
+  return [...groups].map(([key, { title, yours: own, at, pieces }]): Job => {
     const answer = said.filter((line) => workOf(line.requestId, line.ts) === key).at(-1);
     const ended = Math.max(0, ...pieces.map(endOf));
     const last = Math.max(ended, answer?.ts ?? 0);
@@ -110,6 +112,6 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
     // A conversation says that a reply is being written, not which. It is the newest request's, or for work that nothing was said about yet.
     const open = pieces.some(isOpen) || asking.has(key) || (replying && (key === newest || !told));
     const state = open ? "open" : told ? (now - last < SETTLE ? "open" : "ready") : pieces.length > 0 ? (now - ended < LOST_AFTER ? "open" : "ready") : now - at < LOST_AFTER ? "open" : "lost";
-    return { key, session, lead, title, at, pieces, state, asks: asking.has(key), ...(answer === undefined ? {} : { answer: answer.text }), endedAt: last || at };
+    return { key, session, lead, title, yours: own, at, pieces, state, asks: asking.has(key), ...(answer === undefined ? {} : { answer: answer.text }), endedAt: last || at };
   });
 }

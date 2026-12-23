@@ -19,8 +19,8 @@ describe("the-office plugin", () => {
   it("adds one row and one sheet, and no teammate", async () => {
     const app = await openPlugin(SLUG);
     const mine = async (slot: string) => (await app.fills(slot)).filter((fill) => fill.key.includes(SLUG));
-    expect(await mine("sectionItems")).toMatchObject([{ key: "workers/the-office", fields: { opens: "the-office/office" } }]);
-    expect(await mine("sheets")).toMatchObject([{ key: "the-office/office", title: "The Office" }]);
+    expect(await mine("sectionItems")).toMatchObject([{ key: "workers/the-office", fields: { opens: "the-office/main" } }]);
+    expect(await mine("sheets")).toMatchObject([{ key: "the-office/main", title: "The Office" }]);
     const team = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string }[];
     expect(team.map((one) => one.id)).toContain(LEAD);
     expect(team.filter((one) => one.id.includes(SLUG))).toEqual([]);

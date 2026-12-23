@@ -185,8 +185,35 @@
   flex-direction: column;
   min-width: 0;
 }
-.of-work {
+.of-work,
+.of-column {
   gap: var(--s5);
+}
+.of-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.of-column:empty,
+.of-spare {
+  display: none;
+}
+/* Wide enough for two: what is yours to deal with, and what the team is busy with. */
+@container of (min-width: 860px) {
+  .of-work:not([data-empty]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .of-spare {
+    display: block;
+    padding: var(--s4);
+    border: 1px dashed var(--line2);
+    border-radius: var(--radius-lg);
+  }
+}
+.of-root[data-page] {
+  padding: 20px 24px var(--s6);
 }
 .of-work:focus {
   outline: none;
@@ -302,7 +329,7 @@
   color: var(--red);
 }
 .of-office[data-view="work"][data-full] .of-main {
-  max-width: 860px;
+  max-width: 1240px;
 }
 
 /* The drawing */
