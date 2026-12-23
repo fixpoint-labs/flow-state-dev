@@ -69,12 +69,12 @@ const card = (name: RegExp) => screen.findByRole("article", { name }, SLOW);
 describe("prototype-wall screens", () => {
   it("checks a version against the brief, asks for what is missing, and hands the choice to a teammate", async () => {
     const { app } = await openWall(builders());
-    fireEvent.change(await screen.findByLabelText("What must it do?"), { target: { value: "- Split by person\n- Round up" } });
+    fireEvent.change(await screen.findByLabelText("What must it do?"), { target: { value: "- Split by guest\n- Round up" } });
     await start();
     await card(/1, By Essential/);
     fireEvent.click(screen.getByRole("button", { name: "Open 1, By Essential" }));
     const large = within(await screen.findByRole("dialog", { name: "A tip splitter" }));
-    fireEvent.click(large.getByRole("button", { name: "Yes: Split by person" }));
+    fireEvent.click(large.getByRole("button", { name: "Yes: Split by guest" }));
     fireEvent.click(large.getByRole("button", { name: "No: Round up" }));
     fireEvent.click(large.getByRole("button", { name: "Ask for what is missing (1)" }));
     expect(large.getByLabelText<HTMLTextAreaElement>("What should change?").value).toBe("Add what is missing: Round up.");
@@ -91,7 +91,7 @@ describe("prototype-wall screens", () => {
     // The writer hears it as the user's words, so nothing a builder wrote is in it.
     const conversation = await createWorkforceClient(app.client()).ensureWorkerSession({ worker: "teammates.writer" });
     const said = JSON.stringify(await app.client().sessions.state(conversation.id, { includeItems: true }));
-    for (const part of ["chose version 1: One number", "- Split by person", "Round up (the prototype doesn't do this yet)", "Start on Monday."]) expect(said).toContain(part);
+    for (const part of ["chose version 1: One number", "- Split by guest", "Round up (the prototype doesn't do this yet)", "Start on Monday."]) expect(said).toContain(part);
     for (const part of ["By Essential", "One difference.", "<p>Essential</p>"]) expect(said).not.toContain(part);
     fireEvent.click(large.getByRole("button", { name: "Close" }));
     expect(within(await card(/1, By Essential/)).getByText("Does 1 of 2")).toBeTruthy();
@@ -134,9 +134,9 @@ describe("prototype-wall screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make a new version" }));
     await card(/4, By Guided/);
     fireEvent.click(screen.getByRole("button", { name: "All screens" }));
-    const row = within(await screen.findByRole("row", { name: /A tip splitter/ }));
-    expect(row.getByText("4")).toBeTruthy();
-    expect(row.getByText("Nothing chosen yet")).toBeTruthy();
+    const entry = within(await screen.findByRole("row", { name: /A tip splitter/ }));
+    expect(entry.getByText("4")).toBeTruthy();
+    expect(entry.getByText("Nothing chosen yet")).toBeTruthy();
   }, 20_000);
 
   it("keeps Tab in the full window when its last buttons are hidden", async () => {

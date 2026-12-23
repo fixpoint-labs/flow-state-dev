@@ -63,7 +63,7 @@ const obedient = ({ who, last, all, steps }: Turn) => {
   const pin = (version: string, html = PAGE) => callTool("pinPrototype", { version, title: `${who}'s take`, note: "It does one thing.", html });
   if (/three versions/i.test(last)) {
     const goals = [...all.matchAll(/assignee \\?"([\w.-]+)\\?", title \\?"([^"\\]+)\\?" and goal \\?"(Build version [^"\\]+)/g)];
-    if (steps === 0) return callTool("startPrototypes", { idea: "a tip splitter", needs: ["split by person"], details: "", size: "phone", from: [], change: "" });
+    if (steps === 0) return callTool("startPrototypes", { idea: "a tip splitter", needs: ["split by guest"], details: "", size: "phone", from: [], change: "" });
     if (steps <= goals.length) return callTool("createTask", { assignee: goals[steps - 1]![1], title: goals[steps - 1]![2], goal: goals[steps - 1]![3] });
     if (steps === goals.length + 1) return pin(/call readPrototype with (v-[\w-]+)/.exec(all)![1]!);
     return say("Mine is one number.");
@@ -90,9 +90,9 @@ describe("prototype-wall plugin", () => {
     expect(done.status).toBe("completed");
 
     const wall = await until(() => wallOf(app.client()), (now) => now.versions.length > 0 && now.versions.every((one) => one.state !== "building"));
-    expect(wall.ideas).toMatchObject([{ text: "A tip splitter", needs: ["Split by person"], size: "phone" }]);
+    expect(wall.ideas).toMatchObject([{ text: "A tip splitter", needs: ["Split by guest"], size: "phone" }]);
     // The two who got a task read what it must do, and only the user marks it done.
-    for (const who of ["Essential", "Detailed"]) expect(model.turns.some((one) => one.who === who && one.all.includes("1. Split by person") && one.all.includes("360 by 600"))).toBe(true);
+    for (const who of ["Essential", "Detailed"]) expect(model.turns.some((one) => one.who === who && one.all.includes("1. Split by guest") && one.all.includes("360 by 600"))).toBe(true);
     expect(wall.versions.map((one) => one.marks)).toEqual([[""], [""], [""]]);
     expect(wall.versions.map((one) => [one.number, one.by, one.state, one.title])).toEqual([
       [1, "essential", "ready", "Essential's take"],
