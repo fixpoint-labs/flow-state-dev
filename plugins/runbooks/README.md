@@ -1,0 +1,32 @@
+# Runbooks
+
+Write a process down once, and run it the same way every time: a release, a new client, month end. Each step belongs to you or a teammate and says what proves it's done. A run opens its steps in order and waits for you where you asked it to.
+
+![A run waiting for an approval](screenshot.png)
+
+- **Start from notes.** Paste how it went last time and get a draft. Each step shows the words it came from, and says so when it has none.
+- **Teammates do their steps as real tasks.** Their result comes back to the run, and is compared with the proof you asked for. "Found in the result" always quotes words that are really there.
+- **You decide.** Approve a result, send it back with a note, or do the step yourself. A step of your own that needs proof can't be ticked off without it.
+- **Every run is kept.** See the last five side by side: how long each step took, how long it waited for you, and what was sent back. Copy any run as a record.
+
+## Try it in two minutes
+
+1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/runbooks --out /tmp`
+2. In Teammates, open **Settings → Plugins**, add `/tmp/runbooks-1.0.0.fsd-plugin`, approve it and restart.
+3. Open **Runbooks** on the left and press **Show me a sample**. Approve the result, then look at the past runs. **Remove sample** takes it away.
+4. Press **Write the steps**. Give the first step to Researcher, say what proves it's done, and save. **Start a run**.
+
+Runbooks opens in the main area with a list beside it. On a version of Teammates without plugin pages, it opens as a sheet.
+
+## Good to know
+
+- Steps run one after the other. There are no branches or conditions.
+- A teammate's step is started while Teammates is open in a window. The result is kept, and compared with its proof, with or without one.
+- A later teammate gets an earlier result only after you approved it.
+- Write what changes every time in curly braces, like `{client}`. You fill it in at the start of each run.
+- Chief of Staff and Coder can't be given a step.
+- The 20 latest finished runs of each runbook are kept.
+
+## Remove it
+
+**Settings → Plugins → Remove**. Tasks already with a teammate finish there.
