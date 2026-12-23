@@ -194,6 +194,16 @@ describe("a second round", () => {
     const review = second((one) => one, [{ action: "replace", paragraph: 2, text: P2.replace("$20", "$25").replace("Friday", "Tuesday"), comments: [] }]);
     expect(by(review, "Tuesday").before).toContain("Friday");
   });
+  it("doesn't let a change nobody asked for join the answer to an earlier comment, or a later one", () => {
+    const asked = (words: string, comments: number[]) => second((one) => one, [{ action: "replace", paragraph: 2, text: P2.replace("$20", words).replace("Friday", "Monday"), comments }]);
+    // On the price, which c1 asked about in the round before and nobody in this one.
+    expect(by(asked("$99", []), "$99")).toMatchObject({ on: ["c1"], mixed: true });
+    expect(isUnasked(by(asked("$99", []), "$99"))).toBe(true);
+    expect(isUnasked(by(asked("$99", [1]), "$99"))).toBe(false);
+    // "Monday" was nobody's. A comment that has the sentence changed again doesn't make it asked for.
+    const later = second((one) => one, [{ action: "replace", paragraph: 2, text: P2.replace("$20", "$25").replace("We ship on **Friday**", "It ships Monday"), comments: [1] }]);
+    expect(isUnasked(by(later, "It ships"))).toBe(true);
+  });
 });
 
 describe("where a comment stands", () => {
@@ -210,6 +220,12 @@ describe("where a comment stands", () => {
     // Its removal is still marked where it was; its words are nowhere.
     review = apply(review, [{ do: "reply", id: "c1", text: "No, bring it back" }], 5);
     expect(review.comments[0]).toMatchObject({ span: null, quote: "Last.", state: "draft" });
+  });
+  it("keeps the words of a sentence that was cut, for a reply", () => {
+    let review = apply(begin({ id: "r", text: "Keep this. Cut this one. End." }, 1), [{ do: "comment", id: "c1", version: 1, span: { block: "p1", from: 11, last: "p1", to: 24 }, text: "Drop" }], 2);
+    review = landed(sending(review, { round: "one", request: "", since: 3 }), "one", { answers: answered("changed"), changes: [{ action: "replace", paragraph: 1, text: "Keep this. End.", comments: [1] }] }, 4);
+    review = apply(review, [{ do: "reply", id: "c1", text: "Bring it back" }], 5);
+    expect(review.comments[0]!.quote).toBe("Cut this one.");
   });
   it("finds a half-written comment's words in the next version, or says they are gone", () => {
     const span: Span = { block: "p2", from: 6, last: "p2", to: 11 };
@@ -249,6 +265,12 @@ describe("the user's say", () => {
     review = apply(review, [{ do: "rewrite", version: 2, block: "p2", from, text: from.replace("Friday", "Sunday") }], 5);
     expect(changesOf(latest(review)).map((one) => one.yours).sort()).toEqual([false, true]);
     expect(() => apply(review, [{ do: "rewrite", version: 2, block: "p2", from, text: "Mine" }], 6)).toThrow("changed while you were editing");
+  });
+  it("keeps the line breaks and spaces the user typed", () => {
+    const review = begin({ id: "r", text: "Alpha one. Beta two. Gamma." }, 1);
+    const text = "Alpha 1.  \nBeta two.  \nGamma.";
+    const mine = apply(review, [{ do: "rewrite", version: 1, block: "p1", from: "Alpha one. Beta two. Gamma.", text }], 2);
+    expect(documentOf(latest(mine).blocks)).toBe(text);
   });
   it("approves only the text the user saw", () => {
     expect(() => apply(begin({ id: "r", text: DOC }, 1), [{ do: "approve", version: 1, text: "Something else" }], 2)).toThrow("changed in another window");

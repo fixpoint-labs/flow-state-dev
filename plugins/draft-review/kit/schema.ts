@@ -1,9 +1,9 @@
-/** The shapes Draft Review stores and is sent. Their types are the rules' own. */
+/** The shapes Draft Review stores and is sent. Their types are the rules' own, which `satisfies` holds them to. */
 import { z } from "zod";
-import { MOST } from "../ui/rules";
+import { type Edit, MOST, type Review } from "../ui/rules";
 
 export const id = z.string().regex(/^[\w-]{1,80}$/);
-const change = z.object({ id: z.string(), before: z.string(), after: z.string(), on: z.array(z.string()), says: z.array(z.string()), yours: z.boolean(), out: z.boolean(), kept: z.boolean() });
+const change = z.object({ id: z.string(), before: z.string(), after: z.string(), on: z.array(z.string()), says: z.array(z.string()), mixed: z.boolean().default(false), yours: z.boolean(), out: z.boolean(), kept: z.boolean() });
 const block = z.object({ id: z.string(), parts: z.array(z.union([z.string(), change])), gap: z.string(), next: z.string().nullable().default(null) });
 const span = z.object({ block: z.string().max(80), from: z.number().int().min(0), last: z.string().max(80), to: z.number().int().min(0) });
 const outcome = z.enum(["changed", "unchanged", "needs_info", "missing"]);
@@ -31,7 +31,7 @@ export const reviewSchema = z.object({
   approved: z.object({ n: z.number(), at: z.number() }).nullable().default(null),
   at: z.number(),
   rev: z.number(),
-});
+}) satisfies z.ZodType<Review, z.ZodTypeDef, unknown>;
 const line = z.object({
   id: z.string(),
   title: z.string(),
@@ -72,4 +72,4 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("approve"), version: z.number(), text: z.string().max(MOST.text * 2) }),
   z.object({ do: z.literal("again") }),
   z.object({ do: z.literal("stopped"), round: id, why: z.string().max(400).nullable() }),
-]);
+]) satisfies z.ZodType<Edit, z.ZodTypeDef, unknown>;

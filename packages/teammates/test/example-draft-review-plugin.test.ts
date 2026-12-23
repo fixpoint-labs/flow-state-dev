@@ -117,6 +117,11 @@ describe("draft-review plugin", () => {
     const from = { text: TEXT, by: "Writer", source: { kind: "reply", id: "m1" } };
     const first = await act<{ id: string }>(app.client(), "open", from);
     expect(await act(app.client(), "open", from)).toEqual(first);
+    // The same source with other words, as a newer version of an artifact, is another draft.
+    const newer = await act<{ id: string }>(app.client(), "open", { ...from, text: `${TEXT} More.` });
+    expect(newer.id).not.toBe(first.id);
+    expect(await act(app.client(), "open", from)).toEqual(first);
+    await act(app.client(), "remove", { id: newer.id });
     expect(await read(app.client("bob"), "list")).toEqual({ reviews: [] });
     expect(await reviewOf(app.client("bob"), first.id)).toBeNull();
     expect((await edit(app.client("bob"), first.id, [{ do: "approve", version: 1, text: "" }])).refused).toContain("deleted");

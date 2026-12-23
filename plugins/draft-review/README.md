@@ -42,4 +42,4 @@ It uses the first of these that you have a key for: `openai/gpt-6-sol`, `anthrop
 
 ## For other plugins
 
-Its flow is `draft-review`. The action `open` with `{ title, text, by, source: { kind, id } }` starts a review and answers with its `id`; the same source always gives the same review. The view `document` with `{ id, version? }` reads a version's Markdown and says which version is approved.
+Its flow is `draft-review`. The action `open` with `{ title, text, by, source: { kind, id } }` starts a review and answers with its `id`; the same source with the same words gives the same review. `by` is the writer's name, as people read it. The view `document` with `{ id, version? }` reads a version's Markdown and says which version is approved.

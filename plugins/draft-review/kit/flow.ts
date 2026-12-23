@@ -1,12 +1,12 @@
 /** Draft Review's flow: the views are what screens read, the actions how they change it. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { apply, begin, documentOf, type Edit, latest, versionOf, wantsYou } from "../ui/rules";
+import { apply, begin, documentOf, latest, versionOf, wantsYou } from "../ui/rules";
 import { revise, reviseInput } from "./revise";
 import { editSchema, id, listSchema, openInput, reviewSchema } from "./schema";
 import { addReview, changeReview, dropReview, listResources, readList, readReview, resources, told } from "./store";
 
-/** Start a review of a text. One source has one review, so opening it again answers with the same id. */
+/** Start a review of a text. Opening the same words of one source again answers with the same id. */
 const open = handler({
   name: "open",
   inputSchema: openInput,
@@ -15,8 +15,13 @@ const open = handler({
   execute: (input, ctx) =>
     told(async () => {
       const { source } = input;
-      const found = readList(ctx).find((one) => one.id === input.id || (source !== undefined && one.source?.kind === source.kind && one.source.id === source.id));
-      if (found !== undefined) return { id: found.id };
+      if (readList(ctx).some((one) => one.id === input.id)) return { id: input.id };
+      const begun = source === undefined ? [] : readList(ctx).filter((one) => one.source?.kind === source.kind && one.source.id === source.id);
+      if (begun.length > 0) {
+        // A source that has other words by now, as an artifact can, is a new draft and gets a review of its own.
+        const text = documentOf(latest(begin({ ...input, id: "text" }, 0)).blocks);
+        for (const { id } of begun) if ((await readReview(ctx, id))?.versions.some((one) => documentOf(one.blocks) === text)) return { id };
+      }
       const review = begin({ ...input, id: input.id ?? `r-${crypto.randomUUID()}` }, Date.now());
       await addReview(ctx, review);
       return { id: review.id };
@@ -29,7 +34,7 @@ const edit = handler({
   // What is stored now, so the window that made the edit needn't wait for its next read.
   outputSchema: z.object({ review: reviewSchema.optional(), refused: z.string().optional() }),
   resources,
-  execute: (input, ctx) => told(async () => ({ review: await changeReview(ctx, input.id, (now) => apply(now, input.edits as Edit[], Date.now())) })) as never,
+  execute: (input, ctx) => told(async () => ({ review: await changeReview(ctx, input.id, (now) => apply(now, input.edits, Date.now())) })) as never,
 });
 const removeInput = z.object({ id });
 const remove = handler({

@@ -157,21 +157,21 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
   /** The note a change belongs to: the comment whose words it changed, or one of its own. */
   const noteOf = (id: string): string | undefined => {
     const change = changes.find((one) => one.id === id);
-    return change?.on.find((one) => shownComments.has(one)) ?? change?.id;
+    return change === undefined || isUnasked(change) ? id : (change.on.find((one) => shownComments.has(one)) ?? id);
   };
 
   // --- Writing -----------------------------------------------------------------------------------
-  /** Store what is being written. An empty one is dropped. */
+  /** Store what is being written. An empty one, or an edit that changes nothing, is dropped. `replace` puts an edit over a paragraph that changed since. */
   const back = useRef<string>(undefined);
-  const save = (one: Desk | undefined = desk) => {
+  const save = (one: Desk | undefined = desk, replace = false) => {
     back.current = originOf(one);
     setDesk(undefined);
-    if (one === undefined || (one.kind !== "edit" && one.text.trim() === "")) return;
+    if (one === undefined || (one.kind === "edit" ? one.text === one.from : one.text.trim() === "")) return;
     const store = (what: Edit) => void edit([what]).then((ok) => !ok && giveBack(one));
     if (one.kind === "comment") {
       setActive(undefined);
       store({ do: "comment", id: newId("k"), version: now.n, span: one.span, text: one.text });
-    } else if (one.kind === "edit") store({ do: "rewrite", version: now.n, block: one.block, from: textOf(now.blocks.find((block) => block.id === one.block)!), text: one.text });
+    } else if (one.kind === "edit") store({ do: "rewrite", version: now.n, block: one.block, from: replace ? textOf(now.blocks.find((block) => block.id === one.block)!) : one.from, text: one.text });
     else store({ do: one.kind, id: one.id, text: one.text });
   };
   const write = (next: Desk) => {
@@ -279,7 +279,7 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
     }
     for (const block of now.blocks)
       for (const change of block.parts.filter(isChange)) {
-        if (change.on.some((id) => shownComments.has(id))) continue;
+        if (!isUnasked(change) && change.on.some((id) => shownComments.has(id))) continue;
         if (!isUnasked(change) && !change.yours && !change.out && isSettled(review, change)) continue;
         placed.push({ id: change.id, block: block.id, at: rangeOf(block, change.id).from, what: change });
       }
@@ -385,7 +385,7 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
     <div ref={root} className="rv-review" data-wide={wide ? (width >= WIDER ? "more" : "") : undefined}>
       <header className="rv-head">
         <Button look="quiet" className="rv-back" onClick={onBack}>All reviews</Button>
-        <h2 className={opens || full ? "rv-hidden" : undefined}>{review.title}</h2>
+        {opens || full ? null : <h2>{review.title}</h2>}
         <p>{[review.by === "" ? undefined : `By ${review.by}`, `version ${now.n}`, sample ? undefined : ago(now.at)].filter(Boolean).join(", ")}</p>
         {still || reading ? null : <Button look="quiet" onClick={() => write({ kind: "comment", span: null, quote: "", text: "" })}>{wide ? "Comment on the whole document" : "Comment on all"}</Button>}
         {full || !inSheet ? null : <Button look="quiet" className="rv-wider" onClick={() => setFull(true)}>Full window</Button>}
@@ -412,7 +412,7 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
       ) : null}
       <Bar
         held={held} text={text} sure={sure} setSure={setSure} said={said} setSaid={setSaid} links={links} reading={older} onBack={() => setOlder(undefined)}
-        fresh={changes.length === 0 && comments.length === 0} onNext={() => next(active)} onCopy={() => void copy(text)} onDownload={() => download(review.title, text)}
+        wide={wide} fresh={changes.length === 0 && comments.length === 0} onNext={() => next(active)} onCopy={() => void copy(text)} onDownload={() => download(review.title, text)}
         onSend={() => {
           if (desk !== undefined) save();
           send();
@@ -462,7 +462,7 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
                       paragraph={/^(table|code)$/.test(parse(desk.from).kind) ? "code" : "prose"} label="Edit this paragraph, as Markdown" rows={Math.min(14, desk.text.split("\n").length + 1)} value={desk.text}
                       save={desk.text.trim() === "" ? "Remove paragraph" : desk.from === textOf(block) ? "Save" : "Replace it"}
                       hint={desk.from === textOf(block) ? "In Markdown" : "This paragraph changed since you began. Saving puts your words in its place."}
-                      onChange={(value) => setDesk({ ...desk, text: value })} onSave={() => save()} onCancel={cancel}
+                      onChange={(value) => setDesk({ ...desk, text: value })} onSave={() => save(desk, true)} onCancel={cancel}
                     />
                   ) : undefined
                 }
@@ -509,12 +509,13 @@ function OlderStored({ id, n, marked }: { id: string; n: number; marked: boolean
 const listed = (parts: readonly string[]) => parts.filter((one) => one !== "").join(", ").replace(/, ([^,]*)$/, " and $1");
 
 /** Always in sight: where things stand, and the one thing to do next. */
-function Bar({ held, text, sure, setSure, said, setSaid, links, reading, fresh, onBack, onNext, onCopy, onDownload, onSend }: {
+function Bar({ held, text, sure, setSure, said, setSaid, links, reading, fresh, wide, onBack, onNext, onCopy, onDownload, onSend }: {
   held: Held; text: string; sure: boolean; setSure: (on: boolean) => void; said: Said | undefined; setSaid: (said: Said | undefined) => void; links: Links;
   /** The earlier version on screen. */
   reading: number | undefined;
   /** Nothing was said about this version or changed in it. */
   fresh: boolean;
+  wide: boolean;
   onBack: () => void; onNext: () => void; onCopy: () => void; onDownload: () => void; onSend: () => void;
 }) {
   const { review, edit, sample } = held;
@@ -531,9 +532,15 @@ function Bar({ held, text, sure, setSure, said, setSaid, links, reading, fresh, 
   };
   const needs = review.comments.filter((one) => one.state === "answered" && (one.outcome === "needs_info" || one.outcome === "missing")).length;
   const left = answers + unasked;
-  const open = [left > 0 ? `${left} to look at` : "", drafts > 0 ? `${count(drafts, "comment")} not sent` : ""];
+  const open = [drafts > 0 ? `${count(drafts, "comment")} not sent` : "", left > 0 ? `${left} to look at` : ""];
   /** Answers that changed the document, which can be accepted together. One that asks something can't. */
-  const did = review.comments.filter((one) => one.state === "answered" && one.outcome === "changed" && changesOf(now).some((change) => !change.out && (change.on.includes(one.id) || change.says.includes(one.id)))).map((one) => one.id);
+  const did = review.comments
+    .filter((one) => {
+      if (one.state !== "answered" || one.outcome !== "changed") return false;
+      const own = changesOf(now).filter((change) => change.on.includes(one.id));
+      return (own.length > 0 ? own : changesOf(now).filter((change) => change.says.includes(one.id))).some((change) => !change.out);
+    })
+    .map((one) => one.id);
   const acceptAll = async () => {
     if (await edit([{ do: "accept", ids: did, on: true }])) setSaid({ text: `${count(did.length, "answer")} accepted.`, undo: () => void edit([{ do: "accept", ids: did, on: false }]) });
   };
@@ -547,7 +554,7 @@ function Bar({ held, text, sure, setSure, said, setSaid, links, reading, fresh, 
     status = (
       <>
         <span className="rv-pulse" aria-hidden="true" />
-        {held.stopping ? "Stopping." : `Writing version ${n + 1} from your ${count(sent, "comment")}. It carries on if you leave.`}
+        {held.stopping ? "Stopping." : `Writing version ${n + 1} from your ${count(sent, "comment")}. ${left > 0 ? "What you haven't looked at stays marked." : "It carries on if you leave."}`}
       </>
     );
     actions = held.stopping ? null : <Button onClick={held.stop}>Stop</Button>;
@@ -588,8 +595,8 @@ function Bar({ held, text, sure, setSure, said, setSaid, links, reading, fresh, 
     );
   } else {
     const detail = listed([needs > 0 ? `${needs} ${needs === 1 ? "needs" : "need"} something from you` : "", unasked > 0 ? `${unasked} you didn't ask for` : ""]);
-    if (left + drafts === 0) status = fresh ? "Select any words to comment on them." : "Ready to approve.";
-    else status = `${review.trouble === null ? "" : "The last round failed. "}${open.filter((one) => one !== "").join(", ")}${detail === "" ? "" : `: ${detail}`}`;
+    if (left + drafts === 0) status = fresh ? <strong>Select any words to comment on them.</strong> : "Ready to approve.";
+    else status = `${review.trouble === null ? "" : "The last round failed. "}${open.filter((one) => one !== "").join(". ")}${detail === "" ? "" : `: ${detail}`}`;
     const ready = left + drafts === 0 && !fresh;
     actions = (
       <>
@@ -600,20 +607,22 @@ function Bar({ held, text, sure, setSure, said, setSaid, links, reading, fresh, 
           </>
         ) : null}
         {did.length > 1 ? <Button look="quiet" onClick={() => void acceptAll()}>Accept {did.length} changes</Button> : null}
-        <Button look={ready ? "primary" : "quiet"} onClick={() => (left + drafts === 0 ? approve() : setSure(true))}>Approve version {n}</Button>
+        <Button look={ready ? "primary" : "quiet"} aria-label={`Approve version ${n}`} onClick={() => (left + drafts === 0 ? approve() : setSure(true))}>{wide ? `Approve version ${n}` : "Approve"}</Button>
         {drafts > 0 ? <Button look={left === 0 ? "primary" : undefined} onClick={onSend}>Send {count(drafts, "comment")}</Button> : null}
         {left > 0 ? <Button look="primary" onClick={onNext}>Next</Button> : null}
       </>
     );
   }
+  // Never in place of a question, or of what can't be undone from here.
+  const note = sure || reading !== undefined || review.waiting !== null || (isLocked(review) && said?.undo !== undefined) ? undefined : said;
   return (
     <div className="rv-bar">
-      <p role="status">{said?.text ?? status}</p>
+      <p role="status">{note === undefined ? status : note.undo === undefined || left === 0 ? note.text : `${note.text} ${left} left to look at.`}</p>
       <div className="rv-actions">
-        {said?.undo === undefined ? null : (
+        {note?.undo === undefined ? null : (
           <Button
             onClick={() => {
-              said.undo!();
+              note.undo!();
               setSaid(undefined);
             }}
           >

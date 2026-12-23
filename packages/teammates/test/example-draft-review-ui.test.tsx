@@ -89,6 +89,26 @@ describe("draft-review screens", () => {
     expect(await read(app.client(), "list")).toMatchObject({ reviews: [{ by: "Writer", source: { kind: "reply", id: "m1" } }] });
   });
 
+  it("doesn't put back an undone change from an edit box left open and unchanged", async () => {
+    const { resolver } = reviser([{ answers: [{ comment: 1, outcome: "changed", note: "Done." }], changes: [{ action: "replace", paragraph: 2, text: "It goes out on MONDAY. Few people read it then.", comments: [1] }] }]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    const client = app.client();
+    await act(client, "open", { id: "r1", text: TEXT });
+    await act(client, "edit", { id: "r1", edits: [{ do: "comment", id: "c1", version: 1, span: { block: "p2", from: 15, last: "p2", to: 21 }, text: "Monday" }] });
+    await act(client, "revise", { id: "r1", round: "one" });
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item="r1" openPage={() => {}} />
+      </FlowProvider>,
+    );
+    fireEvent.keyDown(await screen.findByRole("group", { name: "Paragraph 2 of 4" }, SLOW), { key: "e" });
+    await screen.findByLabelText("Edit this paragraph, as Markdown");
+    fireEvent.click(await button("Undo"));
+    fireEvent.keyDown(screen.getByRole("group", { name: "Paragraph 3 of 4" }), { key: "Enter" });
+    await screen.findByLabelText("Your comment");
+    await waitFor(async () => expect(((await read(client, "document", { id: "r1" })) as { text: string }).text).toBe(TEXT), SLOW);
+  });
+
   it("says a deleted review is gone", async () => {
     const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
     await act(app.client(), "open", { id: "r1", text: TEXT });

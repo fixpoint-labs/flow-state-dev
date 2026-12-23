@@ -235,7 +235,7 @@ function documentOf(blocks) {
 var latest = (review) => review.versions.at(-1);
 var versionOf = (review, n) => review.versions.find((one) => one.n === n);
 var changesOf = (version) => version.blocks.flatMap((block2) => block2.parts.filter(isChange));
-var isUnasked = (change2) => !change2.yours && change2.on.length === 0 && change2.says.length === 0;
+var isUnasked = (change2) => !change2.yours && (change2.mixed || change2.on.length === 0 && change2.says.length === 0);
 var isLocked = (review) => review.approved?.n === latest(review).n;
 var isWhole = (comment2) => comment2.span === null && comment2.quote === "";
 var linked = (review, change2) => review.comments.filter((one) => change2.on.includes(one.id) || change2.says.includes(one.id));
@@ -301,22 +301,23 @@ function inPlace(before, after, between, same) {
   if (a.length !== b.length || a.some((one, at) => at % 2 === 1 && one !== b[at])) return void 0;
   return a.map((one, at) => same(one, b[at]) ? one : { before: one, after: b[at] }).filter((one) => one !== "");
 }
-function differences(before, after) {
+function differences(before, after, spacing = "old") {
   if (before === after) return [before];
   const whole = [{ before, after }];
   if (before.trim() === "" || after.trim() === "" || spaced(before) === spaced(after)) return whole;
   const was = parse(before);
   const now = parse(after);
   if (was.kind !== now.kind || was.kind === "rule") return whole;
-  if (was.kind === "table") return inPlace(before, after, /((?<!\\)\||\n)/, (a2, b2) => spaced(a2) === spaced(b2)) ?? whole;
+  if (was.kind === "table") return inPlace(before, after, /((?<!\\)\||\n)/, (a2, b2) => spacing === "new" ? a2 === b2 : spaced(a2) === spaced(b2)) ?? whole;
   if (was.kind === "code") return inPlace(before, after, /(\n)/, (a2, b2) => a2 === b2) ?? whole;
   const mark = before.slice(0, was.prefix);
   if (mark !== after.slice(0, now.prefix)) return whole;
   const a = sentences(before.slice(was.prefix));
   const b = sentences(after.slice(now.prefix));
   if (a.length * b.length > COMPARE) return whole;
-  const keys = [a.map(spaced), b.map(spaced)];
-  const same = (i2, j2) => keys[0][i2] === keys[1][j2];
+  const key = { old: spaced, lines: (one) => one.replace(/[ \t]+(?!\n|$)/g, " "), new: (one) => one }[spacing];
+  const keys = [a.map(key), b.map(key)];
+  const same = (i2, j2) => keys[0][i2] === keys[1][j2] || i2 === 0 !== (j2 === 0) && keys[0][i2].trimStart() === keys[1][j2].trimStart();
   const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
   for (let i2 = a.length - 1; i2 >= 0; i2 -= 1) for (let j2 = b.length - 1; j2 >= 0; j2 -= 1) table[i2][j2] = same(i2, j2) ? table[i2 + 1][j2 + 1] + 1 : Math.max(table[i2 + 1][j2], table[i2][j2 + 1]);
   const out = mark === "" ? [] : [mark];
@@ -387,9 +388,10 @@ function edited(parts, edits, make) {
     if (made.length === 0) out.push(...held);
     else if (before === after) out.push(before);
     else {
-      const all = (key) => [...new Set([...held.filter((one) => !one.out), ...made].flatMap((one) => one[key]))];
+      const live = held.filter((one) => !one.out);
+      const all = (key) => [...new Set([...live, ...made].flatMap((one) => one[key]))];
       const on = all("on");
-      out.push(make({ before, after, on, says: all("says").filter((one) => !on.includes(one)) }));
+      out.push(make({ before, after, on, says: all("says").filter((one) => !on.includes(one)), mixed: live.some((one) => isUnasked(one) && !one.kept) || made.some((one) => one.on.length + one.says.length === 0) }));
     }
   }
   return out;
@@ -523,7 +525,7 @@ function revised(review, answer, at) {
   };
   const blocks = [];
   let made = 0;
-  const insert = (cuts, hit, says) => blocks.push(...fresh(cuts, (text) => ({ id: `n${n}-${made += 1}`, change: change2(trace({ before: "", after: text }, hit, says)) })));
+  const insert = (cuts, hit, says) => blocks.push(...fresh(cuts, (text) => ({ id: `n${n}-${made += 1}`, change: change2({ ...trace({ before: "", after: text }, hit, says), mixed: false }) })));
   const added = (after) => {
     const beside = [shown[after - 1], shown[after]].filter((one) => one !== void 0);
     for (const one of answer.changes) {
@@ -551,7 +553,7 @@ function revised(review, answer, at) {
     }
     const cuts = cut(lines(made2.text));
     const first = asWas(text, cuts[0].text);
-    const raws = says.length === 0 && spaced(first) === spaced(text) ? [text] : differences(text, first);
+    const raws = says.length === 0 && spaced(first) === spaced(text) ? [text] : differences(text, first, says.length === 0 ? "old" : "lines");
     const { kind } = parse(text);
     let source2 = 0;
     const edits = raws.map((raw) => {
@@ -670,7 +672,7 @@ function step(review, edit2, at) {
       if (comment2.state !== "answered" && comment2.state !== "accepted") throw new Refused("That comment has no answer yet.");
       roomForDraft(review);
       const span2 = placeOf(review, comment2)?.span ?? null;
-      return withComment(review, edit2.id, { state: "draft", version: now.n, span: span2, quote: span2 === null ? comment2.quote : quoteFrom(now.blocks, span2), talk: [...comment2.talk, { by: "you", text: said(edit2.text) }] });
+      return withComment(review, edit2.id, { state: "draft", version: now.n, span: span2, quote: (span2 === null ? "" : quoteFrom(now.blocks, span2)) || comment2.quote, talk: [...comment2.talk, { by: "you", text: said(edit2.text) }] });
     }
     case "undo":
       return withChanges(review, edit2.changes, { out: edit2.on });
@@ -689,9 +691,9 @@ function step(review, edit2, at) {
       const cuts = text.trim() === "" ? [{ text: "", gap: "" }] : cut(text);
       let next = Math.max(0, ...[...changesOf(now), ...now.blocks].map((one) => Number(/^y\d+-(\d+)$/.exec(one.id)?.[1] ?? 0)));
       const mine = (one) => ({ id: `y${now.n}-${next += 1}`, ...one, yours: true, out: false, kept: false });
-      const edits = differences(was, cuts[0].text).map((raw) => typeof raw === "string" ? raw : { ...raw, on: [], says: [] });
+      const edits = differences(was, cuts[0].text, "new").map((raw) => typeof raw === "string" ? raw : { ...raw, on: [], says: [] });
       const rest = fresh(cuts.slice(1), (added) => {
-        const change2 = mine({ before: "", after: added, on: [], says: [] });
+        const change2 = mine({ before: "", after: added, on: [], says: [], mixed: false });
         return { id: change2.id, change: change2 };
       });
       return withBlocks(review, [...now.blocks.slice(0, index), { ...block2, parts: edited(block2.parts, edits, mine) }, ...rest, ...now.blocks.slice(index + 1)]);
@@ -744,7 +746,7 @@ var pickReviser = () => KNOWN.find((model) => describeModelRoute(model).availabl
 // ../../plugins/draft-review/kit/schema.ts
 import { z } from "zod";
 var id = z.string().regex(/^[\w-]{1,80}$/);
-var change = z.object({ id: z.string(), before: z.string(), after: z.string(), on: z.array(z.string()), says: z.array(z.string()), yours: z.boolean(), out: z.boolean(), kept: z.boolean() });
+var change = z.object({ id: z.string(), before: z.string(), after: z.string(), on: z.array(z.string()), says: z.array(z.string()), mixed: z.boolean().default(false), yours: z.boolean(), out: z.boolean(), kept: z.boolean() });
 var block = z.object({ id: z.string(), parts: z.array(z.union([z.string(), change])), gap: z.string(), next: z.string().nullable().default(null) });
 var span = z.object({ block: z.string().max(80), from: z.number().int().min(0), last: z.string().max(80), to: z.number().int().min(0) });
 var outcome = z.enum(["changed", "unchanged", "needs_info", "missing"]);
@@ -902,6 +904,7 @@ function where(review, comment2, fence) {
   const shown = paragraphsOf(latest(review));
   const number = (block2) => shown.findIndex((one) => one.id === block2) + 1;
   const [first, last] = comment2.span === null ? [0, 0] : [number(comment2.span.block), number(comment2.span.last)];
+  if (first !== 0 && comment2.span.from === comment2.span.to) return `On words that were cut from paragraph ${first}: ${words2}`;
   if (first === 0 || last === 0) return `On words that are no longer in the document: ${words2}`;
   return `On ${first === last ? `paragraph ${first}` : `paragraphs ${first} to ${last}`}, the words ${words2}`;
 }
@@ -1009,8 +1012,12 @@ var open = handler2({
   resources,
   execute: (input, ctx) => told(async () => {
     const { source: source2 } = input;
-    const found = readList(ctx).find((one) => one.id === input.id || source2 !== void 0 && one.source?.kind === source2.kind && one.source.id === source2.id);
-    if (found !== void 0) return { id: found.id };
+    if (readList(ctx).some((one) => one.id === input.id)) return { id: input.id };
+    const begun = source2 === void 0 ? [] : readList(ctx).filter((one) => one.source?.kind === source2.kind && one.source.id === source2.id);
+    if (begun.length > 0) {
+      const text = documentOf(latest(begin({ ...input, id: "text" }, 0)).blocks);
+      for (const { id: id2 } of begun) if ((await readReview(ctx, id2))?.versions.some((one) => documentOf(one.blocks) === text)) return { id: id2 };
+    }
     const review = begin({ ...input, id: input.id ?? `r-${crypto.randomUUID()}` }, Date.now());
     await addReview(ctx, review);
     return { id: review.id };

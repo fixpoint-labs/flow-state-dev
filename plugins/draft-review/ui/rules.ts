@@ -19,6 +19,8 @@ export interface Change {
   readonly on: readonly string[];
   /** The comments the reviser says it was for, though it is on other words. Shown, never taken for granted. */
   readonly says: readonly string[];
+  /** It holds a change nobody asked for as well, made to the same words in another round. */
+  readonly mixed: boolean;
   /** The user's own edit. */
   readonly yours: boolean;
   /** Undone: the text before stands. */
@@ -26,6 +28,8 @@ export interface Change {
   /** One nobody asked for, which the user looked at and keeps. */
   readonly kept: boolean;
 }
+/** A change as it is found, before it is numbered. */
+type Fresh = Omit<Change, "id" | "out" | "kept" | "yours">;
 export type Part = string | Change;
 export interface Block {
   readonly id: string;
@@ -124,7 +128,7 @@ export const latest = (review: Review): Version => review.versions.at(-1)!;
 export const versionOf = (review: Review, n: number): Version | undefined => review.versions.find((one) => one.n === n);
 export const changesOf = (version: Version): Change[] => version.blocks.flatMap((block) => block.parts.filter(isChange));
 /** Nobody asked for it: it is on no comment's words, and the reviser named no comment for it. */
-export const isUnasked = (change: Change): boolean => !change.yours && change.on.length === 0 && change.says.length === 0;
+export const isUnasked = (change: Change): boolean => !change.yours && (change.mixed || (change.on.length === 0 && change.says.length === 0));
 export const isLocked = (review: Review): boolean => review.approved?.n === latest(review).n;
 /** The last thing the user wrote in a comment. */
 export const wordsOf = (comment: Comment): string => comment.talk.filter((one) => one.by === "you").at(-1)?.text ?? "";
@@ -207,25 +211,28 @@ function inPlace(before: string, after: string, between: RegExp, same: (a: strin
 }
 /**
  * What turns `before` into `after`: by sentence in prose, by cell in a table, by line in code, and
- * whole where that can't be. What isn't in a change is `before`'s own text: when `after` only
- * spaces it differently, `before` stands. The changes' own `before`s and the rest join to `before`.
+ * whole where that can't be. What isn't in a change is `before`'s own text, and the changes' own
+ * `before`s and the rest join to `before`. `spacing` says what becomes of a sentence that is only spaced
+ * differently: "old" leaves it, "lines" changes it when its line breaks differ, "new" always.
  */
-export function differences(before: string, after: string): Raw[] {
+export function differences(before: string, after: string, spacing: "old" | "lines" | "new" = "old"): Raw[] {
   if (before === after) return [before];
   const whole = [{ before, after }];
   if (before.trim() === "" || after.trim() === "" || spaced(before) === spaced(after)) return whole;
   const was = parse(before);
   const now = parse(after);
   if (was.kind !== now.kind || was.kind === "rule") return whole;
-  if (was.kind === "table") return inPlace(before, after, /((?<!\\)\||\n)/, (a, b) => spaced(a) === spaced(b)) ?? whole;
+  if (was.kind === "table") return inPlace(before, after, /((?<!\\)\||\n)/, (a, b) => (spacing === "new" ? a === b : spaced(a) === spaced(b))) ?? whole;
   if (was.kind === "code") return inPlace(before, after, /(\n)/, (a, b) => a === b) ?? whole;
   const mark = before.slice(0, was.prefix);
   if (mark !== after.slice(0, now.prefix)) return whole;
   const a = sentences(before.slice(was.prefix));
   const b = sentences(after.slice(now.prefix));
   if (a.length * b.length > COMPARE) return whole;
-  const keys = [a.map(spaced), b.map(spaced)] as const;
-  const same = (i: number, j: number) => keys[0][i] === keys[1][j];
+  const key = { old: spaced, lines: (one: string) => one.replace(/[ \t]+(?!\n|$)/g, " "), new: (one: string) => one }[spacing];
+  const keys = [a.map(key), b.map(key)] as const;
+  // A sentence that is first in only one of the two has no space before it there.
+  const same = (i: number, j: number) => keys[0][i] === keys[1][j] || ((i === 0) !== (j === 0) && keys[0][i]!.trimStart() === keys[1][j]!.trimStart());
   const table = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) table[i]![j] = same(i, j) ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
   const out: Raw[] = mark === "" ? [] : [mark];
@@ -264,7 +271,7 @@ type Traced = string | (Edited & Pick<Change, "on" | "says">);
  * `parts` with `edits` made to their text as it stands. A change nothing touched stays itself, so it
  * keeps its comment, its mark and its undo; one that was changed again still starts from its own `before`.
  */
-function edited(parts: readonly Part[], edits: readonly Traced[], make: (one: Omit<Change, "id" | "out" | "kept" | "yours">) => Change): Part[] {
+function edited(parts: readonly Part[], edits: readonly Traced[], make: (one: Fresh) => Change): Part[] {
   const olds = parts.filter((one) => one !== "");
   const news = edits.filter((one) => one !== "");
   const out: Part[] = [];
@@ -305,9 +312,10 @@ function edited(parts: readonly Part[], edits: readonly Traced[], make: (one: Om
     if (made.length === 0) out.push(...held);
     else if (before === after) out.push(before); // Changed back.
     else {
-      const all = (key: "on" | "says") => [...new Set([...held.filter((one) => !one.out), ...made].flatMap((one) => one[key]))];
+      const live = held.filter((one) => !one.out);
+      const all = (key: "on" | "says") => [...new Set([...live, ...made].flatMap((one) => one[key]))];
       const on = all("on");
-      out.push(make({ before, after, on, says: all("says").filter((one) => !on.includes(one)) }));
+      out.push(make({ before, after, on, says: all("says").filter((one) => !on.includes(one)), mixed: live.some((one) => isUnasked(one) && !one.kept) || made.some((one) => one.on.length + one.says.length === 0) }));
     }
   }
   return out;
@@ -464,7 +472,7 @@ function revised(review: Review, answer: Answer, at: number): Review {
   const shown = paragraphsOf(now);
   const n = now.n + 1;
   let count = 0;
-  const change = (one: Omit<Change, "id" | "out" | "kept" | "yours">): Change => ({ id: `c${n}-${(count += 1)}`, ...one, yours: false, out: false, kept: false });
+  const change = (one: Fresh): Change => ({ id: `c${n}-${(count += 1)}`, ...one, yours: false, out: false, kept: false });
   const order = new Map(now.blocks.map((block, index) => [block.id, index]));
   const named = (numbers: readonly number[]) => numbers.map((one) => sent[one - 1]).filter((one) => one !== undefined);
   /** Its answer says something changed, or it got none. */
@@ -492,7 +500,7 @@ function revised(review: Review, answer: Answer, at: number): Review {
   const blocks: Block[] = [];
   let made = 0;
   const insert = (cuts: readonly { text: string; gap: string }[], hit: readonly Comment[], says: readonly Comment[]) =>
-    blocks.push(...fresh(cuts, (text) => ({ id: `n${n}-${(made += 1)}`, change: change(trace({ before: "", after: text }, hit, says)) })));
+    blocks.push(...fresh(cuts, (text) => ({ id: `n${n}-${(made += 1)}`, change: change({ ...trace({ before: "", after: text }, hit, says), mixed: false }) })));
   const added = (after: number) => {
     const beside = [shown[after - 1], shown[after]].filter((one) => one !== undefined);
     for (const one of answer.changes) {
@@ -522,7 +530,7 @@ function revised(review: Review, answer: Answer, at: number): Review {
     const cuts = cut(lines(made.text));
     const first = asWas(text, cuts[0]!.text);
     // Only spaced differently, and for no comment: that is no change.
-    const raws: Raw[] = says.length === 0 && spaced(first) === spaced(text) ? [text] : differences(text, first);
+    const raws: Raw[] = says.length === 0 && spaced(first) === spaced(text) ? [text] : differences(text, first, says.length === 0 ? "old" : "lines");
     const { kind } = parse(text);
     let source = 0;
     const edits = raws.map((raw): Traced => {
@@ -665,7 +673,8 @@ function step(review: Review, edit: Edit, at: number): Review {
       if (comment.state !== "answered" && comment.state !== "accepted") throw new Refused("That comment has no answer yet.");
       roomForDraft(review);
       const span = placeOf(review, comment)?.span ?? null;
-      return withComment(review, edit.id, { state: "draft", version: now.n, span, quote: span === null ? comment.quote : quoteFrom(now.blocks, span), talk: [...comment.talk, { by: "you", text: said(edit.text) }] });
+      // Words that were cut are kept as they were: the reviser has to know what the reply is about.
+      return withComment(review, edit.id, { state: "draft", version: now.n, span, quote: (span === null ? "" : quoteFrom(now.blocks, span)) || comment.quote, talk: [...comment.talk, { by: "you", text: said(edit.text) }] });
     }
     case "undo":
       return withChanges(review, edit.changes, { out: edit.on });
@@ -683,10 +692,10 @@ function step(review: Review, edit: Edit, at: number): Review {
       if (text.length > was.length && documentOf(now.blocks).length + text.length - was.length > MOST.text) throw new Refused("That would make the document too long.");
       const cuts = text.trim() === "" ? [{ text: "", gap: "" }] : cut(text);
       let next = Math.max(0, ...[...changesOf(now), ...now.blocks].map((one) => Number(/^y\d+-(\d+)$/.exec(one.id)?.[1] ?? 0)));
-      const mine = (one: Omit<Change, "id" | "out" | "kept" | "yours">): Change => ({ id: `y${now.n}-${(next += 1)}`, ...one, yours: true, out: false, kept: false });
-      const edits = differences(was, cuts[0]!.text).map((raw): Traced => (typeof raw === "string" ? raw : { ...raw, on: [], says: [] }));
+      const mine = (one: Fresh): Change => ({ id: `y${now.n}-${(next += 1)}`, ...one, yours: true, out: false, kept: false });
+      const edits = differences(was, cuts[0]!.text, "new").map((raw): Traced => (typeof raw === "string" ? raw : { ...raw, on: [], says: [] }));
       const rest = fresh(cuts.slice(1), (added) => {
-        const change = mine({ before: "", after: added, on: [], says: [] });
+        const change = mine({ before: "", after: added, on: [], says: [], mixed: false });
         return { id: change.id, change };
       });
       return withBlocks(review, [...now.blocks.slice(0, index), { ...block, parts: edited(block.parts, edits, mine) }, ...rest, ...now.blocks.slice(index + 1)]);

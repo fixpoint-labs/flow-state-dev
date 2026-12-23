@@ -281,7 +281,8 @@
 .rv-paper mark {
   border-radius: 2px;
   background: var(--accent-soft);
-  box-shadow: 0 1.5px 0 color-mix(in srgb, var(--accent) 65%, var(--ink));
+  text-decoration: underline 1.5px color-mix(in srgb, var(--accent) 65%, var(--ink));
+  text-underline-offset: 4px;
   color: inherit;
   cursor: pointer;
 }
@@ -651,4 +652,9 @@
 }
 .rv-review:not([data-wide]) .rv-bar [data-look="primary"] {
   order: -1;
+}
+.rv-bar strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
 }

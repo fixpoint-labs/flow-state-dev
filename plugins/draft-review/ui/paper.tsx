@@ -160,6 +160,15 @@ function Body({ drawn, drawing }: { drawn: Drawn; drawing: Drawing }) {
   );
 }
 
+/** A paragraph is compared once, not again at every key typed beside it. */
+const drawn = new WeakMap<Block, Drawn>();
+function drawnOf(block: Block, marked: boolean): Drawn {
+  if (!marked) return draw(block, false);
+  const known = drawn.get(block) ?? draw(block);
+  drawn.set(block, known);
+  return known;
+}
+
 export interface PaperProps {
   readonly version: Version;
   /** Changes are marked, not only made. */
@@ -212,7 +221,7 @@ export function Paper({ version, marked, marks, active, noteOf = () => undefined
               data-block={block.id}
               {...(onKey === undefined || other !== undefined ? {} : { tabIndex: index === 0 ? 0 : -1, role: "group", "aria-roledescription": "paragraph", "aria-label": `Paragraph ${index + 1} of ${shown.length}`, "aria-keyshortcuts": "Enter E ArrowDown ArrowUp", onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => keys(event, block) })}
             >
-              {other ?? <Body drawn={draw(block, marked)} drawing={drawing} />}
+              {other ?? <Body drawn={drawnOf(block, marked)} drawing={drawing} />}
             </div>
             {under?.(block)}
           </Fragment>

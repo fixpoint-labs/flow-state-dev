@@ -57,6 +57,7 @@ function where(review: Review, comment: Comment, fence: string): string {
   const shown = paragraphsOf(latest(review));
   const number = (block: Span["block"]) => shown.findIndex((one) => one.id === block) + 1;
   const [first, last] = comment.span === null ? [0, 0] : [number(comment.span.block), number(comment.span.last)];
+  if (first !== 0 && comment.span!.from === comment.span!.to) return `On words that were cut from paragraph ${first}: ${words}`;
   if (first === 0 || last === 0) return `On words that are no longer in the document: ${words}`;
   return `On ${first === last ? `paragraph ${first}` : `paragraphs ${first} to ${last}`}, the words ${words}`;
 }

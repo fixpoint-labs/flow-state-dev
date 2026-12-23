@@ -94,12 +94,14 @@ export function CommentCard({ comment, on, says, active, fresh, still, onPick, o
   const words = talk.slice(0, last === undefined ? undefined : -1);
   const lost = comment.span === null && !isWhole(comment);
   const asks = outcome === "needs_info" || outcome === "missing";
+  /** It says it did something that can't be found. */
+  const empty = fresh && outcome === "changed" && on.length + says.length === 0;
   const undone = on.length > 0 && on.every((one) => one.out);
   if (state === "accepted")
     return (
       <Card note={comment.id} active={active} label={`${asks ? "Dismissed" : "Accepted"} comment: ${words.at(-1)!.text}`} onPick={onPick} look="quiet">
         <div className="rv-done">
-          {asks ? <span className="rv-about">Dismissed</span> : <span className="rv-tick" aria-hidden="true">✓</span>}
+          {asks || undone ? <span className="rv-about">{asks ? "Dismissed" : "Undone"}</span> : <span className="rv-tick" aria-hidden="true">✓</span>}
           <span className="rv-clip">{words.at(-1)!.text}</span>
           {still ? null : <Button look="quiet" onClick={onReopen}>Reopen</Button>}
         </div>
@@ -119,9 +121,9 @@ export function CommentCard({ comment, on, says, active, fresh, still, onPick, o
       {answered && outcome !== null ? (
         <div className="rv-answer">
           <span className="rv-outcome" data-outcome={outcome}>{undone ? "Change undone" : OUTCOMES[outcome]}</span>
-          {last === undefined || last === "" ? null : <p>{last}</p>}
+          {last === undefined || last === "" || undone ? null : <p>{last}</p>}
           {outcome === "missing" ? <p>The new version came back without an answer to this one. Reply to send it again.</p> : null}
-          {fresh && outcome === "changed" && on.length + says.length === 0 ? <p className="rv-warn">It says this was changed, but nothing in the document did.</p> : null}
+          {empty ? <p className="rv-warn">It says this was changed, but nothing in the document did.</p> : null}
         </div>
       ) : null}
       {writer ??
@@ -133,9 +135,10 @@ export function CommentCard({ comment, on, says, active, fresh, still, onPick, o
           </div>
         ) : answered ? (
           <div className="rv-actions">
-            <Button onClick={onAccept}>{asks ? "Dismiss" : "Accept"}</Button>
+            {asks || empty ? <Button onClick={onReply}>Reply</Button> : null}
+            <Button look={asks || empty ? "quiet" : undefined} onClick={onAccept}>{asks ? "Dismiss" : undone ? "Done" : "Accept"}</Button>
             <span className="rv-more">
-              <Button look="quiet" onClick={onReply}>Reply</Button>
+              {asks || empty ? null : <Button look="quiet" onClick={onReply}>Reply</Button>}
               {on.length === 0 ? null : <Button look="quiet" onClick={() => onUndo(on, !undone)}>{undone ? "Put it back" : "Undo"}</Button>}
             </span>
           </div>
