@@ -73,9 +73,9 @@ describe("instruction-tests screens", () => {
     const sample = within(await screen.findByRole("region", { name: "Sample result" }, later));
     expect(sample.getByRole("heading", { name: "1 request got worse, 1 got better, 1 stayed the same" })).toBeTruthy();
     // The one that broke is first, and open on the evidence.
-    const rows = sample.getAllByRole("button", { expanded: undefined }).filter((one) => one.hasAttribute("aria-expanded"));
-    expect(rows.map((one) => one.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
-    expect(rows[0]!.textContent).toContain("Can I cancel my plan myself?");
+    const requests = sample.getAllByRole("button", { expanded: undefined }).filter((one) => one.hasAttribute("aria-expanded"));
+    expect(requests.map((one) => one.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
+    expect(requests[0]!.textContent).toContain("Can I cancel my plan myself?");
     expect(sample.getByRole("row", { name: /At most 30 words 6 of 6 0 of 6/ })).toBeTruthy();
     fireEvent.click(sample.getByRole("button", { name: "Better" }));
     expect(sample.getByText("Your call. The checks said: got worse.")).toBeTruthy();
