@@ -289,6 +289,7 @@ describe("an act and a judge run alone, on a plain milestone input", () => {
     round: 2,
     reason: "pushed",
     event: { kind: "review-comment", body: "rename this" },
+    did: null,
   };
 
   it("an act that is a sequencer returns a line for the history", async () => {

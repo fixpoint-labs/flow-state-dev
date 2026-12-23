@@ -19,7 +19,7 @@
 import { execFileSync } from "node:child_process";
 import type { BlockContext, EvaluationModel } from "@flow-state-dev/core/types";
 import { redact } from "../../error-reporter/redact";
-import { githubSubscriptionProvider, type GitHubSubscriptionProvider } from "./provider";
+import { githubSubscriptionProvider, type GitHubPost, type GitHubSubscriptionProvider } from "./provider";
 import type { GitHubCall } from "./poll";
 import { reviewReplies, type ReviewReplies } from "./review-replies";
 import { GITHUB_REVIEWERS_SCREEN, githubTrustedReviewersScreen, type GitHubTrustedReviewers } from "./trusted-reviewers";
@@ -128,6 +128,8 @@ export interface OperatorGitHubOptions {
 export type OperatorGitHub = GitHubSubscriptionProvider & {
   /** One GET of GitHub's REST API as the running request's user, on that user's token: what a Pull Request workstream's judges read. */
   readonly call: GitHubCall;
+  /** One POST to it, as the account a subscription's self is: the agents' own when they have one, else the operator's. What a Pull Request workstream's review is posted with. */
+  readonly post: GitHubPost;
   /** The poster a coding run's review replies go through: hand it to `harnessManager({ replies })`. */
   readonly reviewReplies: ReviewReplies;
 };
@@ -169,7 +171,7 @@ export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
     agentToken === undefined ? undefined : githubSubscriptionProvider({ token: (ctx) => (reads(ctx) ? agentToken : undefined), ...(apiUrl === undefined ? {} : { apiUrl }) });
   return {
     ...github,
-    ...(agents === undefined ? {} : { self: agents.self }),
+    ...(agents === undefined ? {} : { self: agents.self, post: agents.post }),
     reviewReplies: reviewReplies({
       operator,
       token,

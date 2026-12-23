@@ -40,6 +40,7 @@
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { operatorLinked, parseCommentLink, prKey, type CommentLink } from "../../conversation-board/operator-links";
 import { isListedBot } from "./reviewers-document";
+import { githubRequest } from "./request";
 import { canWriteTo } from "./trusted-reviewers";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -125,7 +126,6 @@ interface PullRequestComments {
 export function reviewReplies(options: ReviewRepliesOptions): ReviewReplies {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   const { operator, token } = options;
-  const headers = (bearer: string | undefined) => ({ authorization: `Bearer ${bearer}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" });
   const writer = options.postToken ?? token;
 
   return {
@@ -139,11 +139,10 @@ export function reviewReplies(options: ReviewRepliesOptions): ReviewReplies {
         return drafts.map((d) => ({ file: d.file, link: d.link, refused: `replies post only in ${operator}'s session, with this lab's GITHUB_TOKEN` }));
       }
       const signal = ctx.signal;
-      const ask = async (path: string, init?: RequestInit) => {
+      const ask = async (path: string, body?: unknown) => {
         // A write goes as the poster; every read as the operator.
-        const bearer = init?.method === "POST" ? writer : token;
-        const res = await fetch(`${api}${path}`, { ...init, headers: { ...headers(bearer), ...(init?.body === undefined ? {} : { "content-type": "application/json" }) }, ...(signal === undefined ? {} : { signal }) });
-        if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${init?.method ?? "GET"} ${path.split("?")[0]}`);
+        const res = await githubRequest({ api, token: body === undefined ? token : (writer ?? token), ...(signal === undefined ? {} : { signal }) }, path, body === undefined ? {} : { body });
+        if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${body === undefined ? "GET" : "POST"} ${path.split("?")[0]}`);
         return (await res.json()) as unknown;
       };
       // One paged read per pull request and surface, and one permission read per author, for the whole call.
@@ -234,8 +233,8 @@ export function reviewReplies(options: ReviewRepliesOptions): ReviewReplies {
           // The body is a JSON field, as written: nothing in it reaches a shell.
           const posted =
             link.surface === "inline"
-              ? await ask(`/repos/${link.repository}/pulls/${link.number}/comments/${root}/replies`, { method: "POST", body: JSON.stringify({ body: draft.body }) })
-              : await ask(`/repos/${link.repository}/issues/${link.number}/comments`, { method: "POST", body: JSON.stringify({ body: `In reply to ${draft.link}:\n\n${draft.body}` }) });
+              ? await ask(`/repos/${link.repository}/pulls/${link.number}/comments/${root}/replies`, { body: draft.body })
+              : await ask(`/repos/${link.repository}/issues/${link.number}/comments`, { body: `In reply to ${draft.link}:\n\n${draft.body}` });
           const url = (posted as { html_url?: unknown }).html_url;
           done({ posted: typeof url === "string" ? url : draft.link });
         } catch (error) {
