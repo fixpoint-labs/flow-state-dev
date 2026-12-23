@@ -115,7 +115,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
-import { pinnedDefaultBranch } from "./remote-default";
+import { pinnedDefaultBranch, singleRemote } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
 import {
@@ -1579,8 +1579,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     left: () => number,
   ): Promise<{ ref: string; commitish: string; commit: string }> {
-    const remotes = [...(fetchPins.get(repo)?.remotes.keys() ?? [])];
-    const remoteName = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+    const remoteName = singleRemote(fetchPins.get(repo));
     if (remoteName !== undefined) {
       const pinned = { ref: `refs/remotes/${remoteName}/${branch}`, remoteName, remoteRef: `refs/heads/${branch}` };
       // Only what this fetch brought: the tracking ref on disk is any run's to move.
@@ -2626,7 +2625,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       const pins = fetchPins.get(repo);
       let base = defaultBranches.get(repo);
       if (base === undefined && pins !== undefined) {
-        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left() });
+        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left(), pass: remotePass });
         if (base !== undefined) defaultBranches.set(repo, base);
       }
       return base === undefined ? undefined : await branchTip(repo, base, left);
