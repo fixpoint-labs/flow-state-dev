@@ -3,11 +3,11 @@
 // signing credentials it is ad-hoc signed.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, goalDistArgs, isAgentBinary, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
 import { PLATFORMS } from "../src/platform";
 import { nodeFirstOnPath, serverCommand } from "../src/server-command";
@@ -199,6 +199,7 @@ describe("the macOS signing pass", () => {
   // all at once and follows pnpm's links, so 16,000 files became 70,000 open ones: FIX-3356.
   it("reads one file at a time and doesn't follow links", () => {
     const app = mkdtempSync(join(tmpdir(), "teammates-desktop-sign-"));
+    onTestFinished(() => rmSync(app, { recursive: true, force: true }));
     mkdirSync(join(app, "real"));
     for (let i = 0; i < 500; i++) writeFileSync(join(app, "real", `${i}.js`), "module.exports = 1;\n");
     writeFileSync(join(app, "real", "native.node"), new Uint8Array(64));
