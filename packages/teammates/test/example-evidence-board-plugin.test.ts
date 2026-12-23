@@ -52,7 +52,7 @@ describe("what the evidence says", () => {
   it("says what the lead depends on: one piece, any of several, or none", () => {
     const one = asked(fact("1", "strong", { a: "for" }), fact("2", "weak", { a: "for" }), fact("3", "weak", { b: "for" }));
     expect(hinges(one).map((piece) => piece.id)).toEqual(["1"]);
-    expect(dependsOn(one)).toContain("Without it, it's a tie.");
+    expect(dependsOn(one)).toContain("Without it, A and B tie.");
     const several = asked(fact("1", "weak", { a: "for" }), fact("2", "weak", { a: "for" }), fact("3", "weak", { b: "for" }));
     expect(dependsOn(several)).toBe("It is fragile: losing any one of 2 pieces of evidence changes which answer leads.");
     expect(dependsOn(asked(fact("1", "strong", { a: "for" }), fact("2", "strong", { a: "for" })))).toBe("No single piece of evidence changes which answer leads.");
@@ -137,6 +137,9 @@ describe("what the evidence says", () => {
     // Both doubts together leave A in front, and one of them alone doesn't: the claim that they don't matter was false.
     const two = [fact("1", "strong", { a: "for" }), fact("2", "weak", { a: "for" }), fact("3", "strong", { b: "for" }), doubt("1"), doubt("3")];
     expect(missing(asked(...two))).toContain("2 doubts aren't settled. Some of them alone could change the answer.");
+    // A tie between other answers isn't the same tie.
+    const tie = [answer("c"), ...["a", "b", "c"].flatMap((one) => [fact(`${one}1`, "strong", { [one]: "for" }), fact(`${one}2`, "weak", { [one]: "for" }), doubt(`${one}2`)])];
+    expect(missing(asked(...tie))).toContain("3 doubts aren't settled. Some of them alone could change the answer.");
     expect(missing(asked(...two, fact("4", "strong", { a: "for" }), fact("5", "strong", { a: "for" })))).toContain("2 doubts aren't settled. The answer stays the same whichever of them hold.");
     const kept = board(...facts, doubt("1", true));
     expect([missing(kept.questions[0]!), waiting(kept)]).toEqual([[], 0]);
@@ -195,7 +198,7 @@ describe("evidence-board plugin", () => {
   });
 
   it("lets Analyst add evidence with its source and doubt it, and leaves counting and deciding to the user", async () => {
-    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: [], rulesOut: ["a"], quote: "the queue was full from 9 to 11", must: "" };
+    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: [], rulesOut: ["a"], quote: "the queue was full from 9 to 11", must: "", mustSource: "" };
     const real = { ...found, source: "logs/worker.txt" };
     const { resolver, calls } = scriptedModel([
       callTool("readEvidenceBoard", { question: "q" }),
@@ -206,7 +209,8 @@ describe("evidence-board plugin", () => {
       callTool("addEvidence", { ...real, supports: [], rulesOut: [] }),
       callTool("addEvidence", { ...real, quote: "the queue was full from 9 to 1" }),
       callTool("addEvidence", { ...real, quote: "" }),
-      callTool("addEvidence", { ...found, source: "somewhere/else.txt", must: "answers within 5 seconds" }),
+      callTool("addEvidence", { ...found, source: "somewhere/else.txt" }),
+      callTool("addEvidence", { ...real, source: "./logs/worker.txt", must: "answers within 5 seconds", mustSource: "logs/worker.txt" }),
       callTool("addEvidence", { ...real, text: "It felt slow", quote: "", rulesOut: [] }),
       callTool("doubtEvidence", { question: "q", evidence: "1", why: "That is a guess." }),
       callTool("doubtEvidence", { question: "q", evidence: "2", why: "Mine is better." }),
@@ -219,12 +223,13 @@ describe("evidence-board plugin", () => {
 
     expect(calls[1]!.prompt).toContain("Answer a, score +1: Answer a");
     expect(calls[2]!.prompt).toContain("Not done. Evidence needs its source.");
-    expect(calls[3]!.prompt).toContain("Those words aren't in any file or page you opened");
+    expect(calls[3]!.prompt).toContain("isn't in “logs/worker.txt” as you opened it in this conversation.");
     expect(calls[5]!.prompt).toContain("Evidence does one thing to each answer. Name each answer once.");
     expect(calls[6]!.prompt).toContain("Evidence has to do something to at least one answer.");
-    expect(calls[7]!.prompt.split("Those words aren't in any")).toHaveLength(3); // "9 to 1" isn't "9 to 11".
+    expect(calls[7]!.prompt.split("as you opened it in this conversation.")).toHaveLength(3); // "9 to 1" isn't "9 to 11".
     expect(calls[8]!.prompt).toContain("Only evidence with its source's own words can rule an answer out.");
-    expect(calls[9]!.prompt).toContain("Favors “Answer b”");
+    expect(calls[9]!.prompt).toContain("isn't in “somewhere/else.txt” but in logs/worker.txt.");
+    expect(calls[10]!.prompt).toContain("Favors “Answer b”");
     expect(calls[0]!.tools).toEqual(expect.arrayContaining(["addEvidence", "doubtEvidence", "openEvidenceQuestion", "addPossibleAnswer"]));
     expect(calls[0]!.tools.filter((name) => /decide|aside/i.test(name))).toEqual([]);
 
@@ -234,7 +239,7 @@ describe("evidence-board plugin", () => {
       { id: "1", aside: false, doubt: { by: "Analyst", why: "That is a guess." } },
       // The user's own reason stands.
       { id: "2", aside: true, doubt: { by: "You", why: "Never a must." } },
-      // The file the words stand in, not the one that was named, and its own whole sentence.
+      // The source's own whole sentence.
       { text: "The queue was full", source: "logs/worker.txt", quote: "The queue was **full** from 9 to 11.", must: { quote: "- Must: answers within 5 seconds.", source: "logs/worker.txt" }, by: "Analyst", marks: { a: "out", b: "for" } },
       { text: "It felt slow", quote: "", marks: { b: "for" } },
     ]);
@@ -246,11 +251,11 @@ describe("evidence-board plugin", () => {
   });
 
   it("lets Analyst open a question with its answers, and gives nobody else its tools", async () => {
-    const { resolver, calls } = scriptedModel([callTool("openEvidenceQuestion", { text: "Why was it slow?", answers: ["A bad deploy", "Choose based on the workload"] }), callTool("openEvidenceQuestion", { text: "Why was it slow?", answers: ["The queue filled up.", "A bad deploy"] }), say("Opened."), callTool("openEvidenceQuestion", { text: "Why was it slow", answers: ["One", "Two"] }), callTool("readEvidenceBoard", { question: "" }), say("One."), say("Hello.")]);
+    const { resolver, calls } = scriptedModel([callTool("openEvidenceQuestion", { text: "Why was it slow?", answers: ["A bad deploy", "Choose based on the workload"] }), callTool("openEvidenceQuestion", { text: "Why was it slow?", answers: ["The queue filled up.", "Slowed down by the workload of the import"] }), say("Opened."), callTool("openEvidenceQuestion", { text: "Why was it slow", answers: ["One", "Two"] }), callTool("readEvidenceBoard", { question: "" }), say("One."), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     await turn(app, ANALYST, "Why was it slow?");
     const [question] = (await shown(app)).questions;
-    expect(question).toMatchObject({ text: "Why was it slow?", answers: [{ text: "The queue filled up", by: "Analyst" }, { text: "A bad deploy" }], decision: null });
+    expect(question).toMatchObject({ text: "Why was it slow?", answers: [{ text: "The queue filled up", by: "Analyst" }, { text: "Slowed down by the workload of the import" }], decision: null });
     expect(calls[1]!.prompt).toContain("“Choose based on the workload” isn't an answer.");
     await turn(app, ANALYST, "What is there?");
     // Asked again in nearly the same words, it is sent to the one that is there.
@@ -263,23 +268,38 @@ describe("evidence-board plugin", () => {
   it("shows what the source says, not what was made of it", async () => {
     // By URL: this package's typecheck can't resolve what a plugin's kit imports.
     const kit: string = new URL("../../../plugins/evidence-board/kit/quote.ts", import.meta.url).href;
-    const { findQuote } = (await import(/* @vite-ignore */ kit)) as { findQuote: (ctx: unknown, quote: string) => { quote: string } };
+    const { findQuote } = (await import(/* @vite-ignore */ kit)) as { findQuote: (ctx: unknown, quote: string, source: string) => { quote: string } };
     const content = ["# Trial", "", "Postway p95: < 10 seconds in all 5 runs", "", "No EU region is available today. It costs", "890 EUR a month.", "", "vendor,p95", "Northmail,14.8,97.2", "Postway,6.2,99.4", "", "> 12 vendors were asked", "", `${"Long ".repeat(100)}and it ends here.`].join("\n");
-    const ctx = { session: { items: { selectForContext: () => [{ status: "completed", payload: { kind: "read", path: "trial.md", status: "ok", content } }] } } };
-    const find = (quote: string) => {
+    const files = {
+      "trial.md": content,
+      "needs.md": "# Must\n\n- EU data residency for all mail\n\nWe do not offer extras, incl. EU storage of logs. Postway lists its [sub-processors](https://postway.example/list) in Frankfurt.",
+      "deck.md": "Not included in any plan:\n\n- Webhooks\n- EU data residency for message logs\n\nWe never promise a price. We promise a price for a year.",
+      "wrapped.md": `We will not under any circumstances ${"at all ".repeat(60)}\nmove your data out of the region`,
+    };
+    const ctx = { session: { items: { selectForContext: () => Object.entries(files).map(([path, content]) => ({ status: "completed", payload: { kind: "read", path, status: "ok", content } })) } } };
+    const find = (quote: string, source = "trial.md") => {
       try {
-        return findQuote(ctx, quote).quote;
+        return findQuote(ctx, quote, source).quote;
       } catch (error) {
-        return (error as Error).message.slice(0, 18);
+        return (error as Error).message;
       }
     };
-    expect(find("Postway p95: > 10 seconds in all 5 runs")).toBe("Those words aren't");
+    expect(find("Postway p95: > 10 seconds in all 5 runs")).toMatch(/isn't in “trial.md” as/);
     expect(find("Postway p95: < 10 seconds")).toBe("Postway p95: < 10 seconds in all 5 runs");
     expect(find("EU region is available today")).toBe("No EU region is available today.");
     expect(find("it costs 890")).toBe("It costs 890 EUR a month.");
     expect(find("Northmail,14.8,97.2")).toBe("vendor,p95 Northmail,14.8,97.2 Postway,6.2,99.4");
-    expect(find("< 12 vendors were asked")).toBe("Those words aren't");
-    expect(find("and it ends here")).toBe("The sentence aroun");
+    expect(find("< 12 vendors were asked")).toMatch(/isn't in “trial.md” as/);
+    // The named file's words, not another's: a seller's page must not pass for the user's own requirement.
+    expect(find("EU data residency", "needs.md")).toBe("Must: - EU data residency for all mail");
+    expect(find("for message logs", "needs.md")).toMatch(/isn't in “needs.md” but in deck.md\./);
+    expect(find("promise a price", "deck.md")).toMatch(/^deck.md has those words in 2 places/);
+    // What turns its meaning around stays with it.
+    expect(find("EU data residency for message logs", "deck.md")).toBe("Not included in any plan: - EU data residency for message logs");
+    expect(find("EU storage of logs", "needs.md")).toBe("We do not offer extras, incl. EU storage of logs.");
+    expect(find("move your data out", "wrapped.md")).toMatch(/^The sentence around/);
+    expect(find("lists its sub-processors in Frankfurt", "needs.md")).toBe("Postway lists its sub-processors in Frankfurt.");
+    expect(find("and it ends here")).toMatch(/^The sentence around/);
   });
 
   it("lets Analyst open no second question from the conversation of the first, whatever it calls it", async () => {

@@ -30,7 +30,7 @@ export function inWords(question: Question): string {
 
 /** An answer as the board shows it: a heading, so without a full stop. Models like to add a way out of choosing, which then collects every point. */
 const asHeading = (text: string) => {
-  if (/^(it |that )?depends\b|^((choose|decide|pick) )?(based|depending) on\b|^(either|both)\b|\b(per|by) (the )?(workload|use case|needs?|situation|case)\b/i.test(text.trim())) throw new Refused(`“${text.trim()}” isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
+  if (/^(it |that )?depends\b|^(based|depending) on\b|^(choose|decide|pick)\b.*\b(based on|depending on|per|by) |^(either|both)( one)? (can|could|would|will|may|might|is|are|works?|fits?)\b/i.test(text.trim())) throw new Refused(`“${text.trim()}” isn't an answer. Say what to do or what happened, and put what it depends on into the evidence.`);
   return text.trim().replace(/\.$/, "");
 };
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -110,7 +110,8 @@ const addEvidence = handler({
     supports: z.array(z.string()).describe("The ids of the answers it makes more likely. Empty for none."),
     against: z.array(z.string()).describe("The ids of the answers it makes worse or less likely by itself. A point for one answer is not a point against the others. Empty for none."),
     rulesOut: z.array(z.string()).describe("The ids of the answers that can't be, because of this fact: it proves them false, or they break something the user or the project's own requirements call a must. Then the text names that must, and `must` quotes it. Not when the source leaves it open, such as a question nobody answered yet: argue against instead. Never for a drawback, and never on a seller's word about a rival. Empty for none."),
-    must: z.string().describe("Only with rulesOut: the words of the requirement the answer breaks, copied exactly from a file or page you opened. Empty when no requirement is written down, or when the fact itself proves the answer false."),
+    must: z.string().describe("Only with rulesOut: the words of the requirement the answer breaks, copied exactly from a file or page you opened: a must, not a wish, and never a seller's words about their own product. Empty when no requirement is written down, or when the fact itself proves the answer false."),
+    mustSource: z.string().describe("Only with must: the path or address of the file or page the requirement is in."),
   }),
   outputSchema: result,
   resources,
@@ -122,9 +123,8 @@ const addEvidence = handler({
         if (input.source.trim() === "") throw new Refused("Evidence needs its source.");
         const quote = input.quote.trim();
         if (quote === "" && input.rulesOut.length > 0) throw new Refused("Only evidence with its source's own words can rule an answer out. Open the source and quote it, or argue against the answer instead.");
-        // The place the words were found counts, not the one that was named.
-        const words = quote === "" ? { quote, source: input.source } : findQuote(ctx, quote);
-        const must = input.rulesOut.length === 0 || input.must.trim() === "" ? null : findQuote(ctx, input.must);
+        const words = quote === "" ? { quote, source: input.source } : findQuote(ctx, quote, input.source);
+        const must = input.rulesOut.length === 0 || input.must.trim() === "" ? null : findQuote(ctx, input.must, input.mustSource);
         const judged = [...input.supports.map((one) => [one, "for"] as const), ...input.against.map((one) => [one, "against"] as const), ...input.rulesOut.map((one) => [one, "out"] as const)];
         if (judged.length === 0) throw new Refused("Evidence has to do something to at least one answer. Leave this out.");
         const marks: Record<string, Side> = Object.fromEntries(judged);

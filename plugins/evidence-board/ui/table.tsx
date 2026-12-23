@@ -250,7 +250,7 @@ function Line({ held, question, all, piece, decides }: Props & { all: readonly S
                 <q>{piece.quote}</q>
                 {piece.must === null ? null : (
                   <span>
-                    The requirement, from {piece.must.source}: <q>{piece.must.quote}</q>
+                    Quoted as the requirement, from {piece.must.source}: <q>{piece.must.quote}</q>
                   </span>
                 )}
               </details>

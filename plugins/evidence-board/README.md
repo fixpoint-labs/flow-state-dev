@@ -17,7 +17,7 @@ Use it for a choice between options, or for a "why did this happen" with several
 
 - **Weighs.** Strong evidence counts 3, weak evidence 1, for or against each answer. The highest sum above zero is favored, and every sum is shown. A fact can also rule an answer out, such as a requirement it breaks: that answer can't lead, whatever else speaks for it. Press a cell to change what a piece of evidence does to an answer.
 - **Says what the answer depends on.** It names the evidence that would change the answer if it turned out wrong.
-- **Lists what is missing:** answers without evidence, evidence without a source, doubts to settle and whether they would change the answer, and a favorite nobody has argued against.
+- **Lists what is missing:** answers without evidence, evidence without a source, answers ruled out without a requirement to show for it, doubts to settle and whether they would change the answer, and a favorite nobody has argued against.
 - **Remembers the decision.** Press **Decide** and say why. If the evidence turns against it later, or speaks against it more than it did, the board says so, and counts it among what waits for you.
 - **Copy write-up** gives you the question, the decision, the reasons, the sources, the doubts and what Analyst added, in Markdown.
 
@@ -32,7 +32,7 @@ One teammate comes with the plugin.
 
 Analyst can add answers, evidence and doubts. Setting evidence aside and deciding stay with you. Chief of Staff knows about Analyst, and can hand it a question from the chat.
 
-How strong a piece of evidence is, what it says about an answer and whether it rules one out are judgments, Analyst's too. The words Analyst quotes are looked up in the file or page it opened, and the board shows the whole sentence as it stands there. Evidence without such words is marked **Not confirmed**, and can't rule an answer out. Whether the words prove the point is not checked. Read the sources before you rely on it.
+How strong a piece of evidence is, what it says about an answer and whether it rules one out are judgments, Analyst's too. The words Analyst quotes are looked up in the file or page it opened, and the board shows the sentence around them as it stands there, with the line above it for an item of a list. Evidence without such words is marked **Not confirmed**, and can't rule an answer out. Whether the words prove the point, or are a requirement of yours, is not checked. Read the sources before you rely on it.
 
 The board holds 20 questions, each with 5 answers and 30 pieces of evidence.
 
