@@ -150,6 +150,161 @@
   container: of / inline-size;
 }
 
+/* Work or floor */
+.of-views {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+}
+.of-views button {
+  min-height: 28px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.of-views button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+
+/* The list of work */
+.of-work,
+.of-section,
+.of-section > ul,
+.of-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.of-work {
+  gap: var(--s5);
+}
+.of-work:focus {
+  outline: none;
+}
+.of-section {
+  gap: var(--s2);
+}
+.of-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.of-section h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.of-section h3 span {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--ink3);
+}
+.of-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.of-section > ul {
+  gap: var(--s3);
+}
+.of-card {
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.of-card[data-tone="read"] {
+  background: none;
+}
+.of-card .of-question:not([data-bad]) {
+  padding: 0;
+  background: none;
+}
+.of-card[data-tone="needs"] {
+  border-left: 3px solid var(--hl);
+}
+.of-job {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.of-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  font-size: 13px;
+}
+.of-who strong {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.of-who > span {
+  color: var(--ink3);
+}
+.of-who .of-face {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+}
+.of-pieces {
+  border-top: 1px solid var(--line);
+}
+.of-pieces > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  min-height: 40px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+.of-pieces > li > .of-btn,
+.of-stand {
+  margin-left: auto;
+}
+.of-pieces > li > .of-said,
+.of-pieces > li > .of-question {
+  flex-basis: 100%;
+}
+.of-stand {
+  font-size: 12.5px;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.of-stand[data-tone="working"] {
+  color: var(--blue);
+}
+.of-stand[data-tone="needs"] {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--hl);
+  color: var(--onhl);
+}
+.of-stand[data-tone="bad"] {
+  color: var(--red);
+}
+.of-office[data-view="work"][data-full] .of-main {
+  max-width: 860px;
+}
+
 /* The drawing */
 .of-stage {
   position: relative;
@@ -797,9 +952,79 @@
   margin-left: auto;
 }
 .of-said {
-  max-width: 68ch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: 72ch;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.of-said ul,
+.of-said ol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 20px;
+}
+.of-said ul {
+  list-style: disc;
+}
+.of-said ol {
+  list-style: decimal;
+}
+.of-said strong,
+.of-heading {
+  font-weight: 600;
+}
+.of-said a {
+  color: var(--blue);
+}
+.of-said code,
+.of-said pre {
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.92em;
+}
+.of-said code {
+  padding: 0 4px;
+}
+.of-said pre {
+  overflow-x: auto;
+  margin: 0;
+  padding: var(--s2) var(--s3);
+}
+.of-said hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.of-table {
+  overflow-x: auto;
+}
+.of-table table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.of-table th,
+.of-table td {
+  padding: 4px var(--s3) 4px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.of-table th {
+  font-weight: 600;
+}
+.of-long + .of-btn {
+  align-self: flex-start;
+}
+.of-long[data-cut] {
+  overflow: hidden;
+  max-height: 260px;
+  mask-image: linear-gradient(#000 75%, transparent);
 }
 .of-people {
   display: flex;

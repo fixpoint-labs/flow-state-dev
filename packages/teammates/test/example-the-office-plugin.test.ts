@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { type Ask, deskOf, type Facts, flights, headline, inOrder, LEAD, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/the-office/ui/rules";
+import { type Conversation, jobsOf, type Line, sessionsOf } from "../../../plugins/the-office/ui/jobs";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "the-office";
@@ -149,5 +150,70 @@ describe("the office", () => {
 
   it("keeps the desk of the one who hands out work first, and everyone else's where it was", () => {
     expect(inOrder([ANN, CHIEF, BO]).map((one) => one.name)).toEqual(["Lead", "Ann", "Bo"]);
+  });
+
+  describe("the list of work", () => {
+    const MIN = 60_000;
+    const now = 100 * MIN;
+    const line = (requestId: string, by: Line["by"], ts: number, text: string): Line => ({ requestId, by, ts, text });
+    const piece = (id: string, createdAt: number, over: Partial<Task> = {}): Task => ({ id, ownerSessionId: "s1", owner: `@${LEAD}`, title: id, status: "done", assignee: "teammates.writer", run: { sessionId: `run-${id}` }, error: null, holds: [], createdAt, updatedAt: createdAt + MIN, startedAt: createdAt, completedAt: createdAt + MIN, ...over });
+    const jobs = (over: Partial<Conversation>, at = now) => jobsOf({ session: "s1", lead: LEAD, lines: [], trail: { filedIn: {}, about: {} }, tasks: [], handed: [], replying: false, asks: [], ...over }, at);
+
+    it("gives each answer to the request it belongs to when two overlap", () => {
+      const lines = [line("r1", "you", 1 * MIN, "One"), line("r1", "teammate", 1 * MIN + 1, "On it"), line("r2", "you", 2 * MIN, "Two"), line("r2", "teammate", 2 * MIN + 1, "On that too"), line("f1", "teammate", 5 * MIN + 1, "One is through"), line("f2", "teammate", 9 * MIN + 1, "Two is through")];
+      const tasks = [piece("a", 1 * MIN + 1, { completedAt: 5 * MIN }), piece("b", 2 * MIN + 1, { completedAt: 9 * MIN })];
+      expect(jobs({ lines, tasks }).map(({ title, state, answer }) => ({ title, state, answer }))).toEqual([
+        { title: "One", state: "ready", answer: "One is through" },
+        { title: "Two", state: "ready", answer: "Two is through" },
+      ]);
+    });
+
+    it("keeps a later piece with the request it came from, though another was made in between", () => {
+      const lines = [line("r1", "you", 1 * MIN, "One"), line("r2", "you", 2 * MIN, "Two"), line("f1", "teammate", 3 * MIN, "Next step"), line("f2", "teammate", 9 * MIN, "One is through"), line("r2", "teammate", 10 * MIN, "Two is through")];
+      const tasks = [piece("a", 1 * MIN + 1, { completedAt: 3 * MIN - 1 }), piece("b", 3 * MIN, { completedAt: 8 * MIN })];
+      const trail = { filedIn: { a: "r1", b: "f1" }, about: { f1: "a", f2: "b" } };
+      expect(jobs({ lines, tasks, trail, handed: [{ id: "r2", session: "s1", lead: LEAD, title: "Two", at: 2 * MIN }] }).map(({ title, pieces, answer }) => ({ title, pieces: pieces.map((one) => one.id), answer }))).toEqual([
+        { title: "Two", pieces: [], answer: "Two is through" },
+        { title: "One", pieces: ["a", "b"], answer: "One is through" },
+      ]);
+    });
+
+    it("isn't ready while a piece is open, a reply is being written, or a question waits", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "On it")];
+      const state = (over: Partial<Conversation>) => jobs({ lines, tasks: [piece("a", MIN + 1)], ...over })[0]!.state;
+      expect(state({})).toBe("ready");
+      expect(state({ tasks: [piece("a", MIN + 1), piece("b", MIN + 1, { status: "queued" })] })).toBe("open");
+      expect(state({ replying: true })).toBe("open");
+      expect(state({ asks: [{ requestId: "r1", at: 3 * MIN }] })).toBe("open");
+      // Asked in the reply that followed the piece.
+      expect(state({ asks: [{ requestId: "f1", at: 3 * MIN }] })).toBe("open");
+    });
+
+    it("keeps an answer on show while something newer in the same conversation is open", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "Done"), line("r2", "you", 5 * MIN, "Two")];
+      const handed = [{ id: "r1", session: "s1", lead: LEAD, title: "One", at: MIN }, { id: "r2", session: "s1", lead: LEAD, title: "Two", at: 5 * MIN }];
+      const states = (over: Partial<Conversation>) => jobs({ lines, handed, ...over }).map((job) => job.state);
+      expect(states({ replying: true })).toEqual(["ready", "open"]);
+      expect(states({ asks: [{ requestId: "r2", at: 6 * MIN }] })).toEqual(["ready", "open"]);
+    });
+
+    it("never offers the first reply as the answer to work that came back since", () => {
+      const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "On it")];
+      const tasks = [piece("a", MIN + 1, { completedAt: now - 5_000 })];
+      expect(jobs({ lines, tasks })[0]).toMatchObject({ state: "open" });
+    });
+
+    it("says a request was lost when nothing came of it", () => {
+      const handed = [{ id: "r1", session: "s1", lead: LEAD, title: "One", at: now - 10_000 }];
+      expect(jobs({ handed })[0]!.state).toBe("open");
+      expect(jobs({ handed }, now + MIN)[0]!.state).toBe("lost");
+    });
+
+    it("leaves out what a task handed on, and work older than a week", () => {
+      const outer = piece("a", now - 5 * MIN);
+      const inner = piece("b", now - 4 * MIN, { ownerSessionId: "run-a", owner: "@teammates.writer" });
+      const old = piece("c", now - 8 * 24 * 60 * MIN, { ownerSessionId: "s2" });
+      expect(sessionsOf([outer, inner, old], [], now)).toEqual([{ session: "s1", lead: LEAD }]);
+    });
   });
 });

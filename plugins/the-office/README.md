@@ -1,17 +1,31 @@
 # The Office
 
-A drawn office where every teammate has a desk. You see who is working, who is stuck and who needs you, and you see work pass between them.
+One place for the work you hand to your team. It shows what needs you, what is ready to read and what is under way, whichever conversation it is in.
 
-![Chief of Staff and Researcher at work with their lamps on, while two papers fly to Plugin Manager and Writer](screenshot.png)
+![A question to answer, then a finished piece of work with its answer and the two pieces it was made from](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/the-office --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/the-office-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **The Office** in the sidebar. **Watch a sample** plays 25 seconds with an invented team.
-4. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**. The paper lands on Chief of Staff's desk, the work goes out to Researcher and Writer, and each lamp comes on as its paper arrives. When it is through, Chief of Staff's desk opens with the answer. Your own requests work the same way.
+3. Press **The Office** in the sidebar. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
+4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
+5. When an answer comes back, read it under **Ready for you**. Press **Ask for a change** to send it back, or **Done** to put it away.
 
-## What a desk tells you
+## The list of work
+
+| Part | What is in it |
+| --- | --- |
+| Needs you | Every question and approval from your team, with a box to answer it there |
+| Ready for you | Each finished request with its answer, the pieces it was made from, and any that failed with the reason |
+| Under way | Each open request, its pieces, and a warning when one has stopped responding |
+| Earlier | What you marked as done in the past week |
+
+A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work.
+
+## The floor
+
+Press **Floor** to see the same team as a drawn office, one desk each. **Watch a sample** plays 25 seconds of it with an invented team.
 
 | You see | It means |
 | --- | --- |
@@ -25,8 +39,8 @@ A drawn office where every teammate has a desk. You see who is working, who is s
 
 Press any desk to see what it is on and for how long, what comes next, what it finished, and to write to it. A paper flies when a teammate hands over a task, and back when the task is done.
 
-Everything drawn comes from your team and its tasks as they are now. The office makes nothing up and stores nothing about your team. In a narrow window the desks become a list. More than nine teammates get more floors.
+Everything here comes from your team, its tasks and its conversations as they are now. In a narrow window the desks become a list. More than nine teammates get more floors.
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Nothing is left behind but two small settings in your browser: the size you last used, and a request you hadn't sent.
+**Settings**, **Plugins**, **Remove**. The Office keeps nothing on the server. Your browser keeps what you marked as done, the requests you made here, a request you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread.

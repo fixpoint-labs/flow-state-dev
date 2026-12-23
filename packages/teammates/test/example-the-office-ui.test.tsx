@@ -16,7 +16,11 @@ const WRITER = "teammates.writer";
 const CHIEF = /^name: (.+)$/m.exec(readFileSync(new URL(`../workforce/teams/teammates/workers/${LEAD.slice(LEAD.indexOf(".") + 1)}/WORKER.md`, import.meta.url), "utf8"))![1]!;
 const later = { timeout: 8_000 };
 beforeAll(() => provideHostLibraries({}));
-beforeEach(() => localStorage.clear());
+// Most of these are about the drawing. The office itself opens on the list of work.
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("the-office.view", "floor");
+});
 afterEach(async () => {
   cleanup();
   await closePlugins();
@@ -57,6 +61,8 @@ const open = async (model?: ModelResolver) => {
 };
 /** A desk by what it says. By label: the drawing has no size here, so its buttons count as hidden. */
 const desk = (says: RegExp) => screen.findByLabelText(says, {}, later);
+/** A paragraph by its words, whatever is bold in it. */
+const words = (text: string) => (_: string, node: Element | null) => node?.tagName === "P" && node.textContent === text;
 const request = async (text: string) => {
   fireEvent.change(await screen.findByLabelText(/^Hand the team something big/), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "Hand it over" }));
@@ -98,14 +104,14 @@ describe("the-office screens", () => {
     // It opens by itself, on the desk the request went to.
     const chief = await screen.findByRole("region", { name: `${CHIEF}'s desk` }, later);
     expect(await within(chief).findByText("Here’s your answer", {}, later)).toBeTruthy();
-    expect(await within(chief).findByText("Launch week is ready.", {}, later)).toBeTruthy();
+    expect(await within(chief).findByText(words("Launch week is ready."), {}, later)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Your answer is ready" })).toBeTruthy();
 
     // What a desk finished can be read there.
     fireEvent.click(screen.getByLabelText(/^Researcher\. Just finished/));
     const researcher = screen.getByRole("region", { name: "Researcher's desk" });
     fireEvent.click(within(researcher).getByRole("button", { name: "Read the result of Size up rivals" }));
-    expect(await within(researcher).findByText("Rivals charge $20.", {}, later)).toBeTruthy();
+    expect(await within(researcher).findByText(words("Rivals charge $20."), {}, later)).toBeTruthy();
 
     // The office keeps nothing, so a restart has nothing to lose, and nobody else sees it.
     cleanup();
@@ -238,7 +244,7 @@ describe("the-office screens", () => {
     fireEvent.click(await desk(new RegExp(`^${CHIEF}\\. Needs your OK`)));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, go ahead" }));
     expect(await screen.findByRole("heading", { name: "Your answer is ready" }, later)).toBeTruthy();
-    expect(await screen.findByText("Friday it is, says the plan.", {}, later)).toBeTruthy();
+    expect(await screen.findByText(words("Friday it is, says the plan."), {}, later)).toBeTruthy();
     expect(screen.queryByText(/couldn’t answer/)).toBeNull();
   }, 30_000);
 
@@ -340,4 +346,86 @@ describe("the-office screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await desk(/^Researcher\. Free/);
   }, 20_000);
+
+  describe("the list of work", () => {
+    beforeEach(() => localStorage.removeItem("the-office.view"));
+    const section = (name: string) => screen.findByRole("region", { name }, { timeout: 15_000 });
+
+    it("follows a request from its pieces to its answer, until you are done with it", async () => {
+      const facts = gate();
+      const { show } = await open(
+        teamModel(async ({ last, steps, all }) => {
+          if (last.includes("Find what rivals charge")) return await facts.passed, say("Rivals charge **$20**.");
+          if (last.includes("Write the post")) return say("Meet the launch.");
+          if (last.includes("Launch week") && steps === 0) return hand([[RESEARCHER, "Size up rivals", "Find what rivals charge"], [WRITER, "Draft the post", "Write the post"]]);
+          return say(all.includes("Rivals charge") ? "Launch week is **ready**." : "I handed it out.");
+        }),
+      );
+      const page = show();
+      expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
+      await request("Launch week");
+      const going = await section("Under way");
+      await within(going).findByText("Draft the post", {}, later);
+      await within(going).findByText(/1 of 2 done/, {}, later);
+      expect(within(going).getByText(/^At work for/)).toBeTruthy();
+      // Not ready while a piece is out, though the first reply is in.
+      expect(screen.queryByRole("region", { name: "Ready for you" })).toBeNull();
+
+      facts.open();
+      const ready = await section("Ready for you");
+      expect(within(ready).getByRole("heading", { name: "Launch week" })).toBeTruthy();
+      expect(within(ready).getByText(words("Launch week is ready."))).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Under way" })).toBeNull();
+      fireEvent.click(within(ready).getByRole("button", { name: "Read the result of Size up rivals" }));
+      expect(await within(ready).findByText(words("Rivals charge $20."), {}, later)).toBeTruthy();
+
+      fireEvent.click(within(ready).getByRole("button", { name: "Done with Launch week" }));
+      expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
+      // It stays done after the page is opened again, and can still be found.
+      page.unmount();
+      show();
+      const read = await section("Earlier");
+      expect(screen.queryByRole("region", { name: "Ready for you" })).toBeNull();
+      fireEvent.click(within(read).getByRole("button", { name: "Show" }));
+      expect(within(read).getByText(words("Launch week is ready."))).toBeTruthy();
+    }, 60_000);
+
+    it("takes a typed answer to a question a teammate stopped to ask", async () => {
+      const heard: string[] = [];
+      const { show } = await open(
+        teamModel(({ last, steps, all }) => (last.includes("Find a venue") && steps === 0 ? callTool("askUser", { questions: [{ kind: "question", prompt: "Which city?" }] }) : (heard.push(all), say("Lisbon has three.")))),
+      );
+      show();
+      await request("Find a venue");
+      fireEvent.change(await screen.findByLabelText("Which city?", {}, { timeout: 15_000 }), { target: { value: "Lisbon, for 40" } });
+      fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+      expect(within(await section("Ready for you")).getByText("Lisbon has three.")).toBeTruthy();
+      expect(heard.some((all) => all.includes("Lisbon, for 40"))).toBe(true);
+    }, 60_000);
+
+    it("puts a question where you see it, and takes a change back to whoever did the work", async () => {
+      const told: string[] = [];
+      const { show } = await open(
+        teamModel(({ last, steps }) => {
+          if (last.includes("make it Monday")) return told.push(last), say("Monday it is.");
+          return last.includes("Launch week") && steps === 0 ? callTool("askUser", { questions: [{ kind: "approval", prompt: "Launch on Friday?" }] }) : say("Friday it is.");
+        }),
+      );
+      show();
+      await request("Launch week");
+      const needs = await section("Needs you");
+      expect(within(needs).getByText("Launch on Friday?")).toBeTruthy();
+      fireEvent.click(within(needs).getByRole("button", { name: "Yes, go ahead" }));
+      const ready = await section("Ready for you");
+      expect(within(ready).getByText("Friday it is.")).toBeTruthy();
+
+      fireEvent.click(within(ready).getByRole("button", { name: "Ask for a change" }));
+      fireEvent.change(within(ready).getByLabelText(`What should ${CHIEF} change?`), { target: { value: "make it Monday" } });
+      fireEvent.click(within(ready).getByRole("button", { name: "Send" }));
+      expect(await screen.findByText("Monday it is.", {}, { timeout: 20_000 })).toBeTruthy();
+      // The first answer went to Read, and what was sent says which work it is about.
+      expect(screen.queryByText("Friday it is.")).toBeNull();
+      expect(told[0]).toMatch(/About your answer to “Launch week”.*“Friday it is.”.*make it Monday/);
+    }, 60_000);
+  });
 });

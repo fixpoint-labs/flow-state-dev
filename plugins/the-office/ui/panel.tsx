@@ -3,7 +3,8 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import { useSessionFeed } from "@flow-state-dev/react";
 import { errorText, type Links, messageTeammate, usePageClient } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
-import { answer, answerableHere, type Presence } from "./api";
+import { answer, answerableHere, isTyped, type Presence } from "./api";
+import { Rich } from "./rich";
 import { type Desk, from, keyOf, LEAD, span, type Task, type Teammate, to } from "./rules";
 import { Face, stateWord } from "./stage";
 
@@ -133,9 +134,9 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
     {children}
   </div>
 );
-const Quiet = ({ children }: { children: ReactNode }) => <p className="of-quiet">{children}</p>;
+export const Quiet = ({ children }: { children: ReactNode }) => <p className="of-quiet">{children}</p>;
 
-function TaskTitle({ task, openTask }: { task: Task } & Pick<Links, "openTask">) {
+export function TaskTitle({ task, openTask }: { task: Task } & Pick<Links, "openTask">) {
   return openTask === undefined ? (
     <span className="of-task">{task.title}</span>
   ) : (
@@ -146,7 +147,7 @@ function TaskTitle({ task, openTask }: { task: Task } & Pick<Links, "openTask">)
 }
 
 /** Send something and say how it went. */
-function useSend() {
+export function useSend() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [sent, setSent] = useState(false);
@@ -167,12 +168,12 @@ function useSend() {
   return { busy, problem, sent, run };
 }
 
-function Question({ ask, about, name, sample, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean } & Links) {
+export function Question({ ask, about, name, sample, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean } & Links) {
   const client = usePageClient();
   const { busy, problem, sent, run } = useSend();
   const [text, setText] = useState("");
   const field = `of-answer-${ask.id}`;
-  const typed = !sample && !sent && answerableHere(ask) && ask.ask.kind === "question";
+  const typed = !sample && !sent && answerableHere(ask) && isTyped(ask);
   const say = (said: Parameters<typeof answer>[2]) => void run(() => answer(client, ask, said));
   // A No to an approval kept on the task cancels it, unless whoever asked said otherwise. One asked midway doesn't say which.
   const cancels = ask.source.kind === "task" && about?.holds.find((hold) => hold.id === ask.id)?.ask.onReject !== "continue";
@@ -224,7 +225,7 @@ function Question({ ask, about, name, sample, openTask, openTeammate }: { ask: D
 }
 
 /** What went wrong, and one press that puts it to whoever handed the task out. */
-function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Teammate[]; sample: boolean; silent: boolean }) {
+export function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Teammate[]; sample: boolean; silent: boolean }) {
   const client = usePageClient();
   const { busy, problem, sent, run } = useSend();
   const helper = team.find((one) => one.id === from(task) && one.talks) ?? team.find((one) => one.id === LEAD);
@@ -252,14 +253,6 @@ function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Tea
   );
 }
 
-/** Words without their Markdown: bold, slanted, headings, code fences, and links as the words they are on. */
-const plain = (text: string) =>
-  text
-    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1")
-    .replace(/\*\*|^#+ |^```.*$/gm, "")
-    .replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/gm, "$1$2")
-    .trim();
-
 type Said = { readonly requestId?: string; readonly role?: string; readonly content?: readonly { type: string; text?: string }[] };
 /** What was said for request `id`: its own reply, and what followed on its own once tasks finished. Not the replies to anything else you wrote. */
 function answerTo(items: readonly Said[], id: string): readonly Said[] {
@@ -274,18 +267,20 @@ function useLastSaid(conversation: string | undefined, pick?: (items: readonly S
   if (feed?.items === undefined) return undefined;
   const items = feed.items as readonly Said[];
   for (const item of [...(pick?.(items) ?? items)].reverse()) {
-    const text = item.role === "assistant" ? plain((item.content ?? []).map((part) => (part.type === "output_text" ? (part.text ?? "") : "")).join("")) : "";
+    const text = item.role === "assistant" ? (item.content ?? []).map((part) => (part.type === "output_text" ? (part.text ?? "") : "")).join("").trim() : "";
     if (text !== "") return text;
   }
   return null;
 }
 
-function Long({ text }: { text: string }) {
+export function Long({ text }: { text: string }) {
   const [all, setAll] = useState(false);
-  const long = text.length > 420;
+  const long = text.length > 700 || text.split("\n").length > 14;
   return (
     <>
-      <p className="of-said">{long && !all ? `${text.slice(0, 400).trimEnd()}…` : text}</p>
+      <div className="of-long" data-cut={(long && !all) || undefined}>
+        <Rich text={text} />
+      </div>
       {long ? (
         <Button look="quiet" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show less" : "Show all"}
@@ -309,7 +304,7 @@ function LastSaid({ title, conversation, answers, onRead }: { title: string; con
   );
 }
 
-const ENDING: Record<string, string> = { done: "Done", failed: "Failed", cancelled: "Cancelled" };
+export const ENDING: Record<string, string> = { done: "Done", failed: "Failed", cancelled: "Cancelled" };
 /** A finished task, with its answer on request. The answer is in the conversation the task ran in. */
 function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Links, "openTask">) {
   const [open, setOpen] = useState(false);
@@ -330,7 +325,7 @@ function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Links
     </li>
   );
 }
-function Result({ conversation, turn }: { conversation: string; turn: string | undefined }) {
+export function Result({ conversation, turn }: { conversation: string; turn: string | undefined }) {
   const said = useLastSaid(conversation, (items) => {
     const own = items.filter((item) => item.requestId === turn);
     return own.length > 0 ? own : items;
