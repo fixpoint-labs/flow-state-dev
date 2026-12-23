@@ -625,7 +625,8 @@ const handedOn = (text: string) =>
 function HandOn({ text, onClose }: { text: string; onClose: () => void }) {
   const client = usePageClient();
   const message = handedOn(text);
-  const team = (useTeam() ?? []).filter((one) => one.id !== MODERATOR);
+  // Coder only takes tasks: it has no conversation, so a message to it would go nowhere.
+  const team = (useTeam() ?? []).filter((one) => one.id !== MODERATOR && one.flow !== "coder");
   const [to, setTo] = useState("");
   const [state, setState] = useState<{ busy?: true; sent?: string; failed?: string }>({});
   const chosen = team.find((one) => one.id === to) ?? team[0];

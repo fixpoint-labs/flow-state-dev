@@ -235,6 +235,8 @@ describe("focus-group screens", () => {
     const team = screen.getByLabelText<HTMLSelectElement>("Teammate");
     await waitFor(() => expect([...team.options].map((one) => one.text)).toContain("Writer"), later);
     expect([...team.options].map((one) => one.text)).not.toContain("Moderator");
+    // Coder has no conversation a message could reach.
+    expect([...team.options].map((one) => one.text)).not.toContain("Coder");
     fireEvent.change(team, { target: { value: "teammates.writer" } });
     await press("Ask for a plan");
     expect(await screen.findByText("Writer has it, in their conversation.", {}, later)).toBeTruthy();
