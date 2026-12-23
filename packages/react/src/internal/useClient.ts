@@ -14,7 +14,13 @@ import { useFlowContext } from "../context/FlowContext";
 /** The user a hook acts as when neither it nor its provider names one. */
 const DEFAULT_HOOK_USER_ID = "devuser";
 
-/** A hook's client. `userId`, `baseUrl` and `apiPath` override the provider's. */
+/**
+ * The client this component's hooks call through, for what no hook covers:
+ * `useClient().sessions.list(...)`, or a package's own client built over it.
+ * It acts as the provider's user, over the provider's transport, and is the
+ * same client from one render to the next. `userId`, `baseUrl` and `apiPath`
+ * override the provider's.
+ */
 export function useClient(overrides: { userId?: string; baseUrl?: string; apiPath?: string } = {}): Client {
   const context = useFlowContext();
   const userId = overrides.userId ?? context.userId ?? DEFAULT_HOOK_USER_ID;
