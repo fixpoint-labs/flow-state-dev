@@ -4,11 +4,11 @@ import type { Client } from "@flow-state-dev/client";
 import { useAction } from "@flow-state-dev/react";
 import { errorText, type Listed, newId, ROSTER, useLive, usePageClient } from "./shared/page";
 import { type LinkEdit, type Links, NO_LINKS, tie } from "../kit/links";
-import { type History, historyOf, MONTH, recordOfRow, type Records, recordsOf } from "./rules";
+import { type History, historyOf, MONTH, recordOfRow, type Records, recordsOf, recordsOfOpen } from "./rules";
 
 type Row = Record<string, unknown> & { id: string; ownerSessionId: string; owner: string; createdAt: number | null; run: { sessionId: string } | null };
 /** Every task the user's conversations hold, live, ended ones too. */
-const useRows = (every: number) => useLive<{ tasks: Row[] }>(ROSTER, "inbox", { done: true }, every);
+const useRows = (every: number) => useLive<{ tasks: Row[]; items: Record<string, unknown>[] }>(ROSTER, "inbox", { done: true }, every);
 
 /** How many tasks finished and failed since `at`, for the sidebar. That row is always there, so it looks once a minute. `undefined` until read. */
 export function useEndedSince(at: number): { readonly done: number; readonly failed: number } | undefined {
@@ -27,6 +27,8 @@ const HOLDS = 5 * 60_000;
 const kept = new Map<string, Map<string, Read>>();
 const PAGE = 2_000;
 const AT_ONCE = 4;
+/** How soon a conversation that keeps changing is read again, at most. */
+const AGAIN = 3_000;
 
 async function readConversation(client: Client, id: string, mine: boolean): Promise<Records> {
   const items: unknown[] = [];
@@ -76,15 +78,21 @@ export function usePast(): Past {
   const [state, setState] = useState<{ version: number; whole: boolean; unread: number; failed?: string; progress?: Past["progress"] }>({ version: 0, whole: false, unread: 0 });
   const flows = team.value === undefined ? undefined : [...new Set(team.value.map((one) => one.flow))].sort().join(" ");
   const tasks = rows.value?.tasks;
+  const items = rows.value?.items;
 
   const held = useRef(tasks);
   held.current = tasks;
   const live = useRef(true);
+  const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     live.current = true;
-    return () => void (live.current = false);
+    return () => {
+      live.current = false;
+      clearTimeout(later.current);
+    };
   }, []);
   const running = useRef<"no" | "yes" | "again">("no");
+  const again = useRef<() => Promise<void>>(async () => undefined);
   const read = useCallback(async () => {
     if (flows === undefined) return;
     if (running.current !== "no") return void (running.current = "again");
@@ -99,12 +107,16 @@ export function usePast(): Past {
         // A conversation's own time moves when a turn starts, not with each thing the turn records. Its tasks tell the rest.
         const moved = new Map<string, number>();
         for (const task of held.current ?? []) for (const id of [task.ownerSessionId, task.run?.sessionId]) if (id != null) moved.set(id, Math.max(moved.get(id) ?? 0, Number(task.updatedAt) || 0));
+        let soon = false;
         const stale = all.filter((session) => {
           const last = reads.get(session.id);
           if (last === undefined) return true;
           const settled = last.status !== "in_progress" && last.status === session.requestStatus && last.updatedAt === session.updatedAt && Date.now() - last.began < HOLDS && last.began > Math.max(session.updatedAt, moved.get(session.id) ?? 0) + SETTLES;
           // One that keeps changing is read again only now and then: a long one is a lot to read.
-          return !settled && Date.now() - last.began > 3_000;
+          const rested = Date.now() - last.began > AGAIN;
+          // It moved right after it was read, and nothing else may come to have it read again.
+          if (!settled && !rested && session.requestStatus !== "in_progress") soon = true;
+          return !settled && rested;
         });
         let done = 0;
         let unread = 0;
@@ -124,12 +136,15 @@ export function usePast(): Past {
         const of = stale.length;
         await Promise.all(Array.from({ length: AT_ONCE }, next));
         if (live.current) setState((now) => ({ version: of === 0 && now.whole ? now.version : now.version + 1, whole: true, unread }));
+        clearTimeout(later.current);
+        if (soon && live.current) later.current = setTimeout(() => void again.current(), AGAIN);
       } catch (error) {
         if (live.current) setState((now) => ({ ...now, failed: errorText(error) }));
       }
     } while ((running.current as string) === "again" && live.current);
     running.current = "no";
   }, [client, flows, reads]);
+  again.current = read;
 
   // Now, whenever a task changes, and now and then for what no task tells.
   useEffect(() => void read(), [read, tasks]);
@@ -145,8 +160,8 @@ export function usePast(): Past {
       const who = owners.get(one.sessionId);
       return who === undefined ? one : { ...one, who };
     });
-    return historyOf([...records, ...tasks.map(recordOfRow)]);
-  }, [state.whole, state.version, tasks, reads]);
+    return historyOf([...recordsOfOpen(items ?? []), ...records, ...tasks.map(recordOfRow)]);
+  }, [state.whole, state.version, tasks, items, reads]);
 
   const names = useMemo(() => new Map(team.value?.map((one) => [one.id, one.name] as const)), [team.value]);
   const nameOf = useCallback((id: string | undefined) => (id === undefined ? undefined : (names.get(id) ?? id.split(".").at(-1))), [names]);

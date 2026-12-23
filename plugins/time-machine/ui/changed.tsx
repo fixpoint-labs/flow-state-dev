@@ -86,7 +86,7 @@ export function Changed({
           </Part>
         )}
         {since.told.length === 0 ? null : (
-          <Part title="You told them at work" count={since.told.length}>
+          <Part title="Told to teammates" count={since.told.length}>
             <Few of={since.told} few={3}>
               {(one) => <Entry key={one.key} at={one.at} onDay={onDay} main={quoteOf(one)} side={[nameOf(one.who), titleOf(one.task ?? "")].filter(Boolean).join(" · ")} />}
             </Few>
@@ -96,7 +96,7 @@ export function Changed({
       <div className="tm-column">
         {since.finished.length === 0 ? null : (
           <Part title="Finished" count={since.finished.length}>
-            <Few of={since.finished}>{({ task, at }) => <Entry key={task.key} at={at} onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who, `took ${span(at - task.steps[0]!.at)}`)} />}</Few>
+            <Few of={since.finished}>{({ task, at }) => <Entry key={task.key} at={at} onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who, `${span(at - task.steps[0]!.at)} after it was filed`)} />}</Few>
           </Part>
         )}
         {since.stopped.length === 0 ? null : (
@@ -114,7 +114,7 @@ function Causes({ causes, failure, nameOf, onFollow }: { causes: readonly Lead[]
   return (
     <div className="tm-causes">
       <p>Said {causes[0]!.tie === "above" ? "in the task it was part of" : "in this task"} before it failed:</p>
-      <Few of={causes} few={4}>
+      <Few of={causes} few={8}>
         {(lead) => (
           <li key={lead.said.key}>
             <button type="button" title="See how it stood then" onClick={() => onFollow(failure, lead.said.key)}>

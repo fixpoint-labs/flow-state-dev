@@ -21,7 +21,7 @@ See what your team decided, finished and failed since any day, find when somethi
 
 - Your conversations already record each step of a task, each question and each answer, with its time. Time Machine reads those. So it goes back to before you added it.
 - It shows only what was recorded. A deleted conversation takes its part with it, and two steps inside one turn can show as one. It reads your 5,000 most recently used conversations.
-- "Decided" means a question was settled: your answers, a yes or a no to a request, a review's verdict, and an answer a teammate gave for you, under that teammate's name. What you told a teammate while it worked is listed apart and not counted. Nothing is guessed from other messages. The search does cover those.
+- "Decided" means a question was settled: your answers, a yes or a no to a request, a review's verdict, and a teammate's answer to a question that was for you, under that teammate's name and counted apart. What you told a teammate about a task is listed apart too. Neither is necessarily your decision. Nothing is guessed from other messages. The search does cover those.
 - Before a failure it shows everything said in that task. If there is nothing, it shows what was said in the task it was part of, or the message that started it. The record can't tell which of these was the cause, so the plugin doesn't say. **This one led to it** and **Choose something else** let you link the one that was. Your links are the only thing the plugin stores, the newest 200.
 - If a conversation can't be read, the screen says so, and so does the copied update.
 - A try that failed and was taken up again by itself shows as "try 2", not as a failure.

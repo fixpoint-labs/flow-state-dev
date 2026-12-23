@@ -10,7 +10,7 @@ import type { Link } from "../kit/links";
 export type State = "queued" | "working" | "waiting" | "done" | "failed" | "stopped";
 export const ended = (state: State): boolean => state === "done" || state === "failed" || state === "stopped";
 
-/** Something said that work went by: the user's answer, yes or no, words sent into a task or message, or an answer a teammate passed on. */
+/** Something said that work went by: the user's answer, yes or no, words sent into a task or message, or a teammate's answer to a question for the user. */
 export interface Said {
   readonly key: string;
   readonly at: number;
@@ -20,7 +20,7 @@ export interface Said {
   readonly about?: string;
   /** Who it was said to. */
   readonly who?: string;
-  /** The teammate who passed it on. Absent when the user said it. */
+  /** The teammate who answered. Absent when the user said it. */
   readonly by?: string;
   readonly task?: string;
 }
@@ -41,7 +41,7 @@ export interface Cancel {
   readonly at: number;
   readonly by?: "you" | "team" | "other";
   readonly who?: string;
-  /** What a No said, or the reason on record. */
+  /** What a No said, the reason on record, or how the one it waited for ended then. */
   readonly why?: string;
   readonly no?: true;
   /** The task it waited for. */
@@ -95,8 +95,8 @@ const list = (value: unknown): Raw[] => (Array.isArray(value) ? value.map(obj).f
 interface Snapshot {
   readonly id: string;
   readonly task: Raw;
-  /** The turn that filed it, when this is the filing. */
-  readonly filedIn?: string;
+  /** The turn that may have filed it, and how long after it was made that turn wrote this: 0 for the filing itself. */
+  readonly filedIn?: { readonly turn: string; readonly late: number };
   /** When the turn of its own run that recorded this was already at work. */
   readonly worked?: number;
 }
@@ -136,10 +136,10 @@ export function recordsOf(sessionId: string, items: readonly unknown[], mine: bo
       if (task === undefined || id === undefined) continue;
       // A later change in the turn that filed it takes the item over, and leaves it the time of the filing.
       const [created, first] = [time(task.createdAt), at];
-      const filed = change!.kind === "added" || (mine && created !== undefined && first !== undefined && Math.abs(first - created) < FILING);
+      const late = change!.kind === "added" ? 0 : mine && created !== undefined && first !== undefined ? 1 + Math.abs(first - created) : Infinity;
       // In the task's own run, the item keeps the time of the turn's first step: it was at work by then.
       const own = obj(task.run)?.sessionId === sessionId && at !== undefined;
-      snapshots.push({ id, task: slim(task), ...(own ? { worked: at } : {}), ...(filed && typeof item.requestId === "string" ? { filedIn: item.requestId } : {}) });
+      snapshots.push({ id, task: slim(task), ...(own ? { worked: at } : {}), ...(late < FILING && typeof item.requestId === "string" ? { filedIn: { turn: item.requestId, late } } : {}) });
     } else if (item.type === "message" && item.role === "user" && mine && at !== undefined) {
       // A line from a teammate names it and is hidden from the conversation. One with more than words was delivered by the app.
       if (item.agentName !== undefined || obj(item.itemVisibility)?.client === false || item.metadata !== undefined || item.taskId !== undefined) continue;
@@ -157,6 +157,18 @@ export function recordsOf(sessionId: string, items: readonly unknown[], mine: bo
 
 /** A task of the live list, as one more record of how it stands. */
 export const recordOfRow = (row: Raw): Records => ({ sessionId: String(row.ownerSessionId), live: true, snapshots: [{ id: String(row.id), task: slim(row) }], messages: [], stops: [], resumes: [] });
+
+/** The requests open now that a conversation holds itself, from the live list: one can wait in a conversation too old to be read. */
+export const recordsOfOpen = (items: readonly Raw[]): readonly Records[] =>
+  items.flatMap((item) => {
+    const task = text(obj(item.task)?.taskId);
+    return list(item.holds).flatMap((hold): Records[] => {
+      const [source, at, prompt] = [obj(hold.source), time(hold.openedAt), text(obj(hold.ask)?.prompt) ?? text(obj(hold.ask)?.title)];
+      if (source?.kind !== "suspension" || at === undefined || prompt === undefined) return [];
+      const who = task === undefined ? text(obj(hold.detail)?.workerId) : undefined;
+      return [{ sessionId: String(source.sessionId), ...(who === undefined ? {} : { who }), snapshots: [], messages: [], stops: [{ id: String(source.suspensionId), at, prompt, ...(task === undefined ? {} : { task }) }], resumes: [] }];
+    });
+  });
 
 // Every conversation, joined ------------------------------------------------------------------
 
@@ -216,18 +228,25 @@ export function historyOf(records: readonly Records[]): History {
     readonly snapshots: Raw[];
     readonly worked: Map<Raw, number>;
     origin?: string;
+    /** How sure the filing is: the smaller, the surer. */
+    late: number;
   }
   const byTask = new Map<string, Held>();
   const talksTo = new Map(records.flatMap((one) => (one.who === undefined ? [] : [[one.sessionId, one.who] as const])));
   for (const one of records) {
-    const turns = new Map(one.messages.map((message) => [message.turn, `message:${message.id}`]));
+    const turns = new Map(one.messages.map((message) => [message.turn, message]));
     for (const { id, at, words } of one.messages) said.set(`message:${id}`, { key: `message:${id}`, at, kind: "message", words, ...(one.who === undefined ? {} : { who: one.who }) });
     for (const { id, task, filedIn, worked } of one.snapshots) {
-      const held: Held = byTask.get(id) ?? { sessionId: one.sessionId, id, snapshots: [], worked: new Map() };
+      const held: Held = byTask.get(id) ?? { sessionId: one.sessionId, id, snapshots: [], worked: new Map(), late: Infinity };
       held.snapshots.push(task);
       if (worked !== undefined) held.worked.set(task, worked);
-      const origin = filedIn === undefined ? undefined : turns.get(filedIn);
-      if (origin !== undefined) held.origin = origin;
+      // Another turn can change a new task within the same seconds, so the nearest to its making wins, and only a message from before it.
+      if (filedIn !== undefined && filedIn.late < held.late) {
+        const message = turns.get(filedIn.turn);
+        held.late = filedIn.late;
+        if (message !== undefined && message.at <= (time(task.createdAt) ?? Infinity)) held.origin = `message:${message.id}`;
+        else delete held.origin;
+      }
       // The conversation that filed it owns it; a run's own conversation only reports on it.
       if (filedIn !== undefined || one.live === true) held.sessionId = one.sessionId;
       byTask.set(id, held);
@@ -306,7 +325,7 @@ export function historyOf(records: readonly Records[]): History {
       const by = task.cancelledVia === "action" ? "you" : task.cancelledVia === "tool" ? "team" : after === undefined ? undefined : "other";
       // The live list has fewer of these fields, so it doesn't take the place of a fuller copy.
       if (by === undefined && cancels.has(at)) continue;
-      const why = no?.words ?? (after === undefined ? reason : undefined);
+      const why = no?.words ?? (after === undefined ? reason : /was cancelled$/.test(reason ?? "") ? "was stopped" : "failed");
       cancels.set(at, { at, ...(by === undefined ? {} : { by }), ...(by === "team" && filer !== undefined ? { who: filer } : {}), ...(why === undefined ? {} : { why: short(why, 240) }), ...(no === undefined ? {} : { no: true as const }), ...(after === undefined ? {} : { after }) });
     }
 
@@ -317,7 +336,7 @@ export function historyOf(records: readonly Records[]): History {
       for (const steer of steers) {
         const [key, at, words] = [`steer:${String(steer.id)}`, time(steer.at), text(steer.message)];
         const about = list(task.holds).find((hold) => hold.id === steer.answers);
-        // The filer answers with what the user told it in their conversation.
+        // An answer the task's filer gave, on the user's word or its own: the record doesn't tell which.
         const passed = steer.from === "filer" && about !== undefined;
         // The first copy that has it knows who worked on it then.
         if ((steer.from !== "user" && !passed) || at === undefined || words === undefined || said.has(key)) continue;
@@ -498,7 +517,7 @@ export interface Found {
   readonly question?: Question;
   readonly task?: Task;
 }
-/** Everything since `from` that holds every word of `query`, a teammate's name included, newest first. An answered question is found as the answer. */
+/** Everything since `from`, and any older question still open, that holds every word of `query`, a teammate's name included, newest first. An answered question is found as the answer. */
 export function find(history: History, query: string, from: number, nameOf: (id: string | undefined) => string | undefined = () => undefined): readonly Found[] {
   const words = query.toLocaleLowerCase().split(/\s+/).filter((word) => word !== "");
   if (words.length === 0) return [];
@@ -509,9 +528,10 @@ export function find(history: History, query: string, from: number, nameOf: (id:
   const found: Found[] = [
     ...history.said.filter((one) => has(one.words, one.about, nameOf(one.who), nameOf(one.by))).map((said) => ({ key: said.key, at: said.at, said })),
     ...history.questions.filter((one) => one.end?.said === undefined && has(one.prompt, nameOf(one.who))).map((question) => ({ key: question.key, at: question.at, question })),
-    ...history.tasks.filter((one) => has(one.title, nameOf(one.who), ...history.failures.flatMap((failure) => (failure.task === one.key ? [failure.why] : [])))).map((task) => ({ key: task.key, at: task.steps.at(-1)!.at, task })),
+    ...history.tasks.filter((one) => has(one.title, ...(one.was ?? []).map((then) => then.title), nameOf(one.who), ...history.failures.flatMap((failure) => (failure.task === one.key ? [failure.why] : [])))).map((task) => ({ key: task.key, at: task.steps.at(-1)!.at, task })),
   ];
-  return found.filter((one) => one.at >= from).sort((a, b) => b.at - a.at);
+  const isStillOpen = (one: Found) => one.question !== undefined && one.question.end === undefined;
+  return found.filter((one) => one.at >= from || isStillOpen(one)).sort((a, b) => b.at - a.at);
 }
 
 /** How something said is tied to a failure, by what is on record. */

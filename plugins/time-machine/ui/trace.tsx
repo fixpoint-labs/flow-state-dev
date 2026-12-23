@@ -9,7 +9,7 @@ import { capital, contextOf, later, quoteOf, when } from "./words";
 const TIES: Readonly<Record<Tie, (of: string) => string>> = {
   linked: () => "Linked by you",
   answer: () => "Answered in this task before it failed",
-  word: () => "Said to the teammate while it worked",
+  word: () => "Told to the teammate about this task before it failed",
   above: (of) => `Said in “${of}”, which this task was part of`,
   message: () => "Your message that started the task",
   aboveMessage: (of) => `Your message that started “${of}”, which this task was part of`,

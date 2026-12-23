@@ -24,10 +24,10 @@ export function contextOf(said: Said, nameOf: NameOf): string {
   const to = name === undefined ? "" : ` ${name}`;
   const about = said.about === undefined ? "" : `: ${short(said.about, 160)}`;
   if (said.kind === "answer") return `You answered${to}${about}`;
-  if (said.kind === "passed") return `${nameOf(said.by) ?? "A teammate"} answered${to} for you${about}`;
+  if (said.kind === "passed") return `${nameOf(said.by) ?? "A teammate"} answered${to}${about}`;
   if (said.kind === "yes") return `You said yes to${to === "" ? " a request" : to}${about}`;
   if (said.kind === "no") return `You said no to${to === "" ? " a request" : to}${about}`;
-  if (said.kind === "word") return `You told${to === "" ? " the team" : to} while it worked`;
+  if (said.kind === "word") return `You told${to === "" ? " the team" : to}, about the task`;
   return name === undefined ? "Your message" : `Your message to ${name}`;
 }
 
@@ -54,7 +54,7 @@ export const fateOf = (task: Task): string | undefined => NEXT[task.steps.at(-1)
 export function answerAfter({ end }: Question, at: number, nameOf: NameOf): string | undefined {
   if (end === undefined) return undefined;
   if (end.loose) return "Closed later. How and when couldn’t be read.";
-  return `${end.how === "answered" ? "You answered" : end.how === "passed" ? `${nameOf(end.by) ?? "A teammate"} answered for you` : "Closed without an answer"} ${later(at, end.at)}`;
+  return `${end.how === "answered" ? "You answered" : end.how === "passed" ? `${nameOf(end.by) ?? "A teammate"} answered` : "Closed without an answer"} ${later(at, end.at)}`;
 }
 
 /** How a task came to stop, as far as it is on record. */
@@ -65,7 +65,7 @@ export function stopOf(task: Task, at: number, nameOf: NameOf, titleOf: (id: str
   if (cancel.no) return `You said no${why}`;
   if (cancel.by === "you") return `You stopped it${why}`;
   if (cancel.by === "team") return `${nameOf(cancel.who) ?? "A teammate"} stopped it${why}`;
-  if (cancel.after !== undefined) return `It waited for ${titleOf(cancel.after) === undefined ? "a task" : quoted(titleOf(cancel.after)!)}, which didn’t finish`;
+  if (cancel.after !== undefined) return `It waited for ${titleOf(cancel.after) === undefined ? "a task" : quoted(titleOf(cancel.after)!)}, which ${cancel.why} first`;
   return cancel.why;
 }
 
@@ -77,7 +77,8 @@ export const isNothing = (since: Since): boolean => Object.values(since).every((
 /** One line for what changed: "3 decisions, 2 finished, 1 failed, 1 waiting on you." */
 export function summaryOf({ decided, finished, failed, stopped, work, open }: Since, now: number): string {
   const [standing, begun] = [failed.filter((one) => one.state === "failed").length, work.filter((one) => hasBegun(one.task, now)).length];
-  const parts = [...counted(decided.length, "decision", "decisions"), ...counted(finished.length, "finished"), ...counted(standing, "failed"), ...counted(failed.length - standing, "failed and tried again"), ...counted(stopped.length, "stopped"), ...counted(begun, "under way"), ...counted(work.length - begun, "not started"), ...counted(open.length, "waiting on you")];
+  const passed = decided.filter((one) => one.kind === "passed").length;
+  const parts = [...counted(decided.length - passed, "decision", "decisions"), ...counted(passed, "answered by a teammate"), ...counted(finished.length, "finished"), ...counted(standing, "failed"), ...counted(failed.length - standing, "failed and tried again"), ...counted(stopped.length, "stopped"), ...counted(begun, "under way"), ...counted(work.length - begun, "not started"), ...counted(open.length, "waiting on you")];
   return `${parts.length === 0 ? "Nothing new" : parts.join(", ")}.`;
 }
 

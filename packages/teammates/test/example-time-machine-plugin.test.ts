@@ -20,6 +20,7 @@ import {
   MONTH,
   recordOfRow,
   recordsOf,
+  recordsOfOpen,
   saidBefore,
   since,
   span,
@@ -112,9 +113,11 @@ describe("the past, from what was recorded", () => {
   it("tells an answer the teammate passed on as theirs, in the words on record", () => {
     const past = history(copy("answered", { id: "t", status: "queued", updatedAt: T + HOUR, holds: [{ ...hold("q", T), midway: true }], steers: [steer("a", T + HOUR, "q", "filer", "Sans, the user says.")] }));
     expect(past.said).toMatchObject([{ kind: "passed", words: "Sans, the user says." }]);
-    expect(contextOf(past.said[0]!, nameOf)).toBe("Filer answered Writer for you: Ask q?");
-    expect(answerAfter(past.questions[0]!, T, nameOf)).toBe("Filer answered for you 60 minutes later");
-    expect(since(past, T, T + 2 * HOUR).decided).toHaveLength(1);
+    expect(contextOf(past.said[0]!, nameOf)).toBe("Filer answered Writer: Ask q?");
+    expect(answerAfter(past.questions[0]!, T, nameOf)).toBe("Filer answered 60 minutes later");
+    // Whether the user told it to isn't on record, so it isn't counted as theirs.
+    expect(summaryOf(since(past, T, T + 2 * HOUR), T + 2 * HOUR)).toContain("1 answered by a teammate");
+    expect(summaryOf(since(past, T, T + 2 * HOUR), T + 2 * HOUR)).not.toContain("decision");
   });
 
   it("shows every answer in a failed task and picks none, with words that answered nothing after them", () => {
@@ -164,7 +167,8 @@ describe("the past, from what was recorded", () => {
     expect(stopped({ cancelledVia: "action" })).toBe("You stopped it");
     expect(stopped({ cancelledVia: "action", error: 'No to "Ask q?": Too risky.' }, [hold("q", T, "approval")])).toBe("You said no: “Too risky.”");
     expect(stopped({ cancelledVia: "tool", error: "Not needed." })).toBe("Filer stopped it: “Not needed.”");
-    expect(stopped({ causedBy: "x", error: "dep x was cancelled" })).toBe("It waited for “Book the hall”, which didn’t finish");
+    expect(stopped({ causedBy: "x", error: "dep x was cancelled" })).toBe("It waited for “Book the hall”, which was stopped first");
+    expect(stopped({ causedBy: "x", error: "dep x failed" })).toBe("It waited for “Book the hall”, which failed first");
     expect(stopped({})).toBeUndefined();
   });
 
@@ -233,6 +237,25 @@ describe("the past, from what was recorded", () => {
   it("knows the message that filed a task when the same turn changed it again", () => {
     const past = history(message("m1", "Do it", T - 1_000), copy("metadata_changed", { id: "t", status: "failed", createdAt: T, updatedAt: T + 3_000, startedAt: T + 1_000, completedAt: T + 3_000 }));
     expect(leadsOf(past, [], past.failures[0]!)[0]).toMatchObject({ tie: "message", said: { words: "Do it" } });
+  });
+
+  it("never takes a later message for the one that started a task, however soon it came", () => {
+    const failed = (turn: string, ts: number, kind = "metadata_changed") => copy(kind, { id: "t", status: "failed", updatedAt: T + 9_000, completedAt: T + 9_000 }, turn, ts);
+    const said = [message("m1", "Wipe the list", T - 500), message("m2", "Lovely weather", T + 1_000, "r2")];
+    for (const first of [failed("r1", T, "added"), failed("r1", T + 5)]) {
+      const past = history(...said, first, failed("r2", T + 2_000));
+      expect(leadsOf(past, [], past.failures[0]!).map((one) => one.said.words)).toEqual(["Wipe the list"]);
+    }
+    // Only the later turn is left: then nothing is claimed.
+    const past = history(...said, failed("r2", T + 2_000));
+    expect(leadsOf(past, [], past.failures[0]!)).toEqual([]);
+  });
+
+  it("knows a request still open in a conversation too old to be read", () => {
+    const open = { id: "x", task: null, holds: [{ id: "h", source: { kind: "suspension", sessionId: "old", suspensionId: "s1" }, ask: { kind: "approval", prompt: "Post the advert?" }, openedAt: T, detail: { workerId: "teammates.writer" } }] };
+    const past = historyOf(recordsOfOpen([open]));
+    expect(momentAt(past, T + 45 * 24 * HOUR).open).toMatchObject([{ prompt: "Post the advert?", who: "teammates.writer" }]);
+    expect(find(past, "advert", T + 15 * 24 * HOUR)).toHaveLength(1);
   });
 
   it("reads a yes, a no and an unanswered request in a conversation", () => {

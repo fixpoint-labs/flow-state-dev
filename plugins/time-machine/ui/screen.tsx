@@ -76,7 +76,7 @@ export function Screen({ sheet = false, openTask, ...address }: { sheet?: boolea
           {links.problem === undefined ? null : <Problem>{links.problem}</Problem>}
           <Machine history={history} links={links} nameOf={past.nameOf} gaps={gaps === "" ? undefined : gaps} openTask={openTask} {...address} />
           <footer className="tm-foot">
-            <p>Rebuilt from what your conversations recorded. A deleted conversation takes its part with it.</p>
+            <p>Rebuilt from what your conversations of the last 30 days recorded. A deleted conversation takes its part with it.</p>
             <Button look="quiet" onClick={() => setSample(true)}>
               Show me a sample
             </Button>
@@ -220,6 +220,8 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
   const causes = failure === undefined ? [] : causesOf(history, links.links, failure);
   const lead = causes.find((one) => one.said.key === viewed) ?? causes.find((one) => one.said.at === at) ?? causes[0];
 
+  /** Whether the handle was put on what the card tells of, and stays with it. */
+  const parked = useRef(false);
   /** Leave the card of a failure behind, a closed one too: from here on the handle decides. */
   const settle = (key?: string) => {
     setFollowed(key);
@@ -227,12 +229,14 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
     setClosed(undefined);
     setChoosing(false);
     setPicked(undefined);
+    parked.current = false;
   };
   /** Go to what was said before a failure: `said`, or the first there is. */
   const follow = (one: Failure, said?: string) => {
     const all = causesOf(history, links.links, one);
     const back = all.find((lead) => lead.said.key === said) ?? all[0];
     settle(one.key);
+    parked.current = back !== undefined;
     setViewed(back?.said.key);
     setReading("then");
     setQuery("");
@@ -243,16 +247,14 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
     settle(one.key);
     links.link({ failure: one.key, said });
     const back = causesOf(history, said === null ? links.links.filter((link) => link.failure !== one.key) : [{ failure: one.key, said }], one)[0];
+    parked.current = back !== undefined;
     if (back !== undefined) glide(Math.max(from, back.said.at), GLIDE);
   };
-  // A link that wasn't kept, or one made in another window, changes what the card tells of: a handle that rested on it goes along.
-  const told = lead === undefined || pressed === undefined ? undefined : { failure: pressed.key, at: Math.max(from, lead.said.at) };
-  const rested = useRef(told);
+  // A link that wasn't kept, or one made in another window, changes what the card tells of: the handle goes along.
+  const told = lead === undefined || pressed === undefined ? undefined : Math.max(from, lead.said.at);
   useEffect(() => {
-    const last = rested.current;
-    rested.current = told;
-    if (!gliding && told !== undefined && last?.failure === told.failure && last.at === at && told.at !== at) glide(told.at, GLIDE);
-  });
+    if (parked.current && !gliding && told !== undefined && told !== at) glide(told, GLIDE);
+  }, [told, gliding, at, glide]);
   // A ready-made start moves on with the clock: "All" in the first day, the others at midnight.
   const start = reading === "since" ? starts.find((one) => one.name === picked)?.at : undefined;
   useEffect(() => {
@@ -459,6 +461,7 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
                     onFailure={() => {
                       setFollowed(failure.key);
                       setViewed(lead?.said.key);
+                      parked.current = false;
                       glide(failure.at, GLIDE);
                     }}
                     onClose={close}
