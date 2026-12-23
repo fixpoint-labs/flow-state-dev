@@ -1,8 +1,8 @@
 /** The drafts as the screens hold them, the way to send one, and whether Checker is at work on it. */
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
-import { type Desk, type Draft, type Edit } from "./rules";
+import { type Desk, type Draft, type Edit, sentBefore } from "./rules";
 
 export const CHECKER = "teammates.fact-stamp-checker";
 const ROSTER = "workforce-roster";
@@ -17,18 +17,28 @@ export function useDesk() {
   const { value, failed, refresh } = useLive<Desk>("fact-stamp", "show");
   const run = useRun("fact-stamp");
   const [answered, setAnswered] = useState<Desk>();
-  const edit = useCallback(
-    async (input: Exclude<Edit, { do: "add" }> | Sent): Promise<string | undefined> => {
+  const put = useCallback(
+    async (input: Exclude<Edit, { do: "add" }> | Sent) => {
       const done = await run<{ desk: Desk; refused?: string }>("edit", input);
       setAnswered(done.desk);
       refresh();
-      return done.refused;
+      return done;
     },
     [run, refresh],
   );
+  const edit = useCallback(async (input: Exclude<Edit, { do: "add" }>): Promise<string | undefined> => (await put(input)).refused, [put]);
+  /** Answers with the draft as kept, which may be one sent before. */
+  const add = useCallback(
+    async (input: Sent): Promise<Draft> => {
+      const { desk, refused } = await put(input);
+      if (refused !== undefined) throw new Error(refused);
+      return sentBefore(desk, input)!;
+    },
+    [put],
+  );
   // The newer of the last read and the last answer: a read that started before an edit can land after it.
   const desk = answered !== undefined && (value === undefined || answered.version > value.version) ? answered : value;
-  return { desk, failed, refresh, edit };
+  return { desk, failed, refresh, edit, add };
 }
 
 /** Put `message` to Checker in the draft's own conversation. */
@@ -62,24 +72,28 @@ async function modelOf(client: Client, reply: { sessionId: string; replyId: stri
 }
 
 /** Send a draft: keep it, then set Checker to work. Answers with its id. @throws In words, when it can't be sent. */
-export function useSend(edit: ReturnType<typeof useDesk>["edit"]) {
+export function useSend(add: ReturnType<typeof useDesk>["add"]) {
   const client = usePageClient();
   const check = useCheck();
+  /** The last one tried. Trying the same text again uses the same ids, in case it was kept and only the answer got lost. */
+  const tried = useRef<{ text: string; id: string; conversation: string }>(undefined);
   return useCallback(
     async (text: string, from?: { workerId: string; sessionId: string; replyId: string }): Promise<string> => {
       const [team, app] = await Promise.all([read<Listed[]>(client, ROSTER, "roster"), read<App>(client, "lab-context", "context")]);
       const who = from === undefined ? undefined : team.find((one) => one.id === from.workerId);
       const writer = from === undefined || who === undefined ? null : { name: who.name ?? who.id, model: await modelOf(client, from, who.settings?.model ?? app.model) };
-      const id = newId("draft");
-      const conversation = newId("fact-stamp");
+      if (tried.current?.text !== text) tried.current = { text, id: newId("draft"), conversation: newId("fact-stamp") };
+      const { id, conversation } = tried.current;
       const offered = (app.models ?? []).filter((one) => one.available).map((one) => one.id);
-      const refused = await edit({ do: "add", id, text, writer, reply: from?.replyId ?? null, conversation, team: app.model, offered });
-      if (refused !== undefined) throw new Error(refused);
+      const kept = await add({ do: "add", id, text, writer, reply: from?.replyId ?? null, conversation, team: app.model, offered });
+      tried.current = undefined;
+      // Another window sent this reply first, and has set Checker to work.
+      if (kept.id !== id) return kept.id;
       // Kept by now. If Checker can't be reached, the draft's own screen says so and offers to try again.
       await check({ id, conversation, read: false }).catch((error) => console.warn(`fact-stamp: ${errorText(error)}`));
       return id;
     },
-    [client, check, edit],
+    [client, check, add],
   );
 }
 

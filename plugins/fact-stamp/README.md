@@ -15,7 +15,8 @@ Send it a draft. Every claim gets a stamp: **checked**, **disputed** or **no sou
 
 - **Checked:** a page or a file says the same. **Disputed:** one says something that can't be true if the claim is. **No source:** nothing found settles it, which doesn't mean it's wrong.
 - **Checker** looks on the web and in your project, and picks a sentence. The plugin refuses any sentence that isn't, word for word, on a page or in a file Checker opened for this draft.
-- A second model then reads that sentence where it stands and decides. It is never the one that wrote the reply you sent, unless your app can reach only one model. The draft names both.
+- A second model then reads that sentence where it stands and decides between checked and disputed. It is never the one that wrote the reply you sent, unless your app can reach only one model. The draft names both.
+- **No source** is Checker's own word, and it has to have looked for that claim first.
 - The link under a stamp opens the page at that sentence, in browsers that can.
 - One page agreeing is not proof. Open the source when it matters.
 

@@ -34,9 +34,9 @@ function useFocused() {
 
 /** A box for a draft, over the drafts sent before, or under the sample while there are none. */
 function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: string | undefined) => void }) {
-  const { desk, edit } = held;
+  const { desk, add } = held;
   const drafts = desk?.drafts ?? [];
-  const send = useSend(edit);
+  const send = useSend(add);
   const busy = useBusy();
   const [text, setText] = useKept("fact-stamp.draft", "");
   const [sample, setSample] = useKept("fact-stamp.sample", "shown");
@@ -63,22 +63,27 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
   return (
     <>
       {gone ? <p className="fs-quiet">That draft isn’t here any more.</p> : null}
-      <h2 ref={title} tabIndex={-1} className="fs-title">{drafts.length === 0 ? "Every claim gets a stamp" : "Check another draft"}</h2>
+      <h2 ref={title} tabIndex={-1} className="fs-title">{drafts.length === 0 ? "See which claims hold up" : "Check another draft"}</h2>
       {shown ? (
         <>
           <p className="fs-bar">
             <span>
-              <strong>Sample.</strong> Nothing was looked up just now, but the sources are real. Press a claim to see why.
+              <strong>Sample.</strong> Each claim is stamped checked, disputed or no source. The sources are real, but nothing was looked up just now.
             </span>
             <Button look="quiet" onClick={() => setRun(run + 1)}>
               Play again
             </Button>
-            <Button look="quiet" onClick={() => setSample("hidden")}>
+            <Button look="quiet" onClick={() => {
+                setSample("hidden");
+                document.getElementById("fs-text")?.focus();
+              }}>
               Hide sample
             </Button>
           </p>
           <Sample key={run} />
         </>
+      ) : drafts.length === 0 ? (
+        <p className="fs-quiet">Paste a draft. Each claim is stamped checked, disputed or no source.</p>
       ) : null}
       <form className="fs-send" onSubmit={(event) => void submit(event)}>
         <label htmlFor="fs-text">{shown ? "Now yours" : "Your draft"}</label>
@@ -106,9 +111,7 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
               <li key={draft.id}>
                 <button type="button" onClick={() => onOpen(draft.id)}>
                   <span>{nameOf(draft)}</span>
-                  <span className="fs-tally" data-disputed={tally(draft).disputed > 0 || undefined}>
-                    {lineOf(draft, busy.has(draft.conversation))}
-                  </span>
+                  <Tally line={lineOf(draft, busy.has(draft.conversation))} />
                 </button>
               </li>
             ))}
@@ -117,6 +120,17 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
         </section>
       )}
     </>
+  );
+}
+
+/** How a draft stands, with only what is disputed in red. */
+function Tally({ line }: { line: string }) {
+  const red = /^\d+ disputed/.exec(line)?.[0] ?? "";
+  return (
+    <span className="fs-tally">
+      {red === "" ? null : <strong>{red}</strong>}
+      {line.slice(red.length)}
+    </span>
   );
 }
 
@@ -133,6 +147,7 @@ export function lineOf(draft: Draft, busy: boolean): string {
 function Sample() {
   const [draft, setDraft] = useState(SAMPLE);
   const [busy, setBusy] = useState(false);
+  const [settled, setSettled] = useState(false);
   const step = useCallback((work: Parameters<typeof apply>[1]) => setDraft((now) => apply({ drafts: [now], version: 0 }, work).drafts[0]!), []);
   useEffect(() => {
     if (!busy) return;
@@ -144,16 +159,20 @@ function Sample() {
     return () => clearTimeout(timer);
   }, [busy, draft, step]);
   return (
-    <Paper
-      draft={draft}
-      busy={busy}
-      fromStart
-      onReword={(claim) => {
-        step({ do: "reword", id: draft.id, claim: claim.id });
-        setBusy(true);
-      }}
-      onRestore={(claim) => step({ do: "restore", id: draft.id, claim: claim.id })}
-    />
+    <>
+      <Announce>{settled && !busy ? `${inShort(draft)}.` : ""}</Announce>
+      <Paper
+        draft={draft}
+        busy={busy}
+        fromStart
+        onSettled={setSettled}
+        onReword={(claim) => {
+          step({ do: "reword", id: draft.id, claim: claim.id });
+          setBusy(true);
+        }}
+        onRestore={(claim) => step({ do: "restore", id: draft.id, claim: claim.id })}
+      />
+    </>
   );
 }
 
@@ -166,16 +185,17 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
   const [problem, setProblem] = useState<string>();
   const [settled, setSettled] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [sure, setSure] = useState(false);
+  const [sure, setSure] = useState<boolean>();
   const title = useFocused();
   // Just sent, here or in another window: Checker shows as at work a moment later.
   const [now, setNow] = useState(Date.now);
-  const fresh = now - Math.max(asked, draft.read ? 0 : draft.at) < 6_000 && stumble === undefined;
+  // Within 6 seconds either way: the draft's time is the server's, whose clock may run ahead.
+  const fresh = Math.abs(now - Math.max(asked, draft.read ? 0 : draft.at)) < 6_000 && stumble === undefined;
   useEffect(() => {
     if (!fresh) return;
     const timer = setTimeout(() => setNow(Date.now()), 6_100);
     return () => clearTimeout(timer);
-  }, [fresh, asked]);
+  }, [fresh, asked, now]);
   const { left } = tally(draft);
   const open = !draft.read || left > 0;
   const busy = open && (at || fresh);
@@ -219,7 +239,7 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
           ‹ All drafts
         </Button>
         <span className="fs-gap" />
-        {sure ? (
+        {sure === true ? (
           <span className="fs-acts" role="group" aria-label="Remove this draft?">
             <Button look="danger" autoFocus onClick={() => void attempt(() => held.edit({ do: "remove", id: draft.id }))}>
               Remove this draft
@@ -229,11 +249,13 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
             </Button>
           </span>
         ) : (
-          <Button look="quiet" onClick={() => setSure(true)}>
+          <Button look="quiet" autoFocus={sure === false} onClick={() => setSure(true)}>
             Remove
           </Button>
         )}
-        <Button onClick={() => void copy()}>{copied ? "Copied" : "Copy draft"}</Button>
+        <Button aria-label={copied ? undefined : "Copy draft"} onClick={() => void copy()}>
+          {copied ? "Copied" : "Copy"}
+        </Button>
       </nav>
       <header className="fs-head">
         <h2 ref={title} tabIndex={-1} className="fs-title" data-busy={busy || !settled || undefined}>
@@ -259,7 +281,7 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
       <Paper draft={draft} busy={busy} onSettled={setSettled} onReword={(claim) => void reword(claim)} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
       {draft.read && !busy ? (
         <p className="fs-quiet">
-          {draft.claims.length === 0 ? "Nothing here can be looked up: no numbers, dates, names or events." : draft.more ? `Only the outlined words were checked. This draft makes more claims than the ${MOST.claims} that are checked at a time.` : "Only the outlined words were checked."}
+          {draft.claims.length === 0 ? "Nothing here can be looked up: no numbers, dates, names or events." : `${left > 0 ? "" : "Only the underlined words were checked."}${draft.more ? ` This draft makes more claims than the ${MOST.claims} that are checked at a time.` : ""}`}
         </p>
       ) : null}
     </>
@@ -267,8 +289,12 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
 }
 
 /** Who wrote it and which model decides, said no stronger than it is known. */
-function madeBy({ writer, stamper }: Draft): string {
+function madeBy({ writer, stamper, read, claims }: Draft): string {
   const by = modelName(stamper.model);
-  if (writer === null) return stamper.same ? `You pasted this. Stamps decided by ${by}, the only model set up here.` : `You pasted this. Stamps decided by ${by}.`;
-  return stamper.same ? `Written by ${writer.name} on ${by}. It is the only model set up here, so it decides the stamps too. Read them with care.` : `Written by ${writer.name} on ${modelName(writer.model)}. Stamps decided by a different model, ${by}.`;
+  // "intent/chat" is a job the app picks a model for, not a model.
+  const on = writer === null || !writer.model.includes("/") || writer.model.startsWith("intent/") ? undefined : modelName(writer.model);
+  const wrote = writer === null ? "You pasted this." : on === undefined ? `Written by ${writer.name}.` : `Written by ${writer.name} on ${on}.`;
+  if (read && claims.length === 0) return wrote;
+  if (stamper.same) return writer === null ? `${wrote} ${by} reads each source and decides. It is the only model set up here.` : `${wrote} It is the only model set up here, so it judges the sources too. Read the stamps with care.`;
+  return `${wrote} ${on === undefined ? by : `A different model, ${by},`} reads each source and decides.`;
 }

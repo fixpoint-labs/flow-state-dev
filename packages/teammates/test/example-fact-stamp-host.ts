@@ -13,7 +13,7 @@ export const keyless = () => {
 
 export type Ruling = { verdict: "supports" | "contradicts" | "unclear"; why: string; wording: string | null } | Error;
 /** The finder plays `steps`, or what they answer to its step number and prompt; the model that decides plays `rulings`. Notes which model each ran on, and what it was given. */
-export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt: string) => GeneratorModelResult | undefined), rulings: Ruling[] = []) {
+export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt: string) => GeneratorModelResult | undefined | Promise<GeneratorModelResult | undefined>), rulings: Ruling[] = []) {
   const finder: { tools: string[]; prompt: string }[] = [];
   const judge: { model: string; prompt: string }[] = [];
   const words = (options: { messages: unknown }) => JSON.stringify(options.messages);
@@ -29,7 +29,7 @@ export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt
         const tools = (options.tools ?? []).map((tool) => tool.name);
         if (tools.length === 0) return say('{"items":[]}');
         finder.push({ tools, prompt: words(options) });
-        return (typeof steps === "function" ? steps(finder.length - 1, finder.at(-1)!.prompt) : steps[finder.length - 1]) ?? say("Done.");
+        return (typeof steps === "function" ? await steps(finder.length - 1, finder.at(-1)!.prompt) : steps[finder.length - 1]) ?? say("Done.");
       };
       return { modelId, generate: step, generateStep: step };
     },

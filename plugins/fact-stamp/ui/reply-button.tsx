@@ -19,8 +19,8 @@ export default function CheckReply(props: Props) {
 }
 
 function Check({ workerId, sessionId, replyId, text, openSheet, ReplyButton }: Props) {
-  const { desk, edit } = useDesk();
-  const send = useSend(edit);
+  const { desk, add } = useDesk();
+  const send = useSend(add);
   const busy = useBusy();
   const [state, setState] = useState<"sending" | "failed">();
   const draft = desk?.drafts.find((one) => one.reply === replyId);

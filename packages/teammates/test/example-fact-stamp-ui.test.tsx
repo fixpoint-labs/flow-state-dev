@@ -60,12 +60,13 @@ describe("fact-stamp screens", () => {
     fireEvent.click(within(slip).getByRole("button", { name: "Use this and check again" }));
     expect(await screen.findByRole("button", { name: /you can't spot the Great Wall of China.*, Checked/ }, later)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
+    expect(document.activeElement?.id).toBe("fs-text");
     expect(screen.queryByText("Sample.")).toBeNull();
     expect((await stored(app)).drafts).toEqual([]);
   }, 15_000);
 
   it("stamps a pasted draft, keeps what was typed until it is sent, and checks a new wording again", async () => {
-    const steps = (id: string) => [outline(id), READ, put(id, "c1", "The queue holds 500 jobs."), put(id, "c2", "It retries five times."), callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("One is disputed."), put(id, "c2", "It retries five times."), say("Settled.")];
+    const steps = (id: string) => [outline(id), READ, put(id, "c1", "The queue holds 500 jobs."), put(id, "c2", "It retries five times."), READ, callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("One is disputed."), put(id, "c2", "It retries five times."), say("Settled.")];
     const { app, Desk, Launch, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
     write("notes.md", NOTES);
     const first = page(<Desk />);
@@ -82,7 +83,7 @@ describe("fact-stamp screens", () => {
     expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
     expect(await screen.findByText("1 disputed", {}, later)).toBeTruthy();
     // No other model has a key here, and the screen says so.
-    expect(screen.getByText("You pasted this. Stamps decided by GPT-6 Luna, the only model set up here.")).toBeTruthy();
+    expect(screen.getByText("You pasted this. GPT-6 Luna reads each source and decides. It is the only model set up here.")).toBeTruthy();
     expect(localStorage.getItem("fact-stamp.draft")).toBe("");
 
     fireEvent.click(await screen.findByRole("button", { name: "Use this and check again" }));
@@ -121,6 +122,27 @@ describe("fact-stamp screens", () => {
     await waitFor(() => expect((screen.getByLabelText("Now yours") as HTMLTextAreaElement).value).toBe(TEXT));
     expect((await stored(app)).drafts).toEqual([]);
   });
+
+  it("keeps one draft when the answer to sending it gets lost and it is sent again", async () => {
+    const { app, Desk, page } = await open();
+    let lost = false;
+    page(<Desk />, async (input, init) => {
+      const answer = await app.fetcher(input, init);
+      if (lost && String(input).includes("/actions/edit")) {
+        lost = false;
+        await waitFor(async () => expect((await stored(app)).drafts).toHaveLength(1), later);
+        throw new Error("offline");
+      }
+      return answer;
+    });
+    fireEvent.change(await screen.findByLabelText("Now yours"), { target: { value: TEXT } });
+    lost = true;
+    fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
+    await screen.findByRole("alert", {}, later);
+    fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
+    await screen.findByRole("button", { name: "Copy draft" }, later);
+    expect((await stored(app)).drafts).toHaveLength(1);
+  }, 25_000);
 
   it("sends a teammate's reply from the button under it, once, and then says how it came out", async () => {
     const { app, Reply, page } = await open(twoModels((step, prompt) => [outline(idIn(prompt)!), say("Later.")][step]));

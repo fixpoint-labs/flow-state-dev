@@ -76,50 +76,106 @@ export const clip = (text: string, most: number): string => {
   return line.length <= most ? line : `${line.slice(0, most - 1).replace(/\s+\S*$/, "")}…`;
 };
 
-/** What Markdown adds around words: images, footnote marks, a link's address, emphasis, headings, table lines. */
-const MARKUP = /!\[[^\]]*\]\([^)]*\)|\[\\\[[^\]]*\\\]\]\([^)]*\)|\[\d{1,3}\]|\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)|[*_`\\[\]|~\u200b\ufeff]|(?<=^|\n)[ \t]*(?:#{1,6}|>)[ \t]+/y;
+/** Marks with words between them, and marks that stand alone: code, images, footnotes, links, escapes, emphasis. Every length has a limit, so no page can make this slow. */
+const MARKS =
+  /(?<code>`+)(?!`)[^\n]{0,400}?[^`\n]\k<code>(?!`)|!\[[^\]\n]{0,400}\]\([^)]{0,2000}\)|\[\\\[[^\]]{0,80}\\\]\]\([^)]{0,2000}\)|\[\d{1,3}\](?!\()|\[(?<link>(?:\\.|[^[\]\\]){0,400})\]\((?:[^()\s]|\([^()\s]{0,200}\)){0,2000}(?:\s+"[^"]{0,400}")?\)|(?<escape>\\)(?=[^\sA-Za-z0-9]|\n)|(?<star>\*{1,3})(?=[^\s*])(?:(?!\n\s*\n)[^]){0,400}?[^\s*]\k<star>(?!\*)|(?<![\p{L}\p{N}_])(?<line>_{1,3})(?=[^\s_])(?:(?!\n\s*\n)[^]){0,400}?[^\s_]\k<line>(?![\p{L}\p{N}_])/gu;
+/** Headings, quotes and invisible characters. */
+const ALONE = /^[ \t]*(?:#{1,6}|>)[ \t]+|[\u200b\ufeff]/gm;
+interface Span {
+  readonly start: number;
+  readonly end: number;
+}
+/** Where `text` holds Markdown and not words, and each pair of marks with what stands between them. */
+function markup(text: string): { gone: Uint8Array; pairs: { outer: Span; inner: Span }[] } {
+  const gone = new Uint8Array(text.length);
+  const pairs: { outer: Span; inner: Span }[] = [];
+  const scan = (part: string, from: number) => {
+    const marks = new RegExp(MARKS);
+    for (let hit = marks.exec(part); hit !== null; hit = marks.exec(part)) {
+      const start = from + hit.index;
+      const end = start + hit[0].length;
+      const { code, link, escape, star, line } = hit.groups!;
+      if (escape !== undefined) {
+        gone[start] = 1;
+        marks.lastIndex = hit.index + 2; // What it escapes is a plain character.
+        continue;
+      }
+      const wide = (code ?? star ?? line)?.length;
+      const inner = wide !== undefined ? { start: start + wide, end: end - wide } : link !== undefined ? { start: start + 1, end: start + 1 + link.length } : undefined;
+      gone.fill(1, start, inner?.start ?? end);
+      if (inner === undefined) continue;
+      gone.fill(1, inner.end, end);
+      pairs.push({ outer: { start, end }, inner });
+      if (code === undefined) scan(text.slice(inner.start, inner.end), inner.start);
+    }
+  };
+  scan(text, 0);
+  for (const hit of text.matchAll(ALONE)) gone.fill(1, hit.index, hit.index + hit[0].length);
+  for (const row of text.matchAll(/^[ \t]*\|.*$/gm)) for (let i = 0; i < row[0].length; i += 1) if (row[0][i] === "|") gone[row.index + i] = 1;
+  return { gone, pairs };
+}
 const SAME: Readonly<Record<string, string>> = { "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-", "−": "-" };
 
 /** `text` as a reader sees it, without its Markdown, and where each character stood. */
 export function readable(text: string): { readonly words: string; readonly at: readonly number[] } {
+  const { gone } = markup(text);
   let words = "";
+  let last = " "; // Looking at the end of `words` instead takes seconds on a long page.
   const at: number[] = [];
-  for (let i = 0; i < text.length; ) {
-    MARKUP.lastIndex = i;
-    const marks = MARKUP.exec(text);
-    if (marks !== null && marks[0] !== "") {
-      i += marks[0].length;
-      continue;
-    }
+  for (let i = 0; i < text.length; i += 1) {
+    if (gone[i] === 1) continue;
     const char = /\s/.test(text[i]!) ? " " : text[i]!;
-    if (char !== " " || (words !== "" && !words.endsWith(" "))) {
-      words += char;
-      at.push(i);
-    }
-    i += 1;
+    if (char === " " && last === " ") continue;
+    words += last = char;
+    at.push(i);
   }
   return { words, at };
 }
+/** The words of `text` that stand between two places in it, read with the whole text in view. */
+export const between = ({ words, at }: ReturnType<typeof readable>, start: number, end: number): string => at.reduce((part, place, i) => (place >= start && place < end ? part + words[i] : part), "");
+
 /** Letter for letter the same length, so a place in it is a place in the original. */
 const plain = (words: string): string => Array.from({ length: words.length }, (_, i) => SAME[words[i]!] ?? (words[i]!.toLowerCase().length === 1 ? words[i]!.toLowerCase() : words[i]!)).join("");
-const bare = (phrase: string): string => plain(readable(phrase).words).trim().replace(/^["']+|["']+$/g, "").trim();
+const bare = (words: string): string => plain(words).trim().replace(/^["']+|["']+$/g, "").trim();
 const wordy = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}]/u.test(char);
 
-/** Where `phrase` stands in `text`, whole words only, whatever the Markdown, the quote marks and the case. The first place `free` allows. */
-export function find(text: string, phrase: string, free: (start: number, end: number) => boolean = () => true): { start: number; end: number; words: string; around: string } | undefined {
+/** Whether a needle from `i` to `last` would cut a word or a number of `hay` in two: "12" in "112", "500" in "1,500", "40" in "-40". */
+function cuts(hay: string, i: number, last: number): boolean {
+  const before = hay.slice(Math.max(0, i - 2), i);
+  const after = hay.slice(last, last + 2);
+  if ((wordy(hay[i]) && wordy(before.at(-1))) || (wordy(hay[last - 1]) && wordy(after[0]))) return true;
+  return (/\d/.test(hay[i]!) && /\d[.,]$|^-$|[^\p{L}\p{N}]-$/u.test(before)) || (/\d/.test(hay[last - 1]!) && /^[.,]\d/.test(after));
+}
+
+/** Where `phrase` stands in `text`, whole words and numbers only, whatever the Markdown, the quote marks and the case. The first place `free` allows. */
+export function find(text: string, phrase: string, free: (start: number, end: number) => boolean = () => true): (Span & { words: string; around: string }) | undefined {
   const { words, at } = readable(text);
   const hay = plain(words);
-  const needle = bare(phrase);
-  if (needle === "") return undefined;
-  for (let i = hay.indexOf(needle); i !== -1; i = hay.indexOf(needle, i + 1)) {
-    const last = i + needle.length;
-    // "12 people" isn't in "112 people".
-    if ((wordy(needle[0]) && wordy(hay[i - 1])) || (wordy(needle.at(-1)) && wordy(hay[last]))) continue;
-    const start = at[i]!;
-    const end = at[last - 1]! + 1;
-    if (free(start, end)) return { start, end, words: words.slice(i, last), around: words.slice(Math.max(0, i - 400), last + 400) };
+  // A phrase copied from the middle of some Markdown can hold half a pair of marks: then all marks go.
+  for (const needle of new Set([bare(readable(phrase).words), bare(oneLine(phrase.replace(/[*_`\\[\]|]/g, "")))])) {
+    if (needle === "") continue;
+    for (let i = hay.indexOf(needle); i !== -1; i = hay.indexOf(needle, i + 1)) {
+      const last = i + needle.length;
+      if (cuts(hay, i, last)) continue;
+      const start = at[i]!;
+      const end = at[last - 1]! + 1;
+      if (free(start, end)) return { start, end, words: words.slice(i, last), around: words.slice(Math.max(0, i - 400), last + 400) };
+    }
   }
   return undefined;
+}
+/** `span`, grown until every pair of marks is wholly in it or wholly out, so other words can take its place. */
+function whole(text: string, span: Span): Span {
+  let { start, end } = span;
+  // Outer pairs come before the ones inside them, so one look from the inside out settles it.
+  for (const { outer, inner } of markup(text).pairs.reverse()) {
+    const apart = end <= outer.start || start >= outer.end;
+    const within = start >= inner.start && end <= inner.end;
+    if (apart || within) continue;
+    start = Math.min(start, outer.start);
+    end = Math.max(end, outer.end);
+  }
+  return { start, end };
 }
 
 export const endOf = (claim: Claim): number => claim.start + claim.says.length;
@@ -132,8 +188,11 @@ export function inShort(draft: Draft): string {
   const { checked, disputed, none } = tally(draft);
   return [disputed && `${disputed} disputed`, none && `${none} without a source`, checked && `${checked} checked`].filter(Boolean).join(", ");
 }
-/** A draft's first words, for a list. */
-export const nameOf = (draft: Draft): string => clip(readable(draft.text).words, 70);
+/** A draft's first line, for a list, and the next when that is only a short heading. */
+export function nameOf(draft: Draft): string {
+  const [first = "", second] = draft.text.split("\n").map((line) => readable(line).words.trim()).filter((line) => line !== "");
+  return clip(first.length < 24 && second !== undefined ? `${first.replace(/[:,.]$/, "")}: ${second}` : first, 70);
+}
 
 /** What the screens may do. A screen can't stamp: only the checker's tools can. */
 export type Edit =
@@ -162,10 +221,12 @@ export const claimOf = (draft: Draft, id: string): Claim => {
 
 /** `phrases` as claims of `text`, in the order they stand, and those that couldn't be. */
 export function outline(text: string, phrases: readonly string[]): { claims: Claim[]; missed: string[]; more: boolean } {
-  const found: { start: number; end: number }[] = [];
+  const found: Span[] = [];
   const missed: string[] = [];
   for (const phrase of phrases.slice(0, MOST.claims)) {
-    const place = find(text, phrase, (start, end) => found.every((one) => end <= one.start || start >= one.end));
+    const free = (start: number, end: number) => ((span) => found.every((one) => span.end <= one.start || span.start >= one.end))(whole(text, { start, end }));
+    const hit = find(text, phrase, free);
+    const place = hit === undefined ? undefined : whole(text, hit);
     if (place === undefined || place.end - place.start < SHORTEST.claim || place.end - place.start > LONGEST.claim) missed.push(clip(phrase, 80));
     else found.push(place);
   }
@@ -183,12 +244,16 @@ function reworded(draft: Draft, claim: Claim, says: string, stamp: Stamp | null,
   };
 }
 
+/** The draft on the desk that `sent` already is, if any. */
+export const sentBefore = (desk: Desk, sent: Pick<Draft, "id" | "reply">): Draft | undefined => desk.drafts.find((one) => one.id === sent.id || (sent.reply !== null && one.reply === sent.reply));
+
 function changed(desk: Desk, work: Work): readonly Draft[] {
   if (work.do === "add") {
     const { text } = work.draft;
     if (text.trim().length < SHORTEST.text) throw new Refused("That's too short to hold a claim. Send a sentence or more.");
     if (text.length > LONGEST.text) throw new Refused(`That's ${text.length.toLocaleString("en-US")} characters. Send at most ${LONGEST.text.toLocaleString("en-US")} at a time.`);
-    if (desk.drafts.some((one) => one.id === work.draft.id)) return desk.drafts;
+    // Sent twice, by a second window or after an answer that got lost: the first one stands.
+    if (sentBefore(desk, work.draft) !== undefined) return desk.drafts;
     return [{ ...work.draft, read: false, more: false, claims: [], trouble: null }, ...desk.drafts].slice(0, MOST.drafts);
   }
   const draft = draftOf(desk, work.id);
@@ -228,6 +293,17 @@ export function fitting(wording: string, says: string): string | null {
   return fit === "" || fit === oneLine(says) || fit.length > LONGEST.claim ? null : fit;
 }
 
+/** A web address as words. */
+const addressWords = (at: string): string => {
+  try {
+    return decodeURIComponent(at.replace(/\+/g, " "));
+  } catch {
+    return at;
+  }
+};
+/** Whether an address is a search: its page lists sources and isn't one. */
+export const isSearch = (at: string): boolean => /[?&](?:search|q|query)=/i.test(at);
+
 /** A page the checker opened, as text. */
 export interface Opened extends Source {
   readonly text: string;
@@ -239,6 +315,8 @@ export function prove(opened: readonly Opened[], passage: string): { passage: st
   if (said.length < SHORTEST.passage) throw new Refused("That passage is too short. Copy the whole sentence that settles it.");
   if (said.length > LONGEST.passage) throw new Refused(`That passage is too long. Copy at most ${LONGEST.passage} characters that settle it.`);
   for (const { text, title, at } of opened) {
+    // A page that was asked for these very words may only be repeating them.
+    if (find(addressWords(at), said.replace(/[.!?]$/, "")) !== undefined) continue;
     const place = find(text, said);
     if (place !== undefined) return { passage: place.words, around: place.around, source: { title: clip(title, 120), at } };
   }

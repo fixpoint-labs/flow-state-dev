@@ -41,6 +41,8 @@ export const resources = {
 
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { factStamp: { readonly state: Desk } }).factStamp;
 export const readDesk = (ctx: BlockContext): Desk => refOf(ctx).state;
+/** The desk as it is now. A teammate's turn is one long request, and `readDesk` in it doesn't see what the screens changed meanwhile. */
+export const freshDesk = async (ctx: BlockContext): Promise<Desk> => (await updateStateWith(refOf(ctx) as never, (now: Desk) => ({ state: now, result: now }) as never)) as Desk;
 
 /** Do `work` on the desk as it is now, in one step. A refusal comes back in words. */
 export async function change(ctx: BlockContext, work: Work): Promise<{ desk: Desk; refused?: string }> {
