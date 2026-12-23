@@ -2,9 +2,11 @@
 
 import { createHash } from "node:crypto";
 
+/** The half of an AWS key that names it. The other half is the secret. */
+export const KEY_ID = "AWS access key ID";
 /** Formats that are only ever a real key. */
 const KNOWN: readonly { readonly name: string; readonly pattern: RegExp }[] = [
-  { name: "AWS access key", pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
+  { name: KEY_ID, pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
   { name: "GitHub token", pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})\b/g },
   { name: "Slack token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{20,}/g },
   { name: "Stripe live key", pattern: /\b[sr]k_live_[A-Za-z0-9]{16,}\b/g },

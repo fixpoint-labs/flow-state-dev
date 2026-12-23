@@ -433,6 +433,7 @@ function Item({ finding, held, current, short, onOpen }: { finding: Finding; hel
             {short ? finding.path.split("/").slice(-2).join("/") : finding.path}
             {line ? `:${line}` : ""}
           </span>
+          {state === "unconfirmed" && finding.second?.says === "unsure" ? <span className="sr-item-note">The second model couldn’t tell</span> : null}
         </span>
         <span className="sr-state" data-state={state}>
           {again !== null && state === "fixed" ? "Was fixed" : checking ? "Being checked" : back ? `${STATE_WORDS[state]}, came back` : STATE_WORDS[state]}

@@ -16,7 +16,7 @@ Finds security holes in the project you have open, and keeps each one until a te
 - **Reviews your code against eleven checks**: missing sign-in, one user reaching another's data, input in database queries, shell commands, pages, file paths, server requests and redirects, other sites acting as a signed-in user, keys in the code, and weak passwords or tokens.
 - **Shows its evidence.** Each finding quotes the exact lines, says why they matter, how to see it yourself and what to change. A quote that isn't in the file is thrown away.
 - **Says what it knows.** What a model finds is *Unconfirmed*. A second model, from another maker when you have a key for one, tries to knock it down. Only a live request, an exact rule or you can confirm it.
-- **Tests your running app, if you want.** For four of the checks it can send a GET request to your own app on this computer. You give the address and see the exact request before you press **Send request**. The sign-in check also asks for one address that can't exist, to compare.
+- **Tests your running app, if you want.** For four of the checks it can send a GET request to your own app on this computer. You give the address and see the exact request before you press **Send request**. The sign-in check also asks for one address that can't exist, to compare. The redirect check tries three other spellings of an address your app refuses.
 - **Checks the fix.** Fix it yourself, give it to Coder, or copy the instructions to your own coding agent. Then test it. If the code that closed a hole changes later, it asks for another test.
 - **Reads only what changed** next time, and the files that use it.
 - **Writes a report** to copy or save as Markdown, including what was not covered.

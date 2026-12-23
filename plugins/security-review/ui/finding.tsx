@@ -1,7 +1,7 @@
 /** One finding: what state it is in and why, the one next step, its evidence, and its history. */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
-import { appAddress, checkOf, type Finding, guardOf, type Is, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
+import { appAddress, checkOf, type Finding, guardOf, type Is, liveFor, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
 import { Copy } from "./copy";
 import { Said } from "./said";
 import { Announce, Button } from "./shared/parts";
@@ -21,10 +21,10 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const open = state === "confirmed" || state === "unconfirmed" || state === "looksFixed";
-  const live = check.live !== null && (open || state === "fixed");
+  const live = liveFor(finding) !== null && (open || state === "fixed");
   // Exactly one filled button: what moves this finding on.
   const sent = finding.log.some((entry) => entry.do === "tested" && entry.sent !== null);
-  const next = (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
+  const next = (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (finding.probe !== null || sent) && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
   const guard = guardOf(finding);
   const gone = seen !== undefined && seen.line === null;
   const say = useNews(finding, STATE_WORDS[state], because);
@@ -41,7 +41,7 @@ export function FindingPage({ held, finding, links, onBack }: { held: Held; find
       <header>
         <div className="sr-tags">
           <span className="sr-state" data-state={state}>
-            {STATE_WORDS[state]}
+            {again !== null && state === "fixed" ? "Was fixed" : STATE_WORDS[state]}
           </span>
           <label className="sr-pick">
             <span className="sr-hidden">Severity</span>
@@ -181,7 +181,7 @@ function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; 
         <label htmlFor={`${finding.id}-why`}>{saying === "not" ? "Why isn’t it a problem? The report shows this, and later reviews won’t raise it again." : "Why is the risk acceptable? The report shows this."}</label>
         <textarea id={`${finding.id}-why`} className="sr-field" rows={2} maxLength={MOST.why} autoFocus value={why} onChange={(event) => setWhy(event.target.value)} />
         <div>
-          <Button type="submit" look="primary" disabled={saying === "accepted" && why.trim() === ""}>
+          <Button type="submit" look="primary" disabled={why.trim() === ""}>
             {saying === "not" ? "Not a problem" : "Accept the risk"}
           </Button>
           <Button
@@ -227,7 +227,7 @@ function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; 
 
 /** The live request: where the app answers, the exact request, and a press that sends it once. */
 function Live({ held, finding, main }: { held: Held; finding: Finding; main: boolean }) {
-  const kind = checkOf(finding.check).live!;
+  const kind = liveFor(finding)!;
   const { app } = held.register;
   const [address, setAddress] = useState("");
   const [mine, setMine] = useState(false);
@@ -235,10 +235,20 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
   const [path, setPath] = useState(finding.probe?.path ?? "/");
   const [param, setParam] = useState(finding.probe?.param ?? "");
   const needsParam = kind === "unescaped" || kind === "redirect";
+  const [known, setKnown] = useState(finding.probe !== null);
+  if (!known)
+    return (
+      <Part title="Show it with a live request">
+        <p>The review saw no address that a plain GET request, sent without signing in, can use to show this. If you know one, you can try it.</p>
+        <div className="sr-steps">
+          <Button onClick={() => setKnown(true)}>Enter an address</Button>
+        </div>
+      </Part>
+    );
   if (app === null)
     return (
       <Part title="Show it with a live request">
-        <p>A harmless GET request to your own app can show whether this is real. You see it before anything is sent.</p>
+        <p>A harmless GET request to your own app may show whether this is real. It is sent without signing in, and you see it first.</p>
         <form
           className="sr-app"
           onSubmit={(event) => {
@@ -287,6 +297,8 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
     held.test(finding.id, request!.url);
   };
   const testing = held.testing === finding.id;
+  // An answer that doesn't show the hole is good news only when it closed it.
+  const closed = ["fixed", "looksFixed"].includes(held.standing.get(finding.id)!.state);
   return (
     <Part title="Show it with a live request">
       <div className="sr-request">
@@ -320,8 +332,17 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
                   Then, if that answers: GET {request.then}
                 </>
               )}
+              {request.also.map((other) => (
+                <Fragment key={other}>
+                  <br />
+                  Then, if that is refused: GET {other}
+                </Fragment>
+              ))}
             </code>
-            <p className="sr-quiet">{request.expects}</p>
+            <p className="sr-quiet">
+              {request.expects}
+              {kind === "signin" ? "" : " An address that needs a sign-in shows nothing here."}
+            </p>
             {soundsRisky(path) ? <p className="sr-no">This address sounds like it changes something. Send it only if that is fine on your test app.</p> : null}
           </>
         )}
@@ -336,17 +357,17 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
       </div>
       {last.length === 0 ? null : (
         <dl className="sr-answers">
-          {before === undefined ? null : <AnswerOf name="Before" entry={before} />}
-          <AnswerOf name={before === undefined ? "Last answer" : "Now"} entry={last.at(-1)!} />
+          {before === undefined ? null : <AnswerOf name="Before" entry={before} closed={false} />}
+          <AnswerOf name={before === undefined ? "Last answer" : "Now"} entry={last.at(-1)!} closed={closed} />
         </dl>
       )}
     </Part>
   );
 }
-function AnswerOf({ name, entry }: { name: string; entry: Extract<Finding["log"][number], { do: "tested" }> }) {
+function AnswerOf({ name, entry, closed }: { name: string; closed: boolean; entry: Extract<Finding["log"][number], { do: "tested" }> }) {
   const { answer, says, result } = entry.sent!;
   return (
-    <div data-result={result}>
+    <div data-result={result === "no" && !closed ? undefined : result}>
       <dt>
         {name} <span>{moment(entry.at)}</span>
       </dt>

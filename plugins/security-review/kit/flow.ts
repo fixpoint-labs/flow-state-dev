@@ -9,8 +9,9 @@ import { basename } from "node:path";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { CHECKS, checkOf, type Edit, type Finding, type Found, guardOf, holds, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
+import { CHECKS, checkOf, type Edit, type Finding, type Found, guardOf, holds, liveFor, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
 import { around, holdsCode, lineOf, listSource, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
+import { KEY_ID } from "./keys";
 import { sendLive } from "./live";
 import { readers, secondFor } from "./models";
 import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing } from "./readers";
@@ -229,7 +230,7 @@ const recordFound = handler({
       if (said && source.hash === hash) read[path] = hash;
       for (const { name, line, mark } of source.keys) {
         const { quote, lengthened } = onlyQuote(source.text, source.text.split("\n")[line - 1]!.trim(), line);
-        found.push({ check: "key", title: `${name} written in the code`, severity: "high", why: "Anyone who can see the code, or its history, can use this key.", steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote, lengthened, mark, hash: source.hash, by: "", probe: null });
+        found.push({ check: "key", title: `${name} written in the code`, ...(name === KEY_ID ? ({ severity: "low", why: "This is only the public half of an AWS key, and opens nothing by itself. Check that the secret half isn’t in the code or its history too." } as const) : ({ severity: "high", why: "Anyone who can see the code, or its history, can use this key." } as const)), steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote, lengthened, mark, hash: source.hash, by: "", probe: null });
       }
     }
     for (const claim of said?.findings ?? []) {
@@ -256,7 +257,7 @@ const recordFound = handler({
         mark: "",
         hash: source.hash,
         by: review.reader,
-        probe: checkOf(claim.check).live !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null,
+        probe: liveFor({ check: claim.check, quote }) !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null,
       });
     }
     const { register, refused: stopped } = await change(ctx, { do: "found", run, found, files: files.length, dropped, failed: said === null || said === undefined ? files.map(({ path }) => ({ path, why: "The model didn’t answer." })) : [] });
@@ -375,7 +376,7 @@ const request = handler({
     const item = register.findings.find((one) => one.id === id);
     if (item === undefined) return { id, sent: null, read: false, refused: "That finding isn’t here any more." };
     if (!send) return { id, sent: null, read: true };
-    const kind = checkOf(item.check).live;
+    const kind = liveFor(item);
     if (kind === null || register.app === null || item.probe === null) return { id, sent: null, read: false, refused: "Say where your app answers first." };
     const sent: Sent = await sendLive(kind, register.app, item.probe, url).catch((error) => {
       if (!(error instanceof Refused)) throw error;

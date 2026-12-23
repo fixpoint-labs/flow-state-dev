@@ -24,6 +24,10 @@ var CHECKS = [
   { id: "crypto", name: "Weak passwords, tokens or sessions", cwe: 327, look: "passwords stored in plain text or with a fast hash, tokens made with a predictable random source, signatures that aren't verified, session cookies without HttpOnly or Secure, or a session that keeps its id when somebody signs in", fix: "Hash passwords with scrypt, bcrypt or Argon2, make tokens with a cryptographic random source, verify every signature, start a new session id at sign-in, and set HttpOnly, Secure and SameSite on session cookies.", live: null }
 ];
 var checkOf = (id3) => CHECKS.find((check) => check.id === id3) ?? CHECKS[0];
+var liveFor = ({ check, quote: quote2 }) => {
+  const { live } = checkOf(check);
+  return live === "origin" && !/access-control|cors|origin/i.test(quote2) ? null : live;
+};
 var NO_REGISTER = { review: null, findings: [], next: 1, app: null, version: 0 };
 var Refused = class extends Error {
 };
@@ -75,7 +79,8 @@ function stand(finding3, seen) {
         if (!showed.has(asked(sent2))) {
           if (read2?.result === "fixed") [state, because] = ["looksFixed", read2.says];
           else because = `This request never showed it, so it can\u2019t show that it\u2019s closed. ${sent2.says}`;
-        } else if (entry2.changed) [state, because] = ["fixed", `The request that should show it no longer does. ${sent2.says}`];
+        } else if (entry2.changed && read2?.result === "fixed") [state, because] = ["fixed", `The request that should show it no longer does. ${sent2.says}`];
+        else if (entry2.changed) [state, because] = ["looksFixed", `The request that should show it no longer does. ${sent2.says} But the code couldn\u2019t be judged, so look at the change yourself before you mark it fixed.`];
         else [state, because] = ["looksFixed", `The request doesn\u2019t show it, but this file hasn\u2019t changed. ${sent2.says}`];
       } else if (read2?.result === "open") reopen(read2.says);
       else if (read2?.result === "fixed") {
@@ -98,6 +103,7 @@ var groupOf = ({ state, again }) => again !== null ? "again" : state === "fixed"
 var waitingFor = (standings) => standings.filter((one2) => ["open", "again"].includes(groupOf(one2))).length;
 var ELSEWHERE = "https://security-review.invalid";
 var TAG = "<sr-check>";
+var OTHER_SPELLINGS = ["//", "/\\", "/	/"].map((start) => `${start}${new URL(ELSEWHERE).host}/`);
 var OWN = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
 function appAddress(given3) {
   const text = given3.trim();
@@ -125,6 +131,11 @@ function requestFor(kind, app, probe2) {
   return {
     url: url.href,
     origin: kind === "origin" ? ELSEWHERE : null,
+    also: kind === "redirect" ? OTHER_SPELLINGS.map((spelling) => {
+      const other = new URL(url);
+      other.searchParams.set(probe2.param, spelling);
+      return other.href;
+    }) : [],
     then: kind === "signin" ? new URL("/security-review-nothing-is-here", app).href : null,
     expects: {
       signin: "It carries no sign-in. If this address should be private and it answers with content, the hole is real.",
@@ -134,6 +145,7 @@ function requestFor(kind, app, probe2) {
     }[kind]
   };
 }
+var SIGNED_IN = "What someone who is signed in can reach wasn\u2019t tested.";
 var SIGN_IN = /(?:log|sign)[-_]?in|\bauth\b|\/session/i;
 function describeAnswer({ status, type, location, body }) {
   let what = body === "" ? "nothing in it" : `${type.split(";")[0] || "no type"}, ${body.length.toLocaleString("en-US")} characters`;
@@ -173,17 +185,17 @@ function judgeAnswer(kind, app, answer, missing) {
     }
   })();
   if (kind === "redirect") {
-    if (goes !== void 0 && goes.origin === ELSEWHERE) return say("yes", "Your app sent the browser to the address in the request.");
+    if (goes !== void 0 && goes.host === new URL(ELSEWHERE).host) return say("yes", "Your app sent the browser to the address in the request.");
     if (goes !== void 0) return say("no", `Your app sent the browser to ${goes.origin === app ? "one of its own pages" : "a different site"} instead.`);
     if (status === 400 || status === 422) return say("no", `Your app refused the address (${status}).`);
     return say("unclear", `The app answered ${status} and sent the browser nowhere.`);
   }
   if (status === 404) return say("unclear", "The app has nothing at that address (404). Check the path.");
   if (kind === "signin") {
-    if (status === 401 || status === 403) return say("no", `Your app refused it without a sign-in (${status}).`);
-    if (goes !== void 0) return SIGN_IN.test(goes.pathname) ? say("no", "Your app sent it to the sign-in page.") : say("unclear", "The app sent it to another page, which wasn\u2019t followed.");
+    if (status === 401 || status === 403) return say("no", `Your app refused it without a sign-in (${status}). ${SIGNED_IN}`);
+    if (goes !== void 0) return SIGN_IN.test(goes.pathname) ? say("no", `Your app sent it to the sign-in page. ${SIGNED_IN}`) : say("unclear", "The app sent it to another page, which wasn\u2019t followed.");
     if (status >= 200 && status < 300) {
-      if (/html/i.test(type) && /type=["']?password/i.test(body)) return say("no", "Your app answered with its sign-in page.");
+      if (/html/i.test(type) && /type=["']?password/i.test(body)) return say("no", `Your app answered with its sign-in page. ${SIGNED_IN}`);
       if (missing === null) return say("unclear", "The app didn\u2019t answer the second request, so this may be what it gives for any address. Try again.");
       if (alike(answer, missing)) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
       if (body.trim() === "") return say("unclear", `The app answered ${status} with nothing in it.`);
@@ -285,8 +297,9 @@ import { join, resolve, sep } from "node:path";
 
 // ../../plugins/security-review/kit/keys.ts
 import { createHash } from "node:crypto";
+var KEY_ID = "AWS access key ID";
 var KNOWN = [
-  { name: "AWS access key", pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
+  { name: KEY_ID, pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
   { name: "GitHub token", pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})\b/g },
   { name: "Slack token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{20,}/g },
   { name: "Stripe live key", pattern: /\b[sr]k_live_[A-Za-z0-9]{16,}\b/g },
@@ -526,14 +539,21 @@ function fetchOnce(url, origin) {
   });
 }
 async function sendLive(kind, app, probe2, seen) {
-  const { url, origin, then } = requestFor(kind, app, probe2);
+  const { url, origin, then, also } = requestFor(kind, app, probe2);
   if (url !== seen) throw new Refused("The request changed in another window. Look at it again before you send it.");
   const words2 = `GET ${url}`;
   try {
     const answer = await fetchOnce(new URL(url), origin);
     const both = then !== null && answer.status >= 200 && answer.status < 300;
     const missing = both ? await fetchOnce(new URL(then), null).catch(() => null) : null;
-    return { request: both ? `${words2}, then GET ${then}` : words2, answer: describeAnswer(answer), ...judgeAnswer(kind, app, answer, missing) };
+    const judged = judgeAnswer(kind, app, answer, missing);
+    if (judged.result === "no")
+      for (const other of also) {
+        const second2 = await fetchOnce(new URL(other), null);
+        const found = judgeAnswer(kind, app, second2, null);
+        if (found.result === "yes") return { request: `${words2}, then GET ${other}`, answer: describeAnswer(second2), result: "yes", says: "Your app refused the plain address, but let another spelling of it through. A browser goes to the same place." };
+      }
+    return { request: also.length > 0 && judged.result === "no" ? `${words2}, then ${also.length} other spellings of it` : both ? `${words2}, then GET ${then}` : words2, answer: describeAnswer(answer), ...judged };
   } catch (error) {
     const code = error.code;
     const says = error instanceof Refused ? error.message : code === "ECONNREFUSED" ? `Nothing answers at ${app}. Start your app, then send it again.` : "Your app closed the connection without an answer.";
@@ -877,7 +897,7 @@ var recordFound = handler({
       if (said && source.hash === hash) read2[path] = hash;
       for (const { name, line, mark } of source.keys) {
         const { quote: quote2, lengthened } = onlyQuote(source.text, source.text.split("\n")[line - 1].trim(), line);
-        found.push({ check: "key", title: `${name} written in the code`, severity: "high", why: "Anyone who can see the code, or its history, can use this key.", steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote: quote2, lengthened, mark, hash: source.hash, by: "", probe: null });
+        found.push({ check: "key", title: `${name} written in the code`, ...name === KEY_ID ? { severity: "low", why: "This is only the public half of an AWS key, and opens nothing by itself. Check that the secret half isn\u2019t in the code or its history too." } : { severity: "high", why: "Anyone who can see the code, or its history, can use this key." }, steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote: quote2, lengthened, mark, hash: source.hash, by: "", probe: null });
       }
     }
     for (const claim of said?.findings ?? []) {
@@ -902,7 +922,7 @@ var recordFound = handler({
         mark: "",
         hash: source.hash,
         by: review2.reader,
-        probe: checkOf(claim.check).live !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null
+        probe: liveFor({ check: claim.check, quote: quote2 }) !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null
       });
     }
     const { register, refused: stopped } = await change(ctx, { do: "found", run, found, files: files2.length, dropped, failed: said === null || said === void 0 ? files2.map(({ path }) => ({ path, why: "The model didn\u2019t answer." })) : [] });
@@ -1005,7 +1025,7 @@ var request = handler({
     const item = register.findings.find((one2) => one2.id === id3);
     if (item === void 0) return { id: id3, sent: null, read: false, refused: "That finding isn\u2019t here any more." };
     if (!send) return { id: id3, sent: null, read: true };
-    const kind = checkOf(item.check).live;
+    const kind = liveFor(item);
     if (kind === null || register.app === null || item.probe === null) return { id: id3, sent: null, read: false, refused: "Say where your app answers first." };
     const sent2 = await sendLive(kind, register.app, item.probe, url).catch((error) => {
       if (!(error instanceof Refused)) throw error;

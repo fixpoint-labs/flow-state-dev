@@ -33,6 +33,11 @@ export const CHECKS: readonly Check[] = [
   { id: "crypto", name: "Weak passwords, tokens or sessions", cwe: 327, look: "passwords stored in plain text or with a fast hash, tokens made with a predictable random source, signatures that aren't verified, session cookies without HttpOnly or Secure, or a session that keeps its id when somebody signs in", fix: "Hash passwords with scrypt, bcrypt or Argon2, make tokens with a cryptographic random source, verify every signature, start a new session id at sign-in, and set HttpOnly, Secure and SameSite on session cookies.", live: null },
 ];
 export const checkOf = (id: string): Check => CHECKS.find((check) => check.id === id) ?? CHECKS[0]!;
+/** The live request that can show this finding, or null. The one about other sites shows who may read answers, not who may send a form. */
+export const liveFor = ({ check, quote }: Pick<Finding, "check" | "quote">): Kind | null => {
+  const { live } = checkOf(check);
+  return live === "origin" && !/access-control|cors|origin/i.test(quote) ? null : live;
+};
 
 /** Where a live request goes: a path of the user's app, and the parameter that carries the input. */
 export interface Probe {
@@ -231,7 +236,9 @@ export function stand(finding: Finding, seen?: Seen): Standing {
         if (!showed.has(asked(sent))) {
           if (read?.result === "fixed") [state, because] = ["looksFixed", read.says];
           else because = `This request never showed it, so it can’t show that it’s closed. ${sent.says}`;
-        } else if (entry.changed) [state, because] = ["fixed", `The request that should show it no longer does. ${sent.says}`];
+        } else if (entry.changed && read?.result === "fixed") [state, because] = ["fixed", `The request that should show it no longer does. ${sent.says}`];
+        // One request shows one way in. Without a reading of the code, the rest is the user's to judge.
+        else if (entry.changed) [state, because] = ["looksFixed", `The request that should show it no longer does. ${sent.says} But the code couldn’t be judged, so look at the change yourself before you mark it fixed.`];
         else [state, because] = ["looksFixed", `The request doesn’t show it, but this file hasn’t changed. ${sent.says}`];
       } else if (read?.result === "open") reopen(read.says);
       else if (read?.result === "fixed") {
@@ -254,7 +261,7 @@ export function stand(finding: Finding, seen?: Seen): Standing {
 
 export type Group = "again" | "open" | "aside" | "fixed" | "closed";
 export const GROUPS: readonly { readonly id: Group; readonly name: string }[] = [
-  { id: "again", name: "Needs another test" },
+  { id: "again", name: "Needs another look" },
   { id: "open", name: "Open" },
   { id: "fixed", name: "Fixed" },
   { id: "aside", name: "Probably false alarms" },
@@ -276,6 +283,8 @@ export function sorted(findings: readonly Finding[], standing: ReadonlyMap<strin
 /** An address nobody can own: `.invalid` is reserved. */
 export const ELSEWHERE = "https://security-review.invalid";
 const TAG = "<sr-check>";
+/** What a browser also reads as that address: no scheme, a backslash, and a tab it drops. */
+const OTHER_SPELLINGS = ["//", "/\\", "/\t/"].map((start) => `${start}${new URL(ELSEWHERE).host}/`);
 const OWN = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** The address of an app on this computer, tidied, or a refusal in words. */
@@ -297,6 +306,8 @@ export interface Request {
   readonly origin: string | null;
   /** A second request, for an address that can't exist, sent only when the first one is answered: some apps answer every address alike. */
   readonly then: string | null;
+  /** Other spellings of the same input, sent only when the first is refused: a check for one often lets another through. */
+  readonly also: readonly string[];
   /** What shows the hole, in words. */
   readonly expects: string;
 }
@@ -316,6 +327,14 @@ export function requestFor(kind: Kind, app: string, probe: Probe): Request {
   return {
     url: url.href,
     origin: kind === "origin" ? ELSEWHERE : null,
+    also:
+      kind === "redirect"
+        ? OTHER_SPELLINGS.map((spelling) => {
+            const other = new URL(url);
+            other.searchParams.set(probe.param, spelling);
+            return other.href;
+          })
+        : [],
     then: kind === "signin" ? new URL("/security-review-nothing-is-here", app).href : null,
     expects: {
       signin: "It carries no sign-in. If this address should be private and it answers with content, the hole is real.",
@@ -336,6 +355,7 @@ export interface Answer {
   readonly allowCredentials: string;
   readonly body: string;
 }
+const SIGNED_IN = "What someone who is signed in can reach wasn’t tested.";
 const SIGN_IN = /(?:log|sign)[-_]?in|\bauth\b|\/session/i;
 /** What came back in words, with none of its data. */
 export function describeAnswer({ status, type, location, body }: Answer): string {
@@ -381,17 +401,17 @@ export function judgeAnswer(kind: Kind, app: string, answer: Answer, missing: An
     }
   })();
   if (kind === "redirect") {
-    if (goes !== undefined && goes.origin === ELSEWHERE) return say("yes", "Your app sent the browser to the address in the request.");
+    if (goes !== undefined && goes.host === new URL(ELSEWHERE).host) return say("yes", "Your app sent the browser to the address in the request.");
     if (goes !== undefined) return say("no", `Your app sent the browser to ${goes.origin === app ? "one of its own pages" : "a different site"} instead.`);
     if (status === 400 || status === 422) return say("no", `Your app refused the address (${status}).`);
     return say("unclear", `The app answered ${status} and sent the browser nowhere.`);
   }
   if (status === 404) return say("unclear", "The app has nothing at that address (404). Check the path.");
   if (kind === "signin") {
-    if (status === 401 || status === 403) return say("no", `Your app refused it without a sign-in (${status}).`);
-    if (goes !== undefined) return SIGN_IN.test(goes.pathname) ? say("no", "Your app sent it to the sign-in page.") : say("unclear", "The app sent it to another page, which wasn’t followed.");
+    if (status === 401 || status === 403) return say("no", `Your app refused it without a sign-in (${status}). ${SIGNED_IN}`);
+    if (goes !== undefined) return SIGN_IN.test(goes.pathname) ? say("no", `Your app sent it to the sign-in page. ${SIGNED_IN}`) : say("unclear", "The app sent it to another page, which wasn’t followed.");
     if (status >= 200 && status < 300) {
-      if (/html/i.test(type) && /type=["']?password/i.test(body)) return say("no", "Your app answered with its sign-in page.");
+      if (/html/i.test(type) && /type=["']?password/i.test(body)) return say("no", `Your app answered with its sign-in page. ${SIGNED_IN}`);
       if (missing === null) return say("unclear", "The app didn’t answer the second request, so this may be what it gives for any address. Try again.");
       if (alike(answer, missing)) return say("unclear", "The app gives this same answer for any address, so it shows nothing.");
       if (body.trim() === "") return say("unclear", `The app answered ${status} with nothing in it.`);

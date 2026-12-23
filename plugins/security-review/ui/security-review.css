@@ -46,7 +46,8 @@
 .sr-reader label {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
   font-size: 13px;
   font-weight: 500;
 }
@@ -254,6 +255,10 @@
 .sr-item-title {
   font-weight: 500;
   text-wrap: pretty;
+}
+.sr-item-note {
+  color: var(--ink3);
+  font-size: 12px;
 }
 .sr-item-where {
   overflow: hidden;
@@ -758,6 +763,9 @@
 .sr-body[data-wide] .sr-severity {
   align-self: start;
   line-height: 19px;
+}
+.sr-body[data-wide] .sr-item-note {
+  grid-column: 2 / -1;
 }
 .sr-body[data-wide] .sr-item-where {
   grid-column: 2;
