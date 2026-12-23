@@ -32,6 +32,7 @@ It uses the first of these that you have a key for: `openai/gpt-6-sol`, `anthrop
 - Your reviews are yours: other users of the same Teammates don't see them.
 - The new version is a review of its own. It doesn't change the teammate's conversation.
 - A review holds up to 60,000 characters and 60 unsent comments. It keeps 20 versions, always including the first and the approved one.
+- What a round sends to the model stays in Teammates' own log in the project, also after you delete the review.
 - If Teammates stops while a version is being written, your comments come back as unsent after about a minute.
 - On the keyboard: Up and Down go through paragraphs, Enter comments on one, E edits it, and Ctrl or Cmd with Enter saves.
 - It gives your teammates no tools and no instructions. Removing it leaves Teammates as it was.

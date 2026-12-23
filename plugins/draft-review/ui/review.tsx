@@ -214,12 +214,12 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
       const selection = getSelection();
       if (down || node === null || selection === null || selection.rangeCount === 0 || selection.isCollapsed) return setPicked(undefined);
       const range = selection.getRangeAt(0);
-      if (!node.contains(range.commonAncestorContainer) || document.activeElement?.closest(".rv-writer") != null) return setPicked(undefined);
+      // It has to start in the document. A triple click on its last paragraph ends at the start of whatever follows, which is a note.
+      if (!node.contains(range.startContainer) || document.activeElement?.closest(".rv-writer") != null) return setPicked(undefined);
       const span = spanOf(node, range);
       if (span === undefined) return setPicked(undefined);
       const box = node.getBoundingClientRect();
-      const rects = range.getClientRects();
-      const last = rects[rects.length - 1] ?? range.getBoundingClientRect();
+      const last = [...range.getClientRects()].filter((one) => one.width > 0 && one.left < box.right).at(-1) ?? range.getBoundingClientRect();
       setPicked({ span, x: Math.max(0, Math.min(last.right - box.left - 40, box.width - 210)), y: last.bottom - box.top + 6 });
     };
     const soon = () => {
