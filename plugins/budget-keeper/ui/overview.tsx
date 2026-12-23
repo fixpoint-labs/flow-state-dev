@@ -158,13 +158,15 @@ function Total({ spend, period, nameOf }: { spend: Spend; period: Period; nameOf
   if (spend.costs.length === 0) return <p className="bk-dim">Costs show up here as your teammates work.</p>;
   const said = (ids: readonly string[]) => ids.map((id) => (id.includes("/") ? modelName(id) : toolName(id))).join(", ");
   const left = said(spend.unpriced);
+  // A coding tool says what it cost or doesn't: a price for its tokens can't be typed.
+  const settable = spend.costs.some((cost) => cost.sources.some((source) => source.kind === "model" && source.usd === null));
   const end = period === "month" && spend.usd !== null ? monthEnd(spend.usd, Date.now()) : null;
   return (
     <p className="bk-dim">
       <b>{headline(spend, nameOf)}.</b>
       {end === null ? "" : ` At this pace the month comes to about ${money(end < 10 ? end : Math.round(end))}.`}
       {spend.usd === null ? "" : " Estimated from list prices."}
-      {left === "" ? "" : ` No price is known for ${left}, so ${spend.usd === null ? "only tokens are shown" : "that isn't counted"}. You can set one under Prices.`}
+      {left === "" ? "" : ` No price is known for ${left}, so ${spend.usd === null ? "only tokens are shown" : "that isn't counted"}.${settable ? " You can set a model's price under Prices." : ""}`}
       {spend.inPlan.length === 0 ? "" : ` ${said(spend.inPlan)} runs on your subscription and isn't counted.`}
     </p>
   );
@@ -361,8 +363,8 @@ function Tasks({ books, period, openTask }: { books: Books; period: Period; open
   if (rows.length === 0) return null;
   const download = () =>
     save(`task-costs-${period === "month" ? "month" : "7-days"}`, [
-      ["Task", "Teammate", "Tokens", "Cost in USD", "Estimate"],
-      ...rows.map(({ task, tokens, cost }) => [task.title, task.assignee === null ? null : books.teamOf(task.assignee).name, tokens, cost?.usd ?? null, cost?.how ?? "no price"]),
+      ["Task", "Teammate", "Tokens", "Cost in USD, at least", "Cost in USD, at most", "Estimate"],
+      ...rows.map(({ task, tokens, cost }) => [task.title, task.assignee === null ? null : books.teamOf(task.assignee).name, tokens, cost?.low ?? null, cost?.high ?? null, cost?.how ?? "no price"]),
     ]);
   const what = (task: Task) => (openTask === undefined ? <span>{task.title}</span> : <button type="button" className="bk-link" onClick={() => openTask({ sessionId: task.ownerSessionId, taskId: task.id })}>{task.title}</button>);
   return (
@@ -388,6 +390,12 @@ function Tasks({ books, period, openTask }: { books: Books; period: Period; open
                   {tokenCount(tokens)}
                   <small> tokens</small>
                 </>
+              ) : cost.how === "between" ? (
+                <>
+                  {money(cost.low)}
+                  <small> to </small>
+                  {money(cost.high)}
+                </>
               ) : (
                 <>
                   {cost.how === "reported" ? null : <small>{cost.how} </small>}
@@ -398,7 +406,7 @@ function Tasks({ books, period, openTask }: { books: Books; period: Period; open
           </li>
         ))}
       </ol>
-      <p className="bk-dim bk-small">Part of the total above, not on top of it. Teammates records a task's tokens but not which model used them, so each is priced at the mix of models its teammate used on those days.</p>
+      <p className="bk-dim bk-small">Part of the total above, not on top of it. Teammates records a task's tokens but not which model used them, so each is priced at the mix of models its teammate used on those days.{rows.some(({ cost }) => cost?.how === "between") ? " Where those had different prices, as on the day of a switch, you see the least and the most it can have cost." : ""}</p>
     </section>
   );
 }
@@ -417,7 +425,7 @@ function Judged({ books, nameOf, onOpen }: { books: Books; nameOf: (worker: stri
             <li key={one.id}>
               <span className="bk-who">
                 <button type="button" className="bk-link" onClick={() => onOpen(one)}>
-                  {one.job.split("\n", 1)[0]}
+                  {one.job.replace(/^#+\s+/, "").replace(/\s+/g, " ").slice(0, 160)}
                 </button>
                 <span className="bk-dim">
                   {nameOf(one.worker)}, {modelName(one.from)} and {modelName(one.to)}
@@ -444,7 +452,14 @@ function Budget({ books, act, busy }: { books: Books; act: Act; busy: boolean })
   const news = !books.sample && overUnseen(books.shown, usd, now);
   // Seen here, so the tab stops counting it until next month or another budget.
   useEffect(() => {
-    if (news) void books.edit({ do: "told", month: monthOf(now) });
+    if (!news) return;
+    // Not from a window left open that nobody is in.
+    const tell = () => {
+      if (document.hasFocus()) void books.edit({ do: "told", month: monthOf(Date.now()) });
+    };
+    tell();
+    window.addEventListener("focus", tell);
+    return () => window.removeEventListener("focus", tell);
   }, [news]);
   const [typing, setTyping] = useState<string>();
   const opener = useRef<HTMLButtonElement>(null);

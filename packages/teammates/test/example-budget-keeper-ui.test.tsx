@@ -162,7 +162,7 @@ describe("budget-keeper screens", () => {
     const { app, show } = await open();
     await work(app, WRITER);
     answer = [
-      "Here:", "```python", "def f(x):", "    if x:", "", "        return `x`", "```", "",
+      "Run:", "```npm i left-pad```", "then **this**:", "```python", "def f(x):", "    if x:", "", "        return `x`", "```", "",
       "| Name | *Cost* |", "|---|:---:|", "| a\\|b | **2** |", "",
       "1. Renewals", "   - EMEA", "   - APAC", "", "2. Expansion", "", "   More on it.", "- Loose", "",
       ">".repeat(5_000) + " deep", "", "<img src=x onerror=alert(1)> [link](https://example.com) ![pic](https://example.com/a.png) 2 * 3 * 4", "", "```", "cut off",
@@ -171,6 +171,7 @@ describe("budget-keeper screens", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Review answers" }, later));
     const container = screen.getByRole("article", { name: "Answer A" }).querySelector(".bk-words")!;
+    expect(container.querySelector("p")!.innerHTML).toBe("Run:<br><code>npm i left-pad</code><br>then <strong>this</strong>:");
     expect(container.querySelector("pre")!.textContent).toBe("def f(x):\n    if x:\n\n        return `x`");
     expect([...container.querySelectorAll("th, td")].map((cell) => cell.innerHTML)).toEqual(["Name", "<em>Cost</em>", "a|b", "<strong>2</strong>"]);
     expect([...container.querySelectorAll("ol > li")].map((item) => item.querySelectorAll("ul > li").length)).toEqual([2, 0]);
@@ -299,6 +300,45 @@ describe("budget-keeper screens", () => {
 
     visit("try-gone");
     expect(await screen.findByRole("heading", { name: /this month$/ }, later)).toBeTruthy();
+  });
+
+  it("doesn't wait for a comparison that another window deleted", async () => {
+    team.models = [CHEAP, DEAR];
+    const { app, show } = await open();
+    const send = async (flow: string, action: string, input: object) => (await app.client().flow(flow).send(action, input as never, { sessionId: `s-${flow}-${action}` })).result();
+    await send("workforce-roster", "edit", { id: WRITER, settingsPatch: { model: DEAR } });
+    await work(app, WRITER);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Compare GPT 6 Luna for Writer" }, later));
+    fireEvent.change(screen.getByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
+    fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
+    await screen.findByRole("button", { name: "A is better" }, later);
+    const { tries } = (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as { tries: { id: string }[] };
+    await send(SLUG, "edit", { edit: { do: "drop", id: tries[0]!.id } });
+    expect(await screen.findByText(/^That comparison was stopped or deleted/, {}, later)).toBeTruthy();
+    expect(screen.queryByText("Both models are writing")).toBeNull();
+    expect(screen.getByRole("button", { name: "Run comparison" })).toBeTruthy();
+  });
+
+  it("leaves the budget warning on the tab while nobody is in the window", async () => {
+    const { app, show } = await open();
+    await work(app, WRITER);
+    const edit = async (one: object) => (await app.client().flow(SLUG).send("edit", { edit: one } as never, { sessionId: "e" })).result();
+    await edit({ do: "price", model: CHEAP, price: [10_000, 10_000] });
+    await edit({ do: "budget", usd: 1 });
+    const waiting = async () => (await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value;
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      show();
+      await screen.findByText(/over your \$1 budget this month/, {}, later);
+      await new Promise((done) => setTimeout(done, 500));
+      expect(await waiting()).toBe(1);
+      focus.mockReturnValue(true);
+      fireEvent.focus(window);
+      await vi.waitFor(async () => expect(await waiting()).toBe(0), later);
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   it("shows a comparison that didn't work until it is dismissed", async () => {

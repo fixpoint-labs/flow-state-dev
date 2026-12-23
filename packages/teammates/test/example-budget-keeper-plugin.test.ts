@@ -85,6 +85,22 @@ describe("what the numbers mean", () => {
     expect(taskCost(spend, work, [], prices)!.usd).toBeCloseTo(0.9009 * 2 + 0.09009 * 10);
   });
 
+  it("gives both ends for a task on the day its teammate changed models, and one figure when their prices are near", () => {
+    const work = { assignee: "Ann", startedAt: T0, completedAt: T0 };
+    const spend = { harness: null, model: DEAR, inputTokens: 900_000, outputTokens: 90_000 };
+    const on = (...bySource: Source[]) => [{ day: "2026-12-23", worker: "Ann", bySource }];
+    const cost = taskCost(spend, work, on(model(DEAR, 900_000, 90_000), model(CHEAP, 900_000, 90_000)), prices)!;
+    expect(cost.how).toBe("between");
+    expect([cost.low, cost.high]).toEqual([expect.closeTo(0.135), expect.closeTo(2.7)]);
+    // Dearer to read on one, dearer to write on the other: a turn on each can cost more than either alone.
+    const crossed = pricesOf({}, { on: "2026-12-23", long: {}, prices: { "x/reads": [4, 5], "x/writes": [1, 20] } });
+    const both = taskCost({ ...spend, inputTokens: 1_000_000, outputTokens: 1_000_000 }, work, on(model("x/reads", 5, 5), model("x/writes", 5, 5)), crossed)!;
+    expect([both.low, both.high]).toEqual([expect.closeTo(6), expect.closeTo(24)]);
+    const near = taskCost(spend, work, on(model(DEAR, 900_000, 90_000), model("x/almost", 900_000, 90_000)), prices)!;
+    expect(near.how).toBe("about");
+    expect(near.low).toBe(near.high);
+  });
+
   it("claims no cost for a task whose tokens are mostly on a model without a price, or that a coding tool didn't report", () => {
     const work = { assignee: "Ann", startedAt: null, completedAt: T0 };
     const spend = { harness: null, model: CHEAP, inputTokens: 1_000, outputTokens: 0 };
@@ -93,7 +109,7 @@ describe("what the numbers mean", () => {
     expect(taskCost(spend, work, on(model(UNKNOWN, 50), model(CHEAP, 950)), prices)).not.toBeNull();
     expect(taskCost({ ...spend, model: UNKNOWN }, work, [], prices)).toBeNull();
     expect(taskCost({ ...spend, harness: "codex", costUsd: null }, work, [], prices)).toBeNull();
-    expect(taskCost({ ...spend, harness: "claude-code", costUsd: 0.4 }, work, [], prices)).toEqual({ usd: 0.4, how: "reported" });
+    expect(taskCost({ ...spend, harness: "claude-code", costUsd: 0.4 }, work, [], prices)).toEqual({ usd: 0.4, low: 0.4, high: 0.4, how: "reported" });
   });
 
   it("says when what a teammate cost is only a part", () => {

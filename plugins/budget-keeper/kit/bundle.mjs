@@ -480,7 +480,7 @@ function begin(now, asked) {
 }
 function cutOff(now, run) {
   const lost = (one) => one.run !== run && one.answers === null && one.failed === null;
-  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => lost(one) ? { ...one, failed: "Teammates stopped before both models had answered." } : one) } : now;
+  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => lost(one) ? { ...one, failed: "Teammates stopped before both models had answered. Anything they cost until then isn't in your total." } : one) } : now;
 }
 function finish(now, asked, came, at) {
   const found = now.tries.find((one) => one.id === asked.id);

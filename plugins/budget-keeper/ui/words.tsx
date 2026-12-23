@@ -13,7 +13,8 @@ const inline = (text: string): ReactNode[] =>
     return part.startsWith("**") ? <strong key={at}>{inline(part.slice(2, -2))}</strong> : <em key={at}>{part.slice(1, -1)}</em>;
   });
 
-const FENCE = /^ *(`{3,}|~{3,})/;
+// With more backticks on the same line, it is code inside a line and opens nothing.
+const FENCE = /^ *(`{3,}(?=[^`]*$)|~{3,})/;
 const HEADING = /^ {0,3}#{1,6} +/;
 const RULE = /^ {0,3}([-*_])( *\1){2,} *$/;
 const QUOTE = /^ {0,3}> ?/;

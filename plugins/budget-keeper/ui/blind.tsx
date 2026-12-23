@@ -14,6 +14,11 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
   const title = useRef<HTMLHeadingElement>(null);
   const one = books.shown.tries.find((each) => each.id === id);
   const state = one === undefined ? (id !== undefined && asked === id ? "running" : "setup") : stateOf(one, Date.now());
+  // Once the record has it, only the record says what became of it: another window may stop or delete it.
+  const known = one !== undefined;
+  useEffect(() => {
+    if (known) setAsked(undefined);
+  }, [known]);
   const name = books.teamOf(trying.worker).name;
   const moved = one !== undefined && sameModel(books.modelOf(one.worker), one.to);
   // What was pressed goes away with each step, and with the switch.
@@ -53,6 +58,7 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
       </h2>
       {/* What the record says went wrong is enough. */}
       {problem === undefined || state === "failed" ? null : <Problem>{problem}</Problem>}
+      {state === "setup" && id !== undefined && problem === undefined ? <p role="status">That comparison was stopped or deleted. You can run another.</p> : null}
       {state === "setup" ? <Setup books={books} worker={trying.worker} to={trying.to} period={trying.period} onStart={start} /> : null}
       {state === "running" ? (
         <>

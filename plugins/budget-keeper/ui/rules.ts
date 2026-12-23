@@ -386,31 +386,51 @@ export interface TaskWork {
   readonly startedAt: number | null;
   readonly completedAt: number | null;
 }
-/** A part of the tokens without a price that is too small to matter to an estimate. */
+/** What a task cost: the likely figure, and the least and most it can be. These differ when its teammate ran on models at different prices. */
+export interface TaskCost {
+  readonly usd: number;
+  readonly low: number;
+  readonly high: number;
+  readonly how: "about" | "between" | "reported";
+}
+/** A part of the tokens too small to matter to an estimate. */
 const SMALL = 0.1;
+/** Ends this near each other are one figure. */
+const CLOSE = 1.25;
 /**
  * What a task cost. A task records its tokens in one sum and only the model it called last, which is
  * often its teammate's memory and not the model that did the work. So its tokens are priced at the mix
- * of models its teammate used on the days it ran. A coding tool's own charge is as reported.
+ * of models its teammate used on the days it ran. When that mix has two prices, as on the day of a
+ * switch, nothing says which of them this task had, so it gets both ends. A coding tool's own charge
+ * is as reported.
  */
-export function taskCost(spend: TaskSpend, work: TaskWork, days: readonly DayUsage[], prices: Prices): { readonly usd: number; readonly how: "about" | "reported" } | null {
-  if (spend.harness !== null) return spend.costUsd == null ? null : { usd: spend.costUsd, how: "reported" };
+export function taskCost(spend: TaskSpend, work: TaskWork, days: readonly DayUsage[], prices: Prices): TaskCost | null {
+  if (spend.harness !== null) return spend.costUsd == null ? null : { usd: spend.costUsd, low: spend.costUsd, high: spend.costUsd, how: "reported" };
   if (spend.model === null || spend.inputTokens === null) return null;
   const last = work.completedAt === null ? "9999" : dayOf(work.completedAt);
   const first = work.startedAt === null ? last : dayOf(work.startedAt);
   const mix = days.filter((one) => one.worker === work.assignee && one.day >= first && one.day <= last).flatMap((one) => one.bySource.filter((source) => source.kind === "model"));
-  const rate = (at: 0 | 1, count: (source: Source) => number): number | null => {
+  const rate = (at: 0 | 1, count: (source: Source) => number): { readonly mean: number; readonly low: number; readonly high: number } | null => {
     const all = mix.reduce((sum, source) => sum + count(source), 0);
-    if (all === 0) return prices(spend.model!)?.price[at] ?? null;
+    if (all === 0) {
+      const price = prices(spend.model!)?.price[at];
+      return price === undefined ? null : { mean: price, low: price, high: price };
+    }
     const known = mix.flatMap((source) => {
       const price = prices(source.source)?.price[at];
       return price === undefined ? [] : [{ tokens: count(source), price }];
     });
     const tokens = known.reduce((sum, one) => sum + one.tokens, 0);
-    return tokens < all * (1 - SMALL) ? null : known.reduce((sum, one) => sum + one.tokens * one.price, 0) / tokens;
+    if (tokens < all * (1 - SMALL)) return null;
+    const mean = known.reduce((sum, one) => sum + one.tokens * one.price, 0) / tokens;
+    const most = known.filter((one) => one.tokens >= all * SMALL).map((one) => one.price);
+    return { mean, low: Math.min(mean, ...most), high: Math.max(mean, ...most) };
   };
   const [read, written] = [rate(0, (source) => source.inputTokens), rate(1, (source) => source.outputTokens)];
-  return read === null || written === null ? null : { usd: costAt([read, written], { input: spend.inputTokens, output: spend.outputTokens ?? 0 }), how: "about" };
+  if (read === null || written === null) return null;
+  const at = (end: "mean" | "low" | "high") => costAt([read[end], written[end]], { input: spend.inputTokens!, output: spend.outputTokens ?? 0 });
+  const [usd, low, high] = [at("mean"), at("low"), at("high")];
+  return high > low * CLOSE ? { usd, low, high, how: "between" } : { usd, low: usd, high: usd, how: "about" };
 }
 
 /** Whether this month's costs passed the budget and the user hasn't seen it yet. */
@@ -562,7 +582,7 @@ export function begin(now: Kept, asked: Pick<Try, "id" | "worker" | "name" | "jo
 /** The record as the server's run `run` finds it: a comparison another run was asking the models for was cut off when that one stopped. */
 export function cutOff(now: Kept, run: string): Kept {
   const lost = (one: Try) => one.run !== run && one.answers === null && one.failed === null;
-  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => (lost(one) ? { ...one, failed: "Teammates stopped before both models had answered." } : one)) } : now;
+  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => (lost(one) ? { ...one, failed: "Teammates stopped before both models had answered. Anything they cost until then isn't in your total." } : one)) } : now;
 }
 
 /** What came of a try: both answers, or why not. What it used counts either way, and also when it was stopped meanwhile. */
