@@ -1,7 +1,7 @@
 /** The `focus-group` example plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, openPlugin, say, scriptedModel } from "./example-plugin-host";
@@ -9,10 +9,20 @@ import { customers, send, SHOWS, showThem, startGroup, stored } from "./example-
 
 const SLUG = "focus-group";
 beforeAll(() => provideHostLibraries({}));
-beforeEach(() => localStorage.clear());
+/** Which models are ready depends on the keys in the environment, so a machine's own mustn't decide it. */
+const onlyKey = (key: string) => {
+  vi.stubEnv("OPENROUTER_API_KEY", "");
+  vi.stubEnv("OPENAI_API_KEY", "");
+  vi.stubEnv("AI_GATEWAY_API_KEY", key);
+};
+beforeEach(() => {
+  localStorage.clear();
+  onlyKey("test-only");
+});
 afterEach(async () => {
   cleanup();
   await closePlugins();
+  vi.unstubAllEnvs();
 });
 
 const open = async (six = customers()) => {
@@ -45,6 +55,15 @@ describe("focus-group screens", () => {
     expect(screen.queryByText("Sample.")).toBeNull();
     expect((await stored(app)).product).toBe("");
   }, 25_000); // The sample takes its time on purpose.
+
+  it("invites nobody while no model has a key, and says what to do", async () => {
+    onlyKey("");
+    const { show } = await open();
+    show();
+    fireEvent.change(await screen.findByLabelText("What do you make?"), { target: { value: "Tally" } });
+    expect(await screen.findByText("No model is ready to answer. Add a key in Settings first.", {}, later)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Invite my six" }).hasAttribute("disabled")).toBe(true);
+  });
 
   it("goes from one line to a grudge: invite six, show October, show November, and settle it by hand", async () => {
     const { app, show } = await open();
