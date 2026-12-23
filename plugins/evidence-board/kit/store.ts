@@ -1,6 +1,6 @@
 /** Where the board lives: one record per user, shared by the screen and the teammates' tools. */
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Board, type Edit, LONGEST, NO_BOARD, Refused } from "../ui/rules";
@@ -59,13 +59,16 @@ export const readBoard = (ctx: BlockContext): Board => refOf(ctx).state;
 
 /** Make the edits `plan` asks for on the board as it is now, in one step, all or none. A refusal comes back in words. */
 export async function editBoard(ctx: BlockContext, plan: (now: Board) => readonly Edit[]): Promise<{ board: Board; refused?: string }> {
-  return (await updateStateWith(refOf(ctx) as never, (now: Board) => {
-    try {
-      const board = apply(now, plan(now));
-      return { state: board, result: { board } } as never;
-    } catch (error) {
-      if (!(error instanceof Refused)) throw error;
-      return { state: now, result: { board: now, refused: error.message } } as never;
-    }
-  })) as { board: Board; refused?: string };
+  const write = () =>
+    updateStateWith(refOf(ctx) as never, (now: Board) => {
+      try {
+        const board = apply(now, plan(now));
+        return { state: board, result: { board } } as never;
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        return { state: now, result: { board: now, refused: error.message } } as never;
+      }
+    });
+  // Sleuth, Skeptic and the user can all write at once, and the write alone gives up after three tries.
+  return (await retryOnConflict(write)) as { board: Board; refused?: string };
 }

@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/evidence-board/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/evidence-board/ui/rules.ts
@@ -205,7 +205,7 @@ var resources = {
 var refOf = (ctx) => ctx.resources.evidenceBoard;
 var readBoard = (ctx) => refOf(ctx).state;
 async function editBoard(ctx, plan) {
-  return await updateStateWith(refOf(ctx), (now) => {
+  const write = () => updateStateWith(refOf(ctx), (now) => {
     try {
       const board = apply(now, plan(now));
       return { state: board, result: { board } };
@@ -214,6 +214,7 @@ async function editBoard(ctx, plan) {
       return { state: now, result: { board: now, refused: error.message } };
     }
   });
+  return await retryOnConflict(write);
 }
 
 // ../../plugins/evidence-board/kit/flow.ts

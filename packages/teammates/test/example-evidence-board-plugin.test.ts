@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { editBoard } from "../../../plugins/evidence-board/kit/store";
 import { apply, before, type Board, COUNTS, type Edit, forecast, freeSpot, LONGEST, MOST, NO_BOARD, Refused, SIZE, standings, strengthOf, sum, TALL, verdict, WIDE } from "../../../plugins/evidence-board/ui/rules";
 import { SAMPLE } from "../../../plugins/evidence-board/ui/sample";
 import { onCard } from "../../../plugins/evidence-board/ui/strings";
@@ -227,6 +228,16 @@ describe("evidence-board plugin", () => {
       const { output } = await edit(app, edits);
       expect(output, name).toEqual({ board: expected });
     }
+  });
+
+  it("keeps an edit that lost the race more often than one write retries", async () => {
+    let [stored, lost] = [board(), 0];
+    const updateState = async (change: (now: Board) => Board | Promise<Board>) => {
+      if ((lost += 1) <= 4) throw Object.assign(new Error("Someone else wrote first."), { code: "concurrent_modification" });
+      stored = await change(stored);
+    };
+    await editBoard({ resources: { evidenceBoard: { state: stored, updateState } } } as never, () => [theory("a")]);
+    expect(stored.cards.map((card) => card.id)).toEqual(["a"]);
   });
 
   it("loses neither of two edits made at once", async () => {
