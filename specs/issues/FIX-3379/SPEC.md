@@ -79,7 +79,7 @@ The list already holds the retry loop for `generate`. The stream loop gets the s
 ## What stays as it is
 
 - `retryPolicy`'s fields, defaults and where it is set. A generator's model array keeps its fixed `{ maxAttemptsPerModel: 2, baseDelayMs: 1000, maxDelayMs: 10000 }`.
-- What is retryable (`isRetryableError`), and what is not: a non-retryable error, a provider-load error and a message-prepare failure move to the next model at once, as today.
+- What is retryable (`isRetryableError`), and what happens to what is not, which differs by path today and stays so. A provider-load error and a message-prepare failure move to the next model at once on every path. Any other non-retryable error (a 400, an auth failure) moves to the next model on `generate`, and on a stream fails the call with the provider's own error (pinned by `fallback-model.test.ts`, "still surfaces an arbitrary non-retryable error"). The shared helper keeps that split; it only adds attempts for a retryable error.
 - A multi-step call through a list (`generate` or `stream` with more than one step, used only by direct callers of `createFallbackModel`; the generator runs its own step loop) is not marked and behaves as today: the SDK retries inside each step, and restarting the whole call would run its tools again.
 - A stall is FIX-861's: it is not retryable, so it is not retried on the same model.
 - A model that is not in a list (D2).
