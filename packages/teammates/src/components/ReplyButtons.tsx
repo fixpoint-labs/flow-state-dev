@@ -14,7 +14,7 @@ import type { TeammatesReplyButtonProps } from "./fill-props";
 
 /** The look of a button under a reply, Copy's included. Shown on hover or focus, and always where there is no hover. */
 export const REPLY_BUTTON =
-  "inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:opacity-100";
+  "inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-3 pointer-coarse:opacity-100";
 
 /** The button a plugin draws: its words and its click, in {@link REPLY_BUTTON}'s look. */
 function ReplyButton({ onClick, disabled, children }: ComponentProps<TeammatesReplyButtonProps["ReplyButton"]>) {
@@ -28,7 +28,7 @@ function ReplyButton({ onClick, disabled, children }: ComponentProps<TeammatesRe
 /** Says on the console why a fill's button isn't drawn. */
 const report = (fill: UiSlotFill, problem: string, ...rest: unknown[]) => console.error(`teammates: a plugin's reply button, "${fill.title ?? fill.key}", ${problem}`, ...rest);
 
-/** The load errors reported, by fill and error: every conversation opened reads the slot again. */
+/** The load errors reported, by fill and error: every conversation opened reads the slot again. A rebuild that fails the same way says nothing new. */
 const unloaded = new Set<string>();
 /** The fills that threw and were reported. A rebuilt fill is a new component, so it is reported again. */
 const threw = new WeakSet<ComponentType<any>>();
