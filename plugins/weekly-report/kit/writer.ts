@@ -1,7 +1,7 @@
 /** What a model is told about the week. It gets no tools, and it can't add a fact: only say one in fewer words. */
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { z } from "zod";
-import { type Fact, LONGEST } from "../ui/rules";
+import type { Fact } from "../ui/rules";
 
 /** Small models that write a plain sentence well. Teammates runs its own helper calls on the first. */
 const SMALL = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
