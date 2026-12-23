@@ -1,4 +1,7 @@
-/** The one way Teammates links a pull request: every `<a>` to one is drawn here. */
+/**
+ * How Teammates links a pull request. The shared landed line (`LandedOutcome`) draws a
+ * link of its own, so the popup hands it only an address this file would link.
+ */
 import type { HTMLAttributes } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
 import { safePullRequestUrl } from "../lib/pull-requests";
