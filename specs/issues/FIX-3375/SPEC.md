@@ -20,7 +20,7 @@
 |---|---|
 | **The real need** | From the AI SDK review on 2026-12-22, Jake: *"What is new in AI SDK since the version we have in our repo, and what could we be making better use of?"* Stream retries (`streamRetries`, AI SDK 7.1) was on the list. FIX-3372: *"After output has started, a provider failure either fails the turn with the partial text kept and a named error, or the partial answer is withdrawn before the next model's answer is shown. Never both answers."* |
 | **Smaller, and rejected** | "Turn on `streamRetries`." The SDK keeps a failed attempt's text in the stream it hands FSD and gives no signal that a retry began (POC `retry.mjs`, case B), so the person would see `partial1 Final answer.`, which is FIX-3372's bug on every provider, not only on fallback lists |
-| **Bigger, and not this issue's** | Retrying a connection that dropped with no error part (the SDK has no mid-stream retry for a thrown read error, POC case G). Retrying a stall mid-answer (FIX-861 D2 fails the turn; this change removes that decision's reason, so it can be revisited there). Withdrawing text from a step that already ran an FSD tool |
+| **Bigger, and not this issue's** | Retrying a connection that dropped with no error part (POC case G; FSD's loop could, but it is a separate call). Retrying a stall mid-answer (FIX-861 D2 fails the turn; this change removes that decision's reason, so it can be revisited there). Withdrawing text from a step that already ran an FSD tool |
 | **Not done if** | The check runs against a mock `GeneratorModel` instead of the real AI SDK adapter · the reply ever shows the half answer and the new one together, live or after a reload · the half answer goes back to the model in a later turn's history · a non-retryable mid-answer error is retried · a fallback list moves on after an FSD tool ran in the failed call · the new attempt's reasoning is appended to the failed attempt's in one item · an earlier step's text or tool result is withdrawn with the failing step · the answer only appears at the end of the step (buffered, not streamed) · a failed turn carries no named error, or loses its half answer · a reload mid-stream or after a failed turn shows text the live view did not |
 
 ```mermaid
@@ -48,7 +48,7 @@ The check grades four readings of the same turn, each on its own line: the store
 
 Before a model step starts again, FSD takes back the text that step had shown. One retry for a retryable mid-answer error, and the same clean-up when a fallback list moves on. An error that is not retried now fails the turn with the error named; today it ends the turn as if the half answer were the reply.
 
-One side effect a person can see: while a retry is possible, the SDK holds back a step's tool-input parts until the step ends, so an app that shows a tool call's arguments as they form gets them in one burst at the end of the step instead ([D1](DECISIONS.md#d1) prices it).
+The retry is FSD's own: the adapter makes the step's model call again. Only a step that had not started a tool call when it failed is retried; one that had fails the turn, so a half-formed tool call never needs withdrawing.
 
 **What an author writes: nothing.** Both behaviours are on for every generator. For someone writing their own `GeneratorModel`, one stream chunk is added:
 
@@ -68,23 +68,23 @@ One side effect a person can see: while a retry is possible, the SDK holds back 
 
 ```mermaid
 flowchart LR
-  P["provider · error part mid-answer"] --> SDK["AI SDK · onError"]
-  SDK -->|"retryable, first time · retry: true"| A["adapter · new attempt seen · yields step_reset"]
-  SDK -->|"otherwise"| F["fallback list"]
-  F -->|"next model, no FSD tool ran"| R2["fallback · yields step_reset"]
+  P["provider · error part mid-answer"] --> AD["adapter · reads the whole attempt"]
+  AD -->|"retryable, first time, no tool call started · wait, call again"| A["adapter · yields step_reset"]
+  AD -->|"otherwise · throws ModelStreamError"| F["fallback list"]
+  F -->|"retryable · next model"| R2["fallback · yields step_reset"]
   F -->|"no next model"| T["turn fails · half answer kept · error named"]
   A --> G["generator · message text back to step start"]
   R2 --> G
   G -->|"content.added on the same part"| V["the person's view · one answer"]
 ```
 
-The SDK reruns the step when its `onError` asks for a retry (`streamRetries: 0` with `{ retry: true }`), but it hands FSD the failed attempt's text and the new attempt's text in one stream with nothing between them (POC case D). The adapter marks the seam inside the stream: the SDK builds a fresh `experimental_transform` for each attempt, and the adapter's transform puts a marker part at the head of every attempt after the first, so the marker sits between the two attempts' parts whatever the pipeline buffers. FSD then rewinds the message to the text it had when the step began and re-places the content part with `content.added`, which the client already treats as "replace the part at this index" and which the engine's item snapshot will treat the same way.
+FSD already makes one SDK call per step (`streamStep`), so the adapter retries by making that call again: it reads the failed attempt to its end, sees the error part, waits, yields `step_reset`, and streams the second attempt. The reset sits between the attempts because the first is fully read before the second starts. No SDK stream retry, so no seam to detect, and tool input keeps streaming live. FSD then rewinds the message to the text it had when the step began and re-places the content part with `content.added`, which the client already treats as "replace the part at this index" and which the engine's item snapshot will treat the same way.
 
 ## What stays as it is
 
 - A failure before any output is still retried by the SDK's `maxRetries` (2, the SDK's default), and a fallback list still moves on when a model sends nothing.
 - A dropped connection mid-answer and a stall mid-answer still fail the turn with the half answer kept.
-- The text a model step gets back for the next step already excludes a failed attempt: the SDK settles only the attempt that finished. This change fixes what the person sees and what is stored.
+- The next step's messages come from the attempt that finished, as one step's call result does today. This change fixes what the person sees and what is stored.
 - Earlier steps of the same turn, their tool calls and their text, are never withdrawn. Only the failing step's answer text.
 
 ## What's already here, and the debt
@@ -92,42 +92,43 @@ The SDK reruns the step when its `onError` asks for a retry (`streamRetries: 0` 
 | Already here | What this does with it |
 |---|---|
 | Ways to try a model call again: the SDK's `maxRetries` (before any output), the fallback list's `maxAttemptsPerModel` and next-model step (`fallbackModel.ts`), a block's `retry` policy (reruns the whole generator block). Searched `retry`, `maxAttempts`, `fallback`, `attempt` across `packages/` | **Leaves alone.** None runs after output has started without repeating it. This would be the fourth way to try a model call again, and the only one that keeps the turn's earlier steps. The closest, the SDK's `maxRetries`, is the same retry before output |
-| Which errors are retryable: core's `isRetryableError` (`fallbackModel.ts`), which the fallback list uses | **Reuses.** The adapter's `onError` asks it, so the retry and the fallback list agree on one rule; it already reads an error's `isRetryable`, which the SDK's `StreamProviderError` carries |
+| Which errors are retryable: core's `isRetryableError` (`fallbackModel.ts`), which the fallback list uses | **Reuses, and extends.** The adapter's retry asks it, so the retry and the fallback list agree on one rule. It learns to read through a `ModelStreamError` to its cause; it already reads an error's `isRetryable`, which the SDK's `StreamProviderError` carries |
 | FIX-3373 (a fallback list that moved on doesn't record why) | **Leaves to it.** This spec's trace records the adapter's own retry; why a fallback list moved on stays FIX-3373's |
-| The SDK's stream retry (`streamRetries`, `onError` returning `{ retry: true }`, AI SDK 7.1, FIX-3363) | **Builds on.** FSD asks for the retry; the SDK reruns the step and keeps earlier steps |
+| The SDK's stream retry (`streamRetries`, `onError` returning `{ retry: true }`, AI SDK 7.1, FIX-3363) | **Considered, not used.** It hands FSD both attempts in one stream with no seam, so FSD would have to mark the seam itself, and while a retry is possible it holds back every tool-input part until the step ends. FSD's per-step call is already the unit to retry |
 | `content.added` re-placing a part at an index that already exists (`request-stream-store.ts` `placeContentAt`, "overwriting is intentional") | **Builds on, and extends.** It is the withdrawal. It gets one change: it drops deltas still queued for that part, as `content.done` already does (POC `reset.mts`: without it, a frame that holds both brings the half answer back) |
 | `item.updated` (shallow patch) | **Considered, not used.** It could patch `content`, but it does not touch the queued deltas either, and `content.added` already names the part |
-| `createFallbackModel`'s stream path, which moves on after output on a retryable error (FIX-3372) | **Extends.** It yields `step_reset` before the next model's first chunk, and moves on mid-answer only when no FSD tool ran in the failed call |
+| `createFallbackModel`'s stream path, which moves on after output on a retryable error (FIX-3372) | **Extends.** It yields `step_reset` before the next model's first chunk. Mid-answer it moves on only on the step path (`streamStep`); a model without `streamStep` fails the turn mid-answer instead |
 | FIX-3372 (fallback mid-answer shows two answers) | **Folded in.** Its outcome, "never both answers", is this spec's D3. FIX-3372 closes when this ships |
 | FIX-861 D2 (a stall mid-answer fails the turn) | **Kept.** Its reason was the doubled answer, which this removes; revisiting it is FIX-861's call, not this one |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | A `step_reset` stream chunk on `GeneratorModelStreamChunk` | `finish` · an error chunk · ending the stream | Each of those ends the step. The step goes on, and the generator must know to rewind before the next text. Composed: same chunk union, no payload |
-| One mid-answer retry in the AI SDK adapter, retryable errors only | `streamRetries: N` · `maxRetries` | `streamRetries` retries every mid-answer error part, retryable or not (POC case C). `maxRetries` stops at the first output. Composed: `streamRetries: 0` plus an `onError` that asks once when the error is retryable (case D) |
+| One mid-answer retry in the AI SDK adapter's `streamStep`, retryable errors only | `streamRetries` (with or without `onError`) · `maxRetries` | `streamRetries` retries every mid-answer error part, retryable or not (POC case C), shows both attempts with no seam (case B), and holds back tool input. `maxRetries` stops at the first output. Composed: the step call the adapter already makes, made once more |
 | Rewinding the message to the step's start | `content.added` | Composed: the rewind is a `content.added` on the existing part |
 | Dropping queued deltas on `content.added` | `content.done`'s same rule | Composed: one line, the same rule |
 | The engine's item snapshot replacing a part on `content.added` | `content.delta`'s in-place update of the snapshot (`response-emitter.ts` `applyDelta`) | Composed: the same in-place update, replacing instead of appending. Without it a reload, a resume or a failed turn's stored message holds both attempts |
 | `fsdev chat` and `fsdev run` handling `content.added` | Their `content.delta` handling | Composed: run maps it to a `content_added` line; chat ends the line and prints a "retrying" note |
+| Text-to-speech handling `content.added` on a text part | Its `content.delta` and `content.done` handling (`tts-emitter-hook.ts`), `SentenceBuffer.clear()` | Composed: clear that item's sentence buffer and drop its queued sentences. Audio already played can't be taken back |
 
 | The debt | |
 |---|---|
 | **Removes** | The doubled answer on a fallback list (FIX-3372). A mid-answer provider error passed off as a finished answer |
-| **Adds** | One stream chunk kind on a public type: permanent by design. A fourth way to try a model call again: permanent by design; it is the only one that works after output started |
+| **Adds** | One stream chunk kind on a public type: permanent by design. A fourth way to try a model call again: it is the only one that works after output started. The fallback list's stream path still tries each model once, because a restart used to double the text; with `step_reset` one restartable-stream rule could serve both, filed as FIX-3379 |
 | **Leaves** | A `GeneratorModel` not built on the AI SDK adapter gets no mid-answer retry (it can still yield `step_reset`). The block `retry` policy reruns a whole generator after a failure and starts a second message, so the doubled-answer shape remains there; not changed here, filed as FIX-3376. A stall mid-answer still fails the turn (FIX-861 D2) |
 
 **Net: down, a little.** One chunk kind and one retry added; a doubled-answer bug removed, and `content.added` made to mean "replace this part" in every reader (client, engine snapshot, terminal) instead of only the client.
 
 ## Sign off
 
-**[The goal](#the-goal-and-how-well-know-its-met), at that size:** a retryable provider error mid-answer is retried once, and the person and the history see one answer whichever way it ends. If wrong: we want more than one retry (the SDK caps a retry its `onError` asks for at one per step, so more needs an SDK change or its non-selective `streamRetries: N`), or dropped connections retried too (needs SDK support).
+**[The goal](#the-goal-and-how-well-know-its-met), at that size:** a retryable provider error mid-answer is retried once, and the person and the history see one answer whichever way it ends. If wrong: we want more than one retry (a count on FSD's own loop, additive), or dropped connections retried too (the same loop could, a later call).
 
 **[The debt](#whats-already-here-and-the-debt), net down a little:** one chunk kind and one retry in, FIX-3372's doubled answer out. If wrong: the chunk kind turns out to need a payload (which step), an additive field.
 
-1. **[D1](DECISIONS.md#d1) · Retry a mid-answer provider error once, instead of failing the turn.** If wrong: a provider whose mid-answer errors are not transient costs one wasted call each time, the person sees text appear, vanish and restart, and tool-input progress arrives in a burst at step end for nothing.
+1. **[D1](DECISIONS.md#d1) · Retry a mid-answer provider error once, instead of failing the turn.** If wrong: a provider whose mid-answer errors are not transient costs one wasted call each time, and the person sees text appear, vanish and restart.
 2. **[D2](DECISIONS.md#d2) · The half answer is replaced in place; the reply shows only the answer that finished.** If wrong: someone wanted to see what was cut off, which then lives only in the trace.
-3. **[D3](DECISIONS.md#d3) · A fallback list that fails mid-answer clears the half answer and moves on, unless an FSD tool already ran.** If wrong: a list that should fail fast mid-answer now spends a second model call.
+3. **[D3](DECISIONS.md#d3) · A fallback list that fails mid-answer clears the half answer and moves on.** If wrong: a list that should fail fast mid-answer now spends a second model call.
 
 **Open: none.** D1 is the one to weigh: it is the "skip stream retries" fork. Its card prices both sides. The reasoning, what lost and what each locks in: [DECISIONS.md](DECISIONS.md).
 
-*Size: one chunk kind, one retry rule and a seam marker in the adapter, a rewind in the generator, one guard in the fallback stream path, one rule each in the client store, the engine's snapshot and the two `fsdev` readers. Feature, core, engine, client and fsdev. Blocks nothing; FIX-861 touches the same adapter and fallback guard, so whichever lands second rebases.*
+*Size: one chunk kind, a retry loop in the adapter's `streamStep`, a rewind in the generator, `step_reset` in the fallback stream path, one rule each in the client store, the engine's snapshot, text-to-speech and the two `fsdev` readers. Feature, core, engine, client and fsdev. Blocks nothing; FIX-861 touches the same adapter and fallback guard, so whichever lands second rebases.*
