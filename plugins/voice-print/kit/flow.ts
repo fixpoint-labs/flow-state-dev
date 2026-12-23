@@ -2,7 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { allowed, arrived, asked, type Drafts, dropped, finished, LONGEST, NO_DRAFTS, NO_VOICE, putBack, removed, reworded, taken, typed, type Voice } from "../ui/rules";
+import { allowed, arrived, asked, cleared, type Drafts, dropped, finished, LONGEST, NO_DRAFTS, putBack, removed, reworded, taken, typed, type Voice } from "../ui/rules";
 import { learn, learnInput } from "./learn";
 import { changeDrafts, changeVoice, draftSchema, readDrafts, readVoice, resources, ruleSchema, told, voiceSchema } from "./store";
 
@@ -49,9 +49,9 @@ const actions = [
   onVoice("putBack", z.object({ rule: ruleSchema, at: z.number().int().min(0) }), (now, input) => putBack(now, input.rule, input.at)),
   onVoice("allow", z.object({ worker: z.string().min(1).max(200), on: z.boolean() }), (now, input) => allowed(now, input.worker, input.on)),
   action("forget", z.object({}), async (_input, ctx) => {
-    // The drafts first: edits being read now find theirs gone and teach nothing.
+    // The drafts first: edits being read now find theirs gone. Any that looked just before are stopped by `cleared`.
     await changeDrafts(ctx, (now) => ({ ...NO_DRAFTS, version: now.version + 1 }));
-    await changeVoice(ctx, (now) => ({ ...NO_VOICE, writers: now.writers, version: now.version + 1 }));
+    await changeVoice(ctx, cleared);
   }),
 ];
 

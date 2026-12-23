@@ -2,12 +2,12 @@
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { compare } from "../ui/edits";
-import { editsInWords, type Found, learned, LONGEST, MOST, read, reading } from "../ui/rules";
+import { answered, editsInWords, type Found, learned, LONGEST, MOST, read, reading } from "../ui/rules";
 import { changeDrafts, changeVoice, readVoice, resources } from "./store";
 
 /** `model` is the app's own, which the page reads from Teammates: a plugin can't on the server. */
 export const learnInput = z.object({ id: z.string().min(1).max(80), model: z.string().min(1).max(200) });
-const job = z.object({ id: z.string(), model: z.string(), edits: z.string(), rules: z.string(), dropped: z.string() });
+const job = z.object({ id: z.string(), model: z.string(), edits: z.string(), rules: z.string(), dropped: z.string(), since: z.number(), cleared: z.number() });
 const answer = z.object({
   rules: z.array(
     z.object({
@@ -24,7 +24,8 @@ const begin = handler({
   outputSchema: job,
   resources,
   execute: async (input, ctx) => {
-    const { drafts } = await changeDrafts(ctx, (now) => reading(now, input.id, Date.now()));
+    const since = Date.now();
+    const { drafts } = await changeDrafts(ctx, (now) => reading(now, input.id, since));
     const draft = drafts.find((one) => one.id === input.id)!;
     const voice = readVoice(ctx);
     return {
@@ -33,6 +34,8 @@ const begin = handler({
       edits: editsInWords(compare(draft.original, draft.final).edits),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
       dropped: voice.dropped.map((text) => `- ${text}`).join("\n") || "None.",
+      since,
+      cleared: voice.cleared,
     };
   },
 });
@@ -65,13 +68,15 @@ const store = handler({
   parentInputSchema: job,
   resources,
   execute: async (found, ctx) => {
-    const { id } = ctx.parent!.input;
-    // What is stored now, not what this turn read before the model took its time.
-    const draft = (await changeDrafts(ctx, (now) => now)).drafts.find((one) => one.id === id);
-    // Removed meanwhile: its edits aren't the user's to learn from any more.
-    if (draft === undefined) return { ok: false };
-    await changeVoice(ctx, (now) => learned(now, draft, compare(draft.original, draft.final).edits.slice(0, MOST.edits), found.rules as Found[]));
-    await changeDrafts(ctx, (now) => read(now, id, null));
+    const { id, since, cleared } = ctx.parent!.input;
+    // Later than `since` even in the same millisecond, so it is this try's alone.
+    const at = Math.max(Date.now(), since + 1);
+    const draft = (await changeDrafts(ctx, (now) => answered(now, id, since, at))).drafts.find((one) => one.id === id);
+    // Removed meanwhile, or read by a later try: this answer teaches nothing.
+    if (draft === undefined || draft.learning !== "reading" || draft.readingSince !== at) return { ok: false };
+    // Checked in the same step that stores the rules: a deletion of everything is never undone by an answer under way.
+    await changeVoice(ctx, (now) => now.cleared !== cleared ? now : learned(now, draft, compare(draft.original, draft.final).edits.slice(0, MOST.edits), found.rules as Found[]));
+    await changeDrafts(ctx, (now) => read(now, id, at, null));
     return { ok: true };
   },
 });
@@ -82,7 +87,7 @@ const lost = handler({
   parentInputSchema: job,
   resources,
   execute: async (_error, ctx) => {
-    await changeDrafts(ctx, (now) => read(now, ctx.parent!.input.id, "The edits couldn't be read. Your draft and its edits are safe."));
+    await changeDrafts(ctx, (now) => read(now, ctx.parent!.input.id, ctx.parent!.input.since, "The edits couldn't be read. Your draft and its edits are safe."));
     return { ok: false };
   },
 });

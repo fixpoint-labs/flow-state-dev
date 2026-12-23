@@ -3,20 +3,20 @@ import { defineResource } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Drafts, NO_DRAFTS, NO_VOICE, Refused, type Voice } from "../ui/rules";
+import { type Drafts, LONGEST, MOST, NO_DRAFTS, NO_VOICE, Refused, type Voice } from "../ui/rules";
 
-const proof = z.object({ draft: z.string(), title: z.string(), edit: z.number(), before: z.string(), after: z.string() });
-export const ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(400), learned: z.string().max(400).nullable(), proofs: z.array(proof).max(12) });
-export const voiceSchema = z.object({ rules: z.array(ruleSchema), dropped: z.array(z.string()), writers: z.array(z.string()), version: z.number() });
+const proof = z.object({ draft: z.string().max(80), title: z.string().max(80), edit: z.number(), before: z.string().max(LONGEST.quote), after: z.string().max(LONGEST.quote) });
+export const ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(LONGEST.rule), learned: z.string().max(LONGEST.rule).nullable().default(null), proofs: z.array(proof).max(MOST.proofs) });
+export const voiceSchema = z.object({ rules: z.array(ruleSchema), dropped: z.array(z.string()), writers: z.array(z.string()), cleared: z.number(), version: z.number() });
 export const draftSchema = z.object({
   id: z.string(),
   title: z.string(),
   ask: z.string(),
   by: z.string(),
-  turn: z.object({ flow: z.string(), request: z.string() }).nullable(),
+  turn: z.object({ flow: z.string(), request: z.string() }).nullable().default(null),
   state: z.enum(["writing", "ready", "done"]),
-  problem: z.string().nullable(),
-  rules: z.number().nullable(),
+  problem: z.string().nullable().default(null),
+  rules: z.number().nullable().default(null),
   original: z.string(),
   final: z.string(),
   words: z.number(),
@@ -37,7 +37,9 @@ export const resources = {
 
 type Refs = { voicePrint: { readonly state: Voice }; voicePrintDrafts: { readonly state: Drafts } };
 const refs = (ctx: BlockContext) => ctx.resources as unknown as Refs;
+/** The rules and who follows them, as this turn loaded them. */
 export const readVoice = (ctx: BlockContext): Voice => refs(ctx).voicePrint.state;
+/** The drafts, as this turn loaded them. */
 export const readDrafts = (ctx: BlockContext): Drafts => refs(ctx).voicePrintDrafts.state;
 
 /** Change one record in one step, so two windows never lose each other's change. A refusal is thrown, and nothing is stored. */
@@ -46,7 +48,9 @@ const change = <T extends object>(ref: unknown, next: (now: T) => T): Promise<T>
     const state = next(now);
     return { state, result: state } as never;
   }) as Promise<T>;
+/** Change the rules. Answers with what is stored now; a `Refused` is thrown, and nothing is stored. */
 export const changeVoice = (ctx: BlockContext, next: (now: Voice) => Voice) => change(refs(ctx).voicePrint, next);
+/** Change the drafts, in the same way. */
 export const changeDrafts = (ctx: BlockContext, next: (now: Drafts) => Drafts) => change(refs(ctx).voicePrintDrafts, next);
 
 /** Run `make`; a refusal comes back in words instead of failing the request. */

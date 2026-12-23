@@ -112,6 +112,21 @@ describe("voice-print screens", () => {
     await waitFor(async () => expect((await editor()).value).toBe("Fewer words."), later);
   }, 30_000);
 
+  it("saves what was typed when the sheet closes while a save is still on its way, and that save fails", async () => {
+    const { app, show } = await open();
+    await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
+    let fail: ((error: Error) => void) | undefined;
+    const page = show({ item: "d" }, (input, init) => {
+      if (fail === undefined && init?.method === "POST" && String(input).includes("typed")) return new Promise((_done, failed) => (fail = failed));
+      return app.fetcher(input, init);
+    });
+    fireEvent.change(await editor(), { target: { value: "Some words." } });
+    await waitFor(() => expect(fail).toBeDefined(), later);
+    page.unmount();
+    fail!(new Error("offline"));
+    await waitFor(async () => expect(((await app.client().view(viewRef(SLUG, "draft"), { id: "d" } as never)).value as { draft: { final: string } }).draft.final).toBe("Some words."), later);
+  }, 30_000);
+
   it("keeps an undo made just after a pause", async () => {
     const { app, show } = await open();
     await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
@@ -126,7 +141,7 @@ describe("voice-print screens", () => {
   }, 30_000);
 
   it("fetches a draft after a check that failed, keeps the next request typed meanwhile, and says when one was lost", async () => {
-    const { app, show } = await open(model(["We ship today, and that is the news."]).resolver);
+    const { app, show } = await open(model(["We ship today, and that is the news.", "The second try."]).resolver);
     const session = await app.client().flow("agent").createSession({ state: { workerId: "teammates.writer" } });
     const sent = await app.client().flow("agent").send("respond", { message: "Write it" }, { sessionId: session.id });
     await sent.result();
@@ -142,7 +157,12 @@ describe("voice-print screens", () => {
     expect(screen.queryByLabelText(field)).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: /^Learn from/ }));
     expect(((await screen.findByLabelText(/What’s next to write|Ask for another/, {}, later)) as HTMLTextAreaElement).value).toBe("Half typed");
-    expect(await screen.findByText("Didn’t come", {}, later)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /Another.*Didn’t come/ }, later));
+    expect(await screen.findByText("The draft was lost.", {}, later)).toBeTruthy();
+    // Asked again, it comes, and the lost one is gone.
+    fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
+    expect((await editor()).value).toBe("The second try.");
+    await waitFor(() => expect(screen.queryByText("Didn’t come")).toBeNull(), later);
   }, 40_000);
 
   it("opens an older draft that the short list leaves out", async () => {
@@ -172,6 +192,10 @@ describe("voice-print screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }, later));
     expect(await screen.findByRole("button", { name: "Delete “Start with the news.”" }, later)).toBeTruthy();
     expect(screen.getByText(/You reworded it from “No greeting\.”/)).toBeTruthy();
+    // With its only draft removed, the next can still be asked for.
+    await act(app, "remove", { id: "d" });
+    await waitFor(() => expect(document.querySelector(".vp-line")).toBeNull(), later);
+    expect(screen.getByLabelText(/Ask for another/)).toBeTruthy();
   }, 30_000);
 
   it("says so when Teammates isn't answering, and keeps what is on screen", async () => {

@@ -8,7 +8,8 @@ export const mixin = defineMixin({
   resources: voiceResources,
   presets: {
     // On for every teammate, so the switch on the screen decides, not a file.
-    voice: { context: (_input, ctx) => inWords(readVoice(ctx), String((ctx.session?.state as { workerId?: unknown } | undefined)?.workerId ?? "")) },
+    // Under a tag, so core escapes it: the rules quote drafts, and a draft may quote anything.
+    voice: { context: { howTheUserWrites: (_input, ctx) => inWords(readVoice(ctx), String((ctx.session?.state as { workerId?: unknown } | undefined)?.workerId ?? "")) || null } },
     default: ["voice"],
   },
 });

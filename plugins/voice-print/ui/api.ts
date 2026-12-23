@@ -13,7 +13,9 @@ export interface Shown {
   readonly version: number;
 }
 
+/** The rules, who follows them, and the drafts without their text, live. */
 export const useShown = () => useLive<Shown>(FLOW, "show");
+/** One draft with its text, live. Null when it is gone. */
 export const useDraft = (id: string) => useLive<{ draft: Draft | null; version: number }>(FLOW, "draft", { id });
 
 export type Act = (action: string, input?: Record<string, unknown>) => Promise<{ id?: string } | undefined>;
@@ -101,7 +103,10 @@ export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
   const client = usePageClient();
   const waiting = useRef(new Set<string>());
   const gone = useRef(false);
+  const latest = useRef(drafts);
+  latest.current = drafts;
   const [tries, setTries] = useState(0);
+  // An answer that lands after the screen closed is left to the next one that opens.
   useEffect(() => {
     gone.current = false;
     return () => {
@@ -109,6 +114,8 @@ export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
     };
   }, []);
   useEffect(() => {
+    /** Nothing waits for it any more: the screen closed, or the draft was removed or asked for again. */
+    const over = (id: string) => gone.current || latest.current?.some((draft) => draft.id === id) !== true;
     for (const { id, turn, state, problem } of drafts ?? []) {
       if (state !== "writing" || turn === null || problem !== null || waiting.current.has(id)) continue;
       waiting.current.add(id);
@@ -118,13 +125,13 @@ export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
         .result({ pollMs: 600 })
         .then(
           (done) => {
-            if (gone.current) return;
+            if (over(id)) return;
             const text = typeof done.output === "string" ? done.output.trim() : "";
-            return act("arrived", done.status === "completed" && text !== "" ? { id, text } : { id, problem: `The draft didn't come. ${done.error?.message ?? "The conversation says why."}`.slice(0, 400) });
+            return act("arrived", done.status === "completed" && text !== "" ? { id, text } : { id, problem: done.status === "interrupted" ? "Teammates stopped while this was being written." : `The draft didn't come. ${done.error?.message ?? "The conversation says why."}`.slice(0, 400) });
           },
           (error: { status?: number }) => {
-            if (gone.current) return;
-            if (error.status === 404) return act("arrived", { id, problem: "The draft was lost. Ask for it again." });
+            if (over(id)) return;
+            if (error.status === 404) return act("arrived", { id, problem: "The draft was lost." });
             // Teammates isn't answering. Look again in a moment.
             return new Promise((done) => setTimeout(done, 3_000));
           },

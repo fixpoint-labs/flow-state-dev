@@ -46,7 +46,7 @@ function kept(a, b) {
   const table = new Uint16Array((n + 1) * wide);
   for (let i = n - 1; i >= 0; i -= 1) {
     for (let j = m - 1; j >= 0; j -= 1) {
-      table[i * wide + j] = same(from + i, from + j) ? table[(i + 1) * wide + j + 1] + 1 : Math.max(table[(i + 1) * wide + j], table[i * wide + j + 1]);
+      table[i * wide + j] = same(from + i, from + j) ? table[(i + 1) * wide + j + 1] + (isWord(a[from + i]) ? 2 : 1) : Math.max(table[(i + 1) * wide + j], table[i * wide + j + 1]);
     }
   }
   const pairs = Array.from({ length: from }, (_, at) => [at, at]);
@@ -56,7 +56,8 @@ function kept(a, b) {
     else j += 1;
   }
   for (let at = tail; at > 0; at -= 1) pairs.push([a.length - at, b.length - at]);
-  return pairs;
+  const beside = ([i, j], next) => next !== void 0 && Math.abs(next[0] - i) === 1 && Math.abs(next[1] - j) === 1;
+  return pairs.filter((pair, at) => isWord(a[pair[0]]) || isBreak(a[pair[0]]) || beside(pair, pairs[at - 1]) || beside(pair, pairs[at + 1]) || pair[0] === a.length - 1 && pair[1] === b.length - 1);
 }
 function hunks(a, b) {
   const out = [];
@@ -159,11 +160,11 @@ var wordsOf = (text2) => tokens(text2).filter(isWord).length;
 
 // ../../plugins/voice-print/ui/rules.ts
 var WRITER = "teammates.writer";
-var NO_VOICE = { rules: [], dropped: [], writers: [WRITER], version: 0 };
+var NO_VOICE = { rules: [], dropped: [], writers: [WRITER], cleared: 0, version: 0 };
 var NO_DRAFTS = { drafts: [], version: 0 };
 var MOST = { rules: 20, proofs: 12, perDraft: 6, texts: 12, drafts: 40, dropped: 40, edits: 40 };
 var LONGEST = { rule: 160, ask: 600, draft: 6e3, quote: 160 };
-var PATIENCE = 12e4;
+var PATIENCE = 6e4;
 var Refused = class extends Error {
 };
 var freshId = (prefix) => prefix + Array.from(crypto.getRandomValues(new Uint8Array(5)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -223,7 +224,7 @@ function arrived(now, id2, answer3) {
 }
 function taken(now, reply) {
   const text2 = written(reply.text);
-  const same = now.drafts.find((one) => one.id === reply.id) ?? now.drafts.find((one) => one.original !== "" && one.original === text2.original);
+  const same = now.drafts.find((one) => one.id === reply.id) ?? now.drafts.find((one) => one.ask !== "" && one.original === text2.original);
   if (same !== void 0) return { drafts: now, id: same.id };
   return { drafts: save(now, [...now.drafts, { ...BLANK, ...text2, id: reply.id, by: reply.by, title: titleOf(text2.original) }]), id: reply.id };
 }
@@ -248,7 +249,16 @@ function reading(now, id2, at) {
   return put(now, { ...draft2, learning: "reading", readingSince: at, problem: null });
 }
 var isReading = (draft2, at) => draft2.learning === "reading" && at - draft2.readingSince < PATIENCE;
-var read = (now, id2, problem) => now.drafts.some((one) => one.id === id2) ? put(now, { ...find(now, id2), learning: problem === null ? "read" : "waiting", problem }) : now;
+var ours = (now, id2, since) => now.drafts.find((one) => one.id === id2 && one.learning === "reading" && one.readingSince === since);
+function answered(now, id2, since, at) {
+  const draft2 = ours(now, id2, since);
+  return draft2 === void 0 ? now : put(now, { ...draft2, readingSince: at });
+}
+function read(now, id2, since, problem) {
+  const draft2 = ours(now, id2, since);
+  return draft2 === void 0 ? now : put(now, { ...draft2, learning: problem === null ? "read" : "waiting", problem });
+}
+var cleared = (now) => ({ ...NO_VOICE, writers: now.writers, cleared: now.cleared + 1, version: now.version + 1 });
 var removed = (now, id2) => ({ drafts: now.drafts.filter((one) => one.id !== id2), version: now.version + 1 });
 function learned(now, draft2, edits, found) {
   let rules = now.rules;
@@ -267,7 +277,7 @@ function learned(now, draft2, edits, found) {
     if (text2 === "" || text2.length > LONGEST.rule || now.dropped.some((old) => plain(old) === plain(text2))) continue;
     if (added >= MOST.perDraft || rules.length >= MOST.rules) continue;
     added += 1;
-    rules = [...rules, { id: freshId("r"), text: text2, learned: null, proofs }];
+    rules = [...rules, { id: freshId("r"), text: text2, learned: null, proofs: proofs.slice(-MOST.proofs) }];
   }
   return { ...now, rules, version: now.version + 1 };
 }
@@ -291,6 +301,7 @@ function dropped(now, id2) {
 }
 function putBack(now, rule, at) {
   if (now.rules.some((one) => one.id === rule.id)) return now;
+  if (!wordings(rule).every((text2) => now.dropped.includes(text2))) throw new Refused("That rule can't be brought back any more.");
   if (now.rules.length >= MOST.rules) throw new Refused(`Voice Print holds ${MOST.rules} rules. Delete one first.`);
   return { ...now, rules: [...now.rules.slice(0, at), rule, ...now.rules.slice(at)], dropped: now.dropped.filter((one) => !wordings(rule).includes(one)), version: now.version + 1 };
 }
@@ -320,18 +331,18 @@ import { z as z2 } from "zod";
 import { defineResource } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
-var proof = z.object({ draft: z.string(), title: z.string(), edit: z.number(), before: z.string(), after: z.string() });
-var ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(400), learned: z.string().max(400).nullable(), proofs: z.array(proof).max(12) });
-var voiceSchema = z.object({ rules: z.array(ruleSchema), dropped: z.array(z.string()), writers: z.array(z.string()), version: z.number() });
+var proof = z.object({ draft: z.string().max(80), title: z.string().max(80), edit: z.number(), before: z.string().max(LONGEST.quote), after: z.string().max(LONGEST.quote) });
+var ruleSchema = z.object({ id: z.string().min(1).max(40), text: z.string().max(LONGEST.rule), learned: z.string().max(LONGEST.rule).nullable().default(null), proofs: z.array(proof).max(MOST.proofs) });
+var voiceSchema = z.object({ rules: z.array(ruleSchema), dropped: z.array(z.string()), writers: z.array(z.string()), cleared: z.number(), version: z.number() });
 var draftSchema = z.object({
   id: z.string(),
   title: z.string(),
   ask: z.string(),
   by: z.string(),
-  turn: z.object({ flow: z.string(), request: z.string() }).nullable(),
+  turn: z.object({ flow: z.string(), request: z.string() }).nullable().default(null),
   state: z.enum(["writing", "ready", "done"]),
-  problem: z.string().nullable(),
-  rules: z.number().nullable(),
+  problem: z.string().nullable().default(null),
+  rules: z.number().nullable().default(null),
   original: z.string(),
   final: z.string(),
   words: z.number(),
@@ -367,7 +378,7 @@ async function told(make) {
 
 // ../../plugins/voice-print/kit/learn.ts
 var learnInput = z2.object({ id: z2.string().min(1).max(80), model: z2.string().min(1).max(200) });
-var job = z2.object({ id: z2.string(), model: z2.string(), edits: z2.string(), rules: z2.string(), dropped: z2.string() });
+var job = z2.object({ id: z2.string(), model: z2.string(), edits: z2.string(), rules: z2.string(), dropped: z2.string(), since: z2.number(), cleared: z2.number() });
 var answer = z2.object({
   rules: z2.array(
     z2.object({
@@ -383,7 +394,8 @@ var begin = handler({
   outputSchema: job,
   resources,
   execute: async (input, ctx) => {
-    const { drafts } = await changeDrafts(ctx, (now) => reading(now, input.id, Date.now()));
+    const since = Date.now();
+    const { drafts } = await changeDrafts(ctx, (now) => reading(now, input.id, since));
     const draft2 = drafts.find((one) => one.id === input.id);
     const voice = readVoice(ctx);
     return {
@@ -391,7 +403,9 @@ var begin = handler({
       model: input.model,
       edits: editsInWords(compare(draft2.original, draft2.final).edits),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
-      dropped: voice.dropped.map((text2) => `- ${text2}`).join("\n") || "None."
+      dropped: voice.dropped.map((text2) => `- ${text2}`).join("\n") || "None.",
+      since,
+      cleared: voice.cleared
     };
   }
 });
@@ -429,11 +443,12 @@ var store = handler({
   parentInputSchema: job,
   resources,
   execute: async (found, ctx) => {
-    const { id: id2 } = ctx.parent.input;
-    const draft2 = (await changeDrafts(ctx, (now) => now)).drafts.find((one) => one.id === id2);
-    if (draft2 === void 0) return { ok: false };
-    await changeVoice(ctx, (now) => learned(now, draft2, compare(draft2.original, draft2.final).edits.slice(0, MOST.edits), found.rules));
-    await changeDrafts(ctx, (now) => read(now, id2, null));
+    const { id: id2, since, cleared: cleared2 } = ctx.parent.input;
+    const at = Math.max(Date.now(), since + 1);
+    const draft2 = (await changeDrafts(ctx, (now) => answered(now, id2, since, at))).drafts.find((one) => one.id === id2);
+    if (draft2 === void 0 || draft2.learning !== "reading" || draft2.readingSince !== at) return { ok: false };
+    await changeVoice(ctx, (now) => now.cleared !== cleared2 ? now : learned(now, draft2, compare(draft2.original, draft2.final).edits.slice(0, MOST.edits), found.rules));
+    await changeDrafts(ctx, (now) => read(now, id2, at, null));
     return { ok: true };
   }
 });
@@ -444,7 +459,7 @@ var lost = handler({
   parentInputSchema: job,
   resources,
   execute: async (_error, ctx) => {
-    await changeDrafts(ctx, (now) => read(now, ctx.parent.input.id, "The edits couldn't be read. Your draft and its edits are safe."));
+    await changeDrafts(ctx, (now) => read(now, ctx.parent.input.id, ctx.parent.input.since, "The edits couldn't be read. Your draft and its edits are safe."));
     return { ok: false };
   }
 });
@@ -489,7 +504,7 @@ var actions = [
   onVoice("allow", z3.object({ worker: z3.string().min(1).max(200), on: z3.boolean() }), (now, input) => allowed(now, input.worker, input.on)),
   action("forget", z3.object({}), async (_input, ctx) => {
     await changeDrafts(ctx, (now) => ({ ...NO_DRAFTS, version: now.version + 1 }));
-    await changeVoice(ctx, (now) => ({ ...NO_VOICE, writers: now.writers, version: now.version + 1 }));
+    await changeVoice(ctx, cleared);
   })
 ];
 var line = draftSchema.omit({ original: true, final: true }).extend({ hasText: z3.boolean() });
@@ -535,7 +550,8 @@ var mixin = defineMixin({
   resources: voiceResources,
   presets: {
     // On for every teammate, so the switch on the screen decides, not a file.
-    voice: { context: (_input, ctx) => inWords(readVoice(ctx), String(ctx.session?.state?.workerId ?? "")) },
+    // Under a tag, so core escapes it: the rules quote drafts, and a draft may quote anything.
+    voice: { context: { howTheUserWrites: (_input, ctx) => inWords(readVoice(ctx), String(ctx.session?.state?.workerId ?? "")) || null } },
     default: ["voice"]
   }
 });

@@ -58,7 +58,10 @@ function tokens(text: string): Token[] {
 }
 const joined = (list: readonly Token[]) => list.map((token, at) => (at === 0 ? token.text : token.gap + token.text)).join("");
 
-/** Which tokens of `a` and `b` stay, as the longest run of matches in order. */
+/**
+ * Which tokens of `a` and `b` stay, as the longest run of matches in order. A word outweighs a mark, and a
+ * mark between two changes is no match: the full stop of one sentence isn't the full stop of the next.
+ */
 function kept(a: readonly Token[], b: readonly Token[]): [number, number][] {
   const same = (i: number, j: number) => a[i]!.text === b[j]!.text;
   let from = 0;
@@ -71,7 +74,7 @@ function kept(a: readonly Token[], b: readonly Token[]): [number, number][] {
   const table = new Uint16Array((n + 1) * wide);
   for (let i = n - 1; i >= 0; i -= 1) {
     for (let j = m - 1; j >= 0; j -= 1) {
-      table[i * wide + j] = same(from + i, from + j) ? table[(i + 1) * wide + j + 1]! + 1 : Math.max(table[(i + 1) * wide + j]!, table[i * wide + j + 1]!);
+      table[i * wide + j] = same(from + i, from + j) ? table[(i + 1) * wide + j + 1]! + (isWord(a[from + i]!) ? 2 : 1) : Math.max(table[(i + 1) * wide + j]!, table[i * wide + j + 1]!);
     }
   }
   const pairs: [number, number][] = Array.from({ length: from }, (_, at) => [at, at]);
@@ -81,7 +84,8 @@ function kept(a: readonly Token[], b: readonly Token[]): [number, number][] {
     else j += 1;
   }
   for (let at = tail; at > 0; at -= 1) pairs.push([a.length - at, b.length - at]);
-  return pairs;
+  const beside = ([i, j]: [number, number], next?: [number, number]) => next !== undefined && Math.abs(next[0] - i) === 1 && Math.abs(next[1] - j) === 1;
+  return pairs.filter((pair, at) => isWord(a[pair[0]]!) || isBreak(a[pair[0]]!) || beside(pair, pairs[at - 1]) || beside(pair, pairs[at + 1]) || pair[0] === a.length - 1 && pair[1] === b.length - 1);
 }
 
 interface Hunk {

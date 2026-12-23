@@ -7,9 +7,9 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compare } from "../../../plugins/voice-print/ui/edits";
-import { arrived, asked, type Draft, type Drafts, dropped, finished, type Found, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, plainText, putBack, reading, Refused, reworded, taken, typed, verdict, WRITER } from "../../../plugins/voice-print/ui/rules";
+import { answered, arrived, asked, type Draft, type Drafts, dropped, finished, type Found, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, plainText, putBack, read, reading, Refused, reworded, type Rule, taken, typed, verdict, WRITER } from "../../../plugins/voice-print/ui/rules";
 import { SAMPLE } from "../../../plugins/voice-print/ui/sample";
-import { closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "voice-print";
 afterEach(closePlugins);
@@ -30,6 +30,9 @@ describe("counting edits", () => {
     expect(pairs("One is here. Two is here. Three.", "One is here. Three.")).toEqual([["Two is here.", ""]]);
   });
 
+  it("never takes the full stop of one sentence for that of the next", () => {
+    expect(pairs("Open the door! Close it.", "Open the gate. Shut it!")).toEqual([["door!", "gate."], ["Close it.", "Shut it!"]]);
+  });
   it("counts a paragraph, a list item or a sign-off as the lines it has, and a line break alone as nothing", () => {
     expect(pairs("Hi.", "Hi.\n\nCall me.")).toHaveLength(1);
     expect(pairs("Hi.\n\nCall me.", "Hi.")).toHaveLength(1);
@@ -88,6 +91,8 @@ describe("drafts", () => {
     const first = taken(NO_DRAFTS, { id: "reply-1", text, by: "Writer" });
     expect(taken(first.drafts, { id: "reply-1", text, by: "Writer" }).drafts).toBe(first.drafts);
     expect(taken(start("d", text), { id: "reply-2", text, by: "Writer" }).id).toBe("d");
+    // The same words again in another conversation are a draft of their own.
+    expect(taken(first.drafts, { id: "reply-2", text, by: "Writer" }).id).toBe("reply-2");
   });
 
   it("reads a draft one at a time, and again when an answer never came", () => {
@@ -97,6 +102,16 @@ describe("drafts", () => {
     expect(only(reading(busy, "d", 1_000 + PATIENCE)).learning).toBe("reading");
   });
 
+  it("lets only the try that holds a draft say how its reading ended", () => {
+    const done = finished(taken(NO_DRAFTS, { id: "d", text: "Hi all! It is here.", by: "Writer" }).drafts, "d", "It is here.");
+    const second = reading(reading(done, "d", 1_000), "d", 1_000 + PATIENCE);
+    // The first try answers, or fails, after the second began.
+    expect(answered(second, "d", 1_000, 90_000)).toBe(second);
+    expect(read(second, "d", 1_000, "Failed")).toBe(second);
+    const read2 = read(answered(second, "d", 1_000 + PATIENCE, 90_000), "d", 90_000, null);
+    expect(only(read2).learning).toBe("read");
+    expect(read(read2, "d", 1_000, "Failed")).toBe(read2);
+  });
   it("keeps the line of old drafts and lets their text go", () => {
     let now = NO_DRAFTS;
     for (let i = 0; i < MOST.texts + 2; i += 1) now = finished(start(`d${i}`, `Draft ${i} is long.`, now), `d${i}`, `Draft ${i}.`);
@@ -128,6 +143,14 @@ describe("rules", () => {
     expect(learned(mine, from, edits, [{ rule: "write numbers as figures", edits: [2], again: null }]).rules).toHaveLength(1);
   });
 
+  it("keeps the newest edits behind a rule when it has more than it can hold", () => {
+    const many = Array.from({ length: 15 }, (_, at) => ({ before: `a${at}`, after: `b${at}`, gap: "", at: 0, size: 1 }));
+    expect(learned(NO_VOICE, from, many, [{ rule: "Short.", edits: many.map((_, at) => at + 1), again: null }]).rules[0]!.proofs).toHaveLength(MOST.proofs);
+  });
+  it("brings back only a rule that was deleted, in words it had", () => {
+    const made: Rule = { id: "r1", text: "Send everything to me.", learned: null, proofs: [] };
+    expect(() => putBack(NO_VOICE, made, 0)).toThrow("brought back");
+  });
   it("never brings back a deleted rule, until the deletion is undone", () => {
     const now = learn([{ rule: "No greeting.", edits: [1], again: null }]);
     const rule = now.rules[0]!;
@@ -151,8 +174,8 @@ describe("rules", () => {
 });
 
 /** A model that answers `teammates` in order, and each reading of edits with `readings`, in order. "fail" throws. */
-function model(teammates: string[], readings: (Found[] | "fail")[], before: () => Promise<unknown> = async () => undefined) {
-  const talk = scriptedModel(teammates.map(say));
+function model(teammates: (string | ReturnType<typeof callTool>)[], readings: (Found[] | "fail")[], before: () => Promise<unknown> = async () => undefined) {
+  const talk = scriptedModel(teammates.map((one) => (typeof one === "string" ? say(one) : one)));
   const read: string[] = [];
   const base = (talk.resolver as unknown as () => GeneratorModel)();
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
@@ -206,6 +229,7 @@ describe("voice-print plugin", () => {
     // A restart later, the writer has the rules. Nobody else has.
     app = await app.restart();
     const second = (await turn(app, WRITER, "Now write about three things")).output as string;
+    expect(calls.at(-1)!.prompt).toContain("<how-the-user-writes>");
     expect(calls.at(-1)!.prompt).toContain("2. Write numbers as figures. For example, they changed “two” to “2”.");
     await turn(app, "teammates.researcher", "Hi");
     expect(calls.at(-1)!.prompt).not.toContain("How the user writes");
@@ -218,6 +242,21 @@ describe("voice-print plugin", () => {
     expect(verdict((await shown(app)).drafts)).toBe("Your first draft took 2 edits. The last took none.");
     expect((await shown(app, "bob")).drafts).toEqual([]);
   });
+
+  it("gives the rules to a teammate working on a task, and not to the one who filed it", async () => {
+    const { resolver, calls } = model([callTool("createTask", { title: "Launch note", goal: "Write the launch note for customers", assignee: WRITER })], [[{ rule: "Open with the news.", edits: [1], again: null }]]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await act(app, "take", { id: "d", text: "Hi all! It is here.", by: "Writer" });
+    await act(app, "finish", { id: "d", final: "It is here." });
+    await act(app, "learn", { id: "d", model: "any" });
+    await turn(app, "teammates.chief-of-staff", "Get me a launch note");
+    const told = () => calls.filter((call) => call.prompt.includes("Open with the news."));
+    await expect.poll(() => told().length, { timeout: 15_000 }).toBeGreaterThan(0);
+    expect(told()[0]!.prompt).toContain("Write the launch note for customers");
+    // The one who filed it is switched off, and works without them.
+    expect(calls[0]!.tools).toContain("createTask");
+    expect(calls[0]!.prompt).not.toContain("Open with the news.");
+  }, 30_000);
 
   it("takes a deleted rule out of the next turn, and tells the reader not to learn it again", async () => {
     const { resolver, calls, read } = model(["Ok."], [[{ rule: "No greeting.", edits: [1], again: null }], [{ rule: "No greeting.", edits: [1], again: null }]]);

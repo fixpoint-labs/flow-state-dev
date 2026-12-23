@@ -1,6 +1,5 @@
 /** The parts every plugin of this set draws the same way. Styles in `shared.css`. */
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { PluginIcon } from "./icon";
 import "./shared.css";
 
@@ -19,19 +18,6 @@ export function Launch({ name, line }: { name: string; line: string }) {
         <span className="vp-launch-line">{line}</span>
       </span>
     </span>
-  );
-}
-
-/** The first screen: what this is in one line, and one thing to do. */
-export function Welcome({ title, children, body, actions }: { title: string; children: ReactNode; body?: ReactNode; actions: ReactNode }) {
-  return (
-    <div className="vp-welcome">
-      <PluginIcon size={64} />
-      <h2>{title}</h2>
-      <p>{children}</p>
-      {body === undefined ? null : <div className="vp-welcome-body">{body}</div>}
-      <div className="vp-welcome-actions">{actions}</div>
-    </div>
   );
 }
 
@@ -56,73 +42,11 @@ export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: 
   );
 }
 
-/** Says the data on screen is a sample, and removes it in one press. */
-export function SampleNote({ children, onRemove, busy }: { children: ReactNode; onRemove: () => void; busy?: boolean }) {
-  return (
-    <div className="vp-note" data-sample>
-      <span>
-        <strong>Sample.</strong> {children}
-      </span>
-      <Button onClick={onRemove} disabled={busy}>
-        Remove sample
-      </Button>
-    </div>
-  );
-}
-
 /** Words for a screen reader when something changes by itself. */
 export function Announce({ children }: { children: string }) {
   return (
     <div role="status" aria-live="polite" className="vp-hidden">
       {children}
     </div>
-  );
-}
-
-/**
- * `children` over the whole window, for a view the sheet is too small for. A dialog of the plugin's
- * own: Esc closes it and leaves the sheet open, since Teammates' sheet lets a dialog over it keep its Esc.
- */
-export function FullWindow({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const frame = useRef<HTMLElement>(null);
-  const close = useRef(onClose);
-  useEffect(() => {
-    close.current = onClose;
-  });
-  // Takes focus while open, keeps Tab inside, and gives focus back after.
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    frame.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      const node = frame.current;
-      if (node === null || !node.contains(document.activeElement)) return;
-      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
-        event.preventDefault();
-        close.current();
-      } else if (event.key === "Tab") {
-        const stops = [...node.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled"));
-        const edge = event.shiftKey ? stops[0] : stops.at(-1);
-        if (document.activeElement === edge || document.activeElement === node) {
-          event.preventDefault();
-          (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      before?.focus?.();
-    };
-  }, []);
-  return createPortal(
-    <section ref={frame} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="vp-root vp-window" style={{ gap: 0 }}>
-      <header className="vp-window-bar">
-        <PluginIcon size={24} />
-        <h2>{title}</h2>
-        <Button onClick={onClose}>Exit full window</Button>
-      </header>
-      <div className="vp-window-body">{children}</div>
-    </section>,
-    document.body,
   );
 }

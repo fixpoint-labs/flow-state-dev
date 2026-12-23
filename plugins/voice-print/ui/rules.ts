@@ -29,6 +29,8 @@ export interface Voice {
   readonly dropped: readonly string[];
   /** The teammates who write by the rules. */
   readonly writers: readonly string[];
+  /** How often everything was deleted. Edits read before a deletion teach nothing after it. */
+  readonly cleared: number;
   readonly version: number;
 }
 
@@ -66,12 +68,12 @@ export interface Drafts {
 }
 
 export const WRITER = "teammates.writer";
-export const NO_VOICE: Voice = { rules: [], dropped: [], writers: [WRITER], version: 0 };
+export const NO_VOICE: Voice = { rules: [], dropped: [], writers: [WRITER], cleared: 0, version: 0 };
 export const NO_DRAFTS: Drafts = { drafts: [], version: 0 };
 export const MOST = { rules: 20, proofs: 12, perDraft: 6, texts: 12, drafts: 40, dropped: 40, edits: 40 } as const;
 export const LONGEST = { rule: 160, ask: 600, draft: 6_000, quote: 160 } as const;
 /** After this long with no answer, reading a draft counts as lost and can be tried again. */
-export const PATIENCE = 120_000;
+export const PATIENCE = 60_000;
 
 /** A change that is refused, in words for the user. */
 export class Refused extends Error {}
@@ -141,7 +143,7 @@ export function arrived(now: Drafts, id: string, answer: { text: string } | { pr
 export function taken(now: Drafts, reply: { id: string; text: string; by: string }): { drafts: Drafts; id: string } {
   const text = written(reply.text);
   // The reply may be a draft asked for here, which is already in the list.
-  const same = now.drafts.find((one) => one.id === reply.id) ?? now.drafts.find((one) => one.original !== "" && one.original === text.original);
+  const same = now.drafts.find((one) => one.id === reply.id) ?? now.drafts.find((one) => one.ask !== "" && one.original === text.original);
   if (same !== undefined) return { drafts: now, id: same.id };
   return { drafts: save(now, [...now.drafts, { ...BLANK, ...text, id: reply.id, by: reply.by, title: titleOf(text.original) }]), id: reply.id };
 }
@@ -169,9 +171,21 @@ export function reading(now: Drafts, id: string, at: number): Drafts {
   return put(now, { ...draft, learning: "reading", readingSince: at, problem: null });
 }
 export const isReading = (draft: Draft, at: number): boolean => draft.learning === "reading" && at - draft.readingSince < PATIENCE;
-/** Reading ended: `problem` when it failed, and can be tried again. */
-export const read = (now: Drafts, id: string, problem: string | null): Drafts =>
-  now.drafts.some((one) => one.id === id) ? put(now, { ...find(now, id), learning: problem === null ? "read" : "waiting", problem }) : now;
+/** The reading begun at `since`, unless its draft is gone or another try took over. */
+const ours = (now: Drafts, id: string, since: number) => now.drafts.find((one) => one.id === id && one.learning === "reading" && one.readingSince === since);
+/** The answer came: hold the draft from `at` while its rules are stored, so no other try begins. Unchanged when it isn't this try's any more. */
+export function answered(now: Drafts, id: string, since: number, at: number): Drafts {
+  const draft = ours(now, id, since);
+  return draft === undefined ? now : put(now, { ...draft, readingSince: at });
+}
+/** The reading begun at `since` ended: `problem` when it failed, and can be tried again. One that another try took over changes nothing. */
+export function read(now: Drafts, id: string, since: number, problem: string | null): Drafts {
+  const draft = ours(now, id, since);
+  return draft === undefined ? now : put(now, { ...draft, learning: problem === null ? "read" : "waiting", problem });
+}
+/** Every rule deleted, for good. Who writes by the rules stays. */
+export const cleared = (now: Voice): Voice => ({ ...NO_VOICE, writers: now.writers, cleared: now.cleared + 1, version: now.version + 1 });
+/** The draft gone. The rules it taught stay. */
 export const removed = (now: Drafts, id: string): Drafts => ({ drafts: now.drafts.filter((one) => one.id !== id), version: now.version + 1 });
 
 /** What reading a draft's edits answered: rules, each with the numbers (from 1) of the edits that show it. */
@@ -202,7 +216,7 @@ export function learned(now: Voice, draft: Pick<Draft, "id" | "title">, edits: r
     if (text === "" || text.length > LONGEST.rule || now.dropped.some((old) => plain(old) === plain(text))) continue;
     if (added >= MOST.perDraft || rules.length >= MOST.rules) continue;
     added += 1;
-    rules = [...rules, { id: freshId("r"), text, learned: null, proofs }];
+    rules = [...rules, { id: freshId("r"), text, learned: null, proofs: proofs.slice(-MOST.proofs) }];
   }
   return { ...now, rules, version: now.version + 1 };
 }
@@ -213,6 +227,7 @@ const ruleOf = (now: Voice, id: string): Rule => {
   return rule;
 };
 const wordings = (rule: Rule) => (rule.learned === null ? [rule.text] : [rule.learned, rule.text]);
+/** The rule `id` in the user's own words. Refused when empty or too long. */
 export function reworded(now: Voice, id: string, words: string): Voice {
   const rule = ruleOf(now, id);
   const text = oneLine(words);
@@ -221,16 +236,19 @@ export function reworded(now: Voice, id: string, words: string): Voice {
   const first = rule.learned ?? rule.text;
   return { ...now, rules: now.rules.map((one) => (one === rule ? { ...rule, text, learned: text === first ? null : first } : one)), version: now.version + 1 };
 }
+/** The rule `id` deleted, and remembered so it isn't learned again. */
 export function dropped(now: Voice, id: string): Voice {
   const rule = ruleOf(now, id);
   return { ...now, rules: now.rules.filter((one) => one !== rule), dropped: [...now.dropped, ...wordings(rule)].slice(-MOST.dropped), version: now.version + 1 };
 }
-/** Undo a deletion: the rule back where it was. */
+/** Undo a deletion: the rule back where it was. Only one that was deleted, in words it had. */
 export function putBack(now: Voice, rule: Rule, at: number): Voice {
   if (now.rules.some((one) => one.id === rule.id)) return now;
+  if (!wordings(rule).every((text) => now.dropped.includes(text))) throw new Refused("That rule can't be brought back any more.");
   if (now.rules.length >= MOST.rules) throw new Refused(`Voice Print holds ${MOST.rules} rules. Delete one first.`);
   return { ...now, rules: [...now.rules.slice(0, at), rule, ...now.rules.slice(at)], dropped: now.dropped.filter((one) => !wordings(rule).includes(one)), version: now.version + 1 };
 }
+/** Whether `worker` is told the rules. */
 export const allowed = (now: Voice, worker: string, on: boolean): Voice => ({ ...now, writers: [...now.writers.filter((one) => one !== worker), ...(on ? [worker] : [])], version: now.version + 1 });
 
 /** What a teammate who writes like the user is told on every turn. Empty when there is nothing to tell. */
