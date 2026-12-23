@@ -6,7 +6,7 @@
 import { afterEach, vi } from "vitest";
 import { importTestFill, setUiFills } from "./ui-fills";
 
-// A file that makes its own DOM (`example-plugin-dom.ts`) loads the library after it: loaded here first, React would find no DOM.
+// Only with a DOM: loaded without one, React and this library never use one a test makes later (`example-plugin-dom.ts`).
 if (typeof document !== "undefined") (await import("@testing-library/react")).configure({ asyncUtilTimeout: 5_000 });
 
 vi.mock("../../app/src/react/load-fill.ts", () => ({ importFill: importTestFill, fillHref: (url: string) => url }));
