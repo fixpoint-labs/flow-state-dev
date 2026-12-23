@@ -10,6 +10,7 @@ import { Component, createContext, useContext, useEffect, useMemo, type Componen
 import type { RootOptions } from "react-dom/client";
 import { useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { TEAMMATES_KIT } from "../lib/plugin-fills";
+import { useFillLinks } from "./fill-links";
 import type { TeammatesReplyButtonProps } from "./fill-props";
 
 /** The look of a button under a reply, Copy's included. Shown on hover or focus, and always where there is no hover. */
@@ -56,11 +57,12 @@ export const onCaughtError: NonNullable<RootOptions["onCaughtError"]> = (error, 
 };
 
 /** What every reply of one conversation hands its buttons. */
-type Shared = Pick<TeammatesReplyButtonProps, "workerId" | "sessionId" | "openSheet">;
+type Shared = Omit<TeammatesReplyButtonProps, "replyId" | "text" | "ReplyButton">;
 const Buttons = createContext<(Shared & { fills: readonly UiSlotFill[] }) | undefined>(undefined);
 
 /** Reads the slot once for a conversation, so each of its replies draws the fills without a read of its own. */
-export function ReplyButtonsProvider({ workerId, sessionId, openSheet, children }: Shared & { children: ReactNode }) {
+export function ReplyButtonsProvider({ workerId, sessionId, children }: Pick<Shared, "workerId" | "sessionId"> & { children: ReactNode }) {
+  const links = useFillLinks();
   const { fills } = useUiSlot(TEAMMATES_KIT, "replyButtons");
   useEffect(() => {
     for (const fill of fills) {
@@ -69,7 +71,7 @@ export function ReplyButtonsProvider({ workerId, sessionId, openSheet, children 
       report(fill, `didn't load: ${fill.error}`);
     }
   }, [fills]);
-  const value = useMemo(() => ({ workerId, sessionId, openSheet, fills }), [workerId, sessionId, openSheet, fills]);
+  const value = useMemo(() => ({ workerId, sessionId, ...links, fills }), [workerId, sessionId, links, fills]);
   return <Buttons.Provider value={value}>{children}</Buttons.Provider>;
 }
 

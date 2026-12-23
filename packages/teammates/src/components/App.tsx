@@ -18,6 +18,8 @@ import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/com
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
+import type { TeammatesLinks } from "./fill-props";
+import { FillLinksProvider } from "./fill-links";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
@@ -353,6 +355,20 @@ export function App() {
   }, [panelOver, setPanelFolded]);
   // Stable, as the panel's sheet context reads it.
   const openFromPanel = useMemo(() => fromPanel(togglePopup), [fromPanel, togglePopup]);
+  // What a plugin's screens open things with. A teammate opened this way shows: the sheet the click was in closes, and so
+  // does a panel over the conversation. An id the list doesn't show opens nothing.
+  const links = useMemo<TeammatesLinks>(
+    () => ({
+      openSheet: (sheet, item) => openPopup({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }),
+      openTeammate: fromPanel((id: string) => {
+        if (!landedTalking.current.some((w) => w.id === id)) return;
+        setPopup(undefined);
+        selectWorker(id);
+      }),
+      openTask: (task) => openPopup({ kind: "task", ...task }),
+    }),
+    [openPopup, fromPanel, selectWorker],
+  );
   const panelOverRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Opened over the conversation, the cursor goes into it: onto the panel's place, which stays while its tabs settle.
@@ -392,6 +408,7 @@ export function App() {
     <SessionOverlayProvider>
       {/* What the panel shows, for the task popup to dock beside. */}
       <TaskAnchorsProvider>
+        <FillLinksProvider value={links}>
         <div
           className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
           style={{ gridTemplateColumns: columns }}
@@ -500,6 +517,7 @@ export function App() {
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
           {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses ?? NO_HARNESSES} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}
         </div>
+        </FillLinksProvider>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
   );
