@@ -12,7 +12,7 @@ export interface Undo {
 }
 export interface Trouble {
   readonly said: string;
-  /** Makes the change that wasn't saved again. */
+  /** Makes the changes that weren't saved again. */
   readonly again?: () => void;
 }
 export interface Held {
@@ -34,6 +34,8 @@ function useHeld(board: Board, commit: (edits: readonly Edit[], lost: Lost) => v
   // Every edit's way back, the newest last. An edit that wasn't stored takes its own out, and leaves the one before it.
   const [ways, setWays] = useState<readonly { readonly undo: Undo | undefined }[]>([]);
   const [problem, setProblem] = useState<Trouble>();
+  // What wasn't saved since the user last changed something, in order: a later edit can need an earlier one.
+  const unsaved = useRef<readonly { readonly edits: readonly Edit[]; readonly undo: Undo | undefined }[]>([]);
   const shown = useRef(board);
   shown.current = board;
   const edit = useCallback(
@@ -43,11 +45,15 @@ function useHeld(board: Board, commit: (edits: readonly Edit[], lost: Lost) => v
         const after = apply(before, edits);
         shown.current = after;
         setProblem(undefined);
+        unsaved.current = [];
         const way = { undo: undo === undefined ? undefined : { ...undo, said: [undo.said, news(before, after)].filter(Boolean).join(" ") } };
         setWays((now) => [...now.slice(-9), way]);
         commit(edits, (said, again) => {
           setWays((now) => now.filter((one) => one !== way));
-          setProblem({ said, again: again ? () => void edit(edits, undo) : undefined });
+          // One that was refused after another got lost may only have missed that one.
+          if (!again && unsaved.current.length === 0) return setProblem({ said });
+          const all = (unsaved.current = [...unsaved.current, { edits, undo }]);
+          setProblem({ said, again: () => all.forEach((one) => edit(one.edits, one.undo)) });
         });
         return true;
       } catch (error) {

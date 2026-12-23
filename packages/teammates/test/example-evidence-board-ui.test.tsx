@@ -208,6 +208,33 @@ describe("evidence-board screens", () => {
     await waitFor(async () => expect((await stored(app)).questions[0]!.evidence[2]).toMatchObject({ text: "A long note" }), later);
   }, 20_000);
 
+  it("saves a question and what was added to it again, when neither could be saved", async () => {
+    const { app, show } = await open();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let down = false;
+    show(async (input, init) => {
+      if (!down || init?.method !== "POST") return app.fetcher(input, init);
+      await held;
+      throw new TypeError("Failed to fetch");
+    });
+    await screen.findByText("Sample, with made-up data.");
+    down = true;
+    fill("What do you need to decide or work out?", "Which database?");
+    press("Start");
+    press("Add an answer");
+    fill("One possible answer", "Postgres");
+    press("Add");
+    release();
+    // Both are gone from the screen before either can be made again.
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Which database?" })).toBeNull(), later);
+    await screen.findByRole("button", { name: "Save again" }, later);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    down = false;
+    press("Save again");
+    await waitFor(async () => expect((await stored(app)).questions).toMatchObject([{ text: "Which database?", answers: [{ text: "Postgres" }] }]), later);
+  }, 15_000);
+
   it("keeps the open question in the page's address, and the keyboard near a control that went away", async () => {
     const { app } = await open();
     await edit(app, [...AS_STORED, { do: "open", id: "q2", text: "Another?" }]);
