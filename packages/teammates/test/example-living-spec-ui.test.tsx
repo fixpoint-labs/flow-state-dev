@@ -1,0 +1,206 @@
+/** The `living-spec` example plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { viewRef } from "@flow-state-dev/client";
+import { FlowProvider } from "@flow-state-dev/react";
+import { type Edit, type Spec, stampOf } from "../../../plugins/living-spec/ui/rules";
+import { closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
+
+const SLUG = "living-spec";
+/** The folder Teammates is open on: its data folder is what tells the plugin where the project is, as in the real app. */
+let project: string;
+vi.mock("../host.mts", async (original) => {
+  const host = await original<typeof import("../host.mts")>();
+  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, dataRoot: join(project, ".flow-state/data/teammates") }) };
+});
+
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => {
+  localStorage.clear();
+  project = mkdtempSync(join(tmpdir(), "living-spec-ui-"));
+  mkdirSync(join(project, ".git"));
+  writeFileSync(join(project, "limits.ts"), "MAX_ROWS = 10_000");
+});
+afterEach(async () => {
+  cleanup();
+  await closePlugins();
+  rmSync(project, { recursive: true, force: true });
+});
+
+const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, options), loadScreen(SLUG, "spec-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <Launch />
+        <Sheet {...links} />
+      </FlowProvider>,
+    );
+  return { app, show };
+};
+const stored = async (app: OpenedPlugin) => ((await app.client().view(viewRef(SLUG, "show"), {} as never)).value as { spec: Spec }).spec;
+const edit = async (app: OpenedPlugin, edits: Edit[]) => (await app.client().flow(SLUG).send("edit", { edits }, { sessionId: "from-elsewhere" })).result();
+/** Two lines, both proven by the same file, the second leaning on the first. */
+const seed = async (app: OpenedPlugin) => {
+  await edit(app, [{ do: "start", title: "Exports", lines: [{ id: "a", text: "Holds 10,000 rows." }, { id: "b", text: "Takes 10 seconds." }] }]);
+  await edit(app, [{ do: "lean", id: "b", on: "a", is: true }]);
+  const spec = await stored(app);
+  await edit(app, spec.lines.map((line) => ({ do: "check", id: line.id, stamp: stampOf(spec, line), says: "yes", note: "", path: "limits.ts", quote: "MAX_ROWS = 10_000" })));
+};
+const line = (at: number) => within(document.querySelectorAll<HTMLElement>(".ls-line")[at]!);
+const colors = () => [...document.querySelectorAll<HTMLElement>(".ls-line")].map((node) => node.dataset.state);
+const change = (from: string, to: string) => {
+  fireEvent.click(screen.getByRole("button", { name: from }));
+  const box = screen.getByDisplayValue(from);
+  fireEvent.change(box, { target: { value: to } });
+  return box;
+};
+const later = { timeout: 5_000 };
+
+describe("living-spec screens", () => {
+  it("opens on a sample where one change turns two green lines grey and offers two tasks, and Undo turns them back", async () => {
+    const { app, show } = await open();
+    show();
+    await screen.findByText("Sample.");
+    expect(colors()).toEqual(["proven", "proven", "proven", "broken", "yours", "open"]);
+    fireEvent.click(screen.getByRole("button", { name: "Make it 50,000" }));
+    expect(colors()).toEqual(["proven", "open", "open", "broken", "yours", "open"]);
+    expect(screen.getByText("Lines 2 and 3 lost their proof.")).toBeTruthy();
+    expect(screen.getByText("Line 2 changed, and this leans on it.")).toBeTruthy();
+    expect(screen.getByText("Then check that line 3 still holds.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start 2 tasks" }));
+    expect(screen.getByText(/nothing was started/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(colors()).toEqual(["proven", "proven", "proven", "broken", "yours", "open"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
+    expect(screen.queryByText("Sample.")).toBeNull();
+    expect((await stored(app)).title).toBe("");
+  });
+
+  it("starts a spec from pasted text, and proves a line from the keyboard with text in a file", async () => {
+    const { show } = await open();
+    show();
+    fireEvent.change(await screen.findByLabelText(/What should be true/), { target: { value: "# Exports\n- Holds 10,000 rows.\n- Opens in Excel." } });
+    fireEvent.click(screen.getByRole("button", { name: "Start with 3 lines" }));
+    expect(await screen.findByRole("heading", { name: "Exports" })).toBeTruthy();
+    expect(colors()).toEqual(["open", "open"]);
+
+    fireEvent.click(line(0).getByRole("button", { name: /Not proven/ }));
+    fireEvent.click(line(0).getByRole("button", { name: "Prove it yourself" }));
+    fireEvent.change(line(0).getByLabelText(/^The file/), { target: { value: "limits.ts" } });
+    fireEvent.change(line(0).getByLabelText(/^The text in it/), { target: { value: "MAX = 1" } });
+    fireEvent.click(line(0).getByRole("button", { name: "Save proof" }));
+    expect((await line(0).findByRole("alert", {}, later)).textContent).toContain("doesn't say that");
+    expect(colors()[0]).toBe("open");
+    fireEvent.change(line(0).getByLabelText(/^The text in it/), { target: { value: "MAX_ROWS = 10_000" } });
+    fireEvent.click(line(0).getByRole("button", { name: "Save proof" }));
+    await waitFor(() => expect(colors()).toEqual(["proven", "open"]), later);
+
+    // Your own word is another mark, and counted apart.
+    fireEvent.click(line(1).getByRole("button", { name: /Not proven/ }));
+    fireEvent.click(line(1).getByRole("button", { name: "Prove it yourself" }));
+    fireEvent.click(line(1).getByRole("radio", { name: "I checked it myself" }));
+    fireEvent.change(line(1).getByLabelText(/^What did you try/), { target: { value: "Opened one." } });
+    fireEvent.click(line(1).getByRole("button", { name: "Save proof" }));
+    expect(await screen.findByText("1 proven, 1 on your word", {}, later)).toBeTruthy();
+  }, 20_000);
+
+  it("says what saving costs before it is saved, and Esc keeps everything as it was", async () => {
+    const { app, show } = await open();
+    await seed(app);
+    show();
+    await waitFor(() => expect(colors()).toEqual(["proven", "proven"]), later);
+    const box = change("Holds 10,000 rows.", "Holds 50,000 rows.");
+    expect(screen.getByText("Saving takes the proof from lines 1 and 2.")).toBeTruthy();
+    box.focus();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByDisplayValue("Holds 50,000 rows.")).toBeNull();
+    expect(colors()).toEqual(["proven", "proven"]);
+
+    fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
+    expect(colors()).toEqual(["open", "open"]);
+    await waitFor(async () => expect((await stored(app)).lines[0]!.text).toBe("Holds 50,000 rows."));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(colors()).toEqual(["proven", "proven"]);
+    await waitFor(async () => expect((await stored(app)).lines[0]!.text).toBe("Holds 10,000 rows."));
+  }, 20_000);
+
+  it("turns a line red by itself when its file changes, and follows another window", async () => {
+    const { app, show } = await open();
+    await seed(app);
+    show();
+    expect(await screen.findByText("All 2 proven", {}, later)).toBeTruthy();
+    writeFileSync(join(project, "limits.ts"), "MAX_ROWS = 5");
+    await waitFor(() => expect(colors()).toEqual(["broken", "broken"]), later);
+    expect(await screen.findByText("2 lines broken", {}, { timeout: 8_000 })).toBeTruthy();
+    await edit(app, [{ do: "add", id: "c", text: "From another window." }]);
+    expect(await screen.findByText("From another window.", {}, later)).toBeTruthy();
+  }, 25_000);
+
+  it("keeps the draft and says so when another window changed the line first", async () => {
+    const { app, show } = await open();
+    await seed(app);
+    show();
+    await screen.findByText("Holds 10,000 rows.", {}, later);
+    const box = change("Holds 10,000 rows.", "Mine.");
+    await edit(app, [{ do: "reword", id: "a", text: "Theirs.", from: "Holds 10,000 rows." }]);
+    await waitFor(() => expect(colors()).toEqual(["open", "open"]), later);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText(/It now says “Theirs.”/)).toBeTruthy();
+    expect(screen.getByDisplayValue("Mine.")).toBeTruthy();
+    expect((await stored(app)).lines[0]!.text).toBe("Theirs.");
+  }, 20_000);
+
+  it("puts the words back and says so when a change can't be saved", async () => {
+    const { app, show } = await open();
+    await seed(app);
+    let down = false;
+    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    await screen.findByText("Holds 10,000 rows.", {}, later);
+    down = true;
+    fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
+    expect(await screen.findByText(/didn’t confirm that change/, {}, later)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Holds 10,000 rows.")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  }, 20_000);
+
+  it("starts a real task for Coder, and doesn't call the line proven for it", async () => {
+    const { app, show } = await open();
+    await seed(app);
+    show();
+    await waitFor(() => expect(colors()).toEqual(["proven", "proven"]), later);
+    fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Start 2 tasks" }, later));
+    await waitFor(async () => expect((await stored(app)).lines.map((one) => one.job?.part)).toEqual(["change", "check"]), { timeout: 10_000 });
+    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; assignee: string; goal: string }[] };
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ assignee: "teammates.coder", id: (await stored(app)).lines[0]!.job!.task });
+    expect(tasks[0]!.goal).toContain("Holds 50,000 rows.");
+    expect(tasks[0]!.goal).toContain("Takes 10 seconds.");
+    expect(colors()).toEqual(["open", "open"]);
+  }, 30_000);
+
+  it("shows Prover's answer, with a link to the conversation only where Teammates gives one", async () => {
+    const { app, show } = await open({ model: scriptedModel([say("One proven."), say("One proven.")]).resolver });
+    await edit(app, [{ do: "start", title: "Exports", lines: [{ id: "a", text: "Holds rows." }] }]);
+    const opened: string[] = [];
+    const first = show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
+    fireEvent.click(await screen.findByRole("button", { name: "Have Prover check it" }, later));
+    expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+    expect(opened).toEqual(["teammates.living-spec-prover"]);
+    first.unmount();
+    show();
+    const again = await screen.findByRole("button", { name: "Have Prover check it" }, later);
+    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false), later);
+    fireEvent.click(again);
+    expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
+  }, 30_000);
+});

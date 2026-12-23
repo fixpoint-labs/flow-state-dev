@@ -1,0 +1,135 @@
+/** Putting teammates to work on lines: real tasks for Coder, and checks by Prover. */
+import { useMemo, useState } from "react";
+import type { Held } from "./api";
+import { type Edit, freshId, type Line, numbers, type Offer } from "./rules";
+import { conversationWith, errorText, messageTeammate, useLive, usePageClient } from "./shared/page";
+
+export const PROVER = "teammates.living-spec-prover";
+const CODER = "teammates.coder";
+
+/** Who can change the project: Coder with a coding tool that is ready, or nobody and why. */
+export type Coder = { readonly ready: true; readonly harness: string; readonly label: string; readonly chosen: boolean } | { readonly ready: false; readonly why: string };
+function useCoder(): Coder | undefined {
+  const { value: context } = useLive<{ coding: { on: boolean } }>("lab-context", "context");
+  const on = context?.coding.on === true;
+  const { value: tools } = useLive<{ harness: string; label: string; ready: boolean; chosen?: boolean }[]>("harnesses", "readiness", {}, on);
+  return useMemo(() => {
+    if (context === undefined || (on && tools === undefined)) return undefined;
+    if (!on) return { ready: false, why: "Coding is off in Teammates, so nobody here can change the project. Change it yourself, then have it checked." };
+    const tool = tools!.find((one) => one.chosen === true && one.ready) ?? tools!.find((one) => one.ready);
+    if (tool === undefined) return { ready: false, why: "No coding tool is set up in Teammates, so nobody here can change the project. Change it yourself, then have it checked." };
+    return { ready: true, harness: tool.harness, label: tool.label, chosen: tool.chosen === true };
+  }, [context, on, tools]);
+}
+
+export interface Work {
+  readonly coder: Coder | undefined;
+  /** Prover is at work, whoever set it going. */
+  readonly busy: boolean;
+  /** The lines this window gave Prover to check, until it answers. */
+  readonly checking: ReadonlySet<string>;
+  /** Tasks are being filed. */
+  readonly starting: boolean;
+  /** What Prover said last, or what went wrong. */
+  readonly answer: { readonly said?: string; readonly failed?: string } | undefined;
+  readonly dismiss: () => void;
+  /** Start a task for each offer: a change is Coder's, a check Prover's. */
+  readonly start: (offers: readonly Offer[]) => void;
+  readonly check: (lines: readonly Line[]) => void;
+  readonly draft: () => void;
+}
+
+export function useWork(held: Held): Work {
+  const client = usePageClient();
+  const coder = useCoder();
+  const { value: conversations } = useLive<{ running?: boolean }[]>("workforce-roster", "workerSessions", { worker: PROVER });
+  const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
+  const [sending, setSending] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [answer, setAnswer] = useState<Work["answer"]>();
+  const number = numbers(held.spec);
+
+  const tell = async (message: string, about: readonly string[]) => {
+    setSending(true);
+    setAnswer(undefined);
+    setChecking(new Set(about));
+    try {
+      const { flow, requestId } = await messageTeammate(client, PROVER, message);
+      const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
+      if (done.status !== "completed") setAnswer({ failed: `Prover couldn’t finish. ${done.error?.message ?? "Its conversation says why."}` });
+      else if (typeof done.output === "string" && done.output.trim() !== "") setAnswer({ said: done.output.trim().replace(/\*\*|`/g, "") });
+    } catch (error) {
+      setAnswer({ failed: `Prover didn’t get that. ${errorText(error)}` });
+    }
+    setSending(false);
+    setChecking(new Set());
+  };
+  const check = (lines: readonly Line[]) =>
+    void tell(`Check ${lines.length === 1 ? "this line" : "these lines"} of the living spec against the project:\n${lines.map((line) => `- Line ${number.get(line.id)}: “${line.text}”`).join("\n")}`, lines.map((line) => line.id));
+
+  /** File one task for Coder in Prover's conversation, so Prover hears when it ends. */
+  const file = async (line: Line, tool: Coder & { ready: true }): Promise<string> => {
+    const { flow, sessionId } = await conversationWith(client, PROVER);
+    const run = async (action: string, input: Record<string, unknown>) => {
+      const done = await (await client.flow(flow).send(action, input, { sessionId })).result({ pollMs: 200 });
+      if (done.status !== "completed") throw new Error(done.error?.message ?? "The task wasn’t taken.");
+      return done.output as { ok?: boolean; taskId?: string; error?: string };
+    };
+    if (!tool.chosen) await run("setSessionFields", { fields: { codeWith: { harness: tool.harness } } });
+    const was = line.checks.find((one) => one.says === "yes" && one.words !== line.text);
+    const others = held.spec.lines.filter((one) => one.leans.includes(line.id));
+    const filed = await run("createTask_tasks", {
+      assignee: CODER,
+      title: `Make it true: ${line.text}`.slice(0, 120),
+      goal: [
+        `The project’s spec says: “${line.text}” Change the project so that this is true, with a test where that makes sense. Change nothing else.`,
+        was === undefined ? "" : `It used to say: “${was.words}”${was.path === "" ? "" : ` The project showed that in ${was.path}: ${was.quote}`}`,
+        ...others.map((one) => `This must still hold afterwards: “${one.text}”`),
+        "If it is already true, change nothing and say so. End by naming the file, and the exact text in it, that shows it is true.",
+      ].filter(Boolean).join("\n\n"),
+    });
+    if (filed.ok !== true || filed.taskId === undefined) throw new Error(filed.error ?? "The task wasn’t taken.");
+    return filed.taskId;
+  };
+
+  const start = async (offers: readonly Offer[]) => {
+    if (coder?.ready !== true || offers.every((offer) => offer.part === "check")) return check(offers.map((offer) => offer.line));
+    setStarting(true);
+    setAnswer(undefined);
+    held.forget();
+    const filed = new Map<string, string>();
+    let failed: string | undefined;
+    for (const { line, part } of offers) {
+      if (part !== "change" || failed !== undefined) continue;
+      try {
+        const task = await file(line, coder);
+        filed.set(line.id, task);
+        // A line that leans on this one is checked once it is done.
+        const jobs: Edit[] = [{ do: "job", id: line.id, part: "change", task }];
+        for (const offer of offers) if (offer.part === "check" && offer.after === line.id) jobs.push({ do: "job", id: offer.line.id, part: "check", task });
+        const refused = await held.send(jobs);
+        if (refused !== undefined) failed = refused;
+      } catch (error) {
+        failed = `Coder didn’t get the task. ${errorText(error)}`;
+      }
+    }
+    setStarting(false);
+    const now = offers.filter((offer) => offer.part === "check" && !(offer.after !== null && filed.has(offer.after))).map((offer) => offer.line);
+    if (failed !== undefined) setAnswer({ failed });
+    else if (now.length > 0) check(now);
+  };
+
+  return {
+    coder,
+    busy: sending || conversations?.some((one) => one.running === true) === true,
+    checking,
+    starting,
+    answer,
+    dismiss: () => setAnswer(undefined),
+    start: (offers) => void start(offers),
+    check,
+    draft: () => void tell("There is no living spec yet. Look through this project, write a first draft of 5 to 8 lines with startLivingSpec, then check each line.", []),
+  };
+}
+
+export const withIds = (texts: readonly string[]) => texts.map((text) => ({ id: freshId("l"), text }));

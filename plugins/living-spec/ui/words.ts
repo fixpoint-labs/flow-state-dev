@@ -1,0 +1,64 @@
+/** What the screens say about a line. */
+import { type Check, jobOf, type Line, type Seen, type Spec, type Tally, type Tasks, type Verdict, numbers } from "./rules";
+
+export const LABEL = { proven: "Proven", yours: "Your word", broken: "Broken", open: "Not proven" } as const;
+
+/** When, in few words: "2 h ago", "3 days ago". */
+export function ago(at: number, now = Date.now()): string {
+  const minutes = Math.round((now - at) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days === 1) return "yesterday";
+  return days < 30 ? `${days} days ago` : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** Why the line has its color, in one sentence after its label. `code` is drawn as text from a file. */
+export type Said = readonly (string | { readonly code: string })[];
+export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tasks: Tasks): Said {
+  const job = jobOf(line, tasks);
+  const check = verdict.check as Check;
+  const blamed = verdict.blame === null ? undefined : numbers(spec).get(verdict.blame);
+  if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Prover checks it when Coder is done."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder’s task is waiting for you in Prover’s conversation." : "Prover checks it when Coder’s task is done. That is waiting for you in Prover’s conversation."];
+  const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}…` : check.quote;
+  const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder’s task failed." : "";
+  switch (verdict.why) {
+    case "file":
+      return [{ code: check.path }, " says ", { code: quote }];
+    case "word":
+      return [`You said so ${ago(check.at)}: ${check.note}`];
+    case "gone":
+      return seen.checks[check.id]?.missing === "file" ? [{ code: check.path }, " is gone.", undone] : [{ code: check.path }, " no longer says ", { code: quote }, ".", undone];
+    case "contradicted":
+      return [`${check.by} found it isn’t true any more. ${check.note}`, undone];
+    case "reworded":
+      return ["The words changed since it was proven.", undone];
+    case "leaned":
+      return [blamed === undefined ? "A line it leaned on was removed." : `Line ${blamed} changed, and this leans on it.`, undone];
+    case "rests":
+      return [`It has its own proof, but leans on line ${blamed}, which isn’t proven.`];
+    case "denied":
+      return [`Not true yet. ${check.note}`, undone];
+    case "unsure":
+      return [`${check.by} couldn’t tell. ${check.note}`];
+    case "doubtful":
+      return ["What spoke against it is gone. Nobody has checked since.", undone];
+    case "unreadable":
+      return ["The project’s files can’t be read right now."];
+    case "unchecked":
+      return [undone === "" ? "Nobody has checked it yet." : undone.trim()];
+  }
+}
+export const flat = (said: Said): string => said.map((part) => (typeof part === "string" ? part : part.code)).join("");
+
+/** The spec in one line: "3 proven, 1 broken, 2 not proven". */
+export function counts(t: Tally): string {
+  return [[t.proven, "proven"], [t.yours, "on your word"], [t.broken, "broken"], [t.open, "not proven"]]
+    .filter(([count]) => count !== 0)
+    .map(([count, what]) => `${count} ${what}`)
+    .join(", ");
+}
+export const lines = (count: number): string => (count === 1 ? "1 line" : `${count} lines`);
