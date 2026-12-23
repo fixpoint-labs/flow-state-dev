@@ -2,8 +2,8 @@
  * The project's files, read only: what a proof is checked against and what Prover looks through.
  * Both read the folder as it is now, so they never disagree about what a file says.
  */
-import { type Dirent, existsSync } from "node:fs";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { constants, type Dirent, existsSync } from "node:fs";
+import { open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -12,7 +12,7 @@ import { type Check, type Seen, Refused, says, type Spec } from "../ui/rules";
 const MOST_BYTES = 1_000_000;
 /** Folders nobody writes by hand, and what holds secrets or the app's own data. */
 const SKIPPED = /^(?:\.git|\.flow-state|node_modules|dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-const SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
+const SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pypirc|htpasswd|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
 /** A file that isn't there, told apart from one that can't be read. */
 class Missing extends Refused {}
 
@@ -46,20 +46,29 @@ const read = new Map<string, { stamp: string; text: string; flat: string }>();
 
 /** A text file's words, kept until the file changes. */
 async function textOf(place: string, path: string): Promise<{ text: string; flat: string; changed: number }> {
-  const info = await stat(place);
-  if (!info.isFile()) throw new Refused(`${path} isn't a file.`);
-  if (info.size > MOST_BYTES) throw new Refused(`${path} is too large to read.`);
-  const stamp = `${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
-  let kept = read.get(place);
-  if (kept?.stamp !== stamp) {
-    const text = await readFile(place, "utf8");
-    if (text.includes("\0")) throw new Refused(`${path} isn't a text file.`);
-    kept = { stamp, text, flat: squeezed(text) };
-    read.delete(place);
-    read.set(place, kept);
-    if (read.size > 200) read.delete(read.keys().next().value!);
+  // Not waiting: opening a pipe would, until somebody writes to it.
+  const file = await open(place, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat();
+    if (!info.isFile()) throw new Refused(`${path} isn't a file.`);
+    // What was opened must be what was allowed: a link may have taken its place, or a folder's, meanwhile.
+    const [real, now] = await Promise.all([realpath(place), stat(place)]);
+    if (real !== place || now.ino !== info.ino || now.dev !== info.dev) throw new Refused(`${path} changed while it was read. Try again.`);
+    if (info.size > MOST_BYTES) throw new Refused(`${path} is too large to read.`);
+    const stamp = `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
+    let kept = read.get(place);
+    if (kept?.stamp !== stamp) {
+      const text = await file.readFile("utf8");
+      if (text.includes("\0")) throw new Refused(`${path} isn't a text file.`);
+      kept = { stamp, text, flat: squeezed(text) };
+      read.delete(place);
+      read.set(place, kept);
+      if (read.size > 200) read.delete(read.keys().next().value!);
+    }
+    return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
+  } finally {
+    await file.close();
   }
-  return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
 }
 
 /** Refuse a proof whose file doesn't hold its text. Spacing and line breaks make no difference. */

@@ -116,7 +116,8 @@ export function says(flat: string, quote: string): boolean {
     const end = at + quote.length;
     const goesOn = last && GOES_ON.test(flat.slice(end, end + 5));
     const before = flat.slice(Math.max(0, at - 2), at);
-    const began = first && (BEGAN.test(before) || (thousands && /\d,$/.test(before)));
+    const minus = /^\d/.test(quote) && /(?:^|[^\p{L}\p{N}_)\]])-$/u.test(before);
+    const began = first && (minus || BEGAN.test(before) || (thousands && /\d,$/.test(before)));
     if (!goesOn && !began) return true;
   }
   return false;
@@ -198,7 +199,11 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
       const line = lineOf(spec, edit.id);
       const on = lineOf(spec, edit.on);
       if (on === line || isHeading(on.text) || isHeading(line.text)) throw new Refused("A line can only lean on another line.");
-      if (!edit.is) return swap(line, { leans: line.leans.filter((id) => id !== on.id) });
+      if (!edit.is) {
+        // A proof that counts today goes on without that line. One that doesn't keeps the words it was made with.
+        const without = (check: Check) => (fits(spec, line, check) ? { ...check, leaned: Object.fromEntries(Object.entries(check.leaned).filter(([id]) => id !== on.id)) } : check);
+        return swap(line, { leans: line.leans.filter((id) => id !== on.id), checks: line.checks.map(without) });
+      }
       if (line.leans.includes(on.id)) return spec;
       if (line.leans.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
       // What was found so far counts together with that line's words of today, unless it once counted with other words.
@@ -215,6 +220,8 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
       // A new check no longer leans on a line that was removed.
       const leans = [...new Set([...line.leans.filter(canLean), ...(edit.leans ?? [])])];
       if (leans.length > MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
+      const fitting = line.checks.filter((one) => one.says !== "unsure" && fits(spec, line, one));
+      const [last, proof] = [fitting[0], fitting.find((one) => one.says === "yes")];
       const check: Check = {
         id: freshId("k"),
         says: edit.says,
@@ -225,11 +232,10 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
         quote,
         words: line.text,
         leaned: Object.fromEntries(leans.map((id) => [id, lineOf(spec, id).text])),
-        whileGone: edit.says === "no" && maker.seen.checks[line.checks.find((one) => one.says === "yes" && fits(spec, line, one))?.id ?? ""]?.holds === false,
+        whileGone: edit.says === "no" && maker.seen.checks[proof?.id ?? ""]?.holds === false && (last === proof || last?.whileGone === true),
       };
-      // The newest of each kind for each wording, so changing the words back finds their proof. What rested on a line that is gone goes with it.
-      const orphaned = (one: Check) => line.leans.some((id) => !canLean(id) && one.leaned[id] !== undefined);
-      const kept = line.checks.filter((one) => !orphaned(one) && !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
+      // The newest of each kind for each wording, so changing the words back finds their proof.
+      const kept = line.checks.filter((one) => !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
       return swap(line, { leans, checks: [check, ...kept].slice(0, MOST.checks) });
     }
     case "job": {
@@ -247,9 +253,11 @@ export function apply(spec: Spec, edits: readonly Edit[], maker: Maker): Spec {
   return next;
 }
 
-/** Whether `check` was about today's words, of the line and of each line it leans on. */
+/** The lines a check stands on: those it was made with, and those its line leans on now. */
+const under = (line: Line, check: Check) => [...new Set([...line.leans, ...Object.keys(check.leaned)])];
+/** Whether `check` was about today's words, of the line and of each line under it. */
 function fits(spec: Spec, line: Line, check: Check): boolean {
-  return same(check.words, line.text) && line.leans.every((id) => same(check.leaned[id] ?? "", spec.lines.find((one) => one.id === id)?.text));
+  return same(check.words, line.text) && under(line, check).every((id) => same(check.leaned[id] ?? "", spec.lines.find((one) => one.id === id)?.text));
 }
 
 /** `proven`: by the project's own files. `yours`: on the user's word. `broken`: it was proven, and isn't since. `open`: nothing proves it today. */
@@ -276,7 +284,7 @@ function alone(spec: Spec, seen: Seen, line: Line): Verdict {
     const lost = line.checks.find((check) => check.says === "yes");
     if (lost === undefined) return { state: "open", why: "unchecked", check: null, blame: null };
     if (!same(lost.words, line.text)) return { state: "open", why: "reworded", check: lost, blame: null };
-    const blame = line.leans.find((id) => !same(lost.leaned[id] ?? "", spec.lines.find((one) => one.id === id)?.text));
+    const blame = under(line, lost).find((id) => !same(lost.leaned[id] ?? "", spec.lines.find((one) => one.id === id)?.text));
     return { state: "open", why: "leaned", check: lost, blame: spec.lines.some((one) => one.id === blame) ? blame! : null };
   }
   if (newest.path !== "" && (seen.unreadable !== undefined || seen.checks[newest.id]?.unread === true)) return { state: "open", why: "unreadable", check: newest, blame: null };

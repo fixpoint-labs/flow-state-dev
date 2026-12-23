@@ -38,7 +38,8 @@ function says(flat2, quote) {
     const end = at + quote.length;
     const goesOn = last && GOES_ON.test(flat2.slice(end, end + 5));
     const before = flat2.slice(Math.max(0, at - 2), at);
-    const began = first && (BEGAN.test(before) || thousands && /\d,$/.test(before));
+    const minus = /^\d/.test(quote) && /(?:^|[^\p{L}\p{N}_)\]])-$/u.test(before);
+    const began = first && (minus || BEGAN.test(before) || thousands && /\d,$/.test(before));
     if (!goesOn && !began) return true;
   }
   return false;
@@ -103,7 +104,10 @@ function changed(spec, edit2, maker) {
       const line2 = lineOf(spec, edit2.id);
       const on = lineOf(spec, edit2.on);
       if (on === line2 || isHeading(on.text) || isHeading(line2.text)) throw new Refused("A line can only lean on another line.");
-      if (!edit2.is) return swap(line2, { leans: line2.leans.filter((id2) => id2 !== on.id) });
+      if (!edit2.is) {
+        const without = (check) => fits(spec, line2, check) ? { ...check, leaned: Object.fromEntries(Object.entries(check.leaned).filter(([id2]) => id2 !== on.id)) } : check;
+        return swap(line2, { leans: line2.leans.filter((id2) => id2 !== on.id), checks: line2.checks.map(without) });
+      }
       if (line2.leans.includes(on.id)) return spec;
       if (line2.leans.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
       return swap(line2, { leans: [...line2.leans, on.id], checks: line2.checks.map((check) => ({ ...check, leaned: { [on.id]: on.text, ...check.leaned } })) });
@@ -118,6 +122,8 @@ function changed(spec, edit2, maker) {
       if (edit2.leans?.every(canLean) === false) throw new Refused("A line can only lean on another line of the spec.");
       const leans = [.../* @__PURE__ */ new Set([...line2.leans.filter(canLean), ...edit2.leans ?? []])];
       if (leans.length > MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
+      const fitting = line2.checks.filter((one) => one.says !== "unsure" && fits(spec, line2, one));
+      const [last, proof] = [fitting[0], fitting.find((one) => one.says === "yes")];
       const check = {
         id: freshId("k"),
         says: edit2.says,
@@ -128,10 +134,9 @@ function changed(spec, edit2, maker) {
         quote,
         words: line2.text,
         leaned: Object.fromEntries(leans.map((id2) => [id2, lineOf(spec, id2).text])),
-        whileGone: edit2.says === "no" && maker.seen.checks[line2.checks.find((one) => one.says === "yes" && fits(spec, line2, one))?.id ?? ""]?.holds === false
+        whileGone: edit2.says === "no" && maker.seen.checks[proof?.id ?? ""]?.holds === false && (last === proof || last?.whileGone === true)
       };
-      const orphaned = (one) => line2.leans.some((id2) => !canLean(id2) && one.leaned[id2] !== void 0);
-      const kept = line2.checks.filter((one) => !orphaned(one) && !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
+      const kept = line2.checks.filter((one) => !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
       return swap(line2, { leans, checks: [check, ...kept].slice(0, MOST.checks) });
     }
     case "job": {
@@ -146,8 +151,9 @@ function apply(spec, edits, maker) {
   for (const edit2 of edits) next = { ...changed(next, edit2, maker), version: spec.version + 1 };
   return next;
 }
+var under = (line2, check) => [.../* @__PURE__ */ new Set([...line2.leans, ...Object.keys(check.leaned)])];
 function fits(spec, line2, check) {
-  return same(check.words, line2.text) && line2.leans.every((id2) => same(check.leaned[id2] ?? "", spec.lines.find((one) => one.id === id2)?.text));
+  return same(check.words, line2.text) && under(line2, check).every((id2) => same(check.leaned[id2] ?? "", spec.lines.find((one) => one.id === id2)?.text));
 }
 var holds = (seen, check) => check.path === "" || seen.checks[check.id]?.holds !== false;
 function alone(spec, seen, line2) {
@@ -160,7 +166,7 @@ function alone(spec, seen, line2) {
     const lost = line2.checks.find((check) => check.says === "yes");
     if (lost === void 0) return { state: "open", why: "unchecked", check: null, blame: null };
     if (!same(lost.words, line2.text)) return { state: "open", why: "reworded", check: lost, blame: null };
-    const blame = line2.leans.find((id2) => !same(lost.leaned[id2] ?? "", spec.lines.find((one) => one.id === id2)?.text));
+    const blame = under(line2, lost).find((id2) => !same(lost.leaned[id2] ?? "", spec.lines.find((one) => one.id === id2)?.text));
     return { state: "open", why: "leaned", check: lost, blame: spec.lines.some((one) => one.id === blame) ? blame : null };
   }
   if (newest.path !== "" && (seen.unreadable !== void 0 || seen.checks[newest.id]?.unread === true)) return { state: "open", why: "unreadable", check: newest, blame: null };
@@ -194,13 +200,13 @@ function jobOf(line2, tasks) {
 }
 
 // ../../plugins/living-spec/kit/files.ts
-import { existsSync } from "node:fs";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 var MOST_BYTES = 1e6;
 var SKIPPED = /^(?:\.git|\.flow-state|node_modules|dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
+var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pypirc|htpasswd|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
 var Missing = class extends Refused {
 };
 function projectFolder(ctx) {
@@ -227,20 +233,27 @@ async function placeOf(root, path) {
 var squeezed = (text) => text.replace(/\s+/g, " ");
 var read = /* @__PURE__ */ new Map();
 async function textOf(place, path) {
-  const info = await stat(place);
-  if (!info.isFile()) throw new Refused(`${path} isn't a file.`);
-  if (info.size > MOST_BYTES) throw new Refused(`${path} is too large to read.`);
-  const stamp = `${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
-  let kept = read.get(place);
-  if (kept?.stamp !== stamp) {
-    const text = await readFile(place, "utf8");
-    if (text.includes("\0")) throw new Refused(`${path} isn't a text file.`);
-    kept = { stamp, text, flat: squeezed(text) };
-    read.delete(place);
-    read.set(place, kept);
-    if (read.size > 200) read.delete(read.keys().next().value);
+  const file = await open(place, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat();
+    if (!info.isFile()) throw new Refused(`${path} isn't a file.`);
+    const [real, now] = await Promise.all([realpath(place), stat(place)]);
+    if (real !== place || now.ino !== info.ino || now.dev !== info.dev) throw new Refused(`${path} changed while it was read. Try again.`);
+    if (info.size > MOST_BYTES) throw new Refused(`${path} is too large to read.`);
+    const stamp = `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
+    let kept = read.get(place);
+    if (kept?.stamp !== stamp) {
+      const text = await file.readFile("utf8");
+      if (text.includes("\0")) throw new Refused(`${path} isn't a text file.`);
+      kept = { stamp, text, flat: squeezed(text) };
+      read.delete(place);
+      read.set(place, kept);
+      if (read.size > 200) read.delete(read.keys().next().value);
+    }
+    return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
+  } finally {
+    await file.close();
   }
-  return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
 }
 async function mustSay(root, path, quote) {
   const flat2 = squeezed(quote).trim();
@@ -265,9 +278,9 @@ async function look(root, spec) {
   };
   return { checks: Object.fromEntries(await Promise.all(checks.map(async (check) => [check.id, await one(check)]))) };
 }
-async function walk(root, under2, most) {
+async function walk(root, under3, most) {
   const paths = [];
-  let folders = [under2.trim().replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "")];
+  let folders = [under3.trim().replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "")];
   if (folders[0] !== "") await placeOf(root, folders[0]);
   while (folders.length > 0) {
     const next = [];
@@ -287,14 +300,14 @@ async function walk(root, under2, most) {
   }
   return { paths, more: false };
 }
-async function listFiles(root, under2) {
-  const { paths, more } = await walk(root, under2, 400);
+async function listFiles(root, under3) {
+  const { paths, more } = await walk(root, under3, 400);
   return paths.length === 0 ? "No files there." : `${paths.join("\n")}${more ? "\nThere are more. List one folder at a time." : ""}`;
 }
-async function searchFiles(root, text, under2) {
+async function searchFiles(root, text, under3) {
   const wanted = squeezed(text).trim().toLowerCase();
   if (wanted === "") throw new Refused("Say what text to look for.");
-  const { paths, more } = await walk(root, under2, 4e3);
+  const { paths, more } = await walk(root, under3, 4e3);
   const found = [];
   for (const path of paths) {
     const file = await placeOf(root, path).then((place) => textOf(place, path)).catch(() => void 0);
@@ -552,18 +565,18 @@ var leaveSpecLineOpen = handler2({
   resources,
   execute: (input, ctx) => record("unsure")({ ...input, path: "", text: "" }, ctx)
 });
-var under = z3.string().describe("Only this folder. Empty for the whole project.");
+var under2 = z3.string().describe("Only this folder. Empty for the whole project.");
 var listSpecFiles = handler2({
   name: "listSpecFiles",
   description: "List the project's files as they are on disk now.",
-  inputSchema: z3.object({ folder: under }),
+  inputSchema: z3.object({ folder: under2 }),
   outputSchema: answer,
   execute: (input, ctx) => inWords(() => listFiles(projectFolder(ctx), input.folder))
 });
 var searchSpecFiles = handler2({
   name: "searchSpecFiles",
   description: "Find text in the project's files as they are on disk now. Plain text, not a pattern. Upper and lower case count as the same.",
-  inputSchema: z3.object({ text: z3.string().describe("The text to find, a word or a few."), folder: under }),
+  inputSchema: z3.object({ text: z3.string().describe("The text to find, a word or a few."), folder: under2 }),
   outputSchema: answer,
   execute: (input, ctx) => inWords(() => searchFiles(projectFolder(ctx), input.text, input.folder))
 });

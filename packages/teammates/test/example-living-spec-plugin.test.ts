@@ -70,6 +70,9 @@ describe("why a line has its color", () => {
     const replaced = check(make(check(PROVEN, "b"), { do: "lean", id: "b", on: "a", is: false }), "b", { quote: "newer" });
     const gone: Seen = { checks: { [lineIn(replaced, "b").checks[0]!.id]: { holds: false, missing: "text" } } };
     expect(states(check(replaced, "b", { says: "no", path: "", quote: "", note: "Gone." }, gone), gone).b).toBe("broken/contradicted");
+    // Nor when somebody had already said no while the text was there.
+    const no = { says: "no", path: "", quote: "", note: "Not enforced." } as const;
+    expect(states(check(check(PROVEN, "a", no), "a", no, without(PROVEN, "a"))).a).toBe("broken/contradicted");
     // Unless what it found instead is still there too.
     const found = check(PROVEN, "a", { says: "no", path: "a.ts", quote: "MAX = 5", note: "It is 5." }, without(PROVEN, "a"));
     expect(states(found).a).toBe("broken/contradicted");
@@ -86,6 +89,9 @@ describe("why a line has its color", () => {
     // Nor by taking the lean away and back, for a proof made with older words.
     const newer = check(make(PROVEN, { do: "reword", id: "a", text: "Holds rows.", from: "Holds 10,000 rows." }), "a");
     expect(states(make(newer, { do: "lean", id: "b", on: "a", is: false }, { do: "lean", id: "b", on: "a", is: true })).b).toBe("open/leaned");
+    expect(states(make(newer, { do: "lean", id: "b", on: "a", is: false })).b).toBe("open/leaned");
+    // Taken away while the proof counts, the lean is gone for good.
+    expect(states(make(PROVEN, { do: "lean", id: "b", on: "a", is: false }, { do: "reword", id: "a", text: "Holds rows.", from: "Holds 10,000 rows." })).b).toBe("proven/file");
     // A lean added while the line was grey counts for its old proof too.
     const away = make(PROVEN, { do: "reword", id: "a", text: "Holds rows.", from: "Holds 10,000 rows." }, { do: "lean", id: "b", on: "c", is: true });
     const back = make(away, { do: "reword", id: "a", text: "Holds 10,000 rows.", from: "Holds rows." });
@@ -203,8 +209,8 @@ describe("living-spec plugin", () => {
       write("src/limits.ts", `export const MAX_ROWS = ${other};\n`);
       expect((await statesOf(app)).a).toBe("broken/gone");
     }
-    expect([["at most 1,500,000 rows", "500,000 rows"], ["10,000,000 rows", "10,000"], ["[1,200]", "200"]].map(([file, quote]) => says(file!, quote!))).toEqual([false, false, false]);
-    expect([["保存期間は7日です。", "7日"], ["limit(10,20)", "limit(10"], ["MAX = 7;", "MAX = 7"], ["up to 7.", "to 7"]].map(([file, quote]) => says(file!, quote!))).toEqual([true, true, true, true]);
+    expect([["at most 1,500,000 rows", "500,000 rows"], ["10,000,000 rows", "10,000"], ["[1,200]", "200"], ["MAX = -7;", "7"]].map(([file, quote]) => says(file!, quote!))).toEqual([false, false, false, false]);
+    expect([["保存期間は7日です。", "7日"], ["limit(10,20)", "limit(10"], ["MAX = 7;", "MAX = 7"], ["up to 7.", "to 7"], ["10 - 7", "7"], ["utf-8", "8"]].map(([file, quote]) => says(file!, quote!))).toEqual([true, true, true, true, true, true]);
     write("src/limits.ts", "export const MAX_ROWS = 500;\n");
     expect((await statesOf(app)).a).toBe("broken/gone");
     app = await app.restart();
@@ -229,7 +235,7 @@ describe("living-spec plugin", () => {
     expect(await refusal(`../${outside.split("/").at(-1)}/secret.txt`, "hello")).toContain("from the project's top folder");
     expect(await refusal(join(outside, "secret.txt"), "hello")).toContain("from the project's top folder");
     expect(await refusal("link.txt", "hello")).toContain("leads out of the project");
-    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials"]) {
+    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials", ".pypirc"]) {
       write(name, "TOKEN=abc\n");
       expect(await refusal(name, "TOKEN=abc")).toContain("may hold a secret");
     }
