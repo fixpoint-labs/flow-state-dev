@@ -213,7 +213,7 @@ function ownEnvFile(writeRoot) {
  * which is the same defect the provider keys had a round earlier. Two call sites that agree today
  * are not one rule; they are a sibling waiting to diverge.
  */
-export const PROVENANCE = { developer: "developer", generated: "generated" };
+const PROVENANCE = { developer: "developer", generated: "generated" };
 
 /** Which provenance each secret has. Every key in `SECRET_KEYS` must appear here. */
 export function provenanceOf(key) {

@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportedObjectRegion, settingValue } from "../skills/install-fsd/detect/source-scan.mjs";
 
-const repoRoot = join(import.meta.dirname, "../../..");
+const repoRoot = join(import.meta.dirname, "../../../..");
 
 /** Config shapes seen in the wild, each named for what a developer would call it. */
 const WILD = {

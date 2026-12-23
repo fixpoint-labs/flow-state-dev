@@ -71,7 +71,7 @@ export function isInside(root, path) {
  * caller here is asking a question whose "no" is an ordinary answer (not a repository, file not
  * tracked, path not ignored) rather than a failure.
  */
-export function git(dir, args) {
+function git(dir, args) {
   try {
     const stdout = execFileSync("git", ["-C", dir, ...args], {
       encoding: "utf-8",
