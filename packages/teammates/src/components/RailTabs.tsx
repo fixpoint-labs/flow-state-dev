@@ -144,12 +144,20 @@ export function RailDot({ waits, asks }: { waits: boolean; asks: boolean }) {
   return null;
 }
 
-/** How many things in a plugin's tab wait on the user, as the view it names counts them. A view that can't be read, or answers no number, counts nothing and is reported on the console. */
+/** How often a count is read again with nothing having changed in the store: what waits can also depend on the time, or on files. */
+const RECOUNT_MS = 10_000;
+
+/** How many things in a plugin's tab wait on the user, as the view it names counts them, at most {@link RECOUNT_MS} behind while the page is in front. A view that can't be read, or answers no number, counts nothing and is reported on the console. */
 function useWaiting(view: string): number {
   const { pollIntervalMs } = useAppClient();
   const ref = useMemo(() => namedViewRef(view), [view]);
   const read = useView(ref, {} as never, { pollIntervalMs });
   const count: unknown = read.value;
+  const { refresh } = read;
+  useEffect(() => {
+    const timer = setInterval(() => document.visibilityState === "visible" && refresh(), RECOUNT_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
   const problem = read.stale && read.failure !== undefined ? read.failure.message : count !== undefined && typeof count !== "number" ? "it didn't answer a number" : undefined;
   useEffect(() => {
     if (problem !== undefined) console.warn(`teammates: a rail tab counts what waits with the view "${view}", which can't be read: ${problem}`);

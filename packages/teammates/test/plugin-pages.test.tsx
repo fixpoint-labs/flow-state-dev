@@ -262,6 +262,31 @@ it("refuses an icon Teammates doesn't have, naming the ones it does, and a count
   expect(page.safeParse({ ...fill, waiting: "contracts-flow" }).error?.message).toContain("<flow>/<view>");
 });
 
+describe("a page and the sidebar that opens it", () => {
+  const list = (key: string): TestFill => ({ slot: "sidebars", key, title: `${key} list`, fields: { opens: key }, component: () => <p>Every one of {key}</p> });
+  const page = (key: string): TestFill => ({ slot: "pages", key, title: key, component: ({ item }: TeammatesPageProps) => <p>{key} on {item ?? "none"}</p> });
+
+  it("stand together however the page came to be open: a link in a fresh browser, and Back", async () => {
+    window.history.replaceState(null, "", "/?page=alpha&item=a1");
+    setUiFills([page("alpha"), list("alpha"), page("beta"), list("beta")]);
+    renderApp();
+    expect(await screen.findByText("alpha on a1")).toBeTruthy();
+    expect(await screen.findByText("Every one of alpha")).toBeTruthy();
+    await pickTab("beta list");
+    expect(await screen.findByText("Every one of beta")).toBeTruthy();
+    act(() => {
+      window.history.replaceState(null, "", "/?page=alpha&item=a1");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByText("alpha on a1")).toBeTruthy();
+    expect(within(await rail()).getByRole("button", { name: "alpha list" }).getAttribute("aria-pressed")).toBe("true");
+    // Another sidebar, picked while the page stays, is left alone.
+    await pickTab("Team");
+    expect(within(await rail()).getByRole("button", { name: "Team" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("alpha on a1")).toBeTruthy();
+  });
+});
+
 describe("more tabs than the window is tall enough for", () => {
   const plugins = Array.from({ length: 20 }, (_, at): RailTab => ({ key: `p${at}`, kind: "page", title: `Plugin ${at}` }));
   const all = [TEAM_TAB, ...plugins];

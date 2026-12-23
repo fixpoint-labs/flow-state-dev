@@ -4,8 +4,8 @@
  * sidebar that lists them and opens it, and a flow that keeps which ones are approved and counts
  * the rest for the tab. A second, `library`, only adds pages.
  */
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { defineFlow, defineKit, defineResource, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { openTeammates } from "../../../../packages/teammates/host.mts";
@@ -36,7 +36,8 @@ const list = defineView({
 const waiting = defineView({
   scope: "user",
   description: "How many contracts wait for approval.",
-  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => CONTRACTS.length - ctx.resources.approved.state.ids.length }),
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, // A contract dropped in the folder waits too: a count that depends on something outside the store.
+    execute: (_input, ctx) => CONTRACTS.length + (existsSync(join(process.cwd(), "new-contract.pdf")) ? 1 : 0) - ctx.resources.approved.state.ids.length }),
 });
 
 const contracts = defineKit({

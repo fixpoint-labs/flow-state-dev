@@ -9,7 +9,7 @@
 import { slot } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { z } from "zod";
-import { TAB_ICONS } from "../src/lib/tab-icons.ts";
+import { TAB_ICONS } from "./tab-icons.ts";
 
 const placed = { title: z.string().min(1), order: z.number().optional() };
 

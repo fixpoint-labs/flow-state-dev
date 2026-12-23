@@ -12,17 +12,20 @@
  *   a:record   a row opens one contract, and a second window on the same address shows that contract
  *   a:back     Back returns to the contract before
  *   a:waiting  the tab counts three waiting, and two once one is approved, with no reload
+ *   a:outside  the count goes up when a file it depends on appears, with nothing else changed
  *   a:many     in a short window every tab is still reachable: More lists the rest by name, and one
  *              picked there opens and takes a place on the rail
  *
  * Controls:
  *   GOAL_CONTROL=forget-record  the address leaves the record out: must FAIL a:record and a:back
  *   GOAL_CONTROL=first-count    the tab keeps the first count it read: must FAIL a:waiting
+ *   GOAL_CONTROL=no-recount     a count is read again only when the store changes: must FAIL a:outside
  *   GOAL_CONTROL=no-more        the rail draws every tab whatever the height: must FAIL a:many
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-page-in-teammates/run.mts
  * GOAL_SHOTS=<folder> also saves a picture of the table and of one contract.
  */
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
@@ -33,14 +36,16 @@ const FORGET_RECORD: PagePatch[] = [{ file: "src/lib/address.ts", from: "set(ITE
 const FIRST_COUNT: PagePatch[] = [
   { file: "src/components/RailTabs.tsx", from: "const count: unknown = read.value;", to: "const held = useState<{ first?: unknown }>({})[0];\n  held.first ??= read.value;\n  const count: unknown = held.first;", why: "a tab keeps the first count it read" },
 ];
+const NO_RECOUNT: PagePatch[] = [{ file: "src/components/RailTabs.tsx", from: 'document.visibilityState === "visible" && refresh()', to: "undefined", why: "a count is read again only when the store changes" }];
 const NO_MORE: PagePatch[] = [{ file: "src/components/RailTabs.tsx", from: "if (tabs.length <= places)", to: "if (tabs.length > 0)", why: "the rail draws every tab whatever the height" }];
 
 await goal("app-kit › a plugin's page is a place in Teammates", { model: "n/a", issue: "FIX-3345" })
   .control("forget-record", { mustFail: ["a:record", "a:back"] })
   .control("first-count", { mustFail: ["a:waiting"] })
+  .control("no-recount", { mustFail: ["a:outside"] })
   .control("no-more", { mustFail: ["a:many"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildTeammatesPages(scratch, control === "forget-record" ? FORGET_RECORD : control === "first-count" ? FIRST_COUNT : control === "no-more" ? NO_MORE : [], say);
+    const pages = buildTeammatesPages(scratch, control === "forget-record" ? FORGET_RECORD : control === "first-count" ? FIRST_COUNT : control === "no-more" ? NO_MORE : control === "no-recount" ? NO_RECOUNT : [], say);
     const folder = join(scratch, "folder");
     const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: "u_goal" });
     const port = await freePort();
@@ -61,9 +66,9 @@ await goal("app-kit › a plugin's page is a place in Teammates", { model: "n/a"
     page.on("pageerror", (error) => void errors.push(error.message));
     page.on("console", (message) => void (message.type() === "error" && errors.push(message.text())));
     await page.goto(served.origin);
-    return { page, context, errors };
+    return { page, context, errors, folder };
   })
-  .leg("a", "the plugin's page opens, keeps its place and counts what is left", async ({ page, context, errors, equal, check, evidence }) => {
+  .leg("a", "the plugin's page opens, keeps its place and counts what is left", async ({ page, context, errors, folder, equal, check, evidence }) => {
     const shots = process.env.GOAL_SHOTS;
     const tabs = page.locator('nav[aria-label="Rail"] ul[aria-label="Tabs"] button');
     const tab = page.locator('nav[aria-label="Rail"]').getByRole("button", { name: "Contracts" });
@@ -101,6 +106,10 @@ await goal("app-kit › a plugin's page is a place in Teammates", { model: "n/a"
     await page.locator(".contracts-row", { hasText: "Acme Ltd" }).getByText("Approved").waitFor({ timeout: 10_000 });
     await page.waitForTimeout(4_000);
     if (equal("waiting", [before, await waiting()], ["3", "2"], "the tab's count before and after one approval")) evidence("waiting: 3, then 2 after an approval");
+
+    writeFileSync(join(folder, "new-contract.pdf"), "");
+    await page.waitForTimeout(13_000);
+    if (equal("outside", await waiting(), "3", "the tab's count 13 seconds after a file it depends on appeared")) evidence("outside: 3 again once a contract is dropped in the folder");
 
     await page.setViewportSize({ width: 1440, height: 460 });
     await page.waitForTimeout(500);
