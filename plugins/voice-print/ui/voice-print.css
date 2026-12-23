@@ -490,11 +490,13 @@ li[data-open] .vp-line-title {
   .vp-found {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    /* The suggestions are the tallest: what they need more goes under the text, not between the lines above it. */
+    grid-template-rows: auto auto auto 1fr;
     align-items: start;
     gap: var(--s3) 40px;
   }
   .vp-found > .vp-suggestions {
-    grid-area: 1 / 2 / span 3;
+    grid-area: 1 / 2 / span 4;
   }
   .vp-found > .vp-suggestions li:first-child {
     border-top: 0;

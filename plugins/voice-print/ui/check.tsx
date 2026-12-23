@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useRef } from "react";
 import { Copy, lostFocus } from "./buttons";
 import { keep } from "./kept";
 import { Change } from "./marked";
-import { applied, LONGEST, MOST, type Suggestion, tooLong } from "./rules";
+import { applied, beside, LONGEST, MOST, type Suggestion, tooLong } from "./rules";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -15,6 +15,8 @@ interface Checking {
   readonly problem?: string;
   /** What was decided on each suggestion. */
   readonly taken: Readonly<Record<number, boolean>>;
+  /** The check left for another, until something is typed. */
+  readonly last?: Checking;
 }
 const NOTHING: Checking = { text: "", taken: {} };
 const held = keep<Checking>("check", NOTHING, ({ text, found, taken }) => ({ text, taken, ...(found === undefined ? {} : { found }) }));
@@ -48,12 +50,29 @@ function Paste({ rules, now, run }: { rules: number; now: Checking; run: Run }) 
         <Button type="submit" look="primary" disabled={busy || text.trim() === "" || text.length > LONGEST.check}>
           {busy ? "Checking" : `Check against ${rulesOf(rules)}`}
         </Button>
+        {now.last === undefined || busy ? null : (
+          <Button look="quiet" onClick={() => set(now.last!)}>
+            Back to the last check
+          </Button>
+        )}
         <span className="vp-hint" role="status">
           {busy ? "This can take up to half a minute." : "Nothing changes until you accept it."}
         </span>
       </div>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </form>
+  );
+}
+
+/** A suggestion with the words around it. */
+function InPlace({ text, one }: { text: string; one: Suggestion }) {
+  const [left, right] = beside(text, one);
+  return (
+    <>
+      {left}
+      <Change edit={{ ...one, gap: "" }} />
+      {right}
+    </>
   );
 }
 
@@ -70,7 +89,9 @@ function Found({ now, found }: { now: Checking; found: NonNullable<Checking["fou
   const over = open === 0;
   useEffect(() => {
     // The button that brought this took the keyboard with it.
-    if (lostFocus()) heading.current?.focus({ preventScroll: true });
+    if (!lostFocus()) return;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: "nearest" });
   }, [over]);
   const all = () => set({ ...now, taken: Object.fromEntries(suggestions.map((_, at) => [at, taken[at] ?? true])) });
   return (
@@ -79,6 +100,22 @@ function Found({ now, found }: { now: Checking; found: NonNullable<Checking["fou
         {suggestions.length === 0 ? `Nothing found against ${rulesOf(found.rules)}.` : open === 0 ? "All decided." : `${open === 1 ? "1 place" : `${open} places`} to look at`}
       </h3>
       {found.more === true ? <p className="vp-hint">It points at {MOST.suggestions} places at most. There may be more: decide on these, then press “Edit and check again”.</p> : null}
+      <div className="vp-acts">
+        {open === 0 ? null : (
+          <Button look="primary" onClick={all}>
+            {open === 1 ? "Accept it" : `Accept all ${open}`}
+          </Button>
+        )}
+        <Copy text={result} look={open === 0 ? "primary" : undefined}>
+          Copy the text
+        </Copy>
+        <Button look="quiet" onClick={() => set({ text: result, taken: {} })}>
+          Edit and check again
+        </Button>
+        <Button look="quiet" onClick={() => set({ ...NOTHING, last: now })}>
+          Check another
+        </Button>
+      </div>
       <p className="vp-marked">
         {open === 0 ? (
           result
@@ -97,29 +134,13 @@ function Found({ now, found }: { now: Checking; found: NonNullable<Checking["fou
           </>
         )}
       </p>
-      <div className="vp-acts">
-        {open === 0 ? null : (
-          <Button look="primary" onClick={all}>
-            {open === 1 ? "Accept it" : `Accept all ${open}`}
-          </Button>
-        )}
-        <Copy text={result} look={open === 0 ? "primary" : undefined}>
-          Copy the text
-        </Copy>
-        <Button look="quiet" onClick={() => set({ text: result, taken: {} })}>
-          Edit and check again
-        </Button>
-        <Button look="quiet" onClick={() => set(NOTHING)}>
-          Check another
-        </Button>
-      </div>
       {suggestions.length === 0 ? null : (
         <ul className="vp-suggestions">
           {suggestions.map((one, at) => (
             <li key={one.at} data-decided={taken[at] !== undefined || undefined}>
               <div>
                 <p className="vp-suggestion">
-                  <Change edit={{ ...one, gap: "" }} />
+                  <InPlace text={text} one={one} />
                 </p>
                 <p className="vp-from">{one.rule}</p>
               </div>

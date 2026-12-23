@@ -1,9 +1,10 @@
 /** Drafts: ask for one, edit it, and see what the edits taught. */
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { type Act, type Line, type Mate, useAskFor, useDraft } from "./api";
 import { compare } from "./edits";
+import { keep, unsaved } from "./kept";
 import { Marked } from "./marked";
-import { type Draft, LONGEST, MOST, PATIENCE, type Rule, said } from "./rules";
+import { type Draft, LONGEST, MOST, PATIENCE, type Rule, said, tooLong } from "./rules";
 import { errorText } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
 import { Copy, lostFocus, Sure } from "./buttons";
@@ -45,9 +46,19 @@ export function DraftList({ drafts, open, onOpen, live, children }: { drafts: re
   );
 }
 
+/** The request being typed. */
+const asking = keep("ask", "", (was) => was);
 /** Ask a teammate for a draft that follows the rules. */
-export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rules, first, quiet, onAsked }: { /** Something else here is the next thing to do. */ quiet: boolean; act: Act; /** Held by the sheet, so a draft that opens meanwhile doesn't lose them. */ words: string; setWords: (words: string) => void; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
+export function AskFor({ act, writers, loaded, rules, first, quiet, onAsked }: { /** Something else here is the next thing to do. */ quiet: boolean; act: Act; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
   const askFor = useAskFor(act);
+  const ask = asking.use();
+  const long = tooLong(ask, LONGEST.ask);
+  /** Still on screen. A draft asked for just before leaving doesn't pull anyone back. */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const field = useRef<HTMLTextAreaElement>(null);
   const [by, setBy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,15 +66,15 @@ export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rul
   const mate = writers.find((one) => one.id === by) ?? writers[0];
   const send = async (event: FormEvent) => {
     event.preventDefault();
-    if (mate === undefined || busy) return;
+    if (mate === undefined || busy || long !== undefined) return;
     if (ask.trim() === "") return field.current?.focus();
     setBusy(true);
     setProblem(undefined);
     try {
       const id = await askFor(mate, ask.trim(), rules);
       if (id !== undefined) {
-        setAsk("");
-        onAsked(id);
+        if (asking.get() === ask) asking.set("");
+        if (here.current) onAsked(id);
       }
     } catch (error) {
       setProblem(`${mate.name} didn’t get that. ${errorText(error)}`);
@@ -78,14 +89,13 @@ export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rul
         id="vp-ask"
         className="vp-field"
         rows={2}
-        maxLength={LONGEST.ask}
         placeholder={first ? "An email to customers: the launch moves to Thursday" : undefined}
         value={ask}
-        onChange={(event) => setAsk(event.target.value)}
+        onChange={(event) => asking.set(event.target.value)}
         onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && void send(event)}
       />
       <div className="vp-acts">
-        <Button type="submit" look={first || quiet ? undefined : "primary"} disabled={busy || mate === undefined}>
+        <Button type="submit" look={first || quiet ? undefined : "primary"} disabled={busy || mate === undefined || long !== undefined}>
           {busy ? "Sending" : "Write a draft"}
         </Button>
         {writers.length < 2 ? null : (
@@ -99,7 +109,7 @@ export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rul
         )}
         <span className="vp-hint">{loaded && mate === undefined ? (first ? "No teammate here can write it. Press “Edit as mine” under a teammate’s reply instead." : "Switch on a teammate under Rules first.") : first ? "Changes you make can teach it rules." : "Or press “Edit as mine” under any teammate’s reply."}</span>
       </div>
-      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      {(long ?? problem) === undefined ? null : <Problem>{long ?? problem}</Problem>}
     </form>
   );
 }
@@ -139,7 +149,7 @@ function Coming({ draft, onAgain, remove }: Pick<OpenedProps, "draft" | "onAgain
             {busy ? "Asking" : "Ask again"}
           </Button>
         ) : null}
-        {draft.problem !== null ? null : <span className="vp-hint">{late ? "This is taking longer than usual." : "You can close this and come back."}</span>}
+        {draft.problem !== null ? null : <span className="vp-hint">{late ? "This is taking longer than usual." : "You can leave. The draft will be here when you come back."}</span>}
         {remove}
       </div>
     </>
@@ -153,7 +163,15 @@ const LATE = 30_000;
 /** One draft: on its way, to edit, or marked up. */
 export function Opened(props: OpenedProps) {
   const { draft, act, onRemoved } = props;
-  const remove = <Sure ask="Remove draft" yes="Remove this draft" onYes={() => void act("remove", { id: draft.id }).then(onRemoved)} />;
+  /** Finished or removed, here or in another window: nothing typed is left to save. */
+  const over = useRef(false);
+  const onRemove = async () => {
+    over.current = true;
+    if ((await act("remove", { id: draft.id })) === undefined) return void (over.current = false);
+    unsaved.clear(draft.id);
+    onRemoved();
+  };
+  const remove = <Sure ask="Remove draft" yes="Remove this draft" onYes={() => void onRemove()} />;
   if (draft.state === "writing") return <Coming draft={draft} onAgain={props.onAgain} remove={remove} />;
   if (!draft.hasText)
     return (
@@ -162,10 +180,10 @@ export function Opened(props: OpenedProps) {
         {remove}
       </div>
     );
-  return <Text {...props} remove={remove} />;
+  return <Text {...props} remove={remove} over={over} />;
 }
 
-function Text(props: OpenedProps & { remove: React.ReactNode }) {
+function Text(props: OpenedProps & { remove: React.ReactNode; over: { current: boolean } }) {
   const { value, failed, refresh } = useDraft(props.draft.id);
   /** What was typed in this window, until it is finished here. */
   const mine = useRef<string | undefined>(undefined);
@@ -173,6 +191,7 @@ function Text(props: OpenedProps & { remove: React.ReactNode }) {
   // The list is read apart from the text, so either may be a moment behind.
   if (value.draft === null) return <Loading label="Loading the draft" />;
   if (props.draft.state !== "done" && value.draft.state !== "done") return <Editor {...props} text={value.draft} mine={mine} />;
+  props.over.current = true;
   const lost = value.draft.state === "done" && mine.current !== undefined && mine.current !== value.draft.final ? mine.current : undefined;
   return (
     <>
@@ -187,9 +206,9 @@ function Text(props: OpenedProps & { remove: React.ReactNode }) {
   );
 }
 
-function Editor({ text, act, rules, onCount, onFinish, remove, mine: here }: OpenedProps & { text: Draft; remove: React.ReactNode; mine: { current: string | undefined } }) {
+function Editor({ text, act, rules, onCount, onFinish, remove, over, mine: here }: OpenedProps & { text: Draft; remove: React.ReactNode; over: { current: boolean }; mine: { current: string | undefined } }) {
   // What is typed here and not yet read back. A field left alone shows what another window stored.
-  const [mine, setMine] = useState<string>();
+  const [mine, setMine] = useState<string | undefined>(() => unsaved.read(text.id, text.final));
   const [busy, setBusy] = useState(false);
   const shown = mine ?? text.final;
   /** The text known to be stored, and the text on its way there. */
@@ -197,21 +216,29 @@ function Editor({ text, act, rules, onCount, onFinish, remove, mine: here }: Ope
   const sending = useRef<string | undefined>(undefined);
   const failures = useRef(0);
   const [, settled] = useState(0);
-  /** Finished here: nothing typed is left to save. */
-  const over = useRef(false);
+  useEffect(() => {
+    // A finished draft can be opened again.
+    over.current = false;
+  }, [over]);
   const last = useRef(mine);
   last.current = mine;
+  const closed = useRef(false);
   const send = useCallback(
-    (words: string) => {
+    (words: string): Promise<void> => {
       sending.current = words;
       return act("typed", { id: text.id, final: words }).then((held) => {
-        if (held !== undefined) stored.current = words;
+        // The screen closed meanwhile, so nothing else tries again. Once, and the browser still holds the words.
+        if (held === undefined && closed.current && !over.current && last.current === words) void act("typed", { id: text.id, final: words });
+        if (held !== undefined) {
+          stored.current = words;
+          if (last.current === words) unsaved.clear(text.id);
+        }
         failures.current = held === undefined ? failures.current + 1 : 0;
         if (sending.current === words) sending.current = undefined;
         settled((now) => now + 1);
       });
     },
-    [act, text.id],
+    [act, text.id, over],
   );
   const held = sending.current ?? stored.current;
   useEffect(() => {
@@ -221,13 +248,14 @@ function Editor({ text, act, rules, onCount, onFinish, remove, mine: here }: Ope
     return () => clearTimeout(timer);
     // A failure leaves `held` as it was before, so it counts too.
   }, [mine, held, send, failures.current]);
-  // Closed before it was known to be saved: save it now, also over one still on its way.
-  useEffect(
-    () => () => {
-      if (!over.current && last.current !== undefined && (last.current !== stored.current || sending.current !== undefined)) void act("typed", { id: text.id, final: last.current });
-    },
-    [act, text.id],
-  );
+  // Closed before it was known to be saved: save it now, unless it is on its way already.
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      if (!over.current && last.current !== undefined && last.current !== (sending.current ?? stored.current)) void send(last.current);
+    };
+  }, [send, over]);
   useEffect(() => {
     if (sending.current !== undefined) return;
     if (mine === undefined) stored.current = text.final;
@@ -235,7 +263,9 @@ function Editor({ text, act, rules, onCount, onFinish, remove, mine: here }: Ope
     else if (text.final === mine && stored.current === mine) setMine(undefined);
   }, [text.final, mine, held]);
 
-  const { edits } = useMemo(() => compare(text.original, shown), [text.original, shown]);
+  // Counting takes a moment in a long draft, so typing goes first.
+  const counted = useDeferredValue(shown);
+  const { edits } = useMemo(() => compare(text.original, counted), [text.original, counted]);
   // The draft's row above the editor counts along.
   useEffect(() => onCount(text.id, edits.length), [onCount, text.id, edits.length]);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -256,7 +286,10 @@ function Editor({ text, act, rules, onCount, onFinish, remove, mine: here }: Ope
     setBusy(true);
     over.current = true;
     over.current = await onFinish(text.id, shown);
-    if (over.current) here.current = undefined;
+    if (over.current) {
+      here.current = undefined;
+      unsaved.clear(text.id);
+    }
     setBusy(false);
   };
   return (
@@ -265,12 +298,14 @@ function Editor({ text, act, rules, onCount, onFinish, remove, mine: here }: Ope
           failures.current = 0;
           setMine(event.target.value);
           here.current = event.target.value;
+          unsaved.hold(text.id, [stored.current, ...(sending.current === undefined ? [] : [sending.current])], event.target.value);
         }}
       />
       <div className="vp-acts">
         <Button look={edits.length === 0 && rules.length === 0 ? undefined : "primary"} disabled={busy || shown.trim() === ""} onClick={() => void done()}>
           {edits.length === 0 ? "Good as it is" : `Learn from ${said(edits.length)}`}
         </Button>
+        <Copy text={shown}>Copy</Copy>
         {remove}
         <span className="vp-hint">{rules.length === 0 ? "Change anything you’d say differently. Each change is an edit." : text.rules === null ? `${text.by} wrote this in a conversation.` : text.rules === 0 ? `${text.by} had no rules yet.` : `${text.by} had ${text.rules === 1 ? "1 rule" : `${text.rules} rules`} to follow.`}</span>
       </div>
@@ -317,6 +352,9 @@ function Done({ draft, act, text, rules, onLearn, remove }: OpenedProps & { text
       ) : null}
       <div className="vp-acts">
         <Copy text={text.final}>{draft.edits === 0 ? "Copy the draft" : "Copy your version"}</Copy>
+        <Button look="quiet" onClick={() => void act("reopen", { id: draft.id })}>
+          Edit again
+        </Button>
         {remove}
       </div>
     </>

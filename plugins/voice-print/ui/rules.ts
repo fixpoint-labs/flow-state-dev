@@ -75,7 +75,7 @@ export const WRITER = "teammates.writer";
 export const NO_VOICE: Voice = { rules: [], dropped: [], writers: [WRITER], cleared: 0, version: 0 };
 export const NO_DRAFTS: Drafts = { drafts: [], version: 0 };
 export const MOST = { rules: 20, proofs: 12, perDraft: 6, perWriting: 5, texts: 12, drafts: 40, dropped: 40, edits: 40, suggestions: 40 } as const;
-export const LONGEST = { rule: 160, ask: 600, draft: 6_000, quote: 160, writing: 20_000, check: 20_000 } as const;
+export const LONGEST = { rule: 160, ask: 4_000, draft: 12_000, quote: 160, writing: 20_000, check: 20_000 } as const;
 /** After this long with no answer, reading a draft counts as lost and can be tried again. */
 export const PATIENCE = 60_000;
 
@@ -92,19 +92,33 @@ export const clip = (text: string, most: number): string => {
   const line = oneLine(text);
   return line.length <= most ? line : `${line.slice(0, line.lastIndexOf(" ", most - 1) > most / 2 ? line.lastIndexOf(" ", most - 1) : most - 1)}…`;
 };
+/** "Hi Sam," names no draft. */
+const GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b[^.\n]{0,40}$/i;
+/** The first line that says something: past a greeting, and without "Subject:". */
+const firstLine = (text: string): string => {
+  const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  return (lines.find((line) => !GREETING.test(line)) ?? lines[0] ?? "").replace(/^subject:\s*(?=\S)/i, "");
+};
 /** A draft's name in the list. */
-export const titleOf = (text: string): string => clip(text.trim().split("\n")[0]!.replace(/^[#>*\-\s]+|[*_`]/g, "") || "Untitled", 46);
+export const titleOf = (text: string): string => clip(firstLine(text).replace(/^[#>*\-\s]+|[*_`]/g, "") || "Untitled", 46);
 /** A draft's name from what was asked: "An email to customers: the launch moves" is about the launch. */
 const titleOfAsk = (ask: string): string => titleOf(ask.replace(/^[^:\n]{3,60}:\s+(?=\S)/, "").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()));
-/** `**bold**`, headings and code marks out: a draft is edited as plain text, and nobody should be charged an edit for them. */
+/** Fenced code, with its fences. */
+const FENCED = /(^[^\S\n]*(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^[^\S\n]*(?:`{3,}|~{3,})[^\S\n]*$)/m;
+/** `**bold**`, headings and code marks out: a draft is edited as plain text, and nobody should be charged an edit for them. Fenced code stays as it is. */
 export const plainText = (markdown: string): string =>
   markdown
     .replace(/\r\n?/g, "\n")
+    .split(FENCED)
+    .map((part, at) => (at % 2 === 1 ? part : unmarked(part)))
+    .join("")
+    .trim();
+const unmarked = (text: string): string =>
+  text
     .replace(/^#{1,6}[ \t]+/gm, "")
     .replace(/(^|[^\w*])\*\*(?=\S)([^\n]*?\S)\*\*(?![\w*])/gm, "$1$2")
     .replace(/`([^`\n]+)`/g, "$1")
-    .replace(/[ \t]+$/gm, "")
-    .trim();
+    .replace(/[ \t]+$/gm, "");
 
 const find = (now: Drafts, id: string): Draft => {
   const draft = now.drafts.find((one) => one.id === id);
@@ -126,7 +140,7 @@ const BLANK: Omit<Draft, "id" | "title" | "by"> = {
 const written = (text: string): Pick<Draft, "original" | "final"> => {
   const original = plainText(text);
   if (original === "") throw new Refused("There were no words in that draft.");
-  if (original.length > LONGEST.draft) throw new Refused("That draft is too long to edit here. Try one under about 1,000 words.");
+  if (original.length > LONGEST.draft) throw new Refused("That draft is too long to edit here. Try one under about 2,000 words.");
   return { original, final: original };
 };
 
@@ -169,6 +183,13 @@ export function finished(now: Drafts, id: string, final: string): Drafts {
   const draft = find(kept, id);
   const { edits } = compare(draft.original, final);
   return { ...put(kept, { ...draft, state: "done", edits: edits.length, learning: edits.length === 0 ? "no" : "waiting" }), version: now.version + 1 };
+}
+/** Go on editing a finished draft. Its edits are counted, and can teach, once it is finished again. The rules it taught stay. */
+export function reopened(now: Drafts, id: string): Drafts {
+  const draft = find(now, id);
+  if (draft.state === "ready") return now;
+  if (draft.state !== "done" || draft.original === "") throw new Refused("The text of this draft isn't kept any more.");
+  return put(now, { ...draft, state: "ready", edits: 0, learning: "no", problem: null });
 }
 /** Begin to read a draft's edits. */
 export function reading(now: Drafts, id: string, at: number): Drafts {
@@ -242,7 +263,7 @@ function hold(now: Voice, found: readonly { text: string; again: string; proofs:
     const text = oneLine(words);
     const held = rules.find((rule) => rule.id === again) ?? rules.find((rule) => plain(rule.text) === plain(text) || (rule.learned !== null && plain(rule.learned) === plain(text)));
     if (held !== undefined) {
-      const fresh = proofs.filter((proof) => !held.proofs.some((old) => old.draft === proof.draft && old.edit === proof.edit));
+      const fresh = proofs.filter((proof) => !held.proofs.some((old) => old.before === proof.before && old.after === proof.after && (old.draft === proof.draft || (old.from === "writing" && proof.from === "writing"))));
       rules = rules.map((rule) => (rule === held ? { ...rule, proofs: [...rule.proofs.slice(0, 1), ...[...rule.proofs.slice(1), ...fresh].slice(1 - MOST.proofs)] } : rule));
       continue;
     }
@@ -280,33 +301,53 @@ export interface Suggestion {
 }
 /** Code in a text, fenced or between backticks. A rule about writing never changes it. */
 const CODE = /^[^\S\n]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\n]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`/gm;
-/** The passages a rule was agreed on: what the user wrote, so a check never finds fault with them. */
-export const ownWords = (rules: readonly Rule[]): string[] => rules.flatMap((rule) => rule.proofs.map((proof) => proof.after)).filter((words) => words !== "" && !words.endsWith("…"));
-/** The suggestions that hold: for a rule that exists, on words that are really in the text, not in code, not the user's `own`, none over another. In the order of the text. */
-export function placed(text: string, rules: readonly Pick<Rule, "text">[], found: readonly { rule: number; quote: string; better: string }[], own: readonly string[] = []): Suggestion[] {
+/** What a check leaves alone besides code: links and addresses, lines quoted from someone else, and code set in by four spaces after an empty line. */
+const HANDS_OFF = [CODE, /\b(?:https?:\/\/|www\.)[^\s<>]+|[^\s<>()[\]]+@[^\s<>()[\]]+\.\p{L}+/giu, /^[^\S\n]*>.*$/gm, /(?<=(?:^|\n)[^\S\n]*\n)(?:(?: {4}|\t)(?!\s*(?:[-*+•]|\d+[.)])\s)[^\n]*(?:\n|$))+/g];
+/** The passages a rule was agreed on: what the user wrote, so a check never finds fault with them. A reworded rule was agreed on as words alone. */
+export const ownWords = (rules: readonly Rule[]): string[] => rules.filter((rule) => rule.learned === null).flatMap((rule) => rule.proofs.map((proof) => proof.after)).filter((words) => words !== "" && !words.endsWith("…"));
+/** A passage a check pointed at. `sentence` is the one it stands in, to tell it from the same words elsewhere. */
+export interface Pointed {
+  readonly rule: number;
+  readonly sentence: string;
+  readonly quote: string;
+  readonly better: string;
+}
+interface Spot {
+  readonly at: number;
+  readonly end: number;
+}
+const places = (text: string, quote: string): Spot[] => {
+  const out: Spot[] = [];
+  for (let spot = passage(text, quote); spot !== undefined; spot = passage(text, quote, spot.at + 1)) out.push(spot);
+  return out;
+};
+/** The suggestions that hold: for a rule that exists, on words that are really in the text and can't be mistaken for the same words elsewhere, not in code, a link or a quoted line, not the user's `own`, none over another. In the order of the text. */
+export function placed(text: string, rules: readonly Pick<Rule, "text">[], found: readonly Pointed[], own: readonly string[] = []): Suggestion[] {
   const out: Suggestion[] = [];
-  const code = [...text.matchAll(CODE)].map((block) => ({ at: block.index, end: block.index + block[0].length }));
+  const kept = HANDS_OFF.flatMap((kind) => [...text.matchAll(kind)].map((block) => ({ at: block.index, end: block.index + block[0].length })));
   // One word alone may stand anywhere: only a longer passage is known as theirs.
   const theirs = (quote: string) => /\s/.test(quote.trim()) && own.some((words) => passage(words, quote) !== undefined);
-  let last = 0;
-  for (const { rule, quote, better } of found.slice(0, MOST.suggestions)) {
+  const all = found.slice(0, MOST.suggestions);
+  for (const [n, { rule, sentence, quote, better }] of all.entries()) {
     const by = rules[rule - 1];
     if (by === undefined || oneLine(quote) === oneLine(better) || theirs(quote)) continue;
-    /** The first place from `from` on that is not in code and not taken. */
-    const free = (from: number): { at: number; end: number } | undefined => {
-      for (let spot = passage(text, quote, from); spot !== undefined; spot = passage(text, quote, spot.at + 1)) {
-        const { at, end } = spot;
-        if (!code.some((one) => at < one.end && one.at < end) && !out.some((one) => at < one.at + one.before.length && one.at < end)) return spot;
-      }
-      return undefined;
-    };
-    // The same words may stand there twice: they come in the order of the text.
-    const spot = free(last) ?? free(0);
-    if (spot === undefined) continue;
+    const spots = places(text, quote).filter(({ at, end }) => ![...kept, ...out.map((one) => ({ at: one.at, end: one.at + one.before.length }))].some((one) => at < one.end && one.at < end));
+    // The first place the sentence stands that still has the words in it. Else anywhere in the text.
+    const within = places(text, sentence).map((one) => spots.filter((spot) => spot.at >= one.at && spot.end <= one.end)).find((some) => some.length > 0) ?? spots;
+    // The same words more often than they were pointed at: which are meant can't be known, and a guess could change the wrong ones.
+    const meant = all.slice(n).filter((one) => one.quote === quote && one.sentence === sentence).length;
+    const spot = within[0];
+    if (spot === undefined || within.length > meant) continue;
     out.push({ at: spot.at, before: text.slice(spot.at, spot.end), after: better.trim(), rule: by.text });
-    last = spot.end;
   }
   return out.sort((a, b) => a.at - b.at);
+}
+/** A few words on each side of a short passage, from its own sentence, so it can be judged without looking it up. */
+export function beside(text: string, { at, before }: Pick<Suggestion, "at" | "before">): [string, string] {
+  if (before.length > 60) return ["", ""];
+  const left = /(?:(?![.!?]\s)[^\n])*$/.exec(text.slice(Math.max(0, at - 400), at))![0].replace(/^[.!?]?\s+/, "");
+  const right = /[.!?]["”’)]*$/.test(before) ? "" : /^(?:(?![.!?](?:\s|$))[^\n])*[.!?]?/.exec(text.slice(at + before.length))![0];
+  return [left.length <= 32 ? left : `…${left.slice(-32).replace(/^\S*\s/, "")}`, right.length <= 32 ? right : `${right.slice(0, 32).replace(/\s\S*$/, "")}…`];
 }
 /** A line with nothing on it but its indent and its list or quote marks. */
 const BARE = /^[^\S\n]*(?:(?:[-*+•>]|\d+[.)])[^\S\n]*)*(?:\[[ xX]\][^\S\n]*)?$/;
@@ -385,9 +426,9 @@ export const allowed = (now: Voice, worker: string, on: boolean): Voice => ({ ..
 export function inWords(voice: Voice, worker: string): string {
   const rules = inUse(voice.rules);
   if (rules.length === 0 || !voice.writers.includes(worker)) return "";
-  // The first proof is the one that stood under the rule when the user said yes to it. A typed rule had none.
-  const example = ({ typed, proofs: [proof] }: Rule) => {
-    if (typed === true || proof === undefined || proof.after === "" || POINTS_OUT.test(proof.before + proof.after)) return "";
+  // The first proof is the one that stood under the rule when the user said yes to it. A typed rule had none, and a reworded one may say something else.
+  const example = ({ typed, learned, proofs: [proof] }: Rule) => {
+    if (typed === true || learned !== null || proof === undefined || proof.after === "" || POINTS_OUT.test(proof.before + proof.after)) return "";
     return proof.from === "writing" ? ` For example, they wrote “${clip(proof.after, 70)}”.` : proof.before === "" ? "" : ` For example, they changed “${clip(proof.before, 70)}” to “${clip(proof.after, 70)}”.`;
   };
   return [
@@ -407,7 +448,7 @@ export function sourceOf({ proofs }: Pick<Rule, "proofs">): string {
 /** The rules as a style guide in Markdown, to use anywhere else. */
 export const asGuide = (rules: readonly Rule[]): string =>
   ["# How I write", "", ...rules.map((rule) => {
-    const proof = rule.proofs.filter((one) => one.after !== "" && (one.before !== "" || one.from === "writing")).at(-1);
+    const proof = rule.learned !== null ? undefined : rule.proofs.filter((one) => one.after !== "" && (one.before !== "" || one.from === "writing")).at(-1);
     return `- ${rule.text}${proof === undefined ? "" : proof.from === "writing" ? ` Example: “${proof.after}”` : ` Not “${proof.before}” but “${proof.after}”.`}`;
   }), ""].join("\n");
 

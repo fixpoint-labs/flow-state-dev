@@ -54,6 +54,7 @@ function tokens(text: string): Token[] {
 }
 const joined = (list: readonly Token[]) => list.map((token, at) => (at === 0 ? token.text : token.gap + token.text)).join("");
 
+const MOST_CELLS = 60_000_000;
 /**
  * Which tokens of `a` and `b` stay, as the longest run of matches in order. A word outweighs a mark, and a
  * mark between two changes is no match: the full stop of one sentence isn't the full stop of the next.
@@ -64,8 +65,10 @@ function kept(a: readonly Token[], b: readonly Token[]): [number, number][] {
   while (from < a.length && from < b.length && same(from, from)) from += 1;
   let tail = 0;
   while (tail < a.length - from && tail < b.length - from && same(a.length - 1 - tail, b.length - 1 - tail)) tail += 1;
-  const n = a.length - from - tail;
+  const room = a.length - from - tail;
   const m = b.length - from - tail;
+  // Far past any draft, the middle counts as one change instead of taking all the memory there is.
+  const n = room * m > MOST_CELLS ? 0 : room;
   const wide = m + 1;
   const table = new Uint16Array((n + 1) * wide);
   for (let i = n - 1; i >= 0; i -= 1) {

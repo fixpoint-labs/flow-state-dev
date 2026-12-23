@@ -1,14 +1,16 @@
 /** A text with its changes marked. */
 import { useState } from "react";
 import { compare, type Edit } from "./edits";
-import type { Rule } from "./rules";
+import { clip, LONGEST, type Proof, type Rule } from "./rules";
 
 /** The finished draft with every edit marked, and what it taught. Choosing a rule lights the edits behind it. */
 export function Marked({ id, original, final, rules }: { id: string; original: string; final: string; rules: readonly Rule[] }) {
   const { edits, parts } = compare(original, final);
   const [lit, setLit] = useState<string>();
   const taught = rules.filter((rule) => rule.proofs.some((proof) => proof.draft === id));
-  const behind = new Set(taught.filter((rule) => rule.id === lit).flatMap((rule) => rule.proofs.filter((proof) => proof.draft === id).map((proof) => proof.edit)));
+  // A draft edited again has other edits: only those a rule quotes light up.
+  const is = (edit: Edit | undefined, proof: Proof) => edit !== undefined && clip(edit.before, LONGEST.quote) === proof.before && clip(edit.after, LONGEST.quote) === proof.after;
+  const behind = new Set(taught.filter((rule) => rule.id === lit).flatMap((rule) => rule.proofs.filter((proof) => proof.draft === id).map((proof) => (is(edits[proof.edit], proof) ? proof.edit : edits.findIndex((edit) => is(edit, proof))))));
   return (
     <>
       {taught.length === 0 ? null : (

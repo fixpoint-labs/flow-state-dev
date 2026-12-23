@@ -21,9 +21,13 @@ const type = (id: string, words: string | undefined) => {
   typing.set(words === undefined ? rest : { ...rest, [id]: words });
 };
 
+export interface Deleted {
+  readonly rule: Rule;
+  /** Where it stood. */
+  readonly at: number;
+}
 /** The style guide: its rules, the ways to add more, and who follows it. */
-export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonly Rule[]; act: Act; /** What was read last: its rules are new. */ fresh?: string; onStudy: Study; /** Who follows them. */ children: ReactNode }) {
-  const [deleted, setDeleted] = useState<readonly { rule: Rule; at: number }[]>([]);
+export function Rules({ rules, act, fresh, onStudy, deleted, onDeleted, children }: { rules: readonly Rule[]; act: Act; /** What was read last: its rules are new. */ fresh?: string; onStudy: Study; /** What was deleted since the screen opened, to undo. */ deleted: readonly Deleted[]; onDeleted: (rule: Rule, at: number) => void; /** Who follows them. */ children: ReactNode }) {
   // The newest deletion that still holds. Undo it, and the one before it is next.
   const gone = deleted.filter((one) => !rules.some((rule) => rule.id === one.rule.id)).at(-1);
   // Opens on what was left unfinished.
@@ -44,7 +48,7 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
           fresh={fresh !== undefined && rule.proofs[0]?.draft === fresh}
           onDelete={async () => {
             const at = rules.indexOf(rule);
-            if ((await act("drop", { id: rule.id })) !== undefined) setDeleted((now) => [...now.filter((one) => one.rule.id !== rule.id), { rule, at }]);
+            if ((await act("drop", { id: rule.id })) !== undefined) onDeleted(rule, at);
           }}
         />
       ))}
@@ -68,7 +72,7 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
         {gone === undefined ? null : (
           <p className="vp-undo" role="status">
             <span>Deleted “{gone.rule.text}” It won’t be learned again.</span>
-            <button ref={undo} type="button" className="vp-btn" onClick={() => void act("putBack", gone)}>
+            <button ref={undo} type="button" className="vp-btn" onClick={() => void act("putBack", { ...gone })}>
               Undo
             </button>
           </p>
@@ -92,8 +96,14 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
   );
 }
 
+const TooLong = ({ words }: { words: string }) => (
+  <p className="vp-hint" role="status">
+    Keep a rule under {LONGEST.rule} characters. This is {words.length}.
+  </p>
+);
 function NewRule({ act }: { act: Act }) {
   const words = typing.use()[NEW] ?? "";
+  const long = words.length > LONGEST.rule;
   const setWords = (next: string) => type(NEW, next === "" ? undefined : next);
   const add = async (event: FormEvent) => {
     event.preventDefault();
@@ -101,10 +111,11 @@ function NewRule({ act }: { act: Act }) {
   };
   return (
     <form className="vp-rule-head" onSubmit={(event) => void add(event)}>
-      <input autoFocus className="vp-field" aria-label="A new rule" placeholder="Give the deadline in the first sentence" maxLength={LONGEST.rule} value={words} onChange={(event) => setWords(event.target.value)} />
-      <Button type="submit" look="primary" disabled={words.trim() === ""}>
+      <input autoFocus className="vp-field" aria-label="A new rule" placeholder="Give the deadline in the first sentence" aria-invalid={long || undefined} value={words} onChange={(event) => setWords(event.target.value)} />
+      <Button type="submit" look="primary" disabled={long || words.trim() === ""}>
         Add
       </Button>
+      {long ? <TooLong words={words} /> : null}
     </form>
   );
 }
@@ -156,6 +167,7 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
     setWords(undefined);
     requestAnimationFrame(() => change.current?.focus({ preventScroll: true }));
   };
+  const long = (words?.length ?? 0) > LONGEST.rule;
   const changing = words !== undefined;
   useEffect(() => {
     if (!changing) return;
@@ -200,25 +212,26 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
             autoFocus
             className="vp-field"
             aria-label="The rule"
-            maxLength={LONGEST.rule}
+            aria-invalid={long || undefined}
             value={words}
             onChange={(event) => setWords(event.target.value)}
             ref={field}
           />
           <span>
-            <Button type="submit" look="primary" disabled={words.trim() === ""}>
+            <Button type="submit" look="primary" disabled={long || words.trim() === ""}>
               Save
             </Button>
             <Button look="quiet" onClick={close}>
               Cancel
             </Button>
           </span>
+          {long ? <TooLong words={words} /> : null}
         </form>
       )}
       {some.length === 0 ? null : (
         <ul className="vp-proofs" aria-label="What it was learned from">
-          {some.map((proof) => (
-            <Quote key={`${proof.draft} ${proof.edit}`} proof={proof} />
+          {some.map((proof, at) => (
+            <Quote key={at} proof={proof} />
           ))}
         </ul>
       )}

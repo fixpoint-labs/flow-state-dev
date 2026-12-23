@@ -18,7 +18,7 @@ You can also press **Edit as mine** under any longer reply in a conversation.
 
 - **Learning** is one model call over your writing, or over your edits to a draft. A rule is stored only with a passage that is really in the text, or an edit you really made, and that is always shown under it. A correction of a fact teaches nothing. Rules are about how you say things, not what you say. Read them before you agree: a model wrote them.
 - **Change** a rule in your own words, **delete** it, or **add** your own. A deleted rule isn't learned again.
-- **Checking** is one model call that points at passages that break a rule. A suggestion is shown only when its passage is really in your text. Code is left alone. The model can miss some, and nothing changes until you accept it.
+- **Checking** is one model call that points at passages that break a rule. A suggestion is shown only when its passage is really in your text. Code, links, addresses and lines quoted with `>` are left alone, and so are words that stand in several places when it isn’t clear which are meant. The model can miss some, and nothing changes until you accept it.
 - **Followed by** decides which teammates get the rules, from their next message on, in conversations and in tasks. Writer does to begin with. The coding teammates can't.
 - **Nobody follows a learned rule until you say yes to it.** Rules you type or reword count at once. A learned rule can't hold a link or an address.
 - Learning and checking run on a small OpenAI, Anthropic or Google model, whichever the app has a key for. Without one they say they couldn't finish.
@@ -26,7 +26,7 @@ You can also press **Edit as mine** under any longer reply in a conversation.
 - **An edit** is one changed passage inside a sentence, or a sentence added or taken out. The count is a comparison of the two texts, not a model's opinion.
 - **Copy as Markdown** gives you the guide to use anywhere else.
 
-It holds 20 rules, and 40 drafts with the text of the newest 12. It reads and checks texts of up to 20,000 characters, and says so when one is longer.
+It holds 20 rules, and 40 drafts with the text of the newest 12. It reads and checks texts of up to 20,000 characters, and edits drafts of up to 12,000. It says so when one is longer. What you type in a draft is saved as you go, and held in your browser until it is.
 
 ## Remove it
 

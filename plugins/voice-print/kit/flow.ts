@@ -2,7 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { accepted, added, allowed, arrived, asked, cleared, type Drafts, dropped, finished, LONGEST, MOST, NO_DRAFTS, putBack, removed, reworded, taken, typed, type Voice } from "../ui/rules";
+import { accepted, added, allowed, arrived, asked, cleared, type Drafts, dropped, finished, LONGEST, MOST, NO_DRAFTS, putBack, removed, reopened, reworded, taken, typed, type Voice } from "../ui/rules";
 import { check, checkInput } from "./check";
 import { learn, learnInput } from "./learn";
 import { study, studyInput } from "./study";
@@ -45,6 +45,7 @@ const actions = [
   }),
   onDrafts("typed", z.object({ id, final: text }), (now, input) => typed(now, input.id, input.final)),
   onDrafts("finish", z.object({ id, final: text }), (now, input) => finished(now, input.id, input.final)),
+  onDrafts("reopen", z.object({ id }), (now, input) => reopened(now, input.id)),
   onDrafts("remove", z.object({ id }), (now, input) => removed(now, input.id)),
   onVoice("add", z.object({ text: z.string().max(1_000) }), (now, input) => added(now, input.text)),
   onVoice("accept", z.object({ ids: z.array(id).max(MOST.rules) }), (now, input) => accepted(now, input.ids)),

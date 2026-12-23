@@ -7,7 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compare } from "../../../plugins/voice-print/ui/edits";
-import { accepted, added, answered, applied, arrived, asGuide, asked, type Draft, type Drafts, dropped, finished, type Found, inUse, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, placed, plainText, putBack, read, reading, Refused, reworded, type Rule, sourceOf, studied, taken, typed, verdict, type Voice, WRITER } from "../../../plugins/voice-print/ui/rules";
+import { accepted, added, answered, applied, arrived, asGuide, asked, beside, type Draft, type Drafts, dropped, finished, type Found, inUse, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, ownWords, PATIENCE, placed, plainText, putBack, read, reading, Refused, reopened, reworded, type Rule, sourceOf, studied, taken, typed, verdict, type Voice, WRITER } from "../../../plugins/voice-print/ui/rules";
 import { SAMPLE } from "../../../plugins/voice-print/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -93,6 +93,19 @@ describe("drafts", () => {
     expect(taken(first.drafts, { id: "reply-2", text, by: "Writer" }).id).toBe("reply-2");
   });
 
+  it("is named by its first real line, and keeps code as it was written", () => {
+    const { drafts } = taken(NO_DRAFTS, { id: "d", text: "Hi Sam,\n\n**The launch** moves.\n\n```sh\n# not a heading\necho `date`\n```\n\n# Next\nMore.", by: "Writer" });
+    expect(only(drafts).title).toBe("The launch moves.");
+    expect(only(drafts).original).toBe("Hi Sam,\n\nThe launch moves.\n\n```sh\n# not a heading\necho `date`\n```\n\nNext\nMore.");
+    expect(only(taken(NO_DRAFTS, { id: "d", text: "Subject: Refunds today\n\nHello all,", by: "Writer" }).drafts).title).toBe("Refunds today");
+  });
+  it("opens a finished draft again, and counts its edits when it is finished once more", () => {
+    const done = finished(start("d", "Hello there."), "d", "Hello.");
+    const again = reopened(done, "d");
+    expect(only(again)).toMatchObject({ state: "ready", final: "Hello.", edits: 0, learning: "no" });
+    expect(only(finished(again, "d", "Hello there."))).toMatchObject({ state: "done", edits: 0 });
+    expect(() => reopened({ ...done, drafts: [{ ...only(done), original: "", final: "" }] }, "d")).toThrow(Refused);
+  });
   it("reads a draft one at a time, and again when an answer never came", () => {
     const done = finished(start("d", "Hello there."), "d", "Hello.");
     const busy = reading(done, "d", 1_000);
@@ -233,6 +246,13 @@ describe("what a model wrote", () => {
     const more = Array.from({ length: 20 }, (_, at) => at).reduce((voice, at) => studied(voice, { id: `x${at}`, text: `Do number ${at} now.` }, habit(`Do number ${at} now.`, now.rules[0]!.id)), yes);
     expect(more.rules[0]!.proofs).toHaveLength(MOST.proofs);
     expect(inWords(more, WRITER)).toBe(inWords(yes, WRITER));
+    // Reworded, it no longer goes with a quote that shows the old words.
+    const other = reworded(yes, now.rules[0]!.id, "Open with a question.");
+    expect(inWords(other, WRITER)).toContain("1. Open with a question.\n");
+    expect(asGuide(other.rules)).not.toContain("Example");
+    expect(ownWords(other.rules)).toEqual([]);
+    // The same passage learned from twice counts once.
+    expect(studied(yes, { id: "again", text }, habit("The launch moves.")).rules[0]!.proofs).toHaveLength(1);
     // Typing or rewording a learned rule is a yes too.
     expect(added(now, "open with the news").rules[0]!.on).toBe(true);
     expect(reworded(now, now.rules[0]!.id, "News first.").rules[0]!.on).toBe(true);
@@ -241,7 +261,7 @@ describe("what a model wrote", () => {
 
 describe("checking a text", () => {
   const RULES = [{ text: "Write numbers as figures." }, { text: "No filler." }];
-  const find = (text: string, ...found: [rule: number, quote: string, better: string][]) => placed(text, RULES, found.map(([rule, quote, better]) => ({ rule, quote, better })));
+  const find = (text: string, ...found: [rule: number, quote: string, better: string][]) => placed(text, RULES, found.map(([rule, quote, better]) => ({ rule, quote, better, sentence: "" })));
 
   it("drops what isn't in the text, breaks no rule there is, changes nothing, or lies over another", () => {
     const text = "We have two plans and three really good ideas.";
@@ -276,19 +296,41 @@ describe("checking a text", () => {
     expect(all("Notes:\n- Hope this helps!\n- Two items\n", "Hope this helps!")).toBe("Notes:\n- Two items\n");
     expect(all("2. Ship the box\n    - Really!\n    - Tom signs", "- Really!")).toBe("2. Ship the box\n    - Tom signs");
     expect(all("Just to say:\n    one\n    two", "Just to say:")).toBe("    one\n    two");
-    expect(all("> Hope you are well.\n> Thanks", "Hope you are well.")).toBe("> Thanks");
+    const quoted = { rule: "", at: 2, before: "Hope you are well.", after: "" };
+    expect(applied("> Hope you are well.\n> Thanks", [quoted], () => true)).toBe("> Thanks");
     expect(applied("It is very.", find("It is very.", [2, "very", ""]), () => true)).toBe("It is.");
   });
 });
 
 describe("what a check leaves alone", () => {
   const RULES = [{ text: "Write numbers as figures." }];
-  const at = (text: string, quote: string, own: string[] = []) => placed(text, RULES, [{ rule: 1, quote, better: "x" }], own).map((one) => one.at);
+  const at = (text: string, quote: string, own: string[] = [], sentence = "") => placed(text, RULES, [{ rule: 1, quote, better: "x", sentence }], own).map((one) => one.at);
 
   it("never changes code", () => {
     expect(at("Run:\n```sh\necho two\n```\nThen two more.", "two")).toEqual([29]);
     expect(at("Run `echo two` now.", "two")).toEqual([]);
     expect(at("Run:\n```\necho two", "two")).toEqual([]);
+  });
+  it("never changes a link, an address, a line quoted from someone else, or code set in by spaces", () => {
+    expect(at("See https://x.dev/two/plans for more.", "two")).toEqual([]);
+    expect(at("See www.two.com and write to two@x.dev. We have two.", "two")).toEqual([48]);
+    expect(at("> We need two.\n\nFine.", "two")).toEqual([]);
+    expect(at("Run:\n\n    echo two\n    exit\n\nThen two more.", "two")).toEqual([34]);
+    // A nested list isn't code.
+    expect(at("- Plans\n\n    - two of them", "two")).toEqual([15]);
+  });
+  it("changes the words in the sentence that was meant, and none when that can't be known", () => {
+    const text = "Turn right at two. We are right about it.";
+    expect(at(text, "right", [], "We are right about it.")).toEqual([text.lastIndexOf("right")]);
+    expect(at(text, "right")).toEqual([]);
+    expect(at(text, "right", [], "Not in the text.")).toEqual([]);
+    expect(at(text, "two", [], "Not in the text.")).toEqual([14]);
+  });
+  it("shows a short passage with the words beside it, from its own sentence", () => {
+    const text = "Hello.\nItem 0 has two parts, and that is all there is to say about it.";
+    expect(beside(text, { at: text.indexOf("two"), before: "two" })).toEqual(["Item 0 has ", " parts, and that is all there…"]);
+    expect(beside(text, { at: 0, before: "Hello." })).toEqual(["", ""]);
+    expect(beside("We ship. It has two parts. Good.", { at: 16, before: "two" })).toEqual(["It has ", " parts."]);
   });
   it("never finds fault with the words a rule was agreed on", () => {
     expect(at("Its one customer, again.", "one customer", ["Its one customer (Bellweather)"])).toEqual([]);
@@ -351,7 +393,7 @@ describe("reading a text", () => {
   });
 
   it("checks a text against the rules, and leaves them as they are", async () => {
-    const { resolver, prompts } = reader("The text to check:", { suggestions: [{ rule: 1, quote: "two", better: "2" }, { rule: 1, quote: "nine", better: "9" }] });
+    const { resolver, prompts } = reader("The text to check:", { suggestions: [{ rule: 1, sentence: "", quote: "two", better: "2" }, { rule: 1, sentence: "", quote: "nine", better: "9" }] });
     const app = await openPlugin(SLUG, { model: resolver });
     expect((await act(app, "check", { text: "We have two.", model: "any" })).status).not.toBe("completed");
     await act(app, "add", { text: "Write numbers as figures." });

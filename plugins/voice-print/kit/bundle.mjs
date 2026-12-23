@@ -34,14 +34,16 @@ function tokens(text2) {
   return out;
 }
 var joined = (list) => list.map((token, at) => at === 0 ? token.text : token.gap + token.text).join("");
+var MOST_CELLS = 6e7;
 function kept(a, b) {
   const same = (i, j) => a[i].text === b[j].text;
   let from = 0;
   while (from < a.length && from < b.length && same(from, from)) from += 1;
   let tail = 0;
   while (tail < a.length - from && tail < b.length - from && same(a.length - 1 - tail, b.length - 1 - tail)) tail += 1;
-  const n = a.length - from - tail;
+  const room = a.length - from - tail;
   const m = b.length - from - tail;
+  const n = room * m > MOST_CELLS ? 0 : room;
   const wide = m + 1;
   const table = new Uint16Array((n + 1) * wide);
   for (let i = n - 1; i >= 0; i -= 1) {
@@ -157,7 +159,7 @@ var WRITER = "teammates.writer";
 var NO_VOICE = { rules: [], dropped: [], writers: [WRITER], cleared: 0, version: 0 };
 var NO_DRAFTS = { drafts: [], version: 0 };
 var MOST = { rules: 20, proofs: 12, perDraft: 6, perWriting: 5, texts: 12, drafts: 40, dropped: 40, edits: 40, suggestions: 40 };
-var LONGEST = { rule: 160, ask: 600, draft: 6e3, quote: 160, writing: 2e4, check: 2e4 };
+var LONGEST = { rule: 160, ask: 4e3, draft: 12e3, quote: 160, writing: 2e4, check: 2e4 };
 var PATIENCE = 6e4;
 var Refused = class extends Error {
 };
@@ -168,9 +170,16 @@ var clip = (text2, most) => {
   const line2 = oneLine(text2);
   return line2.length <= most ? line2 : `${line2.slice(0, line2.lastIndexOf(" ", most - 1) > most / 2 ? line2.lastIndexOf(" ", most - 1) : most - 1)}\u2026`;
 };
-var titleOf = (text2) => clip(text2.trim().split("\n")[0].replace(/^[#>*\-\s]+|[*_`]/g, "") || "Untitled", 46);
+var GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b[^.\n]{0,40}$/i;
+var firstLine = (text2) => {
+  const lines = text2.split("\n").map((line2) => line2.trim()).filter((line2) => line2 !== "");
+  return (lines.find((line2) => !GREETING.test(line2)) ?? lines[0] ?? "").replace(/^subject:\s*(?=\S)/i, "");
+};
+var titleOf = (text2) => clip(firstLine(text2).replace(/^[#>*\-\s]+|[*_`]/g, "") || "Untitled", 46);
 var titleOfAsk = (ask) => titleOf(ask.replace(/^[^:\n]{3,60}:\s+(?=\S)/, "").replace(new RegExp("^\\p{Ll}", "u"), (letter) => letter.toUpperCase()));
-var plainText = (markdown) => markdown.replace(/\r\n?/g, "\n").replace(/^#{1,6}[ \t]+/gm, "").replace(/(^|[^\w*])\*\*(?=\S)([^\n]*?\S)\*\*(?![\w*])/gm, "$1$2").replace(/`([^`\n]+)`/g, "$1").replace(/[ \t]+$/gm, "").trim();
+var FENCED = /(^[^\S\n]*(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^[^\S\n]*(?:`{3,}|~{3,})[^\S\n]*$)/m;
+var plainText = (markdown) => markdown.replace(/\r\n?/g, "\n").split(FENCED).map((part, at) => at % 2 === 1 ? part : unmarked(part)).join("").trim();
+var unmarked = (text2) => text2.replace(/^#{1,6}[ \t]+/gm, "").replace(/(^|[^\w*])\*\*(?=\S)([^\n]*?\S)\*\*(?![\w*])/gm, "$1$2").replace(/`([^`\n]+)`/g, "$1").replace(/[ \t]+$/gm, "");
 var find = (now, id2) => {
   const draft2 = now.drafts.find((one) => one.id === id2);
   if (draft2 === void 0) throw new Refused("That draft isn't here any more.");
@@ -198,7 +207,7 @@ var BLANK = {
 var written = (text2) => {
   const original = plainText(text2);
   if (original === "") throw new Refused("There were no words in that draft.");
-  if (original.length > LONGEST.draft) throw new Refused("That draft is too long to edit here. Try one under about 1,000 words.");
+  if (original.length > LONGEST.draft) throw new Refused("That draft is too long to edit here. Try one under about 2,000 words.");
   return { original, final: original };
 };
 function asked(now, draft2) {
@@ -234,6 +243,12 @@ function finished(now, id2, final) {
   const draft2 = find(kept2, id2);
   const { edits } = compare(draft2.original, final);
   return { ...put(kept2, { ...draft2, state: "done", edits: edits.length, learning: edits.length === 0 ? "no" : "waiting" }), version: now.version + 1 };
+}
+function reopened(now, id2) {
+  const draft2 = find(now, id2);
+  if (draft2.state === "ready") return now;
+  if (draft2.state !== "done" || draft2.original === "") throw new Refused("The text of this draft isn't kept any more.");
+  return put(now, { ...draft2, state: "ready", edits: 0, learning: "no", problem: null });
 }
 function reading(now, id2, at) {
   const draft2 = find(now, id2);
@@ -278,7 +293,7 @@ function hold(now, found, most, onFull) {
     const text2 = oneLine(words);
     const held = rules.find((rule) => rule.id === again) ?? rules.find((rule) => plain(rule.text) === plain(text2) || rule.learned !== null && plain(rule.learned) === plain(text2));
     if (held !== void 0) {
-      const fresh = proofs.filter((proof2) => !held.proofs.some((old) => old.draft === proof2.draft && old.edit === proof2.edit));
+      const fresh = proofs.filter((proof2) => !held.proofs.some((old) => old.before === proof2.before && old.after === proof2.after && (old.draft === proof2.draft || old.from === "writing" && proof2.from === "writing")));
       rules = rules.map((rule) => rule === held ? { ...rule, proofs: [...rule.proofs.slice(0, 1), ...[...rule.proofs.slice(1), ...fresh].slice(1 - MOST.proofs)] } : rule);
       continue;
     }
@@ -304,26 +319,27 @@ function passage(text2, quote, from = 0) {
   return match === null ? void 0 : { at: match.index, end: match.index + match[0].length };
 }
 var CODE = /^[^\S\n]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\n]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`/gm;
-var ownWords = (rules) => rules.flatMap((rule) => rule.proofs.map((proof2) => proof2.after)).filter((words) => words !== "" && !words.endsWith("\u2026"));
+var HANDS_OFF = [CODE, new RegExp("\\b(?:https?:\\/\\/|www\\.)[^\\s<>]+|[^\\s<>()[\\]]+@[^\\s<>()[\\]]+\\.\\p{L}+", "giu"), /^[^\S\n]*>.*$/gm, /(?<=(?:^|\n)[^\S\n]*\n)(?:(?: {4}|\t)(?!\s*(?:[-*+•]|\d+[.)])\s)[^\n]*(?:\n|$))+/g];
+var ownWords = (rules) => rules.filter((rule) => rule.learned === null).flatMap((rule) => rule.proofs.map((proof2) => proof2.after)).filter((words) => words !== "" && !words.endsWith("\u2026"));
+var places = (text2, quote) => {
+  const out = [];
+  for (let spot = passage(text2, quote); spot !== void 0; spot = passage(text2, quote, spot.at + 1)) out.push(spot);
+  return out;
+};
 function placed(text2, rules, found, own = []) {
   const out = [];
-  const code = [...text2.matchAll(CODE)].map((block) => ({ at: block.index, end: block.index + block[0].length }));
+  const kept2 = HANDS_OFF.flatMap((kind) => [...text2.matchAll(kind)].map((block) => ({ at: block.index, end: block.index + block[0].length })));
   const theirs = (quote) => /\s/.test(quote.trim()) && own.some((words) => passage(words, quote) !== void 0);
-  let last = 0;
-  for (const { rule, quote, better } of found.slice(0, MOST.suggestions)) {
+  const all = found.slice(0, MOST.suggestions);
+  for (const [n, { rule, sentence, quote, better }] of all.entries()) {
     const by = rules[rule - 1];
     if (by === void 0 || oneLine(quote) === oneLine(better) || theirs(quote)) continue;
-    const free = (from) => {
-      for (let spot2 = passage(text2, quote, from); spot2 !== void 0; spot2 = passage(text2, quote, spot2.at + 1)) {
-        const { at, end } = spot2;
-        if (!code.some((one) => at < one.end && one.at < end) && !out.some((one) => at < one.at + one.before.length && one.at < end)) return spot2;
-      }
-      return void 0;
-    };
-    const spot = free(last) ?? free(0);
-    if (spot === void 0) continue;
+    const spots = places(text2, quote).filter(({ at, end }) => ![...kept2, ...out.map((one) => ({ at: one.at, end: one.at + one.before.length }))].some((one) => at < one.end && one.at < end));
+    const within = places(text2, sentence).map((one) => spots.filter((spot2) => spot2.at >= one.at && spot2.end <= one.end)).find((some) => some.length > 0) ?? spots;
+    const meant = all.slice(n).filter((one) => one.quote === quote && one.sentence === sentence).length;
+    const spot = within[0];
+    if (spot === void 0 || within.length > meant) continue;
     out.push({ at: spot.at, before: text2.slice(spot.at, spot.end), after: better.trim(), rule: by.text });
-    last = spot.end;
   }
   return out.sort((a, b) => a.at - b.at);
 }
@@ -367,8 +383,8 @@ var allowed = (now, worker, on) => ({ ...now, writers: [...now.writers.filter((o
 function inWords(voice, worker) {
   const rules = inUse(voice.rules);
   if (rules.length === 0 || !voice.writers.includes(worker)) return "";
-  const example = ({ typed: typed2, proofs: [proof2] }) => {
-    if (typed2 === true || proof2 === void 0 || proof2.after === "" || POINTS_OUT.test(proof2.before + proof2.after)) return "";
+  const example = ({ typed: typed2, learned: learned2, proofs: [proof2] }) => {
+    if (typed2 === true || learned2 !== null || proof2 === void 0 || proof2.after === "" || POINTS_OUT.test(proof2.before + proof2.after)) return "";
     return proof2.from === "writing" ? ` For example, they wrote \u201C${clip(proof2.after, 70)}\u201D.` : proof2.before === "" ? "" : ` For example, they changed \u201C${clip(proof2.before, 70)}\u201D to \u201C${clip(proof2.after, 70)}\u201D.`;
   };
   return [
@@ -461,6 +477,7 @@ var answer = z2.object({
   suggestions: z2.array(
     z2.object({
       rule: z2.number().describe("The number of the rule the passage breaks."),
+      sentence: z2.string().describe("The whole sentence or line the passage stands in, copied exactly."),
       quote: z2.string().describe("The passage, copied exactly from the text. As short as it can be and still be replaced on its own."),
       better: z2.string().describe("What takes its place. Empty to cut it.")
     })
@@ -499,7 +516,7 @@ var checker = generator({
     "- Follow what a rule means, not its letter. A rule about figures is about counts, amounts and dates, not words such as one, first or noon. A rule about several items, a list or a label is not broken by a single line: never number or label one.",
     "- Spelling and grammar are not your job unless a rule names them. Never change who did or decided something.",
     "- Each suggestion stands alone: the person may take one and skip the next. Never cut something in one and put it back in another.",
-    "- Leave code, commands, links, names and quotes from others as they are.",
+    "- Leave code, commands, links, addresses, names and quotes from others as they are.",
     "- When one passage breaks several rules, give it once, with a replacement that follows them all. Passages never overlap.",
     '- The replacement says exactly what the passage says, by the rule: no new fact, no lost one, no label such as "Update:" or "Action:", nothing moved in from elsewhere in the text.',
     "- A rule about something this text has no need for is not broken by it. A text that lacks something is no reason for a suggestion.",
@@ -748,6 +765,7 @@ var actions = [
   }),
   onDrafts("typed", z5.object({ id, final: text }), (now, input) => typed(now, input.id, input.final)),
   onDrafts("finish", z5.object({ id, final: text }), (now, input) => finished(now, input.id, input.final)),
+  onDrafts("reopen", z5.object({ id }), (now, input) => reopened(now, input.id)),
   onDrafts("remove", z5.object({ id }), (now, input) => removed(now, input.id)),
   onVoice("add", z5.object({ text: z5.string().max(1e3) }), (now, input) => added(now, input.text)),
   onVoice("accept", z5.object({ ids: z5.array(id).max(MOST.rules) }), (now, input) => accepted(now, input.ids)),

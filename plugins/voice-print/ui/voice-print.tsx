@@ -4,9 +4,10 @@ import { type Line, useActs, useArrivals, useAskFor, useCheck, useLearn, useMate
 import { lostFocus, Sure } from "./buttons";
 import { Check } from "./check";
 import { AskFor, DraftList, Opened } from "./drafts";
+import { unsaved } from "./kept";
 import { Marked } from "./marked";
 import { inUse, type Rule, said, verdict } from "./rules";
-import { FromWriting, Rules, Writers } from "./rules-list";
+import { type Deleted, FromWriting, Rules, Writers } from "./rules-list";
 import { SAMPLE } from "./sample";
 import { errorText, useStartAtTop } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
@@ -65,7 +66,14 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
   // Until the first draft is here there is nothing to ask for next.
   const waiting = drafts !== undefined && drafts.length > 0 && drafts.every((draft) => draft.state === "writing" && draft.problem === null);
   const writers = mates?.filter((mate) => value?.voice.writers.includes(mate.id)) ?? [];
-  const [words, setWords] = useState("");
+  const [deleted, setDeleted] = useState<readonly Deleted[]>([]);
+  const onDeleted = useCallback((rule: Rule, at: number) => setDeleted((now) => [...now.filter((one) => one.rule.id !== rule.id), { rule, at }]), []);
+  /** The draft looked at now. */
+  const looking = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    looking.current = open;
+    return () => void (looking.current = undefined);
+  }, [open]);
   const askFor = useAskFor(act);
   /** Have a draft that never came written again, by the same teammate if they still follow the rules. */
   const again = async (draft: Line): Promise<string | undefined> => {
@@ -74,14 +82,14 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
     try {
       const id = await askFor(mate, draft.ask, using);
       if (id === undefined) return undefined;
-      go(id);
+      if (looking.current === draft.id) go(id);
       await act("remove", { id: draft.id });
       return undefined;
     } catch (error) {
       return `${mate.name} didn’t get that. ${errorText(error)}`;
     }
   };
-  const ask = <AskFor act={act} words={words} setWords={setWords} writers={writers} loaded={mates !== undefined} rules={using} first={!started} quiet={editing} onAsked={go} />;
+  const ask = <AskFor act={act} writers={writers} loaded={mates !== undefined} rules={using} first={!started} quiet={editing} onAsked={go} />;
   const title = drafts === undefined ? "" : headline(drafts, rules, fresh);
   const heading = useRef<HTMLHeadingElement>(null);
   const state = drafts?.find((draft) => draft.id === open)?.state;
@@ -123,11 +131,15 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
             <Check rules={using} run={check} />
           ) : tab === "rules" ? (
             <>
-              <Rules rules={rules} act={act} fresh={fresh} onStudy={onStudy}>
+              <Rules rules={rules} act={act} fresh={fresh} onStudy={onStudy} deleted={deleted} onDeleted={onDeleted}>
                 {mates === undefined ? null : <Writers mates={mates} writers={value!.voice.writers} act={act} />}
               </Rules>
               <div className="vp-forget">
-                <Sure ask="Delete all rules and drafts" yes="Delete all of it" onYes={() => void act("forget")} />
+                <Sure ask="Delete all rules and drafts" yes="Delete all of it" onYes={() => {
+                    setDeleted([]);
+                    for (const draft of drafts) unsaved.clear(draft.id);
+                    void act("forget");
+                  }} />
               </div>
             </>
           ) : (

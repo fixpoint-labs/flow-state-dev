@@ -14,6 +14,7 @@ afterEach(async () => {
   cleanup();
   await closePlugins();
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 /** Teammates say `teammates` in order; reading edits finds that the first edit shows "No greeting.". */
@@ -25,7 +26,7 @@ function model(teammates: string[]) {
     const prompt = JSON.stringify(options.messages);
     if (prompt.includes("Their edits to this draft:")) return say(JSON.stringify({ rules: [{ rule: "No greeting.", edits: [1], again: "" }] }));
     if (prompt.includes("Their writing:")) return say(JSON.stringify({ rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: "" }] }));
-    if (prompt.includes("The text to check:")) return say(JSON.stringify({ suggestions: [{ rule: 1, quote: "two", better: "2" }, { rule: 1, quote: "three", better: "3" }] }));
+    if (prompt.includes("The text to check:")) return say(JSON.stringify({ suggestions: [{ rule: 1, sentence: "", quote: "two", better: "2" }, { rule: 1, sentence: "", quote: "three", better: "3" }] }));
     return base.generateStep!(options);
   };
   const scripted: GeneratorModel = { modelId: "scripted/voice-print", generate: step, generateStep: step };
@@ -127,6 +128,12 @@ describe("voice-print screens", () => {
     await waitFor(() => expect(copied.at(-1)).toBe("We have 2 plans and three ideas."));
     fireEvent.click(screen.getByRole("button", { name: "Edit and check again" }));
     expect((screen.getByLabelText("Paste a text to check") as HTMLTextAreaElement).value).toBe("We have 2 plans and three ideas.");
+    // Starting on another can be taken back, until something is typed.
+    fireEvent.click(screen.getByRole("button", { name: "Check against your rule" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check another" }, later));
+    expect((screen.getByLabelText("Paste a text to check") as HTMLTextAreaElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Back to the last check" }));
+    expect(screen.getByRole("button", { name: "Accept “3”" })).toBeTruthy();
   }, 40_000);
 
   it("adds a rule the user types, and says when it is there already", async () => {
@@ -186,6 +193,64 @@ describe("voice-print screens", () => {
     await act(app, "typed", { id: "d", final: "Fewer." });
     await waitFor(async () => expect((await editor()).value).toBe("Fewer."), later);
   }, 30_000);
+
+  it("still has the last words after a window closed before they were saved, unless another window saved newer ones", async () => {
+    const { app, show } = await open();
+    await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
+    const lose = async (words: string) => {
+      const sheet = show({ item: "d" }, (input, init) => (String(input).includes("typed") ? Promise.reject(new Error("closed")) : app.fetcher(input, init)));
+      fireEvent.change(await editor(), { target: { value: words } });
+      sheet.unmount();
+    };
+    await lose("My last words.");
+    const next = show({ item: "d" });
+    expect((await editor()).value).toBe("My last words.");
+    const stored = async () => ((await app.client().view(viewRef(SLUG, "draft"), { id: "d" } as never)).value as { draft: { final: string } }).draft.final;
+    await waitFor(async () => expect(await stored()).toBe("My last words."), later);
+    next.unmount();
+    await lose("Older words.");
+    await act(app, "typed", { id: "d", final: "Newer words." });
+    show({ item: "d" });
+    await waitFor(async () => expect((await editor()).value).toBe("Newer words."), later);
+  }, 30_000);
+
+  it("opens a finished draft again to edit, with its words", async () => {
+    const { app, show } = await open();
+    await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
+    await act(app, "finish", { id: "d", final: "Some words." });
+    show({ item: "d" });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit again" }, later));
+    expect((await editor()).value).toBe("Some words.");
+    fireEvent.change(await editor(), { target: { value: "Words." } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Learn from/ }));
+    expect(await screen.findByRole("button", { name: "Edit again" }, later)).toBeTruthy();
+    expect(screen.queryByText(/another window/)).toBeNull();
+  }, 30_000);
+
+  it("asks for a draft without pulling back someone who went elsewhere", async () => {
+    const { app, show } = await open(model(["We ship today."]).resolver);
+    await act(app, "add", { text: "No greeting." });
+    let go: (() => void) | undefined;
+    show({}, async (input, init) => {
+      if (init?.method === "POST" && String(input).includes("asked")) await new Promise<void>((done) => (go = done));
+      return app.fetcher(input, init);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Drafts" }));
+    const field = await screen.findByLabelText(/^Have a draft written/);
+    // A long request is said to be too long, never cut.
+    fireEvent.change(field, { target: { value: "word ".repeat(1_000) } });
+    expect(screen.getByText(/That is 5,000 characters/)).toBeTruthy();
+    fireEvent.change(field, { target: { value: "A note: we ship today" } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Write a draft" }) as HTMLButtonElement).disabled).toBe(false), later);
+    fireEvent.click(screen.getByRole("button", { name: "Write a draft" }));
+    await waitFor(() => expect(go).toBeDefined(), later);
+    tab(/Rules/);
+    go!();
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(screen.getByRole("region", { name: "Rules" })).toBeTruthy();
+    tab(/Drafts/);
+    expect(await screen.findByRole("button", { name: /We ship today/ }, later)).toBeTruthy();
+  }, 40_000);
 
   it("saves what was typed when the sheet closes, even after a save that failed", async () => {
     const { app, show } = await open();

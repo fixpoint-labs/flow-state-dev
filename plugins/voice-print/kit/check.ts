@@ -11,6 +11,7 @@ const answer = z.object({
   suggestions: z.array(
     z.object({
       rule: z.number().describe("The number of the rule the passage breaks."),
+      sentence: z.string().describe("The whole sentence or line the passage stands in, copied exactly."),
       quote: z.string().describe("The passage, copied exactly from the text. As short as it can be and still be replaced on its own."),
       better: z.string().describe("What takes its place. Empty to cut it."),
     }),
@@ -51,7 +52,7 @@ const checker = generator({
     "- Follow what a rule means, not its letter. A rule about figures is about counts, amounts and dates, not words such as one, first or noon. A rule about several items, a list or a label is not broken by a single line: never number or label one.",
     "- Spelling and grammar are not your job unless a rule names them. Never change who did or decided something.",
     "- Each suggestion stands alone: the person may take one and skip the next. Never cut something in one and put it back in another.",
-    "- Leave code, commands, links, names and quotes from others as they are.",
+    "- Leave code, commands, links, addresses, names and quotes from others as they are.",
     "- When one passage breaks several rules, give it once, with a replacement that follows them all. Passages never overlap.",
     "- The replacement says exactly what the passage says, by the rule: no new fact, no lost one, no label such as \"Update:\" or \"Action:\", nothing moved in from elsewhere in the text.",
     "- A rule about something this text has no need for is not broken by it. A text that lacks something is no reason for a suggestion.",
