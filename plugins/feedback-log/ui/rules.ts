@@ -1,0 +1,976 @@
+/**
+ * What makes the counts true, as pure rules: who is the same customer, what is a repeat, what a
+ * merge does, and what a model's answer may add. The server stores what these return; the screens
+ * draw what they count.
+ */
+
+/** Refused, in words for the user. */
+export class Refused extends Error {}
+
+export const MOST = { requests: 5_000, rows: 1_000, text: 400_000, themes: 300 } as const;
+export const LONGEST = { quote: 600, gist: 120, title: 80, about: 200, name: 120, source: 120 } as const;
+const SHORTEST_QUOTE = 8;
+/** How long a reading may be silent before it counts as stopped. */
+export const PATIENCE = 180_000;
+const DAY = 86_400_000;
+
+export interface Customer {
+  readonly id: string;
+  readonly name: string;
+  /** A company, or named by the user. A person's bare first name is never matched to another. */
+  readonly company: boolean;
+  readonly emails: readonly string[];
+  /** Counted as this other customer. Nothing moves, so it can be split off again. */
+  readonly into: string | null;
+  /** Customers the user said are someone else. */
+  readonly apart: readonly string[];
+}
+export interface Link {
+  readonly title: string;
+  readonly url: string | null;
+  /** A task of the team's. */
+  readonly task: { readonly sessionId: string; readonly taskId: string } | null;
+}
+export interface Theme {
+  readonly id: string;
+  readonly title: string;
+  /** What belongs in it, which later feedback is matched by. */
+  readonly about: string;
+  /** `proposed` by a model, and not yet the user's. */
+  readonly state: "proposed" | "open" | "shipped";
+  readonly into: string | null;
+  readonly link: Link | null;
+  readonly shippedOn: string | null;
+  /** The customers told that it shipped. */
+  readonly told: readonly string[];
+}
+export interface Request {
+  readonly id: string;
+  readonly source: string;
+  /** Which entry of the source it stands in. */
+  readonly entry: number;
+  /** The customer's words, exactly as the source has them. */
+  readonly quote: string;
+  readonly gist: string;
+  readonly customer: string | null;
+  readonly person: string;
+  readonly email: string;
+  /** The day it was said, `2026-12-01`, or null when nobody gave one. */
+  readonly date: string | null;
+  readonly theme: string | null;
+  /** Only `counted` counts, and only the user makes it so. */
+  readonly state: "suggested" | "counted" | "skipped";
+  /** Whether a theme was looked for. */
+  readonly placed: boolean;
+  /** When the user accepted it. */
+  readonly at: number | null;
+}
+export interface Source {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: "paste" | "csv" | "reply";
+  readonly at: number;
+  readonly entries: number;
+  /** What each entry said, as a short mark, so that it is never read twice. */
+  readonly marks: readonly string[];
+  /** The parts still to read. */
+  readonly left: readonly number[];
+  readonly parts: number;
+  readonly state: "waiting" | "reading" | "done";
+  /** The last sign of life of a reading. */
+  readonly beat: number;
+  readonly trouble: string | null;
+  /** Requests a model gave whose words aren't in the text. */
+  readonly invented: number;
+  /** Rows or requests that were here already. */
+  readonly repeated: number;
+}
+export interface Log {
+  readonly themes: readonly Theme[];
+  readonly customers: readonly Customer[];
+  readonly requests: readonly Request[];
+  readonly sources: readonly Source[];
+  readonly sample: boolean;
+  readonly version: number;
+}
+export const EMPTY: Log = { themes: [], customers: [], requests: [], sources: [], sample: false, version: 0 };
+
+/** One ticket, row or note, with what is known about it before any model reads it. */
+export interface Entry {
+  readonly text: string;
+  readonly customer: string;
+  readonly person: string;
+  readonly email: string;
+  readonly date: string | null;
+}
+
+// Words.
+
+export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+export const clip = (text: string, most: number): string => {
+  const line = oneLine(text);
+  return line.length <= most ? line : `${line.slice(0, most - 1).trimEnd()}…`;
+};
+const ALIKE: Readonly<Record<string, string>> = { "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-" };
+
+/** `text` for comparing: one case, one kind of quote mark, single spaces, no emphasis marks. And where each character stood. */
+function plain(text: string): { words: string; at: number[] } {
+  let words = "";
+  let last = " ";
+  const at: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]!;
+    if (char === "*" || char === "`") continue;
+    const lower = char.toLowerCase();
+    const next = /\s/.test(char) ? " " : (ALIKE[char] ?? (lower.length === 1 ? lower : char));
+    if (next === " " && last === " ") continue;
+    words += last = next;
+    at.push(i);
+  }
+  return { words, at };
+}
+const wordy = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}]/u.test(char);
+
+/** Where `phrase` stands in `text`, whole words only, whatever the case, the spaces and the quote marks. */
+export function find(text: string, phrase: string): { readonly start: number; readonly end: number } | undefined {
+  const { words, at } = plain(text);
+  const needle = plain(phrase).words.trim().replace(/^["']+|["']+$/g, "").trim();
+  if (needle === "") return undefined;
+  for (let i = words.indexOf(needle); i !== -1; i = words.indexOf(needle, i + 1)) {
+    const end = i + needle.length;
+    if ((wordy(words[i]) && wordy(words[i - 1])) || (wordy(words[end - 1]) && wordy(words[end]))) continue;
+    return { start: at[i]!, end: at[end - 1]! + 1 };
+  }
+  return undefined;
+}
+
+/** A name for comparing: no case, no punctuation, no legal form. "Acme, Inc." and "ACME" are one. */
+export function nameKey(name: string): string {
+  const words = name.normalize("NFKC").toLowerCase().replace(/&/g, " and ").replace(/['’.]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  while (words.length > 1 && /^(inc|incorporated|ltd|limited|llc|llp|plc|gmbh|ag|bv|sa|sas|srl|oy|ab|pty|co|corp|corporation)$/.test(words.at(-1)!)) words.pop();
+  return words.join(" ");
+}
+const FREE_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|pm|gmx|web|mail|fastmail|hey|zoho|yandex|qq|163|example)\./;
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+const emailOf = (text: string): string => text.match(EMAIL)?.[0]?.toLowerCase() ?? "";
+const workDomain = (email: string): string | undefined => {
+  const domain = email.split("@")[1];
+  return domain === undefined || FREE_MAIL.test(domain) ? undefined : domain;
+};
+
+/** A short mark of `text`: the same words give the same one. */
+export function mark(text: string): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+const markOf = (entry: Entry): string => mark([plain(entry.text).words.trim(), nameKey(entry.customer), nameKey(entry.person), entry.email.toLowerCase(), entry.date ?? ""].join("\u0000"));
+
+/** `text` as a day, when it names one: `2026-12-01`, `2026-12-01T09:00Z`, `Dec 1, 2026`, `1 December 2026`. A form that reads two ways, `03/04/2026`, is none unless `dayFirst` says which. */
+export function dayOf(text: string, dayFirst?: boolean): string | null {
+  const said = text.trim();
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(said);
+  const slashed = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?!\d)/.exec(said);
+  let parts: [number, number, number] | undefined;
+  if (iso !== null) parts = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+  else if (slashed !== null) {
+    const [one, two, year] = [Number(slashed[1]), Number(slashed[2]), Number(slashed[3])];
+    const first = one > 12 ? true : two > 12 ? false : one === two ? true : dayFirst;
+    if (first === undefined) return null;
+    parts = first ? [year, two, one] : [year, one, two];
+  } else if (/\p{L}{3}/u.test(said) && /\b\d{4}\b/.test(said)) {
+    const read = new Date(said);
+    if (!Number.isNaN(read.getTime())) parts = [read.getFullYear(), read.getMonth() + 1, read.getDate()];
+  }
+  if (parts === undefined) return null;
+  const [year, month, day] = parts;
+  const made = new Date(Date.UTC(year, month - 1, day));
+  return year >= 1990 && year < 2100 && made.getUTCMonth() === month - 1 && made.getUTCDate() === day ? made.toISOString().slice(0, 10) : null;
+}
+export const dayAt = (at: number): string => new Date(at).toISOString().slice(0, 10);
+
+// Who is who.
+
+/** The one `id` is counted as, at the end of its merges. */
+function rootIn<T extends { readonly id: string; readonly into: string | null }>(list: readonly T[]): (id: string) => T | undefined {
+  const byId = new Map(list.map((one) => [one.id, one]));
+  return (id) => {
+    let one = byId.get(id);
+    while (one !== undefined && one.into !== null) one = byId.get(one.into);
+    return one;
+  };
+}
+export const themeRoots = (log: Log) => rootIn(log.themes);
+export const customerRoots = (log: Log) => rootIn(log.customers);
+
+type Said = { readonly customer: string; readonly person: string; readonly email: string };
+/** The customer these words name: one already here when there is no doubt, else a new one. */
+function resolve(log: Log, said: Said, source: string, newId: () => string): { log: Log; id: string | null } {
+  const email = said.email.toLowerCase();
+  const join = (id: string): { log: Log; id: string } => {
+    const held = log.customers.some((one) => one.emails.includes(email));
+    return { id, log: email === "" || held ? log : { ...log, customers: log.customers.map((one) => (one.id === id ? { ...one, emails: [...one.emails, email] } : one)) } };
+  };
+  const make = (name: string, company: boolean) => {
+    const made: Customer = { id: newId(), name: clip(name, LONGEST.name), company, emails: [], into: null, apart: [] };
+    log = { ...log, customers: [...log.customers, made] };
+    return join(made.id);
+  };
+  const company = nameKey(said.customer);
+  if (company !== "") {
+    const known = log.customers.find((one) => nameKey(one.name) === company && (one.company || company.includes(" ")));
+    return known === undefined ? make(said.customer, true) : join(known.id);
+  }
+  if (email !== "") {
+    const known = log.customers.find((one) => one.emails.includes(email));
+    if (known !== undefined) return { log, id: known.id };
+  }
+  const person = nameKey(said.person);
+  if (person === "") return email === "" ? { log, id: null } : make(email, false);
+  if (person.includes(" ")) {
+    const known = log.customers.find((one) => nameKey(one.name) === person);
+    // Two people can share a full name, and two addresses say that they do.
+    if (known !== undefined && (email === "" || known.emails.length === 0)) return join(known.id);
+    // Someone already known at one company is that company's.
+    const root = customerRoots(log);
+    const at = new Set(log.requests.filter((one) => one.customer !== null && nameKey(one.person) === person).map((one) => root(one.customer!)?.id));
+    const [only] = at;
+    if (known === undefined && email === "" && at.size === 1 && only !== undefined) return { log, id: only };
+    return make(said.person, false);
+  }
+  // A bare first name is the same person only within one source.
+  const here = new Set(log.requests.filter((one) => one.source === source).map((one) => one.customer));
+  const known = log.customers.find((one) => here.has(one.id) && !one.company && nameKey(one.name) === person && one.emails.length === 0 && email === "");
+  return known === undefined ? make(said.person, false) : { log, id: known.id };
+}
+
+export interface Double {
+  readonly a: { readonly id: string; readonly name: string };
+  readonly b: { readonly id: string; readonly name: string };
+  readonly why: string;
+}
+/** Customers that may be one and the same. Only ever offered: the user decides. */
+export function doubles(log: Log): Double[] {
+  const root = customerRoots(log);
+  const people = new Map<string, { names: Set<string>; emails: Set<string> }>();
+  const of = (id: string) => {
+    if (!people.has(id)) people.set(id, { names: new Set(), emails: new Set() });
+    return people.get(id)!;
+  };
+  for (const one of log.customers) for (const email of one.emails) of(root(one.id)!.id).emails.add(email);
+  for (const one of log.requests) {
+    if (one.customer === null || one.state === "skipped") continue;
+    const who = of(root(one.customer)!.id);
+    if (one.person !== "") who.names.add(nameKey(one.person));
+    if (one.email !== "") who.emails.add(one.email.toLowerCase());
+  }
+  const buckets = new Map<string, { why: string; ids: Set<string> }>();
+  const put = (key: string, why: string, id: string) => {
+    if (!buckets.has(key)) buckets.set(key, { why, ids: new Set() });
+    buckets.get(key)!.ids.add(id);
+  };
+  const roots = log.customers.filter((one) => one.into === null && people.has(one.id));
+  const names = new Map(roots.map((one) => [one.id, nameKey(one.name)]));
+  const bare = (id: string) => !names.get(id)!.includes(" ");
+  for (const one of roots) {
+    const { names: known, emails } = people.get(one.id)!;
+    const all = new Set(one.company ? known : [...known, names.get(one.id)!]);
+    for (const email of emails) {
+      put(`mail ${email}`, `Both use ${email}`, one.id);
+      const domain = workDomain(email);
+      if (domain !== undefined) put(`domain ${domain}`, `Both write from ${domain}`, one.id);
+    }
+    for (const name of all) {
+      if (name === "") continue;
+      if (name.includes(" ")) put(`name ${name}`, "The same person's name", one.id);
+      put(`first ${name.split(" ")[0]}`, "The same first name", one.id);
+    }
+    const lead = names.get(one.id)!.split(" ")[0]!;
+    if (one.company && lead.length > 3) put(`lead ${lead}`, "Nearly the same name", one.id);
+  }
+  const byId = new Map(roots.map((one) => [one.id, one]));
+  const seen = new Set<string>();
+  const out: Double[] = [];
+  for (const [key, { why, ids }] of buckets) {
+    // A name half the list shares says nothing.
+    if (ids.size < 2 || ids.size > 6) continue;
+    const list = [...ids];
+    for (let i = 0; i < list.length; i += 1)
+      for (let j = i + 1; j < list.length; j += 1) {
+        const [a, b] = [byId.get(list[i]!)!, byId.get(list[j]!)!];
+        const pair = [a.id, b.id].sort().join(" ");
+        if (seen.has(pair) || a.apart.includes(b.id) || b.apart.includes(a.id)) continue;
+        if (key.startsWith("first ") && !((!a.company && bare(a.id)) || (!b.company && bare(b.id)))) continue;
+        if (key.startsWith("lead ") && !(`${names.get(a.id)} `.startsWith(`${names.get(b.id)} `) || `${names.get(b.id)} `.startsWith(`${names.get(a.id)} `))) continue;
+        seen.add(pair);
+        out.push({ a: { id: a.id, name: a.name }, b: { id: b.id, name: b.name }, why });
+      }
+  }
+  return out;
+}
+
+// Reading a source.
+
+/** How much one model call reads. */
+const PART = { text: 6_000, entries: 12 } as const;
+export interface Piece {
+  readonly entry: number;
+  readonly start: number;
+  readonly end: number;
+}
+/** `entries` cut into what one model call reads, always the same way. A long entry is cut between paragraphs, else lines. */
+export function partsOf(entries: readonly Pick<Entry, "text">[]): Piece[][] {
+  const parts: Piece[][] = [];
+  let part: Piece[] = [];
+  let size = 0;
+  const close = () => {
+    if (part.length > 0) parts.push(part);
+    part = [];
+    size = 0;
+  };
+  entries.forEach(({ text }, entry) => {
+    let start = 0;
+    while (start < text.length) {
+      const room = PART.text - (part.length === 0 ? 0 : size);
+      if (part.length > 0 && (text.length - start > room || part.length >= PART.entries)) {
+        close();
+        continue;
+      }
+      let end = text.length;
+      if (end - start > PART.text) {
+        const window = text.slice(start, start + PART.text);
+        const cut = Math.max(window.lastIndexOf("\n\n"), 0) || Math.max(window.lastIndexOf("\n"), 0) || Math.max(window.lastIndexOf(" "), 0) || PART.text;
+        end = start + Math.max(cut, 1);
+      }
+      part.push({ entry, start, end });
+      size += end - start;
+      start = end;
+    }
+  });
+  close();
+  return parts;
+}
+
+/** Take in a new source, leaving out the entries that were read before. The first one replaces a sample. */
+export function added(log: Log, source: Pick<Source, "id" | "title" | "kind">, entries: readonly Entry[], now: number): { log: Log; entries: Entry[] } {
+  const from = log.sample ? { ...EMPTY, version: log.version } : log;
+  if (from.sources.some((one) => one.id === source.id)) throw new Refused("That is in the log already.");
+  const full = entries.map((one) => ({ ...one, text: one.text.trim(), customer: clip(one.customer, LONGEST.name), person: clip(one.person, LONGEST.name), email: emailOf(one.email) })).filter((one) => one.text !== "");
+  if (full.length === 0) throw new Refused("There is no text in it.");
+  if (full.length > MOST.rows) throw new Refused(`That has ${full.length.toLocaleString("en")} rows. Add at most ${MOST.rows.toLocaleString("en")} at a time.`);
+  if (full.reduce((sum, one) => sum + one.text.length, 0) > MOST.text) throw new Refused("That is too much text for one go. Split it and add the parts one by one.");
+  const seen = new Set(from.sources.flatMap((one) => one.marks));
+  const fresh: Entry[] = [];
+  const marks: string[] = [];
+  for (const entry of full) {
+    const its = markOf(entry);
+    if (seen.has(its)) continue;
+    seen.add(its);
+    marks.push(its);
+    fresh.push(entry);
+  }
+  if (fresh.length === 0) throw new Refused(full.length === 1 ? "This text is in the log already." : `All ${full.length} rows are in the log already.`);
+  if (from.requests.length >= MOST.requests) throw new Refused(`The log is full, at ${MOST.requests.toLocaleString("en")} requests. Export it, then remove old sources.`);
+  const parts = partsOf(fresh).length;
+  const made: Source = {
+    ...source,
+    title: clip(source.title, LONGEST.source) || "Feedback",
+    at: now,
+    entries: fresh.length,
+    marks,
+    left: Array.from({ length: parts }, (_, i) => i),
+    parts,
+    state: "waiting",
+    beat: now,
+    trouble: null,
+    invented: 0,
+    repeated: full.length - fresh.length,
+  };
+  return { log: { ...from, sources: [made, ...from.sources] }, entries: fresh };
+}
+
+export const sourceOf = (log: Log, id: string): Source => {
+  const source = log.sources.find((one) => one.id === id);
+  if (source === undefined) throw new Refused("That source isn't in the log any more.");
+  return source;
+};
+const setSource = (log: Log, id: string, next: (now: Source) => Source): Log => ({ ...log, sources: log.sources.map((one) => (one.id === id ? next(one) : one)) });
+const unplaced = (log: Log, source: string) => log.requests.filter((one) => one.source === source && !one.placed && one.state === "suggested");
+/** A reading that went silent, or left something undone. */
+export const canContinue = (source: Source, now: number): boolean => source.state === "waiting" || (source.state === "reading" ? now - source.beat > PATIENCE : source.trouble !== null);
+
+/** Start reading, or go on with what is left. */
+export function begun(log: Log, id: string, now: number): Log {
+  const source = sourceOf(log, id);
+  if (!canContinue(source, now)) throw new Refused(source.state === "reading" ? "It is being read now." : "It has been read.");
+  return setSource(log, id, (one) => ({ ...one, state: "reading", beat: now, trouble: null }));
+}
+/** A model's answer about one part. */
+export interface Found {
+  readonly entry: number;
+  readonly quote: string;
+  readonly gist: string;
+  /** Empty when the text doesn't say. So are the next two. */
+  readonly company: string;
+  readonly person: string;
+  readonly date: string;
+}
+/** Keep what one part gave, once. A quote or a name that isn't in the text is left out, whatever the model says. */
+export function taken(log: Log, id: string, part: number, entries: readonly Entry[], found: readonly Found[], now: number, newId: () => string): Log {
+  const source = log.sources.find((one) => one.id === id);
+  if (source === undefined || !source.left.includes(part)) return log; // Removed meanwhile, or read by another try.
+  const here = new Set(partsOf(entries)[part]?.map((piece) => piece.entry));
+  let next = log;
+  let invented = 0;
+  let repeated = 0;
+  const root = customerRoots(log);
+  const sameAs = (customer: string | null, quote: string, date: string | null) => `${customer === null ? "" : (root(customer)?.id ?? customer)}\u0000${plain(quote).words.trim()}\u0000${date ?? ""}`;
+  const had = new Set(log.requests.map((one) => sameAs(one.customer, one.quote, one.date)));
+  for (const one of found) {
+    const entry = here.has(one.entry) ? entries[one.entry]! : undefined;
+    const place = entry === undefined ? undefined : find(entry.text, one.quote);
+    if (entry === undefined || place === undefined || place.end - place.start < SHORTEST_QUOTE) {
+      invented += 1;
+      continue;
+    }
+    const stands = (name: string) => (find(entry.text, name) !== undefined ? oneLine(name) : "");
+    const person = entry.person || stands(one.person);
+    const emails = [...new Set((entry.text.match(EMAIL) ?? []).map((email) => email.toLowerCase()))];
+    const first = nameKey(person).split(" ")[0]!;
+    // An address in the text is this person's when it carries their name.
+    const email = entry.email || (first === "" ? "" : (emails.find((address) => address.split("@")[0]!.includes(first)) ?? ""));
+    const quote = clip(entry.text.slice(place.start, place.end), LONGEST.quote);
+    const date = entry.date ?? saidIn(entry.text, one.date, now);
+    const who = resolve(next, { customer: entry.customer || stands(one.company), person, email }, id, newId);
+    const its = sameAs(who.id, quote, date);
+    if (had.has(its)) {
+      repeated += 1;
+      continue;
+    }
+    had.add(its);
+    next = { ...who.log, requests: [...who.log.requests, { id: newId(), source: id, entry: one.entry, quote, gist: clip(one.gist, LONGEST.gist) || clip(quote, LONGEST.gist), customer: who.id, person: clip(person, LONGEST.name), email, date, theme: null, state: "suggested", placed: false, at: null }] };
+  }
+  return setSource(next, id, (one) => ({ ...one, left: one.left.filter((each) => each !== part), beat: now, invented: one.invented + invented, repeated: one.repeated + repeated }));
+}
+/** A day a model read in the text: kept when the text has that day's number, and it isn't to come. */
+function saidIn(text: string, date: string, now: number): string | null {
+  const day = dayOf(date);
+  if (day === null || day > dayAt(now + DAY)) return null;
+  return new RegExp(`(?<!\\d)0?${Number(day.slice(8))}(?!\\d)`).test(text) ? day : null;
+}
+
+/** How many requests are matched to themes in one model call. */
+const BATCH = 40;
+export function batchesOf(log: Log, id: string): string[][] {
+  const waiting = unplaced(log, id).map((one) => one.id);
+  return Array.from({ length: Math.ceil(waiting.length / BATCH) }, (_, i) => waiting.slice(i * BATCH, (i + 1) * BATCH));
+}
+/** The themes a request can go to: the user's, and proposed ones still in review. */
+export function matchable(log: Log): { theme: Theme; also: string[] }[] {
+  const live = new Set(log.requests.filter((one) => one.state === "suggested").map((one) => one.theme));
+  const root = themeRoots(log);
+  return log.themes.filter((one) => one.into === null && (one.state !== "proposed" || live.has(one.id))).map((theme) => ({ theme, also: log.themes.filter((one) => one.into !== null && root(one.id)?.id === theme.id).map((one) => one.title) }));
+}
+/** One group of a model's answer: requests by id, and a theme by id or a new one's name. */
+export interface Group {
+  readonly theme: string | null;
+  readonly title: string;
+  readonly about: string;
+  readonly requests: readonly string[];
+}
+/** Put requests with the themes a model suggests. It can't touch what the user has decided. */
+export function matched(log: Log, source: string, batch: readonly string[], groups: readonly Group[], now: number, newId: () => string): Log {
+  const open = new Set(unplaced(log, source).map((one) => one.id).filter((id) => batch.includes(id)));
+  if (open.size === 0) return log;
+  const themes = [...log.themes];
+  const goes = new Map<string, string>();
+  for (const group of groups) {
+    const ids = group.requests.filter((id) => open.has(id) && !goes.has(id));
+    if (ids.length === 0) continue;
+    const may = matchable({ ...log, themes });
+    const title = clip(group.title, LONGEST.title);
+    const known = may.find(({ theme }) => theme.id === group.theme) ?? may.find(({ theme, also }) => [theme.title, ...also].some((name) => nameKey(name) === nameKey(title))) ?? undefined;
+    const made = themes.slice(log.themes.length).find((one) => nameKey(one.title) === nameKey(title));
+    let id = known?.theme.id ?? made?.id;
+    if (id === undefined) {
+      if (nameKey(title) === "" || themes.length >= MOST.themes) continue;
+      id = newId();
+      themes.push({ id, title, about: clip(group.about, LONGEST.about), state: "proposed", into: null, link: null, shippedOn: null, told: [] });
+    }
+    for (const one of ids) goes.set(one, id);
+  }
+  const requests = log.requests.map((one) => (open.has(one.id) ? { ...one, placed: true, theme: goes.get(one.id) ?? null } : one));
+  return setSource({ ...log, themes, requests }, source, (one) => ({ ...one, beat: now }));
+}
+/** Close a reading, saying what is left undone. */
+export function ended(log: Log, id: string, now: number): Log {
+  if (!log.sources.some((one) => one.id === id)) return log;
+  const { left, parts } = sourceOf(log, id);
+  const loose = unplaced(log, id).length;
+  const trouble = left.length > 0 ? (left.length === parts ? "It couldn't be read." : `${left.length} of ${parts} parts couldn't be read.`) : loose > 0 ? "Themes couldn't be suggested." : null;
+  return setSource(log, id, (one) => ({ ...one, state: "done", beat: now, trouble }));
+}
+
+// What the user does.
+
+export type Edit =
+  /** Count these, and take on the proposed themes they are in. */
+  | { readonly do: "accept"; readonly requests: readonly string[] }
+  | { readonly do: "skip"; readonly requests: readonly string[] }
+  /** The user's own choice of theme, which counts them. `title` makes a new theme with that id. */
+  | { readonly do: "move"; readonly requests: readonly string[]; readonly theme: string; readonly title?: string }
+  | { readonly do: "editTheme"; readonly id: string; readonly title: string; readonly about: string }
+  | { readonly do: "removeTheme"; readonly id: string }
+  | { readonly do: "mergeTheme"; readonly id: string; readonly into: string }
+  | { readonly do: "splitTheme"; readonly id: string }
+  | { readonly do: "link"; readonly id: string; readonly link: Link | null }
+  | { readonly do: "ship"; readonly id: string; readonly on: string | null }
+  | { readonly do: "tell"; readonly id: string; readonly customer: string; readonly told: boolean }
+  | { readonly do: "renameCustomer"; readonly id: string; readonly name: string }
+  | { readonly do: "mergeCustomer"; readonly id: string; readonly into: string }
+  | { readonly do: "splitCustomer"; readonly id: string }
+  | { readonly do: "keepApart"; readonly id: string; readonly from: string }
+  /** Who said one request. An empty name: nobody known. */
+  | { readonly do: "said"; readonly request: string; readonly customer: string }
+  | { readonly do: "removeSource"; readonly id: string }
+  /** Put back what an undone change had moved. */
+  | { readonly do: "restore"; readonly requests: readonly Pick<Request, "id" | "theme" | "state" | "at">[]; readonly themes: readonly Theme[] };
+
+const themeOf = (log: Log, id: string): Theme => {
+  const theme = themeRoots(log)(id);
+  if (theme === undefined) throw new Refused("That theme isn't here any more.");
+  return theme;
+};
+const setTheme = (log: Log, id: string, next: (now: Theme) => Theme): Log => ({ ...log, themes: log.themes.map((one) => (one.id === id ? next(one) : one)) });
+const customerOf = (log: Log, id: string): Customer => {
+  const customer = customerRoots(log)(id);
+  if (customer === undefined) throw new Refused("That customer isn't here any more.");
+  return customer;
+};
+const setCustomer = (log: Log, id: string, next: (now: Customer) => Customer): Log => ({ ...log, customers: log.customers.map((one) => (one.id === id ? next(one) : one)) });
+const spot = ({ id, theme, state, at }: Request) => ({ id, theme, state, at });
+const titled = (log: Log, title: string, but?: string): string => {
+  const name = clip(title, LONGEST.title);
+  if (nameKey(name) === "") throw new Refused("Give the theme a name.");
+  if (log.themes.some((one) => one.id !== but && one.into === null && one.state !== "proposed" && nameKey(one.title) === nameKey(name))) throw new Refused(`There is a theme called "${name}" already.`);
+  return name;
+};
+
+/** The log after `edit`, and the edit that takes it back when there is one. @throws {Refused} */
+export function apply(log: Log, edit: Edit, now: number, newId: () => string): { log: Log; undo?: Edit } {
+  const picked = (ids: readonly string[]): Request[] => {
+    const wanted = new Set(ids);
+    const list = log.requests.filter((one) => wanted.has(one.id));
+    if (list.length === 0) throw new Refused("Those requests aren't here any more.");
+    return list;
+  };
+  const back = (requests: readonly Request[], themes: readonly Theme[] = []): Edit => ({ do: "restore", requests: requests.map(spot), themes });
+  const place = (list: readonly Request[], next: (one: Request) => Request): Log => {
+    const ids = new Set(list.map((one) => one.id));
+    return { ...log, requests: log.requests.map((one) => (ids.has(one.id) ? next(one) : one)) };
+  };
+  switch (edit.do) {
+    case "accept": {
+      // Only what is still waiting: another window may have decided on some of them.
+      const list = picked(edit.requests).filter((one) => one.state === "suggested" && one.theme !== null);
+      if (list.length === 0) throw new Refused("Those have been decided already, or have no theme yet.");
+      const themes = new Set(list.map((one) => one.theme));
+      const proposed = log.themes.filter((one) => one.state === "proposed" && themes.has(one.id));
+      const moved = place(list, (one) => ({ ...one, state: "counted", at: now }));
+      return { log: { ...moved, themes: moved.themes.map((one) => (proposed.includes(one) ? { ...one, state: "open" } : one)) }, undo: back(list, proposed) };
+    }
+    case "skip": {
+      const list = picked(edit.requests).filter((one) => one.state !== "skipped");
+      return { log: place(list, (one) => ({ ...one, state: "skipped", at: null })), undo: back(list) };
+    }
+    case "move": {
+      const list = picked(edit.requests);
+      let theme = edit.theme;
+      let from = log.themes;
+      const touched: Theme[] = [];
+      if (edit.title !== undefined) {
+        if (log.themes.some((one) => one.id === theme)) throw new Refused("That theme is there already.");
+        if (log.themes.length >= MOST.themes) throw new Refused(`There is no place for more than ${MOST.themes} themes.`);
+        from = [...from, { id: theme, title: titled(log, edit.title), about: "", state: "open", into: null, link: null, shippedOn: null, told: [] }];
+      } else {
+        const root = themeOf(log, theme);
+        theme = root.id;
+        if (root.state === "proposed") {
+          touched.push(root);
+          from = from.map((one) => (one.id === theme ? { ...one, state: "open" } : one));
+        }
+      }
+      return { log: { ...place(list, (one) => ({ ...one, theme, placed: true, state: "counted", at: one.state === "counted" ? one.at : now })), themes: from }, undo: back(list, touched) };
+    }
+    case "editTheme": {
+      const { id } = themeOf(log, edit.id);
+      const title = titled(log, edit.title, id);
+      return { log: setTheme(log, id, (one) => ({ ...one, title, about: clip(edit.about, LONGEST.about) })) };
+    }
+    case "removeTheme": {
+      const theme = themeOf(log, edit.id);
+      const root = themeRoots(log);
+      const gone = log.themes.filter((one) => root(one.id)?.id === theme.id);
+      const ids = new Set(gone.map((one) => one.id));
+      const list = log.requests.filter((one) => one.theme !== null && ids.has(one.theme));
+      // Its quotes go back to review: a theme can go, what a customer said doesn't.
+      const next = place(list, (one) => ({ ...one, theme: null, state: one.state === "skipped" ? "skipped" : "suggested", at: null }));
+      return { log: { ...next, themes: next.themes.filter((one) => !ids.has(one.id)) }, undo: back(list, gone) };
+    }
+    case "mergeTheme": {
+      const [from, into] = [themeOf(log, edit.id), themeOf(log, edit.into)];
+      if (from.id === into.id) throw new Refused("Those are one theme already.");
+      if (into.state === "proposed") throw new Refused("Accept that theme first.");
+      return { log: setTheme(log, from.id, (one) => ({ ...one, into: into.id, state: one.state === "proposed" ? "open" : one.state })), undo: { do: "splitTheme", id: from.id } };
+    }
+    case "splitTheme": {
+      const theme = log.themes.find((one) => one.id === edit.id);
+      if (theme === undefined) throw new Refused("That theme isn't here any more.");
+      return { log: setTheme(log, theme.id, (one) => ({ ...one, into: null })), ...(theme.into === null ? {} : { undo: { do: "mergeTheme", id: theme.id, into: theme.into } }) };
+    }
+    case "link": {
+      const theme = themeOf(log, edit.id);
+      if (edit.link !== null && edit.link.url !== null && !/^https?:\/\/[^\s]+$/i.test(edit.link.url)) throw new Refused("That isn't a web address. It starts with https://.");
+      return { log: setTheme(log, theme.id, (one) => ({ ...one, link: edit.link === null ? null : { ...edit.link, title: clip(edit.link.title, LONGEST.title) } })), undo: { do: "link", id: theme.id, link: theme.link } };
+    }
+    case "ship": {
+      const theme = themeOf(log, edit.id);
+      if (theme.state === "proposed") throw new Refused("Accept that theme first.");
+      return { log: setTheme(log, theme.id, (one) => ({ ...one, state: edit.on === null ? "open" : "shipped", shippedOn: edit.on })), undo: { do: "ship", id: theme.id, on: theme.shippedOn } };
+    }
+    case "tell": {
+      const [theme, customer] = [themeOf(log, edit.id), customerOf(log, edit.customer)];
+      return { log: setTheme(log, theme.id, (one) => ({ ...one, told: edit.told ? [...new Set([...one.told, customer.id])] : one.told.filter((id) => customerRoots(log)(id)?.id !== customer.id) })) };
+    }
+    case "renameCustomer": {
+      const customer = customerOf(log, edit.id);
+      const name = clip(edit.name, LONGEST.name);
+      if (nameKey(name) === "") throw new Refused("Give the customer a name.");
+      const same = log.customers.find((one) => one.id !== customer.id && one.into === null && nameKey(one.name) === nameKey(name));
+      if (same !== undefined) throw new Refused(`"${same.name}" is another customer here. If they are the same, use "Same as".`);
+      return { log: setCustomer(log, customer.id, (one) => ({ ...one, name })), undo: { do: "renameCustomer", id: customer.id, name: customer.name } };
+    }
+    case "mergeCustomer": {
+      const [from, into] = [customerOf(log, edit.id), customerOf(log, edit.into)];
+      if (from.id === into.id) throw new Refused("Those are one customer already.");
+      return { log: setCustomer(log, from.id, (one) => ({ ...one, into: into.id })), undo: { do: "splitCustomer", id: from.id } };
+    }
+    case "splitCustomer": {
+      const customer = log.customers.find((one) => one.id === edit.id);
+      if (customer === undefined) throw new Refused("That customer isn't here any more.");
+      return { log: setCustomer(log, customer.id, (one) => ({ ...one, into: null })), ...(customer.into === null ? {} : { undo: { do: "mergeCustomer", id: customer.id, into: customer.into } }) };
+    }
+    case "keepApart": {
+      const [one, other] = [customerOf(log, edit.id), customerOf(log, edit.from)];
+      return { log: setCustomer(log, one.id, (now) => ({ ...now, apart: [...new Set([...now.apart, other.id])] })) };
+    }
+    case "said": {
+      const [request] = picked([edit.request]);
+      const name = clip(edit.customer, LONGEST.name);
+      const known = log.customers.find((one) => one.into === null && nameKey(one.name) === nameKey(name));
+      const made: Customer | undefined = known !== undefined || nameKey(name) === "" ? undefined : { id: newId(), name, company: true, emails: [], into: null, apart: [] };
+      const customer = known?.id ?? made?.id ?? null;
+      return { log: { ...place([request!], (one) => ({ ...one, customer })), customers: made === undefined ? log.customers : [...log.customers, made] } };
+    }
+    case "removeSource": {
+      const source = sourceOf(log, edit.id);
+      return { log: { ...log, sources: log.sources.filter((one) => one.id !== source.id), requests: log.requests.filter((one) => one.source !== source.id) } };
+    }
+    case "restore": {
+      const was = new Map(edit.requests.map((one) => [one.id, one]));
+      const themes = new Map(edit.themes.map((one) => [one.id, one]));
+      const kept = log.themes.map((one) => (themes.has(one.id) ? { ...one, state: themes.get(one.id)!.state } : one));
+      const all = [...kept, ...edit.themes.filter((one) => !log.themes.some((other) => other.id === one.id))];
+      const known = new Set(all.map((one) => one.id));
+      return {
+        log: {
+          ...log,
+          themes: all.map((one) => (one.into !== null && !known.has(one.into) ? { ...one, into: null } : one)),
+          requests: log.requests.map((one) => {
+            const before = was.get(one.id);
+            if (before === undefined) return one;
+            const theme = before.theme !== null && known.has(before.theme) ? before.theme : null;
+            return { ...one, theme, state: theme === null && before.state === "counted" ? "suggested" : before.state, at: theme === null ? null : before.at };
+          }),
+        },
+      };
+    }
+  }
+}
+/** `log` without what nothing points at any more: customers with no request, proposed themes with none. */
+export function tidy(log: Log): Log {
+  const root = customerRoots(log);
+  const said = new Set(log.requests.flatMap((one) => (one.customer === null ? [] : [one.customer, root(one.customer)?.id])));
+  const used = new Set(log.requests.map((one) => one.theme));
+  const parents = new Set(log.customers.filter((one) => said.has(one.id)).map((one) => one.into));
+  return {
+    ...log,
+    customers: log.customers.filter((one) => said.has(one.id) || parents.has(one.id)),
+    themes: log.themes.filter((one) => one.state !== "proposed" || used.has(one.id)),
+  };
+}
+
+// What the screens draw.
+
+export interface RequestLine {
+  readonly id: string;
+  readonly quote: string;
+  readonly gist: string;
+  readonly customer: { readonly id: string; readonly name: string } | null;
+  readonly person: string;
+  readonly email: string;
+  readonly date: string | null;
+  readonly source: { readonly id: string; readonly title: string };
+  readonly theme: { readonly id: string; readonly title: string } | null;
+  readonly state: Request["state"];
+}
+export interface ThemeLine {
+  readonly id: string;
+  readonly title: string;
+  readonly about: string;
+  readonly state: Theme["state"];
+  /** Different customers with an accepted request. */
+  readonly customers: number;
+  /** Of those, the ones who asked in the last 30 days. */
+  readonly recent: number;
+  /** Of those, the ones that came in the last seven days. */
+  readonly gained: number;
+  readonly requests: number;
+  /** Requests nobody's name is on. They are never in `customers`. */
+  readonly unnamed: number;
+  readonly undated: number;
+  readonly last: string | null;
+  readonly link: Link | null;
+  readonly shippedOn: string | null;
+  /** Shipped, and not told yet. */
+  readonly toTell: number;
+  /** Asked for after it shipped. */
+  readonly again: number;
+}
+export interface CustomerLine {
+  readonly id: string;
+  readonly name: string;
+  readonly requests: number;
+  readonly themes: number;
+  readonly last: string | null;
+}
+export interface Shown {
+  readonly version: number;
+  readonly sample: boolean;
+  readonly themes: readonly ThemeLine[];
+  readonly review: { readonly groups: readonly ReviewGroup[]; readonly loose: readonly RequestLine[]; readonly count: number };
+  readonly customers: readonly CustomerLine[];
+  readonly doubles: readonly Double[];
+  readonly sources: readonly SourceLine[];
+  readonly week: { readonly requests: number; readonly customers: number };
+  readonly total: { readonly requests: number; readonly customers: number };
+}
+export interface ReviewGroup {
+  readonly theme: { readonly id: string; readonly title: string; readonly about: string; readonly state: Theme["state"] };
+  /** Different customers now, and once all of these are accepted. */
+  readonly now: number;
+  readonly then: number;
+  readonly requests: readonly RequestLine[];
+}
+export type SourceLine = Omit<Source, "marks" | "left"> & { readonly read: number; readonly found: number; readonly counted: number; readonly waiting: number; readonly stopped: boolean };
+
+const liner = (log: Log) => {
+  const [theme, customer] = [themeRoots(log), customerRoots(log)];
+  const titles = new Map(log.sources.map((one) => [one.id, one.title]));
+  return (one: Request): RequestLine => {
+    const who = one.customer === null ? undefined : customer(one.customer);
+    const its = one.theme === null ? undefined : theme(one.theme);
+    return {
+      id: one.id,
+      quote: one.quote,
+      gist: one.gist,
+      customer: who === undefined ? null : { id: who.id, name: who.name },
+      person: one.person,
+      email: one.email,
+      date: one.date,
+      source: { id: one.source, title: titles.get(one.source) ?? "" },
+      theme: its === undefined ? null : { id: its.id, title: its.title },
+      state: one.state,
+    };
+  };
+};
+/** Newest first; what has no day comes last. */
+export const byDate = (a: { readonly date: string | null }, b: { readonly date: string | null }): number => (b.date ?? "").localeCompare(a.date ?? "");
+const lastOf = (list: readonly Request[]): string | null => list.reduce<string | null>((last, one) => (one.date !== null && (last === null || one.date > last) ? one.date : last), null);
+
+function themeLine(log: Log, theme: Theme, list: readonly Request[], now: number): ThemeLine {
+  const customer = customerRoots(log);
+  const who = (some: readonly Request[]) => new Set(some.flatMap((one) => (one.customer === null ? [] : [customer(one.customer)!.id])));
+  const all = who(list);
+  const before = who(list.filter((one) => one.at !== null && one.at <= now - 7 * DAY));
+  const told = new Set(theme.told.map((id) => customer(id)?.id));
+  return {
+    id: theme.id,
+    title: theme.title,
+    about: theme.about,
+    state: theme.state,
+    customers: all.size,
+    recent: who(list.filter((one) => one.date !== null && one.date > dayAt(now - 30 * DAY))).size,
+    gained: all.size - before.size,
+    requests: list.length,
+    unnamed: list.filter((one) => one.customer === null).length,
+    undated: list.filter((one) => one.date === null).length,
+    last: lastOf(list),
+    link: theme.link,
+    shippedOn: theme.shippedOn,
+    toTell: theme.state === "shipped" ? [...all].filter((id) => !told.has(id)).length : 0,
+    again: theme.shippedOn === null ? 0 : list.filter((one) => one.date !== null && one.date > theme.shippedOn!).length,
+  };
+}
+const groupBy = <T,>(list: readonly T[], key: (one: T) => string | undefined): Map<string, T[]> => {
+  const out = new Map<string, T[]>();
+  for (const one of list) {
+    const its = key(one);
+    if (its === undefined) continue;
+    if (!out.has(its)) out.set(its, []);
+    out.get(its)!.push(one);
+  }
+  return out;
+};
+
+/** Everything the lists draw, counted. */
+export function shown(log: Log, now: number): Shown {
+  const [theme, customer, line] = [themeRoots(log), customerRoots(log), liner(log)];
+  const rootOf = (one: Request) => (one.theme === null ? undefined : theme(one.theme)?.id);
+  const counted = log.requests.filter((one) => one.state === "counted");
+  // Nothing to decide on until a theme was looked for, or the looking ended without one.
+  const ended = new Set(log.sources.filter((one) => one.state === "done").map((one) => one.id));
+  const suggested = log.requests.filter((one) => one.state === "suggested" && (one.placed || ended.has(one.source)));
+  const byTheme = groupBy(counted, rootOf);
+  const waiting = groupBy(suggested, rootOf);
+  const names = (list: readonly Request[]) => new Set(list.flatMap((one) => (one.customer === null ? [] : [customer(one.customer)!.id])));
+  const bySource = groupBy(log.requests, (one) => one.source);
+  const byCustomer = groupBy(counted, (one) => (one.customer === null ? undefined : customer(one.customer)?.id));
+  const roots = log.themes.filter((one) => one.into === null);
+  const week = counted.filter((one) => one.at !== null && one.at > now - 7 * DAY);
+  return {
+    version: log.version,
+    sample: log.sample,
+    themes: roots
+      .filter((one) => one.state !== "proposed")
+      .map((one) => themeLine(log, one, byTheme.get(one.id) ?? [], now))
+      .sort((a, b) => b.customers - a.customers || b.requests - a.requests || a.title.localeCompare(b.title)),
+    review: {
+      groups: roots
+        .filter((one) => waiting.has(one.id))
+        .map((one) => {
+          const [has, comes] = [byTheme.get(one.id) ?? [], waiting.get(one.id)!];
+          return { theme: { id: one.id, title: one.title, about: one.about, state: one.state }, now: names(has).size, then: names([...has, ...comes]).size, requests: comes.map(line).sort(byDate) };
+        })
+        // New themes first: they are the ones that need thought.
+        .sort((a, b) => Number(b.theme.state === "proposed") - Number(a.theme.state === "proposed") || b.requests.length - a.requests.length),
+      loose: suggested.filter((one) => rootOf(one) === undefined).map(line),
+      count: suggested.length,
+    },
+    customers: log.customers
+      .filter((one) => one.into === null && byCustomer.has(one.id))
+      .map((one) => {
+        const list = byCustomer.get(one.id)!;
+        return { id: one.id, name: one.name, requests: list.length, themes: new Set(list.map(rootOf)).size, last: lastOf(list) };
+      })
+      .sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name)),
+    doubles: doubles(log),
+    sources: log.sources.map(({ marks: _marks, left, ...one }) => {
+      const list = bySource.get(one.id) ?? [];
+      return {
+        ...one,
+        read: one.parts - left.length,
+        found: list.length,
+        counted: list.filter((each) => each.state === "counted").length,
+        waiting: list.filter((each) => each.state === "suggested").length,
+        stopped: canContinue({ ...one, marks: [], left }, now),
+      };
+    }),
+    week: { requests: week.length, customers: names(week).size },
+    total: { requests: counted.length, customers: names(counted).size },
+  };
+}
+
+export interface Tell {
+  readonly id: string;
+  readonly name: string;
+  readonly people: readonly { readonly name: string; readonly email: string }[];
+  readonly quote: string;
+  readonly date: string | null;
+  readonly told: boolean;
+}
+export interface ThemePage {
+  readonly theme: ThemeLine;
+  readonly requests: readonly RequestLine[];
+  /** Themes merged into this one, each with its own requests. */
+  readonly merged: readonly { readonly id: string; readonly title: string; readonly requests: number }[];
+  /** Everyone who asked, for when it ships. */
+  readonly tell: readonly Tell[];
+  readonly version: number;
+}
+const peopleOf = (list: readonly Request[]) => [...new Map(list.filter((one) => one.person !== "" || one.email !== "").map((one) => [`${nameKey(one.person)} ${one.email}`, { name: one.person, email: one.email }])).values()];
+
+/** One theme with its quotes, or null when it is gone. */
+export function themePage(log: Log, id: string, now: number): ThemePage | null {
+  const root = themeRoots(log);
+  const theme = root(id);
+  if (theme === undefined) return null;
+  const customer = customerRoots(log);
+  const list = log.requests.filter((one) => one.state === "counted" && one.theme !== null && root(one.theme)?.id === theme.id).sort(byDate);
+  const told = new Set(theme.told.map((one) => customer(one)?.id));
+  const line = liner(log);
+  return {
+    theme: themeLine(log, theme, list, now),
+    requests: list.map(line),
+    merged: log.themes.filter((one) => one.id !== theme.id && root(one.id)?.id === theme.id).map((one) => ({ id: one.id, title: one.title, requests: list.filter((each) => each.theme === one.id).length })),
+    tell: [...groupBy(list, (one) => (one.customer === null ? undefined : customer(one.customer)?.id))].map(([who, asked]) => ({ id: who, name: customer(who)!.name, people: peopleOf(asked), quote: asked[0]!.quote, date: asked[0]!.date, told: told.has(who) })),
+    version: log.version,
+  };
+}
+export interface CustomerPage {
+  readonly id: string;
+  readonly name: string;
+  readonly people: readonly { readonly name: string; readonly email: string }[];
+  readonly requests: readonly RequestLine[];
+  readonly merged: readonly { readonly id: string; readonly name: string }[];
+  readonly version: number;
+}
+export function customerPage(log: Log, id: string): CustomerPage | null {
+  const root = customerRoots(log);
+  const customer = root(id);
+  if (customer === undefined) return null;
+  const list = log.requests.filter((one) => one.state === "counted" && one.customer !== null && root(one.customer)?.id === customer.id).sort(byDate);
+  return { id: customer.id, name: customer.name, people: peopleOf(list), requests: list.map(liner(log)), merged: log.customers.filter((one) => one.id !== customer.id && root(one.id)?.id === customer.id).map(({ id: its, name }) => ({ id: its, name })), version: log.version };
+}
+export interface SourcePage {
+  readonly source: SourceLine;
+  readonly entries: readonly (Entry & { readonly requests: readonly (RequestLine & { readonly start: number; readonly end: number })[] })[];
+  readonly version: number;
+}
+/** A source's own text, with where each request stands in it. */
+export function sourcePage(log: Log, id: string, entries: readonly Entry[], now: number): SourcePage | null {
+  const source = shown(log, now).sources.find((one) => one.id === id);
+  if (source === undefined) return null;
+  const line = liner(log);
+  const byEntry = groupBy(log.requests.filter((one) => one.source === id), (one) => String(one.entry));
+  return {
+    source,
+    entries: entries.map((entry, i) => ({
+      ...entry,
+      requests: (byEntry.get(String(i)) ?? []).flatMap((one) => {
+        const place = find(entry.text, one.quote.replace(/…$/, ""));
+        return place === undefined ? [] : [{ ...line(one), ...place }];
+      }),
+    })),
+    version: log.version,
+  };
+}
+/** Every accepted request, for a file. */
+export const everything = (log: Log): RequestLine[] => log.requests.filter((one) => one.state === "counted").map(liner(log)).sort(byDate);
