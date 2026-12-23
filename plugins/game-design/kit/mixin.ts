@@ -3,7 +3,7 @@ import { compileFunction } from "node:vm";
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { aheadOf, begin, type Built, type Dial, type Edit, type Game, handSet, inBrief, LONGEST, MAKER, mayBuild, MOST, Refused, same, sectionsOf, type Turn, turnOf, valuesOf, type Version, wrongWith } from "../ui/rules";
+import { aheadOf, begin, type Built, type Dial, type Edit, type Game, inBrief, LONGEST, MAKER, mayBuild, MOST, Refused, same, sectionsOf, type Turn, turnOf, valuesOf, type Version, wrongWith } from "../ui/rules";
 import { addGame, deleteCode, editGame, listGames, readCode, readGame, resources, writeCode } from "./store";
 
 const answer = z.object({ said: z.string() });
@@ -43,19 +43,16 @@ function versionInWords(game: Game, version: Version, code: string | undefined):
   ].join("\n\n");
 }
 /** The numbers of `from` the user set by hand and saved. Those they set since are in the brief of `version`. */
-const savedByHand = (game: Game, from: Version, version: Version): readonly Dial[] => {
-  const mine = handSet(game, from);
-  return from.dials.filter(({ key }) => mine.has(key) && version.brief.values[key] === undefined);
-};
+const savedByHand = (from: Version, version: Version): readonly Dial[] => from.dials.filter(({ key }) => from.byHand.includes(key) && version.brief.values[key] === undefined);
 const briefFor = async (ctx: BlockContext, game: Game, version: Version): Promise<string> => {
   const from = game.versions.find((one) => one.id === version.from);
   // The changes as they were when the build was asked for, whatever the user did since.
   const base = from === undefined ? undefined : { ...from, changes: version.brief };
-  const saved = from === undefined ? [] : savedByHand(game, from, version);
+  const saved = from === undefined ? [] : savedByHand(from, version);
   return [
     `You are building version ${version.number} (id ${version.id}) of game ${game.id}.`,
     base === undefined ? `It is the first version. What the user wants:\n${game.idea}` : version.ask === "" ? "It is a change to one version: make the game follow the parts of the document the user rewrote." : `It is a change to one version. What the user asked for: ${version.ask}`,
-    ...(base === undefined ? [] : [versionInWords(game, base, await readCode(ctx, base.code)), ...(Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay: ${base.dials.filter((dial) => version.brief.values[dial.key] !== undefined).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key]!)}`).join(", ")}.`]), ...(aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."])]),
+    ...(base === undefined ? [] : [versionInWords(game, base, await readCode(ctx, base.code)), ...(Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay unless what they asked for changes them: ${base.dials.filter((dial) => version.brief.values[dial.key] !== undefined).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key]!)}`).join(", ")}.`]), ...(aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."])]),
     ...(saved.length === 0 ? [] : [`The user set these in an earlier version, so they stay unless what the user asked for changes them: ${saved.map((dial) => `${dial.key} ${inBrief(dial, dial.values)}`).join(", ")}.`]),
     "Now call buildGameDesign once.",
   ].join("\n\n");
@@ -173,7 +170,7 @@ const build = handler({
     const from = game.versions.find((one) => one.id === version.from);
     const lost = (from?.dials ?? []).find(({ key }) => version.brief.values[key] !== undefined && !input.dropped.includes(key) && input.numbers.find((one) => one.key === key)?.values.length !== version.brief.values[key].length);
     if (lost !== undefined) return { said: `Not taken. The user set ${lost.name} themselves. Keep the number ${lost.key}${lost.labels.length === 0 ? "" : ` with its ${lost.labels.length} values`}, or name it in dropped if what they asked for takes it out. Call buildGameDesign again.` };
-    const moved = (from === undefined ? [] : savedByHand(game, from, version)).find((dial) => !input.dropped.includes(dial.key) && !same(input.numbers.find((one) => one.key === dial.key)?.values ?? [], dial.values));
+    const moved = (from === undefined ? [] : savedByHand(from, version)).find((dial) => !input.dropped.includes(dial.key) && !same(input.numbers.find((one) => one.key === dial.key)?.values ?? [], dial.values));
     if (moved !== undefined) return { said: `Not taken. The user set ${moved.name} to ${inBrief(moved, moved.values)} in an earlier version. Keep it, or name ${moved.key} in dropped if what they asked for changes it. Call buildGameDesign again.` };
     const old = input.code.trim() === "" ? from?.code : undefined;
     const code = old === undefined ? input.code : ((await readCode(ctx, old)) ?? "");
@@ -184,7 +181,7 @@ const build = handler({
     if (wrong !== undefined) return { said: `Not taken. ${wrong} Fix it and call buildGameDesign again.` };
     // The code first, so a version that shows as finished always has it.
     if (old === undefined) await writeCode(ctx, kept, code);
-    const { refused } = await editGame(ctx, game.id, () => [{ do: "land", id: version.id, turn, built }]);
+    const { refused } = await editGame(ctx, game.id, () => [{ do: "land", id: version.id, turn, built, dropped: input.dropped }]);
     if (refused !== undefined && old === undefined) await deleteCode(ctx, kept);
     return { said: refused === undefined ? `Version ${version.number} is ready to play.` : `Not taken. ${refused} Fix it and call buildGameDesign again.` };
   },

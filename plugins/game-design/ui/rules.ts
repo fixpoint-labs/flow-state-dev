@@ -55,6 +55,8 @@ export interface Version {
   readonly changes: Changes;
   /** For a build: the changes it started with, which it must keep. */
   readonly brief: Changes;
+  /** Keys of the numbers the user set by hand, here or in a version it came from. No build changes one unasked. */
+  readonly byHand: readonly string[];
   /** The error it last hit when it ran. Text from the game, never instructions. */
   readonly trouble: string;
   /** Why the build failed. */
@@ -126,7 +128,7 @@ export type Edit =
   | { readonly do: "unreached"; readonly id: string; readonly conversation: string }
   // The maker's, never a screen's.
   | { readonly do: "claim"; readonly id: string; readonly turn: Turn }
-  | { readonly do: "land"; readonly id: string; readonly turn: Turn; readonly built: Built }
+  | { readonly do: "land"; readonly id: string; readonly turn: Turn; readonly built: Built; /** Keys of numbers the user set, that what they asked for changes or takes out. */ readonly dropped: readonly string[] }
   | { readonly do: "fail"; readonly conversations: readonly string[]; readonly why: string };
 
 /** What a build hands in, besides the code. */
@@ -173,23 +175,6 @@ export const playedWith = ({ dials, changes }: Version, begun: Values): Values =
   const of = (values: Values, waiting: boolean) => Object.entries(values).filter(([key]) => waits.has(key) === waiting);
   return Object.fromEntries([...of(changes.values, false), ...of(begun, true)]);
 };
-/** Keys of the numbers in `version` that the user set and saved, here or in a version it came from, and that no build has changed since. */
-export function handSet(game: Game, version: Version): ReadonlySet<string> {
-  const mine = new Set<string>();
-  const decided = new Set<string>();
-  for (let at = version; ; ) {
-    const from = game.versions.find((one) => one.id === at.from);
-    if (from === undefined) return mine;
-    const saved = at.ask === "" && at.conversation === "";
-    for (const dial of at.dials) {
-      const had = from.dials.find((one) => one.key === dial.key);
-      const byHand = at.brief.values[dial.key] !== undefined || (saved && had !== undefined && !same(had.values, dial.values));
-      if (byHand && !decided.has(dial.key)) mine.add(dial.key);
-      if (byHand || had === undefined || !same(had.values, dial.values)) decided.add(dial.key);
-    }
-    at = from;
-  }
-}
 export const sectionsOf = ({ sections, changes }: Version): readonly Section[] => changes.sections ?? sections;
 /** The rules whose words are ahead of the game. */
 export const aheadOf = (version: Version): readonly Section[] => sectionsOf(version).filter((one) => one.ahead);
@@ -286,7 +271,8 @@ function one(game: Game, edit: Edit, now: number): Game {
       const version = finished(game, edit.version);
       if (!isChanged(version)) throw new Refused("Nothing changed, so there is nothing to save.");
       const title = edit.title.trim() === "" ? changedWords(version) : line(edit.title, "The name", LONGEST.title);
-      const saved: Version = { ...version, id: edit.id, number: next(game), from: version.id, ask: "", title, dials: settled(version, version.changes.values), sections: sectionsOf(version), changes: NOTHING, brief: NOTHING, trouble: "", conversation: "", since: now };
+      const moved = version.dials.filter((dial) => !same(valuesOf(dial, version.changes.values), dial.values)).map((dial) => dial.key);
+      const saved: Version = { ...version, byHand: [...new Set([...version.byHand, ...moved])], id: edit.id, number: next(game), from: version.id, ask: "", title, dials: settled(version, version.changes.values), sections: sectionsOf(version), changes: NOTHING, brief: NOTHING, trouble: "", conversation: "", since: now };
       return add(swap(game, { ...version, changes: NOTHING }), saved);
     }
     case "build": {
@@ -295,7 +281,7 @@ function one(game: Game, edit: Edit, now: number): Game {
       const brief = from?.changes ?? NOTHING;
       const ask = edit.ask.trim() === "" ? "" : line(edit.ask, "What to change", LONGEST.ask);
       if (from !== undefined && ask === "" && aheadOf(from).length === 0) throw new Refused("Say what to change.");
-      return add(game, { id: edit.id, number: next(game), from: edit.from, ask, state: "building", title: "", code: "", controls: "", sections: [], dials: [], changes: NOTHING, brief, trouble: "", why: "", conversation: edit.conversation, since: now });
+      return add(game, { id: edit.id, number: next(game), from: edit.from, ask, state: "building", title: "", code: "", controls: "", sections: [], dials: [], changes: NOTHING, brief, byHand: [], trouble: "", why: "", conversation: edit.conversation, since: now });
     }
     case "retry": {
       const version = find(game, edit.id);
@@ -343,11 +329,13 @@ function one(game: Game, edit: Edit, now: number): Game {
       const version = find(game, edit.id);
       if (version.state === "ready") throw new Refused(`Version ${version.number} is finished. A change is a new version.`);
       if (!mayBuild(version, edit.turn)) throw new Refused("That version is being built in another conversation. Leave it to that one.");
-      const { built } = edit;
-      // The numbers the user set hold, whatever the build brought.
+      const { built, dropped } = edit;
+      const mine = [...(game.versions.find((one) => one.id === version.from)?.byHand ?? []), ...Object.keys(version.brief.values)];
+      const byHand = [...new Set(mine)].filter((key) => !dropped.includes(key) && built.dials.some((dial) => dial.key === key));
+      // The numbers the user set hold, whatever the build brought, unless they asked for a change to one.
       const dials = built.dials.map((dial) => {
         const set = version.brief.values[dial.key];
-        return set !== undefined && set.length === dial.values.length ? { ...dial, values: set } : dial;
+        return byHand.includes(dial.key) && set !== undefined && set.length === dial.values.length ? { ...dial, values: set } : dial;
       });
       const done: Version = {
         ...version,
@@ -357,6 +345,7 @@ function one(game: Game, edit: Edit, now: number): Game {
         controls: line(built.controls, "How to play", LONGEST.controls),
         code: built.code,
         dials,
+        byHand,
         sections: built.sections.map((section, at) => ({ id: `s${at + 1}`, title: line(section.title, "A heading", LONGEST.heading), text: fits(section.text.trim(), "A text", LONGEST.section), ahead: false, gone: false })),
       };
       const titled = version.from === null ? { ...game, title: line(built.game, "The game's name", LONGEST.title) } : game;

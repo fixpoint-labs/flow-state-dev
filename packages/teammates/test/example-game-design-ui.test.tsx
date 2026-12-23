@@ -1,6 +1,6 @@
 /** The `game-design` plugin's screens, built as the page builds them, over the real host. The game itself needs a real browser, so nothing here plays one. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -105,5 +105,19 @@ describe("game-design page", () => {
     expect(await slider()).toBeTruthy();
     fireEvent.click(await button("Exit full window"));
     expect(await button(/^Last Light/)).toBeTruthy();
+  });
+
+  it("ends a round whose last tick came back after the pause", async () => {
+    await openPage();
+    fireEvent.click(await button("Try a sample game first"));
+    const frame = await waitFor(() => document.querySelector("iframe") ?? Promise.reject(new Error("no game yet")));
+    // Stands in for the game's answers, which take a real browser.
+    const answer = (game: object) => act(() => void window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { game } })));
+    answer({ ready: true });
+    for (let at = 0; at < 20 && screen.queryByRole("button", { name: "Play" }) === null; at++) answer({ done: true });
+    fireEvent.click(await button("Play"));
+    fireEvent.click(await button("Pause"));
+    answer({ done: true, over: { won: true, seconds: 3 } });
+    expect(await button("Play again")).toBeTruthy();
   });
 });

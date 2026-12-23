@@ -43,6 +43,7 @@ export const gameSchema = z.object({
       dials: z.array(dialSchema),
       changes,
       brief: changes,
+      byHand: z.array(z.string()),
       trouble: z.string(),
       why: z.string(),
       conversation: z.string(),

@@ -195,6 +195,7 @@ export function sample(now: number): { readonly game: Game; readonly codes: Read
     dials: DIALS,
     changes: NOTHING,
     brief: NOTHING,
+    byHand: [],
     trouble: "",
     why: "",
     conversation: "",

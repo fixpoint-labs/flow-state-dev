@@ -30,22 +30,6 @@ function fits(text, what, most) {
 var same = (a, b) => a.length === b.length && a.every((value, at) => value === b[at]);
 var isChanged = ({ changes: changes2 }) => Object.keys(changes2.values).length > 0 || changes2.sections !== null;
 var valuesOf = (dial, values2) => values2[dial.key] ?? dial.values;
-function handSet(game2, version) {
-  const mine = /* @__PURE__ */ new Set();
-  const decided = /* @__PURE__ */ new Set();
-  for (let at = version; ; ) {
-    const from = game2.versions.find((one3) => one3.id === at.from);
-    if (from === void 0) return mine;
-    const saved = at.ask === "" && at.conversation === "";
-    for (const dial of at.dials) {
-      const had = from.dials.find((one3) => one3.key === dial.key);
-      const byHand = at.brief.values[dial.key] !== void 0 || saved && had !== void 0 && !same(had.values, dial.values);
-      if (byHand && !decided.has(dial.key)) mine.add(dial.key);
-      if (byHand || had === void 0 || !same(had.values, dial.values)) decided.add(dial.key);
-    }
-    at = from;
-  }
-}
 var sectionsOf = ({ sections: sections2, changes: changes2 }) => changes2.sections ?? sections2;
 var aheadOf = (version) => sectionsOf(version).filter((one3) => one3.ahead);
 var decimals = (step) => Math.min(4, (String(step).split(".")[1] ?? "").length);
@@ -108,7 +92,8 @@ function one(game2, edit2, now) {
       const version = finished(game2, edit2.version);
       if (!isChanged(version)) throw new Refused("Nothing changed, so there is nothing to save.");
       const title = edit2.title.trim() === "" ? changedWords(version) : line(edit2.title, "The name", LONGEST.title);
-      const saved = { ...version, id: edit2.id, number: next(game2), from: version.id, ask: "", title, dials: settled(version, version.changes.values), sections: sectionsOf(version), changes: NOTHING, brief: NOTHING, trouble: "", conversation: "", since: now };
+      const moved = version.dials.filter((dial) => !same(valuesOf(dial, version.changes.values), dial.values)).map((dial) => dial.key);
+      const saved = { ...version, byHand: [.../* @__PURE__ */ new Set([...version.byHand, ...moved])], id: edit2.id, number: next(game2), from: version.id, ask: "", title, dials: settled(version, version.changes.values), sections: sectionsOf(version), changes: NOTHING, brief: NOTHING, trouble: "", conversation: "", since: now };
       return add(swap(game2, { ...version, changes: NOTHING }), saved);
     }
     case "build": {
@@ -117,7 +102,7 @@ function one(game2, edit2, now) {
       const brief = from?.changes ?? NOTHING;
       const ask = edit2.ask.trim() === "" ? "" : line(edit2.ask, "What to change", LONGEST.ask);
       if (from !== void 0 && ask === "" && aheadOf(from).length === 0) throw new Refused("Say what to change.");
-      return add(game2, { id: edit2.id, number: next(game2), from: edit2.from, ask, state: "building", title: "", code: "", controls: "", sections: [], dials: [], changes: NOTHING, brief, trouble: "", why: "", conversation: edit2.conversation, since: now });
+      return add(game2, { id: edit2.id, number: next(game2), from: edit2.from, ask, state: "building", title: "", code: "", controls: "", sections: [], dials: [], changes: NOTHING, brief, byHand: [], trouble: "", why: "", conversation: edit2.conversation, since: now });
     }
     case "retry": {
       const version = find(game2, edit2.id);
@@ -164,10 +149,12 @@ function one(game2, edit2, now) {
       const version = find(game2, edit2.id);
       if (version.state === "ready") throw new Refused(`Version ${version.number} is finished. A change is a new version.`);
       if (!mayBuild(version, edit2.turn)) throw new Refused("That version is being built in another conversation. Leave it to that one.");
-      const { built } = edit2;
+      const { built, dropped } = edit2;
+      const mine = [...game2.versions.find((one3) => one3.id === version.from)?.byHand ?? [], ...Object.keys(version.brief.values)];
+      const byHand = [...new Set(mine)].filter((key) => !dropped.includes(key) && built.dials.some((dial) => dial.key === key));
       const dials = built.dials.map((dial) => {
         const set = version.brief.values[dial.key];
-        return set !== void 0 && set.length === dial.values.length ? { ...dial, values: set } : dial;
+        return byHand.includes(dial.key) && set !== void 0 && set.length === dial.values.length ? { ...dial, values: set } : dial;
       });
       const done = {
         ...version,
@@ -177,6 +164,7 @@ function one(game2, edit2, now) {
         controls: line(built.controls, "How to play", LONGEST.controls),
         code: built.code,
         dials,
+        byHand,
         sections: built.sections.map((section, at) => ({ id: `s${at + 1}`, title: line(section.title, "A heading", LONGEST.heading), text: fits(section.text.trim(), "A text", LONGEST.section), ahead: false, gone: false }))
       };
       const titled = version.from === null ? { ...game2, title: line(built.game, "The game's name", LONGEST.title) } : game2;
@@ -441,6 +429,7 @@ function sample(now) {
     dials: DIALS,
     changes: NOTHING,
     brief: NOTHING,
+    byHand: [],
     trouble: "",
     why: "",
     conversation: "",
@@ -512,6 +501,7 @@ var gameSchema = z.object({
       dials: z.array(dialSchema),
       changes,
       brief: changes,
+      byHand: z.array(z.string()),
       trouble: z.string(),
       why: z.string(),
       conversation: z.string(),
@@ -724,19 +714,16 @@ ${notes.map((note) => `- ${note.text}`).join("\n")}`],
 ${code2}`]
   ].join("\n\n");
 }
-var savedByHand = (game2, from, version) => {
-  const mine = handSet(game2, from);
-  return from.dials.filter(({ key }) => mine.has(key) && version.brief.values[key] === void 0);
-};
+var savedByHand = (from, version) => from.dials.filter(({ key }) => from.byHand.includes(key) && version.brief.values[key] === void 0);
 var briefFor = async (ctx, game2, version) => {
   const from = game2.versions.find((one3) => one3.id === version.from);
   const base = from === void 0 ? void 0 : { ...from, changes: version.brief };
-  const saved = from === void 0 ? [] : savedByHand(game2, from, version);
+  const saved = from === void 0 ? [] : savedByHand(from, version);
   return [
     `You are building version ${version.number} (id ${version.id}) of game ${game2.id}.`,
     base === void 0 ? `It is the first version. What the user wants:
 ${game2.idea}` : version.ask === "" ? "It is a change to one version: make the game follow the parts of the document the user rewrote." : `It is a change to one version. What the user asked for: ${version.ask}`,
-    ...base === void 0 ? [] : [versionInWords(game2, base, await readCode(ctx, base.code)), ...Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay: ${base.dials.filter((dial) => version.brief.values[dial.key] !== void 0).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key])}`).join(", ")}.`], ...aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."]],
+    ...base === void 0 ? [] : [versionInWords(game2, base, await readCode(ctx, base.code)), ...Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay unless what they asked for changes them: ${base.dials.filter((dial) => version.brief.values[dial.key] !== void 0).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key])}`).join(", ")}.`], ...aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."]],
     ...saved.length === 0 ? [] : [`The user set these in an earlier version, so they stay unless what the user asked for changes them: ${saved.map((dial) => `${dial.key} ${inBrief(dial, dial.values)}`).join(", ")}.`],
     "Now call buildGameDesign once."
   ].join("\n\n");
@@ -851,7 +838,7 @@ var build = handler2({
     const from = game2.versions.find((one3) => one3.id === version.from);
     const lost = (from?.dials ?? []).find(({ key }) => version.brief.values[key] !== void 0 && !input.dropped.includes(key) && input.numbers.find((one3) => one3.key === key)?.values.length !== version.brief.values[key].length);
     if (lost !== void 0) return { said: `Not taken. The user set ${lost.name} themselves. Keep the number ${lost.key}${lost.labels.length === 0 ? "" : ` with its ${lost.labels.length} values`}, or name it in dropped if what they asked for takes it out. Call buildGameDesign again.` };
-    const moved = (from === void 0 ? [] : savedByHand(game2, from, version)).find((dial) => !input.dropped.includes(dial.key) && !same(input.numbers.find((one3) => one3.key === dial.key)?.values ?? [], dial.values));
+    const moved = (from === void 0 ? [] : savedByHand(from, version)).find((dial) => !input.dropped.includes(dial.key) && !same(input.numbers.find((one3) => one3.key === dial.key)?.values ?? [], dial.values));
     if (moved !== void 0) return { said: `Not taken. The user set ${moved.name} to ${inBrief(moved, moved.values)} in an earlier version. Keep it, or name ${moved.key} in dropped if what they asked for changes it. Call buildGameDesign again.` };
     const old = input.code.trim() === "" ? from?.code : void 0;
     const code2 = old === void 0 ? input.code : await readCode(ctx, old) ?? "";
@@ -860,7 +847,7 @@ var build = handler2({
     const wrong = wrongWith(built, code2) ?? unreadable(code2);
     if (wrong !== void 0) return { said: `Not taken. ${wrong} Fix it and call buildGameDesign again.` };
     if (old === void 0) await writeCode(ctx, kept2, code2);
-    const { refused } = await editGame(ctx, game2.id, () => [{ do: "land", id: version.id, turn, built }]);
+    const { refused } = await editGame(ctx, game2.id, () => [{ do: "land", id: version.id, turn, built, dropped: input.dropped }]);
     if (refused !== void 0 && old === void 0) await deleteCode(ctx, kept2);
     return { said: refused === void 0 ? `Version ${version.number} is ready to play.` : `Not taken. ${refused} Fix it and call buildGameDesign again.` };
   }

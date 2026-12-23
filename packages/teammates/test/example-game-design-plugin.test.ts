@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, SANDBOX, standalone } from "../../../plugins/game-design/ui/frame";
-import { aheadOf, apply, type Built, carriedBy, type Game, handSet, playedWith, Refused, tallyOf, wrongWith } from "../../../plugins/game-design/ui/rules";
+import { aheadOf, apply, type Built, carriedBy, type Game, playedWith, Refused, tallyOf, wrongWith } from "../../../plugins/game-design/ui/rules";
 import { sample } from "../../../plugins/game-design/kit/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -127,7 +127,7 @@ describe("game-design plugin", () => {
   it("doesn't let a screen finish a build", async () => {
     const app = await openPlugin(SLUG);
     await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
-    await expect(run(app.client(), "edit", { game: "g1", edits: [{ do: "land", id: "v1", turn: { conversation: "c1", request: "r" }, built: built() }] })).rejects.toThrow();
+    await expect(run(app.client(), "edit", { game: "g1", edits: [{ do: "land", id: "v1", turn: { conversation: "c1", request: "r" }, built: built(), dropped: [] }] })).rejects.toThrow();
   });
 
   it("adds a sidebar row and a sheet that build", async () => {
@@ -181,16 +181,18 @@ describe("versions", () => {
     const after = apply(game, [{ do: "write", version: last.id, sections: [{ ...first!, gone: true, ahead: true }, ...rest] }], 1).versions.at(-1)!;
     expect(aheadOf(after).map((one) => one.id)).toEqual([first!.id]);
   });
-  it("remembers a saved number as the user's until a build they asked for changes it", () => {
+  it("holds a number the user set through builds and a deleted ancestor, until they ask to change it", () => {
     const key = last.dials[0]!.key;
-    const saved = apply(game, [{ do: "tune", version: last.id, values: { [key]: [200] } }, { do: "save", version: last.id, id: "mine", title: "" }, { do: "build", id: "next", from: "mine", ask: "Bears", conversation: "c" }], 1);
-    const land = (value: number) => {
-      const { title, controls, sections, code } = last;
-      const dials = last.dials.map((dial) => (dial.key === key ? { ...dial, values: [value] } : dial));
-      const after = apply(saved, [{ do: "land", id: "next", turn: { conversation: "c", request: "r" }, built: { game: "", title, controls, sections, dials, code } }], 2);
-      return handSet(after, after.versions.find((one) => one.id === "next")!).has(key);
-    };
-    expect([land(200), land(210)]).toEqual([true, false]);
+    const turn = { conversation: "c", request: "r" };
+    const { title, controls, sections, code } = last;
+    const brought = { game: "", title, controls, sections, dials: last.dials.map((dial) => (dial.key === key ? { ...dial, values: [210] } : dial)), code };
+    const saved = apply(game, [{ do: "tune", version: last.id, values: { [key]: [200] } }, { do: "save", version: last.id, id: "mine", title: "" }, { do: "drop", id: last.id }], 1);
+    expect(saved.versions.at(-1)!.byHand).toEqual([key]);
+    // The same number, not saved yet when the build is asked for.
+    const waiting = apply(game, [{ do: "tune", version: last.id, values: { [key]: [200] } }, { do: "build", id: "next", from: last.id, ask: "Bears", conversation: "c" }], 1);
+    const land = (dropped: string[]) => apply(waiting, [{ do: "land", id: "next", turn, built: brought, dropped }], 2).versions.at(-1)!;
+    const seen = [land([]), land([key])].map((one) => [one.dials[0]!.values, one.byHand]);
+    expect(seen).toEqual([[[200], [key]], [[210], []]]);
   });
   it("notes the numbers a round is played with, not one that waits for the next round", () => {
     const waits = last.dials.find((dial) => dial.round)!.key;
@@ -207,7 +209,7 @@ describe("versions", () => {
     const tune = (value: number) => ({ do: "tune", version: last.id, values: { [last.dials[0]!.key]: [value] } }) as const;
     const turn = { conversation: "c", request: "r" };
     const { title, controls, sections, dials, code } = last;
-    const landed = apply(game, [tune(200), { do: "build", id: "next", from: last.id, ask: "Bears", conversation: "c" }, { do: "land", id: "next", turn, built: { game: "", title, controls, sections, dials, code } }], 1);
+    const landed = apply(game, [tune(200), { do: "build", id: "next", from: last.id, ask: "Bears", conversation: "c" }, { do: "land", id: "next", turn, built: { game: "", title, controls, sections, dials, code }, dropped: [] }], 1);
     const draft = (now: Game) => carriedBy(now, now.versions.find((one) => one.id === last.id)!)?.id;
     expect([draft(landed), draft(apply(landed, [tune(210)], 2))]).toEqual(["next", undefined]);
   });

@@ -205,7 +205,8 @@ export function useTable(seats: readonly Seat[], events: TableEvents): Table {
           return;
         }
         if (player.stale > 0) player.stale -= 1;
-        else if (said.over !== undefined && phase === "playing") over(at, said.over);
+        // The last tick before a pause can end the round, and the game says so only once.
+        else if (said.over !== undefined && (phase === "playing" || phase === "paused")) over(at, said.over);
       });
     };
     window.addEventListener("message", listen);
