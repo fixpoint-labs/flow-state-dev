@@ -83,8 +83,17 @@ export function FullWindow({ title, onClose, children }: { title: string; onClos
         }
       }
     };
+    // With the keyboard on the page's body, the sheet beneath would take Escape for its own and close too.
+    const onLost = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || document.activeElement !== document.body) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      close.current();
+    };
+    window.addEventListener("keydown", onLost, true);
     document.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("keydown", onLost, true);
       document.removeEventListener("keydown", onKey);
       before?.focus?.();
     };
