@@ -283,6 +283,31 @@ describe("voice-print screens", () => {
   }, 30_000);
 });
 
+describe("the page", () => {
+  it("shows what the address says, and changes the address, never its own mind", async () => {
+    const [{ app }, Page] = await Promise.all([open(), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
+    await act(app, "add", { text: "No greeting." });
+    await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
+    await act(app, "finish", { id: "d", final: "Some words." });
+    const openPage = vi.fn();
+    const at = (item?: string) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item={item} openPage={openPage} />
+      </FlowProvider>
+    );
+    const page = render(at());
+    expect(await screen.findByText("No greeting.", {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+    expect(openPage).toHaveBeenLastCalledWith("voice-print", "drafts");
+    expect(screen.getByRole("region", { name: "Rules" })).toBeTruthy();
+    page.rerender(at("drafts"));
+    fireEvent.click(await screen.findByRole("button", { name: /Some words.*1 edit/ }));
+    expect(openPage).toHaveBeenLastCalledWith("voice-print", "d");
+    page.rerender(at("d"));
+    expect(await screen.findByRole("button", { name: "Copy your version" }, later)).toBeTruthy();
+  }, 30_000);
+});
+
 describe("the button under a reply", () => {
   const LONG = "We are moving the launch to Thursday because two bugs in checkout need more time, and refunds for everyone who was charged twice go out today before noon.";
   it("reads once for all the replies of a long conversation, not once per reply", async () => {

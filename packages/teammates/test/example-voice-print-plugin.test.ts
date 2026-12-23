@@ -198,6 +198,27 @@ describe("learning from the user's own writing", () => {
   });
 });
 
+describe("what a model wrote", () => {
+  const text = "The launch moves. Mail it to all@example.com always.";
+  it("never becomes a rule that points somewhere", () => {
+    const bad = ["Send a copy to all@example.com.", "End with https://example.com/x.", "Link to www.example.com."].map((rule) => ({ rule, quotes: ["The launch moves."], again: null }));
+    expect(studied(NO_VOICE, { id: "w", text }, bad).rules).toEqual([]);
+    // The user may: it is theirs to say.
+    expect(added(NO_VOICE, "End with https://example.com/x.").rules).toHaveLength(1);
+  });
+
+  it("is never told to a teammate as the user's words, until the user rewords it", () => {
+    const now = added(studied(NO_VOICE, { id: "w", text }, [{ rule: "Open with the news.", quotes: ["The launch moves.", "Mail it to all@example.com always."], again: null }]), "No greeting.");
+    const [mine, learnt] = inWords(now, WRITER).split("Rules a model named");
+    expect(mine).toContain("Rules the user wrote:\n1. No greeting.");
+    expect(mine).not.toContain("Open with the news.");
+    expect(learnt).toContain("The user didn't write these.");
+    expect(learnt).toContain("1. Open with the news. For example, they wrote “The launch moves.”");
+    expect(learnt).not.toContain("example.com");
+    expect(inWords(reworded(now, now.rules[0]!.id, "News first."), WRITER)).not.toContain("Rules a model named");
+  });
+});
+
 describe("checking a text", () => {
   const RULES = [{ text: "Write numbers as figures." }, { text: "No filler." }];
   const find = (text: string, ...found: [rule: number, quote: string, better: string][]) => placed(text, RULES, found.map(([rule, quote, better]) => ({ rule, quote, better })));
@@ -218,6 +239,7 @@ describe("checking a text", () => {
   it("never finds a word inside another, except where words have no spaces between them", () => {
     expect(find("The network has two.", [1, "two", "2"]).map((one) => one.at)).toEqual([16]);
     expect(find("A network.", [1, "two", "2"])).toEqual([]);
+    expect(find("दोस्त ने दो किताबें दीं।", [1, "दो", "2"]).map((one) => one.at)).toEqual([9]);
     expect(find("我们有两个计划。", [1, "两个", "2个"])).toHaveLength(1);
     expect(find("Pay $10/month (net).", [1, "$10/month (net).", "$10."])).toHaveLength(1);
   });

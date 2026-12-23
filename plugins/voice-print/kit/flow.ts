@@ -1,4 +1,4 @@
-/** Voice Print's flow: `show` and `draft` are what its screens read, the actions how they change it. */
+/** Voice Print's flow: `show`, `draft` and `waiting` are what its screens read, the actions how they change it. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -74,6 +74,12 @@ const show = defineView({
     },
   }),
 });
+/** The count on the page's tab. */
+const waiting = defineView({
+  scope: "user",
+  description: "How many drafts are there to edit.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readDrafts(ctx).drafts.filter((one) => one.state === "ready").length }),
+});
 const draft = defineView({
   scope: "user",
   description: "One draft with its text, or null when it is gone.",
@@ -93,5 +99,5 @@ export const createFlow = () =>
   defineFlow({
     kind: "voice-print",
     actions: { ...Object.fromEntries(actions.map((block) => [block.name, { inputSchema: block.inputSchema, block }])), learn: { inputSchema: learnInput, block: learn }, study: { inputSchema: studyInput, block: study }, check: { inputSchema: checkInput, block: check } } as never,
-    views: { show, draft },
+    views: { show, draft, waiting },
   })({ id: "voice-print" });

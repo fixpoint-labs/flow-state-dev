@@ -419,6 +419,77 @@ li[data-open] .vp-line-title {
   gap: var(--s3);
 }
 
+/* The page: two columns where there is room for them. */
+.vp-page {
+  max-width: 1320px;
+  padding: 12px 24px 40px;
+  container-type: inline-size;
+}
+.vp-start,
+.vp-start > div,
+.vp-split,
+.vp-split > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.vp-line[aria-current] {
+  background: var(--wash2);
+}
+@container (max-width: 859px) {
+  /* One column: what was opened comes first. */
+  .vp-split > .vp-detail {
+    order: -1;
+  }
+}
+@container (min-width: 860px) {
+  .vp-start,
+  .vp-split {
+    display: grid;
+    align-items: start;
+    gap: 40px;
+  }
+  .vp-start {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .vp-split {
+    grid-template-columns: 400px minmax(0, 1fr);
+  }
+  .vp-split > div:first-child .vp-line {
+    grid-template-columns: 1fr 64px 68px;
+  }
+  .vp-rules {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+    gap: var(--s4) 40px;
+  }
+  .vp-rules > ul {
+    grid-area: 1 / 1 / span 20;
+  }
+  .vp-rules > :not(ul) {
+    grid-column: 2;
+  }
+  .vp-rules > ul > .vp-rule:first-child {
+    border-top: 0;
+  }
+  .vp-found {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--s3) 40px;
+  }
+  .vp-found > .vp-suggestions {
+    grid-area: 1 / 2 / span 3;
+  }
+  .vp-found > .vp-suggestions li:first-child {
+    border-top: 0;
+  }
+  .vp-paste {
+    min-height: 420px;
+  }
+}
+
 @media (max-width: 560px) {
   .vp-line {
     grid-template-columns: 1fr 68px;

@@ -25,7 +25,7 @@ interface Token {
   readonly gap: string;
 }
 /** Scripts written without spaces between words: each character is a token. */
-const UNSPACED = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}";
+export const UNSPACED = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}";
 const LETTER = `(?:(?![${UNSPACED}])[\\p{L}\\p{N}]\\p{M}*)`;
 const TOKEN = new RegExp(
   [

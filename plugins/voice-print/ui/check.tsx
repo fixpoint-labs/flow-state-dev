@@ -1,13 +1,13 @@
 /** Check any text against the rules: each passage that breaks one, with what to put there, to take or leave. */
-import type { FormEvent } from "react";
+import { type FormEvent, useSyncExternalStore } from "react";
 import { Copy } from "./buttons";
 import { Change } from "./marked";
 import { applied, LONGEST, type Suggestion, tooLong } from "./rules";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
-/** The text under check. The sheet holds it, so another tab doesn't lose it. */
-export interface Checking {
+/** The text under check. */
+interface Checking {
   readonly text: string;
   readonly found?: { readonly suggestions: readonly Suggestion[]; readonly rules: number };
   readonly busy?: boolean;
@@ -15,17 +15,28 @@ export interface Checking {
   /** What was decided on each suggestion. */
   readonly taken: Readonly<Record<number, boolean>>;
 }
-export const NOTHING: Checking = { text: "", taken: {} };
-type Set = (next: Checking) => void;
+const NOTHING: Checking = { text: "", taken: {} };
+/** Held outside the screen: closing it, or looking at a conversation, loses neither the text nor a check on its way. */
+let held = NOTHING;
+const listeners = new Set<() => void>();
+const set = (next: Checking) => {
+  held = next;
+  for (const tell of listeners) tell();
+};
+const listen = (tell: () => void) => {
+  listeners.add(tell);
+  return () => void listeners.delete(tell);
+};
 type Run = (text: string) => Promise<NonNullable<Checking["found"]>>;
 const rulesOf = (count: number) => (count === 1 ? "your rule" : `your ${count} rules`);
 
-export function Check({ rules, now, set, run }: { rules: number; now: Checking; set: Set; run: Run }) {
+export function Check({ rules, run }: { rules: number; run: Run }) {
+  const now = useSyncExternalStore(listen, () => held);
   if (rules === 0 && now.found === undefined) return <p className="vp-hint">There are no rules to check against yet. Add some under Rules.</p>;
-  return now.found === undefined ? <Paste rules={rules} now={now} set={set} run={run} /> : <Found now={now} found={now.found} set={set} />;
+  return now.found === undefined ? <Paste rules={rules} now={now} run={run} /> : <Found now={now} found={now.found} />;
 }
 
-function Paste({ rules, now, set, run }: { rules: number; now: Checking; set: Set; run: Run }) {
+function Paste({ rules, now, run }: { rules: number; now: Checking; run: Run }) {
   const { text, busy = false } = now;
   const problem = tooLong(text, LONGEST.check) ?? now.problem;
   const check = async (event: FormEvent) => {
@@ -54,7 +65,7 @@ function Paste({ rules, now, set, run }: { rules: number; now: Checking; set: Se
   );
 }
 
-function Found({ now, found, set }: { now: Checking; found: NonNullable<Checking["found"]>; set: Set }) {
+function Found({ now, found }: { now: Checking; found: NonNullable<Checking["found"]> }) {
   const { suggestions } = found;
   const { text, taken } = now;
   const open = suggestions.filter((_, at) => taken[at] === undefined).length;

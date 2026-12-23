@@ -10,8 +10,8 @@ import { Copy, lostFocus, Sure } from "./buttons";
 
 const SHOWN = 8;
 
-/** Every draft as a row, oldest first, with a bar as long as its count. An open one shows under its row. */
-export function DraftList({ drafts, open, onOpen, live, children }: { drafts: readonly Line[]; open: string | undefined; onOpen: (id: string | undefined) => void; /** The edits so far of the draft being edited. */ live?: number; children: (draft: Line) => ReactNode }) {
+/** Every draft as a row, oldest first, with a bar as long as its count. An open one shows under its row, unless the screen shows it elsewhere. */
+export function DraftList({ drafts, open, onOpen, live, children }: { drafts: readonly Line[]; open: string | undefined; onOpen: (id: string | undefined) => void; /** The edits so far of the draft being edited. */ live?: number; children?: (draft: Line) => ReactNode }) {
   const [all, setAll] = useState(false);
   const older = all || drafts.slice(0, -SHOWN).some((draft) => draft.id === open) ? 0 : Math.max(0, drafts.length - SHOWN);
   const edits = (draft: Line) => (draft.state === "done" ? draft.edits : draft.id === open ? (live ?? 0) : 0);
@@ -29,14 +29,14 @@ export function DraftList({ drafts, open, onOpen, live, children }: { drafts: re
           const count = edits(draft);
           return (
             <li key={draft.id} data-open={here || undefined}>
-              <button type="button" className="vp-line" aria-expanded={here} onClick={() => onOpen(here ? undefined : draft.id)}>
+              <button type="button" className="vp-line" aria-expanded={children === undefined ? undefined : here} aria-current={(children === undefined && here) || undefined} onClick={() => onOpen(here ? undefined : draft.id)}>
                 <span className="vp-line-title">{draft.title}</span>
                 <span className="vp-line-bar" aria-hidden="true">
                   <i style={{ width: `${(count / most) * 100}%` }} />
                 </span>
                 <span className="vp-line-count">{draft.state === "writing" ? (draft.problem === null ? "Writing" : "Didn’t come") : draft.state === "ready" && count === 0 ? (here ? "0 edits" : "To edit") : count === 0 ? "No edits" : said(count)}</span>
               </button>
-              {here ? <div className="vp-detail">{children(draft)}</div> : null}
+              {here && children !== undefined ? <div className="vp-detail">{children(draft)}</div> : null}
             </li>
           );
         })}
@@ -46,7 +46,7 @@ export function DraftList({ drafts, open, onOpen, live, children }: { drafts: re
 }
 
 /** Ask a teammate for a draft that follows the rules. */
-export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rules, first, onAsked }: { act: Act; /** Held by the sheet, so a draft that opens meanwhile doesn't lose them. */ words: string; setWords: (words: string) => void; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
+export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rules, first, quiet, onAsked }: { /** Something else here is the next thing to do. */ quiet: boolean; act: Act; /** Held by the sheet, so a draft that opens meanwhile doesn't lose them. */ words: string; setWords: (words: string) => void; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
   const askFor = useAskFor(act);
   const field = useRef<HTMLTextAreaElement>(null);
   const [by, setBy] = useState("");
@@ -85,7 +85,7 @@ export function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rul
         onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && void send(event)}
       />
       <div className="vp-acts">
-        <Button type="submit" look={first ? undefined : "primary"} disabled={busy || mate === undefined}>
+        <Button type="submit" look={first || quiet ? undefined : "primary"} disabled={busy || mate === undefined}>
           {busy ? "Sending" : "Write a draft"}
         </Button>
         {writers.length < 2 ? null : (
