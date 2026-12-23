@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
 import type { Artifact, Listed } from "./rules";
 import { mainScreenOpener, type MainScreenLinks } from "./shared/main-screen";
-import { errorText, useLive, usePageClient, useRun, useTeam } from "./shared/page";
+import { errorText, newId, useLive, usePageClient, useRun, useTeam } from "./shared/page";
 
 const FLOW = "artifacts";
 export const SHEET = "artifacts/main";
@@ -94,6 +94,7 @@ export interface Order {
   readonly flow: string;
   readonly sessionId: string;
   readonly requestId: string;
+  readonly at: number;
   /** For a change: the version it starts from, and the newest one there was then. */
   readonly from?: number;
   readonly newest?: number;
@@ -140,6 +141,8 @@ const subscribe = (tell: () => void) => {
 const followed = new Set<string>();
 /** Between two tries to reach the server, in milliseconds. */
 const AGAIN = 2_000;
+/** For this long after sending, in milliseconds, the server may not have heard of it yet. */
+const ARRIVING = 20_000;
 function follow(client: Client, one: Order) {
   if (followed.has(one.requestId)) return;
   followed.add(one.requestId);
@@ -151,22 +154,22 @@ function follow(client: Client, one: Order) {
     .then((result) => (result.status === "completed" ? end("done", typeof result.output === "string" ? result.output : "") : end("failed", result.error?.message ?? "Maker stopped before it was done.")))
     .catch((error: unknown) => {
       // Only the server can say it is over. Not reaching it says nothing about Maker, who works on.
-      if (error instanceof ClientHttpError && error.status === 404) return end("failed", "Teammates doesn’t know about it any more.");
+      if (error instanceof ClientHttpError && error.status === 404 && Date.now() - one.at > ARRIVING) return end("failed", "Teammates knows nothing of it. Try it again.");
       setTimeout(() => void wait(), AGAIN);
     });
   void wait();
 }
 
 type Row = { id: string; flow: string };
-async function post(client: Client, message: string, session: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
+/** Where a message to Maker goes. */
+async function addressOf(client: Client, session: string): Promise<{ flow: string; sessionId: string }> {
   const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as Row[];
   const maker = roster.find((one) => one.id === MAKER);
   if (maker === undefined) throw new Error("Maker isn’t on your team any more.");
   // A change goes on in the conversation that made the artifact, when that was Maker's.
   const theirs = session === "" ? [] : ((await client.view(viewRef("workforce-roster", "workerSessions"), { worker: MAKER } as never)).value as { id: string }[]);
   const sessionId = theirs.some((one) => one.id === session) ? session : (await client.flow(maker.flow).createSession({ state: { workerId: MAKER } })).id;
-  const sent = await client.flow(maker.flow).send("respond", { message }, { sessionId });
-  return { flow: maker.flow, sessionId, requestId: sent.id };
+  return { flow: maker.flow, sessionId };
 }
 
 /** What Maker was asked about `about`, and a way to ask. */
@@ -180,8 +183,18 @@ export function useMaker(about: string) {
   const forget = useCallback(() => setOrders((now) => now.filter((one) => one.about !== about)), [about]);
   const send = useCallback(
     async (text: string, message: string, change?: { session: string; from: number; newest: number }) => {
-      const sent = await post(client, message, change?.session ?? "");
-      setOrders((now) => [...now.filter((one) => one.about !== about), { about, text, state: "working", from: change?.from, newest: change?.newest, ...sent }]);
+      const { flow, sessionId } = await addressOf(client, change?.session ?? "");
+      // Written down first, under an id of its own: it runs even when the answer to sending it is lost.
+      const requestId = newId("artifacts");
+      setOrders((now) => [...now.filter((one) => one.about !== about), { about, text, state: "working", at: Date.now(), from: change?.from, newest: change?.newest, flow, sessionId, requestId }]);
+      try {
+        await client.flow(flow).send("respond", { message }, { sessionId, requestId });
+      } catch (error) {
+        // Turned down, so nothing runs. Any other failure leaves that open, and following it will tell.
+        if (!(error instanceof ClientHttpError)) return;
+        setOrders((now) => now.filter((one) => one.requestId !== requestId));
+        throw error;
+      }
     },
     [client, about],
   );

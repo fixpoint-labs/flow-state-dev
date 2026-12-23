@@ -303,8 +303,9 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
           <Button
             look="quiet"
             onClick={() => {
-              dropDraft(artifact.id);
-              setKept(undefined);
+              dropDraft(kept);
+              // Another window may have left some too.
+              setKept(readDraft(artifact.id));
               toHeading();
             }}
           >

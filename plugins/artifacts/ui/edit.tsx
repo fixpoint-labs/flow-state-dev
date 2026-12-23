@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useEscape } from "./bits";
 import { LIMITS } from "./rules";
+import { newId } from "./shared/page";
 import { Button } from "./shared/parts";
 
 export interface Draft {
@@ -9,17 +10,26 @@ export interface Draft {
   readonly from: number;
   readonly text: string;
   readonly note: string;
+  /** Where it is kept, once it is. Each editor keeps its own, so two windows never write over each other. */
+  readonly key?: string;
 }
 const DRAFT = "artifacts.draft.";
+/** The changes to `id` left unsaved last. */
 export function readDraft(id: string): Draft | undefined {
-  try {
-    const kept = JSON.parse(localStorage.getItem(DRAFT + id) ?? "null") as Draft | null;
-    return typeof kept?.text === "string" ? kept : undefined;
-  } catch {
-    return undefined;
-  }
+  const kept = Object.keys(localStorage).flatMap((key) => {
+    if (!key.startsWith(`${DRAFT}${id}.`)) return [];
+    try {
+      const one = JSON.parse(localStorage.getItem(key)!) as Draft & { at: number };
+      return typeof one.text === "string" ? [{ ...one, key }] : [];
+    } catch {
+      return [];
+    }
+  });
+  return kept.sort((a, b) => b.at - a.at)[0];
 }
-export const dropDraft = (id: string): void => localStorage.removeItem(DRAFT + id);
+export const dropDraft = ({ key }: Draft): void => {
+  if (key !== undefined) localStorage.removeItem(key);
+};
 /** Typing may pause this long, in milliseconds, before it is written down. */
 const PAUSE = 400;
 
@@ -30,17 +40,20 @@ export function Edit({ id, draft, content, newest, onSave, onClose }: { id: stri
   const [sure, setSure] = useState(false);
   const changed = text !== content;
 
+  const [key] = useState(() => `${DRAFT}${id}.${newId("draft")}`);
   const keep = useRef(() => {});
   const done = useRef(false);
   useEffect(() => {
     keep.current = () => {
       if (done.current) return;
-      if (changed) localStorage.setItem(DRAFT + id, JSON.stringify({ from: draft.from, text, note } satisfies Draft));
-      else dropDraft(id);
+      if (changed) localStorage.setItem(key, JSON.stringify({ from: draft.from, text, note, at: Date.now() }));
+      else localStorage.removeItem(key);
+      // Taken over: it goes on under this editor's own key.
+      dropDraft(draft);
     };
     const timer = setTimeout(() => keep.current(), PAUSE);
     return () => clearTimeout(timer);
-  }, [id, draft.from, text, note, changed]);
+  }, [key, draft, text, note, changed]);
   // Leaving the screen or the page doesn't wait for the pause.
   useEffect(() => {
     const now = () => keep.current();
@@ -57,7 +70,8 @@ export function Edit({ id, draft, content, newest, onSave, onClose }: { id: stri
   };
   const drop = () => {
     done.current = true;
-    dropDraft(id);
+    localStorage.removeItem(key);
+    dropDraft(draft);
     onClose();
   };
   // Nothing is lost by it: the changes wait behind "Continue editing".
@@ -81,7 +95,7 @@ export function Edit({ id, draft, content, newest, onSave, onClose }: { id: stri
           </span>
         </div>
       )}
-      <textarea className="af-field" aria-label={`Source of version ${draft.from}`} value={text} spellCheck={false} autoFocus onChange={(event) => setText(event.target.value)} />
+      <textarea className="af-field" aria-label={`Source of version ${draft.from}`} value={text} readOnly={saving} spellCheck={false} autoFocus onChange={(event) => setText(event.target.value)} />
       {sure ? (
         <div className="af-note" role="group" aria-label="Discard">
           <span>Discard your changes?</span>
@@ -94,11 +108,11 @@ export function Edit({ id, draft, content, newest, onSave, onClose }: { id: stri
         </div>
       ) : (
         <div className="af-line">
-          <input className="af-field" aria-label="What changed" placeholder="What changed (optional)" value={note} maxLength={LIMITS.note} onChange={(event) => setNote(event.target.value)} />
+          <input className="af-field" aria-label="What changed" placeholder="What changed (optional)" value={note} readOnly={saving} maxLength={LIMITS.note} onChange={(event) => setNote(event.target.value)} />
           <Button type="submit" look="primary" disabled={saving || !changed}>
             {saving ? "Saving" : "Save as a new version"}
           </Button>
-          <Button onClick={() => (changed ? setSure(true) : drop())}>{changed ? "Discard" : "Cancel"}</Button>
+          <Button disabled={saving} onClick={() => (changed ? setSure(true) : drop())}>{changed ? "Discard" : "Cancel"}</Button>
         </div>
       )}
     </form>

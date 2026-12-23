@@ -143,6 +143,39 @@ describe("artifacts screens", () => {
     expect(screen.queryByRole("button", { name: "See what changed" })).toBeNull();
   });
 
+  it("follows what Maker took on even when the answer to sending it was lost", async () => {
+    const { resolver } = scriptedModel([say("Nothing to change.")]);
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
+    const { id } = await saved(app, { content: "# One" });
+    let lost = 0;
+    const deaf = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await app.fetcher(input as never, init);
+      if (!/\/respond(\?|$)/.test(String(input instanceof Request ? input.url : input))) return answer;
+      lost += 1;
+      throw new TypeError("Failed to fetch");
+    }) as typeof app.fetcher;
+    render(over({ ...app, fetcher: deaf }, <Sheet item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Nothing to change.", {}, { timeout: 12_000 })).toBeTruthy();
+    expect(lost).toBe(1);
+  });
+
+  it("leaves another window's unsaved changes alone", async () => {
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
+    const { id } = await saved(app, { content: "# One" });
+    const windows = [render(over(app, <Sheet item={id} />)), render(over(app, <Sheet item={id} />))];
+    for (const one of windows) {
+      await waitFor(() => expect(one.container.querySelector(".af-document")).toBeTruthy());
+      fireEvent.click(within(one.container).getByRole("button", { name: "Edit" }));
+    }
+    fireEvent.change(within(windows[0]!.container).getByRole("textbox", { name: "Source of version 1" }), { target: { value: "# Mine" } });
+    windows[0]!.unmount();
+    windows[1]!.unmount();
+    render(over(app, <Sheet item={id} />));
+    expect(await screen.findByText("You have unsaved changes to version 1.")).toBeTruthy();
+  });
+
   it("opens a card at the version it names, and lists an artifact in each conversation that worked on it", async () => {
     const [app, Card, Tab] = await Promise.all([openPlugin(SLUG), loadScreen<{ item: { value: { id: string; version: number } } }>(SLUG, "saved-card.tsx"), loadScreen<{ sessionId: string; SheetItem: (props: { children: ReactNode }) => ReactNode }>(SLUG, "conversation-tab.tsx")]);
     const { id } = await saved(app, { content: "# First words", session: "s-1" });
