@@ -45,6 +45,12 @@ export type TTSPipeline = {
   onContentDelta(itemId: string, contentIndex: number, delta: string): void;
   /** Called when the stream finishes to flush remaining buffered text. */
   flush(itemId: string): Promise<void>;
+  /**
+   * The item's text was taken back (a model step started again, FIX-3375):
+   * drop its buffered text and every sentence not emitted yet. Audio already
+   * emitted stays.
+   */
+  reset(itemId: string): void;
   /** Wait for all pending synthesis to complete (success path). */
   drain(): Promise<void>;
   /**
@@ -76,6 +82,10 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
   const streaming = canSpeakStream(options.provider);
   const buffers = new Map<string, SentenceBuffer>();
   const contentIndexes = new Map<string, number>();
+  // Bumped by `reset`: a sentence enqueued under an older value was withdrawn.
+  const generations = new Map<string, number>();
+  const isWithdrawn = (itemId: string, generation: number): boolean =>
+    (generations.get(itemId) ?? 0) !== generation;
 
   // Per-item emission chain ensures audio is emitted in sentence order even
   // though synthesis calls run concurrently.
@@ -203,6 +213,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
    * separately and ordered).
    */
   function enqueueBatch(itemId: string, text: string): void {
+    const generation = generations.get(itemId) ?? 0;
     const resultPromise = (async () => {
       await acquireSlot();
       try {
@@ -237,6 +248,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
     const next = prev.then(async () => {
       try {
         const result = await resultPromise;
+        if (isWithdrawn(itemId, generation)) return;
         const audioContent = buildAudioContent(
           uint8ArrayToBase64(result.audio),
           result.mediaType,
@@ -261,6 +273,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
    * blocking across sentences is intrinsic and accepted).
    */
   function enqueueStreaming(itemId: string, text: string): void {
+    const generation = generations.get(itemId) ?? 0;
     // Kick the stream + first-chunk pull concurrently (subject to the slot
     // limit). Resolves to the live iterator and its first chunk, or rejects.
     const startPromise = (async (): Promise<{
@@ -340,9 +353,9 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
       }
 
       const { iterator, first } = started;
-      // Cancelled between first-chunk pull and our turn in the chain — bail
-      // without emitting; the finally still returns the iterator.
-      if (cancelled) {
+      // Cancelled (or withdrawn) between first-chunk pull and our turn in the
+      // chain — bail without emitting; the finally still returns the iterator.
+      if (cancelled || isWithdrawn(itemId, generation)) {
         void iterator.return?.().catch(() => {});
         activeIterators.delete(iterator);
         releaseSlot();
@@ -438,6 +451,11 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
       for (const sentence of sentences) {
         enqueue(itemId, sentence);
       }
+    },
+
+    reset(itemId: string) {
+      buffers.get(itemId)?.clear();
+      generations.set(itemId, (generations.get(itemId) ?? 0) + 1);
     },
 
     async flush(itemId: string) {
