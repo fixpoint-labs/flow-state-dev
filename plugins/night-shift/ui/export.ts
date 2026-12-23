@@ -23,7 +23,9 @@ export function asMarkdown(seen: readonly Seen[]): string {
 
 /** One cell. A spreadsheet runs a cell that starts like a formula, and an answer can hold anything, so that start is quoted. */
 const cell = (text: string) => `"${(/^[\s]*[=+\-@]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+/** A spreadsheet cell holds 32,767 characters. */
+const fits = (text: string) => (text.length > 32_000 ? `${text.slice(0, 32_000)}\n\n[Cut here: a spreadsheet cell holds no more. Copy the list as Markdown for the whole answer.]` : text);
 export function asCsv(seen: readonly Seen[]): string {
-  const rows = seen.map((one) => [one.job.text, one.job.toName, STATUS[one.is], judge(one), one.line, one.job.signed?.quote ?? "", one.job.ending?.said ?? "", one.at === null ? "" : new Date(one.at).toISOString()]);
+  const rows = seen.map((one) => [one.job.text, one.job.toName, STATUS[one.is], judge(one) === "Job Checker" && readInPart(one.job) ? "Job Checker (start of the answer only)" : judge(one), one.line, one.job.signed?.quote ?? "", fits(one.job.ending?.said ?? ""), one.at === null ? "" : new Date(one.at).toISOString()]);
   return [["Job", "For", "Status", "Judged by", "Result", "Words from the answer", "Full answer", "Finished"], ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
 }

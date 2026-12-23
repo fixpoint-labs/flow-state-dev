@@ -7,6 +7,8 @@ import { z } from "zod";
 import { apply, type Edit, type Heard, type JobList, NO_JOBS, Refused } from "../ui/rules";
 
 const id = z.string().min(1).max(80);
+const ending = z.object({ how: z.enum(["completed", "errored", "cancelled"]), said: z.string(), at: z.number() }).nullable();
+const signed = z.object({ as: z.enum(["done", "blocked", "needs"]), line: z.string(), quote: z.string().nullable() }).nullable();
 const job = z.object({ id, text: z.string(), to: id, toName: z.string().max(80), codeWith: z.string().max(80).nullable() });
 export const listSchema = z.object({
   startedAt: z.number().nullable(),
@@ -17,9 +19,10 @@ export const listSchema = z.object({
       handedAt: z.number().nullable(),
       taskId: z.string().nullable(),
       refused: z.string().nullable(),
-      ending: z.object({ how: z.enum(["completed", "errored", "cancelled"]), said: z.string(), at: z.number() }).nullable(),
-      signed: z.object({ as: z.enum(["done", "blocked", "needs"]), line: z.string(), quote: z.string().nullable() }).nullable(),
+      ending,
+      signed,
       settled: z.boolean(),
+      before: z.object({ taskId: z.string().nullable(), ending, signed, settled: z.boolean() }).nullable().default(null),
     }),
   ),
   version: z.number(),

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply as applyWith, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, type JobList, labelOf, LONGEST, type Live, MOST_JOBS, NO_JOBS, quoteFrom, readInPart, see, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
+import { apply as applyWith, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, isLeft, type Job, type JobList, labelOf, LONGEST, type Live, MOST_JOBS, NO_JOBS, quoteFrom, readInPart, see, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
 import { asCsv, asMarkdown } from "../../../plugins/night-shift/ui/export";
 import { closePlugins, openPlugin, packExample, scriptedModel } from "./example-plugin-host";
 
@@ -190,6 +190,8 @@ describe("a checked result", () => {
     const long = "word ".repeat(9_000) + "END OF CHAPTER";
     const job = jobOf(play(over(long), sign("a", "done", "A chapter.", 1, "END OF CHAPTER")), "a");
     expect([job.ending!.said, readInPart(job)]).toEqual([long, true]);
+    // A spreadsheet cell holds less than the list does.
+    expect(asCsv([at(play(over(long), sign("a", "done", "A chapter.", 1, "END OF CHAPTER")), "a")])).toMatch(/start of the answer only[^]*\[Cut here: a spreadsheet cell/);
     expect(readInPart(jobOf(play(over("The answer."), sign("a", "done")), "a"))).toBe(false);
     expect(jobOf(over("x".repeat(LONGEST.said + 1)), "a").ending!.said).toMatch(/x\n\n\[Cut here/);
   });
@@ -198,6 +200,24 @@ describe("a checked result", () => {
     const off = { ...running, status: "cancelled", completedAt: T + 1 };
     expect(at(play(NO_JOBS, add("a"), start, filed("a")), "a", off)).toMatchObject({ is: "blocked", line: "Called off before it finished" });
     expect(at(play(NO_JOBS, add("a"), start, filed("a"), ended("a", "cancelled", ""), sign("a", "needs", "Go on?")), "a")).toMatchObject({ is: "blocked", line: "Called off before it finished" });
+  });
+
+  it("brings the earlier answer back when a job that was sent back is called off", () => {
+    const done = play(over("The answer."), sign("a", "done"));
+    const redo = play(done, { do: "hand", id: "a", turn: 1, at: T }, filed("a", 2));
+    expect(at(redo, "a").is).not.toBe("done");
+    expect(at(apply(redo, ended("a", "cancelled", "", 2)), "a")).toMatchObject({ is: "done", job: { taskId: "task-a-1", before: null } });
+    // Also when the save that named the new task was lost.
+    expect(at(play(done, { do: "hand", id: "a", turn: 1, at: T }, ended("a", "cancelled", "", 2)), "a").is).toBe("done");
+    // A turn that came to an end of its own counts, whatever it was.
+    expect(at(apply(redo, ended("a", "errored", "No key.", 2)), "a")).toMatchObject({ is: "blocked", job: { before: null } });
+  });
+
+  it("knows a job that was started and never reached its teammate", () => {
+    const list = play(NO_JOBS, add("a"), start);
+    expect(isLeft(play(NO_JOBS, add("a")), jobOf(list, "a"), T)).toBe(false);
+    expect([T + 1_000, T + HAND_OVER_MS + 1].map((now) => isLeft(list, jobOf(list, "a"), now))).toEqual([false, true]);
+    expect(isLeft(apply(list, filed("a")), jobOf(apply(list, filed("a")), "a"), T + HAND_OVER_MS + 1)).toBe(false);
   });
 
   it("exports every job, and an answer can neither break the file nor run in a spreadsheet", () => {

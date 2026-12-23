@@ -290,6 +290,8 @@ describe("night-shift screens", () => {
     await drop(JOBS.needs, "Writer");
     startJobs();
     await headline("1 needs you");
+    // The question can come before the save that names the task.
+    await waitFor(() => expect((entry(JOBS.needs).getByRole("button", { name: "Call off" }) as HTMLButtonElement).disabled).toBe(false), SOON);
     fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Call off" }));
     // The second press of a double-click on "Call off" lands here, and stops nothing.
     fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Stop it" }), { detail: 2 });
@@ -320,6 +322,36 @@ describe("night-shift screens", () => {
     await headline("1 done, 1 blocked");
     expect(await tasksOf(app)).toHaveLength(2);
   }, 60_000);
+
+  it("starts the jobs by itself once Teammates is back from an outage during the hand-out", async () => {
+    const { app, show } = await open();
+    let away = false;
+    show({ ...app, fetcher: (input, init) => (away ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)) });
+    await drop(JOBS.done);
+    await drop(JOBS.blocked);
+    const real = Date.now.bind(Date);
+    let late = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + late);
+    const { fetcher } = app;
+    // The start goes through; everything after it doesn't.
+    app.fetcher = async (input, init) => {
+      const answer = await fetcher(input, init);
+      if (String(init?.body).includes('"do":"start"')) away = true;
+      return answer;
+    };
+    startJobs();
+    await waitFor(() => expect(away).toBe(true), SOON);
+    app.fetcher = fetcher;
+    late = 61_000;
+    await screen.findAllByText(/Teammates isn't answering/, undefined, SOON);
+    // Long enough for a try that fails.
+    await new Promise((done) => setTimeout(done, 11_000));
+    expect(screen.queryByText(/You can close this page/)).toBeNull();
+    away = false;
+    late = 90_000;
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2 }).textContent!.replace(/\s/g, " ")).toBe("1 done, 1 blocked"), { timeout: 40_000 });
+    expect(await tasksOf(app)).toHaveLength(2);
+  }, 90_000);
 
   it("keeps the box and the words in it when the list fills up, and never moves the keyboard into another job's answer", async () => {
     const { app, show } = await open();

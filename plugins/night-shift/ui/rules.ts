@@ -36,6 +36,8 @@ export interface Job {
   readonly signed: { readonly as: Verdict; readonly line: string; readonly quote: string | null } | null;
   /** The user marked it done, whatever the checker says. Only a new turn takes that back, or the user. */
   readonly settled: boolean;
+  /** What it had come to before its latest turn, until that turn has an end of its own. Calling the turn off brings it back. */
+  readonly before: Pick<Job, "taskId" | "ending" | "signed" | "settled"> | null;
 }
 export interface JobList {
   /** When its jobs were started; `null` while they are being collected. A job added later starts at once. */
@@ -104,6 +106,20 @@ const isDone = (job: Job): boolean => job.ending !== null && (job.settled || job
 /** Handed over, and nobody has heard how it ended. */
 const isOpen = (job: Job): boolean => job.taskId !== null && job.ending === null;
 
+/** `job` in its next turn, worked as `taskId`. */
+const onward = (job: Job, taskId: string, next: string): Job => ({
+  ...job,
+  turn: job.turn + 1,
+  next,
+  taskId,
+  handedAt: null,
+  refused: null,
+  before: job.ending === null ? job.before : { taskId: job.taskId, ending: job.ending, signed: job.signed, settled: job.settled },
+  ending: null,
+  signed: null,
+  settled: false,
+});
+
 const isHanded = (job: Job, now: number): boolean => job.handedAt !== null && now - job.handedAt < HAND_OVER_MS;
 
 function changed(list: JobList, edit: Edit | Heard, fresh: string): Omit<JobList, "version"> {
@@ -123,7 +139,7 @@ function changed(list: JobList, edit: Edit | Heard, fresh: string): Omit<JobList
       if (list.jobs.some((one) => one.id === edit.job.id)) return list;
       if (list.jobs.length >= MOST_JOBS) throw new Refused(`The list holds ${MOST_JOBS} jobs.`);
       if (list.jobs.some((one) => one.to === edit.job.to && oneLine(one.text).toLowerCase() === oneLine(text).toLowerCase())) throw new Refused(`${edit.job.toName} already has that job.`);
-      return { ...list, jobs: [...list.jobs, { ...edit.job, text, turn: 0, next: fresh, handedAt: list.startedAt === null ? null : edit.at, taskId: null, refused: null, ending: null, signed: null, settled: false }] };
+      return { ...list, jobs: [...list.jobs, { ...edit.job, text, turn: 0, next: fresh, handedAt: list.startedAt === null ? null : edit.at, taskId: null, refused: null, ending: null, signed: null, settled: false, before: null }] };
     }
     case "drop": {
       return keep(list.jobs.filter((one) => one.id !== edit.id));
@@ -146,7 +162,7 @@ function changed(list: JobList, edit: Edit | Heard, fresh: string): Omit<JobList
       if (edit.taskId === job.taskId) return put({ ...job, handedAt: null, refused: null });
       // The first task of a turn is the job's. A window that filed a second one sees it isn't named here, and stops it.
       if (edit.turn !== job.turn + 1) return list;
-      return put({ ...job, turn: edit.turn, next: fresh, taskId: edit.taskId, handedAt: null, refused: null, ending: null, signed: null, settled: false });
+      return put(onward(job, edit.taskId, fresh));
     }
     case "refused":
       return put({ ...jobOf(edit.id), handedAt: null, refused: cut(oneLine(edit.why), LONGEST.refused) });
@@ -161,10 +177,11 @@ function changed(list: JobList, edit: Edit | Heard, fresh: string): Omit<JobList
     case "ended": {
       const job = list.jobs.find((one) => one.id === edit.id);
       if (job === undefined) return list;
-      const heard = { handedAt: null, refused: null, ending: { ...edit.ending, said: kept(edit.ending.said) }, signed: null };
-      if (edit.taskId === job.taskId) return put({ ...job, ...heard });
       // A quick task ends before the screen has said which one it filed.
-      return edit.key === job.next ? put({ ...job, ...heard, turn: job.turn + 1, next: fresh, taskId: edit.taskId, settled: false }) : list;
+      const now = edit.taskId === job.taskId ? job : edit.key === job.next ? onward(job, edit.taskId, fresh) : undefined;
+      if (now === undefined) return list;
+      if (edit.ending.how === "cancelled" && now.before !== null) return put({ ...now, ...now.before, before: null });
+      return put({ ...now, handedAt: null, refused: null, ending: { ...edit.ending, said: kept(edit.ending.said) }, signed: null, before: null });
     }
     case "sign": {
       const job = list.jobs.find((one) => one.taskId === edit.taskId);
@@ -217,8 +234,11 @@ export const labelOf = (job: Job): string => `${job.id}:${job.next}`;
 /** `job` with a hand-over the record missed: the page that made it closed, or its save was lost. */
 export function caughtUp(job: Job, tasks: readonly Live[]): Job {
   const missed = tasks.find((task) => task.labels.includes(labelOf(job)));
-  return missed === undefined ? job : { ...job, turn: job.turn + 1, taskId: missed.id, handedAt: null, refused: null, ending: null, signed: null, settled: false };
+  return missed === undefined ? job : onward(job, missed.id, job.next);
 }
+
+/** Started, and no teammate has it: it was refused, or the page that was handing it over went away. */
+export const isLeft = (list: JobList, job: Job, now: number): boolean => list.startedAt !== null && job.taskId === null && !isHanded(job, now);
 
 /** Where a job stands. `needs`, `blocked`, `done` and `unchecked` have come to rest; the others wait to start or are under way. */
 export type Standing = "ready" | "unsent" | "queued" | "working" | "checking" | "needs" | "blocked" | "done" | "unchecked";

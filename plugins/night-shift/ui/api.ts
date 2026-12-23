@@ -83,6 +83,7 @@ async function onBoard(client: Client, action: string, input: Record<string, unk
   return output;
 }
 
+const isAway = (error: unknown): boolean => /isn't answering/.test(errorText(error));
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const tasksNow = async (client: Client): Promise<readonly BoardTask[]> => ((await client.view(viewRef(ROSTER, "inbox"), { done: true } as never)).value as Inbox).tasks;
@@ -212,6 +213,8 @@ export function useJobs(): Held {
       try {
         taskId = await inTurn(() => handOver(client, job, words));
       } catch (error) {
+        // Nobody refused it: Teammates was away. It is tried again once that is back.
+        if (isAway(error)) throw error;
         await edit({ do: "refused", id: job.id, why: capital(errorText(error)) });
         // Its row says why a job never started. One that has a past keeps that on its row, so this goes above it.
         if (job.taskId !== null) throw error;

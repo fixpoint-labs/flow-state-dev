@@ -139,6 +139,7 @@ function wordsOf({ list, busy }: Held, seen: readonly Seen[]): [string, string] 
   if (many === 0) return ["Hand over several jobs at once", "Each goes to the teammate you pick. Job Checker compares each result with what you asked for, and shows the words it went by."];
   if (list.startedAt === null) return [many === 1 ? "1 job ready to start" : `${many} jobs ready to start`, "Add more, or start them. They run side by side."];
   if (seen.some(({ job, is }) => job.taskId === null && (is === "queued" || busy.has(job.id)))) return ["Handing out the jobs", "Keep this page open until they have all started."];
+  if (seen.some((one) => one.is === "unsent")) return [tally(seen), "Keep this page open while the rest are handed out, or start them below."];
   if (seen.some((one) => isMoving(one.is))) return [tally(seen), STAY_ON];
   const needs = seen.filter((one) => one.is === "needs");
   if (needs.length > 0) return [tally(seen), needs.some((one) => one.wait?.takes !== "elsewhere") ? "Answer, and the job goes on." : "Open Job Checker in the sidebar to answer."];
@@ -215,12 +216,12 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     return () => window.removeEventListener("beforeunload", hold);
   }, [handing]);
 
-  /** Jobs this window has tried to pick up. Once each: what stands in the way is for the user to see. */
-  const picked = useRef(new Set<string>());
+  /** When this window last tried to pick up a job. While Teammates is away a try fails, so it is made again later. */
+  const picked = useRef(new Map<string, number>());
   useEffect(() => {
-    const left = seen.find(({ job, is }) => is === "unsent" && job.refused === null && !picked.current.has(job.id));
+    const left = seen.find(({ job, is }) => is === "unsent" && job.refused === null && Date.now() - (picked.current.get(job.id) ?? 0) > 15_000);
     if (left === undefined || busy.size > 0 || !ready) return;
-    picked.current.add(left.job.id);
+    picked.current.set(left.job.id, Date.now());
     void held.resume(left.job);
   });
 

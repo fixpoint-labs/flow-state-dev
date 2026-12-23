@@ -124,6 +124,7 @@ export function Line({ one, open, onOpen }: { one: Seen; open: boolean; onOpen: 
         <span className="ns-line-words">
           <strong>{job.text}</strong>
           {line === "" ? null : <span>{line}</span>}
+          {judge(one) === "Job Checker" && readInPart(job) ? <span className="ns-soft">Only the start of this long answer was checked</span> : null}
         </span>
         <span className="ns-entry-who">
           <span>{job.toName}</span>

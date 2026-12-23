@@ -7,12 +7,6 @@ import { defineKit } from "@flow-state-dev/core";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../plugins/night-shift/kit/store.ts
-import { randomUUID } from "node:crypto";
-import { defineResource } from "@flow-state-dev/core";
-import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-import { z } from "zod";
-
 // ../../plugins/night-shift/ui/rules.ts
 var NO_JOBS = { startedAt: null, jobs: [], version: 0 };
 var MOST_JOBS = 8;
@@ -38,6 +32,18 @@ function quoteFrom(said, quote) {
 }
 var isDone = (job2) => job2.ending !== null && (job2.settled || job2.signed?.as === "done");
 var isOpen = (job2) => job2.taskId !== null && job2.ending === null;
+var onward = (job2, taskId, next) => ({
+  ...job2,
+  turn: job2.turn + 1,
+  next,
+  taskId,
+  handedAt: null,
+  refused: null,
+  before: job2.ending === null ? job2.before : { taskId: job2.taskId, ending: job2.ending, signed: job2.signed, settled: job2.settled },
+  ending: null,
+  signed: null,
+  settled: false
+});
 var isHanded = (job2, now) => job2.handedAt !== null && now - job2.handedAt < HAND_OVER_MS;
 function changed(list, edit2, fresh) {
   const jobOf = (id2) => {
@@ -55,7 +61,7 @@ function changed(list, edit2, fresh) {
       if (list.jobs.some((one) => one.id === edit2.job.id)) return list;
       if (list.jobs.length >= MOST_JOBS) throw new Refused(`The list holds ${MOST_JOBS} jobs.`);
       if (list.jobs.some((one) => one.to === edit2.job.to && oneLine(one.text).toLowerCase() === oneLine(text).toLowerCase())) throw new Refused(`${edit2.job.toName} already has that job.`);
-      return { ...list, jobs: [...list.jobs, { ...edit2.job, text, turn: 0, next: fresh, handedAt: list.startedAt === null ? null : edit2.at, taskId: null, refused: null, ending: null, signed: null, settled: false }] };
+      return { ...list, jobs: [...list.jobs, { ...edit2.job, text, turn: 0, next: fresh, handedAt: list.startedAt === null ? null : edit2.at, taskId: null, refused: null, ending: null, signed: null, settled: false, before: null }] };
     }
     case "drop": {
       return keep(list.jobs.filter((one) => one.id !== edit2.id));
@@ -76,7 +82,7 @@ function changed(list, edit2, fresh) {
       const job2 = jobOf(edit2.id);
       if (edit2.taskId === job2.taskId) return put({ ...job2, handedAt: null, refused: null });
       if (edit2.turn !== job2.turn + 1) return list;
-      return put({ ...job2, turn: edit2.turn, next: fresh, taskId: edit2.taskId, handedAt: null, refused: null, ending: null, signed: null, settled: false });
+      return put(onward(job2, edit2.taskId, fresh));
     }
     case "refused":
       return put({ ...jobOf(edit2.id), handedAt: null, refused: cut(oneLine(edit2.why), LONGEST.refused) });
@@ -91,9 +97,10 @@ function changed(list, edit2, fresh) {
     case "ended": {
       const job2 = list.jobs.find((one) => one.id === edit2.id);
       if (job2 === void 0) return list;
-      const heard = { handedAt: null, refused: null, ending: { ...edit2.ending, said: kept(edit2.ending.said) }, signed: null };
-      if (edit2.taskId === job2.taskId) return put({ ...job2, ...heard });
-      return edit2.key === job2.next ? put({ ...job2, ...heard, turn: job2.turn + 1, next: fresh, taskId: edit2.taskId, settled: false }) : list;
+      const now = edit2.taskId === job2.taskId ? job2 : edit2.key === job2.next ? onward(job2, edit2.taskId, fresh) : void 0;
+      if (now === void 0) return list;
+      if (edit2.ending.how === "cancelled" && now.before !== null) return put({ ...now, ...now.before, before: null });
+      return put({ ...now, handedAt: null, refused: null, ending: { ...edit2.ending, said: kept(edit2.ending.said) }, signed: null, before: null });
     }
     case "sign": {
       const job2 = list.jobs.find((one) => one.taskId === edit2.taskId);
@@ -115,6 +122,7 @@ function apply(list, edit2, fresh) {
   const next = changed(list, edit2, fresh);
   return next === list ? list : { ...next, version: list.version + 1 };
 }
+var isLeft = (list, job2, now) => list.startedAt !== null && job2.taskId === null && !isHanded(job2, now);
 var wordsOf = (output) => {
   if (typeof output === "string") return output;
   const { answer: answer2, text } = output ?? {};
@@ -129,7 +137,13 @@ function plain(said) {
 var wordCount = (text) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
 // ../../plugins/night-shift/kit/store.ts
+import { randomUUID } from "node:crypto";
+import { defineResource } from "@flow-state-dev/core";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import { z } from "zod";
 var id = z.string().min(1).max(80);
+var ending = z.object({ how: z.enum(["completed", "errored", "cancelled"]), said: z.string(), at: z.number() }).nullable();
+var signed = z.object({ as: z.enum(["done", "blocked", "needs"]), line: z.string(), quote: z.string().nullable() }).nullable();
 var job = z.object({ id, text: z.string(), to: id, toName: z.string().max(80), codeWith: z.string().max(80).nullable() });
 var listSchema = z.object({
   startedAt: z.number().nullable(),
@@ -140,9 +154,10 @@ var listSchema = z.object({
       handedAt: z.number().nullable(),
       taskId: z.string().nullable(),
       refused: z.string().nullable(),
-      ending: z.object({ how: z.enum(["completed", "errored", "cancelled"]), said: z.string(), at: z.number() }).nullable(),
-      signed: z.object({ as: z.enum(["done", "blocked", "needs"]), line: z.string(), quote: z.string().nullable() }).nullable(),
-      settled: z.boolean()
+      ending,
+      signed,
+      settled: z.boolean(),
+      before: z.object({ taskId: z.string().nullable(), ending, signed, settled: z.boolean() }).nullable().default(null)
     })
   ),
   version: z.number()
@@ -193,7 +208,10 @@ var show = defineView({
 var waiting = defineView({
   scope: "user",
   description: "How many jobs wait for the user.",
-  block: handler({ name: "waiting", inputSchema: z2.object({}), outputSchema: z2.number(), resources, execute: (_input, ctx) => readList(ctx).jobs.filter((job2) => job2.ending !== null && !job2.settled && job2.signed?.as === "needs" || job2.taskId === null && job2.refused !== null).length })
+  block: handler({ name: "waiting", inputSchema: z2.object({}), outputSchema: z2.number(), resources, execute: (_input, ctx) => {
+    const list = readList(ctx);
+    return list.jobs.filter((job2) => job2.ending !== null && !job2.settled && job2.signed?.as === "needs" || isLeft(list, job2, Date.now())).length;
+  } })
 });
 var createFlow = () => defineFlow({ kind: "night-shift", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show, waiting } })({ id: "night-shift" });
 
