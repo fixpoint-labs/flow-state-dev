@@ -292,6 +292,11 @@ export function useDraft(key: string): [string, (value: string) => void] {
   );
   return [draft, keep];
 }
+/** Where the user is in this window, so a reload brings them back: which game is open where there are no pages, and which version of a game. */
+export const place = {
+  read: (key: string): string | undefined => sessionStorage.getItem(`game-design.${key}`) ?? undefined,
+  keep: (key: string, value: string | undefined): void => (value === undefined ? sessionStorage.removeItem(`game-design.${key}`) : sessionStorage.setItem(`game-design.${key}`, value)),
+};
 export const own = (version: Version | undefined): Values => (version?.changes ?? NOTHING).values;
 
 /** Hand the browser a file to save. */

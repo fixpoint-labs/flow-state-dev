@@ -59,6 +59,7 @@ export const gameSchema = z.object({
 export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("tune"), version: id, values: z.record(z.array(z.number()).max(MOST.list).nullable()) }),
   z.object({ do: z.literal("write"), version: id, sections: z.array(sectionSchema).max(MOST.sections).nullable() }),
+  z.object({ do: z.literal("rule"), version: id, id, next: sectionSchema.nullable(), was: z.string().max(2_000).nullable() }),
   z.object({ do: z.literal("save"), version: id, id, title: z.string() }),
   z.object({ do: z.literal("build"), id, from: id, ask: z.string(), conversation: id }),
   z.object({ do: z.literal("retry"), id, conversation: id }),

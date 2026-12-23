@@ -1,9 +1,9 @@
 /** One game, everything about it: its versions on top, the document, the game and its numbers next to each other. Fills the space it is given. */
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { download, fileName, type Held, own, useCode, useGame, useTick } from "./api";
+import { download, fileName, type Held, own, place, useCode, useGame, useTick } from "./api";
 import { Compare, type Pick } from "./compare";
 import { History } from "./history";
-import { type Dial, documentOf, type Game, isChanged, isLate, numbersOf, playedWith, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, LONGEST } from "./rules";
+import { type Dial, documentOf, type Game, goesWith, isChanged, isLate, numbersOf, playedWith, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, LONGEST } from "./rules";
 import { Dials, type Tuning, useShown } from "./dials";
 import { Document } from "./document";
 import { type Ending, standalone } from "./frame";
@@ -42,9 +42,15 @@ export function GameWindow({ id, first, onClose }: { id: string; first?: string;
 
 const newest = (game: Game): Version => [...game.versions].reverse().find((one) => one.state === "ready") ?? game.versions.at(-1)!;
 
+/** The version last looked at in this window, unless a newer one is done since. */
+const placeIn = (game: Game): string | undefined => {
+  const [at, last] = place.read(`at.${game.id}`)?.split(" ") ?? [];
+  return last === newest(game).id && game.versions.some((one) => one.id === at) ? at : undefined;
+};
+
 export function Workspace({ held, first, failed, onRetry, list }: { held: Held; first?: string; failed?: string; onRetry: () => void; list?: ReactNode }) {
   const { game } = held;
-  const [picked, setPicked] = useState(() => first ?? newest(game).id);
+  const [picked, setPicked] = useState(() => first ?? placeIn(game) ?? newest(game).id);
   const [sides, setSides] = useState<readonly [Pick, Pick]>();
   const [listed, setListed] = useState(false);
   const version = game.versions.find((one) => one.id === picked) ?? newest(game);
@@ -60,6 +66,9 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
     }
   }, [game.versions, version.id]);
   const news = game.versions.find((one) => one.id === landed && one.id !== version.id);
+
+  const last = newest(game).id;
+  useEffect(() => place.keep(`at.${game.id}`, `${version.id} ${last}`), [game.id, version.id, last]);
 
   const strip = useRef<HTMLOListElement>(null);
   // The strip scrolls sideways, so bring the open version into view.
@@ -86,6 +95,14 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
     setListed(false);
     setLanded((now) => (now === id ? undefined : now));
   }, []);
+  const lost = !game.versions.some((one) => one.id === picked);
+  const drop = (gone: Version) => {
+    const next = game.versions.find((one) => one.id === gone.from) ?? newest({ ...game, versions: game.versions.filter((one) => one.id !== gone.id) });
+    const stored = held.edit([{ do: "drop", id: gone.id }]);
+    if (gone.id !== version.id) return;
+    setPicked(next.id);
+    void stored.then((held) => held || setPicked(gone.id));
+  };
   const compare = (a: string, b: string) => {
     setListed(false);
     const changed = (id: string) => isChanged(game.versions.find((one) => one.id === id)!);
@@ -95,6 +112,46 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
   const other = ready.find((one) => one.id === version.from) ?? ready.filter((one) => one.id !== version.id).at(-1);
   const played = useCallback((of: Version, values: Values, ending: Ending) => void held.edit([{ do: "play", version: of.id, seconds: ending.seconds, won: ending.won, score: ending.score ?? null, values }]), [held]);
   const broken = useCallback((of: Version, error: string) => void (of.trouble === error || held.edit([{ do: "trouble", version: of.id, text: error }])), [held]);
+
+  // One bar at a time: what can be undone, a version that is gone, then a build that is done.
+  const notice =
+    held.undo !== undefined ? (
+      <div className="gd-note gd-news" role="status">
+        <span>{held.undo.words}</span>
+        <Button onClick={() => void held.edit(held.undo!.edits)}>Undo</Button>
+        <Button look="quiet" onClick={held.dismiss}>
+          Close
+        </Button>
+      </div>
+    ) : lost ? (
+      <div className="gd-note gd-news" role="status">
+        <span>The version you had open was deleted in another window.</span>
+        <Button look="quiet" onClick={() => setPicked(version.id)}>
+          Close
+        </Button>
+      </div>
+    ) : news === undefined ? null : (
+      <div className="gd-note gd-news" role="status">
+        <span>
+          <strong>Version {news.number}</strong> {news.state === "ready" ? `is ready: ${news.title}.` : `didn’t work. ${news.why}`}
+        </span>
+        <Button onClick={() => open(news.id)}>{news.state === "ready" ? "Open it" : "See it"}</Button>
+        {news.state === "ready" && version.state === "ready" ? (
+          <Button
+            onClick={() => {
+              setListed(false);
+              setSides([{ version: version.id, changed: isChanged(version) }, { version: news.id, changed: false }]);
+              setLanded(undefined);
+            }}
+          >
+            Compare
+          </Button>
+        ) : null}
+        <Button look="quiet" onClick={() => setLanded(undefined)}>
+          Close
+        </Button>
+      </div>
+    );
 
   return (
     <div className="gd-workspace">
@@ -130,7 +187,14 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
         </Button>
         <More held={held} version={version} />
       </nav>
-      {sides !== undefined || listed ? null : <About key={`about ${version.id}`} held={held} version={version} onOpen={open} />}
+      {sides !== undefined || listed ? (
+        notice
+      ) : (
+        <div className="gd-top">
+          <About key={`about ${version.id}`} held={held} version={version} onDrop={() => drop(version)} />
+          {notice}
+        </div>
+      )}
       {held.problem === undefined ? null : (
         <div role="alert" className="gd-note gd-refused" data-tone="problem">
           <span>{held.problem}</span>
@@ -138,39 +202,8 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
         </div>
       )}
       {failed === undefined ? null : <Problem onRetry={onRetry}>This may be out of date.</Problem>}
-      {held.undo === undefined ? null : (
-        <div className="gd-note gd-news" role="status">
-          <span>{held.undo.words}</span>
-          <Button onClick={() => void held.edit(held.undo!.edits)}>Undo</Button>
-          <Button look="quiet" onClick={held.dismiss}>
-            Close
-          </Button>
-        </div>
-      )}
-      {news === undefined ? null : (
-        <div className="gd-note gd-news" role="status">
-          <span>
-            <strong>Version {news.number}</strong> {news.state === "ready" ? `is ready: ${news.title}.` : `didn’t work. ${news.why}`}
-          </span>
-          <Button onClick={() => open(news.id)}>{news.state === "ready" ? "Open it" : "See it"}</Button>
-          {news.state === "ready" && version.state === "ready" ? (
-            <Button
-              onClick={() => {
-                setListed(false);
-                setSides([{ version: version.id, changed: isChanged(version) }, { version: news.id, changed: false }]);
-                setLanded(undefined);
-              }}
-            >
-              Compare
-            </Button>
-          ) : null}
-          <Button look="quiet" onClick={() => setLanded(undefined)}>
-            Close
-          </Button>
-        </div>
-      )}
       {listed ? (
-        <History game={game} open={version} onOpen={open} onCompare={(id) => (setListed(false), setSides([{ version: version.id, changed: false }, { version: id, changed: false }]))} />
+        <History game={game} open={version} onOpen={open} onDrop={drop} onCompare={(id) => (setListed(false), setSides([{ version: version.id, changed: false }, { version: id, changed: false }]))} />
       ) : sides !== undefined && ready.length > 0 ? (
         <Compare held={held} sides={sides} onSides={setSides} onPlayed={played} onBroken={broken} />
       ) : version.state === "ready" ? (
@@ -349,7 +382,7 @@ function Changes({ held, version, onOpen, onNext }: { held: Held; version: Versi
           <>
             The game doesn’t follow the document yet.{" "}
             <button type="button" className="gd-link" onClick={onNext}>
-              Build the next version
+              Go to the next version
             </button>
           </>
         ) : (
@@ -452,7 +485,7 @@ function More({ held, version }: { held: Held; version: Version }) {
 }
 
 /** Where a version came from, and its name. Both names are the user's to change. */
-function About({ held, version, onOpen }: { held: Held; version: Version; onOpen: (id: string) => void }) {
+function About({ held, version, onDrop }: { held: Held; version: Version; onDrop: () => void }) {
   const [doing, setDoing] = useState<"rename" | "delete">();
   const { game } = held;
   const [names, setNames] = useState({ game: game.title, version: version.title });
@@ -468,7 +501,7 @@ function About({ held, version, onOpen }: { held: Held; version: Version; onOpen
         }}
       >
         <label>
-          Version {version.number} <input className="gd-field-text" required autoFocus maxLength={LONGEST.title} value={names.version} onChange={(event) => setNames({ ...names, version: event.target.value })} />
+          Version {version.number} <input className="gd-field-text" required autoFocus onFocus={(event) => event.target.select()} maxLength={LONGEST.title} value={names.version} onChange={(event) => setNames({ ...names, version: event.target.value })} />
         </label>
         <label>
           Game <input className="gd-field-text" required maxLength={LONGEST.title} value={names.game} onChange={(event) => setNames({ ...names, game: event.target.value })} />
@@ -499,15 +532,8 @@ function About({ held, version, onOpen }: { held: Held; version: Version; onOpen
       ) : null}
       {game.versions.length < 2 || version.state === "building" ? null : doing === "delete" ? (
         <>
-          <Button
-            look="danger"
-            autoFocus
-            onClick={() => {
-              const next = game.versions.filter((one) => one.id !== version.id && one.state === "ready").at(-1) ?? game.versions.find((one) => one.id !== version.id)!;
-              void held.edit([{ do: "drop", id: version.id }]).then((stored) => stored && onOpen(next.id));
-            }}
-          >
-            Delete it, with its notes and plays
+          <Button look="danger" autoFocus onClick={onDrop}>
+            {goesWith(game, version)}
           </Button>
           <Button look="quiet" onClick={() => setDoing(undefined)}>
             Keep it

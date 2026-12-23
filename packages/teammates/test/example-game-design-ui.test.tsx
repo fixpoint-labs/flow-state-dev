@@ -14,6 +14,7 @@ beforeAll(() => provideHostLibraries({}));
 afterEach(async () => {
   cleanup();
   localStorage.clear();
+  sessionStorage.clear();
   await closePlugins();
 });
 
@@ -130,6 +131,27 @@ describe("game-design page", () => {
     );
     fireEvent.click(await button("Try a sample game first"));
     expect(await slider()).toBeTruthy();
+    // A reload comes back to the version that was open.
+    fireEvent.click(await button(/^1\s*First version/));
+    cleanup();
+    const LaunchEntry = await loadScreen(SLUG, "launch.tsx");
+    const Sidebar = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            <LaunchEntry />
+          </button>
+          {open ? <Sheet /> : null}
+        </>
+      );
+    };
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Sidebar />
+      </FlowProvider>,
+    );
+    expect((await button(/^1\s*First version/)).getAttribute("aria-current")).toBe("true");
     fireEvent.click(await button("Exit full window"));
     expect(await button(/^Last Light/)).toBeTruthy();
   });

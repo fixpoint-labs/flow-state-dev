@@ -27,7 +27,7 @@ const list = handler({
 
 const numberLine = (dial: Dial, version: Version): string => {
   const values = valuesOf(dial, version.changes.values);
-  return JSON.stringify(holding(dial, values));
+  return JSON.stringify({ ...dial, values });
 };
 /** A version as its maker reads it. */
 function versionInWords(game: Game, version: Version, code: string | undefined): string {
@@ -52,7 +52,7 @@ const briefFor = async (ctx: BlockContext, game: Game, version: Version): Promis
   return [
     `You are building version ${version.number} (id ${version.id}) of game ${game.id}.`,
     base === undefined ? `It is the first version. What the user wants:\n${game.idea}` : version.ask === "" ? "It is a change to one version: make the game follow the parts of the document the user rewrote." : `It is a change to one version. What the user asked for: ${version.ask}`,
-    ...(base === undefined ? [] : [versionInWords(game, base, await readCode(ctx, base.code)), ...(Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay unless what they asked for changes them: ${base.dials.filter((dial) => version.brief.values[dial.key] !== undefined).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key]!)}`).join(", ")}.`]), ...(aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."])]),
+    ...(base === undefined ? [] : [versionInWords(game, base, await readCode(ctx, base.code)), ...(Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay unless what they asked for changes them. One may lie beyond its range: leave the range as it is. ${base.dials.filter((dial) => version.brief.values[dial.key] !== undefined).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key]!)}`).join(", ")}.`]), ...(aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."])]),
     ...(saved.length === 0 ? [] : [`The user set these in an earlier version, so they stay unless what the user asked for changes them: ${saved.map((dial) => `${dial.key} ${inBrief(dial, dial.values)}`).join(", ")}.`]),
     "Now call buildGameDesign once.",
   ].join("\n\n");
@@ -146,7 +146,7 @@ const build = handler({
       z.object({
         key: z.string().describe("The name the code reads: wolfSpeed for tune.wolfSpeed."),
         name: z.string().describe(`What a person calls it, at most ${LONGEST.name} characters: Wolf speed.`),
-        unit: z.string().describe("What it counts: px for a distance, px/s for a speed, s, %, coins, or empty. Shown after the number everywhere."),
+        unit: z.string().describe("What it counts: px for a distance, px/s for a speed, s, %, or empty. Empty for a count of things too, since the sentence names them: \"{carry} logs\". Shown after the number everywhere."),
         min: z.number(),
         max: z.number(),
         step: z.number(),

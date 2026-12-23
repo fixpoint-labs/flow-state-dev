@@ -115,6 +115,8 @@ export class Refused extends Error {}
 export type Edit =
   | { readonly do: "tune"; readonly version: string; readonly values: Readonly<Record<string, readonly number[] | null>> }
   | { readonly do: "write"; readonly version: string; readonly sections: readonly Section[] | null }
+  /** One rule: `next` in its place, or last when it is new, or gone when `next` is null. `was` are the words it takes the place of, so another window's aren't lost unseen. */
+  | { readonly do: "rule"; readonly version: string; readonly id: string; readonly next: Section | null; readonly was: string | null }
   | { readonly do: "save"; readonly version: string; readonly id: string; readonly title: string }
   | { readonly do: "build"; readonly id: string; readonly from: string | null; readonly ask: string; readonly conversation: string }
   | { readonly do: "retry"; readonly id: string; readonly conversation: string }
@@ -184,7 +186,7 @@ export function notesFor(game: Game, version: Version): readonly Note[] {
 const isSaved = ({ from, ask, conversation }: Version): boolean => from !== null && ask === "" && conversation === "";
 /** A version's values with `values` laid over them. */
 export const valuesOf = (dial: Dial, values: Values): readonly number[] => values[dial.key] ?? dial.values;
-/** `dial` set to `values`, with a range wide enough to hold them: the user may type a number beyond it. */
+/** `dial` set to `values`, with a range wide enough to hold them. */
 export const holding = (dial: Dial, values: readonly number[]): Dial => ({ ...dial, values, min: Math.min(dial.min, ...values), max: Math.max(dial.max, ...values) });
 /** The numbers a round is played with: the changed ones, but one that waits for the next round as it was when this round began. */
 export const playedWith = ({ dials, changes }: Version, begun: Values): Values => {
@@ -234,6 +236,9 @@ export function unitless(text: string, dials: readonly Pick<Dial, "key" | "unit"
     return so.replace(new RegExp(`(\\{${key}\\})\\s*(?:${spelled})(?![\\w/])`, "gi"), "$1");
   }, text);
 }
+/** Whether a sentence says the unit itself, a word or two after the number: "{towers} different towers". */
+const countsInWords = ({ key, unit }: Dial, sections: readonly { readonly text: string }[]): boolean =>
+  /^[a-z]{3,}$/i.test(unit) && sections.some(({ text }) => new RegExp(`\\{${key}\\} (?:[\\w-]+ ){1,2}${unit.replace(/s$/i, "")}s?\\b`, "i").test(text));
 /** The same text for a person to edit, with names people read in the braces, and back. */
 export const forEditing = (text: string, dials: readonly Dial[]): string => text.replace(TOKEN, (all, key: string) => (dials.some((one) => one.key === key) ? `{${dials.find((one) => one.key === key)!.name}}` : all));
 export const fromEditing = (text: string, dials: readonly Dial[]): string =>
@@ -254,7 +259,7 @@ const finished = (game: Game, id: string): Version => {
 };
 const swap = (game: Game, next: Version): Game => ({ ...game, versions: game.versions.map((one) => (one.id === next.id ? next : one)) });
 const add = (game: Game, version: Version): Game => {
-  if (game.versions.length >= MOST.versions) throw new Refused(`A game keeps ${MOST.versions} versions. Delete one first.`);
+  if (game.versions.length >= MOST.versions) throw new Refused(`A game keeps ${MOST.versions} versions. Delete one you don’t need first, in the list of all versions.`);
   if (game.versions.some((one) => one.id === version.id)) throw new Refused("That version is already there.");
   return { ...game, versions: [...game.versions, version] };
 };
@@ -271,6 +276,8 @@ function valid(version: Version, values: Readonly<Record<string, readonly number
   }
   return out;
 }
+/** A rule's heading and text as they are kept, to tell whether it is still the one a window has seen. */
+export const wordsOf = (version: Version, section: Section | undefined): string | null => (section === undefined ? null : `${section.title.replace(/\s+/g, " ").trim()}\n${unitless(section.text.trim(), version.dials)}\n${section.gone}`);
 /** The document as the user wrote it. A part is ahead of the game when its words changed and the user hasn't said the game does that already. */
 function written(version: Version, sections: readonly Section[]): readonly Section[] | null {
   if (sections.length > MOST.sections) throw new Refused(`The document has ${MOST.sections} parts at most.`);
@@ -284,7 +291,7 @@ function written(version: Version, sections: readonly Section[]): readonly Secti
   const untouched = out.length === version.sections.length && out.every((one, at) => version.sections[at]!.id === one.id && version.sections[at]!.title === one.title && version.sections[at]!.text === one.text && version.sections[at]!.ahead === one.ahead && version.sections[at]!.gone === one.gone);
   return untouched ? null : out;
 }
-const settled = (version: Version, values: Values): readonly Dial[] => version.dials.map((dial) => holding(dial, valuesOf(dial, values)));
+const settled = (version: Version, values: Values): readonly Dial[] => version.dials.map((dial) => ({ ...dial, values: valuesOf(dial, values) }));
 
 function one(game: Game, edit: Edit, now: number): Game {
   switch (edit.do) {
@@ -295,6 +302,15 @@ function one(game: Game, edit: Edit, now: number): Game {
     case "write": {
       const version = finished(game, edit.version);
       return swap(game, { ...version, changes: { ...version.changes, sections: edit.sections === null ? null : written(version, edit.sections) } });
+    }
+    case "rule": {
+      const version = finished(game, edit.version);
+      const sections = sectionsOf(version);
+      const now = sections.find((one) => one.id === edit.id);
+      const words = wordsOf(version, now);
+      if (words !== edit.was && (edit.next === null || words !== wordsOf(version, edit.next))) throw new Refused("This rule was changed in another window. Press Done to put your words in its place, or Cancel to keep the other ones.");
+      const next = edit.next === null ? sections.filter((one) => one !== now) : now === undefined ? [...sections, edit.next] : sections.map((one) => (one === now ? edit.next! : one));
+      return swap(game, { ...version, changes: { ...version.changes, sections: written(version, next) } });
     }
     case "save": {
       const version = finished(game, edit.version);
@@ -327,7 +343,10 @@ function one(game: Game, edit: Edit, now: number): Game {
       const waits = game.versions.find((one) => one.from === version.id && one.state !== "ready");
       if (waits !== undefined) throw new Refused(`Version ${waits.number} is made from it and isn't finished. Delete that one first.`);
       if (game.versions.length === 1) throw new Refused("It is the only version. Delete the game instead.");
-      return { ...game, versions: game.versions.filter((other) => other.id !== version.id), notes: game.notes.filter((note) => note.version !== version.id), plays: game.plays.filter((play) => play.version !== version.id) };
+      // What was made from it is now made from what it was made from, so older notes still belong to them.
+      // If it was built, that build stands behind them: the notes before it were answered.
+      const heir = (one: Version): Version => ({ ...one, from: version.from, ...(isSaved(one) && !isSaved(version) ? { ask: version.ask, conversation: version.conversation } : {}) });
+      return { ...game, versions: game.versions.filter((other) => other.id !== version.id).map((one) => (one.from === version.id ? heir(one) : one)), notes: game.notes.filter((note) => note.version !== version.id), plays: game.plays.filter((play) => play.version !== version.id) };
     }
     case "note": {
       const version = finished(game, edit.version);
@@ -366,9 +385,15 @@ function one(game: Game, edit: Edit, now: number): Game {
       const mine = [...(game.versions.find((one) => one.id === version.from)?.byHand ?? []), ...Object.keys(version.brief.values)];
       const byHand = [...new Set(mine)].filter((key) => !dropped.includes(key) && built.dials.some((dial) => dial.key === key));
       // The numbers the user set hold, whatever the build brought, unless they asked for a change to one.
-      const dials = built.dials.map((dial) => {
+      const dials = built.dials.map((given) => {
+        const dial = countsInWords(given, built.sections) ? { ...given, unit: "" } : given;
+        if (!byHand.includes(dial.key)) return dial;
         const set = version.brief.values[dial.key];
-        return byHand.includes(dial.key) && set !== undefined && set.length === dial.values.length ? holding(dial, set) : dial;
+        const values = set?.length === dial.values.length ? set : dial.values;
+        const was = game.versions.find((one) => one.id === version.from)?.dials.find((one) => one.key === dial.key);
+        // A value beyond the range is one number, often a slip. The slider keeps its range for it.
+        const beyond = was !== undefined && values.some((value) => value < was.min || value > was.max);
+        return { ...dial, values, ...(beyond ? { min: was.min, max: was.max, step: was.step } : {}) };
       });
       const done: Version = {
         ...version,
@@ -411,6 +436,13 @@ export function changedWords(version: Version): string {
   if (first === undefined) return "New words in the document";
   const words = changed.length === 1 ? (first.labels.length > 0 ? `${first.name} changed` : `${first.name} ${withUnit(first, valuesOf(first, version.changes.values)[0]!)}`) : `${first.name} and ${changed.length - 1} more`;
   return words.slice(0, LONGEST.title);
+}
+
+/** What goes when a version is deleted. */
+export function goesWith(game: Game, version: Version): string {
+  const many = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? "" : "s"}`]);
+  const all = [...many(game.notes.filter((note) => note.version === version.id).length, "note"), ...many(game.plays.filter((play) => play.version === version.id).length, "play"), ...(isChanged(version) ? ["unsaved draft"] : [])];
+  return all.length === 0 ? "Delete it" : `Delete it, with its ${all.length === 1 ? all[0] : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`}`;
 }
 
 /** What differs between two versions as they are set. `undefined` where one hasn't got it. */

@@ -61,6 +61,7 @@ function unitless(text, dials) {
     return so.replace(new RegExp(`(\\{${key}\\})\\s*(?:${spelled})(?![\\w/])`, "gi"), "$1");
   }, text);
 }
+var countsInWords = ({ key, unit }, sections2) => /^[a-z]{3,}$/i.test(unit) && sections2.some(({ text }) => new RegExp(`\\{${key}\\} (?:[\\w-]+ ){1,2}${unit.replace(/s$/i, "")}s?\\b`, "i").test(text));
 var find = (game2, id2) => {
   const version = game2.versions.find((one3) => one3.id === id2);
   if (version === void 0) throw new Refused("That version isn't there any more.");
@@ -73,7 +74,7 @@ var finished = (game2, id2) => {
 };
 var swap = (game2, next2) => ({ ...game2, versions: game2.versions.map((one3) => one3.id === next2.id ? next2 : one3) });
 var add = (game2, version) => {
-  if (game2.versions.length >= MOST.versions) throw new Refused(`A game keeps ${MOST.versions} versions. Delete one first.`);
+  if (game2.versions.length >= MOST.versions) throw new Refused(`A game keeps ${MOST.versions} versions. Delete one you don\u2019t need first, in the list of all versions.`);
   if (game2.versions.some((one3) => one3.id === version.id)) throw new Refused("That version is already there.");
   return { ...game2, versions: [...game2.versions, version] };
 };
@@ -88,6 +89,9 @@ function valid(version, values2) {
   }
   return out;
 }
+var wordsOf = (version, section) => section === void 0 ? null : `${section.title.replace(/\s+/g, " ").trim()}
+${unitless(section.text.trim(), version.dials)}
+${section.gone}`;
 function written(version, sections2) {
   if (sections2.length > MOST.sections) throw new Refused(`The document has ${MOST.sections} parts at most.`);
   if (!sections2.some((one3) => !one3.gone)) throw new Refused("The document needs one part at least.");
@@ -100,7 +104,7 @@ function written(version, sections2) {
   const untouched = out.length === version.sections.length && out.every((one3, at) => version.sections[at].id === one3.id && version.sections[at].title === one3.title && version.sections[at].text === one3.text && version.sections[at].ahead === one3.ahead && version.sections[at].gone === one3.gone);
   return untouched ? null : out;
 }
-var settled = (version, values2) => version.dials.map((dial) => holding(dial, valuesOf(dial, values2)));
+var settled = (version, values2) => version.dials.map((dial) => ({ ...dial, values: valuesOf(dial, values2) }));
 function one(game2, edit2, now) {
   switch (edit2.do) {
     case "tune": {
@@ -110,6 +114,15 @@ function one(game2, edit2, now) {
     case "write": {
       const version = finished(game2, edit2.version);
       return swap(game2, { ...version, changes: { ...version.changes, sections: edit2.sections === null ? null : written(version, edit2.sections) } });
+    }
+    case "rule": {
+      const version = finished(game2, edit2.version);
+      const sections2 = sectionsOf(version);
+      const now2 = sections2.find((one3) => one3.id === edit2.id);
+      const words = wordsOf(version, now2);
+      if (words !== edit2.was && (edit2.next === null || words !== wordsOf(version, edit2.next))) throw new Refused("This rule was changed in another window. Press Done to put your words in its place, or Cancel to keep the other ones.");
+      const next2 = edit2.next === null ? sections2.filter((one3) => one3 !== now2) : now2 === void 0 ? [...sections2, edit2.next] : sections2.map((one3) => one3 === now2 ? edit2.next : one3);
+      return swap(game2, { ...version, changes: { ...version.changes, sections: written(version, next2) } });
     }
     case "save": {
       const version = finished(game2, edit2.version);
@@ -141,7 +154,8 @@ function one(game2, edit2, now) {
       const waits = game2.versions.find((one3) => one3.from === version.id && one3.state !== "ready");
       if (waits !== void 0) throw new Refused(`Version ${waits.number} is made from it and isn't finished. Delete that one first.`);
       if (game2.versions.length === 1) throw new Refused("It is the only version. Delete the game instead.");
-      return { ...game2, versions: game2.versions.filter((other) => other.id !== version.id), notes: game2.notes.filter((note) => note.version !== version.id), plays: game2.plays.filter((play) => play.version !== version.id) };
+      const heir = (one3) => ({ ...one3, from: version.from, ...isSaved(one3) && !isSaved(version) ? { ask: version.ask, conversation: version.conversation } : {} });
+      return { ...game2, versions: game2.versions.filter((other) => other.id !== version.id).map((one3) => one3.from === version.id ? heir(one3) : one3), notes: game2.notes.filter((note) => note.version !== version.id), plays: game2.plays.filter((play) => play.version !== version.id) };
     }
     case "note": {
       const version = finished(game2, edit2.version);
@@ -178,9 +192,14 @@ function one(game2, edit2, now) {
       const { built, dropped } = edit2;
       const mine = [...game2.versions.find((one3) => one3.id === version.from)?.byHand ?? [], ...Object.keys(version.brief.values)];
       const byHand = [...new Set(mine)].filter((key) => !dropped.includes(key) && built.dials.some((dial) => dial.key === key));
-      const dials = built.dials.map((dial) => {
+      const dials = built.dials.map((given) => {
+        const dial = countsInWords(given, built.sections) ? { ...given, unit: "" } : given;
+        if (!byHand.includes(dial.key)) return dial;
         const set = version.brief.values[dial.key];
-        return byHand.includes(dial.key) && set !== void 0 && set.length === dial.values.length ? holding(dial, set) : dial;
+        const values2 = set?.length === dial.values.length ? set : dial.values;
+        const was = game2.versions.find((one3) => one3.id === version.from)?.dials.find((one3) => one3.key === dial.key);
+        const beyond = was !== void 0 && values2.some((value) => value < was.min || value > was.max);
+        return { ...dial, values: values2, ...beyond ? { min: was.min, max: was.max, step: was.step } : {} };
       });
       const done = {
         ...version,
@@ -546,6 +565,7 @@ var gameSchema = z.object({
 var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("tune"), version: id, values: z.record(z.array(z.number()).max(MOST.list).nullable()) }),
   z.object({ do: z.literal("write"), version: id, sections: z.array(sectionSchema).max(MOST.sections).nullable() }),
+  z.object({ do: z.literal("rule"), version: id, id, next: sectionSchema.nullable(), was: z.string().max(2e3).nullable() }),
   z.object({ do: z.literal("save"), version: id, id, title: z.string() }),
   z.object({ do: z.literal("build"), id, from: id, ask: z.string(), conversation: id }),
   z.object({ do: z.literal("retry"), id, conversation: id }),
@@ -725,7 +745,7 @@ var list = handler2({
 });
 var numberLine = (dial, version) => {
   const values2 = valuesOf(dial, version.changes.values);
-  return JSON.stringify(holding(dial, values2));
+  return JSON.stringify({ ...dial, values: values2 });
 };
 function versionInWords(game2, version, code2) {
   const notes = notesFor(game2, version);
@@ -753,7 +773,7 @@ var briefFor = async (ctx, game2, version) => {
     `You are building version ${version.number} (id ${version.id}) of game ${game2.id}.`,
     base === void 0 ? `It is the first version. What the user wants:
 ${game2.idea}` : version.ask === "" ? "It is a change to one version: make the game follow the parts of the document the user rewrote." : `It is a change to one version. What the user asked for: ${version.ask}`,
-    ...base === void 0 ? [] : [versionInWords(game2, base, await readCode(ctx, base.code)), ...Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay unless what they asked for changes them: ${base.dials.filter((dial) => version.brief.values[dial.key] !== void 0).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key])}`).join(", ")}.`], ...aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."]],
+    ...base === void 0 ? [] : [versionInWords(game2, base, await readCode(ctx, base.code)), ...Object.keys(version.brief.values).length === 0 ? [] : [`The user set these numbers themselves, so they stay unless what they asked for changes them. One may lie beyond its range: leave the range as it is. ${base.dials.filter((dial) => version.brief.values[dial.key] !== void 0).map((dial) => `${dial.key} ${inBrief(dial, version.brief.values[dial.key])}`).join(", ")}.`], ...aheadOf(base).length === 0 || version.ask === "" ? [] : ["Follow the parts of the document the user rewrote as well."]],
     ...saved.length === 0 ? [] : [`The user set these in an earlier version, so they stay unless what the user asked for changes them: ${saved.map((dial) => `${dial.key} ${inBrief(dial, dial.values)}`).join(", ")}.`],
     "Now call buildGameDesign once."
   ].join("\n\n");
@@ -844,7 +864,7 @@ var build = handler2({
       z3.object({
         key: z3.string().describe("The name the code reads: wolfSpeed for tune.wolfSpeed."),
         name: z3.string().describe(`What a person calls it, at most ${LONGEST.name} characters: Wolf speed.`),
-        unit: z3.string().describe("What it counts: px for a distance, px/s for a speed, s, %, coins, or empty. Shown after the number everywhere."),
+        unit: z3.string().describe('What it counts: px for a distance, px/s for a speed, s, %, or empty. Empty for a count of things too, since the sentence names them: "{carry} logs". Shown after the number everywhere.'),
         min: z3.number(),
         max: z3.number(),
         step: z3.number(),

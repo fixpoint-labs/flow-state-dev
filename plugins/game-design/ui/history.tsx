@@ -1,7 +1,10 @@
 /** Every version of a game in one list: what each changed, and how it played. */
-import { changesSince, type Game, tallyOf, tallyWords, type Version } from "./rules";
+import { useState } from "react";
+import { Button } from "./shared/parts";
+import { changesSince, type Game, goesWith, tallyOf, tallyWords, type Version } from "./rules";
 
-export function History({ game, open, onOpen, onCompare }: { game: Game; open: Version; onOpen: (id: string) => void; onCompare: (id: string) => void }) {
+export function History({ game, open, onOpen, onDrop, onCompare }: { game: Game; open: Version; onOpen: (id: string) => void; onDrop: (version: Version) => void; onCompare: (id: string) => void }) {
+  const [sure, setSure] = useState<string>();
   return (
     <div className="gd-history">
       <table>
@@ -12,7 +15,7 @@ export function History({ game, open, onOpen, onCompare }: { game: Game; open: V
             <th scope="col">How it played</th>
             <th scope="col">Notes</th>
             <th scope="col">
-              <span className="gd-hidden">Compare</span>
+              <span className="gd-hidden">Compare or delete</span>
             </th>
           </tr>
         </thead>
@@ -36,11 +39,27 @@ export function History({ game, open, onOpen, onCompare }: { game: Game; open: V
                 <td className="gd-num">{one.state === "ready" ? tallyWords(tallyOf(game, one.id)) : ""}</td>
                 <td className="gd-num">{notes === 0 ? "" : notes}</td>
                 <td>
-                  {one.state !== "ready" || open.state !== "ready" || one.id === open.id ? null : (
-                    <button type="button" className="gd-link" aria-label={`Compare version ${one.number} with version ${open.number}`} onClick={() => onCompare(one.id)}>
-                      Compare with {open.number}
-                    </button>
-                  )}
+                  <span className="gd-line">
+                    {one.state !== "ready" || open.state !== "ready" || one.id === open.id ? null : (
+                      <button type="button" className="gd-link" aria-label={`Compare version ${one.number} with version ${open.number}`} onClick={() => onCompare(one.id)}>
+                        Compare with {open.number}
+                      </button>
+                    )}
+                    {one.state === "building" || game.versions.length < 2 ? null : sure === one.id ? (
+                      <>
+                        <Button look="danger" autoFocus onClick={() => (setSure(undefined), onDrop(one))}>
+                          {goesWith(game, one)}
+                        </Button>
+                        <Button look="quiet" onClick={() => setSure(undefined)}>
+                          Keep it
+                        </Button>
+                      </>
+                    ) : (
+                      <button type="button" className="gd-link" aria-label={`Delete version ${one.number}`} onClick={() => setSure(one.id)}>
+                        Delete
+                      </button>
+                    )}
+                  </span>
                 </td>
               </tr>
             );

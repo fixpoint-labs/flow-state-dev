@@ -304,6 +304,24 @@ textarea.gd-field-text {
   color: var(--ink);
 }
 
+/* Room beside the version's line, so a message there moves nothing and covers nothing. */
+.gd-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 42px;
+}
+.gd-top > .gd-about {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gd-top > .gd-news {
+  position: static;
+  flex-wrap: nowrap;
+  max-width: 75%;
+  padding: 4px 6px 4px var(--s3);
+}
+
 /* Wide: the document and the numbers stand beside the game, each scrolling by itself. */
 .gd-bench {
   display: grid;
@@ -951,6 +969,17 @@ button.gd-chip {
 }
 /* Narrow: the game stays on top while its numbers move beneath. */
 @container gd (max-width: 760px) {
+  .gd-top {
+    display: contents;
+  }
+  .gd-top > .gd-about {
+    flex: none;
+  }
+  .gd-top > .gd-news {
+    position: sticky;
+    max-width: none;
+    padding: 10px 12px;
+  }
   .gd-history thead {
     display: none;
   }

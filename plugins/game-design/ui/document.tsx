@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import type { Held } from "./api";
 import { Chip, type Tuning } from "./dials";
-import { forEditing, fromEditing, LONGEST, MOST, pieces, type Section, sectionsOf, type Version } from "./rules";
+import { forEditing, fromEditing, LONGEST, MOST, pieces, type Section, sectionsOf, type Version, wordsOf } from "./rules";
 import { newId } from "./shared/page";
 import { Button } from "./shared/parts";
 
@@ -10,20 +10,21 @@ export function Document({ held, version, tuning }: { held: Held; version: Versi
   /** The rule whose form is open, as it was then. */
   const [editing, setEditing] = useState<Section>();
   const sections = sectionsOf(version);
-  const write = (next: readonly Section[]) => held.edit([{ do: "write", version: version.id, sections: next }]);
-  /** `next` in its place, or last when it is new. */
-  const put = (next: Section) => write(sections.some((one) => one.id === next.id) ? sections.map((one) => (one.id === next.id ? next : one)) : [...sections, next]);
+  const here = (id: string) => sections.find((one) => one.id === id);
+  const change = (id: string, next: Section | null, was = wordsOf(version, here(id))) => held.edit([{ do: "rule", version: version.id, id, next, was }]);
+  const put = (next: Section) => change(next.id, next);
   // The form stays open until its words are stored.
   const close = async (stored: Promise<boolean>) => {
     if (await stored) setEditing((now) => (now === editing ? undefined : now));
   };
-  const cancel = (was: Section) => {
-    if (sections.some((one) => one.id === was.id)) void (was.text === "" ? write(sections.filter((one) => one.id !== was.id)) : put(was));
+  /** Back to what stood there when the form opened, unless another window has changed it since. */
+  const cancel = (first: Section, seen: string | null) => {
+    if (wordsOf(version, here(first.id)) === seen && seen !== wordsOf(version, first)) void change(first.id, first.text === "" ? null : first);
     setEditing(undefined);
   };
   const shown = editing === undefined || sections.some((one) => one.id === editing.id) ? sections : [...sections, editing];
   // A rule the game follows is only marked. One it never followed goes at once.
-  const remove = (section: Section) => (version.sections.some((one) => one.id === section.id && !one.ahead) ? put({ ...section, gone: true, ahead: true }) : write(sections.filter((one) => one.id !== section.id)));
+  const remove = (section: Section) => (version.sections.some((one) => one.id === section.id && !one.ahead) ? put({ ...section, gone: true, ahead: true }) : change(section.id, null));
   return (
     <div className="gd-document">
       {shown.map((section) =>
@@ -32,9 +33,11 @@ export function Document({ held, version, tuning }: { held: Held; version: Versi
             key={section.id}
             section={editing}
             tuning={tuning}
-            onKeep={(next) => void put(next)}
-            onDone={(next) => void close(put(next))}
-            onCancel={() => cancel(editing)}
+            seenAs={(one) => wordsOf(version, one)}
+            stored={here(editing.id)}
+            onKeep={(next, was) => change(next.id, next, was)}
+            onDone={(stored) => void close(stored)}
+            onCancel={(seen) => cancel(editing, seen)}
             onRemove={editing.text !== "" && sections.filter((one) => !one.gone).length > 1 ? () => void close(remove(section)) : undefined}
           />
         ) : (
@@ -89,7 +92,7 @@ export function Document({ held, version, tuning }: { held: Held; version: Versi
 /** How long the hand rests before the words are kept, in milliseconds. */
 const REST = 700;
 /** One rule being written. Its words are kept as they are typed, so nothing done elsewhere on the screen can lose them. */
-function Editor({ section: first, tuning, onKeep, onDone, onCancel, onRemove }: { section: Section; tuning: Tuning; onKeep: (next: Section) => void; onDone: (next: Section) => void; onCancel: () => void; onRemove?: () => void }) {
+function Editor({ section: first, stored, seenAs, tuning, onKeep, onDone, onCancel, onRemove }: { /** As it was when the form opened. */ section: Section; /** As it is now. */ stored: Section | undefined; seenAs: (section: Section | undefined) => string | null; tuning: Tuning; onKeep: (next: Section, was: string | null) => Promise<boolean>; onDone: (stored: Promise<boolean>) => void; onCancel: (seen: string | null) => void; onRemove?: () => void }) {
   const [title, setTitle] = useState(first.title);
   const [text, setText] = useState(() => forEditing(first.text, tuning.dials));
   const words = useRef<HTMLTextAreaElement>(null);
@@ -99,11 +102,27 @@ function Editor({ section: first, tuning, onKeep, onDone, onCancel, onRemove }: 
     return { ...first, title: title.trim() || "New rule", text: next, ahead: first.ahead || next !== first.text };
   };
   const kept = useRef(`${title}\n${text}`);
+  /** The words this window has seen there. Unknown once another window's were found: the next Done takes their place. */
+  const [seen, clashed] = [useRef<string | null>(first.text === "" ? null : seenAs(first)), useRef(false)];
+  const send = (): Promise<boolean> => {
+    const next = now();
+    const was = clashed.current ? seenAs(stored) : seen.current;
+    clashed.current = false;
+    const before = seen.current;
+    seen.current = seenAs(next);
+    const done = onKeep(next, was);
+    void done.then((held) => {
+      if (held) return;
+      clashed.current = true;
+      seen.current = before;
+    });
+    return done;
+  };
   const keep = useRef(() => {});
   keep.current = () => {
-    if (text.trim() === "" || kept.current === `${title}\n${text}`) return;
+    if (clashed.current || text.trim() === "" || kept.current === `${title}\n${text}`) return;
     kept.current = `${title}\n${text}`;
-    onKeep(now());
+    void send();
   };
   useEffect(() => {
     const timer = setTimeout(() => keep.current(), REST);
@@ -112,7 +131,7 @@ function Editor({ section: first, tuning, onKeep, onDone, onCancel, onRemove }: 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (text.trim() === "") return words.current?.focus();
-    onDone(now());
+    onDone(send());
   };
   const insert = (name: string) => {
     const at = words.current?.selectionEnd ?? text.length;
@@ -130,7 +149,7 @@ function Editor({ section: first, tuning, onKeep, onDone, onCancel, onRemove }: 
         event.preventDefault();
         event.stopPropagation();
         // Words typed here go back only when Cancel is pressed.
-        if (title === first.title && text === forEditing(first.text, tuning.dials)) onCancel();
+        if (title === first.title && text === forEditing(first.text, tuning.dials)) onCancel(seen.current);
       }}
     >
       <label htmlFor={`${field}t`} className="gd-hidden">
@@ -154,7 +173,7 @@ function Editor({ section: first, tuning, onKeep, onDone, onCancel, onRemove }: 
       </label>
       <div className="gd-line">
         <Button type="submit">Done</Button>
-        <Button look="quiet" onClick={onCancel}>
+        <Button look="quiet" onClick={() => onCancel(seen.current)}>
           Cancel
         </Button>
         {onRemove === undefined ? null : (

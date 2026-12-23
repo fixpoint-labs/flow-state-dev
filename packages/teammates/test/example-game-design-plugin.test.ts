@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, SANDBOX, standalone } from "../../../plugins/game-design/ui/frame";
-import { aheadOf, apply, type Built, carriedBy, type Game, notesFor, playedWith, Refused, tallyOf, unitless, wrongWith } from "../../../plugins/game-design/ui/rules";
+import { aheadOf, apply, type Built, carriedBy, type Game, notesFor, playedWith, Refused, tallyOf, unitless, wordsOf, wrongWith } from "../../../plugins/game-design/ui/rules";
 import { sample } from "../../../plugins/game-design/kit/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -88,7 +88,7 @@ describe("game-design plugin", () => {
     await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [900] } }, { do: "save", version: "v1", id: "v2", title: "" }, { do: "build", id: "v3", from: "v2", ask: "Add a jump", conversation: "c3" }] });
     await ask(app, "c3", "Build version v3 of game g1.");
     expect(calls.at(-1)!.prompt).toContain("is ready to play");
-    expect((await gameOf(app, "g1"))!.versions.at(-1)).toMatchObject({ state: "ready", dials: [{ values: [900], max: 900 }] });
+    expect((await gameOf(app, "g1"))!.versions.at(-1)).toMatchObject({ state: "ready", dials: [{ values: [900], max: 400 }] });
   });
 
   it("asks for a number the user set when a build leaves it out, and keeps two builds handed in at once apart", async () => {
@@ -252,6 +252,33 @@ describe("versions", () => {
     const landed = apply(saved, [{ do: "build", id: "next", from: "mine", ask: "Bears", conversation: "c" }, { do: "land", id: "next", turn, built: { game: "", title, controls, sections, dials, code }, dropped: [] }], 2);
     expect(notes(saved)).toContain("n");
     expect(notes(landed)).toEqual([]);
+  });
+  it("keeps older notes with what was made from a deleted version, but not those a build has answered", () => {
+    const { title, controls, sections, dials, code } = last;
+    const save = (from: string, id: string, value: number) => [{ do: "tune", version: from, values: { [last.dials[0]!.key]: [value] } }, { do: "save", version: from, id, title: "" }] as const;
+    const note = (id: string, version: string) => ({ do: "note", id, version, text: id, values: {}, seconds: null }) as const;
+    const built = [{ do: "build", id: "b", from: "a", ask: "Bears", conversation: "c" }, { do: "land", id: "b", turn: { conversation: "c", request: "r" }, built: { game: "", title, controls, sections, dials, code }, dropped: [] }] as const;
+    const long = apply(game, [note("old", last.id), ...save(last.id, "a", 200), ...built, note("new", "b"), ...save("b", "c", 210), ...save("c", "d", 220)], 1);
+    const notes = (id: string) => (now: Game) => notesFor(now, now.versions.find((one) => one.id === id)!).map((one) => one.id).filter((one) => ["old", "new"].includes(one));
+    expect(notes("d")(apply(long, [{ do: "drop", id: "c" }], 2))).toEqual(["new"]);
+    const without = apply(long, [{ do: "drop", id: "b" }], 2);
+    expect(notes("d")(without)).toEqual([]);
+    expect(without.versions.find((one) => one.id === "c")).toMatchObject({ from: "a", ask: "Bears" });
+  });
+  it("doesn't let one window write over a rule another has changed, unless it has seen that", () => {
+    const [first, second] = last.sections;
+    const put = (section: typeof first, text: string, was: string | null) => ({ do: "rule", version: last.id, id: section!.id, next: { ...section!, text, ahead: true }, was }) as const;
+    const seen = wordsOf(last, first);
+    const once = apply(game, [put(first, "Mine.", seen)], 1);
+    expect(() => apply(once, [put(first, "Yours.", seen)], 2)).toThrow(/another window/);
+    // Another rule is no clash, and neither is the same words again.
+    const both = apply(once, [put(second, "Other.", wordsOf(last, second)), put(first, "Mine.", seen)], 2);
+    expect(both.versions.at(-1)!.changes.sections!.slice(0, 2).map((one) => one.text)).toEqual(["Mine.", "Other."]);
+  });
+  it("drops the unit of a number whose sentence names it", () => {
+    const { title, controls } = last;
+    const one = (text: string, unit: string) => apply(apply(game, [{ do: "build", id: "b", from: last.id, ask: "Bears", conversation: "c" }], 1), [{ do: "land", id: "b", turn: { conversation: "c", request: "r" }, dropped: [], built: { game: "", title, controls, code: "v", dials: [{ ...SPEED, unit }], sections: [{ title: "Goal", text }] } }], 2).versions.at(-1)!.dials[0]!.unit;
+    expect([one("Add {speed} distinct toppings.", "toppings"), one("Run at {speed}.", "px/s"), one("It costs {speed}. You have water.", "water")]).toEqual(["", "px/s", "water"]);
   });
   it("won't build the same rewritten rules twice at once", () => {
     const sections = last.sections.map((one, at) => (at === 0 ? { ...one, text: "Survive two nights.", ahead: true } : one));
