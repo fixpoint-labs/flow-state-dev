@@ -7,7 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
-import { LEAD } from "../../../plugins/my-work/ui/rules";
+import { LEAD, type Waiting } from "../../../plugins/my-work/ui/rules";
 import { callTool, closePlugins, loadScreen, type ModelCall, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "my-work";
@@ -448,9 +448,9 @@ describe("my-work screens", () => {
       expect(city.value).toBe("Lis");
       city.focus();
       // Answered in another window.
-      const { items } = (await app.client().view(viewRef("workforce-roster", "inbox"))).value as { items: { holds: { ask: { prompt: string }; id: string; source: { flowId: string; sessionId: string; action: string; taskId: string } }[] }[] };
+      const { items } = (await app.client().view(viewRef("workforce-roster", "inbox"))).value as { items: Waiting[] };
       const { id, source } = items.flatMap(({ holds }) => holds).find(({ ask }) => ask.prompt === "Which city?")!;
-      await app.client().flow(source.flowId).send(source.action, { id: source.taskId, answers: id, message: "Porto" }, { sessionId: source.sessionId });
+      await app.client().flow(source.flowId!).send(source.action!, { id: source.taskId, answers: id, message: "Porto" }, { sessionId: source.sessionId! });
       await waitFor(() => expect(screen.queryByLabelText("Which city?")).toBeNull(), later);
       expect((await field("How many?")).value).toBe("");
       // The keyboard is still in the list, and in no field.
