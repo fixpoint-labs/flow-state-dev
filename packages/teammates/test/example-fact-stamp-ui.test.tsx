@@ -27,7 +27,7 @@ const TEXT = "The queue holds 500 jobs. It retries three times. Everyone we know
 type Sheet = { item?: string; openTeammate?: (id: string) => void };
 type Button = { workerId: string; sessionId: string; replyId: string; text: string; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }> };
 const open = async (models = twoModels([])) => {
-  const [app, Desk, Launch, Reply] = await Promise.all([openPlugin(SLUG, { model: models.resolver }), loadScreen<Sheet>(SLUG, "desk-sheet.tsx"), loadScreen(SLUG, "launch.tsx"), loadScreen<Button>(SLUG, "reply-button.tsx")]);
+  const [app, Desk, Launch, Reply] = await Promise.all([openPlugin(SLUG, { model: models.resolver }), loadScreen<Sheet>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx"), loadScreen<Button>(SLUG, "reply-button.tsx")]);
   const page = (children: ReactNode, fetcher = app.fetcher) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
@@ -45,7 +45,7 @@ const outline = (draft: string) => callTool("outlineFactClaims", { draft, claims
 const put = (draft: string, claim: string, passage: string) => callTool("stampFactClaim", { draft, claim, passage });
 const READ = callTool("readProjectSource", { path: "notes.md" });
 const NOTES = "The queue holds 500 jobs. It retries five times.\n";
-const SAME = { verdict: "supports", why: "The notes say the same.", wording: null } as const;
+const SAME = { verdict: "supports", why: "The notes say the same.", wording: "" } as const;
 const FIVE = { verdict: "contradicts", why: "The notes say five.", wording: "retries five times" } as const;
 
 describe("fact-stamp screens", () => {
@@ -160,6 +160,25 @@ describe("fact-stamp screens", () => {
     expect(struck()).toEqual([]);
   }, 40_000);
 
+  it("is a page too: the open draft is its address, and its tab counts the newest draft's claims to review", async () => {
+    const { app, page } = await open(twoModels([outline("d"), READ, put("d", "c2", "It retries five times."), say("Stopped.")], [FIVE]));
+    const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx");
+    write("notes.md", NOTES);
+    await add(app);
+    const went: (string | undefined)[][] = [];
+    const openPage = (...to: [string, string?]) => void went.push(to);
+    const list = page(<Page openPage={openPage} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^The queue holds 500 jobs/ }, later));
+    expect(went).toEqual([["fact-stamp", "d"]]);
+    list.unmount();
+    page(<Page item="d" openPage={openPage} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check this draft" }, { timeout: 10_000 }));
+    await screen.findByRole("button", { name: /retries three times ?, Disputed/ }, { timeout: 15_000 });
+    expect((await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: /All drafts/ }));
+    expect(went.at(-1)).toEqual(["fact-stamp", undefined]);
+  }, 45_000);
+
   it("asks Checker to go on once when it stops early, then says so and leaves it to the user; a draft removed elsewhere leaves the list", async () => {
     const models = twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["holds 500 jobs"] }), say("I stopped."), say("I stopped again."), READ, put("d", "c1", "The queue holds 500 jobs."), say("Done.")], [SAME]);
     const { app, Desk, page } = await open(models);
@@ -232,7 +251,7 @@ describe("fact-stamp screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Check the facts" }));
     await waitFor(() => expect(sheets).toHaveLength(1), later);
     const [draft] = (await stored(app)).drafts;
-    expect(sheets).toEqual([["fact-stamp/desk", draft!.id]]);
+    expect(sheets).toEqual([["fact-stamp/main", draft!.id]]);
     expect(draft).toMatchObject({ reply: "r1", writer: { name: "Writer", model: "openai/gpt-6-luna" } });
     fireEvent.click(await screen.findByRole("button", { name: "Open fact check" }, later));
     expect(sheets).toHaveLength(2);

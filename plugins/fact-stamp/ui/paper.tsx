@@ -60,13 +60,15 @@ export interface PaperProps {
   /** Keep it as it is, with a note; null takes that back. */
   readonly onKeep: (claim: Claim, note: string | null) => void;
   readonly onRestore: (claim: Claim) => void;
+  /** Room beside the draft: what the open claim rests on stands there, and not under its paragraph. */
+  readonly wide?: boolean;
   /** Show the words each changed claim had before, struck through. */
   readonly changes?: boolean;
   /** Told when the stamps that arrived all show. */
   readonly onSettled?: (settled: boolean) => void;
 }
 
-export function Paper({ draft, busy, fromStart = false, changes = false, onReword, onKeep, onRestore, onSettled }: PaperProps) {
+export function Paper({ draft, busy, fromStart = false, changes = false, wide = false, onReword, onKeep, onRestore, onSettled }: PaperProps) {
   const { isDown, fell, latest, settled, landed } = useLanding(draft.claims, fromStart);
   const [open, setOpen] = useState<string | null>();
   const [near, setNear] = useState<string>();
@@ -174,7 +176,9 @@ export function Paper({ draft, busy, fromStart = false, changes = false, onRewor
       );
   };
 
-  return (
+  const slip = (claim: Claim) => <Slip key={`${claim.id} ${claim.says}`} claim={claim} down={isDown(claim)} busy={busy} onReword={from(onReword)} onKeep={keep} onRestore={from(onRestore)} onClose={() => (toggle(claim.id), spots.current.get(claim.id)?.focus())} />;
+  const beside = draft.claims.find((claim) => claim.id === open);
+  const paperOf = (
     <div className="fs-paper" ref={paper} style={{ minHeight: tall + 12 }}>
       <Announce>{latest?.stamp?.kind === "disputed" ? `Disputed: ${readable(latest.says).words}.` : ""}</Announce>
       <div className="fs-text">
@@ -226,11 +230,18 @@ export function Paper({ draft, busy, fromStart = false, changes = false, onRewor
                 {between(words, at, line.end)}
               </p>
               {line.claims.length === 0 ? null : <div className="fs-spots">{line.claims.map(spot)}</div>}
-              {shown === undefined ? null : <Slip key={`${shown.id} ${shown.says}`} claim={shown} down={isDown(shown)} busy={busy} onReword={from(onReword)} onKeep={keep} onRestore={from(onRestore)} onClose={() => (toggle(shown.id), spots.current.get(shown.id)?.focus())} />}
+              {shown === undefined || wide ? null : slip(shown)}
             </Fragment>
           );
         })}
       </div>
+    </div>
+  );
+  if (!wide) return paperOf;
+  return (
+    <div className="fs-desk">
+      {paperOf}
+      <aside>{beside === undefined ? draft.claims.length === 0 ? null : <p className="fs-quiet">{draft.claims.some(toReview) || !all ? "Choose an underlined claim to see what it rests on." : "Nothing is left to review. Choose a claim to see what it rests on."}</p> : slip(beside)}</aside>
     </div>
   );
 }

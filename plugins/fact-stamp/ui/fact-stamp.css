@@ -282,6 +282,40 @@ a.fs-site:hover {
   color: var(--ink3);
 }
 
+/* The main content area: full width, with what a claim rests on beside the draft */
+.fs-page {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+}
+.fs-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  align-items: start;
+  gap: var(--s4);
+}
+.fs-desk > aside {
+  position: sticky;
+  top: var(--s4);
+}
+.fs-desk > aside > .fs-quiet {
+  padding: var(--s3);
+}
+[data-wide] .fs-text > p {
+  max-width: 68ch;
+}
+.fs-both,
+.fs-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+[data-wide] .fs-both {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s5);
+}
+
 /* Send, and the list */
 .fs-by {
   display: flex;

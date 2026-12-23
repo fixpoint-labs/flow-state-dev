@@ -11,7 +11,7 @@ export const keyless = () => {
   for (const key of ["AI_GATEWAY_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"]) vi.stubEnv(key, "");
 };
 
-export type Ruling = { verdict: "supports" | "contradicts" | "unclear"; why: string; wording: string | null } | Error;
+export type Ruling = { verdict: "supports" | "contradicts" | "unclear"; why: string; wording: string } | Error;
 /** The finder plays `steps`, or what they answer to its step number and prompt; the model that decides plays `rulings`. Notes which model each ran on, and what it was given. */
 export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt: string) => GeneratorModelResult | undefined | Promise<GeneratorModelResult | undefined>), rulings: Ruling[] = []) {
   const finder: ModelCall[] = [];

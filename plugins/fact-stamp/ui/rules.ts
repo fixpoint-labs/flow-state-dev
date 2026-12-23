@@ -348,7 +348,8 @@ export const apply = (desk: Desk, work: Work): Desk => ({ drafts: changed(desk, 
 /** `wording` shaped to stand where `says` does: its first letter and its end follow the claim's. Null when it says nothing new, or too much. */
 export function fitting(wording: string, says: string): string | null {
   const line = oneLine(wording).replace(/^["“]|["”]$/g, "");
-  const ended = /[.!?]$/.test(says) ? line : line.replace(/[.!]+$/, "");
+  const end = /[.!?]$/.exec(says)?.[0];
+  const ended = end === undefined ? line.replace(/[.!]+$/, "") : /[.!?]$/.test(line) ? line : line + end;
   const fit = /^\p{Lu}/u.test(says) ? ended.slice(0, 1).toUpperCase() + ended.slice(1) : ended;
   return fit === "" || fit === oneLine(says) || fit.length > LONGEST.claim ? null : fit;
 }

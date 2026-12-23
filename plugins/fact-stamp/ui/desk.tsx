@@ -1,6 +1,6 @@
-/** Fact Stamp's sheet (`teammates.sheets`): send a draft, settle what it gets wrong, and take it with its sources. */
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { errorText, type Links, useStartAtTop } from "./shared/page";
+/** Fact Stamp's one screen, drawn by its page and by its sheet: send a draft, settle what it gets wrong, and take it with its sources. */
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { errorText, type Links } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { CHECKER, useBusy, useCheck, useDesk, useKept, useSend, useStumble } from "./api";
 import { Paper } from "./paper";
@@ -8,19 +8,32 @@ import { apply, type Claim, type Draft, inShort, LONGEST, modelName, MOST, nameO
 import { AFTER, OWN_WORDS, SAMPLE } from "./sample";
 import "./fact-stamp.css";
 
-type Desk = ReturnType<typeof useDesk>;
+type Held = ReturnType<typeof useDesk>;
 
-export default function DeskSheet({ item, openTeammate }: { item?: string } & Links) {
+/** Room for what a claim rests on beside the draft, and for the draft and its source side by side. */
+const WIDE = 860;
+function useWide() {
+  const [wide, setWide] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const measure = () => setWide((root.current?.clientWidth ?? 0) >= WIDE);
+    measure();
+    const watch = new ResizeObserver(measure);
+    if (root.current !== null) watch.observe(root.current);
+    return () => watch.disconnect();
+  }, []);
+  return { root, wide };
+}
+
+export function Desk({ open, onOpen, openTeammate }: { open: string | undefined; onOpen: (id: string | undefined) => void } & Pick<Links, "openTeammate">) {
   const held = useDesk();
   const { desk, failed, refresh } = held;
-  const [open, setOpen] = useState(item);
-  useEffect(() => setOpen(item), [item]);
-  const top = useStartAtTop();
+  const { root, wide } = useWide();
   const draft = desk?.drafts.find((one) => one.id === open);
   return (
-    <div className="fs-root" ref={top}>
+    <div className="fs-root" ref={root} data-wide={wide || undefined}>
       {failed === undefined ? null : <Problem onRetry={refresh}>{desk === undefined ? "Your drafts didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
-      {desk === undefined ? failed === undefined ? <Loading label="Loading your drafts" /> : null : draft === undefined ? <Home held={held} gone={open !== undefined} onOpen={setOpen} /> : <Opened key={draft.id} draft={draft} held={held} onBack={() => setOpen(undefined)} openTeammate={openTeammate} />}
+      {desk === undefined ? failed === undefined ? <Loading label="Loading your drafts" /> : null : draft === undefined ? <Home held={held} gone={open !== undefined} wide={wide} onOpen={onOpen} /> : <Opened key={draft.id} draft={draft} held={held} wide={wide} onBack={() => onOpen(undefined)} openTeammate={openTeammate} />}
     </div>
   );
 }
@@ -33,7 +46,7 @@ function useFocused() {
 }
 
 /** A box for a draft and for what to check it against, over the drafts sent before, or over the sample while there are none. */
-function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: string | undefined) => void }) {
+function Home({ held, gone, wide, onOpen }: { held: Held; gone: boolean; wide: boolean; onOpen: (id: string | undefined) => void }) {
   const { desk, add } = held;
   const drafts = desk?.drafts ?? [];
   const send = useSend(add);
@@ -82,9 +95,13 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
       <h2 ref={title} tabIndex={-1} className="fs-title">Check a draft before it goes out</h2>
       <p className="fs-quiet">Each claim is matched to the sentence that backs it. You see what is wrong, what nothing confirms, and what to say instead.</p>
       <form className="fs-send" onSubmit={(event) => void submit(event)}>
+        <div className="fs-both">
+        <div className="fs-side">
         <label htmlFor="fs-text">Your draft</label>
-        <textarea id="fs-text" className="fs-field" rows={6} placeholder="Paste an email, a report, release notes…" value={text} disabled={sending} aria-describedby="fs-room" onChange={(event) => setText(event.target.value)} />
+        <textarea id="fs-text" className="fs-field" rows={wide ? 14 : 6} placeholder="Paste an email, a report, release notes…" value={text} disabled={sending} aria-describedby="fs-room" onChange={(event) => setText(event.target.value)} />
         <Room id="fs-room" text={text} most={LONGEST.text} />
+        </div>
+        <div className="fs-side">
         <fieldset className="fs-by">
           <legend>Check it against</legend>
           <label>
@@ -96,7 +113,9 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
             A source of yours
           </label>
         </fieldset>
-        {!own ? null : (
+        {!own ? (
+          <p className="fs-quiet">Checker looks on the web and in this project’s files. For a summary or a follow-up, paste your notes instead: then only they count.</p>
+        ) : (
           <>
             <div className="fs-acts">
               <input className="fs-field fs-name" aria-label="What the source is" placeholder="What it is, such as Call notes" maxLength={80} value={name} disabled={sending} onChange={(event) => setName(event.target.value)} />
@@ -115,10 +134,12 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
                 }}
               />
             </div>
-            <textarea className="fs-field" aria-label="The source" rows={6} placeholder="Paste the notes, transcript, contract or numbers the draft should agree with. Nothing else is used." value={source} disabled={sending} aria-describedby="fs-source-room" onChange={(event) => setSource(event.target.value)} />
+            <textarea className="fs-field" aria-label="The source" rows={wide ? 11 : 6} placeholder="Paste the notes, transcript, contract or numbers the draft should agree with. Nothing else is used." value={source} disabled={sending} aria-describedby="fs-source-room" onChange={(event) => setSource(event.target.value)} />
             <Room id="fs-source-room" text={source} most={LONGEST.against} />
           </>
         )}
+        </div>
+        </div>
         <div className="fs-acts">
           <Button type="submit" look="primary" disabled={!ready}>
             {sending ? "Sending" : "Check this draft"}
@@ -147,7 +168,7 @@ function Home({ held, gone, onOpen }: { held: Desk; gone: boolean; onOpen: (id: 
               Hide sample
             </Button>
           </p>
-          <Sample />
+          <Sample wide={wide} />
         </section>
       )}
       {drafts.length === 0 ? null : (
@@ -201,7 +222,7 @@ export function lineOf(draft: Draft, busy: boolean): string {
 }
 
 /** The sample, which only this page has. */
-function Sample() {
+function Sample({ wide }: { wide: boolean }) {
   const [draft, setDraft] = useState(SAMPLE);
   const [busy, setBusy] = useState(false);
   const [settled, setSettled] = useState(false);
@@ -234,6 +255,7 @@ function Sample() {
         draft={draft}
         busy={busy}
         fromStart
+        wide={wide}
         onSettled={setSettled}
         onReword={(claim, wording) => {
           if (step({ do: "reword", id: draft.id, claim: claim.id, wording })) setBusy(true);
@@ -246,7 +268,7 @@ function Sample() {
 }
 
 /** One of your drafts. */
-function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Desk; onBack: () => void } & Links) {
+function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; held: Held; wide: boolean; onBack: () => void } & Links) {
   const check = useCheck();
   const at = useBusy().has(draft.conversation);
   const stumble = useStumble(draft.conversation);
@@ -384,7 +406,7 @@ function Opened({ draft, held, onBack, openTeammate }: { draft: Draft; held: Des
           )}
         </div>
       )}
-      <Paper draft={draft} busy={busy} changes={changes} onSettled={setSettled} onReword={(claim, wording) => void reword(claim, wording)} onKeep={(claim, note) => void attempt(() => held.edit({ do: "keep", id: draft.id, claim: claim.id, note }))} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
+      <Paper draft={draft} busy={busy} wide={wide} changes={changes} onSettled={setSettled} onReword={(claim, wording) => void reword(claim, wording)} onKeep={(claim, note) => void attempt(() => held.edit({ do: "keep", id: draft.id, claim: claim.id, note }))} onRestore={(claim) => void attempt(() => held.edit({ do: "restore", id: draft.id, claim: claim.id }))} />
       {draft.read && !busy ? (
         <p className="fs-quiet">
           {draft.claims.length === 0 ? "Nothing here can be looked up: no numbers, dates, names or events." : `${left > 0 ? "" : "Only the underlined words were checked."}${draft.more ? ` This draft makes more claims than the ${MOST.claims} that are checked at a time.` : ""}`}

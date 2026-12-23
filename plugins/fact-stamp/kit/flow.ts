@@ -1,6 +1,7 @@
 /** The flow behind the screens: `show` is what they read, `edit` the one way they change it. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
+import { toReview } from "../ui/rules";
 import { pickStamper } from "./models";
 import { against, change, deskSchema, forScreens, readDesk, resources, writer } from "./store";
 
@@ -45,4 +46,11 @@ const show = defineView({
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: deskSchema, resources, execute: (_input, ctx) => forScreens(readDesk(ctx)) as never }),
 });
 
-export const createFlow = () => defineFlow({ kind: "fact-stamp", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show } })({ id: "fact-stamp" });
+/** The count on the page's tab: the newest draft's claims that wait for the writer. Older drafts don't nag. */
+const waiting = defineView({
+  scope: "user",
+  description: "How many claims of the newest draft wait for the writer.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readDesk(ctx).drafts[0]?.claims.filter(toReview).length ?? 0 }),
+});
+
+export const createFlow = () => defineFlow({ kind: "fact-stamp", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show, waiting } })({ id: "fact-stamp" });

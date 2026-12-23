@@ -118,6 +118,7 @@ describe("a draft's claims", () => {
   it("take a suggested wording in the claim's own shape", () => {
     expect(fitting("it was meant to be temporary.", "It was permanent")).toBe("It was meant to be temporary");
     expect(fitting("Retries five times.", "Retries three times.")).toBe("Retries five times.");
+    expect(fitting("Retries five times", "Retries three times.")).toBe("Retries five times.");
     expect(fitting("the same words", "the same words")).toBeNull();
     expect(fitting("x".repeat(LONGEST.claim + 1), "short")).toBeNull();
   });
@@ -258,7 +259,7 @@ describe("fact-stamp plugin", () => {
         say("One is disputed."),
       ],
       [
-        { verdict: "supports", why: "The notes give the same number.", wording: null },
+        { verdict: "supports", why: "The notes give the same number.", wording: "" },
         { verdict: "contradicts", why: "The notes say five.", wording: "retries five times" },
       ],
     );
@@ -287,7 +288,7 @@ describe("fact-stamp plugin", () => {
   it("shows the second model a claim where it stands, when the draft says the same words twice", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "k");
     const twice = `The mail queue retries three times. ${"It does other things as well. ".repeat(20)}The print queue retries three times.`;
-    const { resolver, judge } = twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["retries three times", "retries three times"] }), READ, put("c2", "The print queue retries three times."), say("Done.")], [{ verdict: "supports", why: "The notes say so.", wording: null }]);
+    const { resolver, judge } = twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["retries three times", "retries three times"] }), READ, put("c2", "The print queue retries three times."), say("Done.")], [{ verdict: "supports", why: "The notes say so.", wording: "" }]);
     const app = await openPlugin(SLUG, { model: resolver });
     write("notes.md", "The print queue retries three times.\n");
     await add(app, { text: twice });
@@ -310,7 +311,7 @@ describe("fact-stamp plugin", () => {
         put("c1", "The queue was painted blue"),
         say("Stopped."),
       ],
-      [{ verdict: "unclear", why: "It is about paint.", wording: null }],
+      [{ verdict: "unclear", why: "It is about paint.", wording: "" }],
     );
     const app = await openPlugin(SLUG, { model: resolver });
     write("notes.md", "The queue was painted blue.\n");
@@ -358,7 +359,7 @@ describe("fact-stamp plugin", () => {
         say("One is disputed."),
       ],
       [
-        { verdict: "supports", why: "Same number.", wording: null },
+        { verdict: "supports", why: "Same number.", wording: "" },
         { verdict: "contradicts", why: "Five.", wording: "retries five times" },
       ],
     );
@@ -370,6 +371,9 @@ describe("fact-stamp plugin", () => {
     expect(told(1)).toContain("It retries five times.");
     expect(told(4)).toContain("aren't on any page or file you opened, or in the source");
     expect(judge).toHaveLength(2);
+    // A "by Friday" in the notes would be unclear against today's date, and it agrees with the draft.
+    expect(judge[0]!.prompt).toContain("Take it as current");
+    expect(judge[0]!.prompt).not.toContain("Today is");
     const [draft] = (await shown(app)).drafts;
     expect(draft!.claims.map((one) => one.stamp)).toMatchObject([
       { kind: "checked", source: { title: "Call notes", at: "" } },
@@ -391,7 +395,7 @@ describe("fact-stamp plugin", () => {
       },
       [
         { verdict: "contradicts", why: "Five.", wording: "retries five times" },
-        { verdict: "supports", why: "Five.", wording: null },
+        { verdict: "supports", why: "Five.", wording: "" },
       ],
     );
     app = await openPlugin(SLUG, { model: resolver });
