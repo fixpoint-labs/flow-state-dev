@@ -62,7 +62,7 @@ afterEach(async () => {
   await closePlugins();
 });
 
-/** Chief of Staff files one task for Writer, who asks before finishing. */
+/** A team with one task: Writer has it, and asks before finishing. */
 function scriptedTeam(): ModelResolver {
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options): Promise<GeneratorModelResult> => {
     const tools = (options.tools ?? []).map((tool) => tool.name);
@@ -82,14 +82,14 @@ function scriptedTeam(): ModelResolver {
 
 const open = async (options: Parameters<typeof openPlugin>[1] = {}, links: object = {}) => {
   const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, options), loadScreen<object>(SLUG, "listen-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-  const page = (fetcher: typeof fetch, sheet: boolean, row: boolean) => (
+  const page = (fetcher: typeof fetch, sheet: boolean, launch: boolean) => (
     <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-      {row ? <Launch /> : null}
+      {launch ? <Launch /> : null}
       {sheet ? <Sheet {...links} /> : null}
     </FlowProvider>
   );
   const drawn = render(page(app.fetcher, true, true));
-  return { app, draw: (sheet: boolean, row = true, fetcher = app.fetcher) => drawn.rerender(page(fetcher, sheet, row)) };
+  return { app, draw: (sheet: boolean, launch = true, fetcher = app.fetcher) => drawn.rerender(page(fetcher, sheet, launch)) };
 };
 const button = (name: string) => screen.findByRole("button", { name }, { timeout: 5_000 });
 const missing = () => document.querySelectorAll('[data-missing="true"]').length;
@@ -103,8 +103,8 @@ describe("soundscape screens", () => {
 
     fireEvent.click(await button("Play"));
     expect(contexts).toHaveLength(1);
-    const kinds: string[] = [];
-    thePlayer().onNote((note) => kinds.push(note.kind));
+    const sounds: string[] = [];
+    thePlayer().onNote(({ kind: sound }) => sounds.push(sound));
     // Closing the sheet leaves it playing.
     draw(false);
     expect(await screen.findByText("Playing · nobody working")).toBeTruthy();
@@ -117,12 +117,12 @@ describe("soundscape screens", () => {
     draw(true);
     expect(await screen.findByText("Draft the launch note")).toBeTruthy();
     expect(missing()).toBe(1);
-    expect(kinds).not.toContain("landing");
+    expect(sounds).not.toContain("landing");
 
     fireEvent.change(screen.getByLabelText(`Answer: ${QUESTION}`), { target: { value: "Yes, name it" } });
     fireEvent.click(await button("Answer"));
-    await waitFor(() => expect(kinds.filter((kind) => kind === "landing")).toHaveLength(1), { timeout: 15_000 });
-    await waitFor(() => expect(kinds.filter((kind) => kind === "chime").length).toBeGreaterThanOrEqual(3), { timeout: 15_000 });
+    await waitFor(() => expect(sounds.filter((sound) => sound === "landing")).toHaveLength(1), { timeout: 15_000 });
+    await waitFor(() => expect(sounds.filter((sound) => sound === "chime").length).toBeGreaterThanOrEqual(3), { timeout: 15_000 });
     await waitFor(() => expect(missing()).toBe(0));
 
     fireEvent.click(await button("Pause"));
@@ -148,16 +148,16 @@ describe("soundscape screens", () => {
     fireEvent.click(sample);
     expect(screen.getByText("Sample.")).toBeTruthy();
     expect(screen.getByText("3 working")).toBeTruthy();
-    const kinds: string[] = [];
-    thePlayer().onNote((note) => kinds.push(note.kind));
+    const sounds: string[] = [];
+    thePlayer().onNote(({ kind: sound }) => sounds.push(sound));
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(screen.getByText("2 working")).toBeTruthy();
-    expect(kinds.filter((kind) => kind === "chime")).toHaveLength(3);
+    expect(sounds.filter((sound) => sound === "chime")).toHaveLength(3);
     await act(() => vi.advanceTimersByTimeAsync(6_000));
     expect(screen.getByText("1 stuck · 1 working")).toBeTruthy();
     expect(missing()).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "Answer Writer" }));
-    expect(kinds.filter((kind) => kind === "landing")).toHaveLength(1);
+    expect(sounds.filter((sound) => sound === "landing")).toHaveLength(1);
     expect(missing()).toBe(0);
     vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Remove sample" }));
