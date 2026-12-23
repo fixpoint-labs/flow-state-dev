@@ -37,6 +37,10 @@ with no page can't take text: **Open** would have nowhere to go.
 
 **What would change my mind:** the second and third plugins to use it need more fields.
 
+![Who owns the tool that sends text to a plugin. Chosen: one tool, Teammates' own. Instead of: each plugin adds a tool, or ships a teammate. Decides it: what the plugin puts in front of the model. Price: it has to be built, and carries only a title and text](figures/d1-who-owns-the-tool.svg)
+
+It comes down to what a plugin puts before the model: both others add more than one short line.
+
 <a name="d2"></a>
 ## D2 · Sending doesn't wait for your approval
 
@@ -51,6 +55,10 @@ Builder's review checks it.
 
 **What would change my mind:** a plugin that acts on text when it arrives. That one should ask first.
 
+![Does a send wait for your approval. Chosen: send at once and show a line. Instead of: an approval card each time. Decides it: what you do after asking. Price: a hostile file could leave an unwanted draft](figures/d2-no-approval.svg)
+
+It comes down to what you do after asking: a card asks again for what you just asked for.
+
 <a name="d3"></a>
 ## D3 · Chief of Staff, Writer and Researcher can send
 
@@ -59,6 +67,10 @@ Builder's review checks it.
 | **Instead of** | Chief of Staff alone, or every teammate |
 | **Because** | They are the ones whose replies are text you'd take further. The list costs a few words each turn, so a teammate that never sends shouldn't carry it |
 | **Locks in** | Nothing. A teammate gets it by one line in its own file, one you hired included |
+
+![Which teammates can send. Chosen: Chief of Staff, Writer and Researcher. Instead of: Chief of Staff alone, or every teammate. Decides it: whose replies you take further. Price: a few words in three teammates' turns](figures/d3-who-can-send.svg)
+
+It comes down to whose text you take further: Chief of Staff alone leaves out two of them.
 
 ## Decided, not asked
 
