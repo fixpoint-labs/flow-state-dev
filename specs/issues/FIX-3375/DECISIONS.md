@@ -28,7 +28,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Skipping stream retries: a provider error after output started fails the turn, with the half answer kept and the error named, as today. Also, inside "retry": the SDK's automatic `streamRetries: N` |
 | **Because** | The errors a provider sends mid-answer are mostly load errors (overloaded, a 5xx relayed in the stream) that a second call clears, and the turn has already paid for its earlier steps; failing it throws them away. AI SDK 7.1 reruns only the failing step and keeps earlier steps and their tool results. One retry, and only when the provider marks the error retryable, because `streamRetries: N` retries every mid-answer error part, retryable or not (POC case C), and a content refusal should not be asked twice. Philosophy tenet 2: the framework absorbs what serves every app; an app cannot do this itself, since the seam is inside the adapter |
-| **Locks in** | Every generator on the AI SDK adapter retries a retryable mid-answer error once, with no option to turn it off. A second model call's cost on that path. The person sees the half answer vanish and the new one stream (D2). Skipping stays a one-line change in the adapter if it is ever wanted |
+| **Locks in** | Every generator on the AI SDK adapter retries a retryable mid-answer error once, with no option to turn it off. A second model call's cost on that path. The person sees the half answer vanish and the new one stream (D2). While a retry is possible the SDK holds a step's tool-input parts until the step ends, so live tool-argument progress arrives in one burst at step end, on every generator. One retry is also the SDK's ceiling for a retry `onError` asks for (one per step), so more than one would need an SDK change. Skipping stays a one-line change in the adapter if it is ever wanted |
 
 ![D1: what a turn does when the provider errors mid-answer. Retry once, retryable errors only, chosen, beside skip and fail the turn as today. Decides it: an overloaded error that a second call clears no longer loses the turn and its earlier steps. Price: one more model call on that path, and text that vanishes and restarts. Tie: a non-retryable error or a dropped connection fails the turn either way. Flips if: mid-answer errors from our providers are mostly not transient](figures/d1-retry-once.svg)
 
@@ -76,34 +76,61 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
 - **The convergence point** is the generator's stream-chunk handler (`handleGeneratorStreamChunk`):
   every producer of `step_reset` (the AI SDK adapter, the fallback list, a custom
   `GeneratorModel`) reaches the person only through it. It rewinds `s.accumulated` to its
-  length when the step began (the paragraph break included) and re-places the message's
-  current part with `content.added`. Both stream loops (the SDK-owned `stream` and the
-  framework-owned `streamStep`) go through it.
-- **Seeing the retry.** The adapter counts calls to its `experimental_transform` factory; the
-  SDK calls it once per attempt, in order with the parts (POC). A call that is not followed by
-  `start-step` is a retry of the same step, and the adapter yields `step_reset` there. The
-  implementer may use another seam with the same property; the POC is the bar.
-- **Which errors.** "Retryable" is the rule the SDK already applies to a stream error before
-  output: `isRetryable` on its exported `StreamProviderError` (which it builds from a
+  length when the step began and re-places the message's current part with `content.added`.
+  The paragraph break between steps is a loop local used up on the first delta
+  (`generator.ts` stream loop), so a rewind past it re-arms it, or the new answer joins
+  the earlier step's text. A `step_reset` before the step has shown any text is a no-op:
+  no `content.added` for a message that was never added (a retry before output also
+  starts a new SDK attempt). On the SDK adapter the generator always takes the
+  framework-owned `streamStep` path, one call per step, so "when the step began" is the
+  start of the call. On the legacy SDK-owned `stream` path one message spans SDK steps:
+  there the rewind goes to the start of the call, under the same "no FSD tool ran" guard
+  as D3.
+- **Every reader of `content.added` replaces the part.** The client store (drops queued
+  deltas for the part, as `content.done` does), the engine's response emitter (its
+  in-flight item snapshot, today updated by `content.delta` only, replaces the part, so a
+  reload, a resume and a failed turn's stored message agree with the live view), `fsdev
+  run` (a `content_added` line) and `fsdev chat` (ends the line, a short "retrying" note,
+  the new text on a fresh line). `streaming.md`'s contract table and `items.md` change
+  with it. Replaying `content.added` on resume stays correct: each replaces.
+- **Seeing the retry.** The SDK builds a new `experimental_transform` for each stream
+  segment: the first, and one after each retry boundary, never one per step
+  (`core-CVyPd2y8.js`, segment split). So every build after the first is a retry. The
+  adapter's transform puts a marker part at the head of each such segment, and the
+  adapter yields `step_reset` when it reads the marker. A counter read out of band is not
+  enough: the SDK builds the next transform when the next segment is first pulled, which
+  the pipeline's buffering can do before the adapter has read the failed attempt's last
+  parts, so the tail of attempt one would land after the rewind. The marker travels in
+  order with the parts. A flag set in `onError` has the same problem.
+- **Which errors.** Core's `isRetryableError` (`fallbackModel.ts`), the rule the fallback
+  list already uses, asked in the adapter's `onError`. It reads an error's `isRetryable`,
+  which the SDK's exported `StreamProviderError` carries (the SDK builds it from a
   provider's error part, reading `isRetryable`, the status code, or a message such as
-  "overloaded") or on an `APICallError`. Read in the adapter's `onError`. One retry per step,
-  through `streamRetries: 0` and `onError` returning `{ retry: true }`. The goal's `fatal` leg
-  holds it on a real provider package.
+  "overloaded"). One rule, not a third: the mechanism list already flags two
+  `isRetryableError` functions. One retry per step, through `streamRetries: 0` (passed
+  explicitly) and `onError` returning `{ retry: true }`. The goal's `fatal` leg holds it on
+  a real provider package.
 - **Reasoning.** A reasoning item from the failed attempt that is still open is rewound like
   the text. One that already finished stays a finished item (reasoning is a record of work,
-  not the answer), and the new attempt's reasoning opens a new item. Never one item holding
-  both.
+  not the answer), and the new attempt's reasoning opens a new item: the generator's
+  per-call reasoning state (`reasoningItemId`, `reasoningStarted`) is reset at the rewind.
+  Never one item holding both.
 - **Tool input in progress.** The SDK holds back tool parts while a retry is possible, so a
-  failed attempt's half tool call never reaches FSD. Nothing to withdraw.
+  failed attempt's half tool call never reaches FSD. Nothing to withdraw. The price, live
+  tool-input progress arriving at step end, is on D1.
 - **History.** The stored message is the rewound text, and the next step's messages come from
   the SDK's settled result, which already holds only the finished attempt (POC). No history
   change.
-- **The trace.** The generator's model-call trace records each withdrawn attempt: the error
-  and that a retry or a fallback followed. Shape is the implementer's.
+- **The trace.** The generator's model-call trace records the adapter's withdrawn attempt:
+  the error and that a retry followed. Shape is the implementer's. Why a fallback list
+  moved on is FIX-3373's.
 - **The fallback guard** moves on mid-answer only for a retryable error and only when no FSD
   tool ran in the failed call; the existing load-failure guard is unchanged.
-- **Not configurable.** No generator option. One retry, retryable only, is the safe point;
-  a count is additive later if a real case asks.
+- **Not configurable.** No generator option. One retry, retryable only, is also the most the
+  SDK allows for a retry `onError` asks for (one per step); a higher count would retry
+  non-retryable errors too (`streamRetries: N`) or need an SDK change.
+- **Watch.** The SDK defines a `reset-step` part for its UI stream and nothing in 7.1.16 sends
+  it. If a later SDK release signals a retry in `fullStream`, the marker can go.
 - **Name.** `step_reset` mirrors the SDK's own `reset-step` UI part ("removes all message
   parts added during the current step"), in the chunk union's snake case. Not in the
   glossary's retired words; the implementation PR adds it to the glossary's chunk entry if one
@@ -137,8 +164,10 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
   - D: `streamRetries: 0` with `onError` returning `{ retry: true }` only when retryable
     retries once; E: a non-retryable error is not retried; F: a second failure is not retried.
   - G: a dropped connection (a thrown read error) is not retried in any setting.
-  - The `experimental_transform` factory is called once per attempt, at the seam, in order
-    with the parts the reader sees.
+  - The `experimental_transform` factory is called once per attempt. In the mock its call
+    landed at the seam, but validation found the SDK makes the call when the next segment
+    is first pulled, which buffering can move ahead of the reader. Hence a marker part in
+    the stream, not the call itself.
 - `client-reset/reset.mts` (the real client request store): `content.added` with the kept
   text on the same part withdraws the half answer when flushed per event; when the half
   delta and the reset land in the same frame, the queued delta comes back
@@ -150,7 +179,24 @@ None yet.
 
 ## Analysis
 
-Pending.
+2026-12-23 · watermark: FIX-3375 filed 2026-12-22, `main` at 04fceaaab · **Right approach, with changes.**
+
+- **Reuse.** Three Adds compose existing pieces. One fold: use core's `isRetryableError`, not a third retryability rule. *Folded.*
+- **Prior art.** LangChain and Agno don't fall back after streaming starts. Mastra retries mid-stream errors only when retryable (D1's rule) and doesn't say what happens to the text. The SDK's own UI `reset-step` withdraws a step's parts, but nothing sends it. FSD's withdrawal goes further. *Recorded.*
+- **Other shapes.** The transform seam is right. A flag set in `onError` comes out of order. The "no start-step" test was not needed. *Folded* (the seam is now a marker in the stream, from validation).
+- **New since.** FIX-3373 overlaps the trace bullet. *Folded:* the trace records the retry only, and the fallback reason stays FIX-3373's. FIX-3363 is the base.
+- **Necessity.** Right size. Bare `streamRetries` was rightly rejected.
+- **Ergonomics.** The callback retry is capped at one by the SDK, so "not configurable" is forced. *Folded* into Not configurable and the goal's If wrong. *Watch* line added for a future SDK signal.
+- **Concerns.** The `fsdev` readers showed both answers. *Folded:* both are in scope, plus a people row. The block `retry` policy still doubles. *Filed* as FIX-3376.
+
+Validation (2026-12-23, technical and scope, then goal, blind):
+
+- The engine snapshot ignores `content.added`, so a reload or a failed turn holds both attempts. *Folded:* the engine is in scope, and the contract table changes.
+- An out-of-band transform counter can rewind before attempt one's tail is read. *Folded:* a marker part in the stream. A reset before any text is a no-op.
+- Tool-input parts are held while a retry is possible. *Folded* into D1's Locks in and What changes.
+- The paragraph break and the reasoning state need a reset. *Folded* into Decided, not asked.
+- The docs line missed the models reference *Stream* table and the items reference. *Folded.*
+- The goal check would pass a buffered answer, a whole-message reset, and an unnamed error. *Folded:* a frame check, a `multi-step` leg, named-error checks, four readings each reported on its own, and the run details.
 
 ## How it got here
 
@@ -158,3 +204,7 @@ Pending.
   the SDK shows both attempts' text with no seam, so the spec is the withdrawal FSD needs
   (built on `content.added` and the SDK's per-attempt transform call) with the retry and
   FIX-3372's fallback case on top.
+- **Analysis and validation** — `content.added` replaces a part in every reader (the engine
+  snapshot and both `fsdev` readers joined the client), the seam became a marker in the
+  stream, retryability reuses `isRetryableError`, and the goal check grew a frame check and a
+  `multi-step` leg. Direction unchanged.
