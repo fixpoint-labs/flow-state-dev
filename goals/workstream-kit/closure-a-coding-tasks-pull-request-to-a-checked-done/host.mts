@@ -4,8 +4,8 @@
  *
  * - **The harness**, `goal-coder`, opens its pull requests itself, with `gh pr create`, as the
  *   agents' GitHub account. Woken again, it looks at its pull request as a coding agent does, and
- *   answers the first of two things it finds on the commit it is on: a review thread, or a red
- *   check. It starts nothing by itself, so a wake GitHub's poll never delivers is a fix never made;
+ *   answers the first of two things on the commit it is on: a review thread it finds there, or a
+ *   red check its prompt tells it of. It starts nothing by itself, so a wake GitHub's poll never delivers is a fix never made;
  *   whether the words reached the task too is the run's own check, on the task's steers.
  * - **The reviewer**, Teammates' `pullRequestReview`, posts one review on the head it reads, as the
  *   operator. It leaves a thread on a pull request's first review, and on every one when the title
@@ -128,7 +128,8 @@ const coder: Harness = {
             const [pull] = (await github("GET", `pulls?state=open&head=${REPO.split("/")[0]}:${branch}`)) as any[];
             const threads = pull === undefined ? [] : ((await github("GET", `pulls/${pull.number}/comments?per_page=100`)) as any[]);
             const threaded = threads.some((thread) => String(thread.body).includes(`GOAL-THREAD ${head}`));
-            const red = ((await github("GET", `commits/${head}/check-runs`)).check_runs as any[]).some((run) => run.conclusion === "failure");
+            // Red CI is acted on when the task is told of it, not when it is there to see: another wake may come first.
+            const red = input.prompt.includes("conclusion: failure") && input.prompt.includes(`head: ${head}`);
             if (threaded && plan === "never-approved") {
               push(file, ["ci: green", `after: ${head}`], "goal: answer the review");
               did = "answered the review with a push";
@@ -137,6 +138,8 @@ const coder: Harness = {
               push(file, ["ci: red", `after: ${head}`], "goal: answer the review");
               did = "answered the review with a push that breaks CI";
             } else if (red) {
+              // A fix takes an agent a while. An instant one would replace the head before anything could review it.
+              await new Promise((done) => setTimeout(done, 30_000));
               push(file, ["ci: green", `after: ${head}`], "goal: fix CI");
               did = "fixed CI with a push";
             }

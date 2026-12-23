@@ -310,7 +310,9 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
 
     // Three heads: the first, the answer to the review (which breaks CI), and the fix. Each reviewed.
     const at = async (milestone: string) => (await entries()).find((e) => e.session === session && e.milestone === milestone);
-    const ready = await until(async () => ((await headsOf(github, n)).length >= ROUNDS ? at("merged") : undefined), (e) => e !== undefined, { ms: 6 * STEP_MS, every: 3_000 });
+    // A head is news to the workstream at the next poll: until then it still waits on the merge of the head before.
+    const lastReviewed = (e: Entry) => e.history.some((line) => line.startsWith(`reviewed #${ROUNDS}`));
+    const ready = await until(async () => ((await headsOf(github, n)).length >= ROUNDS ? at("merged") : undefined), (e) => e !== undefined && lastReviewed(e), { ms: 6 * STEP_MS, every: 3_000 });
     const heads = over("heads GitHub has", await headsOf(github, n));
     const reviews = over("reviews GitHub has", await reviewsOf(github, n));
     const perHead = heads.map((sha) => reviews.filter((r) => r.commit_id === sha && by(session)(r)).length);
