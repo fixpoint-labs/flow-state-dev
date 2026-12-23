@@ -22,19 +22,6 @@ export function Launch({ name, line }: { name: string; line: string }) {
   );
 }
 
-/** The first screen: what this is in one line, and one thing to do. */
-export function Welcome({ title, children, body, actions }: { title: string; children: ReactNode; body?: ReactNode; actions: ReactNode }) {
-  return (
-    <div className="pw-welcome">
-      <PluginIcon size={64} />
-      <h2>{title}</h2>
-      <p>{children}</p>
-      {body === undefined ? null : <div className="pw-welcome-body">{body}</div>}
-      <div className="pw-welcome-actions">{actions}</div>
-    </div>
-  );
-}
-
 /** Shown until the first read lands. */
 export function Loading({ label = "Loading" }: { label?: string }) {
   return (
@@ -52,20 +39,6 @@ export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: 
     <div role="alert" className="pw-note" data-tone="problem">
       <span>{children}</span>
       {onRetry === undefined ? null : <Button onClick={onRetry}>Try again</Button>}
-    </div>
-  );
-}
-
-/** Says the data on screen is a sample, and removes it in one press. */
-export function SampleNote({ children, onRemove, busy }: { children: ReactNode; onRemove: () => void; busy?: boolean }) {
-  return (
-    <div className="pw-note" data-sample>
-      <span>
-        <strong>Sample.</strong> {children}
-      </span>
-      <Button onClick={onRemove} disabled={busy}>
-        Remove sample
-      </Button>
     </div>
   );
 }
