@@ -137,6 +137,7 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
   const asking = beside?.kind === "question" || (table != null && documents.length > 0 && questions.length === 0);
   const reading = documents.filter((document) => questions.some((question) => stateOf(document, question, now).kind === "reading")).length;
   const unread = counts.open + counts.failed;
+  const failures = new Set(documents.flatMap((document) => questions.flatMap((question) => stateOf(document, question, now)).flatMap((state) => (state.kind === "failed" ? [state.why] : []))));
   const exported = (write: typeof tableCsv, name: string) => () => saveAs(name, write(table!, all, now));
   const grid = {
     documents: lines,
@@ -275,6 +276,7 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
               <span>
                 {unread === 1 ? "1 question has no answer yet." : `${unread} questions have no answer yet.`}
                 {counts.failed === 0 ? "" : counts.failed === 1 ? " Reading it didn't work." : ` Reading didn't work for ${counts.failed} of them.`}
+                {failures.size === 1 ? ` ${[...failures][0]}` : ""}
               </span>
               <Button onClick={() => void held.readAll()}>{counts.failed === 0 ? "Read the documents" : "Try again"}</Button>
             </div>

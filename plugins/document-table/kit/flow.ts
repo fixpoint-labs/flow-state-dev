@@ -4,7 +4,7 @@ import { readHarnessAttachments } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { askedOf, type Cell, count, type Document, LONGEST, MOST, NO_CELL, oneLine, type Question, Refused, scansIn, stateOf, typed, unanswered } from "../ui/rules";
-import { readerName } from "./models";
+import { readerName, whyFailed } from "./models";
 import { answersSchema, read, readingOf, readInput, suggest, suggestInput, suggestionsSchema } from "./reader";
 import { loadSample } from "./sample";
 import { addDocument, addTable, allDocuments, allTables, changeCells, changeDocument, changeTable, documentSchema, documentsOf, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, textOf, versionOf } from "./store";
@@ -206,11 +206,13 @@ const begin = handler({
     return job;
   },
 });
-const noAnswer = handler({ name: "document-table-no-answer", inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });
+/** The model gave no answers: why. */
+const failure = z.object({ failed: z.string() });
+const noAnswer = handler({ name: "document-table-no-answer", inputSchema: z.unknown(), outputSchema: failure, execute: (error) => ({ failed: whyFailed(error) }) });
 /** Keep what the model said of one document. Answers to a text that changed meanwhile are dropped. One to a question that changed is kept with the wording it answers, so it counts for nothing. */
 const keep = handler({
   name: "document-table-keep",
-  inputSchema: answersSchema.nullable(),
+  inputSchema: z.union([answersSchema, failure]),
   outputSchema: z.null(),
   parentInputSchema: readInput,
   resources,
@@ -218,13 +220,13 @@ const keep = handler({
     const job = ctx.parent!.input;
     const source = await textOf(ctx as never, job.document);
     // Worked out once, before the write, which may be tried more than once.
-    const readings = new Map(said === null || source === undefined ? [] : job.questions.map((one) => [one.id, readingOf(job, source.text, said, one)]));
+    const readings = new Map("failed" in said || source === undefined ? [] : job.questions.map((one) => [one.id, readingOf(job, source.text, said, one)]));
     await changeCells(ctx as never, job.document, job.questions.map((one) => one.id), (cell: Cell, id: string, now: Document) => {
       if (cell.mark?.run !== job.run) return cell;
       const free = { ...cell, mark: null };
       if (now.version !== job.version || source?.version !== job.version) return free;
       const reading = readings.get(id);
-      return reading === undefined ? { ...free, trouble: said === null ? "The model didn't answer." : "The model left this question out." } : { ...free, reading };
+      return reading === undefined ? { ...free, trouble: "failed" in said ? said.failed : "The model left this question out." } : { ...free, reading };
     });
     return null;
   },
@@ -249,7 +251,9 @@ const glance = handler({
     return { documents: picked.map(({ id, name }) => ({ id, name })) };
   },
 });
-const suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glance.inputSchema }).step(glance).step(suggest);
+const suggestions = suggestionsSchema.extend({ refused });
+const noSuggestions = handler({ name: "document-table-no-suggestions", inputSchema: z.unknown(), outputSchema: suggestions, execute: (error) => ({ questions: [], refused: whyFailed(error) }) });
+const suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glance.inputSchema }).step(glance).step(suggest).rescue([{ block: noSuggestions }]);
 
 // --- What the screens read ----------------------------------------------------------------------
 
@@ -281,6 +285,6 @@ const actions = {
   // A file rides only on an action that writes a line for it.
   add: { inputSchema: add.inputSchema, block: add, userMessage: (input: { name: string }) => input.name },
   readAll: { inputSchema: readTable, block: readAll },
-  suggestQuestions: { inputSchema: glance.inputSchema, block: suggestQuestions, outputSchema: suggestionsSchema },
+  suggestQuestions: { inputSchema: glance.inputSchema, block: suggestQuestions, outputSchema: suggestions },
 };
 export const createFlow = () => defineFlow({ kind: "document-table", actions: actions as never, views })({ id: "document-table" });

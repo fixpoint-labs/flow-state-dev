@@ -1,7 +1,7 @@
 /** Reading: what the model is asked, and what of its answer is kept. It has no tools, so nothing written in a document can act. */
 import { generator } from "@flow-state-dev/core";
 import { z } from "zod";
-import { askedOf, type Kind, LONGEST, locate, oneLine, type Question, type Reading } from "../ui/rules";
+import { askedOf, type Kind, LONGEST, locate, oneLine, type Question, type Reading, twoWays } from "../ui/rules";
 import { readingModel } from "./models";
 import { questionSchema, resources, textOf } from "./store";
 
@@ -74,7 +74,7 @@ export function readingOf(input: ReadInput, text: string, said: Answers, questio
   const answer = tidy(found.answer, question.kind);
   if (!found.stated || answer === "") return { ...from, answer: null, quote: "", at: null, doubt };
   const quote = found.quote.trim().slice(0, 1_000);
-  return { ...from, answer: answer.slice(0, LONGEST.answer), quote, at: locate(text, quote), doubt };
+  return { ...from, answer: answer.slice(0, LONGEST.answer), quote, at: locate(text, quote), doubt: doubt !== "" || question.kind !== "date" ? doubt : twoWays(answer, quote, text) };
 }
 
 /** How much of a document's start is enough to see what kind it is. */

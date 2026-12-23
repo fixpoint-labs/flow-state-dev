@@ -83,11 +83,36 @@ export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim(
 
 const PAGE_MARK = /^\[page (\d+)(?::[^\]\n]*)?\]$/gm;
 
-/** Letters, digits and the marks that change a figure, each with its place. PDFs break lines, hyphens and spaces anywhere, so none of those count. */
-/** `text` as {@link locate} compares it. */
-function essence(text: string, marks: boolean): { said: string; places: number[] } {
+type Line = { readonly start: number; readonly text: string };
+/** Each page's lines that hold words, and which of them are its running header or footer: at an edge of the page, and at one of another page too, but for the numbers in them. */
+function pagesOf(text: string): { lines: Line[]; running: Line[] }[] {
+  const marks = [...text.matchAll(PAGE_MARK)];
+  const pages = marks.map((mark, index) => {
+    const lines: Line[] = [];
+    let start = mark.index + mark[0].length;
+    for (const line of text.slice(start, marks[index + 1]?.index ?? text.length).split("\n")) {
+      if (line.trim() !== "") lines.push({ start, text: line });
+      start += line.length + 1;
+    }
+    return lines;
+  });
+  const bare = (line: Line): string => oneLine(line.text).replace(/\d+/g, "0");
+  const edges = pages.map((lines) => (lines.length <= 2 * EDGE ? lines : [...lines.slice(0, EDGE), ...lines.slice(-EDGE)]));
+  const on = new Map<string, number>();
+  for (const lines of edges) for (const said of new Set(lines.map(bare))) on.set(said, (on.get(said) ?? 0) + 1);
+  return pages.map((lines, index) => ({ lines, running: edges[index]!.filter((line) => on.get(bare(line))! > 1) }));
+}
+/** How many lines a running header or footer can take. */
+const EDGE = 4;
+
+/** `text` as {@link locate} compares it: letters, digits and the marks that change a figure, each with its place. PDFs break lines, hyphens and spaces anywhere, so none of those count. */
+function essence(text: string, marks: boolean, without: readonly Line[] = []): { said: string; places: number[] } {
   const skip = new Set<number>();
-  if (marks) for (const mark of text.matchAll(PAGE_MARK)) for (let at = 0; at < mark[0].length; at += 1) skip.add(mark.index + at);
+  const drop = (from: number, length: number) => {
+    for (let at = 0; at < length; at += 1) skip.add(from + at);
+  };
+  if (marks) for (const mark of text.matchAll(PAGE_MARK)) drop(mark.index, mark[0].length);
+  for (const line of without) drop(line.start, line.text.length);
   let said = "";
   const places: number[] = [];
   for (let at = 0; at < text.length; at += 1) {
@@ -109,7 +134,11 @@ const digit = (char: string | undefined): boolean => char !== undefined && /\d/.
 export function locate(text: string, quote: string): { start: number; end: number; page: number | null } | null {
   const wanted = essence(quote, false).said;
   if (wanted.length < 3) return null;
-  const { said, places } = essence(text, true);
+  const within = (without?: readonly Line[]) => whole(text, quote, wanted, essence(text, true, without));
+  // A sentence that runs over a page's end has the page's footer and the next one's header in its middle.
+  return within() ?? within(pagesOf(text).flatMap((page) => page.running));
+}
+function whole(text: string, quote: string, wanted: string, { said, places }: { said: string; places: number[] }): { start: number; end: number; page: number | null } | null {
   for (let from = said.indexOf(wanted); from !== -1; from = said.indexOf(wanted, from + 1)) {
     const start = places[from]!;
     const end = places[from + wanted.length - 1]! + 1;
@@ -144,8 +173,8 @@ function pageAt(text: string, at: number): number | null {
   return page;
 }
 
-/** How many of the document's pages are scans. */
-export const scansIn = (text: string): number => [...text.matchAll(/^\[page \d+: no text layer/gm)].length;
+/** How many of the document's pages are scans. One is still a scan with a header or a signing service's stamp printed over it. */
+export const scansIn = (text: string): number => pagesOf(text).filter(({ lines, running }) => lines.every((line) => running.includes(line) || /^\s*docusign envelope id/i.test(line.text))).length;
 
 // --- Answers by kind ----------------------------------------------------------------------------
 
@@ -210,13 +239,23 @@ export function typed(text: string, kind: Kind): string | null {
   return said;
 }
 
-/** Every figure in `text`, however its thousands are set apart: 12,500.00 and 12 500 and 12.500,00. */
+const SCALES: readonly (readonly [RegExp, number])[] = [
+  [/^(?:thousand|k)$/i, 1e3],
+  [/^lakh/i, 1e5],
+  [/^(?:mi|ml|mn|m$)/i, 1e6],
+  [/^crore/i, 1e7],
+  [/^b/i, 1e9],
+];
+/** Every figure in `text`, however its thousands are set apart: 12,500.00 and 12 500 and 12.500,00, 12,50,000 as in India, and 3.2 million. */
 const figures = (text: string): number[] =>
-  [...text.matchAll(/\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\1\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?/g)].flatMap(([said, apart]) => {
-    const whole = apart === undefined ? said : said.split(apart).join("");
+  [...text.matchAll(/(?:(\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?(?!\d))|\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\2\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?)(?:[\s-]?(thousand|lakhs?|millions?|millionen|mio|mln|mn|crores?|billion|bn)\b|([km])\b)?/gi)].flatMap(([all, indian, apart, word, letter]) => {
+    const unit = word ?? letter;
+    const said = unit === undefined ? all : all.slice(0, -unit.length).replace(/[\s-]$/, "");
+    const scale = unit === undefined ? 1 : SCALES.find(([name]) => name.test(unit))![1];
+    const whole = indian !== undefined ? said.replace(/,/g, "") : apart === undefined ? said : said.split(apart).join("");
     const figure = Number(whole.replace(",", "."));
     // "1.250" may also be one and a quarter.
-    return apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure];
+    return (apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure]).map((one) => (scale === 1 ? one : Math.round(one * scale * 100) / 100));
   });
 
 const NAMED: readonly (readonly [RegExp, string])[] = [
@@ -238,10 +277,20 @@ const isOtherCurrency = (currency: string, quote: string): boolean => {
 const NEGATIVE = /(?<![\w)])[-\u2212](?:[€£$]|[A-Z]{3}\s?)?\d[\d.,]*/g;
 const PERCENTAGE = /\d+(?:[.,]\d+)?\s*\)?\s*(?:%|per\s?cent|pct|pro[zc]ent)/gi;
 
-const MONTH = `(${MONTHS.join("|")})[a-z]*\\.?`;
+/** The months as other languages write them, whole and cut short. */
+const ELSEWHERE = new Map(
+  ["fr", "de", "es", "it", "pt", "nl", "da", "nb", "sv", "pl"].flatMap((language) =>
+    (["long", "short"] as const).flatMap((month) => {
+      const written = new Intl.DateTimeFormat(language, { day: "numeric", month, timeZone: "UTC" });
+      return MONTHS.map((_name, at) => [written.formatToParts(Date.UTC(2024, at, 1)).find((part) => part.type === "month")!.value.toLowerCase().replace(/\.$/, ""), at + 1] as const);
+    }),
+  ).filter(([name]) => /^\p{L}+$/u.test(name)),
+);
+const MONTH = `(?:${[...ELSEWHERE.keys()].sort((a, b) => b.length - a.length).join("|")}|(?:${MONTHS.join("|")})[a-z]*)\\.?`;
+const monthOf = (name: string): number => ELSEWHERE.get(name.toLowerCase().replace(/\.$/, "")) ?? MONTHS.findIndex((one) => name.toLowerCase().startsWith(one.toLowerCase())) + 1;
 /** 31 March 2027, 31st day of March, 2027, 31-Mar-27 · March 31, 2027 · March 2027 · 31.03.2027, 3/31/27 · 2027-03-31 · 03/2027 */
 const WRITTEN = [
-  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th)?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
+  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th|er|º)?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
   new RegExp(`\\b(?<name>${MONTH})\\s*(?<day>\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(?<year>\\d{4})(?!\\d)`, "gi"),
   new RegExp(`\\b(?<name>${MONTH})[\\s,/-]*(?:(?:of|de)\\s+)?(?<year>\\d{4})(?!\\d)`, "gi"),
   /(?<!\d)(?<day>\d{1,2})\s?\.\s?(?<month>\d{1,2})\s?\.\s?(?<year>\d{4}|\d{2})(?!\d)/g,
@@ -256,9 +305,27 @@ const datesIn = (quote: string): { year: number; month: number; day: number | nu
   WRITTEN.flatMap((written) =>
     [...quote.matchAll(written)].map(({ groups }) => {
       const { year, month, name, day } = groups!;
-      return { year: Number(year) + (year!.length === 2 ? 2000 : 0), month: name === undefined ? Number(month) : MONTHS.findIndex((one) => name.toLowerCase().startsWith(one.toLowerCase())) + 1, day: day === undefined ? null : Number(day) };
+      return { year: Number(year) + (year!.length === 2 ? 2000 : 0), month: name === undefined ? Number(month) : monthOf(name), day: day === undefined ? null : Number(day) };
     }),
   );
+
+const SLASHED = /(?<![\d/-])(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])/g;
+/** What is unsure about a `date` that its quote writes as 03/04/2026: the 3rd of April, or the 4th of March. Empty when the quote or the document's other dates settle it. */
+export function twoWays(date: string, quote: string, text: string): string {
+  const read = dateOf(date);
+  if (read === undefined || read.day === null || read.day > 12 || read.day === read.month) return "";
+  const written = [...quote.matchAll(SLASHED)].filter(([, one, , other, year]) => [`${read.day} ${read.month}`, `${read.month} ${read.day}`].includes(`${Number(one)} ${Number(other)}`) && read.year % 100 === Number(year) % 100);
+  if (written.length === 0) return "";
+  // Written out beside it, it is settled.
+  if (datesIn(quote.replace(SLASHED, " ")).some((one) => one.year === read.year && one.month === read.month && one.day === read.day)) return "";
+  const others = [...text.matchAll(SLASHED)].map(([, one, , other]) => [Number(one), Number(other)] as const);
+  const dayFirst = others.some(([one, other]) => one > 12 && one <= 31 && other <= 12);
+  const monthFirst = others.some(([one, other]) => other > 12 && other <= 31 && one <= 12);
+  const [say, turned] = [shown(date, "date"), shown(`${read.year}-${String(read.day).padStart(2, "0")}-${String(read.month).padStart(2, "0")}`, "date")];
+  if (dayFirst === monthFirst) return `${written[0]![0]} can be ${say} or ${turned}, and the document's other dates don't settle which.`;
+  if ((Number(written[0]![1]) === read.day) === dayFirst) return "";
+  return `The document's other dates put the ${dayFirst ? "day" : "month"} first, which would make this ${turned}.`;
+}
 
 /** Whether the figures of a date or an amount stand in the quoted words. Anything else was worked out from them. */
 export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
@@ -337,7 +404,8 @@ export function stateOf(document: Document, question: Question, now: number): St
     if (reading.answer !== check.read) return { kind: "look", why: `The ${what} changed since you checked this. You had: ${check.answer === null ? "Not stated" : shown(check.answer, question.kind)}.` };
     return { kind: "look", why: `The ${what} changed since you checked this. The answer reads the same.` };
   }
-  const unseen = reading.answer === null && document.scans > 0 ? `${document.scans === 1 ? "One page is a scan" : `${document.scans} pages are scans`} and couldn't be read. The answer may be there.` : "";
+  // An amendment is often a page signed and scanned in again, so even a plain answer may be out of date.
+  const unseen = document.scans > 0 ? `${document.scans === 1 ? "One page is a scan" : `${document.scans} pages are scans`} and couldn't be read. ${reading.answer === null ? "The answer may be there." : "It may say something else there."}` : "";
   const doubt = doubtOf(reading, question.kind) || unseen;
   return doubt === "" ? { kind: "unchecked" } : { kind: "look", why: doubt };
 }
@@ -405,16 +473,17 @@ const STATE_WORDS = { open: "Not answered", reading: "Not answered", failed: "No
 const stateWords = (state: State): string => (state.kind === "checked" ? (state.changed ? "Checked and changed by you" : "Checked by you") : STATE_WORDS[state.kind]);
 const isAnswered = (state: State): boolean => state.kind === "checked" || state.kind === "look" || state.kind === "unchecked";
 
-/** The table as it looks: one line per document, one column per question, and how many of its answers were checked. */
+/** The table as it looks: one line per document, one column per question, and how many of its answers were checked and how many are marked. */
 export function tableCsv(table: Table, documents: readonly Document[], now: number): string {
   return csv([
-    ["Document", ...table.questions.map((question) => question.text), "Answers checked"],
+    ["Document", ...table.questions.map((question) => question.text), "Answers checked", "Answers to look at"],
     ...documents.map((document) => {
       const states = table.questions.map((question) => stateOf(document, question, now));
       return [
         document.name,
         ...table.questions.map((question, at) => (isAnswered(states[at]!) ? (answerOf(document.cells[question.id]!) ?? "Not stated") : "")),
         `${states.filter((state) => state.kind === "checked").length} of ${states.length}`,
+        String(states.filter((state) => state.kind === "look").length),
       ];
     }),
   ]);

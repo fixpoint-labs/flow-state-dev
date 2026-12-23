@@ -18,9 +18,31 @@ var Refused = class extends Error {
 var askedOf = (question) => `${question.kind}:${oneLine(question.text).toLowerCase()}`;
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
 var PAGE_MARK = /^\[page (\d+)(?::[^\]\n]*)?\]$/gm;
-function essence(text, marks) {
+function pagesOf(text) {
+  const marks = [...text.matchAll(PAGE_MARK)];
+  const pages = marks.map((mark, index) => {
+    const lines = [];
+    let start = mark.index + mark[0].length;
+    for (const line of text.slice(start, marks[index + 1]?.index ?? text.length).split("\n")) {
+      if (line.trim() !== "") lines.push({ start, text: line });
+      start += line.length + 1;
+    }
+    return lines;
+  });
+  const bare = (line) => oneLine(line.text).replace(/\d+/g, "0");
+  const edges = pages.map((lines) => lines.length <= 2 * EDGE ? lines : [...lines.slice(0, EDGE), ...lines.slice(-EDGE)]);
+  const on = /* @__PURE__ */ new Map();
+  for (const lines of edges) for (const said of new Set(lines.map(bare))) on.set(said, (on.get(said) ?? 0) + 1);
+  return pages.map((lines, index) => ({ lines, running: edges[index].filter((line) => on.get(bare(line)) > 1) }));
+}
+var EDGE = 4;
+function essence(text, marks, without = []) {
   const skip = /* @__PURE__ */ new Set();
-  if (marks) for (const mark of text.matchAll(PAGE_MARK)) for (let at = 0; at < mark[0].length; at += 1) skip.add(mark.index + at);
+  const drop = (from, length) => {
+    for (let at = 0; at < length; at += 1) skip.add(from + at);
+  };
+  if (marks) for (const mark of text.matchAll(PAGE_MARK)) drop(mark.index, mark[0].length);
+  for (const line of without) drop(line.start, line.text.length);
   let said = "";
   const places = [];
   for (let at = 0; at < text.length; at += 1) {
@@ -39,7 +61,10 @@ var digit = (char) => char !== void 0 && /\d/.test(char);
 function locate(text, quote) {
   const wanted = essence(quote, false).said;
   if (wanted.length < 3) return null;
-  const { said, places } = essence(text, true);
+  const within = (without) => whole(text, quote, wanted, essence(text, true, without));
+  return within() ?? within(pagesOf(text).flatMap((page) => page.running));
+}
+function whole(text, quote, wanted, { said, places }) {
   for (let from = said.indexOf(wanted); from !== -1; from = said.indexOf(wanted, from + 1)) {
     const start = places[from];
     const end = places[from + wanted.length - 1] + 1;
@@ -58,7 +83,7 @@ function pageAt(text, at) {
   }
   return page;
 }
-var scansIn = (text) => [...text.matchAll(/^\[page \d+: no text layer/gm)].length;
+var scansIn = (text) => pagesOf(text).filter(({ lines, running }) => lines.every((line) => running.includes(line) || /^\s*docusign envelope id/i.test(line.text))).length;
 function amountOf(answer2) {
   const found = /^(-?[\d,]*\.?\d+)\s*([A-Z]{3}|%)?$/.exec(answer2.trim());
   if (found === null) return void 0;
@@ -112,10 +137,20 @@ function typed(text, kind3) {
   }
   return said;
 }
-var figures = (text) => [...text.matchAll(/\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\1\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?/g)].flatMap(([said, apart]) => {
-  const whole = apart === void 0 ? said : said.split(apart).join("");
-  const figure = Number(whole.replace(",", "."));
-  return apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure];
+var SCALES = [
+  [/^(?:thousand|k)$/i, 1e3],
+  [/^lakh/i, 1e5],
+  [/^(?:mi|ml|mn|m$)/i, 1e6],
+  [/^crore/i, 1e7],
+  [/^b/i, 1e9]
+];
+var figures = (text) => [...text.matchAll(/(?:(\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?(?!\d))|\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\2\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?)(?:[\s-]?(thousand|lakhs?|millions?|millionen|mio|mln|mn|crores?|billion|bn)\b|([km])\b)?/gi)].flatMap(([all, indian, apart, word, letter]) => {
+  const unit = word ?? letter;
+  const said = unit === void 0 ? all : all.slice(0, -unit.length).replace(/[\s-]$/, "");
+  const scale = unit === void 0 ? 1 : SCALES.find(([name]) => name.test(unit))[1];
+  const whole2 = indian !== void 0 ? said.replace(/,/g, "") : apart === void 0 ? said : said.split(apart).join("");
+  const figure = Number(whole2.replace(",", "."));
+  return (apart === "." || apart === "," ? [figure, Number(said.replace(",", "."))] : [figure]).map((one) => scale === 1 ? one : Math.round(one * scale * 100) / 100);
 });
 var NAMED = [
   [/€|\beuros?\b/i, "EUR"],
@@ -130,9 +165,18 @@ var isOtherCurrency = (currency, quote) => {
 };
 var NEGATIVE = /(?<![\w)])[-\u2212](?:[€£$]|[A-Z]{3}\s?)?\d[\d.,]*/g;
 var PERCENTAGE = /\d+(?:[.,]\d+)?\s*\)?\s*(?:%|per\s?cent|pct|pro[zc]ent)/gi;
-var MONTH = `(${MONTHS.join("|")})[a-z]*\\.?`;
+var ELSEWHERE = new Map(
+  ["fr", "de", "es", "it", "pt", "nl", "da", "nb", "sv", "pl"].flatMap(
+    (language) => ["long", "short"].flatMap((month) => {
+      const written = new Intl.DateTimeFormat(language, { day: "numeric", month, timeZone: "UTC" });
+      return MONTHS.map((_name, at) => [written.formatToParts(Date.UTC(2024, at, 1)).find((part) => part.type === "month").value.toLowerCase().replace(/\.$/, ""), at + 1]);
+    })
+  ).filter(([name]) => new RegExp("^\\p{L}+$", "u").test(name))
+);
+var MONTH = `(?:${[...ELSEWHERE.keys()].sort((a, b) => b.length - a.length).join("|")}|(?:${MONTHS.join("|")})[a-z]*)\\.?`;
+var monthOf = (name) => ELSEWHERE.get(name.toLowerCase().replace(/\.$/, "")) ?? MONTHS.findIndex((one) => name.toLowerCase().startsWith(one.toLowerCase())) + 1;
 var WRITTEN = [
-  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th)?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
+  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th|er|\xBA)?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
   new RegExp(`\\b(?<name>${MONTH})\\s*(?<day>\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(?<year>\\d{4})(?!\\d)`, "gi"),
   new RegExp(`\\b(?<name>${MONTH})[\\s,/-]*(?:(?:of|de)\\s+)?(?<year>\\d{4})(?!\\d)`, "gi"),
   /(?<!\d)(?<day>\d{1,2})\s?\.\s?(?<month>\d{1,2})\s?\.\s?(?<year>\d{4}|\d{2})(?!\d)/g,
@@ -145,9 +189,24 @@ var WRITTEN = [
 var datesIn = (quote) => WRITTEN.flatMap(
   (written) => [...quote.matchAll(written)].map(({ groups }) => {
     const { year, month, name, day } = groups;
-    return { year: Number(year) + (year.length === 2 ? 2e3 : 0), month: name === void 0 ? Number(month) : MONTHS.findIndex((one) => name.toLowerCase().startsWith(one.toLowerCase())) + 1, day: day === void 0 ? null : Number(day) };
+    return { year: Number(year) + (year.length === 2 ? 2e3 : 0), month: name === void 0 ? Number(month) : monthOf(name), day: day === void 0 ? null : Number(day) };
   })
 );
+var SLASHED = /(?<![\d/-])(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])/g;
+function twoWays(date, quote, text) {
+  const read2 = dateOf(date);
+  if (read2 === void 0 || read2.day === null || read2.day > 12 || read2.day === read2.month) return "";
+  const written = [...quote.matchAll(SLASHED)].filter(([, one, , other, year]) => [`${read2.day} ${read2.month}`, `${read2.month} ${read2.day}`].includes(`${Number(one)} ${Number(other)}`) && read2.year % 100 === Number(year) % 100);
+  if (written.length === 0) return "";
+  if (datesIn(quote.replace(SLASHED, " ")).some((one) => one.year === read2.year && one.month === read2.month && one.day === read2.day)) return "";
+  const others = [...text.matchAll(SLASHED)].map(([, one, , other]) => [Number(one), Number(other)]);
+  const dayFirst = others.some(([one, other]) => one > 12 && one <= 31 && other <= 12);
+  const monthFirst = others.some(([one, other]) => other > 12 && other <= 31 && one <= 12);
+  const [say, turned] = [shown(date, "date"), shown(`${read2.year}-${String(read2.day).padStart(2, "0")}-${String(read2.month).padStart(2, "0")}`, "date")];
+  if (dayFirst === monthFirst) return `${written[0][0]} can be ${say} or ${turned}, and the document's other dates don't settle which.`;
+  if (Number(written[0][1]) === read2.day === dayFirst) return "";
+  return `The document's other dates put the ${dayFirst ? "day" : "month"} first, which would make this ${turned}.`;
+}
 function isQuoted(answer2, quote, kind3) {
   if (kind3 === "amount") {
     const amount = amountOf(answer2);
@@ -191,7 +250,7 @@ function stateOf(document, question, now) {
     if (reading.answer !== check2.read) return { kind: "look", why: `The ${what} changed since you checked this. You had: ${check2.answer === null ? "Not stated" : shown(check2.answer, question.kind)}.` };
     return { kind: "look", why: `The ${what} changed since you checked this. The answer reads the same.` };
   }
-  const unseen = reading.answer === null && document.scans > 0 ? `${document.scans === 1 ? "One page is a scan" : `${document.scans} pages are scans`} and couldn't be read. The answer may be there.` : "";
+  const unseen = document.scans > 0 ? `${document.scans === 1 ? "One page is a scan" : `${document.scans} pages are scans`} and couldn't be read. ${reading.answer === null ? "The answer may be there." : "It may say something else there."}` : "";
   const doubt = doubtOf(reading, question.kind) || unseen;
   return doubt === "" ? { kind: "unchecked" } : { kind: "look", why: doubt };
 }
@@ -212,6 +271,25 @@ var KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3
 var NAMES = { "openai/gpt-6-luna": "GPT-6 Luna by OpenAI", "anthropic/claude-haiku-5-5": "Claude Haiku 5.5 by Anthropic", "google/gemini-3.8-flash": "Gemini 3.8 Flash by Google" };
 var usable = () => process.env.TEAMMATES_MODEL?.trim() || KNOWN.find((model) => describeModelRoute(model).available);
 var readingModel = () => usable() ?? KNOWN[0];
+function whyFailed(error) {
+  const said = [];
+  const statuses = [];
+  const look = (one, depth) => {
+    if (typeof one !== "object" || one === null || depth > 5) return;
+    const { message, statusCode, cause, errors } = one;
+    if (typeof message === "string") said.push(message);
+    if (typeof statusCode === "number") statuses.push(statusCode);
+    look(cause, depth + 1);
+    if (Array.isArray(errors)) for (const each of errors) look(each, depth + 1);
+  };
+  look(error, 0);
+  const says = (words) => words.test(said.join("\n"));
+  if (statuses.includes(402) || says(/budget|quota|credit balance|insufficient (?:funds|credit)|billing/i)) return "The model key has reached its spending limit. Raise it with the model's provider, then try again.";
+  if (statuses.includes(401) || statuses.includes(403) || says(/api key|no key|unauthori[sz]ed|authentication|no model is configured/i)) return "The model key is missing or was refused. Check it in Settings, then try again.";
+  if (statuses.includes(429) || says(/rate limit|too many requests/i)) return "The model is taking too many requests just now. Try again in a minute.";
+  if (says(/context length|context_length|context window|maximum context|(?:prompt|input) is too long/i)) return "It's too long for the model to read in one go. Split it into parts.";
+  return "The model didn't answer.";
+}
 var readerName = () => {
   const model = usable();
   return model === void 0 ? null : NAMES[model] ?? model;
@@ -379,7 +457,7 @@ function readingOf(input, text, said, question) {
   const answer2 = tidy(found.answer, question.kind);
   if (!found.stated || answer2 === "") return { ...from, answer: null, quote: "", at: null, doubt };
   const quote = found.quote.trim().slice(0, 1e3);
-  return { ...from, answer: answer2.slice(0, LONGEST.answer), quote, at: locate(text, quote), doubt };
+  return { ...from, answer: answer2.slice(0, LONGEST.answer), quote, at: locate(text, quote), doubt: doubt !== "" || question.kind !== "date" ? doubt : twoWays(answer2, quote, text) };
 }
 var GLANCE = 12e3;
 var suggestInput = z2.object({ documents: z2.array(z2.object({ id: z2.string(), name: z2.string() })) });
@@ -1101,23 +1179,24 @@ var begin = handler({
     return job;
   }
 });
-var noAnswer = handler({ name: "document-table-no-answer", inputSchema: z3.unknown(), outputSchema: z3.null(), execute: () => null });
+var failure = z3.object({ failed: z3.string() });
+var noAnswer = handler({ name: "document-table-no-answer", inputSchema: z3.unknown(), outputSchema: failure, execute: (error) => ({ failed: whyFailed(error) }) });
 var keep = handler({
   name: "document-table-keep",
-  inputSchema: answersSchema.nullable(),
+  inputSchema: z3.union([answersSchema, failure]),
   outputSchema: z3.null(),
   parentInputSchema: readInput,
   resources,
   execute: async (said, ctx) => {
     const job = ctx.parent.input;
     const source = await textOf(ctx, job.document);
-    const readings = new Map(said === null || source === void 0 ? [] : job.questions.map((one) => [one.id, readingOf(job, source.text, said, one)]));
+    const readings = new Map("failed" in said || source === void 0 ? [] : job.questions.map((one) => [one.id, readingOf(job, source.text, said, one)]));
     await changeCells(ctx, job.document, job.questions.map((one) => one.id), (cell, id2, now) => {
       if (cell.mark?.run !== job.run) return cell;
       const free = { ...cell, mark: null };
       if (now.version !== job.version || source?.version !== job.version) return free;
       const reading = readings.get(id2);
-      return reading === void 0 ? { ...free, trouble: said === null ? "The model didn't answer." : "The model left this question out." } : { ...free, reading };
+      return reading === void 0 ? { ...free, trouble: "failed" in said ? said.failed : "The model left this question out." } : { ...free, reading };
     });
     return null;
   }
@@ -1135,7 +1214,9 @@ var glance = handler({
     return { documents: picked.map(({ id: id2, name }) => ({ id: id2, name })) };
   }
 });
-var suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glance.inputSchema }).step(glance).step(suggest);
+var suggestions = suggestionsSchema.extend({ refused });
+var noSuggestions = handler({ name: "document-table-no-suggestions", inputSchema: z3.unknown(), outputSchema: suggestions, execute: (error) => ({ questions: [], refused: whyFailed(error) }) });
+var suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glance.inputSchema }).step(glance).step(suggest).rescue([{ block: noSuggestions }]);
 var view = (name, description, inputSchema, outputSchema, work) => defineView({ scope: "user", description, block: handler({ name, inputSchema, outputSchema, resources, execute: work }) });
 var reader = z3.string().nullable();
 var views = {
@@ -1161,7 +1242,7 @@ var actions = {
   // A file rides only on an action that writes a line for it.
   add: { inputSchema: add.inputSchema, block: add, userMessage: (input) => input.name },
   readAll: { inputSchema: readTable, block: readAll },
-  suggestQuestions: { inputSchema: glance.inputSchema, block: suggestQuestions, outputSchema: suggestionsSchema }
+  suggestQuestions: { inputSchema: glance.inputSchema, block: suggestQuestions, outputSchema: suggestions }
 };
 var createFlow = () => defineFlow({ kind: "document-table", actions, views })({ id: "document-table" });
 

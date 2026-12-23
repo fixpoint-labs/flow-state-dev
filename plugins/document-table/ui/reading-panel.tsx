@@ -1,7 +1,7 @@
 /** An answer beside the document it came from, open at its words, and what the user makes of it. */
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useOriginal, useText } from "./api";
-import { answerOf, type Document, findAll, KIND_NAME, type Kind, NO_CELL, type Question, Refused, shown, stateOf } from "./rules";
+import { answerOf, type Document, findAll, isCurrent, KIND_NAME, type Kind, NO_CELL, type Question, Refused, shown, stateOf } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 import { errorText } from "./shared/page";
 
@@ -66,7 +66,7 @@ export function ReadingPanel({
     // It would be stored as an answer to words the user hasn't seen.
     if (editing!.over !== over) {
       setTyping({ ...editing!, over });
-      setRefusal(`This was read again while you were typing${answer === undefined ? "" : `, and now says: ${answer === null ? "Not stated" : shown(answer, question.kind)}`}. Save again if yours still holds.`);
+      setRefusal(!isCurrent(cell, document, question) ? "The document or the question changed while you were typing, and it is being read again. Save again if yours still holds." : `This was read again while you were typing${answer === undefined ? "" : `, and now says: ${answer === null ? "Not stated" : shown(answer, question.kind)}`}. Save again if yours still holds.`);
       return;
     }
     try {
@@ -82,6 +82,8 @@ export function ReadingPanel({
       className="dt-panel"
       aria-labelledby={label}
       onKeyDown={(event) => {
+        // A key held down would go on pressing the next answer's button, and check answers nobody saw.
+        if (event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement) return event.preventDefault();
         if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         // Closes this, and leaves the table open.
         event.preventDefault();

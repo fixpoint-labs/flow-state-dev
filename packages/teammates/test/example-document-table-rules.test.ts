@@ -14,10 +14,12 @@ import {
   type Question,
   queue,
   type Reading,
+  scansIn,
   shown,
   sorted,
   stateOf,
   tableCsv,
+  twoWays,
   typed,
   unanswered,
 } from "../../../plugins/document-table/ui/rules";
@@ -49,6 +51,25 @@ describe("finding an answer's words", () => {
     expect(locate(TEXT, "")).toBeNull();
   });
 
+  it("finds a sentence that runs over a page's end, past the footer and the next page's header", () => {
+    const text = "[page 1]\nAcme Ltd Services Agreement\nPage 1 of 3\nIt is renewed unless a party gives\nConfidential\n[page 2]\nAcme Ltd Services Agreement\nPage 2 of 3\nwritten notice of 90 days.\nOther terms.\nConfidential\n[page 3]\nAcme Ltd Services Agreement\nPage 3 of 3\nSigned\nConfidential";
+    const at = locate(text, "It is renewed unless a party gives written notice of 90 days.")!;
+    expect(at.page).toBe(1);
+    expect(text.slice(at.start, at.end)).toMatch(/^It is renewed[^]*90 days$/);
+    // Only what is printed on the other pages too is passed over.
+    expect(locate(text, "It is renewed unless a party gives other terms")).toBeNull();
+    // A header is still a place an answer can stand.
+    expect(locate(text, "Services Agreement Page 2 of 3")!.page).toBe(2);
+  });
+
+  it("counts a page as a scan when all it holds is the header or stamp that every page has", () => {
+    const page = (number: number, words = "") => `[page ${number}]\nFenwick Partners Agreement\nPage ${number}\nDocuSign Envelope ID: 7C1F-0B52\n${words}`;
+    expect(scansIn([page(1, "The fee is 5."), page(2, "It ends in May."), page(3), page(4)].join("\n"))).toBe(2);
+    expect(scansIn("[page 1]\nWords\n[page 2: no text layer. A scanned page has no text to read here.]")).toBe(1);
+    expect(scansIn("[page 1]\nThe fee is 5.\n[page 2]\nExhibit A")).toBe(0);
+    expect(scansIn("[page 1]\nDocuSign Envelope ID: 7C1F")).toBe(1);
+  });
+
   it("finds every place of what the user searches for", () => {
     expect(findAll(TEXT, "FIFTEEN").map(({ start, end }) => TEXT.slice(start, end))).toEqual(["fif-\nteen"]);
     expect(findAll("notice, Notice, notices", "notice")).toHaveLength(3);
@@ -67,10 +88,11 @@ describe("what an answer counts as", () => {
     expect(state(cell({ reading: reading({ doubt: "Two clauses disagree." }) }))).toEqual({ kind: "look", why: "Two clauses disagree." });
   });
 
-  it("says a missing answer may stand on a page that is a scan", () => {
+  it("marks an answer when a page is a scan, which may hold it or change it", () => {
     const none = cell({ reading: reading({ answer: null, quote: "", at: null }) });
     expect(state(none).kind).toBe("unchecked");
-    expect(state(none, { scans: 1 })).toMatchObject({ kind: "look", why: expect.stringContaining("scan") });
+    expect(state(none, { scans: 1 })).toMatchObject({ kind: "look", why: expect.stringContaining("may be there") });
+    expect(state(cell(), { scans: 1 })).toMatchObject({ kind: "look", why: expect.stringContaining("may say something else") });
   });
 
   it("takes back a check when the document or the question changes, and says what the user had", () => {
@@ -145,9 +167,30 @@ describe("figures and dates", () => {
     ["2027-03", "due in March 2027", "date", true],
     ["2027-03", "due 03/2027", "date", true],
     ["2027-03-10", "on 3.10.2027", "date", false],
+    ["2025-09-01", "prend effet le 1er septembre 2025", "date", true],
+    ["2027-08-31", "se termine le 31 août 2027", "date", true],
+    ["2026-12-03", "am 3. Dezember 2026", "date", true],
+    ["2026-05-01", "ab dem 1. Mai 2026", "date", true],
+    ["2026-10-05", "el 5 de octubre de 2026", "date", true],
+    ["2026-07-05", "le 5 juin 2026", "date", false],
+    ["1250000 INR", "Rs. 12,50,000 per annum", "amount", true],
+    ["3200000 USD", "capped at US$3.2 million", "amount", true],
+    ["4500000 EUR", "höchstens 4,5 Mio. €", "amount", true],
+    ["2000000 USD", "up to $2m in total", "amount", true],
+    // The figure without its million is another sum.
+    ["3.2 USD", "capped at US$3.2 million", "amount", false],
     ["2028-05-31", "three years from 1 June 2025", "date", false],
   ] as [string, string, Kind, boolean][])("tells %s quoted from worked out in “%s”", (answer, quote, kind, quoted) => {
     expect(isQuoted(answer, quote, kind)).toBe(quoted);
+  });
+
+  it("asks for a look at a date that can be read two ways, unless the document settles it", () => {
+    const quote = "Issued 03/04/2026";
+    expect(twoWays("2026-04-03", quote, quote)).toMatch(/can be 3 Apr 2026 or 4 Mar 2026/);
+    expect(twoWays("2026-04-03", quote, `${quote}. Due 25/04/2026`)).toBe("");
+    expect(twoWays("2026-04-03", quote, `${quote}. Due 04/25/2026`)).toMatch(/put the month first, which would make this 4 Mar 2026/);
+    expect(twoWays("2026-04-03", "Issued 03/04/2026 (3 April 2026)", quote)).toBe("");
+    for (const [date, clear] of [["2026-04-25", "25/04/2026"], ["2026-04-04", "04/04/2026"], ["2026-04-03", "3 April 2026"], ["2026-04-03", "03.04.2026"]] as const) expect(twoWays(date, clear, clear)).toBe("");
   });
 
   it("reads what a user types, and refuses what can't be that kind of answer", () => {
@@ -184,7 +227,9 @@ describe("export", () => {
   it("says how much was checked, and leaves out answers that no longer hold", () => {
     const [heads, line] = tableCsv(table, [doc({ fee: cell({ check }), end: cell({ mark: { run: "r", at: 999, asked: "date:when does it end?", version: "v1" } }) })], 1_000).split("\r\n");
     expect(heads).toContain("Answers checked");
-    expect(line).toBe("one.pdf,12500.00 GBP,,1 of 2");
+    expect(line).toBe("one.pdf,12500.00 GBP,,1 of 2,0");
+    // The table shows no marks once it is a file, so it says how many there are.
+    expect(tableCsv(table, [doc({ fee: cell(), end: cell({ reading: reading({ at: null, answer: "2028-02-28", asked: "date:when does it end?" }) }) })], 1_000).split("\r\n")[1]).toBe("one.pdf,12500.00 GBP,2028-02-28,0 of 2,1");
     const evidence = evidenceCsv(table, [doc({ fee: cell({ check }) })], 1_000);
     expect(evidence).toContain('Checked by you,,"The fee is GBP 12,500.00 a year.",1');
     expect(evidence).toContain("Not answered");

@@ -15,7 +15,7 @@ Ask every document the same questions. You get a table with one line per documen
 ## How far to trust an answer
 
 - The app looks up the quoted words in your document. If they aren't there, the answer is marked.
-- An answer is also marked when a date or amount was worked out rather than quoted, when two passages disagree, when something close was found but not the answer, or when a page is a scan.
+- An answer is also marked when a date or amount was worked out rather than quoted, when a date like 03/04/2026 can be read two ways, when two passages disagree, when something close was found but not the answer, or when a page is a scan.
 - An unmarked answer can still be wrong. The table always says how many answers you have checked, and so does the export.
 - What you checked or corrected stays on record. If the document, the question or a new reading says something else, the answer is marked for another look and shows what you had.
 - "Not stated" is an answer too. Search the document from the same place to make sure.

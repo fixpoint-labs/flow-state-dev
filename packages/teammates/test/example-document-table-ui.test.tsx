@@ -79,6 +79,9 @@ describe("document-table screens", () => {
     await waitFor(() => expect(panel.querySelector("mark")?.textContent).toContain("at least 90 days"));
     const right = within(panel).getByRole("button", { name: "Looks right" });
     expect(document.activeElement).toBe(right);
+    // A key held down presses it once: the next answers were never seen.
+    expect(fireEvent.keyDown(right, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(right, { key: "Enter", repeat: true })).toBe(false);
     fireEvent.click(right);
     // The next one comes by itself.
     await waitFor(() => expect(within(screen.getByRole("complementary")).queryByText(/while Schedule 2/)).toBeNull());
@@ -118,12 +121,16 @@ describe("document-table screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New table" }));
     await screen.findByText("Drop your documents here");
     const word = docx(`<w:tbl><w:tr><w:trPr><w:del/></w:trPr><w:tc><w:p>${run("The fee is GBP 650 a year.")}</w:p></w:tc></w:tr><w:tr><w:tc><w:p>${run("Fee")}</w:p></w:tc><w:sdt><w:sdtContent><w:tc><w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p></w:tc></w:sdtContent></w:sdt></w:tr></w:tbl>`);
-    const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png"), new File(["The fee is GBP 1 a year."], "One.txt")];
+    const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png"), new File(["%PDF-1.4 broken"], "locked.pdf"), new File(["The fee is GBP 1 a year."], "One.txt")];
     fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files } });
+    await waitFor(() => expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false));
     expect(await screen.findByText(/Only PDF, Word/, {}, SLOW)).toBeTruthy();
     expect(await screen.findByText(/has the same name/, {}, SLOW)).toBeTruthy();
+    expect(await screen.findByText(/damaged, or locked with a password/, {}, SLOW)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Ask this question" }, SLOW));
 
+    // Leaving asks first only while files are on their way in.
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
     // The Word file reads as it stands, with its tracked change taken in.
     expect(await screen.findByRole("button", { name: /^700 GBP ?, not checked$/ }, SLOW)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /^500 GBP ?, not checked$/ }, SLOW));

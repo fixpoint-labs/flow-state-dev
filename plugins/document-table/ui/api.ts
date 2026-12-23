@@ -78,6 +78,14 @@ export interface Adding {
 }
 const NOTHING: Adding = { left: 0, of: 0, said: [] };
 
+/** Why a file didn't get in. The server says it in words beside the status. */
+const refusalOf = (error: unknown): string => {
+  const said = (error as { body?: { error?: unknown; message?: unknown } } | null)?.body;
+  if (said?.error === "attachment_too_large") return "It's larger than 20 MB.";
+  if (said?.error === "attachment_text_too_large") return "It holds more than 200 KB of words. Split it, or add only the part that matters.";
+  return typeof said?.message === "string" ? said.message : errorText(error);
+};
+
 /** One table, live, with the user's checks drawn before they are stored. */
 export function useTable(id: string) {
   const { value, failed, refresh } = useLive<{ table: Table | null; documents: readonly Document[]; reader: string | null }>(FLOW, "table", { table: id });
@@ -190,7 +198,7 @@ export function useTable(id: string) {
           if (was === "same") why = "is already here, word for word.";
           if (was === "replaced") why = "took the place of the one that was here.";
         } catch (error) {
-          why = `wasn't added. ${errorText(error)}`;
+          why = `wasn't added. ${refusalOf(error)}`;
         }
         setAdding((now) => ({ ...now, left: now.left - 1, said: why === undefined ? now.said : [...now.said, { name: file.name, why }] }));
         refresh();
@@ -204,6 +212,14 @@ export function useTable(id: string) {
     },
     [client, id, readAll, refresh, send],
   );
+  const busy = adding.left > 0;
+  // Files on their way in are held by this page alone: leaving would drop them without a word.
+  useEffect(() => {
+    if (!busy) return undefined;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [busy]);
   const hush = useCallback(() => setAdding((now) => ({ ...now, said: [] })), []);
 
   const change = useMemo(

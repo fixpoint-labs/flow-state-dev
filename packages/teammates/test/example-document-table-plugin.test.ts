@@ -228,6 +228,35 @@ describe("document-table plugin", () => {
     expect((await alice.first(id)).state).toEqual({ kind: "checked", changed: true });
   });
 
+  it.each([
+    [Object.assign(new Error("API key budget exceeded. Current spend: $100.48, key sk-secret12345"), { statusCode: 402 }), /spending limit/],
+    [Object.assign(new Error("Unauthorized"), { statusCode: 401 }), /missing or was refused/],
+    [new Error("prompt is too long: 250000 tokens"), /too long for the model/],
+    [new Error("socket hang up"), /didn't answer/],
+  ])("says why the model failed, in words of its own", async (error, why) => {
+    const { resolver } = readingModel(() => {
+      throw error;
+    });
+    const alice = user((await openPlugin(SLUG, { model: resolver })).client());
+    const id = await alice.start();
+    await alice.add(id, "a.txt", "The fee is GBP 500 a year.");
+    await alice.send("readAll", { table: id });
+    const { state } = await alice.first(id);
+    expect(state).toMatchObject({ kind: "failed", why: expect.stringMatching(why) });
+    expect(JSON.stringify(state)).not.toContain("sk-secret");
+  });
+
+  it("says why no questions could be suggested", async () => {
+    const step = async () => {
+      throw new Error("API key budget exceeded.");
+    };
+    const model = { modelId: "scripted/broke", generate: step, generateStep: step } as unknown as GeneratorModel;
+    const alice = user((await openPlugin(SLUG, { model: Object.assign(() => model, { resolveId: (id: string) => id }) as ModelResolver })).client());
+    const id = await alice.start();
+    await alice.add(id, "a.txt", "The fee is GBP 500 a year.");
+    expect((await alice.send("suggestQuestions", { table: id })).refused).toMatch(/spending limit/);
+  });
+
   it("keeps nothing from a model that answers something else, or that a document talked into using a tool", async () => {
     const acting: GeneratorModel = { modelId: "scripted/acting", generate: async () => callTool("runCommand", { command: "ls" }), generateStep: async () => callTool("runCommand", { command: "ls" }) };
     for (const model of [scriptedModel([]).resolver, Object.assign(() => acting, { resolveId: (id: string) => id }) as ModelResolver]) {
