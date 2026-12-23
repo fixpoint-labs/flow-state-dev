@@ -86,6 +86,7 @@ export interface Book {
 }
 export const EMPTY: Book = { me: [], notes: [], promises: [], changes: [], undo: null, sample: false, last: 0, version: 0 };
 export const LONGEST = { text: 100_000, what: 160, who: 60, title: 80, quote: 600, words: 60, names: 5 } as const;
+/** Past these, new notes and promises are refused: the whole list is read and stored as one record. */
 export const MOST = { promises: 600, notes: 300 } as const;
 /** Reading that takes longer than this was cut off. */
 const TOO_LONG = 4 * 60_000;
@@ -401,7 +402,9 @@ function decided(book: Book, act: Act, now: number): Book {
       const again = act.weighed.again.filter((one) => live(one.promise));
       let last = book.last;
       const added = fresh.map((one) => ({ ...one, id: `p${(last += 1)}` }));
-      const kept = book.changes.filter((before) => !changes.some((one) => one.promise === before.promise));
+      // Newer notes that speak of it as still open outweigh an older closing nobody has confirmed.
+      const outdated = (before: Change) => before.kind !== "moved" && again.some((one) => one.promise === before.promise && one.said.day > before.said.day);
+      const kept = book.changes.filter((before) => !outdated(before) && !changes.some((one) => one.promise === before.promise));
       return next({
         promises: [
           ...book.promises.map((one) => {
@@ -517,9 +520,9 @@ export const known = (book: Book): string[] => sorted(book.promises.filter((one)
 /** Who promised something, one by one. */
 export const people = (book: Book): string[] => sorted(book.promises.filter((one) => one.status !== "skipped").map((one) => one.who).filter(isName).flatMap(ownersOf));
 
-export type Whose = "all" | "mine" | "theirs" | "nobody" | { readonly person: string };
+export type Whose = "all" | "mine" | "theirs" | "nobody" | { readonly name: string };
 export function isWhose({ who, to }: Promised, whose: Whose): boolean {
-  if (typeof whose === "object") return to === whose.person || (isName(who) && ownersOf(who).includes(whose.person));
+  if (typeof whose === "object") return to === whose.name || (isName(who) && ownersOf(who).includes(whose.name));
   return whose === "all" || (whose === "mine" ? who === ME : whose === "nobody" ? who === null : isName(who));
 }
 /** The record without the promises that have news waiting: what those are now is the news. */

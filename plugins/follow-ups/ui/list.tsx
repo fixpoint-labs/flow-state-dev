@@ -25,7 +25,7 @@ export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab
   const [renaming, setRenaming] = useState(false);
   const [find, setFind] = useState("");
   const wanted = find.trim().toLowerCase();
-  const within = book.promises.filter((one) => (person === "" || isWhose(one, { person })) && (wanted === "" || `${one.what} ${one.who ?? ""} ${one.to ?? ""}`.toLowerCase().includes(wanted)));
+  const within = book.promises.filter((one) => (person === "" || isWhose(one, { name: person })) && (wanted === "" || `${one.what} ${one.who ?? ""} ${one.to ?? ""}`.toLowerCase().includes(wanted)));
   const narrowed: Book = { ...book, promises: within };
   const count = (which: Tab) => (which === "closed" ? closedOf(narrowed, "all").length : within.filter((one) => one.status === "open" && isWhose(one, which as Whose)).length);
   const groups = tab === "closed" ? [] : listed(settled(narrowed), tab, today);

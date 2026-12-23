@@ -217,7 +217,8 @@ function decided(book, act2, now) {
       const again = act2.weighed.again.filter((one) => live(one.promise));
       let last = book.last;
       const added = fresh.map((one) => ({ ...one, id: `p${last += 1}` }));
-      const kept = book.changes.filter((before) => !changes.some((one) => one.promise === before.promise));
+      const outdated = (before) => before.kind !== "moved" && again.some((one) => one.promise === before.promise && one.said.day > before.said.day);
+      const kept = book.changes.filter((before) => !outdated(before) && !changes.some((one) => one.promise === before.promise));
       return next({
         promises: [
           ...book.promises.map((one) => {

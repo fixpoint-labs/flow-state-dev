@@ -85,10 +85,14 @@ function Desk({ book, today, held: whole, item, onItem }: Shown & { book: Book; 
     setForm(undefined);
     if (open === "add") setOpen(undefined);
   };
+  const asked = useRef(false);
   useEffect(() => {
     // Sent from the first screen, which this one has just replaced.
     if (adding && reading) closeNotes();
     else if (adding) setForm("notes");
+    // Back leaves the form it opened. What was typed is kept.
+    else if (asked.current) setForm((now) => (now === "notes" ? undefined : now));
+    asked.current = adding;
   }, [adding]);
   // A link can open a promise that the list doesn't show as it is now. Not when the user closes the one that is open.
   const status = book.promises.find((one) => one.id === open)?.status;

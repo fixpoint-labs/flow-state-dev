@@ -99,6 +99,12 @@ describe("follow-ups screens", () => {
     rerender(page("add"));
     await press("Cancel");
     expect(went.at(-1)).toEqual([SLUG, undefined]);
+    // The browser's Back leaves the form too.
+    rerender(page());
+    rerender(page("add"));
+    await waitFor(() => expect(container.querySelector("[data-paste]")).toBeTruthy());
+    rerender(page());
+    await waitFor(() => expect(container.querySelector("[data-paste]")).toBeNull());
   }, 60_000);
 
   it("says once what a promise is now: news stands in place of its row, with no nudge", async () => {

@@ -161,16 +161,18 @@ describe("what a reading may claim", () => {
     expect(weigh(EMPTY, note, before, oldLines(before, [before]), reading({ promises: [promised(weekly)] }))).toMatchObject({ fresh: [], left: 0 });
   });
 
+  /** `book` after `text`, read as `part`, with nothing in it known from before. */
+  const land = (book: Book, id: string, day: string, text: string, part: Partial<Reading>) => {
+    const during = apply(book, { do: "read", id, title: "", day, me: "Alex" }, NOW);
+    return apply(during, { do: "found", id, at: NOW, weighed: weigh(during, { id, day }, text, [false], reading(part)) }, NOW);
+  };
+
   it("goes by the last word on a promise, in one meeting and between notes added out of order", () => {
     const slips = "Dana: the numbers slip to Thursday.";
     const moved = { due_words: "Thursday", due: "2026-12-24" };
     const text = `${slips}\nSam: ok.\n${DONE}`;
     expect(weighed(withNumbers, text, { updates: [update("p1", "done", DONE), update("p1", "moved", slips, moved)] }).changes).toMatchObject([{ kind: "done" }]);
 
-    const land = (book: Book, id: string, day: string, text: string, part: Partial<Reading>) => {
-      const during = apply(book, { do: "read", id, title: "", day, me: "Alex" }, NOW);
-      return apply(during, { do: "found", id, at: NOW, weighed: weigh(during, { id, day }, text, [false], reading(part)) }, NOW);
-    };
     const newer = land(withNumbers, "n8", LATER, DONE, { updates: [update("p1", "done", DONE)] });
     const older = land(newer, "n9", "2026-12-15", slips, { updates: [update("p1", "moved", slips, { due_words: "Thursday", due: "2026-12-17" })] });
     expect(older.changes).toMatchObject([{ kind: "done", said: { day: LATER } }]);
@@ -180,6 +182,15 @@ describe("what a reading may claim", () => {
     const text = "Al will call the bank. dana will write the FAQ. Someone must fix the page.";
     const { fresh } = weighed(withNumbers, text, { promises: [promised("Al will call the bank", { who: "Al" }), promised("dana will write the FAQ", { who: "dana" }), promised("Someone must fix the page", { who: "" })] });
     expect(fresh.map((one) => one.who)).toEqual(["me", "Dana", null]);
+  });
+
+  it("withdraws a closing nobody confirmed when newer notes say it is still open", () => {
+    const looksDone = land(withNumbers, "n8", "2026-12-15", DONE, { updates: [update("p1", "done", DONE)] });
+    expect(looksDone.changes).toHaveLength(1);
+    const still = "Finance still doesn't have the Q3 numbers from Dana.";
+    const after = land(looksDone, "n9", LATER, still, { updates: [update("p1", "mentioned", still)] });
+    expect(after.changes).toEqual([]);
+    expect(after.promises[0]).toMatchObject({ status: "open" });
   });
 
   it("never lets older notes speak against newer ones", () => {
@@ -259,7 +270,7 @@ describe("the record's rules", () => {
     const joint = apply(withNumbers, { do: "add", who: "JB + Marta", what: "book the venue", due: null, day: FIRST }, NOW);
     const withTo = { ...joint, promises: joint.promises.map((one) => ({ ...one, to: "the landlord" })) };
     expect(people(withTo)).toEqual(["Dana", "JB", "Marta"]);
-    expect(isWhose(joint.promises[1]!, { person: "Marta" })).toBe(true);
+    expect(isWhose(joint.promises[1]!, { name: "Marta" })).toBe(true);
     expect(nudge("JB + Marta", [joint.promises[1]!], FIRST, undefined)).toMatch(/^Hi JB and Marta,/);
     expect(apply(joint, { do: "rename", from: "Marta", to: "Marta K." }, NOW).promises[1]!.who).toBe("JB + Marta K.");
   });
