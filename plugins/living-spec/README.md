@@ -19,7 +19,8 @@ A spec where every line says whether it is still true. A line is green when text
 - A proof belongs to the words it was made for. Changing them takes it away, even for a typo. Put the words back, undo, or have the line checked again.
 - A line can lean on another. "A full export finishes in under 10 seconds" leans on how large an export can be, so it goes grey when that changes.
 - You can give your own word where no file can show it. That mark is hollow, and it is counted apart.
-- **Prover** reads your project and records proof. **Coder** makes changes. A finished task never turns a line green on its own: Prover checks your folder afterwards.
+- **Prover** reads your project and records proof. **Coder** makes changes. A finished task never turns a line green on its own: Prover checks your folder afterwards. It does that by itself while the spec is open, and otherwise when you press the button.
+- Prover can't start a task for Coder. You start them on the spec's screen, and they are kept in Chief of Staff's conversation, where a change waits for you.
 
 Prover reads the project as it is on your disk: the folder Teammates is open on, or the whole repository around it. It skips `.env` files, keys and other files that usually hold secrets. It can't run tests.
 

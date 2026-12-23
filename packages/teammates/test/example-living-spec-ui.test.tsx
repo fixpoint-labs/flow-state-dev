@@ -200,8 +200,11 @@ describe("living-spec screens", () => {
     fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "Start 2 tasks" }, later));
     await waitFor(async () => expect((await stored(app)).lines.map((one) => one.job?.part)).toEqual(["change", "check"]), { timeout: 10_000 });
-    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; assignee: string; goal: string }[] };
+    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; assignee: string; goal: string; ownerSessionId: string }[] };
     expect(tasks).toHaveLength(1);
+    // In a conversation Prover has no part in.
+    const lead = (await app.client().view(viewRef("workforce-roster", "workerSessions"), { worker: "teammates.chief-of-staff" } as never)).value as { id: string }[];
+    expect(lead.map((one) => one.id)).toContain(tasks[0]!.ownerSessionId);
     expect(tasks[0]).toMatchObject({ assignee: "teammates.coder", id: (await stored(app)).lines[0]!.job!.task });
     expect(tasks[0]!.goal).toContain("Holds 50,000 rows.");
     expect(tasks[0]!.goal).toContain("Takes 10 seconds.");
@@ -210,6 +213,34 @@ describe("living-spec screens", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Starting" })).toBeNull(), later);
     expect(line(0).getByRole("button", { name: /Coder/ })).toBeTruthy();
   }, 30_000);
+
+  it("has Prover check the lines when Coder's task ends, since Prover isn't told", async () => {
+    const { resolver, calls } = scriptedModel([]);
+    const { app, show } = await open({ model: resolver });
+    await seed(app);
+    // How the task stands is the test's to say: no coding run is made here.
+    let status = "running";
+    show(async (input, init) => {
+      const got = await app.fetcher(input, init);
+      if (!String(input instanceof Request ? input.url : input).includes("/inbox")) return got;
+      const body = (await got.json()) as { output?: { tasks?: object[] } };
+      for (const task of body.output?.tasks ?? []) Object.assign(task, { status });
+      return Response.json(body, { status: got.status });
+    });
+    const asked = () => calls.filter((call) => call.tools.includes("proveSpecLine"));
+    await waitFor(() => expect(colors()).toEqual(["proven", "proven"]), later);
+    fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Start 2 tasks" }, later));
+    await waitFor(() => expect(line(0).getByText(/Coder is changing the project/)).toBeTruthy(), { timeout: 10_000 });
+    expect(asked()).toHaveLength(0);
+    status = "done";
+    await waitFor(() => expect(asked()).toHaveLength(1), { timeout: 15_000 });
+    expect(asked()[0]!.prompt).toContain("Line 1: “Holds 50,000 rows.”");
+    expect(asked()[0]!.prompt).toContain("Line 2: “Takes 10 seconds.”");
+    // Once is enough: the answer proved nothing, and that must not ask again.
+    await new Promise((done) => setTimeout(done, 3_000));
+    expect(asked()).toHaveLength(1);
+  }, 40_000);
 
   it("shows Prover's answer, with a link to the conversation only where Teammates gives one", async () => {
     const { app, show } = await open({ model: scriptedModel([say("One proven."), say("One proven.")]).resolver });

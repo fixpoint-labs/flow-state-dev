@@ -295,7 +295,8 @@ function alone(spec: Spec, seen: Seen, line: Line): Verdict {
   if (!holds(seen, newest)) return { state: "open", why: "doubtful", check: newest, blame: null };
   return proofs.length > 0 ? { state: "broken", why: "contradicted", check: newest, blame: null } : { state: "open", why: "denied", check: newest, blame: null };
 }
-const stands = (verdict: Verdict | undefined) => verdict?.state === "proven" || verdict?.state === "yours";
+/** Whether a line is green, by a file or by the user's word. */
+export const stands = (verdict: Verdict | undefined) => verdict?.state === "proven" || verdict?.state === "yours";
 
 /** Every line's color and the reason for it. A line whose own proof is good still rests on the lines it leans on. */
 export function judge(spec: Spec, seen: Seen): ReadonlyMap<string, Verdict> {

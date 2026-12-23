@@ -431,7 +431,7 @@ function reason(spec, line2, verdict, seen, tasks) {
   const check = verdict.check;
   const blamed = verdict.blame === null ? void 0 : numbers(spec).get(verdict.blame);
   if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Prover checks it when Coder is done."];
-  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder\u2019s change is waiting for you in Prover\u2019s conversation." : "Prover checks it when Coder\u2019s task is done. That is waiting for you in Prover\u2019s conversation."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder\u2019s change is waiting for you in Chief of Staff\u2019s conversation." : "Prover checks it when Coder\u2019s task is done. That is waiting for you in Chief of Staff\u2019s conversation."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}\u2026` : check.quote;
   const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder\u2019s task failed." : "";
   switch (verdict.why) {

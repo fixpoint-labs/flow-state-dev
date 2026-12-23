@@ -29,7 +29,7 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
   const check = verdict.check as Check;
   const blamed = verdict.blame === null ? undefined : numbers(spec).get(verdict.blame);
   if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Prover checks it when Coder is done."];
-  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder’s change is waiting for you in Prover’s conversation." : "Prover checks it when Coder’s task is done. That is waiting for you in Prover’s conversation."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder’s change is waiting for you in Chief of Staff’s conversation." : "Prover checks it when Coder’s task is done. That is waiting for you in Chief of Staff’s conversation."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}…` : check.quote;
   const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder’s task failed." : "";
   switch (verdict.why) {

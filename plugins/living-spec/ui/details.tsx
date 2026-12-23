@@ -5,7 +5,7 @@ import { isHeading, jobOf, type Line, LONGEST, numbers, stampOf, type Verdict } 
 import type { Links } from "./shared/page";
 import { Button } from "./shared/parts";
 import { ago } from "./words";
-import { PROVER } from "./work";
+import { LEAD } from "./work";
 
 export function Details({ held, line, verdict, sample, onRemove, onCheck, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void } & Links) {
   const { spec, seen, edit } = held;
@@ -60,11 +60,11 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
               Open the task
             </Button>
           ) : sample ? null : openTeammate !== undefined ? (
-            <Button look="quiet" onClick={() => openTeammate(PROVER)}>
-              Open Prover’s conversation
+            <Button look="quiet" onClick={() => openTeammate(LEAD)}>
+              Open Chief of Staff’s conversation
             </Button>
           ) : (
-            "You find it in Prover’s conversation: close this and press Prover in the sidebar."
+            "You find it in Chief of Staff’s conversation: close this and press Chief of Staff in the sidebar."
           )}
         </Fact>
       )}

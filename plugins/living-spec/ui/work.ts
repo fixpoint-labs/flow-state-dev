@@ -1,10 +1,12 @@
 /** Putting teammates to work on lines: real tasks for Coder, and checks by Prover. */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Held } from "./api";
-import { type Edit, freshId, type Line, numbers, type Offer } from "./rules";
+import { type Edit, freshId, jobOf, type Line, numbers, type Offer, stands } from "./rules";
 import { conversationWith, errorText, messageTeammate, useLive, usePageClient } from "./shared/page";
 
 export const PROVER = "teammates.living-spec-prover";
+/** Coder's tasks are started in this teammate's conversation. Prover reads files that anyone may have written, so it can't start any. */
+export const LEAD = "teammates.chief-of-staff";
 const CODER = "teammates.coder";
 
 /** Who can change the project: Coder with a coding tool that is ready, or nobody and why. */
@@ -70,9 +72,24 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
   const check = (lines: readonly Line[]) =>
     void tell(`Check ${lines.length === 1 ? "this line" : "these lines"} of the living spec against the project:\n${lines.map((line) => `- Line ${number.get(line.id)}: “${line.text}”`).join("\n")}`, lines.map((line) => line.id));
 
-  /** File one task for Coder in Prover's conversation, so Prover hears when it ends. */
+  // Prover doesn't hear when a task of another conversation ends, so this window asks it to look. With no window open, the line offers the check.
+  const going = useRef(new Set<string>());
+  const ended = useRef(new Set<string>());
+  useEffect(() => {
+    for (const line of held.spec.lines) {
+      const job = jobOf(line, held.tasks);
+      if (job?.status === "going" || job?.status === "waiting") going.current.add(job.task);
+      else if (job?.status === "done" && going.current.delete(job.task)) ended.current.add(job.task);
+    }
+    if (sending || starting || ended.current.size === 0) return;
+    const due = held.spec.lines.filter((line) => ended.current.has(jobOf(line, held.tasks)?.task ?? "") && !stands(held.verdicts.get(line.id)));
+    ended.current.clear();
+    if (due.length > 0) check(due);
+  });
+
+  /** File one task for Coder. */
   const file = async (line: Line, tool: Coder & { ready: true }): Promise<string> => {
-    const { flow, sessionId } = await conversationWith(client, PROVER);
+    const { flow, sessionId } = await conversationWith(client, LEAD);
     const run = async (action: string, input: Record<string, unknown>) => {
       const done = await (await client.flow(flow).send(action, input, { sessionId })).result({ pollMs: 200 });
       if (done.status !== "completed") throw new Error(done.error?.message ?? "The task wasn’t taken.");

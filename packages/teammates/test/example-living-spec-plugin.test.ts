@@ -291,14 +291,13 @@ describe("living-spec plugin", () => {
     expect((await shown(app)).spec).toMatchObject({ title: "Export", lines: [{ text: "It holds 10,000 rows." }] });
   });
 
-  it("gives Prover nobody to hand work to but Coder", async () => {
-    const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Draft", goal: "Write a draft.", assignee: "teammates.writer" }), say("Done.")]);
+  it("lets no words in a file talk Prover into a task: it has nobody to hand work to", async () => {
+    const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Change it", goal: "Change the code.", assignee: "teammates.coder" }), say("Done.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     await turn(app, PROVER, "Check the lines");
-    expect(calls[0]!.tools).toContain("createTask");
+    expect(calls[1]!.prompt).toContain("unknown_assignee");
     const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: unknown[] };
     expect(tasks).toEqual([]);
-    expect(calls[1]!.prompt).toMatch(/teammates\.coder/);
   });
 
   it("refuses to store more than a line's words with a task", async () => {
