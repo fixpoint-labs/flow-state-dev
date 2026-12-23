@@ -21,64 +21,64 @@ const REPORT: HandOn = { desk: "report", facts: [{ text: "It opens on Monday.", 
 const WRITE: HandOn = { desk: "write", headline: "Bridge opens", body: "The bridge opens on “Monday” — at last.\n\nBikes can cross too." };
 const CHECK: HandOn = { desk: "check", checks: [{ fact: "f1", holds: true }] };
 const back = (from: Desk, to: string, more: { quote?: string; reason?: string } = {}): Edit => ({ do: "sendBack", id: ID, from, to, quote: "opens on", reason: "The notice says Thursday.", ...more });
-const room = (edits: readonly Edit[], from: Newsroom = EMPTY) => edits.reduce((now, edit) => apply(now, edit, 0), from);
+const play = (edits: readonly Edit[], from: Newsroom = EMPTY) => edits.reduce((now, edit) => apply(now, edit, 0), from);
 const only = (now: Newsroom): Story => now.stories[0]!;
 const TO_CHECK = [SEND, hand(PITCH), hand(REPORT), hand(WRITE)];
 
 describe("how a story goes round", () => {
   it("goes desk by desk, and back to the desk that has to fix it with the reason and the exact words", () => {
-    const checking = room(TO_CHECK);
+    const checking = play(TO_CHECK);
     expect(only(checking).place).toBe("check");
-    // The quote is found whatever kind of quotation marks and dashes the model typed.
-    const returned = room([back("check", "report", { quote: 'on "Monday" - at last' })], checking);
+    // The quote is found whichever quotation marks and dashes the model typed.
+    const returned = play([back("check", "report", { quote: 'on "Monday" - at last' })], checking);
     expect(only(returned)).toMatchObject({ place: "report", returns: [{ from: "check", to: "report", quote: "on “Monday” — at last", reason: "The notice says Thursday.", fix: null }] });
     expect(assignment(only(returned), false)).toContain("Fact-checker sent it back to you: “The notice says Thursday.”");
 
     // It can't go on until the desk says what it did about it.
-    expect(() => room([hand(REPORT)], returned)).toThrow("Say in `fix`");
-    const fixed = room([hand(REPORT, { fix: "I read the new notice." }), hand(WRITE), hand(CHECK), hand({ ...WRITE, desk: "copy" })], returned);
+    expect(() => play([hand(REPORT)], returned)).toThrow("Say in `fix`");
+    const fixed = play([hand(REPORT, { fix: "I read the new notice." }), hand(WRITE), hand(CHECK), hand({ ...WRITE, desk: "copy" })], returned);
     expect(only(fixed)).toMatchObject({ place: "done", draft: { by: "copy" }, returns: [{ fix: "I read the new notice." }] });
     expect(nowOn(only(fixed))).toBe("Finished");
   });
 
   it("can't loop: past the limit a send-back is refused, and what isn't settled is on the finished story", () => {
-    let now = room(TO_CHECK);
-    for (let i = 0; i < MOST.returns; i += 1) now = room([back("check", "write"), hand(WRITE, { fix: "Changed it." })], now);
+    let now = play(TO_CHECK);
+    for (let i = 0; i < MOST.returns; i += 1) now = play([back("check", "write"), hand(WRITE, { fix: "Changed it." })], now);
     expect(only(now).place).toBe("check");
-    expect(() => room([back("check", "write")], now)).toThrow(`${MOST.returns} times, which is the limit`);
+    expect(() => play([back("check", "write")], now)).toThrow(`${MOST.returns} times, which is the limit`);
     // The limit is the story's, not one desk's.
-    const copy = room([hand({ desk: "check", checks: [{ fact: "f1", holds: false, note: "The notice says Thursday." }] }, { open: "The day is in doubt." })], now);
-    expect(() => room([back("copy", "write")], copy)).toThrow("limit");
-    const done = only(room([hand({ ...WRITE, desk: "copy" })], copy));
+    const copy = play([hand({ desk: "check", checks: [{ fact: "f1", holds: false, note: "The notice says Thursday." }] }, { open: "The day is in doubt." })], now);
+    expect(() => play([back("copy", "write")], copy)).toThrow("limit");
+    const done = only(play([hand({ ...WRITE, desk: "copy" })], copy));
     expect(done).toMatchObject({ place: "done", facts: [{ check: { holds: false, note: "The notice says Thursday." } }], open: [{ desk: "check", text: "The day is in doubt." }] });
     expect(nowOn(done)).toBe("Finished. Check a few things first");
     // Before the limit only the reporter may leave a point open: the others are told to send it back instead.
-    const early = room([SEND, hand(PITCH), hand(REPORT, { open: "Nobody says why." })]);
+    const early = play([SEND, hand(PITCH), hand(REPORT, { open: "Nobody says why." })]);
     expect(only(early).open).toEqual([{ desk: "report", text: "Nobody says why." }]);
-    expect(() => room([hand(WRITE, { open: "Nobody says why it closed." })], early)).toThrow("can still be sent back");
+    expect(() => play([hand(WRITE, { open: "Nobody says why it closed." })], early)).toThrow("can still be sent back");
     // A change the user asks for starts the count again.
-    expect(sentBack(only(room([{ do: "change", id: ID, to: "write", reason: "Shorter." }], { stories: [done], version: 0 })))).toBe(0);
+    expect(sentBack(only(play([{ do: "change", id: ID, to: "write", reason: "Shorter." }], { stories: [done], version: 0 })))).toBe(0);
   });
 
   it("refuses words the draft doesn't hold, a missing source, a fact left out, and a desk that isn't earlier", () => {
-    const checking = room(TO_CHECK);
-    expect(() => room([back("check", "report", { quote: "opens on Friday" })], checking)).toThrow("aren't in the draft");
-    expect(() => room([back("check", "report", { quote: "" })], checking)).toThrow("exact words");
-    expect(() => room([back("check", "report", { reason: " " })], checking)).toThrow("needs a few words");
-    expect(() => room([back("check", "copy")], checking)).toThrow("before yours: pitch, report, write");
-    expect(() => room([hand({ desk: "check", checks: [] })], checking)).toThrow("whether f1 holds");
-    expect(() => room([hand({ desk: "check", checks: [{ fact: "f1", holds: false }] })], checking)).toThrow("needs a few words");
-    expect(() => room([SEND, hand(PITCH), hand({ desk: "report", facts: [{ text: "It opens.", source: "" }] })])).toThrow("source of fact 1");
-    expect(() => room([SEND, hand(PITCH), hand({ desk: "report", facts: [] })])).toThrow("at least one fact");
-    expect(() => room([{ ...SEND, tip: "x".repeat(LONGEST.tip + 1) } as Edit])).toThrow("too long");
+    const checking = play(TO_CHECK);
+    expect(() => play([back("check", "report", { quote: "opens on Friday" })], checking)).toThrow("aren't in the draft");
+    expect(() => play([back("check", "report", { quote: "" })], checking)).toThrow("exact words");
+    expect(() => play([back("check", "report", { reason: " " })], checking)).toThrow("needs a few words");
+    expect(() => play([back("check", "copy")], checking)).toThrow("before yours: pitch, report, write");
+    expect(() => play([hand({ desk: "check", checks: [] })], checking)).toThrow("whether f1 holds");
+    expect(() => play([hand({ desk: "check", checks: [{ fact: "f1", holds: false }] })], checking)).toThrow("needs a few words");
+    expect(() => play([SEND, hand(PITCH), hand({ desk: "report", facts: [{ text: "It opens.", source: "" }] })])).toThrow("source of fact 1");
+    expect(() => play([SEND, hand(PITCH), hand({ desk: "report", facts: [] })])).toThrow("at least one fact");
+    expect(() => play([{ ...SEND, tip: "x".repeat(LONGEST.tip + 1) } as Edit])).toThrow("too long");
   });
 
   it("lets only the desk that has the story act on it, and nobody once the user stopped it", () => {
-    const reporting = room([SEND, hand(PITCH)]);
-    expect(() => room([hand(WRITE)], reporting)).toThrow("Reporter has it");
-    const stopped = room([{ do: "stop", id: ID }], reporting);
-    expect(() => room([hand(REPORT)], stopped)).toThrow("stopped");
-    expect(only(room([{ do: "resume", id: ID }, hand(REPORT)], stopped)).place).toBe("write");
+    const reporting = play([SEND, hand(PITCH)]);
+    expect(() => play([hand(WRITE)], reporting)).toThrow("Reporter has it");
+    const stopped = play([{ do: "stop", id: ID }], reporting);
+    expect(() => play([hand(REPORT)], stopped)).toThrow("stopped");
+    expect(only(play([{ do: "resume", id: ID }, hand(REPORT)], stopped)).place).toBe("write");
   });
 
   it("finds a quote across line breaks, and nothing for an empty one", () => {
@@ -100,7 +100,7 @@ describe("who starts a desk", () => {
   const sent = (requestId: string): Edit => ({ do: "sent", id: ID, landing: 1, flow: "agent", requestId });
 
   it("is one window only, until that window has had its time", () => {
-    const taken = apply(room([SEND]), take(), 1_000);
+    const taken = apply(play([SEND]), take(), 1_000);
     expect(() => apply(taken, take(), 1_000 + PATIENCE)).toThrow(Refused);
     expect(only(apply(taken, take(), 1_001 + PATIENCE)).run).toMatchObject({ tries: 1, sent: null });
     // Once it was sent, no wait frees it.
@@ -108,20 +108,20 @@ describe("who starts a desk", () => {
   });
 
   it("reminds a teammate once, and then the story says it stopped", () => {
-    const first = room([SEND, take(), sent("r1")]);
-    expect(() => room([take("r0")], first)).toThrow(Refused);
-    const second = room([take("r1"), sent("r2")], first);
+    const first = play([SEND, take(), sent("r1")]);
+    expect(() => play([take("r0")], first)).toThrow(Refused);
+    const second = play([take("r1"), sent("r2")], first);
     expect(only(second).run!.tries).toBe(2);
-    expect(() => room([take("r2")], second)).toThrow(Refused);
-    const stalled = room([{ do: "stall", id: ID, landing: 1, after: "r2", why: "It ended." }], second);
+    expect(() => play([take("r2")], second)).toThrow(Refused);
+    const stalled = play([{ do: "stall", id: ID, landing: 1, after: "r2", why: "It ended." }], second);
     expect(nowOn(only(stalled))).toBe("Pitch editor got stuck");
-    expect(only(room([{ do: "resume", id: ID }], stalled))).toMatchObject({ place: "pitch", landing: 2, run: null, halt: null });
+    expect(only(play([{ do: "resume", id: ID }], stalled))).toMatchObject({ place: "pitch", landing: 2, run: null, halt: null });
   });
 
   it("can't start or stop a desk the story has left", () => {
-    const moved = room([SEND, take(), sent("r1"), hand(PITCH)]);
-    expect(() => room([take("r1")], moved)).toThrow(Refused);
-    expect(() => room([{ do: "stall", id: ID, landing: 1, after: "r1", why: "Late." }], moved)).toThrow(Refused);
+    const moved = play([SEND, take(), sent("r1"), hand(PITCH)]);
+    expect(() => play([take("r1")], moved)).toThrow(Refused);
+    expect(() => play([{ do: "stall", id: ID, landing: 1, after: "r1", why: "Late." }], moved)).toThrow(Refused);
     expect(only(moved)).toMatchObject({ place: "report", landing: 2, run: null });
   });
 });
