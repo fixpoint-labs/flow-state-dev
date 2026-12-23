@@ -112,6 +112,13 @@ describe("the page's address", () => {
     expect(params().has("task")).toBe(false);
   });
 
+  it("opens the first teammate on a link naming a worker that isn't listed", async () => {
+    window.history.replaceState(null, "", "/?worker=teammates.plugin-builder");
+    render(<ScriptedProvider server={fast()}><App /></ScriptedProvider>);
+    expect(await screen.findByLabelText("Message Lead")).toBeTruthy();
+    await waitFor(() => expect(params().get("worker")).toBe("teammates.chief-of-staff"));
+  });
+
   it("closes a task popup whose task is gone, and keeps the teammate", async () => {
     const adapter = fast();
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);

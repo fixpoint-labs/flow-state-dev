@@ -4,6 +4,7 @@ description: Builds the plugin drafts Plugin Manager plans, in the background. P
 icon: sprocket
 color: iris
 flow: plugins
+userSession: none
 mixins:
   plugins: [build]
 ---

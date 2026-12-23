@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
-const coder = { flow: CODER_FLOW };
+const coder = { flow: CODER_FLOW, userSession: "none" } as const;
 const context = (delegates: Record<string, "all" | string[]>, plugins: Record<string, string> = {}) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins });
 
 /** A client whose lab-context and readiness reads are changed by `edit`. */
@@ -49,6 +49,21 @@ describe("the first run's lines", () => {
     expect(starterLines(lead, several)).toContain("Make a small change in the working folder");
     expect(starterLines({ ...lead, settings: { preferredCoder: "t.forge" } }, several)).toContain("Have Forge make a small change in the working folder");
     expect(emptyLine(row("t.scout", "Scout", { description: "Finds facts." }), [])).toBe("Say hello to Scout. This is your one conversation with it. Finds facts.");
+  });
+});
+
+describe("a delegate that isn't for talking to and isn't a coder", () => {
+  const lead = row("t.lead", "Lead");
+  const builder = row("t.builder", "Builder", { userSession: "none" });
+
+  it("takes tasks: it is neither asked nor given coding tasks", () => {
+    expect(emptyLine(lead, [builder])).toBe("Lead runs the work with you: it hands tasks to Builder. This is your one conversation with it.");
+    expect(emptyLine(lead, [builder, row("t.scout", "Scout"), row("t.forge", "Forge", coder)])).toContain("it asks Scout, hands tasks to Builder and starts coding tasks on Forge.");
+  });
+
+  it("is in no line that offers to ask it something", () => {
+    expect(starterLines(lead, [builder])).toEqual(["What can the team do for me?"]);
+    expect(starterLines(lead, [builder, row("t.scout", "Scout")])).toContain("Ask Scout to look into something for me");
   });
 });
 

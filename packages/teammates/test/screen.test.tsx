@@ -143,6 +143,8 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(3));
     // Coding is a background task, not a teammate: the worker coding tasks run on is not listed.
     for (const coder of ["Claude Code", "Codex", "Cursor"]) expect(workers().querySelector(`[data-worker="${coder}"]`), coder).toBeNull();
+    // Nor is a worker whose own file says it isn't for talking to, on whatever flow it runs.
+    expect(workers().querySelector('[data-worker="Plugin Builder"]')).toBeNull();
     expect(workerRow("Lead").getAttribute("aria-current")).toBe("true");
     expect(within(conversation()).getByRole("heading", { name: "Lead" })).toBeTruthy();
     // Grok Bot's sidebar has no session list and no new chat.

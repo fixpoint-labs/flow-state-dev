@@ -5,7 +5,7 @@
  */
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { displayName, settingOf, suggestionsOf, takesTasks } from "./roster";
+import { displayName, isTeammate, settingOf, suggestionsOf, takesTasks } from "./roster";
 
 /** `workers` with the ones a plugin added last, so a line that names one names the user's own team first. */
 export function ownTeamFirst(workers: readonly RosterEntry[], context: AppContext | undefined): RosterEntry[] {
@@ -43,10 +43,13 @@ function spoken(names: readonly string[]): string {
 /** The empty conversation's sentence: who the worker is, and who it hands work to when it has delegates. */
 export function emptyLine(worker: RosterEntry, delegates: readonly RosterEntry[]): string {
   if (delegates.length === 0) return `Say hello to ${displayName(worker)}. This is your one conversation with it.${worker.description ? ` ${worker.description}` : ""}`;
-  const talkers = delegates.filter((w) => !takesTasks(w)).map(displayName);
+  const talkers = delegates.filter(isTeammate).map(displayName);
+  // A coder is off the list of teammates too, and has its own words below.
+  const background = delegates.filter((w) => !isTeammate(w) && !takesTasks(w)).map(displayName);
   const coders = delegates.filter(takesTasks).map(displayName);
   const parts = [
     ...(talkers.length > 0 ? [`asks ${spoken(talkers)}`] : []),
+    ...(background.length > 0 ? [`hands tasks to ${spoken(background)}`] : []),
     ...(coders.length > 0 ? [`starts coding tasks on ${spoken(coders)}`] : []),
   ];
   return `${displayName(worker)} runs the work with you: it ${spoken(parts)}. This is your one conversation with it.`;
@@ -60,7 +63,7 @@ export function emptyLine(worker: RosterEntry, delegates: readonly RosterEntry[]
 export function starterLines(worker: RosterEntry, delegates: readonly RosterEntry[]): string[] {
   const own = suggestionsOf(worker);
   if (own.length > 0) return own;
-  const talker = delegates.find((w) => !takesTasks(w));
+  const talker = delegates.find(isTeammate);
   const coders = delegates.filter(takesTasks);
   // A coder is named only when it is the one a task would go to; otherwise the teammate says which.
   const coder = coders.find((w) => w.id === settingOf(worker, "preferredCoder")) ?? (coders.length === 1 ? coders[0] : undefined);

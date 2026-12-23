@@ -46,6 +46,8 @@ type ScriptedTeammate = {
   name: string;
   role: string;
   takesTasks?: boolean;
+  /** How apps offer it, as its file says; a coder is always `none`. */
+  userSession?: RosterEntry["userSession"];
   own?: boolean;
   edited?: boolean;
   harness?: string;
@@ -146,6 +148,7 @@ const ROSTER: ScriptedTeammate[] = [
   { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", delegates: "all", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
   { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team. File it a task for a fact or a lookup." },
   { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy. File it a task for a draft." },
+  { id: "teammates.plugin-builder", name: "Plugin Builder", role: "Builds plugin drafts in the background.", userSession: "none" },
   { id: "teammates.claude-code", name: "Claude Code", role: "Runs coding tasks in the background, on Claude Code.", takesTasks: true, harness: "claude-code" },
   { id: "teammates.codex", name: "Codex", role: "Runs coding tasks in the background, on Codex.", takesTasks: true, harness: "codex" },
   { id: "teammates.cursor", name: "Cursor", role: "Runs coding tasks in the background, on Cursor.", takesTasks: true, harness: "cursor" },
@@ -507,6 +510,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       teamName: null,
       forkedFrom: null,
       edited: teammate.edited === true,
+      userSession: teammate.takesTasks ? "none" : (teammate.userSession ?? "as-needed"),
       settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
     }));
   const hire = ({ id, description, instructions, settings }: { id: string; description?: string; instructions?: string; settings?: Partial<ScriptedTeammate> }) => {
@@ -908,5 +912,5 @@ export function rosterReadsBy(server: ScriptedServer, answer: (call: number, rea
 
 /** A roster entry as workforce's roster view answers it, for a screen drawn without the stand-in: a standard teammate on the agent flow unless `fields` say otherwise. */
 export const rosterEntry = (fields: Partial<RosterEntry> & { id: string }): RosterEntry => ({
-  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, settings: {}, ...fields,
+  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, ...fields,
 });
