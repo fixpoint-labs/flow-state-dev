@@ -33,7 +33,7 @@ Tests use your model keys: 6 to 12 answers for each saved request, plus one judg
 
 ## Where things are kept
 
-Saved requests, results and answers are kept with your Teammates data, for you alone. Half-written changes stay in the browser. **Copy result** gives you a result as Markdown. A teammate changes only when you press **Apply** or **Put the old version back**, and not if someone changed it since the test.
+Saved requests, results and answers are kept with your Teammates data, for you alone. Half-written changes stay in the browser. **Copy result** gives you a result as Markdown. A teammate changes only when you press **Apply** or **Put the old version back**, and not if it was changed since the test. A change saved elsewhere in the very moment you press can still be replaced.
 
 **Put the old version back** gives a teammate the model it ran on before. If it had none of its own, it now has that one by name, and won't follow a later change to the team's model.
 

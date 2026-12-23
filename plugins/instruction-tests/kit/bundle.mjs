@@ -412,7 +412,9 @@ async function editRun(ctx, run2, edit2) {
   return next;
 }
 async function editKnownRun(ctx, run2, edit2) {
-  if (await editRun(ctx, run2, edit2) === null) throw new Refused("That result was deleted.");
+  const next = await editRun(ctx, run2, edit2);
+  if (next === null) throw new Refused("That result was deleted.");
+  return next;
 }
 var editInput = z2.object({
   edit: z2.discriminatedUnion("do", [
@@ -502,10 +504,10 @@ var answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job }).m
     judgeOrNot
   )
 }).map(({ landed, judged }) => ({ ...landed, rulings: judged[0]?.rulings ?? [] })).tap(land).map(() => null);
-var started = z2.object({ run: id.nullable(), refused: z2.string().optional() });
+var started = z2.object({ run: id.nullable(), turn: z2.number(), refused: z2.string().optional() });
 var owed2 = async (input, ctx) => {
   const run2 = input.run === null ? null : await readRunNow(ctx, input.run);
-  return run2 === null || run2.stopped ? [] : missing(run2);
+  return run2 === null || run2.stopped || run2.turn !== input.turn ? [] : missing(run2);
 };
 var round = (name) => sequencer({ name: `instruction-tests-${name}`, inputSchema: started }).forEach(owed2, answerOne, { maxConcurrency: 6 });
 var finish = handler({
@@ -518,11 +520,10 @@ var finish = handler({
 var testInput = z2.object({ id, worker: id, name: z2.string().max(200), fixed: z2.boolean(), now: versionSchema, changed: versionSchema });
 var refusable = async (run2, make) => {
   try {
-    await make();
-    return { run: run2 };
+    return { run: run2, turn: (await make()).turn };
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
-    return { run: null, refused: error.message };
+    return { run: null, turn: 0, refused: error.message };
   }
 };
 var start = handler({
@@ -535,6 +536,7 @@ var start = handler({
     for (const { model } of [input.now, input.changed]) runnable(model);
     const run2 = begin({ ...input, judge: pickJudge() }, saved, Date.now());
     await addRun(ctx, run2, { do: "summary", summary: summaryOf(run2) });
+    return run2;
   })
 });
 var resumeInput = z2.object({ run: id });
@@ -546,7 +548,7 @@ var goOn = handler({
   execute: ({ run: run2 }, ctx) => refusable(run2, async () => {
     const found = await readRunNow(ctx, run2);
     for (const version of [found?.now, found?.changed]) if (version !== void 0) runnable(version.model);
-    await editKnownRun(ctx, run2, { do: "resume" });
+    return editKnownRun(ctx, run2, { do: "resume" });
   })
 });
 var test = sequencer({ name: "instruction-tests-test", inputSchema: testInput, outputSchema: answered }).step(start).tap(round("first")).tap(round("second")).step(finish);

@@ -26,8 +26,10 @@ async function editRun(ctx: BlockContext, run: string, edit: RunEdit): Promise<R
   if (next !== null) await keep(ctx, { do: "summary", summary: summaryOf(next) });
   return next;
 }
-async function editKnownRun(ctx: BlockContext, run: string, edit: RunEdit): Promise<void> {
-  if ((await editRun(ctx, run, edit)) === null) throw new Refused("That result was deleted.");
+async function editKnownRun(ctx: BlockContext, run: string, edit: RunEdit): Promise<Run> {
+  const next = await editRun(ctx, run, edit);
+  if (next === null) throw new Refused("That result was deleted.");
+  return next;
 }
 
 const editInput = z.object({
@@ -144,11 +146,11 @@ const answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job })
 
 // --- A whole test --------------------------------------------------------------------------
 
-const started = z.object({ run: id.nullable(), refused: z.string().optional() });
-/** The answers still owed. Read as stored now: the first round has landed by the second. */
+const started = z.object({ run: id.nullable(), turn: z.number(), refused: z.string().optional() });
+/** The answers still owed. Read as stored now: the first round has landed by the second. None once "Finish it" was pressed again elsewhere: that one goes on. */
 const owed = async (input: z.infer<typeof started>, ctx: BlockContext) => {
   const run = input.run === null ? null : await readRunNow(ctx, input.run);
-  return run === null || run.stopped ? [] : missing(run);
+  return run === null || run.stopped || run.turn !== input.turn ? [] : missing(run);
 };
 const round = (name: string) => sequencer({ name: `instruction-tests-${name}`, inputSchema: started }).forEach(owed as never, answerOne, { maxConcurrency: 6 });
 const finish = handler({
@@ -159,13 +161,12 @@ const finish = handler({
   execute: async ({ refused }, ctx) => ({ kept: await readKeptNow(ctx), ...(refused === undefined ? {} : { refused }) }) as Answered,
 });
 const testInput = z.object({ id, worker: id, name: z.string().max(200), fixed: z.boolean(), now: versionSchema, changed: versionSchema });
-const refusable = async (run: string, make: () => Promise<void>): Promise<z.infer<typeof started>> => {
+const refusable = async (run: string, make: () => Promise<Run>): Promise<z.infer<typeof started>> => {
   try {
-    await make();
-    return { run };
+    return { run, turn: (await make()).turn };
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
-    return { run: null, refused: error.message };
+    return { run: null, turn: 0, refused: error.message };
   }
 };
 const start = handler({
@@ -180,6 +181,7 @@ const start = handler({
       for (const { model } of [input.now, input.changed]) runnable(model);
       const run = begin({ ...input, judge: pickJudge() }, saved, Date.now());
       await addRun(ctx, run, { do: "summary", summary: summaryOf(run) });
+      return run;
     }),
 });
 const resumeInput = z.object({ run: id });
@@ -193,7 +195,7 @@ const goOn = handler({
       const found = await readRunNow(ctx, run);
       // Before it counts as running again: a key may have gone since it started.
       for (const version of [found?.now, found?.changed]) if (version !== undefined) runnable(version.model);
-      await editKnownRun(ctx, run, { do: "resume" });
+      return editKnownRun(ctx, run, { do: "resume" });
     }),
 });
 // Two rounds: the second is owed only where the first one's answers differ.

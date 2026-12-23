@@ -308,6 +308,29 @@ describe("instruction-tests in Teammates", () => {
     expect(calls.filter((one) => one.system.includes("You have no tools")).length).toBeLessThanOrEqual(30);
   });
 
+  it("finished from two windows at once, goes on in one of them", async () => {
+    const held: (() => void)[] = [];
+    const { resolver, calls } = obedient({ hold: () => new Promise((open) => held.push(open)) });
+    const answers = () => calls.filter((one) => one.system.includes("You have no tools")).length;
+    const app = await openPlugin(SLUG, { model: resolver });
+    await saveAll(app);
+    // Every answer waits a moment, so two that go on side by side would ask for the same ones.
+    const letting = setInterval(() => held.splice(0).forEach((open) => open()), 150);
+    try {
+      const testing = act(app, "test", TEST);
+      await vi.waitFor(() => expect(answers()).toBe(6), 5_000);
+      await act(app, "edit", { edit: { do: "stop", run: "r1" } });
+      await testing;
+      const before = answers();
+      await Promise.all([act(app, "resume", { run: "r1" }), act(app, "resume", { run: "r1" })]);
+      expect((await kept(app)).runs[0]).toMatchObject({ landed: 24, wanted: 24 });
+      // Those the first had already asked for when the second took over, and no more.
+      expect(answers() - before).toBeLessThanOrEqual(24 - before + 6);
+    } finally {
+      clearInterval(letting);
+    }
+  });
+
   it("keeps material inside its marks, whatever it holds", async () => {
     const { resolver, calls } = obedient();
     const app = await openPlugin(SLUG, { model: resolver });
